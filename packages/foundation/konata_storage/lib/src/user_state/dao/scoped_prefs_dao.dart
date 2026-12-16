@@ -47,14 +47,7 @@ final class ScopedPrefRecord {
           sourceDeviceId == other.sourceDeviceId;
 
   @override
-  int get hashCode => Object.hash(
-    namespace,
-    schemaVersion,
-    syncPolicy,
-    payloadJson,
-    updatedAtMs,
-    sourceDeviceId,
-  );
+  int get hashCode => Object.hash(namespace, schemaVersion, syncPolicy, payloadJson, updatedAtMs, sourceDeviceId);
 }
 
 /// `scoped_prefs` 标准 SQL 响应式 DAO。
@@ -73,33 +66,14 @@ final class ScopedPrefsDao {
 
   /// 在事务内写入配置切片记录。
   void upsertInTx(SqliteTransaction tx, ScopedPrefRecord record) {
-    tx.execute(
-      '''
-INSERT INTO ${ScopedPrefsSchema.table} (
-  ${ScopedPrefsSchema.colNamespace},
-  ${ScopedPrefsSchema.colSchemaVer},
-  ${ScopedPrefsSchema.colSyncPolicy},
-  ${ScopedPrefsSchema.colPayloadJson},
-  ${ScopedPrefsSchema.colUpdatedAtMs},
-  ${ScopedPrefsSchema.colSourceDeviceId}
-) VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT(${ScopedPrefsSchema.colNamespace}) DO UPDATE SET
-  ${ScopedPrefsSchema.colSchemaVer} = excluded.${ScopedPrefsSchema.colSchemaVer},
-  ${ScopedPrefsSchema.colSyncPolicy} = excluded.${ScopedPrefsSchema.colSyncPolicy},
-  ${ScopedPrefsSchema.colPayloadJson} = excluded.${ScopedPrefsSchema.colPayloadJson},
-  ${ScopedPrefsSchema.colUpdatedAtMs} = excluded.${ScopedPrefsSchema.colUpdatedAtMs},
-  ${ScopedPrefsSchema.colSourceDeviceId} = excluded.${ScopedPrefsSchema.colSourceDeviceId};
-''',
-      <Object?>[
-        record.namespace,
-        record.schemaVersion,
-        record.syncPolicy.name,
-        record.payloadJson,
-        record.updatedAtMs,
-        record.sourceDeviceId,
-      ],
-      _tables,
-    );
+    tx.execute(ScopedPrefsSchema.upsertSql, <Object?>[
+      record.namespace,
+      record.schemaVersion,
+      record.syncPolicy.name,
+      record.payloadJson,
+      record.updatedAtMs,
+      record.sourceDeviceId,
+    ], _tables);
   }
 
   /// 按命名空间查询单条配置记录。

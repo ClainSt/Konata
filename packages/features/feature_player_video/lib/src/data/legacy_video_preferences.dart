@@ -63,9 +63,7 @@ Map<String, Object?>? _migrate(
 
     switch (key) {
       case 'defaultVideoEngine':
-        require(
-          PreferredPlaybackEngine.values.any((item) => item.name == value),
-        );
+        require(PreferredPlaybackEngine.values.any((item) => item.name == value));
         imported['preferredEngine'] = value;
       case 'autoNextEpisode':
       case 'autoSkipChapter':
@@ -87,9 +85,7 @@ Map<String, Object?>? _migrate(
       case 'cloudSubsetEndpoint':
         final endpoint = value is String ? _safeEndpoint(value) : null;
         require(endpoint != null);
-        imported['fontInAssEndpoint'] = endpoint!.isEmpty
-            ? FontInAssCloudClient.defaultEndpointUrl
-            : endpoint;
+        imported['fontInAssEndpoint'] = endpoint!.isEmpty ? FontInAssCloudClient.defaultEndpointUrl : endpoint;
         imported['enableCloudSubset'] = false;
       case 'hardwareDecode':
       case 'debandEnabled':
@@ -128,10 +124,7 @@ Map<String, Object?>? _migrate(
         require({'preserveAss', 'scaleOnly', 'forceStyle'}.contains(value));
         quality[key] = value;
       case 'subColorHex':
-        require(
-          value is String &&
-              RegExp(r'^#?[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$').hasMatch(value),
-        );
+        require(value is String && RegExp(r'^#?[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$').hasMatch(value));
         quality[key] = value;
       case 'promptChapterSkip':
       case 'videoFloatingMiniEnabled':
@@ -153,8 +146,7 @@ Map<String, Object?>? _migrate(
   }
   if (imported.isEmpty && quality.isEmpty) return null;
   if (previousSchemaVersion != null &&
-      (previousSchemaVersion < 1 ||
-          previousSchemaVersion > videoPlaybackPrefsSlice.schemaVersion)) {
+      (previousSchemaVersion < 1 || previousSchemaVersion > videoPlaybackPrefsSlice.schemaVersion)) {
     throw const FormatException('新版视频偏好结构版本未知');
   }
   final merged = <String, Object?>{...?previous, ...imported};
@@ -169,8 +161,7 @@ Map<String, Object?>? _migrate(
     ...quality,
   };
   // 空着色器列表无需同步；非空本机路径保留给通用便携性校验拒绝。
-  if (combined['activeShaderPaths'] is List &&
-      (combined['activeShaderPaths'] as List).isEmpty) {
+  if (combined['activeShaderPaths'] is List && (combined['activeShaderPaths'] as List).isEmpty) {
     combined.remove('activeShaderPaths');
   }
   if (combined.isNotEmpty) merged['qualityConfig'] = combined;

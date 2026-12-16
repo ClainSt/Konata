@@ -33,48 +33,25 @@ Future<void> main(List<String> args) async {
     _printUsage();
     exitCode = 64;
   } on EvalKeyRequiredException catch (e) {
-    stderr.writeln(
-      '检测到本地 VCR 缓存未命中且内存中缺少 ${e.service.toUpperCase()} 密钥（触发键：${e.canonicalKey}）。',
-    );
+    stderr.writeln('检测到本地 VCR 缓存未命中且内存中缺少 ${e.service.toUpperCase()} 密钥（触发键：${e.canonicalKey}）。');
     exitCode = exitCodeKeyRequired;
   } catch (error) {
-    stderr.writeln(
-      '评测运行失败：${NetworkErrorSanitizer.redactSecrets(error.toString())}',
-    );
+    stderr.writeln('评测运行失败：${NetworkErrorSanitizer.redactSecrets(error.toString())}');
     exitCode = 1;
   }
 }
 
 /// 可供单测与命令行直接复用的评测执行入口。
-Future<int> runEvalCli(
-  EvalCliOptions options, {
-  EvalVcrHttpClient? injectedVcrClient,
-}) async {
+Future<int> runEvalCli(EvalCliOptions options, {EvalVcrHttpClient? injectedVcrClient}) async {
   final evalDir = Directory(options.evalDir);
   final runsDir = Directory('${evalDir.path}${Platform.pathSeparator}runs');
-  final cacheDir = Directory(
-    '${evalDir.path}${Platform.pathSeparator}http_cache',
-  );
-  final manifestFile = File(
-    options.manifestPath ??
-        '${evalDir.path}${Platform.pathSeparator}corpus_manifest.tsv',
-  );
-  final goldenFile = File(
-    options.goldenPath ??
-        '${evalDir.path}${Platform.pathSeparator}golden_set.csv',
-  );
-  final failedKeysFile = File(
-    '${evalDir.path}${Platform.pathSeparator}failed_keys.json',
-  );
-  final baselineFile = File(
-    '${runsDir.path}${Platform.pathSeparator}baseline.json',
-  );
-  final latestSummaryFile = File(
-    '${runsDir.path}${Platform.pathSeparator}latest_summary.json',
-  );
-  final latestDiffFile = File(
-    '${runsDir.path}${Platform.pathSeparator}latest_diff.md',
-  );
+  final cacheDir = Directory('${evalDir.path}${Platform.pathSeparator}http_cache');
+  final manifestFile = File(options.manifestPath ?? '${evalDir.path}${Platform.pathSeparator}corpus_manifest.tsv');
+  final goldenFile = File(options.goldenPath ?? '${evalDir.path}${Platform.pathSeparator}golden_set.csv');
+  final failedKeysFile = File('${evalDir.path}${Platform.pathSeparator}failed_keys.json');
+  final baselineFile = File('${runsDir.path}${Platform.pathSeparator}baseline.json');
+  final latestSummaryFile = File('${runsDir.path}${Platform.pathSeparator}latest_summary.json');
+  final latestDiffFile = File('${runsDir.path}${Platform.pathSeparator}latest_diff.md');
 
   if (options.mode == EvalMode.acceptBaseline) {
     if (!latestSummaryFile.existsSync()) {
@@ -97,14 +74,9 @@ Future<int> runEvalCli(
   final totalClock = Stopwatch()..start();
   final detectLocalCovers = options.sourceKind == EvalSourceKind.local;
 
-  final goldenCases = _loadGoldenCasesIfNeeded(
-    mode: options.mode,
-    goldenFile: goldenFile,
-  );
+  final goldenCases = _loadGoldenCasesIfNeeded(mode: options.mode, goldenFile: goldenFile);
   if (options.mode == EvalMode.golden && goldenCases.isEmpty) {
-    stderr.writeln(
-      '黄金集文件不存在或为空：${goldenFile.path}。请先执行 --mode=init-golden 抽样生成。',
-    );
+    stderr.writeln('黄金集文件不存在或为空：${goldenFile.path}。请先执行 --mode=init-golden 抽样生成。');
     return 2;
   }
 
@@ -134,11 +106,7 @@ Future<int> runEvalCli(
   );
 
   if (options.mode == EvalMode.initGolden) {
-    return _runInitGolden(
-      options: options,
-      groups: grouped.groups,
-      goldenFile: goldenFile,
-    );
+    return _runInitGolden(options: options, groups: grouped.groups, goldenFile: goldenFile);
   }
 
   final targets = _selectTargetGroups(
@@ -187,20 +155,15 @@ Future<int> runEvalCli(
     final fanartRelayAllowed =
         fanartApiKey.isEmpty &&
         options.allowFanartRelay &&
-        (options.mode == EvalMode.golden ||
-            options.mode == EvalMode.onlyFailed);
-    final effectiveFanartBackupBase = fanartRelayAllowed
-        ? TmdbNetworkConfig.builtInFanartRelayBase
-        : '';
+        (options.mode == EvalMode.golden || options.mode == EvalMode.onlyFailed);
+    final effectiveFanartBackupBase = fanartRelayAllowed ? TmdbNetworkConfig.builtInFanartRelayBase : '';
 
     final netConfig = TmdbNetworkConfig(
       credential: tmdbKey,
       fanartApiKeyOverride: fanartApiKey,
       fanartClientKey: fanartClientKey,
       fanartBackupApiBase: effectiveFanartBackupBase,
-      proxyMode: options.noProxy
-          ? ProxyMode.none
-          : (options.proxyUrl.isNotEmpty ? ProxyMode.custom : ProxyMode.system),
+      proxyMode: options.noProxy ? ProxyMode.none : (options.proxyUrl.isNotEmpty ? ProxyMode.custom : ProxyMode.system),
       proxyUrl: options.proxyUrl,
     );
 
@@ -219,44 +182,25 @@ Future<int> runEvalCli(
       httpClient: vcrClient,
       scheduler: PriorityHttpScheduler(
         backgroundConcurrency: workers * 2,
-        backgroundBucketConcurrency: const <String, int>{
-          'tmdb': 6,
-          'bangumi': 4,
-          'fanart': 2,
-        },
+        backgroundBucketConcurrency: const <String, int>{'tmdb': 6, 'bangumi': 4, 'fanart': 2},
         maxRetries: 1,
       ),
       primaryTimeout: const Duration(seconds: 25),
       backupTimeout: const Duration(seconds: 30),
     );
-    final tmdbService = TmdbService(
-      httpClient: tmdbHttp,
-      enableSessionCache: true,
-      allowOfflineReplay: true,
-    );
+    final tmdbService = TmdbService(httpClient: tmdbHttp, enableSessionCache: true, allowOfflineReplay: true);
     final bangumiService = BangumiService(httpClient: tmdbHttp);
-    final fanartService = FanartService(
-      httpClient: tmdbHttp,
-      artworkCache: FanartArtworkCache(maxEntries: 512),
-    );
-    final fetcher = ScrapeCandidateFetcher(
-      tmdbService,
-      bangumiService: bangumiService,
-    );
+    final fanartService = FanartService(httpClient: tmdbHttp, artworkCache: FanartArtworkCache(maxEntries: 512));
+    final fetcher = ScrapeCandidateFetcher(tmdbService, bangumiService: bangumiService);
     final resolver = ScrapeMatchResolver(
       fetcher: fetcher,
       computeWorker: const ScrapeComputeWorker(useIsolate: false),
       mappingIndex: mapping.index,
     );
-    final enricher = ScrapeArtworkEnricher(
-      fanartService: fanartService,
-      mappingIndex: mapping.index,
-    );
+    final enricher = ScrapeArtworkEnricher(fanartService: fanartService, mappingIndex: mapping.index);
 
     if (artworkMode != EvalArtworkMode.off && !fanartService.isConfigured) {
-      stderr.writeln(
-        '提示：未配置 FANART_API_KEY 且未显式启用 -AllowFanartRelay，本次仅评测 TMDB 图集并跳过 Fanart.tv 联网请求。',
-      );
+      stderr.writeln('提示：未配置 FANART_API_KEY 且未显式启用 -AllowFanartRelay，本次仅评测 TMDB 图集并跳过 Fanart.tv 联网请求。');
     }
 
     try {
@@ -276,9 +220,7 @@ Future<int> runEvalCli(
       networkStatsJson = vcrClient.stats.toJson();
       if (options.offlineSoft && vcrClient.missedKeys.isNotEmpty) {
         final uniqueMissed = vcrClient.missedKeys.toSet().toList();
-        stderr.writeln(
-          '离线软回退提示：共 ${vcrClient.missedKeys.length} 次缓存未命中（去重 ${uniqueMissed.length} 个键），前 10 个示例：',
-        );
+        stderr.writeln('离线软回退提示：共 ${vcrClient.missedKeys.length} 次缓存未命中（去重 ${uniqueMissed.length} 个键），前 10 个示例：');
         for (final key in uniqueMissed.take(10)) {
           stderr.writeln('  - $key');
         }
@@ -293,8 +235,7 @@ Future<int> runEvalCli(
 
   totalClock.stop();
   final runId = _formatRunId(DateTime.now(), options.mode);
-  final runDir = Directory('${runsDir.path}${Platform.pathSeparator}$runId')
-    ..createSync(recursive: true);
+  final runDir = Directory('${runsDir.path}${Platform.pathSeparator}$runId')..createSync(recursive: true);
 
   final report = EvalScorerAndReporter.evaluate(
     runId: runId,
@@ -309,46 +250,28 @@ Future<int> runEvalCli(
   );
 
   final baselineJson = _tryReadJsonMap(baselineFile);
-  final diffMd = EvalScorerAndReporter.renderDiffMarkdown(
-    report: report,
-    baselineJson: baselineJson,
-  );
+  final diffMd = EvalScorerAndReporter.renderDiffMarkdown(report: report, baselineJson: baselineJson);
 
   // 落盘当次完整明细与精简对比摘要。
-  final jsonlSink = File(
-    '${runDir.path}${Platform.pathSeparator}results.jsonl',
-  ).openWrite();
+  final jsonlSink = File('${runDir.path}${Platform.pathSeparator}results.jsonl').openWrite();
   for (final r in records) {
     jsonlSink.writeln(jsonEncode(r.toJson()));
   }
   await jsonlSink.close();
 
-  final summaryText = const JsonEncoder.withIndent(
-    '  ',
-  ).convert(report.toJson());
-  File(
-    '${runDir.path}${Platform.pathSeparator}summary.json',
-  ).writeAsStringSync(summaryText, flush: true);
+  final summaryText = const JsonEncoder.withIndent('  ').convert(report.toJson());
+  File('${runDir.path}${Platform.pathSeparator}summary.json').writeAsStringSync(summaryText, flush: true);
   latestSummaryFile.writeAsStringSync(summaryText, flush: true);
-  File(
-    '${runDir.path}${Platform.pathSeparator}diff.md',
-  ).writeAsStringSync(diffMd, flush: true);
+  File('${runDir.path}${Platform.pathSeparator}diff.md').writeAsStringSync(diffMd, flush: true);
   latestDiffFile.writeAsStringSync(diffMd, flush: true);
 
-  EvalScorerAndReporter.writeFailedKeys(
-    file: failedKeysFile,
-    report: report,
-    baselineJson: baselineJson,
-  );
+  EvalScorerAndReporter.writeFailedKeys(file: failedKeysFile, report: report, baselineJson: baselineJson);
 
   stdout.writeln(diffMd);
-  if (options.mode == EvalMode.corpusNoId ||
-      options.mode == EvalMode.corpusAll) {
+  if (options.mode == EvalMode.corpusNoId || options.mode == EvalMode.corpusAll) {
     final total = records.length;
     final autoCount = records.where((r) => r.matchLevel == 'autoBind').length;
-    final reviewCount = records
-        .where((r) => r.matchLevel == 'reviewRequired')
-        .length;
+    final reviewCount = records.where((r) => r.matchLevel == 'reviewRequired').length;
     final unmatchedCount = total - autoCount - reviewCount;
     final pct = total == 0 ? 0.0 : autoCount * 100.0 / total;
     stdout.writeln(
@@ -376,15 +299,10 @@ int _runInitGolden({
   required File goldenFile,
 }) {
   if (goldenFile.existsSync() && !options.force) {
-    stderr.writeln(
-      '黄金集文件已存在：${goldenFile.path}（防止覆盖已人工核定的标注；如需重新抽样请附加 --force）。',
-    );
+    stderr.writeln('黄金集文件已存在：${goldenFile.path}（防止覆盖已人工核定的标注；如需重新抽样请附加 --force）。');
     return 1;
   }
-  final sample = GoldenSetSampler.buildStratifiedSample(
-    groups: groups,
-    targetRootCount: options.sampleSize,
-  );
+  final sample = GoldenSetSampler.buildStratifiedSample(groups: groups, targetRootCount: options.sampleSize);
   GoldenSetCsvCodec.writeFile(goldenFile, sample);
   final bucketCounts = <String, int>{};
   for (final c in sample) {
@@ -439,9 +357,7 @@ Future<List<EvalClusterRecord>> _evaluateOnlineBatch({
       }
       completed++;
       if (completed % 25 == 0 || completed == targets.length) {
-        stderr.writeln(
-          '在线评测进度：$completed/${targets.length}，已耗时 ${clock.elapsed.inSeconds}s',
-        );
+        stderr.writeln('在线评测进度：$completed/${targets.length}，已耗时 ${clock.elapsed.inSeconds}s');
       }
     }
   }
@@ -479,9 +395,7 @@ GroupedWorkFolder _buildMessyEvalFolder(GroupedWorkFolder folder, int index) {
   final entries = <({String path, int? size})>[];
   for (final v in folder.variants) {
     final norm = v.relativePath.replaceAll('\\', '/');
-    final rel = norm.startsWith(rootPrefix)
-        ? norm.substring(rootPrefix.length)
-        : v.fileName;
+    final rel = norm.startsWith(rootPrefix) ? norm.substring(rootPrefix.length) : v.fileName;
     entries.add((path: rel, size: v.fileSize));
   }
   final messyPath = '乱目录测试/$messyName';
@@ -599,10 +513,7 @@ Future<EvalClusterRecord> _evaluateSingleOnline({
         final chosenLogo = enriched.selectedLogo;
         if (chosenLogo != null) {
           logoSource = chosenLogo.source.name;
-          logoLanguage = _logoLanguageBucket(
-            chosenLogo.isoLanguage,
-            chosenLogo.isoCountry,
-          );
+          logoLanguage = _logoLanguageBucket(chosenLogo.isoLanguage, chosenLogo.isoCountry);
           logoIsHd = chosenLogo.isHd;
           logoPath = chosenLogo.filePath;
         }
@@ -626,9 +537,7 @@ Future<EvalClusterRecord> _evaluateSingleOnline({
           '${c.detail.mediaType.name}:${c.detail.tmdbId}:${c.score.round()}:${c.detail.title}',
       ];
       if (resolution.networkError != null) {
-        networkError = NetworkErrorSanitizer.redactSecrets(
-          resolution.networkError.toString(),
-        );
+        networkError = NetworkErrorSanitizer.redactSecrets(resolution.networkError.toString());
       }
 
       if (decision.best != null) {
@@ -662,10 +571,7 @@ Future<EvalClusterRecord> _evaluateSingleOnline({
             final chosenLogo = enriched.selectedLogo;
             if (chosenLogo != null) {
               logoSource = chosenLogo.source.name;
-              logoLanguage = _logoLanguageBucket(
-                chosenLogo.isoLanguage,
-                chosenLogo.isoCountry,
-              );
+              logoLanguage = _logoLanguageBucket(chosenLogo.isoLanguage, chosenLogo.isoCountry);
               logoIsHd = chosenLogo.isHd;
               logoPath = chosenLogo.filePath;
             }
@@ -679,9 +585,7 @@ Future<EvalClusterRecord> _evaluateSingleOnline({
         }
       } else {
         // 通路 B：无 TMDB 绑定但命中 Bangumi，按生产逻辑评估 Fanart 补图与独立上墙资格。
-        final fallbackBgm =
-            decision.bestBangumi ??
-            (resolution.networkError != null ? resolution.bestBangumi : null);
+        final fallbackBgm = decision.bestBangumi ?? (resolution.networkError != null ? resolution.bestBangumi : null);
         if (fallbackBgm != null) {
           bestBangumiId ??= fallbackBgm.subject.id;
           bestBangumiTitle ??= fallbackBgm.subject.displayTitle;
@@ -696,16 +600,11 @@ Future<EvalClusterRecord> _evaluateSingleOnline({
           fanartQueried = bgmWall.fanartQueried;
           if (bgmWall.fanartTopLogo != null) {
             logoSource = LogoSourceKind.fanart.name;
-            logoLanguage = _logoLanguageBucket(
-              bgmWall.fanartTopLogo!.isoLanguage,
-              bgmWall.fanartTopLogo!.isoCountry,
-            );
+            logoLanguage = _logoLanguageBucket(bgmWall.fanartTopLogo!.isoLanguage, bgmWall.fanartTopLogo!.isoCountry);
             logoIsHd = bgmWall.fanartTopLogo!.isHd;
             logoPath = bgmWall.fanartTopLogo!.filePath;
           }
-          if (bgmWall.canPromote ||
-              (resolution.networkError == null &&
-                  decision.level == MatchLevel.autoBind)) {
+          if (bgmWall.canPromote || (resolution.networkError == null && decision.level == MatchLevel.autoBind)) {
             wallChannel = 'bgm_only';
           }
         } else {
@@ -824,8 +723,7 @@ EvalVcrHttpClient _createVcrClient({
     ..maxConnectionsPerHost = 12;
   io.findProxy = (uri) {
     if (netConfig.proxyMode == ProxyMode.none) return 'DIRECT';
-    if (netConfig.proxyMode == ProxyMode.custom &&
-        netConfig.proxyUrl.trim().isNotEmpty) {
+    if (netConfig.proxyMode == ProxyMode.custom && netConfig.proxyUrl.trim().isNotEmpty) {
       final raw = netConfig.proxyUrl.trim();
       final normalized = raw.contains('://') ? raw : 'http://$raw';
       final parsed = Uri.tryParse(normalized);
@@ -837,10 +735,7 @@ EvalVcrHttpClient _createVcrClient({
         return 'PROXY ${parsed.host}:${parsed.port}';
       }
     }
-    return HttpClient.findProxyFromEnvironment(
-      uri,
-      environment: Platform.environment,
-    );
+    return HttpClient.findProxyFromEnvironment(uri, environment: Platform.environment);
   };
   return EvalVcrHttpClient(
     inner: IOClient(io),
@@ -868,12 +763,8 @@ EvalVcrHttpClient _createVcrClient({
   final localIdx = tryLoad(File('userdata/bangumi_tmdb_map.bin'));
   final bundledIdx =
       tryLoad(File(TmdbNetworkConfig.bundledMappingAssetPath)) ??
-      tryLoad(
-        File('apps/konata/${TmdbNetworkConfig.bundledMappingAssetPath}'),
-      ) ??
-      tryLoad(
-        File('../../apps/konata/${TmdbNetworkConfig.bundledMappingAssetPath}'),
-      );
+      tryLoad(File('apps/konata/${TmdbNetworkConfig.bundledMappingAssetPath}')) ??
+      tryLoad(File('../../apps/konata/${TmdbNetworkConfig.bundledMappingAssetPath}'));
   BangumiTmdbIndex? chosen;
   String sourceLabel = '静态回退表';
 
@@ -882,8 +773,7 @@ EvalVcrHttpClient _createVcrClient({
         localIdx.snapshotDateYyyymmdd > bundledIdx.snapshotDateYyyymmdd ||
         (localIdx.snapshotDateYyyymmdd == bundledIdx.snapshotDateYyyymmdd &&
             (localIdx.version > bundledIdx.version ||
-                (localIdx.version == bundledIdx.version &&
-                    localIdx.recordCount >= bundledIdx.recordCount)));
+                (localIdx.version == bundledIdx.version && localIdx.recordCount >= bundledIdx.recordCount)));
     chosen = localNewer ? localIdx : bundledIdx;
     sourceLabel = localNewer ? 'userdata 热更新' : 'assets 内置快照';
   } else if (localIdx != null) {
@@ -906,14 +796,9 @@ EvalVcrHttpClient _createVcrClient({
   );
 }
 
-List<GoldenCase> _loadGoldenCasesIfNeeded({
-  required EvalMode mode,
-  required File goldenFile,
-}) {
+List<GoldenCase> _loadGoldenCasesIfNeeded({required EvalMode mode, required File goldenFile}) {
   if (!goldenFile.existsSync()) return const [];
-  if (mode == EvalMode.golden ||
-      mode == EvalMode.onlyFailed ||
-      mode == EvalMode.parseOnly) {
+  if (mode == EvalMode.golden || mode == EvalMode.onlyFailed || mode == EvalMode.parseOnly) {
     return GoldenSetCsvCodec.readFile(goldenFile);
   }
   return const [];
@@ -940,12 +825,8 @@ Set<String>? _computePrefilterPhysicalRoots({
   if (mode == EvalMode.onlyFailed && onlyFilters.isEmpty) {
     final failedJson = _tryReadJsonMap(failedKeysFile);
     final rawKeys = <String>{
-      for (final key
-          in ((failedJson?['failed_folder_keys'] as List?) ?? const []))
-        key.toString(),
-      for (final key
-          in ((failedJson?['recently_fixed_keys'] as List?) ?? const []))
-        key.toString(),
+      for (final key in ((failedJson?['failed_folder_keys'] as List?) ?? const [])) key.toString(),
+      for (final key in ((failedJson?['recently_fixed_keys'] as List?) ?? const [])) key.toString(),
     };
     final roots = <String>{};
     for (final raw in rawKeys) {
@@ -971,16 +852,11 @@ Set<String>? _computePrefilterPhysicalRoots({
       r'の巻|之巻|第[一二三1-3]章|film|超电影版)',
       caseSensitive: false,
     );
-    final videoExt = RegExp(
-      r'\.(?:mkv|mp4|avi|m2ts|ts|flv|wmv|mov|webm|m4v)$',
-      caseSensitive: false,
-    );
+    final videoExt = RegExp(r'\.(?:mkv|mp4|avi|m2ts|ts|flv|wmv|mov|webm|m4v)$', caseSensitive: false);
     final roots = <String>{};
     for (final rawLine in manifestFile.readAsLinesSync()) {
       final tab = rawLine.indexOf('\t');
-      final path = (tab > 0 ? rawLine.substring(0, tab) : rawLine)
-          .replaceAll('\\', '/')
-          .trim();
+      final path = (tab > 0 ? rawLine.substring(0, tab) : rawLine).replaceAll('\\', '/').trim();
       if (path.isEmpty) continue;
       if (onlyFilters.isNotEmpty) {
         final lower = path.toLowerCase();
@@ -1033,28 +909,18 @@ List<GroupedWorkFolder> _selectTargetGroups({
   Iterable<GroupedWorkFolder> selected = groups;
   if (mode == EvalMode.golden) {
     final allowedRoots = {for (final c in goldenCases) c.physicalRoot};
-    selected = groups.where(
-      (g) => allowedRoots.contains(_normalizePhysicalRoot(g)),
-    );
+    selected = groups.where((g) => allowedRoots.contains(_normalizePhysicalRoot(g)));
   } else if (mode == EvalMode.onlyFailed) {
     final failedData = _tryReadJsonMap(failedKeysFile);
     final allowedRoots = <String>{
       if (failedData?['failedPhysicalRoots'] is List)
-        for (final item in failedData!['failedPhysicalRoots'] as List)
-          item.toString(),
+        for (final item in failedData!['failedPhysicalRoots'] as List) item.toString(),
       if (failedData?['recentlyFixedRoots'] is List)
-        for (final item in failedData!['recentlyFixedRoots'] as List)
-          item.toString(),
+        for (final item in failedData!['recentlyFixedRoots'] as List) item.toString(),
     };
-    selected = groups.where(
-      (g) => allowedRoots.contains(_normalizePhysicalRoot(g)),
-    );
+    selected = groups.where((g) => allowedRoots.contains(_normalizePhysicalRoot(g)));
   } else if (mode == EvalMode.corpusNoId) {
-    selected = groups.where(
-      (g) =>
-          g.explicitTmdbId == null &&
-          WorkWallEligibility.hasMainPlayableContent(g),
-    );
+    selected = groups.where((g) => g.explicitTmdbId == null && WorkWallEligibility.hasMainPlayableContent(g));
   }
 
   if (messyFolders) {
@@ -1070,9 +936,7 @@ List<GroupedWorkFolder> _selectTargetGroups({
     selected = selected.where((g) {
       final relLower = g.folderRelativePath.toLowerCase();
       final rootLower = _normalizePhysicalRoot(g).toLowerCase();
-      return onlyFilters.any(
-        (f) => relLower.contains(f) || rootLower.contains(f),
-      );
+      return onlyFilters.any((f) => relLower.contains(f) || rootLower.contains(f));
     });
   }
   return selected.toList(growable: false);
@@ -1088,17 +952,12 @@ List<GoldenCase> _filterGoldenCasesForTargets({
   final targetRoots = {for (final g in targets) _normalizePhysicalRoot(g)};
   return [
     for (final c in goldenCases)
-      if (targetRoots.contains(c.physicalRoot) &&
-          (!messyFolders || c.clusterHint == '*'))
-        c,
+      if (targetRoots.contains(c.physicalRoot) && (!messyFolders || c.clusterHint == '*')) c,
   ];
 }
 
 String _normalizePhysicalRoot(GroupedWorkFolder g) {
-  final raw = (g.physicalRootFolder ?? g.folderRelativePath).trim().replaceAll(
-    '\\',
-    '/',
-  );
+  final raw = (g.physicalRootFolder ?? g.folderRelativePath).trim().replaceAll('\\', '/');
   final idx = raw.indexOf('::');
   return idx > 0 ? raw.substring(0, idx) : raw;
 }
@@ -1251,9 +1110,7 @@ class EvalCliOptions {
         artworkRaw = raw.substring(10).trim().toLowerCase();
       } else if (raw.startsWith('--source-kind=')) {
         final v = raw.substring(14).trim().toLowerCase();
-        sourceKind = v == 'local'
-            ? EvalSourceKind.local
-            : EvalSourceKind.webdav;
+        sourceKind = v == 'local' ? EvalSourceKind.local : EvalSourceKind.webdav;
       } else if (raw.startsWith('--refresh-cache=')) {
         refreshPolicy = _parseRefreshPolicy(raw.substring(16));
       } else if (raw == '--refresh-cache') {

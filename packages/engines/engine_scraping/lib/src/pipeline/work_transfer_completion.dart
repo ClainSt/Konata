@@ -28,29 +28,19 @@ abstract final class WorkTransferCompletion {
     required String sourceWorkId,
     required WorkRelationMergePlan applied,
     List<Episode> existingEpisodes = const [],
-    Future<void> Function({
-      required String sourceWorkId,
-      required String targetWorkId,
-      String? targetTitle,
-    })?
+    Future<void> Function({required String sourceWorkId, required String targetWorkId, String? targetTitle})?
     mergePhotos,
     DiagnosticLogPort? diagnosticLog,
   }) async {
     final targetId = applied.target.id;
     final failures = <WorkMergeFollowUp>{};
-    Future<void> run(
-      WorkMergeFollowUp step,
-      Future<void> Function() action,
-    ) async {
+    Future<void> run(WorkMergeFollowUp step, Future<void> Function() action) async {
       try {
         await action();
       } catch (error) {
         failures.add(step);
         final message = '作品归属已提交，${step.label}未全部迁移';
-        developer.log(
-          '$message（${error.runtimeType}）',
-          name: 'konata.work_transfer_completion',
-        );
+        developer.log('$message（${error.runtimeType}）', name: 'konata.work_transfer_completion');
         diagnosticLog?.logEvent(
           subsystem: DiagnosticSubsystem.scraper,
           code: step.code,
@@ -62,10 +52,7 @@ abstract final class WorkTransferCompletion {
     }
 
     await run(WorkMergeFollowUp.playbackHistory, () async {
-      final byId = {
-        for (final e in existingEpisodes) e.id: e,
-        for (final e in applied.episodes) e.id: e,
-      };
+      final byId = {for (final e in existingEpisodes) e.id: e, for (final e in applied.episodes) e.id: e};
       final complete = repository.migrateWorkPlaybackHistory(
         sourceWorkId: sourceWorkId,
         movedVariantEpisodesByTarget: {
@@ -76,18 +63,11 @@ abstract final class WorkTransferCompletion {
       if (!complete) throw StateError('部分播放记录缺少对应分集，仍保留在原作品');
     });
     if (applied.retireSource) {
-      await run(
-        WorkMergeFollowUp.scrapeCandidates,
-        () => repository.clearScrapeCandidates(sourceWorkId),
-      );
+      await run(WorkMergeFollowUp.scrapeCandidates, () => repository.clearScrapeCandidates(sourceWorkId));
       if (mergePhotos != null) {
         await run(
           WorkMergeFollowUp.photos,
-          () => mergePhotos(
-            sourceWorkId: sourceWorkId,
-            targetWorkId: targetId,
-            targetTitle: applied.target.title,
-          ),
+          () => mergePhotos(sourceWorkId: sourceWorkId, targetWorkId: targetId, targetTitle: applied.target.title),
         );
       }
     }

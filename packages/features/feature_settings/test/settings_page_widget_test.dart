@@ -28,11 +28,7 @@ final class _StubNavigator implements AppNavigator {
   Future<void> openSettings({String? sectionId}) async {}
 
   @override
-  Future<void> openVideoPlayer({
-    required WorkId workId,
-    EpisodeId? episodeId,
-    VariantId? variantId,
-  }) async {}
+  Future<void> openVideoPlayer({required WorkId workId, EpisodeId? episodeId, VariantId? variantId}) async {}
 
   @override
   Future<void> openWorkDetail(WorkId workId, {String? initialTabId}) async {}
@@ -65,11 +61,7 @@ final class _StubHttpClient implements KonataHttpClientPort {
     RequestPriority priority = RequestPriority.background,
     String? dedupeKey,
     String? bucketKey,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 
   @override
   Future<KonataHttpResponse> getWithFallback(
@@ -81,11 +73,7 @@ final class _StubHttpClient implements KonataHttpClientPort {
     String? bucketKey,
     bool retryOnRateLimit = true,
     Duration? timeoutOverride,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 
   @override
   Future<KonataHttpResponse> post(
@@ -95,11 +83,7 @@ final class _StubHttpClient implements KonataHttpClientPort {
     RequestPriority priority = RequestPriority.background,
     String? dedupeKey,
     String? bucketKey,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 
   @override
   Future<KonataHttpResponse> postWithFallback(
@@ -112,11 +96,7 @@ final class _StubHttpClient implements KonataHttpClientPort {
     String? bucketKey,
     bool retryOnRateLimit = true,
     Duration? timeoutOverride,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 
   @override
   Future<KonataHttpResponse> sendWithFallback({
@@ -130,28 +110,18 @@ final class _StubHttpClient implements KonataHttpClientPort {
     String? bucketKey,
     bool retryOnRateLimit = true,
     Duration? timeoutOverride,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 }
 
 final class _FakeBackupFilePort implements BackupFilePort {
   final List<String> savedFiles = <String>[];
 
   @override
-  Future<String?> pickBackupFile({
-    String? dialogTitle,
-    List<String> allowedExtensions = const <String>[],
-  }) async => null;
+  Future<String?> pickBackupFile({String? dialogTitle, List<String> allowedExtensions = const <String>[]}) async =>
+      null;
 
   @override
-  Future<String?> saveFile({
-    required String fileName,
-    required Uint8List bytes,
-    String? dialogTitle,
-  }) async {
+  Future<String?> saveFile({required String fileName, required Uint8List bytes, String? dialogTitle}) async {
     savedFiles.add(fileName);
     return '/tmp/$fileName';
   }
@@ -165,76 +135,6 @@ final class _FakeUrlOpener implements UrlOpenerPort {
     openedUris.add(uri);
     return true;
   }
-}
-
-final class _StubLog implements DiagnosticLogPort {
-  @override
-  void clear() {}
-
-  @override
-  Future<String> buildJsonBundle() async => '{"status":"ok"}';
-
-  @override
-  Future<String> buildTextReport() async => 'diagnostic ok';
-
-  @override
-  void logError({
-    required DiagnosticSubsystem subsystem,
-    required String code,
-    required String message,
-    required Object error,
-    StackTrace? stackTrace,
-    DiagnosticSeverity severity = DiagnosticSeverity.error,
-    String? source,
-    Map<String, Object?> context = const <String, Object?>{},
-  }) {}
-
-  @override
-  void logEvent({
-    required DiagnosticSubsystem subsystem,
-    required String code,
-    required String message,
-    DiagnosticSeverity severity = DiagnosticSeverity.info,
-    String? source,
-    Map<String, Object?> context = const <String, Object?>{},
-    Object? error,
-    StackTrace? stackTrace,
-  }) {}
-
-  @override
-  void recordBreadcrumb({
-    required String category,
-    required String label,
-    String? source,
-    String? detail,
-  }) {}
-
-  @override
-  void Function() registerSnapshotContributor(
-    String sectionId,
-    DiagnosticSnapshotContributor contributor,
-  ) => () {};
-
-  @override
-  void setVerbose(bool enabled) {}
-
-  @override
-  List<DiagnosticEvent> snapshotEvents() => const <DiagnosticEvent>[];
-
-  @override
-  List<DiagnosticFaultSummary> summarizeFaults() =>
-      const <DiagnosticFaultSummary>[];
-
-  @override
-  DiagnosticSummaryCounts get summaryCounts => const DiagnosticSummaryCounts(
-    totalEvents: 1,
-    warningCount: 0,
-    errorCount: 0,
-    breadcrumbCount: 0,
-  );
-
-  @override
-  bool get verboseEnabled => false;
 }
 
 Widget _buildHarness({
@@ -285,8 +185,7 @@ final class _WidgetCredentialVault implements SecureStoragePort {
   @override
   Future<Map<String, String>> readAllWithPrefix(String prefix) async => {
     for (final entry in values.entries)
-      if (entry.key.startsWith(prefix) && !unavailable.contains(entry.key))
-        entry.key: entry.value,
+      if (entry.key.startsWith(prefix) && !unavailable.contains(entry.key)) entry.key: entry.value,
   };
 }
 
@@ -308,7 +207,7 @@ void main() {
       photosStorage: PhotosStorage(storageRoot: root),
       backupFilePort: _FakeBackupFilePort(),
       urlOpener: _FakeUrlOpener(),
-      diagnosticLog: _StubLog(),
+      diagnosticLog: DiagnosticLogStore(),
       navigator: _StubNavigator(),
       currentPlatform: KonataPlatform.windows,
       storageRoot: root,
@@ -328,10 +227,7 @@ void main() {
 
   group('网络面板切换', () {
     const key = SettingsNetworkRepository.tmdbCredentialKey;
-    SettingsController controller(
-      _WidgetCredentialVault vault, {
-      NetworkConnectivityProbe? probe,
-    }) {
+    SettingsController controller(_WidgetCredentialVault vault, {NetworkConnectivityProbe? probe}) {
       final root = TestStorageRoot('.dart_tool/konata-settings-page-switch');
       final db = KonataDatabaseBundle.openInMemory();
       addTearDown(db.close);
@@ -343,7 +239,7 @@ void main() {
         photosStorage: PhotosStorage(storageRoot: root),
         backupFilePort: _FakeBackupFilePort(),
         urlOpener: _FakeUrlOpener(),
-        diagnosticLog: _StubLog(),
+        diagnosticLog: DiagnosticLogStore(),
         storageRoot: root,
         connectivityProbeOverride: probe,
       );
@@ -358,9 +254,7 @@ void main() {
             theme: KonataTheme.darkTheme(),
             home: Scaffold(
               body: SingleChildScrollView(
-                child: state == null
-                    ? const SizedBox.shrink()
-                    : SettingsNetworkPanel(controller: state),
+                child: state == null ? const SizedBox.shrink() : SettingsNetworkPanel(controller: state),
               ),
             ),
           ),
@@ -402,10 +296,7 @@ void main() {
         expect(vault.mutations, [key]);
         expect(shown, 'next');
         expect(state.networkConfig.credential, 'next');
-        expect(
-          state.networkConfig.tmdbBackupApiBase,
-          'https://edited.invalid/v1',
-        );
+        expect(state.networkConfig.tmdbBackupApiBase, 'https://edited.invalid/v1');
       });
 
       testWidgets('无效草稿重进后仍可编辑，重新读取才恢复上次有效值 $size', (tester) async {
@@ -425,14 +316,8 @@ void main() {
         expect(find.textContaining('地址未保存'), findsOneWidget);
         await show(tester, null);
         await show(tester, state);
-        expect(
-          tester.widget<EditableText>(address).controller.text,
-          'invalid-draft',
-        );
-        expect(
-          tester.widget<EditableText>(credential).controller.text,
-          'draft',
-        );
+        expect(tester.widget<EditableText>(address).controller.text, 'invalid-draft');
+        expect(tester.widget<EditableText>(credential).controller.text, 'draft');
         expect(await state.waitForNetworkSaves(), isFalse);
         expect(vault.mutations, isEmpty);
         await tester.ensureVisible(find.text('重新读取'));
@@ -440,10 +325,7 @@ void main() {
         await tester.tap(find.text('重新读取'));
         await tester.pumpAndSettle();
         expect(tester.widget<EditableText>(address).controller.text, previous);
-        expect(
-          tester.widget<EditableText>(credential).controller.text,
-          'original',
-        );
+        expect(tester.widget<EditableText>(credential).controller.text, 'original');
         expect(await state.waitForNetworkSaves(), isTrue);
       });
 
@@ -532,9 +414,7 @@ void main() {
   });
 
   for (final success in [true, false]) {
-    testWidgets('自动保存仍在写入时测速，${success ? '等新配置生效再发起一次' : '写入失败不使用旧配置'}', (
-      tester,
-    ) async {
+    testWidgets('自动保存仍在写入时测速，${success ? '等新配置生效再发起一次' : '写入失败不使用旧配置'}', (tester) async {
       const tmdb = SettingsNetworkRepository.tmdbCredentialKey;
       final vault = _WidgetCredentialVault()
         ..values[tmdb] = 'fixture-old'
@@ -572,9 +452,7 @@ void main() {
   }
 
   for (final duringSave in [false, true]) {
-    testWidgets('网络配置${duringSave ? '写入期间' : '生效后'}清除旧测速结果，迟到的旧响应也不再显示', (
-      tester,
-    ) async {
+    testWidgets('网络配置${duringSave ? '写入期间' : '生效后'}清除旧测速结果，迟到的旧响应也不再显示', (tester) async {
       final gate = Completer<void>();
       final client = _StubHttpClient();
       final probes = <String>[];
@@ -583,11 +461,7 @@ void main() {
       await showNetworkPanel(tester, vault, client, (target) async {
         probes.add(target);
         if (target == NetworkProbeTargets.tmdbImage) await gate.future;
-        return ConnectivityReport(
-          reachable: true,
-          latencyMs: 1,
-          statusSummary: '旧测速-$target',
-        );
+        return ConnectivityReport(reachable: true, latencyMs: 1, statusSummary: '旧测速-$target');
       });
       await tester.tap(find.byKey(const ValueKey('probe_tmdb_api')));
       await tester.pumpAndSettle();
@@ -599,10 +473,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(image);
       await tester.pump();
-      expect(probes, [
-        NetworkProbeTargets.tmdbApi,
-        NetworkProbeTargets.tmdbImage,
-      ]);
+      expect(probes, [NetworkProbeTargets.tmdbApi, NetworkProbeTargets.tmdbImage]);
       await tester.enterText(find.byType(EditableText).first, 'fixture-new');
       await tester.pump(KonataTheme.settingsAutoSaveDebounce);
       expect(client.config.credential, duringSave ? '' : 'fixture-new');
@@ -616,41 +487,11 @@ void main() {
   }
 
   for (final (label, size, width, platform, target) in [
-    (
-      '手机竖屏',
-      const Size(375.4, 834.5),
-      375.4,
-      KonataPlatform.androidPhone,
-      TargetPlatform.android,
-    ),
-    (
-      '平板竖屏内容栏',
-      const Size(812.8, 1219.2),
-      460.0,
-      KonataPlatform.androidTablet,
-      TargetPlatform.android,
-    ),
-    (
-      '平板分屏窄栏',
-      const Size(812.8, 1219.2),
-      290.0,
-      KonataPlatform.androidTablet,
-      TargetPlatform.android,
-    ),
-    (
-      '平板横屏内容栏',
-      const Size(1219.2, 812.8),
-      900.0,
-      KonataPlatform.androidTablet,
-      TargetPlatform.android,
-    ),
-    (
-      'Windows 最小窗口内容栏',
-      const Size(947, 613.5),
-      600.0,
-      KonataPlatform.windows,
-      TargetPlatform.windows,
-    ),
+    ('手机竖屏', const Size(375.4, 834.5), 375.4, KonataPlatform.androidPhone, TargetPlatform.android),
+    ('平板竖屏内容栏', const Size(812.8, 1219.2), 460.0, KonataPlatform.androidTablet, TargetPlatform.android),
+    ('平板分屏窄栏', const Size(812.8, 1219.2), 290.0, KonataPlatform.androidTablet, TargetPlatform.android),
+    ('平板横屏内容栏', const Size(1219.2, 812.8), 900.0, KonataPlatform.androidTablet, TargetPlatform.android),
+    ('Windows 最小窗口内容栏', const Size(947, 613.5), 600.0, KonataPlatform.windows, TargetPlatform.windows),
   ]) {
     testWidgets('刮削网络卡头完整可读及操作可达 $label', (tester) async {
       debugDefaultTargetPlatformOverride = target;
@@ -672,7 +513,7 @@ void main() {
         photosStorage: PhotosStorage(storageRoot: TestStorageRoot(dir.path)),
         backupFilePort: _FakeBackupFilePort(),
         urlOpener: _FakeUrlOpener(),
-        diagnosticLog: _StubLog(),
+        diagnosticLog: DiagnosticLogStore(),
         navigator: _StubNavigator(),
         currentPlatform: platform,
         storageRoot: TestStorageRoot(dir.path),
@@ -705,16 +546,9 @@ void main() {
         final para = tester.renderObject<RenderParagraph>(text);
         expect(para.didExceedMaxLines, isFalse, reason: '$label / $title 不应截断');
         for (var i = 0; i < title.length; i++) {
-          expect(
-            para.getBoxesForSelection(
-              TextSelection(baseOffset: i, extentOffset: i + 1),
-            ),
-            isNotEmpty,
-          );
+          expect(para.getBoxesForSelection(TextSelection(baseOffset: i, extentOffset: i + 1)), isNotEmpty);
         }
-        final card = find
-            .ancestor(of: text, matching: find.byType(KonataSurfaceCard))
-            .first;
+        final card = find.ancestor(of: text, matching: find.byType(KonataSurfaceCard)).first;
         final button = find.descendant(of: card, matching: find.text(action));
         expect(button, findsOneWidget);
         expect(tester.getRect(button).overlaps(tester.getRect(text)), isFalse);
@@ -748,7 +582,7 @@ void main() {
       photosStorage: PhotosStorage(storageRoot: TestStorageRoot(dir.path)),
       backupFilePort: _FakeBackupFilePort(),
       urlOpener: _FakeUrlOpener(),
-      diagnosticLog: _StubLog(),
+      diagnosticLog: DiagnosticLogStore(),
       navigator: _StubNavigator(),
       currentPlatform: KonataPlatform.androidPhone,
       storageRoot: TestStorageRoot(dir.path),
@@ -843,7 +677,7 @@ void main() {
       photosStorage: PhotosStorage(storageRoot: TestStorageRoot(tempDir.path)),
       backupFilePort: backupPort,
       urlOpener: urlOpener,
-      diagnosticLog: _StubLog(),
+      diagnosticLog: DiagnosticLogStore(),
       navigator: _StubNavigator(),
       currentPlatform: KonataPlatform.windows,
       storageRoot: TestStorageRoot(tempDir.path),
@@ -870,11 +704,7 @@ void main() {
       _buildHarness(
         deps: deps,
         toastCtrl: toastCtrl,
-        child:
-            featureSettingsManifest.navSections.single.viewBuilder(
-                  const ViewSlotContext(),
-                )
-                as Widget,
+        child: featureSettingsManifest.navSections.single.viewBuilder(const ViewSlotContext()) as Widget,
       ),
     );
     await tester.pumpAndSettle();
@@ -907,9 +737,7 @@ void main() {
     expect(find.text('流光氛围画布'), findsOneWidget);
     expect(materials, isEmpty);
 
-    await tester.tap(
-      find.byKey(const ValueKey('settings_ambient_canvas_switch')),
-    );
+    await tester.tap(find.byKey(const ValueKey('settings_ambient_canvas_switch')));
     await tester.pumpAndSettle();
     expect(ambients, equals(<bool>[true]));
 
@@ -940,9 +768,7 @@ void main() {
   });
 
   testWidgets('手机端按平台过滤桌面专属分区、隐藏窗口材质并支持二级页面推入与返回', (tester) async {
-    final tempDir = Directory.systemTemp.createTempSync(
-      'konata_settings_phone_',
-    );
+    final tempDir = Directory.systemTemp.createTempSync('konata_settings_phone_');
     addTearDown(() {
       if (tempDir.existsSync()) {
         tempDir.deleteSync(recursive: true);
@@ -962,7 +788,7 @@ void main() {
       photosStorage: PhotosStorage(storageRoot: TestStorageRoot(tempDir.path)),
       backupFilePort: _FakeBackupFilePort(),
       urlOpener: _FakeUrlOpener(),
-      diagnosticLog: _StubLog(),
+      diagnosticLog: DiagnosticLogStore(),
       navigator: _StubNavigator(),
       currentPlatform: KonataPlatform.androidPhone,
       storageRoot: TestStorageRoot(tempDir.path),
@@ -997,13 +823,7 @@ void main() {
     final toastCtrl = KonataToastController();
     addTearDown(toastCtrl.dispose);
 
-    await tester.pumpWidget(
-      _buildHarness(
-        deps: deps,
-        toastCtrl: toastCtrl,
-        child: const SettingsPage(),
-      ),
-    );
+    await tester.pumpWidget(_buildHarness(deps: deps, toastCtrl: toastCtrl, child: const SettingsPage()));
     await tester.pumpAndSettle();
 
     // 桌面独占扩展项必须被严格过滤。
@@ -1030,9 +850,7 @@ void main() {
   });
 
   testWidgets('兼容旧深链 storage 并支持刮削网络测速与自定义图片清理弹窗', (tester) async {
-    final tempDir = Directory.systemTemp.createTempSync(
-      'konata_settings_deep_',
-    );
+    final tempDir = Directory.systemTemp.createTempSync('konata_settings_deep_');
     addTearDown(() {
       if (tempDir.existsSync()) {
         tempDir.deleteSync(recursive: true);
@@ -1042,13 +860,10 @@ void main() {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
 
-    final photosStorage = PhotosStorage(
-      storageRoot: TestStorageRoot(tempDir.path),
-    );
+    final photosStorage = PhotosStorage(storageRoot: TestStorageRoot(tempDir.path));
     final photosRoot = await photosStorage.resolveRootDirectory();
-    final orphanThumb = File(
-      p.join(photosRoot.path, '已移除旧作 [orphan_1]', 'thumbnails', 'ep01.jpg'),
-    )..createSync(recursive: true);
+    final orphanThumb = File(p.join(photosRoot.path, '已移除旧作 [orphan_1]', 'thumbnails', 'ep01.jpg'))
+      ..createSync(recursive: true);
     orphanThumb.writeAsBytesSync(List<int>.filled(1024, 5));
 
     final deps = FeatureSettingsDependencies(
@@ -1059,16 +874,12 @@ void main() {
       photosStorage: photosStorage,
       backupFilePort: _FakeBackupFilePort(),
       urlOpener: _FakeUrlOpener(),
-      diagnosticLog: _StubLog(),
+      diagnosticLog: DiagnosticLogStore(),
       navigator: _StubNavigator(),
       currentPlatform: KonataPlatform.windows,
       storageRoot: TestStorageRoot(tempDir.path),
-      connectivityProbeOverride: (targetId) async => ConnectivityReport(
-        reachable: true,
-        latencyMs: 42,
-        resolvedAddress: targetId,
-        statusSummary: '官方直连成功 (42ms)',
-      ),
+      connectivityProbeOverride: (targetId) async =>
+          ConnectivityReport(reachable: true, latencyMs: 42, resolvedAddress: targetId, statusSummary: '官方直连成功 (42ms)'),
     );
 
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
@@ -1092,11 +903,8 @@ void main() {
     // 后台文件遍历由独立线程完成，界面动画结束时真实文件读取可能还在继续。
     Future<void> waitForPhotos() async {
       final deadline = Stopwatch()..start();
-      while (find.text('统计中...').evaluate().isNotEmpty &&
-          deadline.elapsed < const Duration(seconds: 5)) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 5)),
-        );
+      while (find.text('统计中...').evaluate().isNotEmpty && deadline.elapsed < const Duration(seconds: 5)) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
         await tester.pump();
       }
       await tester.pumpAndSettle();
@@ -1111,9 +919,7 @@ void main() {
     expect(find.text('打开 photos 文件夹'), findsOneWidget);
 
     // 打开「自定义图片清理」弹窗并执行精确清理。
-    await tester.tap(
-      find.byKey(const ValueKey('settings_photos_custom_cleanup_button')),
-    );
+    await tester.tap(find.byKey(const ValueKey('settings_photos_custom_cleanup_button')));
     await tester.pumpAndSettle();
     expect(find.text('自定义图片清理'), findsOneWidget);
     expect(find.text('残留目录'), findsOneWidget);
@@ -1145,40 +951,27 @@ void main() {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
 
-    final viewports =
-        <
-          ({
-            String label,
-            Size size,
-            TargetPlatform target,
-            KonataPlatform platform,
-          })
-        >[
-          (
-            label: '手机竖屏',
-            size: const Size(390, 780),
-            target: TargetPlatform.android,
-            platform: KonataPlatform.androidPhone,
-          ),
-          (
-            label: '手机横屏',
-            size: const Size(780, 390),
-            target: TargetPlatform.android,
-            platform: KonataPlatform.androidPhone,
-          ),
-          (
-            label: '平板横屏',
-            size: const Size(1024, 700),
-            target: TargetPlatform.android,
-            platform: KonataPlatform.androidTablet,
-          ),
-          (
-            label: '桌面宽屏',
-            size: const Size(1440, 900),
-            target: TargetPlatform.windows,
-            platform: KonataPlatform.windows,
-          ),
-        ];
+    final viewports = <({String label, Size size, TargetPlatform target, KonataPlatform platform})>[
+      (
+        label: '手机竖屏',
+        size: const Size(390, 780),
+        target: TargetPlatform.android,
+        platform: KonataPlatform.androidPhone,
+      ),
+      (
+        label: '手机横屏',
+        size: const Size(780, 390),
+        target: TargetPlatform.android,
+        platform: KonataPlatform.androidPhone,
+      ),
+      (
+        label: '平板横屏',
+        size: const Size(1024, 700),
+        target: TargetPlatform.android,
+        platform: KonataPlatform.androidTablet,
+      ),
+      (label: '桌面宽屏', size: const Size(1440, 900), target: TargetPlatform.windows, platform: KonataPlatform.windows),
+    ];
 
     for (final vp in viewports) {
       debugDefaultTargetPlatformOverride = vp.target;
@@ -1190,36 +983,24 @@ void main() {
         scopedPrefs: ScopedPrefsStore(db.userState),
         secureStorage: InMemorySecureStorage(),
         httpClient: _StubHttpClient(),
-        photosStorage: PhotosStorage(
-          storageRoot: TestStorageRoot(tempDir.path),
-        ),
+        photosStorage: PhotosStorage(storageRoot: TestStorageRoot(tempDir.path)),
         backupFilePort: _FakeBackupFilePort(),
         urlOpener: _FakeUrlOpener(),
-        diagnosticLog: _StubLog(),
+        diagnosticLog: DiagnosticLogStore(),
         navigator: _StubNavigator(),
         currentPlatform: vp.platform,
         storageRoot: TestStorageRoot(tempDir.path),
       );
       final toastCtrl = KonataToastController();
 
-      await tester.pumpWidget(
-        _buildHarness(
-          deps: deps,
-          toastCtrl: toastCtrl,
-          child: const SettingsPage(),
-        ),
-      );
+      await tester.pumpWidget(_buildHarness(deps: deps, toastCtrl: toastCtrl, child: const SettingsPage()));
       await tester.pumpAndSettle();
 
       if (vp.platform == KonataPlatform.androidPhone) {
         for (final label in const <String>['外观', '显示与存储', '刮削与网络', '关于']) {
           await tester.tap(find.text(label));
           await tester.pumpAndSettle();
-          expect(
-            tester.takeException(),
-            isNull,
-            reason: '${vp.label} 进入「$label」不应发生溢出或异常',
-          );
+          expect(tester.takeException(), isNull, reason: '${vp.label} 进入「$label」不应发生溢出或异常');
           await tester.tap(find.byKey(const ValueKey('settings_detail_back')));
           await tester.pumpAndSettle();
         }
@@ -1227,11 +1008,7 @@ void main() {
         for (final label in const <String>['外观', '显示与存储', '刮削与网络', '关于']) {
           await tester.tap(find.text(label));
           await tester.pumpAndSettle();
-          expect(
-            tester.takeException(),
-            isNull,
-            reason: '${vp.label} 切换「$label」不应发生溢出或异常',
-          );
+          expect(tester.takeException(), isNull, reason: '${vp.label} 切换「$label」不应发生溢出或异常');
         }
       }
 

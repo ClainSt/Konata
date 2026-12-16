@@ -9,13 +9,7 @@ import '../tokens/konata_typography.dart';
 /// 四个一级页面共享标题语义、边距和最小行高，附加控件不足宽度时自然换行。
 class KonataPageHeader extends StatelessWidget {
   /// 创建统一一级页头。
-  const KonataPageHeader({
-    super.key,
-    required this.title,
-    this.badge,
-    this.actions = const [],
-    this.searchContent,
-  });
+  const KonataPageHeader({super.key, required this.title, this.badge, this.actions = const [], this.searchContent});
 
   /// 一级标题。
   final String title;
@@ -38,27 +32,18 @@ class KonataPageHeader extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= wideBreakpoint;
-        final horizontal = wide
-            ? KonataTheme.pageHorizontalPadding
-            : KonataAdaptiveTokens.horizontalInset;
+        final horizontal = wide ? KonataTheme.pageHorizontalPadding : KonataAdaptiveTokens.horizontalInset;
         final top =
             (wide ? KonataTheme.pageHeaderTopSpacing : KonataAdaptiveTokens.safeGap) +
             KonataTopClearanceScope.of(context);
-        final bottom = wide
-            ? KonataTheme.pageHeaderBottomSpacing
-            : KonataAdaptiveTokens.safeGap;
+        final bottom = wide ? KonataTheme.pageHeaderBottomSpacing : KonataAdaptiveTokens.safeGap;
         final minHeight = KonataAdaptiveTokens.isAndroid
             ? KonataAdaptiveTokens.touchTarget
             : KonataTheme.pageHeaderHeight;
 
         Widget alignInRow(Widget child) => ConstrainedBox(
           constraints: BoxConstraints(minHeight: minHeight),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            widthFactor: 1,
-            heightFactor: 1,
-            child: child,
-          ),
+          child: Align(alignment: Alignment.centerLeft, widthFactor: 1, heightFactor: 1, child: child),
         );
 
         return Padding(
@@ -101,9 +86,7 @@ class KonataPageHeader extends StatelessWidget {
                           runSpacing: 8,
                           alignment: WrapAlignment.end,
                           crossAxisAlignment: WrapCrossAlignment.start,
-                          children: [
-                            for (final action in actions) alignInRow(action),
-                          ],
+                          children: [for (final action in actions) alignInRow(action)],
                         ),
                     ],
                   ),

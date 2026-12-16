@@ -12,12 +12,7 @@ import '../data/video_playback_preferences.dart';
 import '../data/video_session_models.dart';
 
 /// 视频播放器发往全站统一居中胶囊的瞬态提示载荷（递增序号确保重复文案可再次弹出）。
-typedef VideoTransientNotice = ({
-  int seq,
-  String message,
-  bool isError,
-  Duration duration,
-});
+typedef VideoTransientNotice = ({int seq, String message, bool isError, Duration duration});
 
 /// 内置视频播放控制器显式注入运行环境（完全隔离状态管理容器，便于无宿主单元测试）。
 final class VideoPlaybackEnvironment {
@@ -201,11 +196,7 @@ class VideoPlaybackState {
 
   /// 创建尚未加载剧集前的占位状态。
   factory VideoPlaybackState.idle(WorkId workId) {
-    final fallbackEp = EpisodeRecord(
-      id: EpisodeId.trusted('pending:${workId.value}'),
-      workId: workId,
-      seasonNumber: 1,
-    );
+    final fallbackEp = EpisodeRecord(id: EpisodeId.trusted('pending:${workId.value}'), workId: workId, seasonNumber: 1);
     final fallbackVar = MediaVariantRecord(
       id: VariantId.trusted('pending:${workId.value}'),
       workId: workId,
@@ -235,8 +226,7 @@ class VideoPlaybackState {
 
   /// 缩窗在途时先预布局，避免原生视口先于宿主响应缩小而溢出。
   final bool desktopMiniLayoutPending;
-  VideoMiniMode get layoutMiniMode =>
-      desktopMiniLayoutPending ? VideoMiniMode.desktop : miniMode;
+  VideoMiniMode get layoutMiniMode => desktopMiniLayoutPending ? VideoMiniMode.desktop : miniMode;
   final WorkRecord? currentWork;
   final VideoWorkBundle? currentBundle;
   final EpisodeRecord currentEpisode;
@@ -357,15 +347,13 @@ class VideoPlaybackState {
       isPlaying: isPlaying ?? this.isPlaying,
       isClosing: isClosing ?? this.isClosing,
       miniMode: miniMode ?? this.miniMode,
-      desktopMiniLayoutPending:
-          desktopMiniLayoutPending ?? this.desktopMiniLayoutPending,
+      desktopMiniLayoutPending: desktopMiniLayoutPending ?? this.desktopMiniLayoutPending,
       currentWork: currentWork ?? this.currentWork,
       currentBundle: currentBundle ?? this.currentBundle,
       currentEpisode: currentEpisode ?? this.currentEpisode,
       currentVariant: currentVariant ?? this.currentVariant,
       textureId: clearTextureId ? null : (textureId ?? this.textureId),
-      windowsUnderlayActive:
-          windowsUnderlayActive ?? this.windowsUnderlayActive,
+      windowsUnderlayActive: windowsUnderlayActive ?? this.windowsUnderlayActive,
       renderBackend: renderBackend ?? this.renderBackend,
       adapterName: adapterName ?? this.adapterName,
       durationSeconds: durationSeconds ?? this.durationSeconds,
@@ -383,8 +371,7 @@ class VideoPlaybackState {
       chapters: chapters ?? this.chapters,
       subtitles: subtitles ?? this.subtitles,
       audioTracks: audioTracks ?? this.audioTracks,
-      availableAudioDevices:
-          availableAudioDevices ?? this.availableAudioDevices,
+      availableAudioDevices: availableAudioDevices ?? this.availableAudioDevices,
       availableShaders: availableShaders ?? this.availableShaders,
       subtitleDelaySeconds: subtitleDelaySeconds ?? this.subtitleDelaySeconds,
       audioDelaySeconds: audioDelaySeconds ?? this.audioDelaySeconds,
@@ -392,18 +379,12 @@ class VideoPlaybackState {
       activeSubtitleSubsetState: clearActiveSubtitleSubsetState
           ? null
           : (activeSubtitleSubsetState ?? this.activeSubtitleSubsetState),
-      isApplyingCloudSubset:
-          isApplyingCloudSubset ?? this.isApplyingCloudSubset,
+      isApplyingCloudSubset: isApplyingCloudSubset ?? this.isApplyingCloudSubset,
       trackMemory: trackMemory ?? this.trackMemory,
-      activeSkipWindow: clearSkipWindow
-          ? null
-          : (activeSkipWindow ?? this.activeSkipWindow),
-      transientNotice: clearTransientNotice
-          ? null
-          : (transientNotice ?? this.transientNotice),
+      activeSkipWindow: clearSkipWindow ? null : (activeSkipWindow ?? this.activeSkipWindow),
+      transientNotice: clearTransientNotice ? null : (transientNotice ?? this.transientNotice),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
-      isCompletedCurrentEpisode:
-          isCompletedCurrentEpisode ?? this.isCompletedCurrentEpisode,
+      isCompletedCurrentEpisode: isCompletedCurrentEpisode ?? this.isCompletedCurrentEpisode,
       hwdecForcedSoftwareReason: clearHwdecReason
           ? null
           : (hwdecForcedSoftwareReason ?? this.hwdecForcedSoftwareReason),

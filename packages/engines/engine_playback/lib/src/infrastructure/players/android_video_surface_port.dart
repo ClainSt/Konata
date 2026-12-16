@@ -3,12 +3,7 @@ import 'dart:async';
 /// Android 根窗口底层（Underlay）硬件表面变化快照。
 class AndroidSurfaceDescriptor {
   /// 创建 Android 表面状态快照。
-  const AndroidSurfaceDescriptor({
-    required this.wid,
-    required this.width,
-    required this.height,
-    required this.hdrPeak,
-  });
+  const AndroidSurfaceDescriptor({required this.wid, required this.width, required this.height, required this.hdrPeak});
 
   /// 绑定给 `libmpv` `wid` 选项的 `MediaKitAndroidHelper` 全局引用句柄。
   final int wid;

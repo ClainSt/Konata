@@ -22,12 +22,7 @@ void main() {
           final bgmOnly = action == '番组刷新';
           for (final name in ['a', 'b']) {
             await repo.upsertMediaSource(
-              MediaSource(
-                id: name,
-                kind: MediaSourceKind.local,
-                label: name,
-                location: 'D:/模拟/$name',
-              ),
+              MediaSource(id: name, kind: MediaSourceKind.local, label: name, location: 'D:/模拟/$name'),
             );
           }
           final work = Work(
@@ -40,22 +35,10 @@ void main() {
             scrapeStatus: ScrapeStatus.matched,
           );
           await repo.upsertWork(work);
-          await repo.upsertWork(
-            const Work(
-              id: 'other',
-              title: '独立条目',
-              scrapeStatus: ScrapeStatus.matched,
-            ),
-          );
+          await repo.upsertWork(const Work(id: 'other', title: '独立条目', scrapeStatus: ScrapeStatus.matched));
           for (final i in [1, 2]) {
             await repo.upsertEpisode(
-              Episode(
-                id: 'ep$i',
-                workId: 'work',
-                seasonNumber: 1,
-                episodeNumber: i,
-                title: '原第$i话',
-              ),
+              Episode(id: 'ep$i', workId: 'work', seasonNumber: 1, episodeNumber: i, title: '原第$i话'),
             );
           }
           final expected = <MediaVariant>[];
@@ -151,13 +134,7 @@ void main() {
                 return jsonResponse({
                   'season_number': 1,
                   'episodes': [
-                    for (final i in [1, 2])
-                      {
-                        'id': 100 + i,
-                        'season_number': 1,
-                        'episode_number': i,
-                        'name': '正式第$i话',
-                      },
+                    for (final i in [1, 2]) {'id': 100 + i, 'season_number': 1, 'episode_number': i, 'name': '正式第$i话'},
                   ],
                 });
               }
@@ -174,14 +151,7 @@ void main() {
                 return jsonResponse({
                   'total': 2,
                   'data': [
-                    for (final i in [1, 2])
-                      {
-                        'id': 880 + i,
-                        'ep': i,
-                        'sort': i,
-                        'type': 0,
-                        'name_cn': '正式第$i话',
-                      },
+                    for (final i in [1, 2]) {'id': 880 + i, 'ep': i, 'sort': i, 'type': 0, 'name_cn': '正式第$i话'},
                   ],
                 });
               }
@@ -202,24 +172,16 @@ void main() {
               case '改绑':
                 await pipeline.rebindWorkToTmdb('work', 123, TmdbMediaType.tv);
               case '重置映射':
-                await pipeline.resetWorkFieldsToAuto('work', {
-                  WorkResetField.mappings,
-                });
+                await pipeline.resetWorkFieldsToAuto('work', {WorkResetField.mappings});
               default:
-                await pipeline.autoBindOrBackfillWorkTmdb(
-                  'work',
-                  interactive: true,
-                );
+                await pipeline.autoBindOrBackfillWorkTmdb('work', interactive: true);
             }
           } catch (e) {
             error = e;
           }
           if (fail) {
             expect(error.toString(), contains(mode));
-            expect(
-              (await repo.findWorkById('work'))!.hasSameScrapeState(work),
-              isTrue,
-            );
+            expect((await repo.findWorkById('work'))!.hasSameScrapeState(work), isTrue);
           } else {
             expect(error, isNull);
           }
@@ -229,18 +191,12 @@ void main() {
           expect(await repo.getPlaybacksByWork('other'), isEmpty);
           for (final record in history) {
             final i = record.variantId == 'a-file' ? 1 : 2;
-            expect(
-              record.episodeId,
-              (await repo.findVariantById(record.variantId))?.episodeId,
-            );
+            expect(record.episodeId, (await repo.findVariantById(record.variantId))?.episodeId);
             expect(record.positionSeconds, 400 + i);
             expect(record.episodeNumber, fail ? original(i) : i);
             expect(record.isCompleted, i == 2);
           }
-          final actual = [
-            ...await repo.getVariantsByWork('work'),
-            ...await repo.getVariantsByWork('other'),
-          ];
+          final actual = [...await repo.getVariantsByWork('work'), ...await repo.getVariantsByWork('other')];
           List<String> summary(List<MediaVariant> values) =>
               (values
                   .map(
@@ -262,18 +218,13 @@ void main() {
                   .toList()
                 ..sort());
           expect(summary(actual), summary(expected));
-          final episodes = {
-            for (final ep in await repo.getEpisodesByWork('work')) ep.id: ep,
-          };
+          final episodes = {for (final ep in await repo.getEpisodesByWork('work')) ep.id: ep};
           for (final v in actual.where((v) => v.workId == 'work')) {
             expect(v.mappingLocked, fail && action == '重置映射');
             final number = samePath || v.sourceId == 'a' ? 1 : 2;
             final index = fail ? original(number) : number;
             expect(episodes[v.episodeId]?.episodeNumber, index);
-            expect(
-              episodes[v.episodeId]?.title,
-              fail ? '原第$index话' : '正式第$index话',
-            );
+            expect(episodes[v.episodeId]?.title, fail ? '原第$index话' : '正式第$index话');
           }
         });
       }

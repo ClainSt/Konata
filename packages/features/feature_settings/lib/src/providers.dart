@@ -90,12 +90,9 @@ final class FeatureSettingsDependencies {
 }
 
 /// 通用设置模块宿主依赖注入入口；必须在根 `ProviderScope` 覆盖。
-final featureSettingsDependenciesProvider =
-    Provider<FeatureSettingsDependencies>((ref) {
-      throw UnimplementedError(
-        '必须在宿主根 ProviderScope 覆盖 featureSettingsDependenciesProvider',
-      );
-    });
+final featureSettingsDependenciesProvider = Provider<FeatureSettingsDependencies>((ref) {
+  throw UnimplementedError('必须在宿主根 ProviderScope 覆盖 featureSettingsDependenciesProvider');
+});
 
 /// 通用设置控制器提供者。
 final settingsControllerProvider = Provider<SettingsController>((ref) {

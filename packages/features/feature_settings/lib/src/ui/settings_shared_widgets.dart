@@ -4,12 +4,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 /// 设置页统一 38×38 柔光前缀图标盒（供关于等卡片行统一复用）。
 class KonataSettingsLeadingBox extends StatelessWidget {
   /// 创建前缀图标盒。
-  const KonataSettingsLeadingBox({
-    super.key,
-    required this.child,
-    this.backgroundColor,
-    this.borderColor,
-  });
+  const KonataSettingsLeadingBox({super.key, required this.child, this.backgroundColor, this.borderColor});
 
   /// 居中展示的图标或微标文本。
   final Widget child;

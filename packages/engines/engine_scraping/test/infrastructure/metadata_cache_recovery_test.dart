@@ -13,11 +13,7 @@ http.Response _ok(Object body) => http.Response.bytes(
 
 KonataHttpClient _client(MockClientHandler handle) {
   final client = KonataHttpClient(
-    config: const KonataNetworkConfig(
-      credential: 'fixture',
-      bangumiBackupApiBase: '',
-      tmdbBackupApiBase: '',
-    ),
+    config: const KonataNetworkConfig(credential: 'fixture', bangumiBackupApiBase: '', tmdbBackupApiBase: ''),
     scheduler: PriorityHttpScheduler(maxRetries: 0),
     httpClient: MockClient(handle),
   );
@@ -43,71 +39,70 @@ void main() {
   ];
 
   // 先经历一次故障，再使用相同实例、相同键验证恢复和成功后的复用。
-  for (final (index, (name, invalid, valid))
-      in <(String, http.Response, Object)>[
-        ('分集', http.Response('', 503), episodes),
-        (
-          '分集',
-          _ok({
-            'data': [
-              {'id': '坏编号'},
-            ],
-          }),
-          episodes,
-        ),
-        (
-          '分集',
-          _ok({
-            'data': [
-              {'id': 25, 'subject_id': 75},
-            ],
-          }),
-          episodes,
-        ),
-        ('分集', _ok({'total': 2}), episodes),
-        ('关联', http.Response('', 502), related),
-        ('关联', _ok({'error': '繁忙'}), related),
-        (
-          '搜索',
-          http.Response('<html>', 200),
-          {
-            'data': [detail],
-          },
-        ),
-        (
-          '搜索',
-          _ok({
-            'data': [
-              {'id': 0},
-            ],
-          }),
-          {
-            'data': [detail],
-          },
-        ),
-        ('详情', _ok({'id': 99, 'name': '错误作品'}), detail),
-        ('详情', _ok({'error': '繁忙'}), detail),
-        (
-          '剧集搜索',
-          _ok({'error': '繁忙'}),
-          {
-            'results': [detail],
-          },
-        ),
-        ('剧集详情', http.Response('{', 200), detail),
-        ('剧集详情', _ok({'id': 99, 'name': '错误作品'}), detail),
-        ('季度', _ok({'season_number': 2, 'episodes': <Object?>[]}), season),
-        ('季度', _ok({'season_number': 1}), season),
-        (
-          '季度',
-          _ok({
-            'episodes': [
-              {'season_number': 2, 'episode_number': 1},
-            ],
-          }),
-          season,
-        ),
-      ].indexed) {
+  for (final (index, (name, invalid, valid)) in <(String, http.Response, Object)>[
+    ('分集', http.Response('', 503), episodes),
+    (
+      '分集',
+      _ok({
+        'data': [
+          {'id': '坏编号'},
+        ],
+      }),
+      episodes,
+    ),
+    (
+      '分集',
+      _ok({
+        'data': [
+          {'id': 25, 'subject_id': 75},
+        ],
+      }),
+      episodes,
+    ),
+    ('分集', _ok({'total': 2}), episodes),
+    ('关联', http.Response('', 502), related),
+    ('关联', _ok({'error': '繁忙'}), related),
+    (
+      '搜索',
+      http.Response('<html>', 200),
+      {
+        'data': [detail],
+      },
+    ),
+    (
+      '搜索',
+      _ok({
+        'data': [
+          {'id': 0},
+        ],
+      }),
+      {
+        'data': [detail],
+      },
+    ),
+    ('详情', _ok({'id': 99, 'name': '错误作品'}), detail),
+    ('详情', _ok({'error': '繁忙'}), detail),
+    (
+      '剧集搜索',
+      _ok({'error': '繁忙'}),
+      {
+        'results': [detail],
+      },
+    ),
+    ('剧集详情', http.Response('{', 200), detail),
+    ('剧集详情', _ok({'id': 99, 'name': '错误作品'}), detail),
+    ('季度', _ok({'season_number': 2, 'episodes': <Object?>[]}), season),
+    ('季度', _ok({'season_number': 1}), season),
+    (
+      '季度',
+      _ok({
+        'episodes': [
+          {'season_number': 2, 'episode_number': 1},
+        ],
+      }),
+      season,
+    ),
+  ].indexed) {
     test('故障响应不污染后续缓存 $name 第 $index 例', () async {
       var calls = 0;
       final client = _client((_) async => ++calls == 1 ? invalid : _ok(valid));
@@ -124,10 +119,7 @@ void main() {
           priority: RequestPriority.background,
         )).firstOrNull?.title,
         '剧集详情' => (await tmdb.getWorkDetail(73, TmdbMediaType.tv))?.title,
-        '季度' => (await tmdb.getSeasonDetail(
-          73,
-          1,
-        ))?.episodes.firstOrNull?.title,
+        '季度' => (await tmdb.getSeasonDetail(73, 1))?.episodes.firstOrNull?.title,
         _ => throw StateError('未知用例'),
       };
       Object? firstError;

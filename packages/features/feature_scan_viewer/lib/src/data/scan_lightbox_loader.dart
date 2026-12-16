@@ -76,8 +76,7 @@ final class ScanLightboxMemoryWindow {
   static const int defaultMaxTotalBytes = 96 * 1024 * 1024;
 
   /// 默认单帧安全上限（64 MiB）。
-  static const int defaultMaxSingleFrameBytes =
-      KonataNetworkConfig.maxScanFullImageBytes;
+  static const int defaultMaxSingleFrameBytes = KonataNetworkConfig.maxScanFullImageBytes;
 
   /// 创建灯箱有界内存滑窗。
   ScanLightboxMemoryWindow({
@@ -96,8 +95,7 @@ final class ScanLightboxMemoryWindow {
   /// 可选最大条数限制（未指定时仅受 [maxTotalBytes] 约束）。
   final int? maxEntries;
 
-  final LinkedHashMap<String, ScanMemoryWindowEntry> _entries =
-      LinkedHashMap<String, ScanMemoryWindowEntry>();
+  final LinkedHashMap<String, ScanMemoryWindowEntry> _entries = LinkedHashMap<String, ScanMemoryWindowEntry>();
   static const _historyLimit = 256;
   final _evictedHistory = ListQueue<String>();
 
@@ -118,8 +116,7 @@ final class ScanLightboxMemoryWindow {
   bool get isEmpty => _entries.isEmpty;
 
   /// 按最近淘汰顺序记录的变体标识列表（便于单测与诊断观测）。
-  List<String> get evictedVariantIds =>
-      List<String>.unmodifiable(_evictedHistory);
+  List<String> get evictedVariantIds => List<String>.unmodifiable(_evictedHistory);
 
   /// 判断指定变体是否在滑窗中（不改变访问序）。
   bool contains(String variantId) => _entries.containsKey(variantId);
@@ -138,9 +135,7 @@ final class ScanLightboxMemoryWindow {
 
   /// 固定页和即将插入的图片都必须保留。预读时先判断能否同时容纳，避免无效下载。
   bool canStore(String variantId, int byteLength, {String? pinnedVariantId}) {
-    final pinned = variantId == pinnedVariantId
-        ? null
-        : _entries[pinnedVariantId];
+    final pinned = variantId == pinnedVariantId ? null : _entries[pinnedVariantId];
     final limit = maxEntries;
     return byteLength <= maxSingleFrameBytes &&
         byteLength + (pinned?.byteLength ?? 0) <= maxTotalBytes &&
@@ -150,20 +145,12 @@ final class ScanLightboxMemoryWindow {
   /// 写入条目并在超出 [maxTotalBytes] 或 [maxEntries] 时按最远距离淘汰旧条目。
   ///
   /// 单图超限或无法与固定页共存时，只释放被拒绝的新图，不驱逐已有缓存。
-  bool put(
-    ScanMemoryWindowEntry entry, {
-    int? currentIndex,
-    String? pinnedVariantId,
-  }) {
+  bool put(ScanMemoryWindowEntry entry, {int? currentIndex, String? pinnedVariantId}) {
     if (identical(_entries[entry.variantId], entry)) {
       get(entry.variantId);
       return true;
     }
-    if (!canStore(
-      entry.variantId,
-      entry.byteLength,
-      pinnedVariantId: pinnedVariantId,
-    )) {
+    if (!canStore(entry.variantId, entry.byteLength, pinnedVariantId: pinnedVariantId)) {
       _invokeEvict(entry);
       return false;
     }
@@ -178,8 +165,7 @@ final class ScanLightboxMemoryWindow {
     _totalBytes += entry.byteLength;
 
     final focusIndex = currentIndex ?? entry.pageIndex;
-    while ((_totalBytes > maxTotalBytes ||
-            (maxEntries != null && _entries.length > maxEntries!)) &&
+    while ((_totalBytes > maxTotalBytes || (maxEntries != null && _entries.length > maxEntries!)) &&
         _entries.length > 1) {
       final victimKey = _selectFurthestVictimKey(
         focusIndex: focusIndex,
@@ -229,8 +215,7 @@ final class ScanLightboxMemoryWindow {
 
     // `LinkedHashMap` 按插入/访问时间从旧到新排列，严格大于时替换即可在同距下优先淘汰最久未用项。
     for (final item in _entries.values) {
-      if (item.variantId == pinnedVariantId ||
-          item.variantId == justInsertedVariantId) {
+      if (item.variantId == pinnedVariantId || item.variantId == justInsertedVariantId) {
         continue;
       }
       final distance = (item.pageIndex - focusIndex).abs();
@@ -279,10 +264,7 @@ final class ScanLightboxLoader {
   final int maxFullImageBytes;
 
   /// 按单帧安全上限流式读取单张扫图原图字节至内存；超限或不支持字节流时抛出 [StateError]。
-  ScanImageLoadHandle startLoad({
-    required MediaVariant variant,
-    required MediaSourceView source,
-  }) {
+  ScanImageLoadHandle startLoad({required MediaVariant variant, required MediaSourceView source}) {
     final stream = ScanImageStream(
       gatewayFactory: gatewayFactory,
       source: source,
@@ -306,9 +288,7 @@ final class ScanLightboxLoader {
         return await stream.future;
       } catch (error) {
         if (error is StateError) rethrow;
-        throw StateError(
-          SourceAccessErrorClassifier.toChineseMessage(error, source.kind),
-        );
+        throw StateError(SourceAccessErrorClassifier.toChineseMessage(error, source.kind));
       }
     }
 
@@ -316,18 +296,12 @@ final class ScanLightboxLoader {
   }
 
   /// 异步校验本地原图是否存在并返回规范绝对路径（仅桌面端外部看图调用，零磁盘写入）。
-  Future<String?> resolveExistingLocalPath({
-    required MediaVariant variant,
-    required MediaSourceView source,
-  }) async {
+  Future<String?> resolveExistingLocalPath({required MediaVariant variant, required MediaSourceView source}) async {
     if (!MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
       return null;
     }
     if (variant.sourceId != source.id.value) return null;
-    final path = LocalSourceGateway.resolveWithinRoot(
-      source.location,
-      variant.relativePath,
-    );
+    final path = LocalSourceGateway.resolveWithinRoot(source.location, variant.relativePath);
     if (path == null) return null;
     try {
       // 共享目录离线时也不阻塞界面线程。

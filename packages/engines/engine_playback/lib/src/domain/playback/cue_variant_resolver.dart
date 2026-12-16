@@ -19,8 +19,7 @@ abstract final class CueVariantResolver {
     required MediaVariantRecord fallbackInitial,
   }) {
     final rawFileRef = cueTrack.fileName.trim();
-    if (rawFileRef.isNotEmpty &&
-        !CueTrack.isSafeRelativeFileReference(rawFileRef)) {
+    if (rawFileRef.isNotEmpty && !CueTrack.isSafeRelativeFileReference(rawFileRef)) {
       return null;
     }
     final fileReference = rawFileRef.replaceAll('\\', '/');
@@ -33,8 +32,7 @@ abstract final class CueVariantResolver {
       }
       final declaredStem = p.basenameWithoutExtension(declared);
       for (final candidate in audioVariantsInDir) {
-        if (p.basenameWithoutExtension(candidate.fileName.toLowerCase()) ==
-            declaredStem) {
+        if (p.basenameWithoutExtension(candidate.fileName.toLowerCase()) == declaredStem) {
           return candidate;
         }
       }
@@ -47,12 +45,8 @@ abstract final class CueVariantResolver {
     }
     // 多音频文件但 CUE 指向的文件缺失时，不能错误挑选首个文件。
     if (declared.isNotEmpty && audioVariantsInDir.isEmpty) {
-      final dir = p.posix.dirname(
-        cueVariant.relativePath.replaceAll('\\', '/'),
-      );
-      final rel = dir == '.'
-          ? cueTrack.fileName.trim()
-          : '$dir/${cueTrack.fileName.trim()}';
+      final dir = p.posix.dirname(cueVariant.relativePath.replaceAll('\\', '/'));
+      final rel = dir == '.' ? cueTrack.fileName.trim() : '$dir/${cueTrack.fileName.trim()}';
       return MediaVariantRecord(
         id: VariantId('${cueVariant.id.value}::audio_file'),
         workId: cueVariant.workId,
@@ -75,15 +69,9 @@ abstract final class CueVariantResolver {
     if (cueVariantsInDir.isEmpty) {
       return null;
     }
-    final audioStem = p
-        .basenameWithoutExtension(audioVariant.fileName)
-        .trim()
-        .toLowerCase();
+    final audioStem = p.basenameWithoutExtension(audioVariant.fileName).trim().toLowerCase();
     for (final cue in cueVariantsInDir) {
-      final cueStem = p
-          .basenameWithoutExtension(cue.fileName)
-          .trim()
-          .toLowerCase();
+      final cueStem = p.basenameWithoutExtension(cue.fileName).trim().toLowerCase();
       if (cueStem == audioStem) {
         return cue;
       }
@@ -92,10 +80,7 @@ abstract final class CueVariantResolver {
       return cueVariantsInDir.first;
     }
     for (final cue in cueVariantsInDir) {
-      final cueStem = p
-          .basenameWithoutExtension(cue.fileName)
-          .trim()
-          .toLowerCase();
+      final cueStem = p.basenameWithoutExtension(cue.fileName).trim().toLowerCase();
       if (cueStem.isEmpty) {
         continue;
       }
@@ -104,12 +89,8 @@ abstract final class CueVariantResolver {
           if (other.id == audioVariant.id) {
             return false;
           }
-          final otherStem = p
-              .basenameWithoutExtension(other.fileName)
-              .trim()
-              .toLowerCase();
-          return otherStem.startsWith(cueStem) ||
-              cueStem.startsWith(otherStem);
+          final otherStem = p.basenameWithoutExtension(other.fileName).trim().toLowerCase();
+          return otherStem.startsWith(cueStem) || cueStem.startsWith(otherStem);
         });
         if (!ambiguous) {
           return cue;
@@ -120,8 +101,7 @@ abstract final class CueVariantResolver {
   }
 
   /// 判断文件名是否为 `.cue` 分轨清单文件。
-  static bool isCueSheetFile(String name) =>
-      KonataMediaExtensions.isCueSheetFile(name);
+  static bool isCueSheetFile(String name) => KonataMediaExtensions.isCueSheetFile(name);
 
   /// 判断音频文件名词干是否属于无具体语义的泛化抓轨镜像名（如 `CDImage`）。
   static bool isGenericDiscImageStem(String stem) {
@@ -129,6 +109,5 @@ abstract final class CueVariantResolver {
   }
 
   /// 统一用于 CD 队列和 CUE 物理媒体匹配的音频扩展名（引用领域单一权威白名单）。
-  static bool isPlayableAudioFile(String name) =>
-      KonataMediaExtensions.isPlayableAudioFile(name);
+  static bool isPlayableAudioFile(String name) => KonataMediaExtensions.isPlayableAudioFile(name);
 }

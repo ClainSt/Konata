@@ -4,11 +4,7 @@ import 'player_tracking_isolates.dart';
 
 /// 进度持久化回调签名。
 typedef PlaybackProgressPersistCallback =
-    Future<void> Function(
-      int positionSeconds,
-      int durationSeconds, {
-      required bool isFinal,
-    });
+    Future<void> Function(int positionSeconds, int durationSeconds, {required bool isFinal});
 
 /// MPV 命名管道查询客户端抽象（默认走后台 Isolate Win32 FFI，单元测试可注入轻量 Mock）。
 abstract interface class MpvPipeClient {
@@ -30,11 +26,8 @@ class Win32MpvPipeClient implements MpvPipeClient {
 /// 播放器秒级进度采样防抖、定期节流落库与退出最终快照状态机（MPV / PotPlayer 共用）。
 class PlaybackProgressStabilizer {
   /// 创建进度防抖状态机。
-  PlaybackProgressStabilizer({
-    required this.startSeconds,
-    required this.persistInterval,
-    required this.onPersist,
-  }) : _seekSettled = startSeconds <= 5;
+  PlaybackProgressStabilizer({required this.startSeconds, required this.persistInterval, required this.onPersist})
+    : _seekSettled = startSeconds <= 5;
 
   /// 起播跳转秒数（>5 秒时用于启用前 5 次 0 秒瞬态保护窗口）。
   final int startSeconds;
@@ -83,8 +76,7 @@ class PlaybackProgressStabilizer {
     _lastValidDur = dur;
 
     final now = DateTime.now();
-    if (pos != _lastPersistedPos &&
-        now.difference(_lastPersistAt) >= persistInterval) {
+    if (pos != _lastPersistedPos && now.difference(_lastPersistAt) >= persistInterval) {
       _lastPersistedPos = pos;
       _lastPersistAt = now;
       await _enqueuePersist(pos, dur, isFinal: false);
@@ -105,14 +97,8 @@ class PlaybackProgressStabilizer {
     return null;
   }
 
-  Future<void> _enqueuePersist(
-    int pos,
-    int dur, {
-    required bool isFinal,
-  }) {
-    final next = _persistChain.then(
-      (_) => onPersist(pos, dur, isFinal: isFinal),
-    );
+  Future<void> _enqueuePersist(int pos, int dur, {required bool isFinal}) {
+    final next = _persistChain.then((_) => onPersist(pos, dur, isFinal: isFinal));
     _persistChain = next.catchError((_) {});
     return next;
   }
@@ -187,10 +173,7 @@ class MpvIpcTracker {
     }
     final options = <String>[
       '--input-ipc-server=$pipePath',
-      if (cleanTitle != null && cleanTitle.isNotEmpty) ...[
-        '--force-media-title=$cleanTitle',
-        '--title=$cleanTitle',
-      ],
+      if (cleanTitle != null && cleanTitle.isNotEmpty) ...['--force-media-title=$cleanTitle', '--title=$cleanTitle'],
       ?startArg,
       if (subtitlePaths.isNotEmpty) '--sub-files=${subtitlePaths.join(';')}',
     ];
@@ -227,9 +210,7 @@ class MpvIpcTracker {
           pipePath: pipePath,
           pollInterval: pollInterval,
           onSnapshot: (snap) {
-            unawaited(
-              stabilizer.accept(snap.positionSeconds, snap.durationSeconds),
-            );
+            unawaited(stabilizer.accept(snap.positionSeconds, snap.durationSeconds));
           },
         );
         await exitCodeFuture;
@@ -244,14 +225,8 @@ class MpvIpcTracker {
     final timer = Timer.periodic(pollInterval, (_) {
       if (!running) return;
       unawaited(() async {
-        final rawPos = await pipeClient.queryNumericProperty(
-          pipePath,
-          'time-pos',
-        );
-        final rawDur = await pipeClient.queryNumericProperty(
-          pipePath,
-          'duration',
-        );
+        final rawPos = await pipeClient.queryNumericProperty(pipePath, 'time-pos');
+        final rawDur = await pipeClient.queryNumericProperty(pipePath, 'duration');
         if (rawPos == null || rawDur == null) return;
         await stabilizer.accept(rawPos.round(), rawDur.round());
       }());

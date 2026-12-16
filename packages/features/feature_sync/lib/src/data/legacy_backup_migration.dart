@@ -15,8 +15,7 @@ import 'sync_models.dart';
 
 /// 本机已索引 CUE 的只读解析结果，不含源凭据。
 typedef LegacyCueTrack = ({int number, String title, String fileName});
-typedef LegacyCueReader =
-    Future<List<LegacyCueTrack>?> Function(String cueVariantId);
+typedef LegacyCueReader = Future<List<LegacyCueTrack>?> Function(String cueVariantId);
 
 /// 将可无损识别的旧版快照转换为新版归档；只允许宿主核验已索引的 CUE。
 /// 未覆盖的语义一律阻止转换；非空目录仅允许安全复用和独立新增。
@@ -24,8 +23,7 @@ final class LegacyBackupMigration {
   const LegacyBackupMigration._();
 
   /// 判断是否为旧版快照信封，而非新版分片归档。
-  static bool isLegacy(Object? decoded) =>
-      decoded is Map && decoded['schema'] == 'konata.sync.snapshot.v1';
+  static bool isLegacy(Object? decoded) => decoded is Map && decoded['schema'] == 'konata.sync.snapshot.v1';
 
   /// 完整校验旧快照并构造独立的新版归档。
   static Future<KonataBackupArchive> convert(
@@ -43,40 +41,22 @@ final class LegacyBackupMigration {
     final payload = requireLegacyBackupObject(root['payload'], '载荷');
     final expected = root['payloadSha256'];
     // 黄金源采用保留字段顺序的 JSON 摘要，不使用新版的键排序算法。
-    if (expected !=
-        sha256.convert(utf8.encode(jsonEncode(payload))).toString()) {
+    if (expected != sha256.convert(utf8.encode(jsonEncode(payload))).toString()) {
       failLegacyBackup('旧版 SHA-256 校验失败');
     }
-    _onlyKeys(payload, {
-      'playbackEntries',
-      'workOverrides',
-      'tombstones',
-      'preferences',
-      'libraryCatalog',
-    }, '载荷');
+    _onlyKeys(payload, {'playbackEntries', 'workOverrides', 'tombstones', 'preferences', 'libraryCatalog'}, '载荷');
     final device = _string(root['deviceId'], '设备标识');
     final exportedAt = _integer(root['exportedAtMs'], '导出时间');
     final slices = <SyncSlicePayload>[];
     void add(String id, Map<String, Object?> data) => slices.add(
-      SyncSlicePayload(
-        sliceId: id,
-        schemaVersion: 1,
-        exportedAtMs: exportedAt,
-        sourceDeviceId: device,
-        data: data,
-      ),
+      SyncSlicePayload(sliceId: id, schemaVersion: 1, exportedAtMs: exportedAt, sourceDeviceId: device, data: data),
     );
 
     final playbackTombstones = <Map<String, Object?>>[];
     final workTombstones = <String, int>{};
     final overrideTombstones = <String, int>{};
     for (final row in _rows(payload['tombstones'], '删除墓碑')) {
-      _onlyKeys(row, {
-        'entityKey',
-        'entityType',
-        'deletedAtMs',
-        'deviceId',
-      }, '删除墓碑');
+      _onlyKeys(row, {'entityKey', 'entityType', 'deletedAtMs', 'deviceId'}, '删除墓碑');
       final key = _string(row['entityKey'], '删除墓碑标识');
       final deletedAt = _integer(row['deletedAtMs'], '删除时间');
       if (deletedAt == 0) failLegacyBackup('删除时间无效');
@@ -86,8 +66,7 @@ final class LegacyBackupMigration {
           playbackTombstones.add(row);
         case 'work_catalog':
           // 黄金源删除作品时按作品 ID 与全部身份键各写一条墓碑。
-          final validPrefix =
-              key.startsWith('work_id::') || key.startsWith('work_catalog::');
+          final validPrefix = key.startsWith('work_id::') || key.startsWith('work_catalog::');
           if (!validPrefix || key.endsWith('::')) {
             failLegacyBackup('作品删除墓碑标识无效');
           }
@@ -127,10 +106,7 @@ final class LegacyBackupMigration {
     final Map<String, Object?> catalog;
     var deletedAliases = <String>{};
     if (version == 2) {
-      catalog = _convertCatalog(
-        requireLegacyBackupObject(payload['libraryCatalog'], '完整目录'),
-        device,
-      );
+      catalog = _convertCatalog(requireLegacyBackupObject(payload['libraryCatalog'], '完整目录'), device);
       _applyWorkTombstones(catalog, workTombstones);
       _checkMirroredOverrides(overrides, catalog);
       _prepareCatalogMerge(localCatalog, catalog);
@@ -153,21 +129,9 @@ final class LegacyBackupMigration {
         if (!_rowAliases(row).any(deletedAliases.contains)) row,
     ];
     if (playbacks.isNotEmpty || playbackTombstones.isNotEmpty) {
-      final active = await _convertPlaybacks(
-        playbacks,
-        catalog,
-        device,
-        localCatalog,
-        readCue,
-      );
+      final active = await _convertPlaybacks(playbacks, catalog, device, localCatalog, readCue);
       add(PlaybackHistorySyncSlice.id, {
-        'records': await _mergePlaybackTombstones(
-          active,
-          playbackTombstones,
-          catalog,
-          device,
-          deletedAliases,
-        ),
+        'records': await _mergePlaybackTombstones(active, playbackTombstones, catalog, device, deletedAliases),
       });
     }
     if (slices.isEmpty) failLegacyBackup('旧文件没有可恢复的有效数据');
@@ -181,20 +145,10 @@ final class LegacyBackupMigration {
     );
   }
 
-  static const _catalogKeys = [
-    'mediaSources',
-    'seriesGroups',
-    'works',
-    'episodes',
-    'variants',
-    'ignoredFolders',
-  ];
+  static const _catalogKeys = ['mediaSources', 'seriesGroups', 'works', 'episodes', 'variants', 'ignoredFolders'];
 
   /// 复用唯一且同账号的媒体源，并按完整身份链对齐语义一致的目录实体。
-  static void _prepareCatalogMerge(
-    Map<String, Object?> local,
-    Map<String, Object?> incoming,
-  ) {
+  static void _prepareCatalogMerge(Map<String, Object?> local, Map<String, Object?> incoming) {
     final localSources = _rows(local['mediaSources'], '媒体源');
     final sourceRemap = <String, String>{};
     final sources = <Map<String, Object?>>[];
@@ -202,8 +156,7 @@ final class LegacyBackupMigration {
       final source = SyncLibrarySourceItem.tryFromJson(row)!;
       final matches = localSources.where((item) {
         final candidate = SyncLibrarySourceItem.tryFromJson(item)!;
-        return candidate.id == source.id ||
-            candidate.normalizedLocationKey == source.normalizedLocationKey;
+        return candidate.id == source.id || candidate.normalizedLocationKey == source.normalizedLocationKey;
       }).toList();
       if (matches.isEmpty) {
         sourceRemap[source.id] = source.id;
@@ -218,10 +171,7 @@ final class LegacyBackupMigration {
           candidate.normalizedLocationKey != source.normalizedLocationKey ||
           (candidate.username ?? '') != (source.username ?? '') ||
           (candidate.kind != MediaSourceKind.local &&
-              (uri == null ||
-                  uri.userInfo.isNotEmpty ||
-                  uri.hasQuery ||
-                  uri.hasFragment))) {
+              (uri == null || uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment))) {
         failLegacyBackup('媒体源地址、账号或删除状态冲突，需人工复核');
       }
       sourceRemap[source.id] = candidate.id;
@@ -235,23 +185,15 @@ final class LegacyBackupMigration {
           {
             ...row,
             'sourceId': sourceRemap[row['sourceId']]!,
-            if (key == 'ignoredFolders')
-              'id': '${sourceRemap[row['sourceId']]}::${row['relativePath']}',
+            if (key == 'ignoredFolders') 'id': '${sourceRemap[row['sourceId']]}::${row['relativePath']}',
           },
       ];
     }
 
-    bool sameEntity(
-      Map<String, Object?> existing,
-      Map<String, Object?> remote,
-    ) {
+    bool sameEntity(Map<String, Object?> existing, Map<String, Object?> remote) {
       if (existing['deletedAtMs'] != remote['deletedAtMs']) return false;
       for (final entry in remote.entries) {
-        if ({
-          'updatedAtMs',
-          'createdAtMs',
-          'sourceDeviceId',
-        }.contains(entry.key)) {
+        if ({'updatedAtMs', 'createdAtMs', 'sourceDeviceId'}.contains(entry.key)) {
           continue;
         }
         if (entry.key == 'secondaryWorkKeys') {
@@ -261,18 +203,14 @@ final class LegacyBackupMigration {
           }
           continue;
         }
-        if (SyncSanitizer.canonicalJsonEncode(existing[entry.key]) !=
-            SyncSanitizer.canonicalJsonEncode(entry.value)) {
+        if (SyncSanitizer.canonicalJsonEncode(existing[entry.key]) != SyncSanitizer.canonicalJsonEncode(entry.value)) {
           return false;
         }
       }
       return true;
     }
 
-    Map<String, Set<Object?>> index(
-      String kind,
-      Iterable<String> Function(Map<String, Object?>) keys,
-    ) {
+    Map<String, Set<Object?>> index(String kind, Iterable<String> Function(Map<String, Object?>) keys) {
       final result = <String, Set<Object?>>{};
       for (final row in _rows(local[kind], kind)) {
         for (final key in keys(row)) {
@@ -290,8 +228,7 @@ final class LegacyBackupMigration {
       }
     }
 
-    Iterable<String> workKeys(Map<String, Object?> row) =>
-        SyncLibraryWorkItem.tryFromJson(row)!.allWorkKeys;
+    Iterable<String> workKeys(Map<String, Object?> row) => SyncLibraryWorkItem.tryFromJson(row)!.allWorkKeys;
     Iterable<String> pathKeys(Map<String, Object?> row) sync* {
       yield '${row['sourceId']}::${SyncSanitizer.normalizeRelativePath(row['relativePath'] as String).toLowerCase()}';
     }
@@ -358,14 +295,9 @@ final class LegacyBackupMigration {
               failLegacyBackup('不同主键的已删除目录实体不能自动对齐');
             }
             if (key == 'works') {
-              final localStrong = workKeys(
-                match,
-              ).where(_strongWorkIdentity).toSet();
-              final remoteStrong = workKeys(
-                row,
-              ).where(_strongWorkIdentity).toSet();
-              if (!remoteStrong.any(localStrong.contains) ||
-                  !remoteStrong.every(localStrong.contains)) {
+              final localStrong = workKeys(match).where(_strongWorkIdentity).toSet();
+              final remoteStrong = workKeys(row).where(_strongWorkIdentity).toSet();
+              if (!remoteStrong.any(localStrong.contains) || !remoteStrong.every(localStrong.contains)) {
                 failLegacyBackup('作品缺少一致的强身份，需人工复核');
               }
             }
@@ -397,9 +329,7 @@ final class LegacyBackupMigration {
         // 历史恢复仅凭逻辑身份；本机额外分集/版本可能令目标不再唯一。
         if (existing.any(
           (row) =>
-              row['deletedAtMs'] == null &&
-              matchedWorkIds.contains(row['workId']) &&
-              !claimedIds.contains(row['id']),
+              row['deletedAtMs'] == null && matchedWorkIds.contains(row['workId']) && !claimedIds.contains(row['id']),
         )) {
           failLegacyBackup('已有作品包含未对齐的分集或媒体版本，需人工复核');
         }
@@ -408,13 +338,9 @@ final class LegacyBackupMigration {
     }
   }
 
-  static bool _strongWorkIdentity(String key) =>
-      key.startsWith('tmdb:') || key.startsWith('bgm:');
+  static bool _strongWorkIdentity(String key) => key.startsWith('tmdb:') || key.startsWith('bgm:');
 
-  static Map<String, Object?> _convertCatalog(
-    Map<String, Object?> raw,
-    String device,
-  ) {
+  static Map<String, Object?> _convertCatalog(Map<String, Object?> raw, String device) {
     _onlyKeys(raw, _catalogKeys.toSet(), '完整目录');
     final result = <String, Object?>{};
     final ids = <String, Set<String>>{};
@@ -440,17 +366,11 @@ final class LegacyBackupMigration {
             if (source == null || source.kind == MediaSourceKind.cloudDrive) {
               failLegacyBackup('媒体源类型或地址不能转换');
             }
-            final checked = SourceLocationValidator.validate(
-              source.kind,
-              source.location,
-            );
+            final checked = SourceLocationValidator.validate(source.kind, source.location);
             if (!checked.isValid) failLegacyBackup('媒体源地址无效');
             if (source.kind != MediaSourceKind.local) {
               final uri = Uri.tryParse((item['location'] ?? '').toString().trim());
-              if (uri == null ||
-                  uri.userInfo.isNotEmpty ||
-                  uri.hasQuery ||
-                  uri.hasFragment) {
+              if (uri == null || uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment) {
                 failLegacyBackup('媒体源地址含凭据或额外参数');
               }
             }
@@ -464,8 +384,7 @@ final class LegacyBackupMigration {
             final title = SyncSanitizer.normalizeTitleKey(group.title);
             if (title.isEmpty ||
                 !seriesTitles.add(title) ||
-                (group.tmdbCollectionId != null &&
-                    !collections.add(group.tmdbCollectionId))) {
+                (group.tmdbCollectionId != null && !collections.add(group.tmdbCollectionId))) {
               failLegacyBackup('系列标识或标题重复');
             }
             normalized = group.toJson();
@@ -484,13 +403,10 @@ final class LegacyBackupMigration {
               }
             }
             final work = SyncLibraryWorkItem.tryFromJson(item);
-            if (work == null ||
-                work.title.trim().isEmpty ||
-                work.canonicalWorkKey.isEmpty) {
+            if (work == null || work.title.trim().isEmpty || work.canonicalWorkKey.isEmpty) {
               failLegacyBackup('作品身份无效');
             }
-            if (work.seriesId != null &&
-                !ids['seriesGroups']!.contains(work.seriesId)) {
+            if (work.seriesId != null && !ids['seriesGroups']!.contains(work.seriesId)) {
               failLegacyBackup('作品关联的系列不存在');
             }
             for (final alias in work.allWorkKeys.toSet()) {
@@ -502,9 +418,7 @@ final class LegacyBackupMigration {
             if (episode == null || !ids['works']!.contains(episode.workId)) {
               failLegacyBackup('分集所属作品不存在');
             }
-            final slot =
-                episode.category == EpisodeCategory.main &&
-                    episode.episodeNumber != null
+            final slot = episode.category == EpisodeCategory.main && episode.episodeNumber != null
                 ? '${episode.workId}::main::${episode.seasonNumber}::${episode.episodeNumber}::${episode.episodeNumberEnd}'
                 : '${episode.workId}::${episode.category.name}::${episode.extraType?.name}::${episode.episodeNumber}::${SyncSanitizer.normalizeTitleKey(episode.title ?? '')}';
             if (!slots.add(slot)) failLegacyBackup('逻辑分集重复');
@@ -514,17 +428,14 @@ final class LegacyBackupMigration {
             final relative = _relative(item['relativePath']);
             item['relativePath'] = relative;
             for (final subtitle
-                in item['externalSubtitles'] == null
-                    ? <Object?>[]
-                    : _list(item['externalSubtitles'], '外挂字幕')) {
+                in item['externalSubtitles'] == null ? <Object?>[] : _list(item['externalSubtitles'], '外挂字幕')) {
               _relative(subtitle);
             }
             final variant = SyncLibraryVariantItem.tryFromJson(item);
             if (variant == null ||
                 !ids['works']!.contains(variant.workId) ||
                 !ids['mediaSources']!.contains(variant.sourceId) ||
-                (variant.episodeId != null &&
-                    episodeOwners[variant.episodeId] != variant.workId)) {
+                (variant.episodeId != null && episodeOwners[variant.episodeId] != variant.workId)) {
               failLegacyBackup('媒体版本的作品、分集或媒体源关联无效');
             }
             if (variant.fileName.isEmpty ||
@@ -569,10 +480,7 @@ final class LegacyBackupMigration {
   static Map<String, Object?> _artwork(Object? raw, bool locked) {
     final path = _string(raw, '艺术图引用');
     ArtworkSource? source;
-    if (RegExp(
-      r'^/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$',
-      caseSensitive: false,
-    ).hasMatch(path)) {
+    if (RegExp(r'^/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$', caseSensitive: false).hasMatch(path)) {
       source = ArtworkSource.tmdb;
     } else {
       final uri = Uri.tryParse(path);
@@ -583,12 +491,7 @@ final class LegacyBackupMigration {
           !uri.hasFragment &&
           !uri.hasPort) {
         if (uri.host == 'image.tmdb.org') source = ArtworkSource.tmdb;
-        if ([
-          'lain.bgm.tv',
-          'bgm.tv',
-          'bangumi.tv',
-          'images.bgm.tv',
-        ].contains(uri.host)) {
+        if (['lain.bgm.tv', 'bgm.tv', 'bangumi.tv', 'images.bgm.tv'].contains(uri.host)) {
           source = ArtworkSource.bangumi;
         }
         if (['assets.fanart.tv', 'fanart.tv'].contains(uri.host)) {
@@ -597,23 +500,14 @@ final class LegacyBackupMigration {
       }
     }
     if (source == null) failLegacyBackup('艺术图来源不明确或为本机路径');
-    return RemoteArtworkRef(
-      source: source,
-      uri: path,
-      locked: locked,
-    ).toLocalJson();
+    return RemoteArtworkRef(source: source, uri: path, locked: locked).toLocalJson();
   }
 
-  static void _checkMirroredOverrides(
-    List<Map<String, Object?>> overrides,
-    Map<String, Object?> catalog,
-  ) {
+  static void _checkMirroredOverrides(List<Map<String, Object?>> overrides, Map<String, Object?> catalog) {
     final works = _rows(catalog['works'], '作品');
     final groups = _rows(catalog['seriesGroups'], '系列');
     for (final row in overrides) {
-      final matched = works
-          .where((w) => w['canonicalWorkKey'] == row['canonicalWorkKey'])
-          .toList();
+      final matched = works.where((w) => w['canonicalWorkKey'] == row['canonicalWorkKey']).toList();
       if (matched.length != 1) failLegacyBackup('整理状态无法唯一关联完整目录');
       final work = matched.single;
       // 黄金源只把整理状态应用到现存作品，已删除作品的整理状态不再生效。
@@ -623,34 +517,22 @@ final class LegacyBackupMigration {
         if (['updatedAtMs', 'sourceDeviceId'].contains(key)) continue;
         Object? existing = work[key];
         if (key == 'seriesTitle') {
-          final group = groups
-              .where((g) => g['id'] == work['seriesId'])
-              .toList();
+          final group = groups.where((g) => g['id'] == work['seriesId']).toList();
           existing = group.length == 1 ? group.single['title'] : null;
         }
         if (existing == null &&
             entry.value == false &&
-            [
-              'isManualLocked',
-              'metadataLocked',
-              'seriesLocked',
-              'isHidden',
-              'keepHidden',
-            ].contains(key)) {
+            ['isManualLocked', 'metadataLocked', 'seriesLocked', 'isHidden', 'keepHidden'].contains(key)) {
           continue;
         }
-        if (SyncSanitizer.canonicalJsonEncode(existing) !=
-            SyncSanitizer.canonicalJsonEncode(entry.value)) {
+        if (SyncSanitizer.canonicalJsonEncode(existing) != SyncSanitizer.canonicalJsonEncode(entry.value)) {
           failLegacyBackup('整理状态字段 $key 与完整目录不一致');
         }
       }
     }
   }
 
-  static bool _isOverrideSuppressed(
-    Map<String, Object?> row,
-    Map<String, int> overrideTombstones,
-  ) {
+  static bool _isOverrideSuppressed(Map<String, Object?> row, Map<String, int> overrideTombstones) {
     var latest = 0;
     for (final key in _rowAliases(row)) {
       final deletedAt = overrideTombstones['work_override::$key'] ?? 0;
@@ -662,10 +544,7 @@ final class LegacyBackupMigration {
 
   /// 按黄金源合并引擎的规则，把晚于作品更新时间的作品墓碑写成目录内的删除标记，
   /// 并同时标记该作品的分集与媒体版本。缺少实体的墓碑不能安全持久化，拒绝转换。
-  static void _applyWorkTombstones(
-    Map<String, Object?> catalog,
-    Map<String, int> workTombstones,
-  ) {
+  static void _applyWorkTombstones(Map<String, Object?> catalog, Map<String, int> workTombstones) {
     if (workTombstones.isEmpty) return;
     final works = catalog['works']! as List<Map<String, Object?>>;
     final deletedAtByWork = <String, int>{};
@@ -702,9 +581,7 @@ final class LegacyBackupMigration {
     final deleted = <String>{};
     final active = <String>{};
     for (final work in _rows(catalog['works'], '作品')) {
-      (work['deletedAtMs'] == null ? active : deleted).addAll(
-        _rowAliases(work),
-      );
+      (work['deletedAtMs'] == null ? active : deleted).addAll(_rowAliases(work));
     }
     return deleted.difference(active);
   }
@@ -712,8 +589,7 @@ final class LegacyBackupMigration {
   static Set<String> _rowAliases(Map<String, Object?> row) {
     final secondary = row['secondaryWorkKeys'];
     return {
-      if (row['canonicalWorkKey'] case final String key when key.isNotEmpty)
-        key,
+      if (row['canonicalWorkKey'] case final String key when key.isNotEmpty) key,
       if (secondary is List)
         for (final key in secondary)
           if (key is String && key.isNotEmpty) key,
@@ -765,29 +641,19 @@ final class LegacyBackupMigration {
       final isAudio = row['isAudio'];
       if (isAudio is! bool) failLegacyBackup('播放媒体类型无效');
       final primary = _string(row['canonicalWorkKey'], '播放作品身份');
-      final rawSecondary = row['secondaryWorkKeys'] == null
-          ? <Object?>[]
-          : _list(row['secondaryWorkKeys'], '辅助身份');
-      final aliases = {
-        primary,
-        for (final key in rawSecondary) _string(key, '辅助身份'),
-      };
+      final rawSecondary = row['secondaryWorkKeys'] == null ? <Object?>[] : _list(row['secondaryWorkKeys'], '辅助身份');
+      final aliases = {primary, for (final key in rawSecondary) _string(key, '辅助身份')};
       final matches = works.where((w) {
         if (w['deletedAtMs'] != null) return false;
         return aliases.contains(w['canonicalWorkKey']) ||
-            (w['secondaryWorkKeys'] is List &&
-                (w['secondaryWorkKeys']! as List).any(aliases.contains));
+            (w['secondaryWorkKeys'] is List && (w['secondaryWorkKeys']! as List).any(aliases.contains));
       }).toList();
       if (matches.length != 1) failLegacyBackup('播放记录无法唯一关联作品');
       final work = matches.single;
       final season = _integer(row['seasonNumber'], '季号');
-      final number = row['episodeNumber'] == null
-          ? null
-          : _integer(row['episodeNumber'], '集号');
+      final number = row['episodeNumber'] == null ? null : _integer(row['episodeNumber'], '集号');
       final title = _string(row['episodeTitle'], '播放标题', allowEmpty: true);
-      final workVariants = variants.where(
-        (v) => v['workId'] == work['id'] && v['deletedAtMs'] == null,
-      );
+      final workVariants = variants.where((v) => v['workId'] == work['id'] && v['deletedAtMs'] == null);
       final workId = _string(work['id'], '作品标识');
       final Map<String, Object?> variant;
       final String epId;
@@ -821,26 +687,17 @@ final class LegacyBackupMigration {
           failLegacyBackup('播放记录无法唯一关联正片分集');
         }
         final ep = eps.single;
-        final candidates = workVariants
-            .where((v) => v['episodeId'] == ep['id'])
-            .toList();
-        if (candidates.length != 1 ||
-            candidates.single['assetKind'] != 'video') {
+        final candidates = workVariants.where((v) => v['episodeId'] == ep['id']).toList();
+        if (candidates.length != 1 || candidates.single['assetKind'] != 'video') {
           failLegacyBackup('播放记录无法唯一关联物理视频版本');
         }
         variant = candidates.single;
         epId = _string(ep['id'], '分集标识');
         id = '$workId::$epId';
       }
-      final srcs = sources
-          .where(
-            (s) => s['id'] == variant['sourceId'] && s['deletedAtMs'] == null,
-          )
-          .toList();
+      final srcs = sources.where((s) => s['id'] == variant['sourceId'] && s['deletedAtMs'] == null).toList();
       if (srcs.length != 1) failLegacyBackup('播放记录媒体源不存在');
-      final kind = MediaSourceKind.values
-          .where((k) => k.name == srcs.single['kind'])
-          .singleOrNull;
+      final kind = MediaSourceKind.values.where((k) => k.name == srcs.single['kind']).singleOrNull;
       if (kind == null) failLegacyBackup('播放来源无效');
       final legacyKey = SyncSanitizer.buildPlaybackKey(
         canonicalWorkKey: primary,
@@ -881,17 +738,14 @@ final class LegacyBackupMigration {
           durationSeconds: duration,
           isCompleted: row['isCompleted'] == true,
           updatedAtMs: _integer(row['updatedAtMs'], '播放更新时间'),
-          sourceDeviceId: row['sourceDeviceId'] == null
-              ? device
-              : _string(row['sourceDeviceId'], '播放设备'),
+          sourceDeviceId: row['sourceDeviceId'] == null ? device : _string(row['sourceDeviceId'], '播放设备'),
         ).toJson(),
       );
     }
     return result;
   }
 
-  static Future<({Map<String, Object?> variant, int? track})>
-  _resolveLegacyAudio(
+  static Future<({Map<String, Object?> variant, int? track})> _resolveLegacyAudio(
     Iterable<Map<String, Object?>> workVariants,
     String title,
     int? number,
@@ -928,11 +782,7 @@ final class LegacyBackupMigration {
           cueCache[cueId] = tracks;
         }
         final numbers = <int>{};
-        final dir = p.posix.dirname(
-          SyncSanitizer.normalizeRelativePath(
-            variant['relativePath'] as String,
-          ),
-        );
+        final dir = p.posix.dirname(SyncSanitizer.normalizeRelativePath(variant['relativePath'] as String));
         for (final track in tracks) {
           final ref = track.fileName.replaceAll('\\', '/');
           if (track.number < 1 ||
@@ -951,19 +801,13 @@ final class LegacyBackupMigration {
                 (v) =>
                     v['assetKind'] == 'cdAlbum' &&
                     v['sourceId'] == variant['sourceId'] &&
-                    SyncSanitizer.normalizeRelativePath(
-                          v['relativePath'] as String,
-                        ) ==
-                        expected &&
-                    KonataMediaExtensions.isPlayableAudioFile(
-                      v['fileName'] as String,
-                    ),
+                    SyncSanitizer.normalizeRelativePath(v['relativePath'] as String) == expected &&
+                    KonataMediaExtensions.isPlayableAudioFile(v['fileName'] as String),
               )
               .toList();
           if (physical.length != 1) failLegacyBackup('本机 CUE 母轨无法唯一关联索引文件');
           referencedIds.add(physical.single['id']);
-          if (number == track.number &&
-              SyncSanitizer.normalizeTitleKey(track.title) == titleKey) {
+          if (number == track.number && SyncSanitizer.normalizeTitleKey(track.title) == titleKey) {
             matches.add((variant: physical.single, track: track.number));
           }
         }
@@ -975,16 +819,11 @@ final class LegacyBackupMigration {
         matches.add((variant: variant, track: null));
       }
     }
-    if (matches.any(
-      (match) =>
-          match.track == null && referencedIds.contains(match.variant['id']),
-    )) {
+    if (matches.any((match) => match.track == null && referencedIds.contains(match.variant['id']))) {
       failLegacyBackup('旧音频同时指向整轨文件与 CUE，无法安全区分');
     }
     if (matches.length != 1 ||
-        !KonataMediaExtensions.isPlayableAudioFile(
-          matches.single.variant['fileName']! as String,
-        )) {
+        !KonataMediaExtensions.isPlayableAudioFile(matches.single.variant['fileName']! as String)) {
       failLegacyBackup('旧音频无法按曲名唯一关联可播放文件');
     }
     return matches.single;
@@ -999,8 +838,7 @@ final class LegacyBackupMigration {
     Set<String> deletedAliases,
   ) async {
     final byId = <String, SyncPlaybackHistoryItem>{
-      for (final item in active)
-        item['id']! as String: SyncPlaybackHistoryItem.tryFromJson(item)!,
+      for (final item in active) item['id']! as String: SyncPlaybackHistoryItem.tryFromJson(item)!,
     };
     final audioByLegacyKey = {
       for (final item in byId.values)
@@ -1015,12 +853,7 @@ final class LegacyBackupMigration {
     };
     final seen = <String>{};
     for (final row in tombstones) {
-      _onlyKeys(row, {
-        'entityKey',
-        'entityType',
-        'deletedAtMs',
-        'deviceId',
-      }, '删除墓碑');
+      _onlyKeys(row, {'entityKey', 'entityType', 'deletedAtMs', 'deviceId'}, '删除墓碑');
       if (row['entityType'] != 'playback') failLegacyBackup('作品或其他旧版墓碑尚不能安全转换');
       final key = _string(row['entityKey'], '删除墓碑标识');
       final deletedAt = _integer(row['deletedAtMs'], '删除时间');
@@ -1030,17 +863,11 @@ final class LegacyBackupMigration {
       if (audio != null) {
         if (!seen.add(audio.id)) failLegacyBackup('多个旧删除墓碑指向同一音频条目');
         if (audio.effectiveTimestampMs <= deletedAt) {
-          byId[audio.id] = audio.copyWith(
-            updatedAtMs: deletedAt,
-            sourceDeviceId: source,
-            deletedAtMs: deletedAt,
-          );
+          byId[audio.id] = audio.copyWith(updatedAtMs: deletedAt, sourceDeviceId: source, deletedAtMs: deletedAt);
         }
         continue;
       }
-      final parsed = RegExp(
-        r'^playback::(.+)::s([0-9]+)::(e[0-9]+|feature)$',
-      ).firstMatch(key);
+      final parsed = RegExp(r'^playback::(.+)::s([0-9]+)::(e[0-9]+|feature)$').firstMatch(key);
       if (parsed == null) failLegacyBackup('旧删除墓碑无法唯一关联播放条目');
       // 作品已按墓碑删除时，其播放墓碑没有可作用的现存条目。
       if (deletedAliases.contains(parsed.group(1))) continue;
@@ -1051,8 +878,7 @@ final class LegacyBackupMigration {
             'playbackKey': key,
             'canonicalWorkKey': parsed.group(1),
             'seasonNumber': int.parse(parsed.group(2)!),
-            if (number != 'feature')
-              'episodeNumber': int.parse(number.substring(1)),
+            if (number != 'feature') 'episodeNumber': int.parse(number.substring(1)),
             'isAudio': false,
             'episodeTitle': '',
             'positionSeconds': 0,
@@ -1100,8 +926,7 @@ final class LegacyBackupMigration {
   }
 
   static List<Map<String, Object?>> _rows(Object? value, String name) => [
-    for (final item in _list(value, name))
-      requireLegacyBackupObject(item, name),
+    for (final item in _list(value, name)) requireLegacyBackupObject(item, name),
   ];
 
   static String _string(Object? value, String name, {bool allowEmpty = false}) {
@@ -1116,11 +941,7 @@ final class LegacyBackupMigration {
     return value;
   }
 
-  static void _onlyKeys(
-    Map<String, Object?> map,
-    Set<String> allowed,
-    String name,
-  ) {
+  static void _onlyKeys(Map<String, Object?> map, Set<String> allowed, String name) {
     if (!map.keys.every(allowed.contains)) failLegacyBackup('$name 包含尚未映射的字段');
   }
 }

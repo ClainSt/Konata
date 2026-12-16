@@ -78,15 +78,10 @@ abstract final class ReleaseGroupWorkMerger {
       return AutomaticWorkMergeResult._();
     }
     final mediaSource = await repository.findSourceById(sourceId);
-    if (mediaSource == null ||
-        (expectedSource != null &&
-            !expectedSource.hasSameConnection(mediaSource))) {
+    if (mediaSource == null || (expectedSource != null && !expectedSource.hasSameConnection(mediaSource))) {
       return AutomaticWorkMergeResult._();
     }
-    final ignored = IgnoredSourcePaths(
-      mediaSource,
-      await repository.getIgnoredFolders(sourceId),
-    );
+    final ignored = IgnoredSourcePaths(mediaSource, await repository.getIgnoredFolders(sourceId));
 
     final eligible = <({Work work, List<MediaVariant> variants})>[];
     for (final id in candidateIds) {
@@ -98,9 +93,7 @@ abstract final class ReleaseGroupWorkMerger {
       // 严禁自动跨源归并：若目标作品本身包含其他媒体源变体，跳过以免破坏多源隔离。
       final allWorkVariants = await repository.getVariantsByWork(work.id);
       if (allWorkVariants.isEmpty ||
-          allWorkVariants.any(
-            (v) => v.sourceId != sourceId || ignored.contains(v.relativePath),
-          )) {
+          allWorkVariants.any((v) => v.sourceId != sourceId || ignored.contains(v.relativePath))) {
         continue;
       }
       eligible.add((work: work, variants: allWorkVariants));
@@ -117,13 +110,9 @@ abstract final class ReleaseGroupWorkMerger {
     for (final item in eligible) {
       List<({Work work, List<MediaVariant> variants})>? matchedCluster;
       for (final cluster in clusters) {
-        final hasStrongIdentityMatch = cluster.any(
-          (member) => _sharesStrongIdentity(member.work, item.work),
-        );
+        final hasStrongIdentityMatch = cluster.any((member) => _sharesStrongIdentity(member.work, item.work));
         if (!hasStrongIdentityMatch) continue;
-        final conflictsWithAny = cluster.any(
-          (member) => _hasIdentityConflict(member.work, item.work),
-        );
+        final conflictsWithAny = cluster.any((member) => _hasIdentityConflict(member.work, item.work));
         if (!conflictsWithAny) {
           matchedCluster = cluster;
           break;
@@ -142,8 +131,7 @@ abstract final class ReleaseGroupWorkMerger {
     for (final cluster in clusters) {
       if (isCancelled?.call() ?? false) break;
       if (cluster.length < 2) continue;
-      if (focusWorkIds != null &&
-          !cluster.any((entry) => focusWorkIds.contains(entry.work.id))) {
+      if (focusWorkIds != null && !cluster.any((entry) => focusWorkIds.contains(entry.work.id))) {
         continue;
       }
 
@@ -156,8 +144,7 @@ abstract final class ReleaseGroupWorkMerger {
         // 严禁自动吞并或删除用户已人工锁定的作品；仅允许锁定主卡作为保留目标吸收未锁定重复副本。
         if (_protected(source)) continue;
         // 连接两个身份的中间作品可能因锁定而跳过，必须以实际保留的主卡为准。
-        if (!_sharesStrongIdentity(target, source) ||
-            _hasIdentityConflict(target, source)) {
+        if (!_sharesStrongIdentity(target, source) || _hasIdentityConflict(target, source)) {
           continue;
         }
         // 源作品包含人工锁定变体时尊重用户显式归属，不自动迁移。
@@ -184,11 +171,9 @@ abstract final class ReleaseGroupWorkMerger {
     return AutomaticWorkMergeResult._(targets, issues, conflicts);
   }
 
-  static bool _protected(Work work) =>
-      work.isManualLocked || work.hasFieldLock || work.seriesLocked;
+  static bool _protected(Work work) => work.isManualLocked || work.hasFieldLock || work.seriesLocked;
 
-  static bool _locked(MediaVariant variant) =>
-      variant.workLocked || variant.mappingLocked || variant.scopeLocked;
+  static bool _locked(MediaVariant variant) => variant.workLocked || variant.mappingLocked || variant.scopeLocked;
 
   static bool _isEligibleForAutoMerge(Work work) {
     if (work.scrapeStatus != ScrapeStatus.matched) return false;
@@ -196,16 +181,13 @@ abstract final class ReleaseGroupWorkMerger {
     if (work.tmdbMediaType == TmdbMediaType.tv && work.matchedSeason == 0) {
       return false;
     }
-    final hasTmdb =
-        work.tmdbId != null && work.tmdbId! > 0 && work.tmdbMediaType != null;
+    final hasTmdb = work.tmdbId != null && work.tmdbId! > 0 && work.tmdbMediaType != null;
     final hasBangumi = work.bangumiId != null && work.bangumiId! > 0;
     return hasTmdb || hasBangumi;
   }
 
   static String? _tmdbIdentityKey(Work work) {
-    if (work.tmdbId == null ||
-        work.tmdbId! <= 0 ||
-        work.tmdbMediaType == null) {
+    if (work.tmdbId == null || work.tmdbId! <= 0 || work.tmdbMediaType == null) {
       return null;
     }
     if (work.tmdbMediaType == TmdbMediaType.tv) {
@@ -251,8 +233,7 @@ abstract final class ReleaseGroupWorkMerger {
     ({Work work, List<MediaVariant> variants}) b,
   ) {
     int metadataRank(Work w) {
-      final hasTmdb =
-          w.tmdbId != null && w.tmdbId! > 0 && w.tmdbMediaType != null;
+      final hasTmdb = w.tmdbId != null && w.tmdbId! > 0 && w.tmdbMediaType != null;
       final hasBgm = w.bangumiId != null && w.bangumiId! > 0;
       if (hasTmdb && hasBgm) return 3;
       if (hasTmdb) return 2;
@@ -284,48 +265,31 @@ abstract final class ReleaseGroupWorkMerger {
   }
 
   static Work _enrichTargetMetadata(Work target, Work source) {
-    final nextTmdbId = (target.tmdbId == null || target.tmdbId! <= 0)
-        ? source.tmdbId
-        : target.tmdbId;
+    final nextTmdbId = (target.tmdbId == null || target.tmdbId! <= 0) ? source.tmdbId : target.tmdbId;
     final nextTmdbType = target.tmdbMediaType ?? source.tmdbMediaType;
-    final nextBangumiId = (target.bangumiId == null || target.bangumiId! <= 0)
-        ? source.bangumiId
-        : target.bangumiId;
+    final nextBangumiId = (target.bangumiId == null || target.bangumiId! <= 0) ? source.bangumiId : target.bangumiId;
     final nextTvdbId = target.tvdbId ?? source.tvdbId;
     final nextSeason = target.matchedSeason ?? source.matchedSeason;
-    final nextOriginalTitle =
-        (target.metadataLocked ||
-            (target.originalTitle?.trim().isNotEmpty ?? false))
+    final nextOriginalTitle = (target.metadataLocked || (target.originalTitle?.trim().isNotEmpty ?? false))
         ? target.originalTitle
         : source.originalTitle;
-    final nextYear = (target.metadataLocked || target.year != null)
-        ? target.year
-        : source.year;
-    final nextOverview =
-        (target.metadataLocked || (target.overview?.trim().isNotEmpty ?? false))
+    final nextYear = (target.metadataLocked || target.year != null) ? target.year : source.year;
+    final nextOverview = (target.metadataLocked || (target.overview?.trim().isNotEmpty ?? false))
         ? target.overview
         : source.overview;
-    final nextPoster =
-        (target.posterLocked || (target.posterPath?.trim().isNotEmpty ?? false))
+    final nextPoster = (target.posterLocked || (target.posterPath?.trim().isNotEmpty ?? false))
         ? target.posterPath
         : source.posterPath;
-    final nextPosterFallback =
-        (target.posterLocked ||
-            (target.posterFallback?.trim().isNotEmpty ?? false))
+    final nextPosterFallback = (target.posterLocked || (target.posterFallback?.trim().isNotEmpty ?? false))
         ? target.posterFallback
         : source.posterFallback;
-    final nextBgmPoster =
-        (target.posterLocked ||
-            (target.bangumiPosterPath?.trim().isNotEmpty ?? false))
+    final nextBgmPoster = (target.posterLocked || (target.bangumiPosterPath?.trim().isNotEmpty ?? false))
         ? target.bangumiPosterPath
         : source.bangumiPosterPath;
-    final nextBackdrop =
-        (target.backdropLocked ||
-            (target.backdropPath?.trim().isNotEmpty ?? false))
+    final nextBackdrop = (target.backdropLocked || (target.backdropPath?.trim().isNotEmpty ?? false))
         ? target.backdropPath
         : source.backdropPath;
-    final nextLogo =
-        (target.logoLocked || (target.logoPath?.trim().isNotEmpty ?? false))
+    final nextLogo = (target.logoLocked || (target.logoPath?.trim().isNotEmpty ?? false))
         ? target.logoPath
         : source.logoPath;
     final nextVote = target.voteAverage ?? source.voteAverage;
@@ -368,8 +332,7 @@ abstract final class ReleaseGroupWorkMerger {
     );
   }
 
-  static Future<({Work target, Set<WorkMergeFollowUp> failures})>
-  _mergeSingleIntoTarget({
+  static Future<({Work target, Set<WorkMergeFollowUp> failures})> _mergeSingleIntoTarget({
     required LibraryRepository repository,
     required MediaSource mediaSource,
     required Work sourceWork,
@@ -392,9 +355,7 @@ abstract final class ReleaseGroupWorkMerger {
             snapshot.sourceVariants.isEmpty ||
             snapshot.targetVariants.isEmpty ||
             snapshot.sourceVariants.length != original.length ||
-            snapshot.sourceVariants.any(
-              (v) => !v.hasSameScanIdentity(original[v.id]) || _locked(v),
-            )) {
+            snapshot.sourceVariants.any((v) => !v.hasSameScanIdentity(original[v.id]) || _locked(v))) {
           throw ScrapeWorkConflict(sourceWork.id);
         }
         existingEpisodes = snapshot.targetEpisodes;
@@ -413,24 +374,18 @@ abstract final class ReleaseGroupWorkMerger {
   }
 
   static WorkRelationMergePlan _planMerge(WorkMergeSnapshot snapshot) {
-    final enrichedTarget = _enrichTargetMetadata(
-      snapshot.target,
-      snapshot.source,
-    );
+    final enrichedTarget = _enrichTargetMetadata(snapshot.target, snapshot.source);
     final sourceEpisodes = snapshot.sourceEpisodes;
     final sourceVariants = snapshot.sourceVariants;
     final targetEpisodes = snapshot.targetEpisodes;
 
-    final sourceEpById = <String, Episode>{
-      for (final ep in sourceEpisodes) ep.id: ep,
-    };
+    final sourceEpById = <String, Episode>{for (final ep in sourceEpisodes) ep.id: ep};
     final targetMainBySlot = <String, Episode>{};
     Episode? targetFeatureMain;
     for (final ep in targetEpisodes) {
       if (ep.category != EpisodeCategory.main) continue;
       if (ep.episodeNumber != null) {
-        final key =
-            'ep:${ep.seasonNumber}:${ep.episodeNumber}:${ep.episodeNumberEnd ?? ''}';
+        final key = 'ep:${ep.seasonNumber}:${ep.episodeNumber}:${ep.episodeNumberEnd ?? ''}';
         targetMainBySlot[key] = ep;
       } else {
         final key = 'feature:${ep.seasonNumber}';
@@ -445,16 +400,12 @@ abstract final class ReleaseGroupWorkMerger {
 
     for (final variant in sourceVariants) {
       if (variant.assetKind != AssetKind.video || variant.episodeId == null) {
-        variantsToUpsert.add(
-          variant.copyWith(workId: enrichedTarget.id, clearEpisodeId: true),
-        );
+        variantsToUpsert.add(variant.copyWith(workId: enrichedTarget.id, clearEpisodeId: true));
         continue;
       }
       final srcEp = sourceEpById[variant.episodeId!];
       if (srcEp == null) {
-        variantsToUpsert.add(
-          variant.copyWith(workId: enrichedTarget.id, clearEpisodeId: true),
-        );
+        variantsToUpsert.add(variant.copyWith(workId: enrichedTarget.id, clearEpisodeId: true));
         continue;
       }
 
@@ -464,8 +415,7 @@ abstract final class ReleaseGroupWorkMerger {
         targetEpisodeId = previous;
       } else if (srcEp.category == EpisodeCategory.main) {
         if (srcEp.episodeNumber != null) {
-          final slotKey =
-              'ep:${srcEp.seasonNumber}:${srcEp.episodeNumber}:${srcEp.episodeNumberEnd ?? ''}';
+          final slotKey = 'ep:${srcEp.seasonNumber}:${srcEp.episodeNumber}:${srcEp.episodeNumberEnd ?? ''}';
           final existingMain = targetMainBySlot[slotKey];
           if (existingMain != null) {
             targetEpisodeId = existingMain.id;
@@ -494,8 +444,7 @@ abstract final class ReleaseGroupWorkMerger {
         } else {
           // 剧场版 / 单部正片（episodeNumber == null）合并至目标正片单集下作为多版本变体，严禁误归入特典。
           final slotKey = 'feature:${srcEp.seasonNumber}';
-          final existingFeature =
-              targetMainBySlot[slotKey] ?? targetFeatureMain;
+          final existingFeature = targetMainBySlot[slotKey] ?? targetFeatureMain;
           if (existingFeature != null) {
             targetEpisodeId = existingFeature.id;
           } else {
@@ -538,9 +487,7 @@ abstract final class ReleaseGroupWorkMerger {
       }
 
       targetBySource[srcEp.id] = targetEpisodeId;
-      variantsToUpsert.add(
-        variant.copyWith(workId: enrichedTarget.id, episodeId: targetEpisodeId),
-      );
+      variantsToUpsert.add(variant.copyWith(workId: enrichedTarget.id, episodeId: targetEpisodeId));
     }
 
     return (
@@ -564,9 +511,7 @@ Future<Work?> findAutoMergeTargetInRepo(
   int? matchedSeason,
 }) async {
   final sourceEps = await repo.getEpisodesByWork(sourceWorkId);
-  final hasMainEpisode = sourceEps.any(
-    (e) => e.category == EpisodeCategory.main,
-  );
+  final hasMainEpisode = sourceEps.any((e) => e.category == EpisodeCategory.main);
   if (hasMainEpisode) return null;
 
   final sourceVariants = await repo.getVariantsByWork(sourceWorkId);
@@ -576,19 +521,15 @@ Future<Work?> findAutoMergeTargetInRepo(
   final candidates = <Work>[];
   for (final w in allWorks) {
     if (w.id == sourceWorkId) continue;
-    final confirmed =
-        w.scrapeStatus == ScrapeStatus.matched || w.isManualLocked;
+    final confirmed = w.scrapeStatus == ScrapeStatus.matched || w.isManualLocked;
     if (!confirmed) continue;
 
-    final matchesBgm =
-        bangumiId != null && bangumiId > 0 && w.bangumiId == bangumiId;
+    final matchesBgm = bangumiId != null && bangumiId > 0 && w.bangumiId == bangumiId;
     final matchesTmdb =
         tmdbId != null &&
         tmdbId > 0 &&
         w.tmdbId == tmdbId &&
-        (tmdbMediaType == null ||
-            w.tmdbMediaType == null ||
-            w.tmdbMediaType == tmdbMediaType) &&
+        (tmdbMediaType == null || w.tmdbMediaType == null || w.tmdbMediaType == tmdbMediaType) &&
         (tmdbMediaType == TmdbMediaType.movie ||
             matchedSeason == null ||
             w.matchedSeason == null ||
@@ -597,9 +538,7 @@ Future<Work?> findAutoMergeTargetInRepo(
     if (matchesBgm || matchesTmdb) {
       if (sourceIds.isNotEmpty) {
         final targetVariants = await repo.getVariantsByWork(w.id);
-        final sharesSameSource = targetVariants.any(
-          (v) => sourceIds.contains(v.sourceId),
-        );
+        final sharesSameSource = targetVariants.any((v) => sourceIds.contains(v.sourceId));
         if (!sharesSameSource) continue;
       }
       candidates.add(w);

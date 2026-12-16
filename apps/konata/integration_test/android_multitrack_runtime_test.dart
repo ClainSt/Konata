@@ -8,8 +8,8 @@ import 'package:konata/bootstrap/android_platform_bridges.dart';
 import 'package:konata/bootstrap/app_bootstrap.dart';
 import 'package:konata/bootstrap/host_storage_adapters.dart';
 import 'package:konata_contracts/konata_contracts.dart';
-import 'package:konata_storage/konata_storage.dart';
 
+import 'support/android_test_host.dart';
 import 'support/large_track_runtime_audit.dart';
 
 void main() {
@@ -19,9 +19,7 @@ void main() {
     expect(Platform.isAndroid, isTrue);
     const fixtureUrl = String.fromEnvironment('KONATA_ANDROID_AUDIT_URL');
     expect(fixtureUrl, startsWith('http://127.0.0.1:'));
-    final parent = Directory(
-      await (await createAndroidStorageRoot()).resolveAppRootPath(),
-    );
+    final parent = Directory(await (await createAndroidStorageRoot()).resolveAppRootPath());
     await parent.create(recursive: true);
     final root = await parent.createTemp('konata-multitrack-audit-');
     final surface = AndroidVideoSurfaceAdapter();
@@ -32,47 +30,22 @@ void main() {
     try {
       final mediaDir = Directory('${root.path}/media')..createSync();
       final media = File('${mediaDir.path}/01.mkv');
-      final response = await (await http.getUrl(
-        Uri.parse('$fixtureUrl/media/01.mkv'),
-      )).close();
+      final response = await (await http.getUrl(Uri.parse('$fixtureUrl/media/01.mkv'))).close();
       expect(response.statusCode, 200);
       await response.pipe(media.openWrite());
       final view = binding.platformDispatcher.views.first;
-      final platform =
-          view.physicalSize.shortestSide / view.devicePixelRatio >= 600
+      final platform = view.physicalSize.shortestSide / view.devicePixelRatio >= 600
           ? KonataPlatform.androidTablet
           : KonataPlatform.androidPhone;
-      boot = await KonataBootstrapContext.initialize(
-        platform: platform,
-        storageRoot: PortableStorageRootService(overrideRootPath: root.path),
-        secureStorage: InMemorySecureStorage(),
-        filePicker: const NoopFilePickerPort(),
-        backupFilePort: const NoopBackupFilePort(),
-        urlOpener: const NoopUrlOpenerPort(),
-        hostWindow: host,
-        androidSurfacePort: surface,
-        androidAudioRoutePort: route,
-        androidAudioFocusPort: AndroidAudioFocusAdapter(),
-        androidMediaSessionPort: AndroidMediaSessionAdapter(),
-        androidPipPort: AndroidPipAdapter(),
-        useInMemoryDatabases: true,
-        autoStartDetailWarmupAndBackfill: false,
-        autoStartOngoingWorksSync: false,
-      );
+      boot = await startAndroidTestHost(root, platform, host: host, surface: surface, route: route);
       final result = await auditLargeTrackRuntime(
         tester: tester,
         bootstrap: boot,
         app: KonataBootstrapApp(bootstrap: boot, platformLabel: platform.name),
         media: media,
         capture: (stage) async {
-          final shot = await (await http.getUrl(
-            Uri.parse('$fixtureUrl/capture/$stage'),
-          )).close();
-          expect(
-            shot.statusCode,
-            200,
-            reason: await utf8.decoder.bind(shot).join(),
-          );
+          final shot = await (await http.getUrl(Uri.parse('$fixtureUrl/capture/$stage'))).close();
+          expect(shot.statusCode, 200, reason: await utf8.decoder.bind(shot).join());
         },
       );
       binding.reportData = result;

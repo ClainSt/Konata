@@ -24,27 +24,15 @@ final class PhotosStorageArtworkPortAdapter implements WorkArtworkStoragePort {
       _photosStorage.renameWorkFolderIfNeeded(workId, newTitle);
 
   @override
-  Future<void> mergeWorkPhotos({
-    required String sourceWorkId,
-    required String targetWorkId,
-    String? targetTitle,
-  }) => _photosStorage.mergeWorkPhotos(
-    sourceWorkId: sourceWorkId,
-    targetWorkId: targetWorkId,
-    targetTitle: targetTitle,
-  );
+  Future<void> mergeWorkPhotos({required String sourceWorkId, required String targetWorkId, String? targetTitle}) =>
+      _photosStorage.mergeWorkPhotos(sourceWorkId: sourceWorkId, targetWorkId: targetWorkId, targetTitle: targetTitle);
 
   @override
   Future<bool> deleteManagedStill(String workId, String path) =>
-      _photosStorage.deleteManagedArtworkFile(
-        workId: workId,
-        subfolder: PhotoSubfolder.thumbnails,
-        path: path,
-      );
+      _photosStorage.deleteManagedArtworkFile(workId: workId, subfolder: PhotoSubfolder.thumbnails, path: path);
 
   @override
-  Future<void> deleteWorkPhotos(String workId) =>
-      _photosStorage.deleteWorkPhotos(workId);
+  Future<void> deleteWorkPhotos(String workId) => _photosStorage.deleteWorkPhotos(workId);
 }
 
 /// 作品详情页全部元数据、映射、艺术图、系列与合拆持久化业务执行器（零 Riverpod）。
@@ -83,20 +71,14 @@ final class DetailWorkActionsService {
   }
 
   /// 为缺少 Bangumi 评分的作品补充评分与封面，不能改变已经确认的条目。
-  Future<void> ensureWorkBangumiScore(
-    String workId, {
-    bool Function()? isCancelled,
-  }) async {
+  Future<void> ensureWorkBangumiScore(String workId, {bool Function()? isCancelled}) async {
     bool cancelled() => isCancelled?.call() ?? false;
     if (cancelled()) return;
     final work = await _repository.findWorkById(workId);
     if (cancelled() || work == null || work.bangumiScore != null) return;
     var id = work.bangumiId;
     if (id == null) {
-      if (work.tmdbId == null ||
-          work.tmdbMediaType == null ||
-          work.isManualLocked ||
-          work.metadataLocked) {
+      if (work.tmdbId == null || work.tmdbMediaType == null || work.isManualLocked || work.metadataLocked) {
         return;
       }
       try {
@@ -112,44 +94,26 @@ final class DetailWorkActionsService {
           if (ids.length > 1) return;
           id = ids.singleOrNull;
           if (id == null &&
-              index
-                  .lookupBangumiIdsByTmdb(
-                    mediaType: work.tmdbMediaType!,
-                    tmdbId: work.tmdbId!,
-                  )
-                  .isNotEmpty) {
+              index.lookupBangumiIdsByTmdb(mediaType: work.tmdbMediaType!, tmdbId: work.tmdbId!).isNotEmpty) {
             return;
           }
         }
       } catch (error) {
-        developer.log(
-          '反查 Bangumi 映射失败',
-          name: 'konata.detail_work_actions',
-          error: error,
-        );
+        developer.log('反查 Bangumi 映射失败', name: 'konata.detail_work_actions', error: error);
       }
     }
     if (cancelled()) return;
     BangumiSubjectCandidate? subject;
     if (id != null) {
       try {
-        subject = await _bangumiService.getSubjectDetail(
-          id,
-          priority: RequestPriority.interactive,
-        );
+        subject = await _bangumiService.getSubjectDetail(id, priority: RequestPriority.interactive);
       } catch (error) {
-        developer.log(
-          '读取 Bangumi 评分失败',
-          name: 'konata.detail_work_actions',
-          error: error,
-        );
+        developer.log('读取 Bangumi 评分失败', name: 'konata.detail_work_actions', error: error);
       }
     }
     if (cancelled()) return;
     if (subject == null && work.title.trim().isNotEmpty) {
-      if (id == null &&
-          (work.year == null ||
-              (work.matchedSeason != null && work.matchedSeason != 1))) {
+      if (id == null && (work.year == null || (work.matchedSeason != null && work.matchedSeason != 1))) {
         return;
       }
       try {
@@ -157,38 +121,22 @@ final class DetailWorkActionsService {
           work.title,
           priority: RequestPriority.interactive,
         );
-        subject = candidates
-            .where(
-              (item) =>
-                  id != null ? item.id == id : _sameTitleAndYear(work, item),
-            )
-            .singleOrNull;
+        subject = candidates.where((item) => id != null ? item.id == id : _sameTitleAndYear(work, item)).singleOrNull;
       } catch (error) {
-        developer.log(
-          '按标题查找 Bangumi 评分失败',
-          name: 'konata.detail_work_actions',
-          error: error,
-        );
+        developer.log('按标题查找 Bangumi 评分失败', name: 'konata.detail_work_actions', error: error);
       }
     }
     if (cancelled() || subject == null || (id != null && subject.id != id)) {
       return;
     }
-    final poster =
-        work.bangumiPosterPath ??
-        (work.posterLocked ? null : subject.posterUrl);
-    if (subject.score == null &&
-        (id == null || poster == work.bangumiPosterPath)) {
+    final poster = work.bangumiPosterPath ?? (work.posterLocked ? null : subject.posterUrl);
+    if (subject.score == null && (id == null || poster == work.bangumiPosterPath)) {
       return;
     }
     try {
       // 详情可能在后台请求期间切季、解绑或被移除。校验与更新共用同一写事务。
       await _repository.upsertWork(
-        work.copyWith(
-          bangumiId: subject.id,
-          bangumiScore: subject.score,
-          bangumiPosterPath: poster,
-        ),
+        work.copyWith(bangumiId: subject.id, bangumiScore: subject.score, bangumiPosterPath: poster),
         expected: work,
       );
     } on ScrapeWorkConflict {
@@ -200,22 +148,13 @@ final class DetailWorkActionsService {
   // 无编号时只采用标题、发行年份和载体一致的唯一候选，保留季号和副标题用于区分。
   static bool _sameTitleAndYear(Work work, BangumiSubjectCandidate candidate) {
     if (candidate.year == null || candidate.year != work.year) return false;
-    final movie = const {
-      '剧场版',
-      '劇場版',
-      '电影',
-      '映画',
-      'movie',
-    }.contains(candidate.platform?.trim().toLowerCase());
-    if (movie != (work.tmdbMediaType == TmdbMediaType.movie) ||
-        candidate.isSpecialFormat) {
+    final movie = const {'剧场版', '劇場版', '电影', '映画', 'movie'}.contains(candidate.platform?.trim().toLowerCase());
+    if (movie != (work.tmdbMediaType == TmdbMediaType.movie) || candidate.isSpecialFormat) {
       return false;
     }
-    String key(String? text) =>
-        (text ?? '').trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    String key(String? text) => (text ?? '').trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
     final titles = {key(work.title), key(work.originalTitle)}..remove('');
-    return titles.contains(key(candidate.name)) ||
-        titles.contains(key(candidate.nameCn));
+    return titles.contains(key(candidate.name)) || titles.contains(key(candidate.nameCn));
   }
 
   /// 详情页的三个编辑分区共用事务，仅在全部写入成功后刷新图片目录并通知受影响作品。
@@ -235,12 +174,7 @@ final class DetailWorkActionsService {
       final existing = await _repository.findWorkById(workId);
       if (existing == null) throw StateError('作品已移除，请关闭编辑窗口');
       if (expected != null) {
-        DetailManualEdits.checkWork(
-          expected.work,
-          existing,
-          metadata: metadata != null,
-          series: items.isNotEmpty,
-        );
+        DetailManualEdits.checkWork(expected.work, existing, metadata: metadata != null, series: items.isNotEmpty);
       }
       final lockFiles = await DetailManualEdits.planMappings(
         plan: plan,
@@ -277,11 +211,7 @@ final class DetailWorkActionsService {
       _publishWorkChanged(id, 'edited');
     }
     if (rename case final title?) {
-      await renameCommittedWorkPhotos(
-        _photosStorage.renameWorkFolderIfNeeded,
-        workId,
-        title,
-      );
+      await renameCommittedWorkPhotos(_photosStorage.renameWorkFolderIfNeeded, workId, title);
     }
   }
 
@@ -296,9 +226,7 @@ final class DetailWorkActionsService {
       tvdbId: existing.tvdbId,
       matchedSeason: existing.matchedSeason,
       title: title.trim().isEmpty ? existing.title : title.trim(),
-      originalTitle: (originalTitle ?? '').trim().isEmpty
-          ? null
-          : originalTitle!.trim(),
+      originalTitle: (originalTitle ?? '').trim().isEmpty ? null : originalTitle!.trim(),
       year: year,
       overview: (overview ?? '').trim().isEmpty ? null : overview!.trim(),
       posterPath: existing.posterPath,
@@ -354,9 +282,7 @@ final class DetailWorkActionsService {
         workId: work.id,
         workTitle: work.title,
         isPoster: isPoster || isPortraitBackdrop,
-        subfolder: (isPoster || isPortraitBackdrop)
-            ? PhotoSubfolder.posters
-            : PhotoSubfolder.backdrops,
+        subfolder: (isPoster || isPortraitBackdrop) ? PhotoSubfolder.posters : PhotoSubfolder.backdrops,
         source: source,
         cropRect: cropRect,
       ),
@@ -366,10 +292,7 @@ final class DetailWorkActionsService {
   }
 
   /// 直接导入本地透明徽标保存至 `logos/` 并锁定。
-  Future<String> saveLocalLogoArtwork({
-    required Work work,
-    required String sourceFilePath,
-  }) async {
+  Future<String> saveLocalLogoArtwork({required Work work, required String sourceFilePath}) async {
     final saved = await DetailArtworkEdits.saveLocal(
       repository: _repository,
       photos: _photosStorage,
@@ -410,10 +333,7 @@ final class DetailWorkActionsService {
     final backdrop = normalizeArtworkPathForPersist(backdropPath);
     final portrait = normalizeArtworkPathForPersist(portraitBackdropPath);
     final logo = normalizeArtworkPathForPersist(logoPath);
-    if (poster == null &&
-        backdrop == null &&
-        portrait == null &&
-        logo == null) {
+    if (poster == null && backdrop == null && portrait == null && logo == null) {
       return;
     }
     final work = expected ?? await _repository.findWorkById(workId);
@@ -430,8 +350,7 @@ final class DetailWorkActionsService {
   }
 
   /// 解除作品基础元数据锁定并恢复已绑定条目的默认值。
-  Future<Work?> resetMetadataLockToAuto(String workId) =>
-      _resetToAuto(workId, const {WorkResetField.metadata});
+  Future<Work?> resetMetadataLockToAuto(String workId) => _resetToAuto(workId, const {WorkResetField.metadata});
 
   /// 仅替换选中的艺术图，不重绑整部作品。
   Future<Work?> resetArtworkLockToAuto({
@@ -449,25 +368,14 @@ final class DetailWorkActionsService {
   }, expectedArtwork: expected);
 
   /// 解除分集映射锁并按既有绑定恢复分集，不解除文件归属锁。
-  Future<Work?> resetFileMappingsToAuto(String workId) =>
-      _resetToAuto(workId, const {WorkResetField.mappings});
+  Future<Work?> resetFileMappingsToAuto(String workId) => _resetToAuto(workId, const {WorkResetField.mappings});
 
-  Future<Work?> _resetToAuto(
-    String workId,
-    Set<WorkResetField> fields, {
-    Work? expectedArtwork,
-  }) async {
-    final result = await _scrapePipeline.resetWorkFieldsToAuto(
-      workId,
-      fields,
-      expectedArtwork: expectedArtwork,
-    );
+  Future<Work?> _resetToAuto(String workId, Set<WorkResetField> fields, {Work? expectedArtwork}) async {
+    final result = await _scrapePipeline.resetWorkFieldsToAuto(workId, fields, expectedArtwork: expectedArtwork);
     if (result != null && fields.isNotEmpty) {
       _publishWorkChanged(
         workId,
-        fields.contains(WorkResetField.mappings) || result.tmdbId == null
-            ? 'edited'
-            : 'scraped',
+        fields.contains(WorkResetField.mappings) || result.tmdbId == null ? 'edited' : 'scraped',
       );
     }
     return result;
@@ -489,16 +397,8 @@ final class DetailWorkActionsService {
   );
 
   /// 标记单个真实视频分集，保留已有版本与播放时长，不创建虚构媒体记录。
-  Future<PlaybackRecord> markEpisodeWatched(
-    String workId,
-    String episodeId, {
-    EpisodeWatchTarget? expected,
-  }) async {
-    final result = (await _repository.markEpisodesWatched(
-      workId,
-      episodeId: episodeId,
-      expected: expected,
-    )).single;
+  Future<PlaybackRecord> markEpisodeWatched(String workId, String episodeId, {EpisodeWatchTarget? expected}) async {
+    final result = (await _repository.markEpisodesWatched(workId, episodeId: episodeId, expected: expected)).single;
     if (result.changed) {
       _publishCompletion(result.record);
       _publishWorkChanged(workId, 'edited');
@@ -537,11 +437,7 @@ final class DetailWorkActionsService {
 
   /// 确认保留当前本地原名或既有元数据，解除待复核状态并加锁。
   Future<void> dismissWorkReview(String workId, {Work? expectedWork}) async {
-    await ManualWorkBinding.acceptReview(
-      _repository,
-      workId,
-      expected: expectedWork,
-    );
+    await ManualWorkBinding.acceptReview(_repository, workId, expected: expectedWork);
     _publishWorkChanged(workId, 'edited');
   }
 
@@ -574,38 +470,23 @@ final class DetailWorkActionsService {
     return updated;
   }
 
-  /// 绑定作品为纯 `Bangumi` 独立条目并加锁。
-  Future<Work> bindWorkBangumiOnly({
-    required String workId,
-    required BangumiSubjectCandidate bangumiSubject,
-  }) async {
-    final updated = await DetailWorkMergeHelper.bindWorkBangumiOnly(
-      repository: _repository,
-      photosStorage: _photosStorage,
-      bangumiService: _bangumiService,
-      workId: workId,
-      bangumiSubject: bangumiSubject,
-    );
+  /// 手动匹配时发布当前作品的变更。拆包由归属操作统一发布事件。
+  Future<Work> bindBangumi({required String workId, required BangumiMatchRequest request, Work? expectedWork}) async {
+    final updated = await _bindBangumi(workId, request, expectedWork);
     _publishWorkChanged(updated.id, 'scraped');
     return updated;
   }
 
-  /// 执行 `Bangumi` 与 `TMDB` 双源混合绑定。
-  Future<Work> bindWorkHybrid({
-    required String workId,
-    required HybridMatchRequest request,
-  }) async {
-    final updated = await DetailWorkMergeHelper.bindWorkHybrid(
-      repository: _repository,
-      photosStorage: _photosStorage,
-      tmdbService: _tmdbService,
-      bangumiService: _bangumiService,
-      workId: workId,
-      request: request,
-    );
-    _publishWorkChanged(updated.id, 'scraped');
-    return updated;
-  }
+  Future<Work> _bindBangumi(String workId, BangumiMatchRequest request, Work? expected) =>
+      DetailWorkMergeHelper.bindBangumi(
+        repository: _repository,
+        photosStorage: _photosStorage,
+        tmdbService: _tmdbService,
+        bangumiService: _bangumiService,
+        workId: workId,
+        request: request,
+        expectedWork: expected,
+      );
 
   /// 将整部作品直接并入库内已有作品。
   Future<WorkMergeOutcome> mergeWorkIntoExisting({
@@ -613,7 +494,7 @@ final class DetailWorkActionsService {
     required String targetWorkId,
     EpisodeCategory? forceCategory,
   }) async {
-    final outcome = await DetailWorkMergeHelper.mergeWorkIntoExisting(
+    final outcome = await DetailWorkMergeHelper.transferVariantsToTarget(
       repository: _repository,
       photosStorage: _photosStorage,
       sourceWorkId: sourceWorkId,
@@ -632,24 +513,22 @@ final class DetailWorkActionsService {
     required String targetWorkId,
     required EpisodeCategory targetCategory,
   }) async {
-    final outcome = await DetailWorkMergeHelper.moveVariantsToExistingWork(
+    final outcome = await DetailWorkMergeHelper.transferVariantsToTarget(
       repository: _repository,
       photosStorage: _photosStorage,
       sourceWorkId: sourceWorkId,
-      variantIds: variantIds,
+      selectedVariantIds: variantIds,
       targetWorkId: targetWorkId,
-      targetCategory: targetCategory,
+      forceCategory: targetCategory,
     );
     _publishWorkChanged(outcome.targetWork.id, 'merged');
-    _publishWorkChanged(
-      sourceWorkId,
-      outcome.sourceWorkDeleted ? 'deleted' : 'edited',
-    );
+    _publishWorkChanged(sourceWorkId, outcome.sourceWorkDeleted ? 'deleted' : 'edited');
     return outcome;
   }
 
   /// 从原作品拆出选中物理文件，归属提交后才执行独立绑定和历史迁移。
   Future<WorkSplitOutcome> splitVariantsToIndependentWork({
+    Work? expectedWork,
     required String sourceWorkId,
     required List<String> variantIds,
     HybridMatchRequest? hybridRequest,
@@ -670,13 +549,12 @@ final class DetailWorkActionsService {
     }
     final applied = _repository.applyWorkSplit(
       sourceWorkId: sourceWorkId,
-      plan: (_, sourceEpisodes, sourceVariants) {
-        final selected =
-            sourceVariants.where((v) => idSet.contains(v.id)).toList()..sort(
-              (a, b) => a.relativePath.toLowerCase().compareTo(
-                b.relativePath.toLowerCase(),
-              ),
-            );
+      plan: (source, sourceEpisodes, sourceVariants) {
+        if (expectedWork != null && !source.hasSameScrapeState(expectedWork)) {
+          throw ScrapeWorkConflict(sourceWorkId);
+        }
+        final selected = sourceVariants.where((v) => idSet.contains(v.id)).toList()
+          ..sort((a, b) => a.relativePath.toLowerCase().compareTo(b.relativePath.toLowerCase()));
         if (selected.length != idSet.length) {
           throw StateError('所选文件归属已变化，请重新选择');
         }
@@ -691,12 +569,9 @@ final class DetailWorkActionsService {
                 bangumiOnlySubject?.displayTitle ??
                 selected.first.fileName,
             tmdbId: tmdbTarget?.tmdbId ?? hybridRequest?.tmdbDetail.tmdbId,
-            tmdbMediaType:
-                tmdbTarget?.mediaType ?? hybridRequest?.tmdbDetail.mediaType,
-            bangumiId:
-                hybridRequest?.bangumiSubject.id ?? bangumiOnlySubject?.id,
-            matchedSeason:
-                hybridRequest?.tmdbDetail.mediaType == TmdbMediaType.tv
+            tmdbMediaType: tmdbTarget?.mediaType ?? hybridRequest?.tmdbDetail.mediaType,
+            bangumiId: hybridRequest?.bangumiSubject.id ?? bangumiOnlySubject?.id,
+            matchedSeason: hybridRequest?.tmdbDetail.mediaType == TmdbMediaType.tv
                 ? hybridRequest?.tmdbSeasonNumber
                 : null,
             isManualLocked: true,
@@ -712,32 +587,17 @@ final class DetailWorkActionsService {
     final newWorkId = applied.target.id;
     var targetWork = applied.target;
     final failures = <WorkSplitFollowUp>{};
-    Future<void> followUp(
-      WorkSplitFollowUp step,
-      Future<void> Function() action,
-    ) async {
+    Future<void> followUp(WorkSplitFollowUp step, Future<void> Function() action) async {
       try {
         await action();
       } catch (error) {
         failures.add(step);
-        developer.log(
-          '独立拆包归属已提交，后置步骤 ${step.name} 未完成：${error.runtimeType}',
-          name: 'konata.detail_work_actions',
-        );
+        developer.log('独立拆包归属已提交，后置步骤 ${step.name} 未完成：${error.runtimeType}', name: 'konata.detail_work_actions');
       }
     }
 
     await followUp(WorkSplitFollowUp.binding, () async {
-      if (hybridRequest != null) {
-        targetWork = await DetailWorkMergeHelper.bindWorkHybrid(
-          repository: _repository,
-          photosStorage: _photosStorage,
-          tmdbService: _tmdbService,
-          bangumiService: _bangumiService,
-          workId: newWorkId,
-          request: hybridRequest,
-        );
-      } else if (tmdbTarget != null) {
+      if (tmdbTarget != null) {
         targetWork = await _scrapePipeline.rebindWorkToTmdb(
           newWorkId,
           tmdbTarget.tmdbId,
@@ -745,12 +605,10 @@ final class DetailWorkActionsService {
           resetManualLocks: false,
         );
       } else {
-        targetWork = await DetailWorkMergeHelper.bindWorkBangumiOnly(
-          repository: _repository,
-          photosStorage: _photosStorage,
-          bangumiService: _bangumiService,
-          workId: newWorkId,
-          bangumiSubject: bangumiOnlySubject!,
+        targetWork = await _bindBangumi(
+          newWorkId,
+          hybridRequest ?? BangumiMatchRequest(bangumiSubject: bangumiOnlySubject!),
+          applied.target,
         );
       }
     });
@@ -777,8 +635,7 @@ final class DetailWorkActionsService {
           }
         }
       }
-      if (actualVariants.length != idSet.length ||
-          actualVariants.values.any((v) => v.workId == sourceWorkId)) {
+      if (actualVariants.length != idSet.length || actualVariants.values.any((v) => v.workId == sourceWorkId)) {
         throw StateError('绑定后的实际文件归属不完整');
       }
       actualTargetIds
@@ -803,14 +660,11 @@ final class DetailWorkActionsService {
         }
       });
       await followUp(WorkSplitFollowUp.playbackHistory, () async {
-        final episodes = await _repository.getEpisodesByWorkIds(
-          actualTargetIds.toList(),
-        );
+        final episodes = await _repository.getEpisodesByWorkIds(actualTargetIds.toList());
         final byId = {for (final episode in episodes) episode.id: episode};
         final destinations = <String, Map<String, Episode?>>{};
         for (final variant in actualVariants.values) {
-          destinations.putIfAbsent(variant.workId, () => {})[variant.id] =
-              byId[variant.episodeId];
+          destinations.putIfAbsent(variant.workId, () => {})[variant.id] = byId[variant.episodeId];
         }
         if (!_repository.migrateWorkPlaybackHistory(
           sourceWorkId: sourceWorkId,
@@ -824,24 +678,18 @@ final class DetailWorkActionsService {
       failures.add(WorkSplitFollowUp.playbackHistory);
     }
     if (applied.retireSource) {
-      await followUp(
-        WorkSplitFollowUp.scrapeCandidates,
-        () => _repository.clearScrapeCandidates(sourceWorkId),
-      );
+      await followUp(WorkSplitFollowUp.scrapeCandidates, () => _repository.clearScrapeCandidates(sourceWorkId));
     }
     await followUp(WorkSplitFollowUp.series, () async {
       await SeriesAutoLinker.reconcileAll(
         repository: _repository,
         bangumiService: _bangumiService,
         focusBangumiIds: {
-          if (!failures.contains(WorkSplitFollowUp.binding) &&
-              (targetWork.bangumiId ?? 0) > 0)
-            targetWork.bangumiId!,
+          if (!failures.contains(WorkSplitFollowUp.binding) && (targetWork.bangumiId ?? 0) > 0) targetWork.bangumiId!,
         },
         focusWorkIds: {sourceWorkId, ...actualTargetIds},
       );
-      targetWork =
-          (await _repository.findWorkById(targetWork.id)) ?? targetWork;
+      targetWork = (await _repository.findWorkById(targetWork.id)) ?? targetWork;
     });
     for (final targetId in actualTargetIds) {
       await followUp(WorkSplitFollowUp.notification, () async {
@@ -849,10 +697,7 @@ final class DetailWorkActionsService {
       });
     }
     await followUp(WorkSplitFollowUp.notification, () async {
-      _publishWorkChanged(
-        sourceWorkId,
-        applied.retireSource ? 'deleted' : 'edited',
-      );
+      _publishWorkChanged(sourceWorkId, applied.retireSource ? 'deleted' : 'edited');
     });
     return WorkSplitOutcome(
       targetWork: targetWork,

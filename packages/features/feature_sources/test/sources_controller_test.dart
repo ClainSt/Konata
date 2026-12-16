@@ -9,12 +9,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 class _FakeGateway implements MediaSourceGateway {
-  _FakeGateway({
-    this.testConnectionError,
-    this.probeException,
-    this.closeError,
-    this.entries = const <RemoteEntry>[],
-  });
+  _FakeGateway({this.testConnectionError, this.probeException, this.closeError, this.entries = const <RemoteEntry>[]});
 
   final String? testConnectionError;
   final Object? probeException;
@@ -36,10 +31,7 @@ class _FakeGateway implements MediaSourceGateway {
   }
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) async => null;
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) async => null;
 
   @override
   Future<String?> testConnection() async {
@@ -51,12 +43,7 @@ class _FakeGateway implements MediaSourceGateway {
 class _FakeGatewayFactory implements MediaSourceGatewayFactoryPort {
   _FakeGatewayFactory(this._builder);
 
-  final MediaSourceGateway Function(
-    MediaSourceView source,
-    String? passwordOverride,
-    bool clearPassword,
-  )
-  _builder;
+  final MediaSourceGateway Function(MediaSourceView source, String? passwordOverride, bool clearPassword) _builder;
 
   String? lastPasswordOverride;
 
@@ -172,32 +159,16 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(events.last, ['SP2']);
     expect(events.first, ['SP', 'SP', 'SP2']);
-    final localRows = db.library.ignoredFolders.listBySource(
-      local,
-      includeDeleted: true,
-    );
-    final changed = localRows.where(
-      (row) => row.relativePath == 'SP' && row.id != 'old-tombstone::SP',
-    );
+    final localRows = db.library.ignoredFolders.listBySource(local, includeDeleted: true);
+    final changed = localRows.where((row) => row.relativePath == 'SP' && row.id != 'old-tombstone::SP');
     expect(changed.length, 2);
     expect(changed.every((row) => row.deletedAtMs == 5000), isTrue);
     expect(changed.every((row) => row.updatedAtMs == 5000), isTrue);
     expect(changed.every((row) => row.sourceDeviceId == 'local'), isTrue);
     expect(changed.every((row) => row.createdAtMs == 1000), isTrue);
-    expect(
-      localRows.singleWhere((row) => row.id == 'old-tombstone::SP').deletedAtMs,
-      1500,
-    );
-    expect(
-      db.library.ignoredFolders
-          .listBySource(local)
-          .map((row) => row.relativePath),
-      ['SP2'],
-    );
-    expect(
-      db.library.ignoredFolders.listBySource(other).single.relativePath,
-      'SP',
-    );
+    expect(localRows.singleWhere((row) => row.id == 'old-tombstone::SP').deletedAtMs, 1500);
+    expect(db.library.ignoredFolders.listBySource(local).map((row) => row.relativePath), ['SP2']);
+    expect(db.library.ignoredFolders.listBySource(other).single.relativePath, 'SP');
     put('local-ignore-source::SP2', local, 'SP3');
     await Future<void>.delayed(Duration.zero);
     expect(events.last, ['SP3']);
@@ -208,12 +179,7 @@ void main() {
     final gateways = <_FakeGateway>[];
     final entries = List.generate(
       1246,
-      (i) => RemoteEntry(
-        name: 'Anime $i',
-        relativePath: 'Anime $i',
-        isDirectory: true,
-        size: 0,
-      ),
+      (i) => RemoteEntry(name: 'Anime $i', relativePath: 'Anime $i', isDirectory: true, size: 0),
     );
     final controller = SourcesController(
       databases: db,
@@ -227,11 +193,10 @@ void main() {
       }),
     );
     addTearDown(controller.dispose);
-    Future<SourceDirectoryBrowseSession> open() =>
-        controller.openDirectoryBrowseSession(
-          kind: MediaSourceKind.cloudDrive,
-          location: 'guangyapan://account_fixture',
-        );
+    Future<SourceDirectoryBrowseSession> open() => controller.openDirectoryBrowseSession(
+      kind: MediaSourceKind.cloudDrive,
+      location: 'guangyapan://account_fixture',
+    );
     final session = await open();
     addTearDown(session.close);
     final first = await session.listDirectory('Anime', includeFiles: true);
@@ -246,10 +211,7 @@ void main() {
     await expectLater(session.listDirectory('Anime'), throwsStateError);
     final refreshed = await open();
     addTearDown(refreshed.close);
-    expect(
-      (await refreshed.listDirectory('Anime', includeFiles: true)).length,
-      1246,
-    );
+    expect((await refreshed.listDirectory('Anime', includeFiles: true)).length, 1246);
     expect(gateways.length, 2);
     expect(gateways.last.listCalls, 1);
   });
@@ -258,12 +220,7 @@ void main() {
     final gateway = _FakeGateway(
       entries: List.generate(
         1246,
-        (i) => RemoteEntry(
-          name: 'Anime $i',
-          relativePath: 'Anime $i',
-          isDirectory: true,
-          size: 0,
-        ),
+        (i) => RemoteEntry(name: 'Anime $i', relativePath: 'Anime $i', isDirectory: true, size: 0),
       ),
     );
     final session = SourceDirectoryBrowseSession(gateway);
@@ -279,9 +236,7 @@ void main() {
   });
 
   test('媒体源校验拒绝无效地址并隔离凭据（密码绝不写入 SQLite）', () async {
-    final gatewayFactory = _FakeGatewayFactory(
-      (source, pwd, clear) => _FakeGateway(),
-    );
+    final gatewayFactory = _FakeGatewayFactory((source, pwd, clear) => _FakeGateway());
     final controller = SourcesController(
       databases: db,
       credentialStore: credentialStore,
@@ -292,11 +247,7 @@ void main() {
     );
     addTearDown(controller.dispose);
 
-    final autoLabel = await controller.saveSource(
-      kind: MediaSourceKind.local,
-      label: '   ',
-      location: 'D:/Anime',
-    );
+    final autoLabel = await controller.saveSource(kind: MediaSourceKind.local, label: '   ', location: 'D:/Anime');
     expect(autoLabel.success, isTrue);
     expect(autoLabel.source!.label, '本地目录');
 
@@ -329,10 +280,7 @@ void main() {
     final src = created.source!;
 
     expect(await controller.readSavedPassword(src.id), 'top-secret-password');
-    final sqliteRows = db.library.engine.select(
-      'SELECT * FROM media_sources WHERE id = ?;',
-      <Object?>[src.id],
-    );
+    final sqliteRows = db.library.engine.select('SELECT * FROM media_sources WHERE id = ?;', <Object?>[src.id]);
     expect(sqliteRows.length, 1);
     expect(sqliteRows.first.values.join('|'), isNot(contains('top-secret')));
 
@@ -391,9 +339,7 @@ void main() {
         expectedSource: original,
         kind: original.kind,
         label: change == '改名' ? '新名称' : original.label,
-        location: change == '改址'
-            ? 'https://fixture.invalid/b'
-            : original.location,
+        location: change == '改址' ? 'https://fixture.invalid/b' : original.location,
         password: 'first',
       );
       expect(first.success, isTrue);
@@ -408,22 +354,14 @@ void main() {
       );
       expect(stale.success, isFalse);
       expect(stale.errorMessage, contains('媒体源已变化'));
-      await expectLater(
-        controller.deleteSource(original.id, expectedSource: original),
-        throwsStateError,
-      );
+      await expectLater(controller.deleteSource(original.id, expectedSource: original), throwsStateError);
       expect(await controller.readSavedPassword(original.id), 'first');
-      final saved = (await StorageScrapeRepository(
-        db,
-      ).findSourceById(original.id))!;
+      final saved = (await StorageScrapeRepository(db).findSourceById(original.id))!;
       expect(saved.label, first.source!.label);
       expect(saved.location, first.source!.location);
       await Future<void>.delayed(Duration.zero);
       expect(events.map((x) => x.reason), ['updated']);
-      final result = await controller.deleteSource(
-        original.id,
-        expectedSource: saved,
-      );
+      final result = await controller.deleteSource(original.id, expectedSource: saved);
       expect(result.cleanupComplete, isTrue);
       expect(await controller.readSavedPassword(original.id), isNull);
     });
@@ -459,10 +397,7 @@ void main() {
     expect(results.where((result) => result.success), hasLength(1));
     expect(results.first.success, isTrue);
     expect(await controller.readSavedPassword(original.id), 'value-0');
-    expect(
-      (await StorageScrapeRepository(db).findSourceById(original.id))!.label,
-      '编辑0',
-    );
+    expect((await StorageScrapeRepository(db).findSourceById(original.id))!.label, '编辑0');
   });
 
   for (final same in [true, false]) {
@@ -484,9 +419,7 @@ void main() {
           controller.saveSource(
             kind: MediaSourceKind.webdav,
             label: '',
-            location: same
-                ? 'https://fixture.invalid/dav'
-                : 'https://fixture.invalid/dav$i',
+            location: same ? 'https://fixture.invalid/dav' : 'https://fixture.invalid/dav$i',
             username: 'demo',
             password: 'value-$i',
           ),
@@ -571,10 +504,7 @@ void main() {
       password: 'fixture-new-password',
     );
     expect(failed.success, isFalse);
-    expect(
-      db.library.mediaSources.findById(SourceId.trusted(old.id))!.location,
-      old.location,
-    );
+    expect(db.library.mediaSources.findById(SourceId.trusted(old.id))!.location, old.location);
     expect(await controller.readSavedPassword(old.id), 'fixture-old-password');
     db.library.engine.execute('DROP TRIGGER reject_source_edit');
     final changed = await controller.saveSource(
@@ -604,11 +534,7 @@ void main() {
       throwsA(isA<SourceAccessException>()),
     );
     final fresh =
-        await actual.create(
-              db.library.mediaSources
-                  .findById(SourceId.trusted(old.id))!
-                  .toReadView(),
-            )
+        await actual.create(db.library.mediaSources.findById(SourceId.trusted(old.id))!.toReadView())
             as WebDavSourceGateway;
     addTearDown(fresh.close);
     expect(fresh.password == 'fixture-new-password', isTrue);
@@ -673,8 +599,7 @@ void main() {
 
   test('云盘留空自动编号，保留已有名称与账号地址', () async {
     final repo = StorageScrapeRepository(db);
-    const legacyId =
-        'gya_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const legacyId = 'gya_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     await repo.upsertMediaSource(
       const MediaSource(
         id: 'legacy_cloud',
@@ -686,9 +611,7 @@ void main() {
     final controller = SourcesController(
       databases: db,
       credentialStore: credentialStore,
-      gatewayFactory: _FakeGatewayFactory(
-        (source, pwd, clear) => _FakeGateway(),
-      ),
+      gatewayFactory: _FakeGatewayFactory((source, pwd, clear) => _FakeGateway()),
       eventBus: eventBus,
       scopedPrefs: prefs,
     );
@@ -710,10 +633,7 @@ void main() {
     expect(custom.source!.label, '收藏归档');
     final sources = await repo.getMediaSources();
     expect(sources.firstWhere((s) => s.id == 'legacy_cloud').label, legacyId);
-    expect(
-      sources.firstWhere((s) => s.id == 'legacy_cloud').location,
-      'guangyapan://$legacyId',
-    );
+    expect(sources.firstWhere((s) => s.id == 'legacy_cloud').location, 'guangyapan://$legacyId');
     final next = await controller.saveSource(
       kind: MediaSourceKind.cloudDrive,
       label: '',
@@ -726,44 +646,19 @@ void main() {
     final controller = SourcesController(
       databases: db,
       credentialStore: credentialStore,
-      gatewayFactory: _FakeGatewayFactory(
-        (source, pwd, clear) => _FakeGateway(),
-      ),
+      gatewayFactory: _FakeGatewayFactory((source, pwd, clear) => _FakeGateway()),
       eventBus: eventBus,
       scopedPrefs: prefs,
     );
     addTearDown(controller.dispose);
     for (final (kind, label, first, second) in [
       (MediaSourceKind.local, '本地目录', 'D:/Alpha', 'D:/Beta'),
-      (
-        MediaSourceKind.webdav,
-        'WebDAV',
-        'http://example.test/a',
-        'http://example.test/b',
-      ),
-      (
-        MediaSourceKind.smb,
-        'SMB',
-        'smb://example.test/a',
-        'smb://example.test/b',
-      ),
-      (
-        MediaSourceKind.cloudDrive,
-        '光鸭云盘',
-        'guangyapan://account_alpha',
-        'guangyapan://account_beta',
-      ),
+      (MediaSourceKind.webdav, 'WebDAV', 'http://example.test/a', 'http://example.test/b'),
+      (MediaSourceKind.smb, 'SMB', 'smb://example.test/a', 'smb://example.test/b'),
+      (MediaSourceKind.cloudDrive, '光鸭云盘', 'guangyapan://account_alpha', 'guangyapan://account_beta'),
     ]) {
-      final a = await controller.saveSource(
-        kind: kind,
-        label: '',
-        location: first,
-      );
-      final b = await controller.saveSource(
-        kind: kind,
-        label: ' ',
-        location: second,
-      );
+      final a = await controller.saveSource(kind: kind, label: '', location: first);
+      final b = await controller.saveSource(kind: kind, label: ' ', location: second);
       expect(a.source?.label, label);
       expect(b.source?.label, '${label}2');
     }
@@ -794,8 +689,7 @@ void main() {
         );
         expect(result.success, isFalse);
         expect(result.message, contains('释放'));
-        if (gateway.testConnectionError != null ||
-            gateway.probeException != null) {
+        if (gateway.testConnectionError != null || gateway.probeException != null) {
           expect(result.message, contains('认证被拒绝'));
         } else {
           expect(result.message, contains('连接成功'));
@@ -814,26 +708,10 @@ void main() {
       (source, pwd, clear) => _FakeGateway(
         testConnectionError: '连接超时 password=mySecret123',
         entries: const [
-          RemoteEntry(
-            name: '.Trash',
-            relativePath: '.Trash',
-            isDirectory: true,
-          ),
-          RemoteEntry(
-            name: 'Season 10',
-            relativePath: 'Season 10',
-            isDirectory: true,
-          ),
-          RemoteEntry(
-            name: 'Season 2',
-            relativePath: 'Season 2',
-            isDirectory: true,
-          ),
-          RemoteEntry(
-            name: 'readme.txt',
-            relativePath: 'readme.txt',
-            isDirectory: false,
-          ),
+          RemoteEntry(name: '.Trash', relativePath: '.Trash', isDirectory: true),
+          RemoteEntry(name: 'Season 10', relativePath: 'Season 10', isDirectory: true),
+          RemoteEntry(name: 'Season 2', relativePath: 'Season 2', isDirectory: true),
+          RemoteEntry(name: 'readme.txt', relativePath: 'readme.txt', isDirectory: false),
         ],
       ),
     );
@@ -865,11 +743,7 @@ void main() {
       location: 'https://dav.example.com/anime',
       includeFiles: true,
     );
-    expect(allEntries.map((e) => e.name), [
-      'Season 2',
-      'Season 10',
-      'readme.txt',
-    ]);
+    expect(allEntries.map((e) => e.name), ['Season 2', 'Season 10', 'readme.txt']);
   });
 
   test('来源统计仅复用订阅内稳定快照，按来源去重并排除作品与文件墓碑', () async {
@@ -884,12 +758,7 @@ void main() {
     final library = db.library;
     for (final id in ['a', 'b', 'empty']) {
       library.mediaSources.upsert(
-        MediaSourceRecord(
-          id: SourceId.trusted(id),
-          kind: MediaSourceKind.local,
-          label: id,
-          location: 'D:/$id',
-        ),
+        MediaSourceRecord(id: SourceId.trusted(id), kind: MediaSourceKind.local, label: id, location: 'D:/$id'),
       );
     }
     void putWork(String id, ScrapeStatus status, {int? deleted}) {
@@ -904,14 +773,7 @@ void main() {
       );
     }
 
-    void put(
-      String id,
-      String owner,
-      String source,
-      String path,
-      AssetKind kind, {
-      int? deleted,
-    }) {
+    void put(String id, String owner, String source, String path, AssetKind kind, {int? deleted}) {
       library.mediaVariants.upsert(
         MediaVariantRecord(
           id: VariantId.trusted(id),
@@ -945,12 +807,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     (int, int, int, int) counts(String source) {
       final entry = events.last[source]!;
-      return (
-        entry.workCount,
-        entry.reviewCount,
-        entry.videoCount,
-        entry.totalFileCount,
-      );
+      return (entry.workCount, entry.reviewCount, entry.videoCount, entry.totalFileCount);
     }
 
     expect(events.single.keys, ['a', 'b']);
@@ -970,10 +827,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(counts('a'), (1, 1, 1, 3));
     expect(counts('b'), (1, 0, 1, 1));
-    library.mediaVariants.softDelete(
-      const VariantId.trusted('shared'),
-      deletedAtMs: 2,
-    );
+    library.mediaVariants.softDelete(const VariantId.trusted('shared'), deletedAtMs: 2);
     await Future<void>.delayed(Duration.zero);
     expect(counts('a'), (1, 1, 0, 3));
     final engine = library.engine;
@@ -990,10 +844,7 @@ void main() {
       signal();
       await Future<void>.delayed(Duration.zero);
       // 写入方的待复核数确实变为零。面向来源页的统计流只能发布已提交的计数。
-      expect(
-        library.works.findById(const WorkId.trusted('second'))!.scrapeStatus,
-        ScrapeStatus.matched,
-      );
+      expect(library.works.findById(const WorkId.trusted('second'))!.scrapeStatus, ScrapeStatus.matched);
       expect(engine.readSnapshotToken, isNull);
       expect(events, hasLength(beforeTx));
       expect(counts('a'), (1, 1, 0, 3));
@@ -1029,10 +880,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(events.last.keys, ['b']);
     expect(counts('b'), (1, 0, 1, 1));
-    library.mediaVariants.softDelete(
-      const VariantId.trusted('movie'),
-      deletedAtMs: 4,
-    );
+    library.mediaVariants.softDelete(const VariantId.trusted('movie'), deletedAtMs: 4);
     await Future<void>.delayed(Duration.zero);
     expect(counts('b'), (1, 0, 0, 1));
     final before = events.last;
@@ -1059,10 +907,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(counts('a'), (2, 0, 0, 2));
     expect(counts('b'), (1, 1, 1, 1));
-    library.mediaVariants.softDelete(
-      const VariantId.trusted('video-back'),
-      deletedAtMs: 5,
-    );
+    library.mediaVariants.softDelete(const VariantId.trusted('video-back'), deletedAtMs: 5);
     await Future<void>.delayed(Duration.zero);
     expect(events.last.keys, ['a']);
     expect(counts('a'), (2, 0, 0, 2));
@@ -1080,28 +925,12 @@ void main() {
     );
     addTearDown(controller.dispose);
 
-    final created = await controller.saveSource(
-      kind: MediaSourceKind.local,
-      label: '统计验证盘',
-      location: 'D:/StatsAnime',
-    );
+    final created = await controller.saveSource(kind: MediaSourceKind.local, label: '统计验证盘', location: 'D:/StatsAnime');
     final source = created.source!;
 
     final repo = StorageScrapeRepository(db);
-    await repo.upsertWork(
-      const Work(
-        id: 'w_stats_1',
-        title: '已匹配作品',
-        scrapeStatus: ScrapeStatus.matched,
-      ),
-    );
-    await repo.upsertWork(
-      const Work(
-        id: 'w_stats_2',
-        title: '待复核作品',
-        scrapeStatus: ScrapeStatus.needsReview,
-      ),
-    );
+    await repo.upsertWork(const Work(id: 'w_stats_1', title: '已匹配作品', scrapeStatus: ScrapeStatus.matched));
+    await repo.upsertWork(const Work(id: 'w_stats_2', title: '待复核作品', scrapeStatus: ScrapeStatus.needsReview));
     await repo.upsertMediaVariant(
       MediaVariant(
         id: 'v_stats_1',
@@ -1144,33 +973,18 @@ void main() {
   });
 
   test('删除一个来源不误删除仍有其他来源的作品和分集', () async {
-    final tempDir = Directory.systemTemp.createTempSync(
-      'konata_source_shared_',
-    );
+    final tempDir = Directory.systemTemp.createTempSync('konata_source_shared_');
     addTearDown(() => tempDir.deleteSync(recursive: true));
-    final original = File('${tempDir.path}/other.mkv')
-      ..writeAsBytesSync([1, 2, 3]);
+    final original = File('${tempDir.path}/other.mkv')..writeAsBytesSync([1, 2, 3]);
     final repo = StorageScrapeRepository(db, nowMs: () => 1000);
     for (final id in ['source_a', 'source_b']) {
       await repo.upsertMediaSource(
-        MediaSource(
-          id: id,
-          kind: MediaSourceKind.local,
-          label: id,
-          location: '${tempDir.path}/$id',
-        ),
+        MediaSource(id: id, kind: MediaSourceKind.local, label: id, location: '${tempDir.path}/$id'),
       );
     }
     await repo.upsertWork(const Work(id: 'work_shared', title: '共享作品'));
     for (var i = 1; i <= 2; i++) {
-      await repo.upsertEpisode(
-        Episode(
-          id: 'shared_ep_$i',
-          workId: 'work_shared',
-          seasonNumber: 1,
-          episodeNumber: i,
-        ),
-      );
+      await repo.upsertEpisode(Episode(id: 'shared_ep_$i', workId: 'work_shared', seasonNumber: 1, episodeNumber: i));
       await repo.upsertMediaVariant(
         MediaVariant(
           id: 'variant_a_$i',
@@ -1206,24 +1020,15 @@ void main() {
     await controller.deleteSource('source_a');
     expect((await controller.listSources()).map((s) => s.id), ['source_b']);
     expect(await repo.findWorkById('work_shared'), isNotNull);
-    expect((await repo.getEpisodesByWork('work_shared')).map((e) => e.id), [
-      'shared_ep_1',
-    ]);
-    expect((await repo.getVariantsByWork('work_shared')).map((v) => v.id), [
-      'variant_b_1',
-    ]);
+    expect((await repo.getEpisodesByWork('work_shared')).map((e) => e.id), ['shared_ep_1']);
+    expect((await repo.getVariantsByWork('work_shared')).map((v) => v.id), ['variant_b_1']);
     expect(original.readAsBytesSync(), [1, 2, 3]);
   });
 
   test('关系提交后凭据清理异常不能阻断缓存清理及领域通知', () async {
     final repo = StorageScrapeRepository(db);
     await repo.upsertMediaSource(
-      const MediaSource(
-        id: 'source_cleanup',
-        kind: MediaSourceKind.local,
-        label: '隔离测试',
-        location: 'isolated-source',
-      ),
+      const MediaSource(id: 'source_cleanup', kind: MediaSourceKind.local, label: '隔离测试', location: 'isolated-source'),
     );
     await repo.upsertWork(const Work(id: 'work_cleanup', title: '隔离作品'));
     await repo.upsertMediaVariant(
@@ -1263,12 +1068,8 @@ void main() {
     addTearDown(controller.dispose);
     final sourceEvents = <MediaSourceChangedEvent>[];
     final workEvents = <LibraryWorkChangedEvent>[];
-    final sourceSub = eventBus.on<MediaSourceChangedEvent>().listen(
-      sourceEvents.add,
-    );
-    final workSub = eventBus.on<LibraryWorkChangedEvent>().listen(
-      workEvents.add,
-    );
+    final sourceSub = eventBus.on<MediaSourceChangedEvent>().listen(sourceEvents.add);
+    final workSub = eventBus.on<LibraryWorkChangedEvent>().listen(workEvents.add);
     addTearDown(sourceSub.cancel);
     addTearDown(workSub.cancel);
 
@@ -1280,20 +1081,11 @@ void main() {
     expect(await repo.getAllWorks(), isEmpty);
     expect(await repo.getScrapeCandidates('work_cleanup'), isEmpty);
     expect(SourceScopePrefs.readLastScannedAt(prefs, 'source_cleanup'), isNull);
-    expect(
-      await failingStore.readPassword('source_cleanup'),
-      'isolated-credential',
-    );
+    expect(await failingStore.readPassword('source_cleanup'), 'isolated-credential');
     expect(sourceEvents.map((e) => e.reason), ['deleted']);
     expect(workEvents.map((e) => e.reason), ['source_deleted']);
-    expect(
-      log.snapshotEvents().map((e) => e.code),
-      contains('source_delete_cleanup_failed'),
-    );
-    expect(
-      await log.buildJsonBundle(),
-      isNot(contains('synthetic-sensitive-error-value')),
-    );
+    expect(log.snapshotEvents().map((e) => e.code), contains('source_delete_cleanup_failed'));
+    expect(await log.buildJsonBundle(), isNot(contains('synthetic-sensitive-error-value')));
   });
 
   test('移除媒体源写入软删除墓碑与清凭据，严禁删除物理媒体文件', () async {
@@ -1317,30 +1109,13 @@ void main() {
     );
     addTearDown(controller.dispose);
 
-    final saved = await controller.saveSource(
-      kind: MediaSourceKind.local,
-      label: '只读盘',
-      location: tempDir.path,
-    );
+    final saved = await controller.saveSource(kind: MediaSourceKind.local, label: '只读盘', location: tempDir.path);
     final source = saved.source!;
     await controller.addIgnoredFolder(source.id, 'SP');
 
     final repo = StorageScrapeRepository(db);
-    await repo.upsertWork(
-      const Work(
-        id: 'w_ro_1',
-        title: '轻音少女',
-        scrapeStatus: ScrapeStatus.matched,
-      ),
-    );
-    await repo.upsertEpisode(
-      const Episode(
-        id: 'ep_ro_1',
-        workId: 'w_ro_1',
-        seasonNumber: 1,
-        episodeNumber: 1,
-      ),
-    );
+    await repo.upsertWork(const Work(id: 'w_ro_1', title: '轻音少女', scrapeStatus: ScrapeStatus.matched));
+    await repo.upsertEpisode(const Episode(id: 'ep_ro_1', workId: 'w_ro_1', seasonNumber: 1, episodeNumber: 1));
     await repo.upsertMediaVariant(
       MediaVariant(
         id: 'var_ro_1',
@@ -1354,24 +1129,13 @@ void main() {
     );
 
     final workEvents = <LibraryWorkChangedEvent>[];
-    final workSub = eventBus.on<LibraryWorkChangedEvent>().listen(
-      workEvents.add,
-    );
+    final workSub = eventBus.on<LibraryWorkChangedEvent>().listen(workEvents.add);
     addTearDown(() => unawaited(workSub.cancel()));
 
     await credentialStore.savePassword(source.id, 'isolated-test-value');
     List<Map<String, Object?>> snapshot() => [
-      for (final table in [
-        'media_sources',
-        'ignored_folders',
-        'works',
-        'episodes',
-        'media_variants',
-      ])
-        for (final row in db.library.engine.select(
-          'SELECT * FROM $table ORDER BY id',
-        ))
-          Map<String, Object?>.from(row),
+      for (final table in ['media_sources', 'ignored_folders', 'works', 'episodes', 'media_variants'])
+        for (final row in db.library.engine.select('SELECT * FROM $table ORDER BY id')) Map<String, Object?>.from(row),
     ];
     final before = snapshot();
     final changes = <Set<String>>[];
@@ -1390,10 +1154,7 @@ void main() {
     expect(snapshot(), before);
     expect(changes, isEmpty);
     expect(workEvents, isEmpty);
-    expect(
-      await credentialStore.readPassword(source.id),
-      'isolated-test-value',
-    );
+    expect(await credentialStore.readPassword(source.id), 'isolated-test-value');
     expect(physicalFile.readAsStringSync(), 'keep-user-media-safe');
     db.library.engine.execute('DROP TRIGGER reject_source_work');
 
@@ -1402,16 +1163,7 @@ void main() {
     expect(result.failedCleanupSteps, isEmpty);
     await Future<void>.delayed(Duration.zero);
     expect(await credentialStore.readPassword(source.id), isNull);
-    expect(
-      changes.first,
-      containsAll([
-        'media_sources',
-        'ignored_folders',
-        'works',
-        'episodes',
-        'media_variants',
-      ]),
-    );
+    expect(changes.first, containsAll(['media_sources', 'ignored_folders', 'works', 'episodes', 'media_variants']));
 
     expect(await controller.listSources(), isEmpty);
     expect(await controller.listIgnoredFolders(source.id), isEmpty);

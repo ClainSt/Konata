@@ -4,22 +4,12 @@
 library;
 
 export 'src/data/history_timeline_models.dart'
-    show
-        HistoryDayGroup,
-        HistoryEntryView,
-        HistoryMediaFilter,
-        HistoryTimelineGrouper,
-        HistoryWorkGroupEntry;
+    show HistoryDayGroup, HistoryEntryView, HistoryMediaFilter, HistoryTimelineGrouper, HistoryWorkGroupEntry;
 export 'src/manifest.dart' show featureHistoryManifest;
 export 'src/providers.dart'
-    show
-        FeatureHistoryDependencies,
-        featureHistoryDependenciesProvider,
-        historyControllerProvider;
-export 'src/state/history_controller.dart'
-    show HistoryController, HistorySelectionAction;
-export 'src/ui/playback_history_cards.dart'
-    show HistoryDaySectionView, HistoryWorkTimelineCard;
+    show FeatureHistoryDependencies, featureHistoryDependenciesProvider, historyControllerProvider;
+export 'src/state/history_controller.dart' show HistoryController, HistorySelectionAction;
+export 'src/ui/playback_history_cards.dart' show HistoryDaySectionView, HistoryWorkTimelineCard;
 export 'src/ui/playback_history_page.dart' show PlaybackHistoryPage;
 export 'src/ui/playback_history_sub_cards.dart'
     show

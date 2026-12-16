@@ -14,10 +14,7 @@ abstract interface class WorkManageDialogPort {
   });
 
   /// 弹出作品源文件清单复核弹窗（内含拆分与合并入口），发生变更返回 `true`。
-  Future<bool> showSourceFilesReviewDialog(
-    Object platformContext, {
-    required WorkId workId,
-  });
+  Future<bool> showSourceFilesReviewDialog(Object platformContext, {required WorkId workId});
 
   /// 弹出将整部作品或指定物理文件并入已有作品的目标选择弹窗，完成合并返回 `true`。
   Future<bool> showWorkMergeDialog(

@@ -28,9 +28,7 @@ class KonataTooltip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (Overlay.maybeOf(context) == null) {
-      return excludeFromSemantics
-          ? child
-          : Semantics(label: message, child: child);
+      return excludeFromSemantics ? child : Semantics(label: message, child: child);
     }
     return Tooltip(
       message: message,

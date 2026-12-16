@@ -39,11 +39,7 @@ abstract interface class BackupFilePort {
   });
 
   /// 弹出保存文件对话框并写入字节内容，返回实际保存路径；取消时返回空。
-  Future<String?> saveFile({
-    required String fileName,
-    required Uint8List bytes,
-    String? dialogTitle,
-  });
+  Future<String?> saveFile({required String fileName, required Uint8List bytes, String? dialogTitle});
 }
 
 /// 默认空备份文件存取端口。
@@ -58,11 +54,7 @@ final class NoopBackupFilePort implements BackupFilePort {
   }) async => null;
 
   @override
-  Future<String?> saveFile({
-    required String fileName,
-    required Uint8List bytes,
-    String? dialogTitle,
-  }) async => null;
+  Future<String?> saveFile({required String fileName, required Uint8List bytes, String? dialogTitle}) async => null;
 }
 
 /// 跨平台外部链接打开端口（由宿主应用壳实现，供业务页面安全拉起浏览器）。

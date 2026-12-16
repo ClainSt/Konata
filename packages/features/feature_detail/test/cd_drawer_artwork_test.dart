@@ -20,12 +20,7 @@ void main() {
       fileSize: 100,
       assetKind: AssetKind.cdAlbum,
     );
-    const source = MediaSource(
-      id: 'src-fixture',
-      kind: MediaSourceKind.local,
-      label: '测试',
-      location: 'D:/Fixture',
-    );
+    const source = MediaSource(id: 'src-fixture', kind: MediaSourceKind.local, label: '测试', location: 'D:/Fixture');
     final requests = <MediaVariant>[];
     final pending = <Completer<Uint8List?>>[];
     Future<Uint8List?> load(MediaVariant variant, MediaSource source) {
@@ -53,10 +48,7 @@ void main() {
     expect(requests, hasLength(1));
     final moved = original.copyWith(relativePath: 'CD/new/track.flac');
     await tester.pumpWidget(card(moved, source));
-    expect(requests.map((item) => item.relativePath), [
-      'CD/old/track.flac',
-      'CD/new/track.flac',
-    ]);
+    expect(requests.map((item) => item.relativePath), ['CD/old/track.flac', 'CD/new/track.flac']);
     pending[0].complete(kMinimalValidPngBytes);
     await tester.pumpAndSettle();
     expect(find.byType(KonataCdDiscPlaceholder), findsOneWidget);
@@ -95,12 +87,7 @@ void main() {
   });
 
   testWidgets('来源与曲目不符或加载器同步报错时安全回退', (tester) async {
-    const source = MediaSource(
-      id: 'valid',
-      kind: MediaSourceKind.local,
-      label: '测试',
-      location: 'D:/Fixture',
-    );
+    const source = MediaSource(id: 'valid', kind: MediaSourceKind.local, label: '测试', location: 'D:/Fixture');
     var calls = 0;
     Widget card(String sourceId) => MaterialApp(
       theme: KonataTheme.darkTheme(),
@@ -144,32 +131,24 @@ void main() {
       fileSize: 100,
       assetKind: AssetKind.cdAlbum,
     );
-    const source = MediaSource(
-      id: 'src-test',
-      kind: MediaSourceKind.local,
-      label: '测试',
-      location: 'D:/Test',
-    );
-    Widget card({required bool hasPoster, required bool hasAlbum}) =>
-        MaterialApp(
-          theme: KonataTheme.darkTheme(),
-          home: Scaffold(
-            body: Center(
-              child: CdDrawerCard(
-                variant: variant,
-                source: source,
-                workId: 'work-test',
-                workPosterPath: hasPoster ? '/poster-test.png' : null,
-                imageLoader: createStubImageLoader(),
-                coverLoader: (_, _) async => hasAlbum
-                    ? await createStubImageLoader()('/album-test.png')
-                    : null,
-                showSeriesSharedBadge: false,
-                onTap: () {},
-              ),
-            ),
+    const source = MediaSource(id: 'src-test', kind: MediaSourceKind.local, label: '测试', location: 'D:/Test');
+    Widget card({required bool hasPoster, required bool hasAlbum}) => MaterialApp(
+      theme: KonataTheme.darkTheme(),
+      home: Scaffold(
+        body: Center(
+          child: CdDrawerCard(
+            variant: variant,
+            source: source,
+            workId: 'work-test',
+            workPosterPath: hasPoster ? '/poster-test.png' : null,
+            imageLoader: createStubImageLoader(),
+            coverLoader: (_, _) async => hasAlbum ? await createStubImageLoader()('/album-test.png') : null,
+            showSeriesSharedBadge: false,
+            onTap: () {},
           ),
-        );
+        ),
+      ),
+    );
     await tester.pumpWidget(card(hasPoster: true, hasAlbum: false));
     await tester.pumpAndSettle();
     expect(find.byType(KonataCoverAlignmentBuilder), findsOneWidget);
@@ -204,22 +183,14 @@ void main() {
           theme: KonataTheme.darkTheme(),
           home: Scaffold(
             body: Center(
-              child: CdDrawerCard(
-                variant: variant,
-                cardWidth: width,
-                showSeriesSharedBadge: true,
-                onTap: () {},
-              ),
+              child: CdDrawerCard(variant: variant, cardWidth: width, showSeriesSharedBadge: true, onTap: () {}),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      Rect badge(String label) => tester.getRect(
-        find
-            .ancestor(of: find.text(label), matching: find.byType(Container))
-            .first,
-      );
+      Rect badge(String label) =>
+          tester.getRect(find.ancestor(of: find.text(label), matching: find.byType(Container)).first);
       final format = badge('FLAC');
       final scope = badge('系列共用');
       final card = tester.getRect(find.byType(CdDrawerCard));

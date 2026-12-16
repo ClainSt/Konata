@@ -35,9 +35,7 @@ class VideoLaunchRequest {
 
   /// 未指定的分集和版本允许自动选择，明确指定的目标必须逐项匹配。
   bool matchesTarget(WorkId work, EpisodeId? episode, VariantId? variant) =>
-      workId == work &&
-      (episodeId == null || episodeId == episode) &&
-      (variantId == null || variantId == variant);
+      workId == work && (episodeId == null || episodeId == episode) && (variantId == null || variantId == variant);
 
   /// 从剧集列表或外部程序拉起的快速构造工厂。
   factory VideoLaunchRequest.fromPlayback({
@@ -64,13 +62,7 @@ class VideoLaunchRequest {
       other.initialPlaying == initialPlaying;
 
   @override
-  int get hashCode => Object.hash(
-    workId,
-    episodeId,
-    variantId,
-    initialPositionSeconds,
-    initialPlaying,
-  );
+  int get hashCode => Object.hash(workId, episodeId, variantId, initialPositionSeconds, initialPlaying);
 }
 
 /// 视频播放所需的作品、剧集、物理版本、媒体源与续播记录只读聚合包。
@@ -118,36 +110,29 @@ class VideoWorkBundle {
     episodes: episodes,
     variants: variants,
     sourcesById: sourcesById,
-    playbackByEpisodeId: Map.unmodifiable({
-      ...playbackByEpisodeId,
-      record.episodeId.value: record,
-    }),
+    playbackByEpisodeId: Map.unmodifiable({...playbackByEpisodeId, record.episodeId.value: record}),
     seriesGroup: seriesGroup,
     seriesMembers: seriesMembers,
     latestPlayback: record,
   );
 
   /// 全部主线正片剧集（过滤特典）。
-  List<EpisodeRecord> get mainEpisodes =>
-      List<EpisodeRecord>.unmodifiable(<EpisodeRecord>[
-        for (final ep in episodes)
-          if (ep.category == EpisodeCategory.main) ep,
-      ]);
+  List<EpisodeRecord> get mainEpisodes => List<EpisodeRecord>.unmodifiable(<EpisodeRecord>[
+    for (final ep in episodes)
+      if (ep.category == EpisodeCategory.main) ep,
+  ]);
 
   /// 全部特典剧集列表。
-  List<EpisodeRecord> get extraEpisodes =>
-      List<EpisodeRecord>.unmodifiable(<EpisodeRecord>[
-        for (final ep in episodes)
-          if (ep.category == EpisodeCategory.extra) ep,
-      ]);
+  List<EpisodeRecord> get extraEpisodes => List<EpisodeRecord>.unmodifiable(<EpisodeRecord>[
+    for (final ep in episodes)
+      if (ep.category == EpisodeCategory.extra) ep,
+  ]);
 
   /// 查询指定剧集关联的全部可用视频物理版本。
   List<MediaVariantRecord> variantsForEpisode(EpisodeId episodeId) {
     return List<MediaVariantRecord>.unmodifiable(<MediaVariantRecord>[
       for (final variant in variants)
-        if (variant.assetKind == AssetKind.video &&
-            variant.episodeId == episodeId)
-          variant,
+        if (variant.assetKind == AssetKind.video && variant.episodeId == episodeId) variant,
     ]);
   }
 }
@@ -155,14 +140,10 @@ class VideoWorkBundle {
 /// 视频分集排序、版本技术摘要与系列成员格式化工具（零跨包耦合）。
 abstract final class VideoSeriesHelper {
   /// 按正片优先、季号升序、集号升序整理逻辑剧集列表。
-  static List<EpisodeRecord> sortEpisodesMainFirst(
-    Iterable<EpisodeRecord> raw,
-  ) {
+  static List<EpisodeRecord> sortEpisodesMainFirst(Iterable<EpisodeRecord> raw) {
     final sorted = List<EpisodeRecord>.of(raw);
     sorted.sort((a, b) {
-      final catCmp = _categoryRank(
-        a.category,
-      ).compareTo(_categoryRank(b.category));
+      final catCmp = _categoryRank(a.category).compareTo(_categoryRank(b.category));
       if (catCmp != 0) return catCmp;
       final seasonCmp = a.seasonNumber.compareTo(b.seasonNumber);
       if (seasonCmp != 0) return seasonCmp;
@@ -176,8 +157,10 @@ abstract final class VideoSeriesHelper {
   }
 
   /// 内置与外部播放共用起播目标解析，避免不同入口选择不同剧集。
-  static ({EpisodeRecord episode, MediaVariantRecord variant})
-  resolveInitialTarget(VideoWorkBundle bundle, VideoLaunchRequest request) {
+  static ({EpisodeRecord episode, MediaVariantRecord variant}) resolveInitialTarget(
+    VideoWorkBundle bundle,
+    VideoLaunchRequest request,
+  ) {
     final targetVariantId = request.variantId;
     if (targetVariantId != null) {
       for (final v in bundle.variants) {
@@ -193,8 +176,7 @@ abstract final class VideoSeriesHelper {
       }
     }
 
-    final targetEpisodeId =
-        request.episodeId ?? bundle.latestPlayback?.episodeId;
+    final targetEpisodeId = request.episodeId ?? bundle.latestPlayback?.episodeId;
     if (targetEpisodeId != null) {
       final matchedEp = bundle.episodes.cast<EpisodeRecord?>().firstWhere(
         (e) => e?.id == targetEpisodeId,
@@ -204,8 +186,7 @@ abstract final class VideoSeriesHelper {
         final vars = bundle.variantsForEpisode(matchedEp.id);
         if (vars.isNotEmpty) {
           final latestVarId =
-              bundle.playbackByEpisodeId[matchedEp.id.value]?.variantId ??
-              bundle.latestPlayback?.variantId;
+              bundle.playbackByEpisodeId[matchedEp.id.value]?.variantId ?? bundle.latestPlayback?.variantId;
           final preferredVar = vars.cast<MediaVariantRecord?>().firstWhere(
             (v) => v?.id == latestVarId,
             orElse: () => vars.first,
@@ -242,9 +223,7 @@ abstract final class VideoSeriesHelper {
     final fallbackEp =
         bundle.episodes.firstOrNull ??
         EpisodeRecord(
-          id:
-              fallbackVar.episodeId ??
-              EpisodeId.trusted('ep:${fallbackVar.id.value}'),
+          id: fallbackVar.episodeId ?? EpisodeId.trusted('ep:${fallbackVar.id.value}'),
           workId: bundle.work.id,
           seasonNumber: 1,
         );
@@ -301,15 +280,12 @@ abstract final class VideoSeriesHelper {
   /// 生成视频物理版本的简短组名与规格徽标文案。
   static String formatVariantSummary(MediaVariantRecord variant) {
     final parts = <String>[
-      if ((variant.releaseGroup ?? '').trim().isNotEmpty)
-        variant.releaseGroup!.trim(),
+      if ((variant.releaseGroup ?? '').trim().isNotEmpty) variant.releaseGroup!.trim(),
       if ((variant.subtitleGroup ?? '').trim().isNotEmpty &&
           variant.subtitleGroup!.trim() != variant.releaseGroup?.trim())
         variant.subtitleGroup!.trim(),
-      if ((variant.resolution ?? '').trim().isNotEmpty)
-        variant.resolution!.trim(),
-      if ((variant.videoCodec ?? '').trim().isNotEmpty)
-        variant.videoCodec!.trim().toUpperCase(),
+      if ((variant.resolution ?? '').trim().isNotEmpty) variant.resolution!.trim(),
+      if ((variant.videoCodec ?? '').trim().isNotEmpty) variant.videoCodec!.trim().toUpperCase(),
       if ((variant.bitDepth ?? '').trim().isNotEmpty) variant.bitDepth!.trim(),
     ];
     if (parts.isEmpty) {
@@ -322,22 +298,14 @@ abstract final class VideoSeriesHelper {
 /// 基于底层三库门面的视频作品数据聚合加载器（零状态管理依赖）。
 abstract final class VideoBundleLoader {
   /// 复用媒体库快照时，播放状态仍以本机当前有效记录为准。
-  static VideoWorkBundle refreshHistory(
-    VideoWorkBundle bundle,
-    PlaybackRecordDao records,
-  ) => VideoWorkBundle(
+  static VideoWorkBundle refreshHistory(VideoWorkBundle bundle, PlaybackRecordDao records) => VideoWorkBundle(
     work: bundle.work,
     episodes: bundle.episodes,
     variants: bundle.variants,
     sourcesById: bundle.sourcesById,
     seriesGroup: bundle.seriesGroup,
     seriesMembers: bundle.seriesMembers,
-    playbackByEpisodeId: _episodeHistory(
-      bundle.work.id,
-      bundle.episodes,
-      bundle.variants,
-      records,
-    ),
+    playbackByEpisodeId: _episodeHistory(bundle.work.id, bundle.episodes, bundle.variants, records),
     latestPlayback: records.findLatestByWork(bundle.work.id),
   );
 
@@ -349,21 +317,15 @@ abstract final class VideoBundleLoader {
   ) {
     final latest = records.findLatestByEpisodes(episodes.map((ep) => ep.id));
     // 先取当前作品自己的断点。跨库迁移尚未完成时，仅在物理文件仍对应同一集时回退。
-    if (variants.isNotEmpty &&
-        latest.values.any((row) => row.workId != workId)) {
+    if (variants.isNotEmpty && latest.values.any((row) => row.workId != workId)) {
       final foreign = [
         for (final row in latest.values)
           if (row.workId != workId) row,
       ];
-      final owned = records.findLatestByEpisodes(
-        foreign.map((row) => row.episodeId),
-        workId: workId,
-      );
+      final owned = records.findLatestByEpisodes(foreign.map((row) => row.episodeId), workId: workId);
       final targets = {
         for (final variant in variants)
-          if (!variant.isDeleted &&
-              variant.workId == workId &&
-              variant.assetKind == AssetKind.video)
+          if (!variant.isDeleted && variant.workId == workId && variant.assetKind == AssetKind.video)
             variant.id: variant.episodeId,
       };
       for (final other in foreign) {
@@ -375,38 +337,24 @@ abstract final class VideoBundleLoader {
         }
       }
     }
-    return Map.unmodifiable({
-      for (final episode in episodes) episode.id.value: ?latest[episode.id],
-    });
+    return Map.unmodifiable({for (final episode in episodes) episode.id.value: ?latest[episode.id]});
   }
 
   /// 查询并组装指定作品的完整视频播控数据包。
-  static Future<VideoWorkBundle?> load({
-    required KonataDatabaseBundle databases,
-    required WorkId workId,
-  }) async {
+  static Future<VideoWorkBundle?> load({required KonataDatabaseBundle databases, required WorkId workId}) async {
     final lib = databases.library;
     final user = databases.userState;
 
     final work = lib.works.findById(workId);
     if (work == null) return null;
 
-    final episodes = VideoSeriesHelper.sortEpisodesMainFirst(
-      lib.episodes.listByWork(workId),
-    );
-    final variants = lib.mediaVariants.listByWork(
-      workId,
-      assetKind: AssetKind.video,
-    );
+    final episodes = VideoSeriesHelper.sortEpisodesMainFirst(lib.episodes.listByWork(workId));
+    final variants = lib.mediaVariants.listByWork(workId, assetKind: AssetKind.video);
     final sources = lib.mediaSources.listAll();
-    final sourcesById = <SourceId, MediaSourceRecord>{
-      for (final source in sources) source.id: source,
-    };
+    final sourcesById = <SourceId, MediaSourceRecord>{for (final source in sources) source.id: source};
 
     final seriesId = work.seriesId;
-    final seriesGroup = seriesId == null
-        ? null
-        : lib.seriesGroups.findById(seriesId);
+    final seriesGroup = seriesId == null ? null : lib.seriesGroups.findById(seriesId);
     final seriesMembers = seriesId == null
         ? const <WorkRecord>[]
         : VideoSeriesHelper.sortSeriesMembers(lib.works.listBySeries(seriesId));
@@ -418,12 +366,7 @@ abstract final class VideoBundleLoader {
       episodes: episodes,
       variants: List<MediaVariantRecord>.unmodifiable(variants),
       sourcesById: Map<SourceId, MediaSourceRecord>.unmodifiable(sourcesById),
-      playbackByEpisodeId: _episodeHistory(
-        workId,
-        episodes,
-        variants,
-        user.playbackRecords,
-      ),
+      playbackByEpisodeId: _episodeHistory(workId, episodes, variants, user.playbackRecords),
       seriesGroup: seriesGroup,
       seriesMembers: seriesMembers,
       latestPlayback: latestPlayback,

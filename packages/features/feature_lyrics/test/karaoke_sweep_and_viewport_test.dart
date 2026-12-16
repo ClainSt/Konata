@@ -30,9 +30,7 @@ class _LiveLyrics extends LyricDisplayController {
           cacheRepository: StorageLyricCacheRepository.fromBundle(db),
           sourcesFactory: () async => const [],
         ),
-        preferencesStore: LyricsPreferencesStore(
-          ScopedPrefsStore(db.userState),
-        ),
+        preferencesStore: LyricsPreferencesStore(ScopedPrefsStore(db.userState)),
         onSeekRequested: (s, {resumePlayback = false}) => seek(s),
       );
 
@@ -43,9 +41,7 @@ class _LiveLyrics extends LyricDisplayController {
 
   void activate(int index, {List<LrcCueLine>? lines}) {
     _live = _live.copyWith(
-      lrcDocument: lines == null
-          ? _live.lrcDocument
-          : LrcDocument(lines: lines),
+      lrcDocument: lines == null ? _live.lrcDocument : LrcDocument(lines: lines),
       activeLyricIndex: index,
     );
     notifyListeners();
@@ -54,10 +50,7 @@ class _LiveLyrics extends LyricDisplayController {
   void replace(int count, int active) {
     _live = LyricDisplayState(
       lrcDocument: LrcDocument(
-        lines: List.generate(
-          count,
-          (i) => LrcCueLine(startSeconds: 2.0 * i, primaryText: '第 $i 句'),
-        ),
+        lines: List.generate(count, (i) => LrcCueLine(startSeconds: 2.0 * i, primaryText: '第 $i 句')),
       ),
       activeLyricIndex: active,
     );
@@ -77,8 +70,7 @@ void main() {
       preferencesStore: LyricsPreferencesStore(ScopedPrefsStore(db.userState)),
     );
     addTearDown(controller.dispose);
-    const lrc =
-        '[00:00.00]First line\n[00:08.00]Second line\n[00:16.00]Third line\n[00:24.00]Fourth line';
+    const lrc = '[00:00.00]First line\n[00:08.00]Second line\n[00:16.00]Third line\n[00:24.00]Fourth line';
     await controller.resolveForTrack(
       const LyricTrackQuery(
         trackKey: 'evening',
@@ -94,47 +86,32 @@ void main() {
         child: SizedBox(
           width: 500,
           height: 460,
-          child: ImmersiveLyricsViewport(
-            itemId: 'evening',
-            controller: controller,
-          ),
+          child: ImmersiveLyricsViewport(itemId: 'evening', controller: controller),
         ),
       ),
     );
     await tester.pumpAndSettle();
     final scroll = tester
         .widget<Scrollable>(
-          find.descendant(
-            of: find.byKey(const ValueKey('immersive_lyrics_list')),
-            matching: find.byType(Scrollable),
-          ),
+          find.descendant(of: find.byKey(const ValueKey('immersive_lyrics_list')), matching: find.byType(Scrollable)),
         )
         .controller!;
     final initial = scroll.offset;
-    controller.updatePlaybackPosition(
-      const Duration(seconds: 19),
-      isPlaying: true,
-    );
+    controller.updatePlaybackPosition(const Duration(seconds: 19), isPlaying: true);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump(const Duration(milliseconds: 800));
     await tester.pump(const Duration(milliseconds: 50));
     expect(controller.state.activeLyricIndex, 2);
     expect(scroll.offset, greaterThan(initial));
-    controller.updatePlaybackPosition(
-      const Duration(seconds: 3),
-      isPlaying: false,
-    );
+    controller.updatePlaybackPosition(const Duration(seconds: 3), isPlaying: false);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump(const Duration(milliseconds: 800));
     await tester.pump(const Duration(milliseconds: 50));
     expect(controller.state.activeLyricIndex, 0);
     expect(controller.isPlayingListenable.value, isFalse);
-    controller.updatePlaybackPosition(
-      const Duration(seconds: 25),
-      isPlaying: true,
-    );
+    controller.updatePlaybackPosition(const Duration(seconds: 25), isPlaying: true);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump(const Duration(milliseconds: 800));
@@ -174,32 +151,21 @@ void main() {
         child: SizedBox(
           width: 500,
           height: 460,
-          child: ImmersiveLyricsViewport(
-            itemId: 'named',
-            controller: controller,
-          ),
+          child: ImmersiveLyricsViewport(itemId: 'named', controller: controller),
         ),
       ),
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('immersive_lyrics_list')), findsOneWidget);
     await controller.resolveForTrack(
-      const LyricTrackQuery(
-        trackKey: 'weak',
-        albumKey: 'fixture',
-        title: '01',
-        durationSeconds: 45,
-      ),
+      const LyricTrackQuery(trackKey: 'weak', albumKey: 'fixture', title: '01', durationSeconds: 45),
     );
     await tester.pumpWidget(
       wrapLyricsTestApp(
         child: SizedBox(
           width: 500,
           height: 460,
-          child: ImmersiveLyricsViewport(
-            itemId: 'weak',
-            controller: controller,
-          ),
+          child: ImmersiveLyricsViewport(itemId: 'weak', controller: controller),
         ),
       ),
     );
@@ -209,10 +175,7 @@ void main() {
     expect(controller.state.lrcDocument, isNull);
     expect(controller.state.activeLyricIndex, -1);
     expect(controller.state.isLookupInFlight, isFalse);
-    controller.updatePlaybackPosition(
-      const Duration(seconds: 19),
-      isPlaying: true,
-    );
+    controller.updatePlaybackPosition(const Duration(seconds: 19), isPlaying: true);
     await tester.pumpAndSettle();
     expect(SchedulerBinding.instance.transientCallbackCount, 0);
     expect(requests, 0);
@@ -330,9 +293,7 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.byKey(const ValueKey('lyric_line_romaji_0')), findsOneWidget);
-      final romaWidget = tester.widget<Text>(
-        find.byKey(const ValueKey('lyric_line_romaji_0')),
-      );
+      final romaWidget = tester.widget<Text>(find.byKey(const ValueKey('lyric_line_romaji_0')));
       expect(romaWidget.data, contains('dokomademo'));
       expect(find.text('此刻正与你一同聆听这响彻遥远彼端的光之歌'), findsOneWidget);
     });
@@ -373,9 +334,7 @@ void main() {
         ),
       );
       final list = find.byKey(const ValueKey('immersive_lyrics_list'));
-      Finder line(int index) => find.byWidgetPredicate(
-        (w) => w is ImmersiveLyricLineLeaf && w.index == index,
-      );
+      Finder line(int index) => find.byWidgetPredicate((w) => w is ImmersiveLyricLineLeaf && w.index == index);
       Future<void> centered(int index, {bool compact = false}) async {
         await tester.pump();
         await tester.pumpAndSettle();
@@ -384,11 +343,7 @@ void main() {
         final ratio = compact
             ? KonataPlaybackTokens.lyricCompactViewportAnchorRatio
             : KonataPlaybackTokens.lyricViewportAnchorRatio;
-        expect(
-          y,
-          closeTo(tester.getSize(list).height * ratio, 1.6),
-          reason: '居中行 $index',
-        );
+        expect(y, closeTo(tester.getSize(list).height * ratio, 1.6), reason: '居中行 $index');
         expect(lines.visited.length, lessThan(100), reason: '跳过区间不能逐行构建');
         lines.visited.clear();
       }
@@ -396,9 +351,7 @@ void main() {
       await show(false);
       await centered(5000);
       final scroll = tester
-          .widget<Scrollable>(
-            find.descendant(of: list, matching: find.byType(Scrollable)),
-          )
+          .widget<Scrollable>(find.descendant(of: list, matching: find.byType(Scrollable)))
           .controller!;
       // 手动离开当前句时保持拖动距离，超时恢复后回到最初的分界句。
       final before = tester.getCenter(line(5000)).dy;
@@ -411,28 +364,18 @@ void main() {
       expect(line(5000), findsNothing);
       await tester.pump(KonataPlaybackTokens.lyricUserScrollResetDelay);
       await centered(5000);
-      expect(
-        tester.getCenter(line(4999)).dy,
-        lessThan(tester.getCenter(line(5000)).dy),
-      );
-      expect(
-        tester.getCenter(line(5001)).dy,
-        greaterThan(tester.getCenter(line(5000)).dy),
-      );
+      expect(tester.getCenter(line(4999)).dy, lessThan(tester.getCenter(line(5000)).dy));
+      expect(tester.getCenter(line(5001)).dy, greaterThan(tester.getCenter(line(5000)).dy));
       controller.activate(4999);
       await centered(4999);
       await tester.drag(list, const Offset(0, 170));
       await tester.pumpAndSettle();
       await tester.pump(KonataPlaybackTokens.lyricScrollIdleSettleDelay);
       final focused = tester
-          .widgetList<ImmersiveLyricLineLeaf>(
-            find.byType(ImmersiveLyricLineLeaf),
-          )
+          .widgetList<ImmersiveLyricLineLeaf>(find.byType(ImmersiveLyricLineLeaf))
           .singleWhere((w) => w.isScrubFocused);
       expect(focused.index, lessThan(4999));
-      await tester.tap(
-        find.byKey(const ValueKey('lyric_timeline_seek_play_button')),
-      );
+      await tester.tap(find.byKey(const ValueKey('lyric_timeline_seek_play_button')));
       await tester.pump();
       expect(chosen, focused.line.startSeconds);
       for (final target in [9999, 0, 9000, 20, 4800]) {
@@ -460,10 +403,7 @@ void main() {
             child: SizedBox(
               width: 540,
               height: 500,
-              child: ImmersiveLyricsViewport(
-                itemId: 'song',
-                controller: controller,
-              ),
+              child: ImmersiveLyricsViewport(itemId: 'song', controller: controller),
             ),
           ),
         ),
@@ -475,27 +415,18 @@ void main() {
       await tester.pump(KonataPlaybackTokens.lyricScrollIdleSettleDelay);
       controller.replace(400, 15);
       await tester.pumpAndSettle();
-      final selected = find.byWidgetPredicate(
-        (w) => w is ImmersiveLyricLineLeaf && w.isScrubFocused,
-      );
+      final selected = find.byWidgetPredicate((w) => w is ImmersiveLyricLineLeaf && w.isScrubFocused);
       expect(tester.widget<ImmersiveLyricLineLeaf>(selected).index, 399);
       final guide = find.byKey(const ValueKey('lyric_timeline_scrub_guide'));
-      expect(
-        tester.getCenter(selected).dy,
-        closeTo(tester.getCenter(guide).dy, 1.6),
-      );
+      expect(tester.getCenter(selected).dy, closeTo(tester.getCenter(guide).dy, 1.6));
       controller.replace(3, 1);
       await tester.pump();
       await tester.pump();
       final focus = tester
-          .widgetList<ImmersiveLyricLineLeaf>(
-            find.byType(ImmersiveLyricLineLeaf),
-          )
+          .widgetList<ImmersiveLyricLineLeaf>(find.byType(ImmersiveLyricLineLeaf))
           .singleWhere((w) => w.isScrubFocused);
       expect(focus.index, 2);
-      await tester.tap(
-        find.byKey(const ValueKey('lyric_timeline_seek_play_button')),
-      );
+      await tester.tap(find.byKey(const ValueKey('lyric_timeline_seek_play_button')));
       await tester.pump();
       expect(chosen, focus.line.startSeconds);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -508,17 +439,12 @@ void main() {
       addTearDown(controller.dispose);
       await tester.pumpWidget(
         wrapLyricsTestApp(
-          child: ImmersiveLyricsViewport(
-            itemId: 'live',
-            controller: controller,
-          ),
+          child: ImmersiveLyricsViewport(itemId: 'live', controller: controller),
         ),
       );
       await tester.pumpAndSettle();
       final list = find.byKey(const ValueKey('immersive_lyrics_list'));
-      final selected = find.byWidgetPredicate(
-        (w) => w is ImmersiveLyricLineLeaf && w.isScrubFocused,
-      );
+      final selected = find.byWidgetPredicate((w) => w is ImmersiveLyricLineLeaf && w.isScrubFocused);
       final finger = await tester.startGesture(tester.getCenter(list));
       await finger.moveBy(const Offset(0, -90));
       await tester.pump();
@@ -531,10 +457,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       await finger.up();
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<ImmersiveLyricLineLeaf>(selected).index,
-        greaterThan(focus),
-      );
+      expect(tester.widget<ImmersiveLyricLineLeaf>(selected).index, greaterThan(focus));
       final back = await tester.startGesture(tester.getCenter(list));
       await back.moveBy(const Offset(0, -80));
       await tester.pump();
@@ -545,10 +468,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       await back.up();
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<ImmersiveLyricLineLeaf>(selected).index,
-        lessThan(399),
-      );
+      expect(tester.widget<ImmersiveLyricLineLeaf>(selected).index, lessThan(399));
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -563,10 +483,7 @@ void main() {
             child: SizedBox(
               width: 540,
               height: 500,
-              child: ImmersiveLyricsViewport(
-                itemId: 'end',
-                controller: controller,
-              ),
+              child: ImmersiveLyricsViewport(itemId: 'end', controller: controller),
             ),
           ),
         ),
@@ -574,16 +491,10 @@ void main() {
       await tester.pumpAndSettle();
       final list = find.byKey(const ValueKey('immersive_lyrics_list'));
       final scroll = tester
-          .widget<Scrollable>(
-            find.descendant(of: list, matching: find.byType(Scrollable)),
-          )
+          .widget<Scrollable>(find.descendant(of: list, matching: find.byType(Scrollable)))
           .controller!;
-      final last = find.byWidgetPredicate(
-        (w) => w is ImmersiveLyricLineLeaf && w.index == 79,
-      );
-      final anchor =
-          tester.getTopLeft(list).dy +
-          500 * KonataPlaybackTokens.lyricViewportAnchorRatio;
+      final last = find.byWidgetPredicate((w) => w is ImmersiveLyricLineLeaf && w.index == 79);
+      final anchor = tester.getTopLeft(list).dy + 500 * KonataPlaybackTokens.lyricViewportAnchorRatio;
       expect(tester.getCenter(last).dy, closeTo(anchor, 1.6));
       scroll.jumpTo(scroll.position.maxScrollExtent);
       await tester.pumpAndSettle();
@@ -600,9 +511,7 @@ void main() {
           cacheRepository: StorageLyricCacheRepository.fromBundle(db),
           sourcesFactory: () async => const [],
         ),
-        preferencesStore: LyricsPreferencesStore(
-          ScopedPrefsStore(db.userState),
-        ),
+        preferencesStore: LyricsPreferencesStore(ScopedPrefsStore(db.userState)),
         onSeekRequested: (s, {resumePlayback = false}) => seek = s,
       );
       addTearDown(controller.dispose);
@@ -628,24 +537,16 @@ void main() {
             child: SizedBox(
               width: 540,
               height: 500,
-              child: ImmersiveLyricsViewport(
-                itemId: 'long',
-                controller: controller,
-              ),
+              child: ImmersiveLyricsViewport(itemId: 'long', controller: controller),
             ),
           ),
         ),
       );
       final list = find.byKey(const ValueKey('immersive_lyrics_list'));
-      Finder line(int i) => find.byWidgetPredicate(
-        (w) => w is ImmersiveLyricLineLeaf && w.index == i,
-        skipOffstage: false,
-      );
+      Finder line(int i) =>
+          find.byWidgetPredicate((w) => w is ImmersiveLyricLineLeaf && w.index == i, skipOffstage: false);
       Future<void> jump(int i) async {
-        controller.updatePlaybackPosition(
-          Duration(seconds: i * 2),
-          isPlaying: false,
-        );
+        controller.updatePlaybackPosition(Duration(seconds: i * 2), isPlaying: false);
         await tester.pump();
         await tester.pumpAndSettle();
         expect(controller.state.activeLyricIndex, i);
@@ -662,22 +563,15 @@ void main() {
       final distant = tester.widget<ImmersiveLyricLineLeaf>(line(85));
       await jump(81);
       expect(tester.widget<ImmersiveLyricLineLeaf>(line(85)), same(distant));
-      expect(
-        tester.widget<ImmersiveLyricLineLeaf>(line(80)).activeLyricIndex,
-        81,
-      );
+      expect(tester.widget<ImmersiveLyricLineLeaf>(line(80)).activeLyricIndex, 81);
       await tester.drag(list, const Offset(0, -150));
       await tester.pumpAndSettle();
       await tester.pump(KonataPlaybackTokens.lyricScrollIdleSettleDelay);
       final focus = tester
-          .widgetList<ImmersiveLyricLineLeaf>(
-            find.byType(ImmersiveLyricLineLeaf),
-          )
+          .widgetList<ImmersiveLyricLineLeaf>(find.byType(ImmersiveLyricLineLeaf))
           .singleWhere((w) => w.isScrubFocused);
       expect(focus.index, greaterThan(81));
-      await tester.tap(
-        find.byKey(const ValueKey('lyric_timeline_seek_play_button')),
-      );
+      await tester.tap(find.byKey(const ValueKey('lyric_timeline_seek_play_button')));
       await tester.pump();
       expect(seek, closeTo(focus.line.startSeconds - 0.5, 0.001));
       await jump(17);
@@ -687,9 +581,7 @@ void main() {
     testWidgets('用户拖拽列表唤起时间轴引导线，点击播放图标触发偏移后跳转回调', (tester) async {
       final bundle = KonataDatabaseBundle.openInMemory();
       addTearDown(bundle.close);
-      final prefsStore = LyricsPreferencesStore(
-        ScopedPrefsStore(bundle.userState),
-      );
+      final prefsStore = LyricsPreferencesStore(ScopedPrefsStore(bundle.userState));
       final pos = ValueNotifier<Duration>(const Duration(seconds: 11));
       final playing = ValueNotifier<bool>(false);
       addTearDown(pos.dispose);
@@ -737,10 +629,7 @@ void main() {
           child: SizedBox(
             width: 500,
             height: 460,
-            child: ImmersiveLyricsViewport(
-              itemId: 'vp-track',
-              controller: controller,
-            ),
+            child: ImmersiveLyricsViewport(itemId: 'vp-track', controller: controller),
           ),
         ),
       );
@@ -748,29 +637,15 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
 
       // 向下拖动列表使后续歌词居中进入时间轴定位焦带。
-      await tester.drag(
-        find.byKey(const ValueKey('immersive_lyrics_list')),
-        const Offset(0, -180),
-      );
+      await tester.drag(find.byKey(const ValueKey('immersive_lyrics_list')), const Offset(0, -180));
       await tester.pump();
       // 等待惯性停稳延迟使可点击定位按钮激活。
-      await tester.pump(
-        KonataPlaybackTokens.lyricScrollIdleSettleDelay +
-            const Duration(milliseconds: 50),
-      );
+      await tester.pump(KonataPlaybackTokens.lyricScrollIdleSettleDelay + const Duration(milliseconds: 50));
 
-      expect(
-        find.byKey(const ValueKey('lyric_timeline_scrub_guide')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('lyric_timeline_seek_play_button')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('lyric_timeline_scrub_guide')), findsOneWidget);
+      expect(find.byKey(const ValueKey('lyric_timeline_seek_play_button')), findsOneWidget);
 
-      await tester.tap(
-        find.byKey(const ValueKey('lyric_timeline_seek_play_button')),
-      );
+      await tester.tap(find.byKey(const ValueKey('lyric_timeline_seek_play_button')));
       await tester.pump();
 
       expect(seekTarget, isNotNull);
@@ -784,9 +659,7 @@ void main() {
     testWidgets('浅色系统主题下歌词仍保持纯白发光排版、无右下角漂浮胶囊且响应双语译文开关', (tester) async {
       final bundle = KonataDatabaseBundle.openInMemory();
       addTearDown(bundle.close);
-      final prefsStore = LyricsPreferencesStore(
-        ScopedPrefsStore(bundle.userState),
-      );
+      final prefsStore = LyricsPreferencesStore(ScopedPrefsStore(bundle.userState));
       final pos = ValueNotifier<Duration>(const Duration(seconds: 10));
       final playing = ValueNotifier<bool>(false);
       addTearDown(pos.dispose);
@@ -821,10 +694,7 @@ void main() {
             child: SizedBox(
               width: 480,
               height: 520,
-              child: ImmersiveLyricsViewport(
-                itemId: 'bilingual-light-guard',
-                controller: controller,
-              ),
+              child: ImmersiveLyricsViewport(itemId: 'bilingual-light-guard', controller: controller),
             ),
           ),
         ),

@@ -113,10 +113,7 @@ abstract interface class LyricCacheRepository {
   Future<int?> findLockedTrackOffset(String trackKey);
 
   /// 读取指定专辑键的专辑级歌词偏移（毫秒，不存在返回 0）。
-  Future<int> findAlbumOffsetMillis(
-    String albumKey, {
-    String? fallbackAlbumKey,
-  });
+  Future<int> findAlbumOffsetMillis(String albumKey, {String? fallbackAlbumKey});
 
   /// 持久化指定专辑键的专辑级歌词偏移（毫秒，为 0 时记录软删除墓碑）。
   Future<void> saveAlbumOffsetMillis(
@@ -127,11 +124,7 @@ abstract interface class LyricCacheRepository {
   });
 
   /// 仅更新单曲偏移与偏移锁定标记（不覆盖已有歌词正文与用户编辑状态）。
-  Future<void> updateTrackOffset(
-    String trackKey, {
-    required int offsetMillis,
-    required bool userOffsetLocked,
-  });
+  Future<void> updateTrackOffset(String trackKey, {required int offsetMillis, required bool userOffsetLocked});
 
   /// 解除用户手动选定锁定，允许后续自动检索重新评估（保留已锁定的单曲偏移）。
   Future<void> unlockUserEdit(String trackKey);
@@ -184,9 +177,7 @@ class StorageLyricCacheRepository implements LyricCacheRepository {
   @override
   Future<LyricCacheEntry?> findByTrackKey(String trackKey) async {
     final override = _overrides.findByKey(trackOverrideKey(trackKey));
-    if (override != null &&
-        override.userEdited &&
-        (override.lrcContent ?? '').trim().isNotEmpty) {
+    if (override != null && override.userEdited && (override.lrcContent ?? '').trim().isNotEmpty) {
       LyricCacheEntryRecord? cacheMeta;
       if (_isCacheOpen?.call() ?? false) {
         try {
@@ -206,10 +197,7 @@ class StorageLyricCacheRepository implements LyricCacheRepository {
         lrcContent: override.lrcContent!,
         score: cacheMeta?.score ?? 1.0,
         engineVersion: LyricLookupConfig.engineVersion,
-        updatedAt: DateTime.fromMillisecondsSinceEpoch(
-          override.updatedAtMs,
-          isUtc: true,
-        ),
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(override.updatedAtMs, isUtc: true),
         offsetMillis: override.userOffsetLocked ? override.offsetMillis : 0,
         userOffsetLocked: override.userOffsetLocked,
         userEdited: true,
@@ -223,10 +211,7 @@ class StorageLyricCacheRepository implements LyricCacheRepository {
           trackKey: trackKey,
           status: LyricCacheStatus.notFound,
           engineVersion: 0,
-          updatedAt: DateTime.fromMillisecondsSinceEpoch(
-            override.updatedAtMs,
-            isUtc: true,
-          ),
+          updatedAt: DateTime.fromMillisecondsSinceEpoch(override.updatedAtMs, isUtc: true),
           offsetMillis: override.offsetMillis,
           userOffsetLocked: true,
           userEdited: false,
@@ -237,18 +222,14 @@ class StorageLyricCacheRepository implements LyricCacheRepository {
 
     return _mapCacheRecord(
       cacheRec,
-      offsetMillis: override?.userOffsetLocked == true
-          ? override!.offsetMillis
-          : 0,
+      offsetMillis: override?.userOffsetLocked == true ? override!.offsetMillis : 0,
       userOffsetLocked: override?.userOffsetLocked ?? false,
     );
   }
 
   @override
   Future<LyricCacheEntry?> findFoundBySongKey(String songKey) async {
-    final cacheRec = _cacheDbProvider().lyricCache.findBestHitBySongKey(
-      songKey,
-    );
+    final cacheRec = _cacheDbProvider().lyricCache.findBestHitBySongKey(songKey);
     if (cacheRec == null) return null;
     // 兼容旧缓存，手选候选可能是另一录音版本，不能用作跨文件自动命中。
     final scoped = _overrides.findByKey(trackOverrideKey(cacheRec.trackKey));
@@ -257,18 +238,13 @@ class StorageLyricCacheRepository implements LyricCacheRepository {
   }
 
   @override
-  Future<void> save(
-    LyricCacheEntry entry, {
-    bool preserveTrackOffset = false,
-  }) async {
+  Future<void> save(LyricCacheEntry entry, {bool preserveTrackOffset = false}) async {
     final nowMs = entry.updatedAt.toUtc().millisecondsSinceEpoch;
     if (entry.userEdited) {
       final key = trackOverrideKey(entry.trackKey);
       _userStateDb.engine.runTransaction((tx) {
         // 手选只改正文。最后一次偏移可能在候选解析返回之前才刚写入。
-        final offset = preserveTrackOffset
-            ? _overrides.findLockedTrackOffset(key)
-            : entry.offsetMillis;
+        final offset = preserveTrackOffset ? _overrides.findLockedTrackOffset(key) : entry.offsetMillis;
         _overrides.upsertInTx(
           tx,
           LyricUserOverrideRecord(
@@ -277,9 +253,7 @@ class StorageLyricCacheRepository implements LyricCacheRepository {
             trackKey: entry.trackKey,
             lrcContent: entry.lrcContent,
             offsetMillis: LyricOffsetSnapshot.clampTrackOrAlbum(offset ?? 0),
-            userOffsetLocked: preserveTrackOffset
-                ? offset != null
-                : entry.userOffsetLocked,
+            userOffsetLocked: preserveTrackOffset ? offset != null : entry.userOffsetLocked,
             userEdited: true,
             updatedAtMs: nowMs,
             sourceDeviceId: localDeviceId,
@@ -294,9 +268,7 @@ class StorageLyricCacheRepository implements LyricCacheRepository {
         LyricCacheEntryRecord(
           trackKey: entry.trackKey,
           songKey: entry.songKey,
-          status: entry.status == LyricCacheStatus.found
-              ? LyricCacheHitStatus.hit
-              : LyricCacheHitStatus.miss,
+          status: entry.status == LyricCacheStatus.found ? LyricCacheHitStatus.hit : LyricCacheHitStatus.miss,
           source: entry.source?.name,
           sourceId: entry.sourceId,
           lrcContent: entry.lrcContent,
@@ -317,16 +289,10 @@ class StorageLyricCacheRepository implements LyricCacheRepository {
       _overrides.findLockedTrackOffset(trackOverrideKey(trackKey));
 
   @override
-  Future<int> findAlbumOffsetMillis(
-    String albumKey, {
-    String? fallbackAlbumKey,
-  }) async {
+  Future<int> findAlbumOffsetMillis(String albumKey, {String? fallbackAlbumKey}) async {
     final trimmed = albumKey.trim();
     if (trimmed.isEmpty) return 0;
-    final rec = _overrides.findByKey(
-      albumOverrideKey(trimmed),
-      includeDeleted: true,
-    );
+    final rec = _overrides.findByKey(albumOverrideKey(trimmed), includeDeleted: true);
     if (rec != null) return rec.isDeleted ? 0 : rec.offsetMillis;
     // 旧数据只有目录名。尚未为此作品和来源单独校准时沿用原值。
     final fallback = fallbackAlbumKey?.trim() ?? '';
@@ -366,12 +332,7 @@ class StorageLyricCacheRepository implements LyricCacheRepository {
         final previous = _overrides.findByKey(key, includeDeleted: true);
         final fallback = fallbackAlbumKey?.trim() ?? '';
         if (previous != null && !previous.isDeleted) {
-          _overrides.softDeleteInTx(
-            tx,
-            key,
-            deletedAtMs: nowMs,
-            sourceDeviceId: localDeviceId,
-          );
+          _overrides.softDeleteInTx(tx, key, deletedAtMs: nowMs, sourceDeviceId: localDeviceId);
         } else if (previous == null &&
             fallback.isNotEmpty &&
             fallback != trimmed &&
@@ -397,44 +358,20 @@ class StorageLyricCacheRepository implements LyricCacheRepository {
   }
 
   @override
-  Future<void> updateTrackOffset(
-    String trackKey, {
-    required int offsetMillis,
-    required bool userOffsetLocked,
-  }) async {
+  Future<void> updateTrackOffset(String trackKey, {required int offsetMillis, required bool userOffsetLocked}) async {
     final nowMs = _now().toUtc().millisecondsSinceEpoch;
-    _userStateDb.engine.runTransaction(
-      (tx) => _writeTrackOffset(
-        tx,
-        trackKey,
-        offsetMillis,
-        userOffsetLocked,
-        nowMs,
-      ),
-    );
+    _userStateDb.engine.runTransaction((tx) => _writeTrackOffset(tx, trackKey, offsetMillis, userOffsetLocked, nowMs));
   }
 
-  void _writeTrackOffset(
-    SqliteTransaction tx,
-    String trackKey,
-    int offsetMillis,
-    bool userOffsetLocked,
-    int nowMs,
-  ) {
+  void _writeTrackOffset(SqliteTransaction tx, String trackKey, int offsetMillis, bool userOffsetLocked, int nowMs) {
     final key = trackOverrideKey(trackKey);
     final clamped = LyricOffsetSnapshot.clampTrackOrAlbum(offsetMillis);
     final existing = _overrides.findByKey(key, includeDeleted: true);
-    final preserveEdited =
-        existing != null && existing.deletedAtMs == null && existing.userEdited;
+    final preserveEdited = existing != null && existing.deletedAtMs == null && existing.userEdited;
 
     if (clamped == 0 && !userOffsetLocked && !preserveEdited) {
       if (existing != null && existing.deletedAtMs == null) {
-        _overrides.softDeleteInTx(
-          tx,
-          key,
-          deletedAtMs: nowMs,
-          sourceDeviceId: localDeviceId,
-        );
+        _overrides.softDeleteInTx(tx, key, deletedAtMs: nowMs, sourceDeviceId: localDeviceId);
       }
       return;
     }
@@ -478,11 +415,7 @@ class StorageLyricCacheRepository implements LyricCacheRepository {
           ),
         );
       } else {
-        _overrides.softDelete(
-          key,
-          deletedAtMs: nowMs,
-          sourceDeviceId: localDeviceId,
-        );
+        _overrides.softDelete(key, deletedAtMs: nowMs, sourceDeviceId: localDeviceId);
       }
     }
 
@@ -519,18 +452,13 @@ class StorageLyricCacheRepository implements LyricCacheRepository {
     return LyricCacheEntry(
       trackKey: rec.trackKey,
       songKey: rec.songKey,
-      status: rec.status == LyricCacheHitStatus.hit
-          ? LyricCacheStatus.found
-          : LyricCacheStatus.notFound,
+      status: rec.status == LyricCacheHitStatus.hit ? LyricCacheStatus.found : LyricCacheStatus.notFound,
       source: _parseLyricSource(rec.source),
       sourceId: rec.sourceId,
       lrcContent: rec.lrcContent,
       score: rec.score,
       engineVersion: rec.engineVersion,
-      updatedAt: DateTime.fromMillisecondsSinceEpoch(
-        rec.updatedAtMs,
-        isUtc: true,
-      ),
+      updatedAt: DateTime.fromMillisecondsSinceEpoch(rec.updatedAtMs, isUtc: true),
       offsetMillis: offsetMillis,
       userOffsetLocked: userOffsetLocked,
       userEdited: false,

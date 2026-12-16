@@ -95,8 +95,7 @@ class _KonataTopNavBarState extends State<KonataTopNavBar> {
   @override
   void didUpdateWidget(covariant KonataTopNavBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.searchQuery != widget.searchQuery &&
-        widget.searchQuery != _lastDispatchedQuery) {
+    if (oldWidget.searchQuery != widget.searchQuery && widget.searchQuery != _lastDispatchedQuery) {
       _searchDebounce?.cancel();
       _searchDebounce = null;
       _lastDispatchedQuery = widget.searchQuery;
@@ -124,9 +123,7 @@ class _KonataTopNavBarState extends State<KonataTopNavBar> {
     final value = _controller.value;
     if (value.text == _lastDispatchedQuery) return;
     // 输入法拼音组合尚未上屏前跳过过滤，避免未定稿字符频繁重绘海报墙。
-    if (value.composing.isValid &&
-        !value.composing.isCollapsed &&
-        value.text.isNotEmpty) {
+    if (value.composing.isValid && !value.composing.isCollapsed && value.text.isNotEmpty) {
       return;
     }
     _searchDebounce?.cancel();
@@ -155,9 +152,7 @@ class _KonataTopNavBarState extends State<KonataTopNavBar> {
   }
 
   void _handleFocusChange() {
-    if (!widget.searchFocusNode.hasFocus &&
-        _controller.text.trim().isEmpty &&
-        widget.searchExpanded) {
+    if (!widget.searchFocusNode.hasFocus && _controller.text.trim().isEmpty && widget.searchExpanded) {
       widget.onSearchExpandedChanged(false);
     }
   }
@@ -203,25 +198,15 @@ class _KonataTopNavBarState extends State<KonataTopNavBar> {
         height: KonataTheme.topNavHeight,
         child: Stack(
           children: <Widget>[
-            if (widget.windowDragBackground != null)
-              Positioned.fill(child: widget.windowDragBackground!),
+            if (widget.windowDragBackground != null) Positioned.fill(child: widget.windowDragBackground!),
             LayoutBuilder(
               builder: (context, constraints) {
                 final compactOuter = constraints.maxWidth < 360;
-                final outerPad = compactOuter
-                    ? 8.0
-                    : KonataTheme.topNavOuterHorizontalPadding;
-                final innerWidth = (constraints.maxWidth - outerPad * 2).clamp(
-                  0.0,
-                  double.infinity,
-                );
-                final controlsReserve = widget.trailingWindowControls != null
-                    ? 116.0
-                    : 0.0;
-                final rightFixedWidth =
-                    36.0 + controlsReserve + (innerWidth >= 240 ? 8.0 : 0.0);
-                final searchExpandedWidth = (innerWidth - rightFixedWidth)
-                    .clamp(32.0, 236.0);
+                final outerPad = compactOuter ? 8.0 : KonataTheme.topNavOuterHorizontalPadding;
+                final innerWidth = (constraints.maxWidth - outerPad * 2).clamp(0.0, double.infinity);
+                final controlsReserve = widget.trailingWindowControls != null ? 116.0 : 0.0;
+                final rightFixedWidth = 36.0 + controlsReserve + (innerWidth >= 240 ? 8.0 : 0.0);
+                final searchExpandedWidth = (innerWidth - rightFixedWidth).clamp(32.0, 236.0);
                 return Padding(
                   padding: EdgeInsets.symmetric(horizontal: outerPad),
                   child: Row(
@@ -235,17 +220,13 @@ class _KonataTopNavBarState extends State<KonataTopNavBar> {
                             child: KonataDesktopNavigation(
                               items: widget.items,
                               selectedIndex: widget.selectedIndex,
-                              onSelectedIndexChanged:
-                                  widget.onSelectedIndexChanged,
+                              onSelectedIndexChanged: widget.onSelectedIndexChanged,
                             ),
                           ),
                         ),
                       ),
                       if (innerWidth >= 240) const SizedBox(width: 8),
-                      if (widget.showSearch) ...[
-                        buildSearchBox(searchExpandedWidth),
-                        const SizedBox(width: 4),
-                      ],
+                      if (widget.showSearch) ...[buildSearchBox(searchExpandedWidth), const SizedBox(width: 4)],
                       buildThemeButton(),
                       if (widget.trailingWindowControls != null) ...[
                         const SizedBox(width: 8),
@@ -314,8 +295,7 @@ class _ExpandableSearchBox extends StatelessWidget {
                     child: KeyboardListener(
                       focusNode: escapeFocusNode,
                       onKeyEvent: (event) {
-                        if (event is KeyDownEvent &&
-                            event.logicalKey == LogicalKeyboardKey.escape) {
+                        if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
                           onCollapse();
                         }
                       },
@@ -325,15 +305,8 @@ class _ExpandableSearchBox extends StatelessWidget {
                             behavior: HitTestBehavior.opaque,
                             onTap: focusNode.requestFocus,
                             child: Padding(
-                              padding: const EdgeInsets.only(
-                                left: 10,
-                                right: 6,
-                              ),
-                              child: Icon(
-                                Icons.search_rounded,
-                                size: 15,
-                                color: p.textSecondary,
-                              ),
+                              padding: const EdgeInsets.only(left: 10, right: 6),
+                              child: Icon(Icons.search_rounded, size: 15, color: p.textSecondary),
                             ),
                           ),
                           Expanded(
@@ -342,10 +315,7 @@ class _ExpandableSearchBox extends StatelessWidget {
                               controller: controller,
                               focusNode: focusNode,
                               onSubmitted: (_) => onSubmitted(),
-                              style: TextStyle(
-                                color: p.textPrimary,
-                                fontSize: KonataTheme.fontSizeBodyXs,
-                              ),
+                              style: TextStyle(color: p.textPrimary, fontSize: KonataTheme.fontSizeBodyXs),
                               decoration: const InputDecoration(
                                 border: InputBorder.none,
                                 enabledBorder: InputBorder.none,
@@ -432,11 +402,7 @@ class _TopNavIconButtonState extends State<_TopNavIconButton> {
                 borderRadius: KonataTheme.borderRadiusControl,
               ),
               child: Center(
-                child: Icon(
-                  widget.icon,
-                  size: widget.iconSize,
-                  color: _hovered ? widget.hoverColor : widget.color,
-                ),
+                child: Icon(widget.icon, size: widget.iconSize, color: _hovered ? widget.hoverColor : widget.color),
               ),
             ),
           ),

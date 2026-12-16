@@ -18,10 +18,7 @@ import 'package:konata_storage/konata_storage.dart';
 Future<Uint8List> _makePng(int width, int height, Color color) async {
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
-  canvas.drawRect(
-    Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-    Paint()..color = color,
-  );
+  canvas.drawRect(Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()), Paint()..color = color);
   final picture = recorder.endRecording();
   final image = await picture.toImage(width, height);
   try {
@@ -45,12 +42,7 @@ void main() {
     final sourceId = SourceId('contrast_source');
     db.library.works.upsert(WorkRecord(id: workId, title: '扫图对比度'));
     db.library.mediaSources.upsert(
-      MediaSourceRecord(
-        id: sourceId,
-        kind: MediaSourceKind.webdav,
-        label: '隔离源',
-        location: 'https://fixture.invalid',
-      ),
+      MediaSourceRecord(id: sourceId, kind: MediaSourceKind.webdav, label: '隔离源', location: 'https://fixture.invalid'),
     );
     for (var i = 0; i < 2; i++) {
       db.library.mediaVariants.upsert(
@@ -73,15 +65,12 @@ void main() {
       gatewayFactory: MediaSourceGatewayFactory(),
       photosStorage: PhotosStorage(overrideRoot: root),
       platform: KonataPlatform.windows,
-      customStreamOpener: (_, _, _) async =>
-          (stream: const Stream<List<int>>.empty(), close: () async {}),
+      customStreamOpener: (_, _, _) async => (stream: const Stream<List<int>>.empty(), close: () async {}),
     );
     for (final dark in [false, true, false]) {
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            featureScanViewerDependenciesProvider.overrideWithValue(deps),
-          ],
+          overrides: [featureScanViewerDependenciesProvider.overrideWithValue(deps)],
           child: MaterialApp(
             theme: KonataTheme.lightTheme(),
             home: Scaffold(
@@ -94,10 +83,7 @@ void main() {
                               ViewSlotContext(
                                 platformContext: ctx,
                                 workId: workId,
-                                arguments: {
-                                  'inlineRail': true,
-                                  'onDarkBackdrop': dark,
-                                },
+                                arguments: {'inlineRail': true, 'onDarkBackdrop': dark},
                               ),
                             )
                             as Widget,
@@ -109,36 +95,21 @@ void main() {
         ),
       );
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 60)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
       await tester.pumpAndSettle();
       final tile = find.byKey(const ValueKey('scan_inline_tile_contrast_0'));
       expect(tile, findsOneWidget);
       final palette = tester.element(tile).palette;
       final texts = tester
           .widgetList<EllipsisTextWithTooltip>(
-            find.descendant(
-              of: tile,
-              matching: find.byType(EllipsisTextWithTooltip),
-            ),
+            find.descendant(of: tile, matching: find.byType(EllipsisTextWithTooltip)),
           )
           .toList();
       expect(texts, hasLength(2));
+      expect(texts[0].style.color, dark ? KonataTheme.overlayWhiteTextStrong : palette.textPrimary);
+      expect(texts[1].style.color, dark ? KonataTheme.overlayWhiteTextSub : palette.textSecondary);
       expect(
-        texts[0].style.color,
-        dark ? KonataTheme.overlayWhiteTextStrong : palette.textPrimary,
-      );
-      expect(
-        texts[1].style.color,
-        dark ? KonataTheme.overlayWhiteTextSub : palette.textSecondary,
-      );
-      expect(
-        tester
-            .widget<KonataSecondaryFilterBar<String?>>(
-              find.byType(KonataSecondaryFilterBar<String?>),
-            )
-            .onDarkBackdrop,
+        tester.widget<KonataSecondaryFilterBar<String?>>(find.byType(KonataSecondaryFilterBar<String?>)).onDarkBackdrop,
         dark,
       );
       expect(tester.takeException(), isNull);
@@ -147,12 +118,8 @@ void main() {
     await tester.pumpAndSettle();
   });
   group('ScanGalleryView 与 ScanLightboxDialog 组件及多视口测试', () {
-    testWidgets('经 DetailTabContribution 挂载渲染双模式切换、滚动划走自动取消 ticket 与灯箱交互', (
-      tester,
-    ) async {
-      final tempPhotos = Directory.systemTemp.createTempSync(
-        'konata_widget_scans_',
-      );
+    testWidgets('经 DetailTabContribution 挂载渲染双模式切换、滚动划走自动取消 ticket 与灯箱交互', (tester) async {
+      final tempPhotos = Directory.systemTemp.createTempSync('konata_widget_scans_');
       final db = KonataDatabaseBundle.openInMemory();
       addTearDown(() async {
         await db.close();
@@ -197,22 +164,16 @@ void main() {
       final activeControllers = <String, StreamController<List<int>>>{};
       var blockThumbnailStreams = true;
 
-      Future<({Stream<List<int>> stream, Future<void> Function() close})>
-      streamOpener(
+      Future<({Stream<List<int>> stream, Future<void> Function() close})> streamOpener(
         MediaSourceView source,
         MediaVariant variant,
         int maxBytes,
       ) async {
         if (!blockThumbnailStreams) {
-          return (
-            stream: Stream<List<int>>.value(samplePng),
-            close: () async {},
-          );
+          return (stream: Stream<List<int>>.value(samplePng), close: () async {});
         }
         late final StreamController<List<int>> ctrl;
-        ctrl = StreamController<List<int>>(
-          onCancel: () => cancelledStreamIds.add(variant.id),
-        );
+        ctrl = StreamController<List<int>>(onCancel: () => cancelledStreamIds.add(variant.id));
         activeControllers[variant.id] = ctrl;
         return (
           stream: ctrl.stream,
@@ -226,9 +187,7 @@ void main() {
       final photosStorage = PhotosStorage(overrideRoot: tempPhotos);
       final deps = FeatureScanViewerDependencies(
         databases: db,
-        storageRoot: PortableStorageRootService(
-          overrideRootPath: tempPhotos.path,
-        ),
+        storageRoot: PortableStorageRootService(overrideRootPath: tempPhotos.path),
         diagnosticLog: DiagnosticLogStore(),
         scopedPrefs: prefsStore,
         gatewayFactory: MediaSourceGatewayFactory(),
@@ -247,9 +206,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            featureScanViewerDependenciesProvider.overrideWithValue(deps),
-          ],
+          overrides: [featureScanViewerDependenciesProvider.overrideWithValue(deps)],
           child: MaterialApp(
             theme: KonataTheme.darkTheme(),
             home: Scaffold(
@@ -260,9 +217,7 @@ void main() {
                             ViewSlotContext(
                               platformContext: ctx,
                               workId: workId,
-                              arguments: <String, Object?>{
-                                'scrollController': scrollController,
-                              },
+                              arguments: <String, Object?>{'scrollController': scrollController},
                             ),
                           )
                           as Widget,
@@ -273,32 +228,22 @@ void main() {
         ),
       );
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 30)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
       await tester.pump();
 
       // 1. 验证默认整齐网格（保序画框）渲染且分卷胶囊可见，此时首批在途流已建立。
-      expect(
-        find.byKey(const ValueKey('scan_gallery_uniform_list')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('scan_gallery_uniform_list')), findsOneWidget);
       expect(find.text('全部 (24)'), findsOneWidget);
       expect(find.text('Vol.1 (12)'), findsOneWidget);
       final scanTile = find.byKey(const ValueKey('scan_gallery_tile_scan_0'));
-      expect(
-        find.descendant(of: scanTile, matching: find.textContaining('Vol.1')),
-        findsNothing,
-      );
+      expect(find.descendant(of: scanTile, matching: find.textContaining('Vol.1')), findsNothing);
       expect(activeControllers.keys, isNotEmpty);
       final firstActiveId = activeControllers.keys.first;
 
       final point = tester.getCenter(scanTile);
       final initialDensity = prefsStore.read(scanGalleryPrefsSlice).density;
       Future<void> wheel(double dy) async {
-        await tester.sendEventToBinding(
-          PointerScrollEvent(position: point, scrollDelta: Offset(0, dy)),
-        );
+        await tester.sendEventToBinding(PointerScrollEvent(position: point, scrollDelta: Offset(0, dy)));
         await tester.pump();
       }
 
@@ -306,10 +251,7 @@ void main() {
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       try {
         await wheel(80);
-        expect(
-          prefsStore.read(scanGalleryPrefsSlice).density,
-          isNot(initialDensity),
-        );
+        expect(prefsStore.read(scanGalleryPrefsSlice).density, isNot(initialDensity));
         expect(scrollController.offset, 0, reason: '调整画廊密度时不应同时纵向滚动');
         await wheel(-80);
       } finally {
@@ -324,14 +266,8 @@ void main() {
       await tester.tap(find.text('等高流'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
-      expect(
-        find.byKey(const ValueKey('scan_gallery_justified_list')),
-        findsOneWidget,
-      );
-      expect(
-        prefsStore.read(scanGalleryPrefsSlice).mode,
-        ScanGalleryMode.justified,
-      );
+      expect(find.byKey(const ValueKey('scan_gallery_justified_list')), findsOneWidget);
+      expect(prefsStore.read(scanGalleryPrefsSlice).mode, ScanGalleryMode.justified);
 
       // 3. 切回整齐网格并快速滚动列表到底部，验证划出视口的卡片触发 ticket.cancel() 切断在途流。
       await tester.tap(find.text('保序画框'));
@@ -339,9 +275,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 120));
       scrollController.jumpTo(scrollController.position.maxScrollExtent);
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 30)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
       await tester.pump();
       expect(cancelledStreamIds, contains(firstActiveId));
 
@@ -351,17 +285,11 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      final beforeLightboxFiles = tempPhotos
-          .listSync(recursive: true)
-          .whereType<File>()
-          .map((f) => f.path)
-          .toSet();
+      final beforeLightboxFiles = tempPhotos.listSync(recursive: true).whereType<File>().map((f) => f.path).toSet();
 
       await tester.tap(find.byKey(const ValueKey('scan_gallery_tile_scan_0')));
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pump(const Duration(milliseconds: 150));
 
       expect(find.byType(ScanLightboxDialog), findsOneWidget);
@@ -370,38 +298,23 @@ void main() {
       expect(find.textContaining('400×300'), findsOneWidget);
 
       final viewer = find.byType(InteractiveViewer);
-      final transform = tester
-          .widget<InteractiveViewer>(viewer)
-          .transformationController!;
+      final transform = tester.widget<InteractiveViewer>(viewer).transformationController!;
       final startScale = transform.value.storage[0];
       await tester.sendEventToBinding(
-        PointerScrollEvent(
-          position: tester.getCenter(viewer),
-          scrollDelta: const Offset(0, -120),
-        ),
+        PointerScrollEvent(position: tester.getCenter(viewer), scrollDelta: const Offset(0, -120)),
       );
       await tester.pump();
-      expect(
-        transform.value.storage[0],
-        closeTo(startScale * 1.18, 0.001),
-        reason: '同一次滚轮只缩放一次',
-      );
+      expect(transform.value.storage[0], closeTo(startScale * 1.18, 0.001), reason: '同一次滚轮只缩放一次');
       expect(scrollController.offset, 0);
 
       // 确认灯箱打开与读取原图期间绝不往磁盘写入任何文件。
-      final afterLightboxFiles = tempPhotos
-          .listSync(recursive: true)
-          .whereType<File>()
-          .map((f) => f.path)
-          .toSet();
+      final afterLightboxFiles = tempPhotos.listSync(recursive: true).whereType<File>().map((f) => f.path).toSet();
       expect(afterLightboxFiles.difference(beforeLightboxFiles), isEmpty);
 
       // 键盘右箭头切至第二页，随后按 Esc 关闭灯箱。
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pump(const Duration(milliseconds: 150));
       expect(find.text('page_01.png'), findsOneWidget);
       expect(find.textContaining('2 / 24'), findsOneWidget);
@@ -413,27 +326,20 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            featureScanViewerDependenciesProvider.overrideWithValue(deps),
-          ],
+          overrides: [featureScanViewerDependenciesProvider.overrideWithValue(deps)],
           child: MaterialApp(
             theme: KonataTheme.darkTheme(),
             home: Scaffold(
               body: Align(
                 alignment: Alignment.bottomCenter,
-                child: SizedBox(
-                  height: 256,
-                  child: ScanGalleryTabHost(workId: workId, inlineRail: true),
-                ),
+                child: SizedBox(height: 256, child: ScanGalleryTabHost(workId: workId, inlineRail: true)),
               ),
             ),
           ),
         ),
       );
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 30)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
       await tester.pump();
       final rail = find.byKey(const ValueKey('scan_gallery_inline_rail'));
       expect(rail, findsOneWidget);
@@ -464,51 +370,32 @@ void main() {
       }
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            featureScanViewerDependenciesProvider.overrideWithValue(deps),
-          ],
+          overrides: [featureScanViewerDependenciesProvider.overrideWithValue(deps)],
           child: MaterialApp(
             theme: KonataTheme.darkTheme(),
             home: Scaffold(
-              body: ScanGalleryTabHost(
-                workId: singleId,
-                initialVolumeKey: 'obsolete',
-              ),
+              body: ScanGalleryTabHost(workId: singleId, initialVolumeKey: 'obsolete'),
             ),
           ),
         ),
       );
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 80)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
       await tester.pump();
       expect(find.byType(KonataSecondaryFilterBar<String?>), findsNothing);
       expect(find.text('全部 (2)'), findsNothing);
-      expect(
-        find.byKey(const ValueKey('scan_gallery_tile_single_0')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('scan_gallery_tile_single_1')),
-        findsOneWidget,
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('scan_gallery_tile_single_0')),
-      );
+      expect(find.byKey(const ValueKey('scan_gallery_tile_single_0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('scan_gallery_tile_single_1')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('scan_gallery_tile_single_0')));
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 80)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byType(ScanLightboxDialog), findsOneWidget);
       expect(find.textContaining('全部分卷'), findsNothing);
       expect(find.textContaining('1 / 2'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pump();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pump(const Duration(milliseconds: 150));
       expect(find.textContaining('2 / 2'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -517,15 +404,11 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
     });
 
     testWidgets('手机竖屏/手机横屏/平板/桌面四视口布局零溢出且内存滑窗关闭即释放', (tester) async {
-      final tempPhotos = Directory.systemTemp.createTempSync(
-        'konata_viewport_test_',
-      );
+      final tempPhotos = Directory.systemTemp.createTempSync('konata_viewport_test_');
       addTearDown(() async {
         for (var attempt = 0; attempt < 40; attempt++) {
           if (!tempPhotos.existsSync()) return;
@@ -578,17 +461,8 @@ void main() {
       final summary = SupplementarySubclassifier.groupScanVariants(items);
       // 仅本布局用例预置真实微缩图缓存；流调度与取消仍由前一用例覆盖。
       await tester.runAsync(() async {
-        final rgba = Uint8List.fromList(
-          List<int>.generate(
-            4 * 4 * 4,
-            (i) => const [0x81, 0xB2, 0x9A, 0xFF][i % 4],
-          ),
-        );
-        final webp = CompactWebpEncoder.encodeRgba(
-          rgba: rgba,
-          width: 4,
-          height: 4,
-        );
+        final rgba = Uint8List.fromList(List<int>.generate(4 * 4 * 4, (i) => const [0x81, 0xB2, 0x9A, 0xFF][i % 4]));
+        final webp = CompactWebpEncoder.encodeRgba(rgba: rgba, width: 4, height: 4);
         for (final variant in items) {
           await photos.writeScanThumbnail(
             source: source,
@@ -601,40 +475,32 @@ void main() {
         }
       });
 
-      final viewports =
-          <
-            ({
-              String name,
-              Size size,
-              TargetPlatform targetPlatform,
-              KonataPlatform konataPlatform,
-            })
-          >[
-            (
-              name: '手机竖屏 390x780',
-              size: const Size(390, 780),
-              targetPlatform: TargetPlatform.android,
-              konataPlatform: KonataPlatform.androidPhone,
-            ),
-            (
-              name: '手机横屏 780x390',
-              size: const Size(780, 390),
-              targetPlatform: TargetPlatform.android,
-              konataPlatform: KonataPlatform.androidPhone,
-            ),
-            (
-              name: '平板 1024x700',
-              size: const Size(1024, 700),
-              targetPlatform: TargetPlatform.android,
-              konataPlatform: KonataPlatform.androidTablet,
-            ),
-            (
-              name: '桌面 1440x900',
-              size: const Size(1440, 900),
-              targetPlatform: TargetPlatform.windows,
-              konataPlatform: KonataPlatform.windows,
-            ),
-          ];
+      final viewports = <({String name, Size size, TargetPlatform targetPlatform, KonataPlatform konataPlatform})>[
+        (
+          name: '手机竖屏 390x780',
+          size: const Size(390, 780),
+          targetPlatform: TargetPlatform.android,
+          konataPlatform: KonataPlatform.androidPhone,
+        ),
+        (
+          name: '手机横屏 780x390',
+          size: const Size(780, 390),
+          targetPlatform: TargetPlatform.android,
+          konataPlatform: KonataPlatform.androidPhone,
+        ),
+        (
+          name: '平板 1024x700',
+          size: const Size(1024, 700),
+          targetPlatform: TargetPlatform.android,
+          konataPlatform: KonataPlatform.androidTablet,
+        ),
+        (
+          name: '桌面 1440x900',
+          size: const Size(1440, 900),
+          targetPlatform: TargetPlatform.windows,
+          konataPlatform: KonataPlatform.windows,
+        ),
+      ];
 
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       addTearDown(tester.view.resetPhysicalSize);
@@ -642,8 +508,9 @@ void main() {
 
       try {
         for (final reduced in [false, true]) {
-          tester.platformDispatcher.accessibilityFeaturesTestValue =
-              FakeAccessibilityFeatures(disableAnimations: reduced);
+          tester.platformDispatcher.accessibilityFeaturesTestValue = FakeAccessibilityFeatures(
+            disableAnimations: reduced,
+          );
           for (final vp in viewports) {
             debugDefaultTargetPlatformOverride = vp.targetPlatform;
             tester.view.physicalSize = vp.size;
@@ -668,54 +535,28 @@ void main() {
               ),
             );
             await tester.pump();
-            await tester.runAsync(
-              () => Future<void>.delayed(const Duration(milliseconds: 50)),
-            );
+            await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
             await tester.pump();
-            expect(
-              tester.takeException(),
-              isNull,
-              reason: '${vp.name} 画廊存在布局异常',
-            );
+            expect(tester.takeException(), isNull, reason: '${vp.name} 画廊存在布局异常');
 
             // 按真实正文约束排版，轨道单独占位，两个画廊模式都不再叠加旧右留白。
             final scrollbar = find.byType(KonataDraggableScrollbar);
-            final uniform = find.byKey(
-              const ValueKey('scan_gallery_uniform_list'),
-            );
+            final uniform = find.byKey(const ValueKey('scan_gallery_uniform_list'));
             final barRect = tester.getRect(scrollbar);
             final contentRect = tester.getRect(uniform);
             expect(
               barRect.right - contentRect.right,
-              greaterThanOrEqualTo(
-                KonataTheme.scrollbarMaxThickness +
-                    KonataTheme.scrollbarContentGap,
-              ),
+              greaterThanOrEqualTo(KonataTheme.scrollbarMaxThickness + KonataTheme.scrollbarContentGap),
             );
-            expect(
-              (tester.widget<ListView>(uniform).padding! as EdgeInsets).right,
-              0,
-            );
+            expect((tester.widget<ListView>(uniform).padding! as EdgeInsets).right, 0);
             await tester.tap(find.text('等高流'));
             await tester.pump();
-            final justified = find.byKey(
-              const ValueKey('scan_gallery_justified_list'),
-            );
-            expect(
-              tester.getRect(justified).width,
-              closeTo(contentRect.width, 0.01),
-            );
-            expect(
-              (tester.widget<ListView>(justified).padding! as EdgeInsets).right,
-              0,
-            );
+            final justified = find.byKey(const ValueKey('scan_gallery_justified_list'));
+            expect(tester.getRect(justified).width, closeTo(contentRect.width, 0.01));
+            expect((tester.widget<ListView>(justified).padding! as EdgeInsets).right, 0);
             for (final tile in find.byType(ScanThumbnailCard).evaluate()) {
               final rect = tester.getRect(find.byWidget(tile.widget));
-              expect(
-                rect.right,
-                lessThanOrEqualTo(contentRect.right + 0.1),
-                reason: vp.name,
-              );
+              expect(rect.right, lessThanOrEqualTo(contentRect.right + 0.1), reason: vp.name);
             }
             expect(tester.takeException(), isNull, reason: '${vp.name} 等高流越界');
             // 通过实际入口验证移动端独立页面及桌面弹窗，关闭后释放内存滑窗。
@@ -756,16 +597,10 @@ void main() {
             expect(viewer, findsOneWidget);
             final route = ModalRoute.of(tester.element(viewer))!;
             final isMobile = vp.konataPlatform != KonataPlatform.windows;
-            final bars = find.descendant(
-              of: viewer,
-              matching: find.byType(KonataSystemBars),
-            );
+            final bars = find.descendant(of: viewer, matching: find.byType(KonataSystemBars));
             expect(bars, isMobile ? findsOneWidget : findsNothing);
             if (isMobile) {
-              expect(
-                tester.widget<KonataSystemBars>(bars).statusSurface,
-                KonataTheme.cinemaObsidian,
-              );
+              expect(tester.widget<KonataSystemBars>(bars).statusSurface, KonataTheme.cinemaObsidian);
             }
             expect(route.opaque, isMobile);
             expect(
@@ -778,19 +613,11 @@ void main() {
               reduced ? Duration.zero : KonataOverlayStyle.exitDuration,
               reason: vp.name,
             );
-            final filmstrip = find.byKey(
-              const ValueKey('scan_lightbox_filmstrip'),
-            );
-            final tiles = find.descendant(
-              of: filmstrip,
-              matching: find.byType(AnimatedContainer),
-            );
+            final filmstrip = find.byKey(const ValueKey('scan_lightbox_filmstrip'));
+            final tiles = find.descendant(of: filmstrip, matching: find.byType(AnimatedContainer));
             expect(tiles, findsWidgets);
             for (final tile in tester.widgetList<AnimatedContainer>(tiles)) {
-              expect(
-                tile.duration,
-                reduced ? Duration.zero : KonataTheme.motionFast,
-              );
+              expect(tile.duration, reduced ? Duration.zero : KonataTheme.motionFast);
             }
 
             if (isMobile) {
@@ -802,35 +629,18 @@ void main() {
             } else {
               expect(find.byType(Dialog), findsOneWidget);
             }
-            for (
-              var round = 0;
-              round < 20 && memoryWindow.totalBytes == 0;
-              round++
-            ) {
-              await tester.runAsync(
-                () => Future<void>.delayed(const Duration(milliseconds: 25)),
-              );
+            for (var round = 0; round < 20 && memoryWindow.totalBytes == 0; round++) {
+              await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
               await tester.pump(const Duration(milliseconds: 25));
             }
-            expect(
-              tester.takeException(),
-              isNull,
-              reason: '${vp.name} 灯箱存在布局异常',
-            );
+            expect(tester.takeException(), isNull, reason: '${vp.name} 灯箱存在布局异常');
             expect(memoryWindow.totalBytes, greaterThan(0));
             if (vp.size.width == 390) {
               final tile = tiles.at(3);
-              final clip = find
-                  .descendant(of: tile, matching: find.byType(ClipRRect))
-                  .first;
+              final clip = find.descendant(of: tile, matching: find.byType(ClipRRect)).first;
               final imageSize = tester.getSize(clip);
               final controller = tester
-                  .widget<ListView>(
-                    find.descendant(
-                      of: filmstrip,
-                      matching: find.byType(ListView),
-                    ),
-                  )
+                  .widget<ListView>(find.descendant(of: filmstrip, matching: find.byType(ListView)))
                   .controller!;
               expect(controller.offset, 0);
               await tester.tap(tile);
@@ -844,9 +654,7 @@ void main() {
               await tester.pump(KonataTheme.motionFast);
               expect(tester.getSize(clip), imageSize);
               for (var round = 0; round < 40; round++) {
-                await tester.runAsync(
-                  () => Future<void>.delayed(const Duration(milliseconds: 25)),
-                );
+                await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
                 await tester.pump(const Duration(milliseconds: 25));
                 if (memoryWindow.get(items[3].id) != null) break;
               }
@@ -868,9 +676,7 @@ void main() {
         await tester.pumpAndSettle();
         tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
         scheduler.dispose();
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 120)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       }
     });
   });

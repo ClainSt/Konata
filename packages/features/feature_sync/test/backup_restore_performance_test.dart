@@ -14,10 +14,7 @@ const _local = SourceId.trusted('local');
 const _remote = SourceId.trusted('remote');
 const _series = SeriesGroupId.trusted('group');
 
-KonataBackupService _service(
-  KonataDatabaseBundle db, {
-  DomainEventBus? events,
-}) => KonataBackupService(
+KonataBackupService _service(KonataDatabaseBundle db, {DomainEventBus? events}) => KonataBackupService(
   databases: db,
   scopedPrefs: ScopedPrefsStore(db.userState),
   deviceStore: SyncDeviceStore(db.userState.syncMeta, nowMs: () => 3000),
@@ -29,11 +26,7 @@ void _seed(KonataDatabaseBundle db, {required int count, bool backup = false}) {
   final lib = db.library;
   final src = backup ? _remote : _local;
   final time = backup ? 2000 : 1000;
-  db.userState.syncMeta.put(
-    SyncDeviceStore.metaKeyDeviceId,
-    src.value,
-    updatedAtMs: time,
-  );
+  db.userState.syncMeta.put(SyncDeviceStore.metaKeyDeviceId, src.value, updatedAtMs: time);
   lib.mediaSources.upsert(
     MediaSourceRecord(
       id: src,
@@ -44,16 +37,9 @@ void _seed(KonataDatabaseBundle db, {required int count, bool backup = false}) {
       updatedAtMs: time,
     ),
   );
-  lib.seriesGroups.upsert(
-    SeriesGroupRecord(id: _series, title: '测试系列', updatedAtMs: time),
-  );
+  lib.seriesGroups.upsert(SeriesGroupRecord(id: _series, title: '测试系列', updatedAtMs: time));
   lib.ignoredFolders.upsert(
-    IgnoredFolderRecord(
-      id: '${src.value}::ignore',
-      sourceId: src,
-      relativePath: 'ignore',
-      updatedAtMs: time,
-    ),
+    IgnoredFolderRecord(id: '${src.value}::ignore', sourceId: src, relativePath: 'ignore', updatedAtMs: time),
   );
   lib.engine.runTransaction((tx) {
     for (int i = 0; i < count; i++) {
@@ -69,9 +55,7 @@ void _seed(KonataDatabaseBundle db, {required int count, bool backup = false}) {
           tmdbMediaType: TmdbMediaType.tv,
           matchedSeason: 1,
           metadataLocked: i.isEven,
-          posterRef: backup
-              ? null
-              : LocalCustomArtworkRef(localPath: 'photos/$i.jpg'),
+          posterRef: backup ? null : LocalCustomArtworkRef(localPath: 'photos/$i.jpg'),
           updatedAtMs: time,
         ),
       );
@@ -125,14 +109,7 @@ void _seed(KonataDatabaseBundle db, {required int count, bool backup = false}) {
 
 String _digest(LibraryDatabase db) {
   final rows = [
-    for (final table in [
-      'media_sources',
-      'series_groups',
-      'works',
-      'episodes',
-      'media_variants',
-      'ignored_folders',
-    ])
+    for (final table in ['media_sources', 'series_groups', 'works', 'episodes', 'media_variants', 'ignored_folders'])
       db.engine.select('SELECT * FROM $table ORDER BY id').rows,
   ];
   return sha256.convert(utf8.encode(jsonEncode(rows))).toString();
@@ -148,24 +125,12 @@ void main() {
       ],
       'a': <String, Object?>{'y': 2.5, 'x': true},
     };
-    const canonical =
-        '{"a":{"x":true,"y":2.5},"音":[null,"雪🎵",{"1":"新","null":false}]}';
+    const canonical = '{"a":{"x":true,"y":2.5},"音":[null,"雪🎵",{"1":"新","null":false}]}';
     expect(SyncSanitizer.canonicalJsonEncode(payload), canonical);
+    expect(SyncSanitizer.computeMapSha256(payload), sha256.convert(utf8.encode(canonical)).toString());
     expect(
-      SyncSanitizer.computeMapSha256(payload),
-      sha256.convert(utf8.encode(canonical)).toString(),
-    );
-    expect(
-      SyncSanitizer.computeSliceDataSha256(
-        sliceId: 'id',
-        schemaVersion: 2,
-        data: payload,
-      ),
-      sha256
-          .convert(
-            utf8.encode('{"data":$canonical,"schemaVersion":2,"sliceId":"id"}'),
-          )
-          .toString(),
+      SyncSanitizer.computeSliceDataSha256(sliceId: 'id', schemaVersion: 2, data: payload),
+      sha256.convert(utf8.encode('{"data":$canonical,"schemaVersion":2,"sliceId":"id"}')).toString(),
     );
   });
 
@@ -203,12 +168,7 @@ void main() {
     expect(SyncSanitizer.canonicalJsonEncode(payload), expected);
     final digest = sha256.convert(utf8.encode(expected)).toString();
     expect(SyncSanitizer.computeMapSha256(payload), digest);
-    expect(
-      SyncSanitizer.computeMapSha256(
-        jsonDecode(expected) as Map<String, Object?>,
-      ),
-      digest,
-    );
+    expect(SyncSanitizer.computeMapSha256(jsonDecode(expected) as Map<String, Object?>), digest);
     expect(row.keys, ['z', 'a']);
     row['a'] = 1;
     expect(SyncSanitizer.computeMapSha256(payload), isNot(digest));
@@ -223,15 +183,8 @@ void main() {
     };
     const expected = '{"rows":[{"ab":"新"},{"ab":"新"}]}';
     expect(SyncSanitizer.canonicalJsonEncode(payload), expected);
-    expect(
-      SyncSanitizer.computeMapSha256(payload),
-      sha256.convert(utf8.encode(expected)).toString(),
-    );
-    for (final value in [
-      double.nan,
-      double.infinity,
-      double.negativeInfinity,
-    ]) {
+    expect(SyncSanitizer.computeMapSha256(payload), sha256.convert(utf8.encode(expected)).toString());
+    for (final value in [double.nan, double.infinity, double.negativeInfinity]) {
       expect(
         () => SyncSanitizer.computeMapSha256({
           'rows': [
@@ -248,10 +201,7 @@ void main() {
     addTearDown(db.close);
     _seed(db, count: 2, backup: true);
     final service = _service(db);
-    final bytes = await service.exportArchiveBytes(
-      sliceIds: _catalog,
-      compressGzip: false,
-    );
+    final bytes = await service.exportArchiveBytes(sliceIds: _catalog, compressGzip: false);
     final json = jsonDecode(utf8.decode(bytes)) as Map<String, Object?>;
     json['deviceName'] = '\ufeff主机🎧';
     final content = utf8.encode('\ufeff${jsonEncode(json)}');
@@ -280,9 +230,7 @@ void main() {
       (Uint8List.fromList(gzip.encode(json)), '备份文件不是有效的 JSON 格式'),
       (corrupt, '备份压缩数据已损坏，无法解压'),
     ]) {
-      final rejected = throwsA(
-        isA<FormatException>().having((e) => e.message, '错误说明', message),
-      );
+      final rejected = throwsA(isA<FormatException>().having((e) => e.message, '错误说明', message));
       await expectLater(service.decodeAndVerifyArchiveBytes(data), rejected);
       await expectLater(service.previewRestore(data, mode: _mode), rejected);
       expect(_digest(db.library), digest);
@@ -294,10 +242,7 @@ void main() {
     addTearDown(db.close);
     _seed(db, count: 8, backup: true);
     final service = _service(db);
-    final plain = await service.exportArchiveBytes(
-      sliceIds: _catalog,
-      compressGzip: false,
-    );
+    final plain = await service.exportArchiveBytes(sliceIds: _catalog, compressGzip: false);
     final compressed = await service.exportArchiveBytes(sliceIds: _catalog);
     final archive = await service.decodeAndVerifyArchiveBytes(plain);
     final expected = utf8.encode(jsonEncode(archive.toJson()));
@@ -315,9 +260,7 @@ void main() {
     _seed(local, count: 2);
     _seed(backup, count: 1, backup: true);
     final service = _service(local);
-    final bytes = await _service(
-      backup,
-    ).exportArchiveBytes(sliceIds: _catalog, compressGzip: false);
+    final bytes = await _service(backup).exportArchiveBytes(sliceIds: _catalog, compressGzip: false);
     final digest = _digest(local.library);
     await service.previewRestore(bytes, mode: _mode);
     final original = utf8.decode(bytes);
@@ -326,29 +269,15 @@ void main() {
     bytes.setAll(0, utf8.encode(changed));
     await expectLater(
       service.restoreFromArchiveBytes(bytes, mode: _mode),
-      throwsA(
-        isA<FormatException>().having(
-          (e) => e.message,
-          '校验',
-          contains('SHA-256'),
-        ),
-      ),
+      throwsA(isA<FormatException>().having((e) => e.message, '校验', contains('SHA-256'))),
     );
     expect(_digest(local.library), digest);
     bytes.setAll(0, utf8.encode(original));
-    local.library.engine.execute(
-      "UPDATE media_variants SET external_subtitles_json = '[' WHERE id = 'w0-e1'",
-    );
+    local.library.engine.execute("UPDATE media_variants SET external_subtitles_json = '[' WHERE id = 'w0-e1'");
     final damaged = _digest(local.library);
-    await expectLater(
-      service.restoreFromArchiveBytes(bytes, mode: _mode),
-      throwsFormatException,
-    );
+    await expectLater(service.restoreFromArchiveBytes(bytes, mode: _mode), throwsFormatException);
     expect(_digest(local.library), damaged);
-    expect(
-      local.userState.syncMeta.get(SyncDeviceStore.metaKeyLocalBackupLastAtMs),
-      isNull,
-    );
+    expect(local.userState.syncMeta.get(SyncDeviceStore.metaKeyLocalBackupLastAtMs), isNull);
   });
 
   test('磁盘库覆盖还原从压缩归档到双库提交，校验预览、关系、墓碑和未选历史', () async {
@@ -356,12 +285,10 @@ void main() {
     addTearDown(backup.close);
     _seed(backup, count: 50, backup: true);
     final bytes = await _service(backup).exportArchiveBytes();
-    final base = Directory('.dart_tool/restore_perf').absolute
-      ..createSync(recursive: true);
+    final base = Directory('.dart_tool/restore_perf').absolute..createSync(recursive: true);
     final verify = <int>[], preview = <int>[], restore = <int>[];
     // 六张表按主键排序后对原始行做摘要，覆盖仅在本机保留的字段。
-    const expected =
-        'cba6b30fc035c215ffb1969f7de0ab47216535dc723aababe9f3d8faeb232d7c';
+    const expected = 'cba6b30fc035c215ffb1969f7de0ab47216535dc723aababe9f3d8faeb232d7c';
     for (var i = 0; i <= 5; i++) {
       final root = base.createTempSync('fixture_');
       final paths = PortableStorageRootService(overrideRootPath: root.path);
@@ -378,11 +305,7 @@ void main() {
         timer
           ..reset()
           ..start();
-        final report = await service.previewRestore(
-          bytes,
-          mode: _mode,
-          sliceIds: _catalog,
-        );
+        final report = await service.previewRestore(bytes, mode: _mode, sliceIds: _catalog);
         timer.stop();
         if (i > 0) preview.add(timer.elapsedMicroseconds);
         // 同址媒体源、系列和忽略目录保留标识，每部含十一组有效分集与文件。
@@ -394,11 +317,7 @@ void main() {
         timer
           ..reset()
           ..start();
-        final outcome = await service.restoreFromArchiveBytes(
-          bytes,
-          mode: _mode,
-          selectedSliceIds: _catalog,
-        );
+        final outcome = await service.restoreFromArchiveBytes(bytes, mode: _mode, selectedSliceIds: _catalog);
         timer.stop();
         if (i > 0) restore.add(timer.elapsedMicroseconds);
         expect(outcome.updatedSliceIds, _catalog);
@@ -411,14 +330,8 @@ void main() {
         final digest = _digest(lib);
         expect(digest, expected);
         expect(lib.works.listAll(), hasLength(50));
-        expect(
-          lib.works.findById(const WorkId.trusted('w0'))!.posterRef,
-          isNull,
-        );
-        final archived = lib.works.findById(
-          const WorkId.trusted('w50'),
-          includeDeleted: true,
-        )!;
+        expect(lib.works.findById(const WorkId.trusted('w0'))!.posterRef, isNull);
+        final archived = lib.works.findById(const WorkId.trusted('w50'), includeDeleted: true)!;
         expect(archived.deletedAtMs, 3000);
         expect(archived.posterRef, isA<LocalCustomArtworkRef>());
         expect(archived.metadataLocked, isTrue);
@@ -429,28 +342,9 @@ void main() {
         expect(v.fileSize, 1234);
         expect(v.externalSubtitles, ['w1-e1.ass', 'w1-e1.srt']);
         expect(v.workLocked && v.mappingLocked, isTrue);
-        expect(
-          lib.episodes
-              .findById(
-                const EpisodeId.trusted('w51-e12'),
-                includeDeleted: true,
-              )!
-              .deletedAtMs,
-          1000,
-        );
-        expect(
-          db.userState.playbackRecords
-              .listAllWithTombstones()
-              .single
-              .positionSeconds,
-          72,
-        );
-        expect(
-          db.userState.syncMeta
-              .get(SyncDeviceStore.metaKeyLocalBackupLastAtMs)
-              ?.value,
-          '3000',
-        );
+        expect(lib.episodes.findById(const EpisodeId.trusted('w51-e12'), includeDeleted: true)!.deletedAtMs, 1000);
+        expect(db.userState.playbackRecords.listAllWithTombstones().single.positionSeconds, 72);
+        expect(db.userState.syncMeta.get(SyncDeviceStore.metaKeyLocalBackupLastAtMs)?.value, '3000');
       } finally {
         await db.close();
         root.deleteSync(recursive: true);
@@ -471,14 +365,7 @@ void main() {
     _seed(backup, count: 0, backup: true);
     final lib = local.library;
     const id = WorkId.trusted('w0');
-    lib.works.upsert(
-      const WorkRecord(
-        id: id,
-        title: '已有墓碑',
-        deletedAtMs: 501,
-        updatedAtMs: 501,
-      ),
-    );
+    lib.works.upsert(const WorkRecord(id: id, title: '已有墓碑', deletedAtMs: 501, updatedAtMs: 501));
     const json = '[ "保留.ass", 7 ]';
     lib.engine.execute(
       "UPDATE media_variants SET external_subtitles_json = ?, mapping_locked = 2, asset_kind = ? WHERE id = ?",
@@ -504,30 +391,19 @@ void main() {
     final bytes = await _service(backup).exportArchiveBytes(sliceIds: _catalog);
     await _service(local).restoreFromArchiveBytes(bytes, mode: _mode);
     expect(lib.works.findById(id, includeDeleted: true)!.deletedAtMs, 501);
-    expect(
-      lib.episodes.findById(const EpisodeId.trusted('w0-e1'))!.updatedAtMs,
-      1000,
-    );
-    final raw = lib.engine
-        .select("SELECT * FROM media_variants WHERE id='w0-e1'")
-        .single;
+    expect(lib.episodes.findById(const EpisodeId.trusted('w0-e1'))!.updatedAtMs, 1000);
+    final raw = lib.engine.select("SELECT * FROM media_variants WHERE id='w0-e1'").single;
     expect(raw['deleted_at_ms'], 3000);
     expect(raw['updated_at_ms'], 3000);
     expect(raw['source_device_id'], _local.value);
     expect(raw['external_subtitles_json'], json);
     expect(raw['asset_kind'], 'future');
     expect(raw['mapping_locked'], 2);
-    final restored = lib.mediaVariants.findById(
-      const VariantId.trusted('w0-e1'),
-      includeDeleted: true,
-    )!;
+    final restored = lib.mediaVariants.findById(const VariantId.trusted('w0-e1'), includeDeleted: true)!;
     expect(restored.externalSubtitles, ['保留.ass']);
     expect(restored.mappingLocked, isTrue);
     expect(restored.assetKind, AssetKind.video);
-    final folders = {
-      for (final f in lib.ignoredFolders.listAll(includeDeleted: true))
-        f.id: f.deletedAtMs,
-    };
+    final folders = {for (final f in lib.ignoredFolders.listAll(includeDeleted: true)) f.id: f.deletedAtMs};
     expect(folders, hasLength(1004));
     expect(folders['local::dir500'], 2000);
     for (int i = 0; i < 1003; i++) {
@@ -549,11 +425,7 @@ void main() {
     final lib = local.library;
     final original = _digest(lib);
     final events = <Object>[];
-    for (final stream in [
-      lib.engine.changeBus.stream,
-      local.userState.engine.changeBus.stream,
-      bus.stream,
-    ]) {
+    for (final stream in [lib.engine.changeBus.stream, local.userState.engine.changeBus.stream, bus.stream]) {
       final sub = stream.listen(events.add);
       addTearDown(sub.cancel);
     }
@@ -563,29 +435,13 @@ void main() {
     );
     await expectLater(
       _service(local, events: bus).restoreFromArchiveBytes(bytes, mode: _mode),
-      throwsA(
-        predicate<Object>((e) => e.toString().contains('fixture failure')),
-      ),
+      throwsA(predicate<Object>((e) => e.toString().contains('fixture failure'))),
     );
     await Future<void>.delayed(Duration.zero);
     expect(events, isEmpty);
     expect(_digest(lib), original);
-    expect(
-      local.userState.syncMeta.get(SyncDeviceStore.metaKeyLocalBackupLastAtMs),
-      isNull,
-    );
-    expect(
-      local.userState.syncMeta.get(
-        SyncDeviceStore.metaKeyLocalBackupLastSummary,
-      ),
-      isNull,
-    );
-    expect(
-      local.userState.playbackRecords
-          .listAllWithTombstones()
-          .single
-          .positionSeconds,
-      72,
-    );
+    expect(local.userState.syncMeta.get(SyncDeviceStore.metaKeyLocalBackupLastAtMs), isNull);
+    expect(local.userState.syncMeta.get(SyncDeviceStore.metaKeyLocalBackupLastSummary), isNull);
+    expect(local.userState.playbackRecords.listAllWithTombstones().single.positionSeconds, 72);
   });
 }

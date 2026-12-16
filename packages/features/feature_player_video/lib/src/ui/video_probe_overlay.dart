@@ -7,8 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
 /// 同一可见统计实例向顶栏报告无法容纳48dp触控入口的状态。
-typedef VideoProbeTopActionChanged =
-    void Function(Object owner, Future<void> Function(FocusNode)? openAll);
+typedef VideoProbeTopActionChanged = void Function(Object owner, Future<void> Function(FocusNode)? openAll);
 
 /// 直接叠于视频画面的透明详细信息浮层，全部指标来自播放器遥测。
 class VideoProbeOverlay extends StatelessWidget {
@@ -43,8 +42,7 @@ class VideoProbeOverlay extends StatelessWidget {
   static String _number(num? value, {int precision = 1, String unit = ''}) =>
       value == null ? '—' : '${value.toStringAsFixed(precision)}$unit';
 
-  static String _resolution(int? width, int? height) =>
-      width == null || height == null ? '—' : '$width×$height';
+  static String _resolution(int? width, int? height) => width == null || height == null ? '—' : '$width×$height';
 
   @override
   Widget build(BuildContext context) {
@@ -55,12 +53,8 @@ class VideoProbeOverlay extends StatelessWidget {
         title: 'File / System',
         rows: [
           ('引擎', _fields([s.mpvVersion, s.ffmpegVersion])),
-          (
-            '硬解与输出',
-            _fields([s.voBackend, s.hwdecCurrent, s.hwdecInterop, s.gpuApi]),
-          ),
-          if (hwdecForcedReason?.trim().isNotEmpty == true)
-            ('解码策略', hwdecForcedReason!),
+          ('硬解与输出', _fields([s.voBackend, s.hwdecCurrent, s.hwdecInterop, s.gpuApi])),
+          if (hwdecForcedReason?.trim().isNotEmpty == true) ('解码策略', hwdecForcedReason!),
           (
             '封装与编码',
             _fields([
@@ -68,9 +62,7 @@ class VideoProbeOverlay extends StatelessWidget {
               s.videoCodec.toUpperCase(),
               s.videoProfile,
               PlaybackFormatters.formatVideoBitDepthLabel(
-                s.videoHwPixelFormat.isNotEmpty
-                    ? s.videoHwPixelFormat
-                    : s.videoPixelFormat,
+                s.videoHwPixelFormat.isNotEmpty ? s.videoHwPixelFormat : s.videoPixelFormat,
               ),
             ]),
           ),
@@ -83,13 +75,7 @@ class VideoProbeOverlay extends StatelessWidget {
             '分辨率',
             '${_resolution(s.videoWidth, s.videoHeight)} → ${_resolution(s.targetWidth ?? s.displayWidth, s.targetHeight ?? s.displayHeight)} · ${PlaybackFormatters.formatBitrate(s.videoBitrateBps)}',
           ),
-          (
-            '像素格式',
-            _fields([
-              s.videoPixelFormat,
-              if (s.videoHwPixelFormat.isNotEmpty) 'HW ${s.videoHwPixelFormat}',
-            ]),
-          ),
+          ('像素格式', _fields([s.videoPixelFormat, if (s.videoHwPixelFormat.isNotEmpty) 'HW ${s.videoHwPixelFormat}'])),
           (
             '帧率',
             '源 ${_number(s.containerFps, precision: 3)} · 滤镜 ${_number(s.estimatedVfFps, precision: 2)} · 屏 ${_number(s.displayFps, precision: 2)}',
@@ -98,21 +84,11 @@ class VideoProbeOverlay extends StatelessWidget {
             '同步与丢帧',
             '${_number(s.avSyncMs, precision: 2, unit: " ms")} · 解码 ${s.droppedFramesDecoder ?? "—"} / VO ${s.droppedFramesVo ?? "—"} / 延迟 ${s.delayedFrames ?? "—"} / 错拍 ${s.mistimedFrames ?? "—"}',
           ),
-          (
-            '色彩管线',
-            _fields([
-              s.colorPrimaries,
-              s.colorGamma,
-              s.colorMatrix,
-              s.colorRange,
-              s.colorLevels,
-            ]),
-          ),
+          ('色彩管线', _fields([s.colorPrimaries, s.colorGamma, s.colorMatrix, s.colorRange, s.colorLevels])),
           (
             '动态范围',
             _fields([
-              if (s.hdrPeakNits != null)
-                _number(s.hdrPeakNits, precision: 0, unit: ' nits'),
+              if (s.hdrPeakNits != null) _number(s.hdrPeakNits, precision: 0, unit: ' nits'),
               if (s.sigPeak != null) 'sig ${_number(s.sigPeak, precision: 2)}',
               s.toneMapping,
             ]),
@@ -127,10 +103,7 @@ class VideoProbeOverlay extends StatelessWidget {
               if (s.ditherDepth.isNotEmpty) 'Dither ${s.ditherDepth}',
             ]),
           ),
-          (
-            '着色器链',
-            s.activeShaderNames.isEmpty ? '无' : s.activeShaderNames.join(', '),
-          ),
+          ('着色器链', s.activeShaderNames.isEmpty ? '无' : s.activeShaderNames.join(', ')),
         ],
       ),
       (
@@ -149,13 +122,7 @@ class VideoProbeOverlay extends StatelessWidget {
               PlaybackFormatters.formatBitrate(s.audioBitrateBps),
             ]),
           ),
-          (
-            '音频输出',
-            _fields([
-              s.audioOutBackend,
-              if (s.audioOutBackend.isNotEmpty) s.audioExclusive ? '独占' : '共享',
-            ]),
-          ),
+          ('音频输出', _fields([s.audioOutBackend, if (s.audioOutBackend.isNotEmpty) s.audioExclusive ? '独占' : '共享'])),
         ],
       ),
       (
@@ -170,10 +137,7 @@ class VideoProbeOverlay extends StatelessWidget {
               if (s.cachePercent != null) '${s.cachePercent}%',
             ]),
           ),
-          (
-            '延迟',
-            '字幕 ${s.subtitleDelaySeconds.toStringAsFixed(2)}s / 音频 ${s.audioDelaySeconds.toStringAsFixed(2)}s',
-          ),
+          ('延迟', '字幕 ${s.subtitleDelaySeconds.toStringAsFixed(2)}s / 音频 ${s.audioDelaySeconds.toStringAsFixed(2)}s'),
           (
             '进度',
             '${PlaybackFormatters.formatMediaDuration(positionSeconds)} / ${PlaybackFormatters.formatMediaDuration(durationSeconds)} · ${s.speed.toStringAsFixed(2)}x',
@@ -187,9 +151,7 @@ class VideoProbeOverlay extends StatelessWidget {
       onDetailsFocusUnavailable: onDetailsFocusUnavailable,
       onTopActionChanged: onTopActionChanged,
       lines: [
-        _ProbeLine.title(
-          'Player · ${_fields([backend.toUpperCase(), adapterName])}',
-        ),
+        _ProbeLine.title('Player · ${_fields([backend.toUpperCase(), adapterName])}'),
         for (final section in sections) ...[
           _ProbeLine.heading('${section.title}:'),
           for (final (label, value) in section.rows) _ProbeLine.metric(label, value),
@@ -202,12 +164,9 @@ class VideoProbeOverlay extends StatelessWidget {
 enum _ProbeLineKind { title, heading, metric }
 
 class _ProbeLine {
-  const _ProbeLine.title(this.label)
-    : kind = _ProbeLineKind.title, value = '';
-  const _ProbeLine.heading(this.label)
-    : kind = _ProbeLineKind.heading, value = '';
-  const _ProbeLine.metric(this.label, this.value)
-    : kind = _ProbeLineKind.metric;
+  const _ProbeLine.title(this.label) : kind = _ProbeLineKind.title, value = '';
+  const _ProbeLine.heading(this.label) : kind = _ProbeLineKind.heading, value = '';
+  const _ProbeLine.metric(this.label, this.value) : kind = _ProbeLineKind.metric;
 
   final _ProbeLineKind kind;
   final String label;
@@ -218,9 +177,7 @@ class _ProbeLine {
     _ProbeLineKind.heading => KonataTheme.fontSizeCaptionSm,
     _ProbeLineKind.metric => KonataTheme.fontSizeCaptionXs,
   };
-  FontWeight get weight => kind == _ProbeLineKind.metric
-      ? FontWeight.w500
-      : FontWeight.w600;
+  FontWeight get weight => kind == _ProbeLineKind.metric ? FontWeight.w500 : FontWeight.w600;
   double lineHeight(bool compact) => switch (kind) {
     _ProbeLineKind.title => 1.32,
     _ => compact ? 1.2 : 1.28,
@@ -347,21 +304,15 @@ class _ProbeFlowState extends State<_ProbeFlow> {
     return RepaintBoundary(
       child: LayoutBuilder(
         builder: (context, limits) {
-            const key = ValueKey('video_probe_overlay');
-            if (limits.maxWidth <= 0 || limits.maxHeight <= 0) {
-              _publishTopAction(true);
-              return const SizedBox.shrink(key: key);
-            }
-            if (_heights.length > 768) _heights.clear();
+          const key = ValueKey('video_probe_overlay');
+          if (limits.maxWidth <= 0 || limits.maxHeight <= 0) {
+            _publishTopAction(true);
+            return const SizedBox.shrink(key: key);
+          }
+          if (_heights.length > 768) _heights.clear();
 
-            double measure(
-              _ProbeLine line,
-              String text,
-              double width,
-              bool compact,
-            ) => _heights.putIfAbsent(
-              (text, width, line.kind, compact),
-              () {
+          double measure(_ProbeLine line, String text, double width, bool compact) =>
+              _heights.putIfAbsent((text, width, line.kind, compact), () {
                 final title = line.kind == _ProbeLineKind.title;
                 final painter = TextPainter(
                   text: TextSpan(
@@ -383,206 +334,184 @@ class _ProbeFlowState extends State<_ProbeFlow> {
                 final height = painter.height;
                 painter.dispose();
                 return height;
-              },
+              });
+
+          double height(_ProbeLine line, double width, bool compact) {
+            if (compact || line.kind != _ProbeLineKind.metric) {
+              return measure(line, line.inline, width, compact) +
+                  (line.kind == _ProbeLineKind.heading ? _headingGap : 0);
+            }
+            return math.max(
+              measure(line, line.label, _labelWidth, false),
+              measure(line, line.value, width - _labelInset - _labelWidth, false),
             );
+          }
 
-            double height(_ProbeLine line, double width, bool compact) {
-              if (compact || line.kind != _ProbeLineKind.metric) {
-                return measure(line, line.inline, width, compact) +
-                    (line.kind == _ProbeLineKind.heading ? _headingGap : 0);
-              }
-              return math.max(
-                measure(line, line.label, _labelWidth, false),
-                measure(line, line.value, width - _labelInset - _labelWidth, false),
-              );
-            }
-
-            final width = limits.maxWidth.floorToDouble();
-            if (width < 1) {
-              _publishTopAction(true);
-              return const SizedBox.shrink(key: key);
-            }
-            final available = limits.maxHeight;
-            final lines = widget.lines;
-            var compact = true;
-            var columns = <_ProbeColumn>[
-              (start: 0, end: lines.length, width: width),
+          final width = limits.maxWidth.floorToDouble();
+          if (width < 1) {
+            _publishTopAction(true);
+            return const SizedBox.shrink(key: key);
+          }
+          final available = limits.maxHeight;
+          final lines = widget.lines;
+          var compact = true;
+          var columns = <_ProbeColumn>[(start: 0, end: lines.length, width: width)];
+          var best = double.infinity;
+          bool tryColumns(List<double> widths, {required bool inline}) {
+            final prefixes = [
+              for (final columnWidth in widths) [0.0, for (final line in lines) height(line, columnWidth, inline)],
             ];
-            var best = double.infinity;
-            bool tryColumns(List<double> widths, {required bool inline}) {
-              final prefixes = [
-                for (final columnWidth in widths)
-                  [0.0, for (final line in lines) height(line, columnWidth, inline)],
-              ];
-              for (final prefix in prefixes) {
-                for (var index = 1; index < prefix.length; index++) {
-                  prefix[index] += prefix[index - 1];
+            for (final prefix in prefixes) {
+              for (var index = 1; index < prefix.length; index++) {
+                prefix[index] += prefix[index - 1];
+              }
+            }
+            final trial = <_ProbeColumn>[];
+            var localBest = double.infinity;
+            List<_ProbeColumn>? localColumns;
+
+            void visit(int col, int start, double tallest) {
+              final last = col == widths.length - 1;
+              final prefix = prefixes[col];
+              final endLimit = lines.length - (widths.length - col - 1);
+              for (var end = last ? lines.length : start + 1; end <= endLimit; end++) {
+                if (!last && (end == 1 || lines[end - 1].kind == _ProbeLineKind.heading)) {
+                  continue;
                 }
-              }
-              final trial = <_ProbeColumn>[];
-              var localBest = double.infinity;
-              List<_ProbeColumn>? localColumns;
-
-              void visit(int col, int start, double tallest) {
-                final last = col == widths.length - 1;
-                final prefix = prefixes[col];
-                final endLimit = lines.length - (widths.length - col - 1);
-                for (var end = last ? lines.length : start + 1;
-                    end <= endLimit;
-                    end++) {
-                  if (!last && (end == 1 ||
-                      lines[end - 1].kind == _ProbeLineKind.heading)) {
-                    continue;
-                  }
-                  final score = math.max(tallest, prefix[end] - prefix[start]);
-                  if (score >= localBest) continue;
-                  trial.add((start: start, end: end, width: widths[col]));
-                  if (last) {
-                    localBest = score;
-                    localColumns = List.of(trial);
-                  } else {
-                    visit(col + 1, end, score);
-                  }
-                  trial.removeLast();
+                final score = math.max(tallest, prefix[end] - prefix[start]);
+                if (score >= localBest) continue;
+                trial.add((start: start, end: end, width: widths[col]));
+                if (last) {
+                  localBest = score;
+                  localColumns = List.of(trial);
+                } else {
+                  visit(col + 1, end, score);
                 }
+                trial.removeLast();
               }
-
-              visit(0, 0, 0);
-              if (localColumns != null && localBest < best) {
-                best = localBest;
-                columns = localColumns!;
-                compact = inline;
-              }
-              return localBest <= available - 1;
             }
 
-            final densityWidth = math.min(520.0, width);
-            var fits = densityWidth >= 240 &&
-                tryColumns([densityWidth], inline: false);
-            if (!fits) fits = tryColumns([width], inline: true);
-            // 等宽优先；该视口放不下时再为连续的长字段段落增加少量列宽，不改变读取顺序。
-            const profiles = [
-              [1.0, 1.0],
-              [1.18, .82],
-              [.82, 1.18],
-              [1.0, 1.0, 1.0],
-              [1.16, .92, .92],
-              [.92, 1.16, .92],
-              [.92, .92, 1.16],
-              [1.14, 1.14, .72],
-              [.72, 1.14, 1.14],
-              [1.14, .72, 1.14],
-            ];
-            for (final profile in profiles) {
-              if (fits) break;
-              final net = width - (profile.length - 1) * _spacing;
-              final widths = [
-                for (final fraction in profile)
-                  (net * fraction / profile.length).floorToDouble(),
-              ];
-              if (widths.any((w) => w < 136.0)) continue;
-              fits = tryColumns(widths, inline: true);
+            visit(0, 0, 0);
+            if (localColumns != null && localBest < best) {
+              best = localBest;
+              columns = localColumns!;
+              compact = inline;
             }
+            return localBest <= available - 1;
+          }
 
-            final usesTopAction = !fits && available < _touchHeight;
-            _publishTopAction(usesTopAction);
-            if (!fits) {
-              // 夹层容不下完整触控目标时，改用原顶栏的操作位，不缩小按钮或侵占播控。
-              final maxPreview = usesTopAction
-                  ? available
-                  : math.max(0.0, available - _touchHeight - 7);
-              final previewWidth = math.min(520.0, width);
-              var used = 0.0;
-              var shown = 0;
-              while (shown < lines.length) {
-                final groupEnd = lines[shown].kind == _ProbeLineKind.heading
-                    ? shown + 2
-                    : shown + 1;
-                final groupHeight = lines
-                    .sublist(shown, groupEnd)
-                    .fold(0.0, (sum, line) =>
-                        sum + height(line, previewWidth, true));
-                if (used + groupHeight > maxPreview) break;
-                used += groupHeight;
-                shown = groupEnd;
-              }
-              return SizedBox(
-                key: key,
-                width: limits.maxWidth,
-                height: available,
-                child: Stack(
-                  children: [
-                    if (shown > 0)
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        width: previewWidth,
-                        child: IgnorePointer(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              for (final line in lines.take(shown))
-                                _ProbeLineView(line: line, compact: true),
-                            ],
-                          ),
-                        ),
-                      ),
-                    if (!usesTopAction)
-                      Positioned(
-                        bottom: 0,
-                        left: 0,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: limits.maxWidth),
-                          child: _ProbeAction(
-                            key: const ValueKey('video_probe_show_all_button'),
-                            label: '查看全部统计',
-                            focusNode: widget.detailsFocusNode,
-                            height: _touchHeight,
-                            onPressed: () =>
-                                unawaited(_openAll(widget.detailsFocusNode)),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              );
+          final densityWidth = math.min(520.0, width);
+          var fits = densityWidth >= 240 && tryColumns([densityWidth], inline: false);
+          if (!fits) fits = tryColumns([width], inline: true);
+          // 等宽优先；该视口放不下时再为连续的长字段段落增加少量列宽，不改变读取顺序。
+          const profiles = [
+            [1.0, 1.0],
+            [1.18, .82],
+            [.82, 1.18],
+            [1.0, 1.0, 1.0],
+            [1.16, .92, .92],
+            [.92, 1.16, .92],
+            [.92, .92, 1.16],
+            [1.14, 1.14, .72],
+            [.72, 1.14, 1.14],
+            [1.14, .72, 1.14],
+          ];
+          for (final profile in profiles) {
+            if (fits) break;
+            final net = width - (profile.length - 1) * _spacing;
+            final widths = [for (final fraction in profile) (net * fraction / profile.length).floorToDouble()];
+            if (widths.any((w) => w < 136.0)) continue;
+            fits = tryColumns(widths, inline: true);
+          }
+
+          final usesTopAction = !fits && available < _touchHeight;
+          _publishTopAction(usesTopAction);
+          if (!fits) {
+            // 夹层容不下完整触控目标时，改用原顶栏的操作位，不缩小按钮或侵占播控。
+            final maxPreview = usesTopAction ? available : math.max(0.0, available - _touchHeight - 7);
+            final previewWidth = math.min(520.0, width);
+            var used = 0.0;
+            var shown = 0;
+            while (shown < lines.length) {
+              final groupEnd = lines[shown].kind == _ProbeLineKind.heading ? shown + 2 : shown + 1;
+              final groupHeight = lines
+                  .sublist(shown, groupEnd)
+                  .fold(0.0, (sum, line) => sum + height(line, previewWidth, true));
+              if (used + groupHeight > maxPreview) break;
+              used += groupHeight;
+              shown = groupEnd;
             }
-
-            return IgnorePointer(
-              child: SizedBox(
-                key: key,
-                width: limits.maxWidth,
-                height: available,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (var col = 0; col < columns.length; col++) ...[
-                      if (col > 0) const SizedBox(width: _spacing),
-                      Semantics(
-                        container: true,
-                        explicitChildNodes: true,
-                        textDirection: direction,
-                        child: SizedBox(
-                          width: columns[col].width,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              for (var index = columns[col].start;
-                                  index < columns[col].end;
-                                  index++)
-                                _ProbeLineView(line: lines[index], compact: compact),
-                            ],
-                          ),
+            return SizedBox(
+              key: key,
+              width: limits.maxWidth,
+              height: available,
+              child: Stack(
+                children: [
+                  if (shown > 0)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      width: previewWidth,
+                      child: IgnorePointer(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [for (final line in lines.take(shown)) _ProbeLineView(line: line, compact: true)],
                         ),
                       ),
-                    ],
-                  ],
-                ),
+                    ),
+                  if (!usesTopAction)
+                    Positioned(
+                      bottom: 0,
+                      left: 0,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: limits.maxWidth),
+                        child: _ProbeAction(
+                          key: const ValueKey('video_probe_show_all_button'),
+                          label: '查看全部统计',
+                          focusNode: widget.detailsFocusNode,
+                          height: _touchHeight,
+                          onPressed: () => unawaited(_openAll(widget.detailsFocusNode)),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             );
-          },
+          }
+
+          return IgnorePointer(
+            child: SizedBox(
+              key: key,
+              width: limits.maxWidth,
+              height: available,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var col = 0; col < columns.length; col++) ...[
+                    if (col > 0) const SizedBox(width: _spacing),
+                    Semantics(
+                      container: true,
+                      explicitChildNodes: true,
+                      textDirection: direction,
+                      child: SizedBox(
+                        width: columns[col].width,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (var index = columns[col].start; index < columns[col].end; index++)
+                              _ProbeLineView(line: lines[index], compact: compact),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -596,9 +525,7 @@ class _ProbeLineView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget text(String value, {
-      Color color = KonataPlaybackTokens.osdProbeValueColor,
-    }) {
+    Widget text(String value, {Color color = KonataPlaybackTokens.osdProbeValueColor}) {
       final isTitle = line.kind == _ProbeLineKind.title;
       return KonataOsdStrokedText(
         value,
@@ -668,12 +595,7 @@ class _ProbeStatisticsDialogState extends State<_ProbeStatisticsDialog> {
         maxHeight: 640,
         onClose: close,
         actions: [
-          _ProbeAction(
-            key: const ValueKey('video_probe_all_close'),
-            label: '关闭统计',
-            height: 40,
-            onPressed: close,
-          ),
+          _ProbeAction(key: const ValueKey('video_probe_all_close'), label: '关闭统计', height: 40, onPressed: close),
         ],
         child: Scrollbar(
           controller: _scroll,
@@ -684,10 +606,7 @@ class _ProbeStatisticsDialogState extends State<_ProbeStatisticsDialog> {
             padding: const EdgeInsets.only(right: 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final line in widget.lines)
-                  _ProbeLineView(line: line, compact: true),
-              ],
+              children: [for (final line in widget.lines) _ProbeLineView(line: line, compact: true)],
             ),
           ),
         ),
@@ -698,13 +617,7 @@ class _ProbeStatisticsDialogState extends State<_ProbeStatisticsDialog> {
 
 /// 让已有胶囊外观的单一操作点同时支持触屏、语音辅助及明确的键盘激活。
 class _ProbeAction extends StatefulWidget {
-  const _ProbeAction({
-    super.key,
-    required this.label,
-    required this.height,
-    required this.onPressed,
-    this.focusNode,
-  });
+  const _ProbeAction({super.key, required this.label, required this.height, required this.onPressed, this.focusNode});
 
   final String label;
   final double height;
@@ -726,8 +639,7 @@ class _ProbeActionState extends State<_ProbeAction> {
     },
     onKeyEvent: (_, event) {
       if (event is KeyDownEvent &&
-          (event.logicalKey == LogicalKeyboardKey.enter ||
-              event.logicalKey == LogicalKeyboardKey.space)) {
+          (event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.space)) {
         widget.onPressed();
         return KeyEventResult.handled;
       }

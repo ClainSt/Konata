@@ -115,13 +115,7 @@ enum FanartLogoKind {
 /// Fanart.tv 单张透明标题徽标候选条目。
 class FanartLogoCandidate {
   /// 创建 Fanart.tv 透明徽标候选。
-  const FanartLogoCandidate({
-    required this.id,
-    required this.url,
-    required this.kind,
-    this.lang,
-    this.likes = 0,
-  });
+  const FanartLogoCandidate({required this.id, required this.url, required this.kind, this.lang, this.likes = 0});
 
   /// Fanart.tv 资产唯一标识。
   final String id;
@@ -142,13 +136,7 @@ class FanartLogoCandidate {
 /// Fanart.tv 单张竖版海报候选条目（`tvposter` / `movieposter` / `seasonposter`）。
 class FanartPosterCandidate {
   /// 创建 Fanart.tv 竖版海报候选。
-  const FanartPosterCandidate({
-    required this.id,
-    required this.url,
-    this.lang,
-    this.likes = 0,
-    this.season,
-  });
+  const FanartPosterCandidate({required this.id, required this.url, this.lang, this.likes = 0, this.season});
 
   /// Fanart.tv 资产唯一标识。
   final String id;
@@ -189,11 +177,7 @@ class FanartPosterCandidate {
 /// Fanart.tv 单张无字横版背景图候选条目（仅 `showbackground` / `moviebackground`，严禁含文字缩略图）。
 class FanartBackgroundCandidate {
   /// 创建 Fanart.tv 无字背景图候选。
-  const FanartBackgroundCandidate({
-    required this.id,
-    required this.url,
-    this.likes = 0,
-  });
+  const FanartBackgroundCandidate({required this.id, required this.url, this.likes = 0});
 
   /// Fanart.tv 资产唯一标识。
   final String id;
@@ -244,8 +228,7 @@ class FanartArtworkResult {
   String? get bestLogoUrl => logos.isEmpty ? null : logos.first.url;
 
   /// 排序第一的最高赞无字 `1080p` 横版背景图地址。
-  String? get bestBackgroundUrl =>
-      backgrounds.isEmpty ? null : backgrounds.first.url;
+  String? get bestBackgroundUrl => backgrounds.isEmpty ? null : backgrounds.first.url;
 
   /// 为指定季号挑选最优竖版封面（命中该季 `seasonposter` 优先，其次通用主海报）。
   String? bestPosterUrlForSeason(int? matchedSeason) {
@@ -380,8 +363,7 @@ abstract final class ClearLogoRanker {
     if (cleanPath.isEmpty) return null;
 
     final lookupKeys = <String>[
-      if (candidateId != null && candidateId.trim().isNotEmpty)
-        candidateId.trim().toLowerCase(),
+      if (candidateId != null && candidateId.trim().isNotEmpty) candidateId.trim().toLowerCase(),
       cleanPath.toLowerCase(),
       _extractFileBasenameLower(cleanPath),
     ];
@@ -431,8 +413,7 @@ abstract final class ClearLogoRanker {
   static double bayesianTmdbVoteScore(double voteAverage, int voteCount) {
     if (voteAverage <= 0) return 0.0;
     final effectiveCount = voteCount > 0 ? voteCount : 1;
-    return (effectiveCount * voteAverage +
-            _bayesianPriorWeight * _bayesianPriorMean) /
+    return (effectiveCount * voteAverage + _bayesianPriorWeight * _bayesianPriorMean) /
         (effectiveCount + _bayesianPriorWeight);
   }
 
@@ -461,22 +442,14 @@ abstract final class ClearLogoRanker {
   }
 
   /// 比较两个跨源透明徽标候选的优劣（返回负值表示 `a` 更优）。
-  static int compare(
-    RankedLogoCandidate a,
-    RankedLogoCandidate b, {
-    int? matchedSeason,
-  }) {
+  static int compare(RankedLogoCandidate a, RankedLogoCandidate b, {int? matchedSeason}) {
     if (matchedSeason != null) {
-      final aMismatch =
-          (a.targetSeason != null && a.targetSeason != matchedSeason) ? 1 : 0;
-      final bMismatch =
-          (b.targetSeason != null && b.targetSeason != matchedSeason) ? 1 : 0;
+      final aMismatch = (a.targetSeason != null && a.targetSeason != matchedSeason) ? 1 : 0;
+      final bMismatch = (b.targetSeason != null && b.targetSeason != matchedSeason) ? 1 : 0;
       if (aMismatch != bMismatch) return aMismatch.compareTo(bMismatch);
     }
 
-    final langCmp = languageRank(a.isoLanguage, a.isoCountry).compareTo(
-      languageRank(b.isoLanguage, b.isoCountry),
-    );
+    final langCmp = languageRank(a.isoLanguage, a.isoCountry).compareTo(languageRank(b.isoLanguage, b.isoCountry));
     if (langCmp != 0) return langCmp;
 
     if (matchedSeason != null) {
@@ -506,16 +479,11 @@ abstract final class ClearLogoRanker {
     // 语言、高清档位与热度均持平时，优先像素宽度更大者，再优先 Fanart.tv 人工审核徽标。
     final widthCmp = (b.width ?? 0).compareTo(a.width ?? 0);
     if (widthCmp != 0) return widthCmp;
-    return (b.source == LogoSourceKind.fanart ? 1 : 0).compareTo(
-      a.source == LogoSourceKind.fanart ? 1 : 0,
-    );
+    return (b.source == LogoSourceKind.fanart ? 1 : 0).compareTo(a.source == LogoSourceKind.fanart ? 1 : 0);
   }
 
   /// 对跨源候选列表按统一规则排序并返回去重后的不可变列表。
-  static List<RankedLogoCandidate> sortMerged(
-    Iterable<RankedLogoCandidate> candidates, {
-    int? matchedSeason,
-  }) {
+  static List<RankedLogoCandidate> sortMerged(Iterable<RankedLogoCandidate> candidates, {int? matchedSeason}) {
     final seen = <String>{};
     final list = <RankedLogoCandidate>[];
     for (final c in candidates) {

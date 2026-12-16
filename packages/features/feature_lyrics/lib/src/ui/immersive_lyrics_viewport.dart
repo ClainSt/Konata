@@ -51,14 +51,11 @@ class ImmersiveLyricsViewport extends StatefulWidget {
   final VoidCallback? onTapEmptyArea;
 
   @override
-  State<ImmersiveLyricsViewport> createState() =>
-      _ImmersiveLyricsViewportState();
+  State<ImmersiveLyricsViewport> createState() => _ImmersiveLyricsViewportState();
 }
 
 class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
-  final ScrollController _scrollCtrl = ScrollController(
-    keepScrollOffset: false,
-  );
+  final ScrollController _scrollCtrl = ScrollController(keepScrollOffset: false);
   final GlobalKey _viewportKey = GlobalKey();
   final _mountedLines = <int, BuildContext>{};
   _LineContent? _lineContent;
@@ -158,9 +155,7 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
     }
   }
 
-  bool get _hasScrollActivity =>
-      _scrollCtrl.positions.length == 1 &&
-      _scrollCtrl.position.isScrollingNotifier.value;
+  bool get _hasScrollActivity => _scrollCtrl.positions.length == 1 && _scrollCtrl.position.isScrollingNotifier.value;
 
   // 手动定位期间歌词可能升级或替换，旧文档的拖拽计时器不能覆盖新焦点。
   void _refreshScrubDocument(LrcDocument? doc) {
@@ -183,10 +178,7 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
         ? KonataPlaybackTokens.lyricCompactViewportAnchorRatio
         : KonataPlaybackTokens.lyricViewportAnchorRatio;
     final minAnchor = math.min(viewportH * 0.5, widget.compact ? 44.0 : 84.0);
-    final maxAnchor = math.max(
-      minAnchor,
-      viewportH - (widget.compact ? 48.0 : 88.0),
-    );
+    final maxAnchor = math.max(minAnchor, viewportH - (widget.compact ? 48.0 : 88.0));
     return (viewportH * anchorRatio).clamp(minAnchor, maxAnchor);
   }
 
@@ -203,9 +195,7 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
         if (i >= total) continue;
         final box = entry.value.findRenderObject();
         if (box is! RenderBox || !box.attached || !box.hasSize) continue;
-        final centerY = box
-            .localToGlobal(Offset(0, box.size.height * 0.5), ancestor: vpObj)
-            .dy;
+        final centerY = box.localToGlobal(Offset(0, box.size.height * 0.5), ancestor: vpObj).dy;
         final dist = (centerY - anchorY).abs();
         if (dist < bestDist || (dist == bestDist && i < bestIdx)) {
           bestDist = dist;
@@ -218,42 +208,29 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
       final pos = _scrollCtrl.position;
       final extent = pos.maxScrollExtent - pos.minScrollExtent;
       if (extent > 1.0) {
-        final ratio = ((_scrollCtrl.offset - pos.minScrollExtent) / extent)
-            .clamp(0.0, 1.0);
+        final ratio = ((_scrollCtrl.offset - pos.minScrollExtent) / extent).clamp(0.0, 1.0);
         return (ratio * (total - 1)).round().clamp(0, total - 1);
       }
     }
-    return (_lastActiveLyricIndex >= 0 ? _lastActiveLyricIndex : 0).clamp(
-      0,
-      total - 1,
-    );
+    return (_lastActiveLyricIndex >= 0 ? _lastActiveLyricIndex : 0).clamp(0, total - 1);
   }
 
   void _scheduleLyricScrollResetTimer() {
     _scrollResetTimer?.cancel();
-    _scrollResetTimer = Timer(
-      KonataPlaybackTokens.lyricUserScrollResetDelay,
-      () {
-        if (!mounted) return;
-        setState(() {
-          _isUserScrolling = false;
-          _activelyDragging = false;
-          _scrubTargetIndex = null;
-        });
-        _scheduleCenterActiveLyric(animated: true, refineAttemptsLeft: 2);
-      },
-    );
+    _scrollResetTimer = Timer(KonataPlaybackTokens.lyricUserScrollResetDelay, () {
+      if (!mounted) return;
+      setState(() {
+        _isUserScrolling = false;
+        _activelyDragging = false;
+        _scrubTargetIndex = null;
+      });
+      _scheduleCenterActiveLyric(animated: true, refineAttemptsLeft: 2);
+    });
   }
 
-  void _onUserLyricScrollActivity(
-    LrcDocument lrc,
-    double anchorY, {
-    required bool activeDrag,
-  }) {
+  void _onUserLyricScrollActivity(LrcDocument lrc, double anchorY, {required bool activeDrag}) {
     final targetIdx = _resolveCenterLyricIndex(lrc, anchorY);
-    if (!_isUserScrolling ||
-        _activelyDragging != activeDrag ||
-        _scrubTargetIndex != targetIdx) {
+    if (!_isUserScrolling || _activelyDragging != activeDrag || _scrubTargetIndex != targetIdx) {
       setState(() {
         _isUserScrolling = true;
         _activelyDragging = activeDrag;
@@ -263,22 +240,19 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
     _scrollIdleTimer?.cancel();
     _scrollResetTimer?.cancel();
     if (activeDrag) {
-      _scrollIdleTimer = Timer(
-        KonataPlaybackTokens.lyricScrollIdleSettleDelay,
-        () {
-          if (!mounted || !_isUserScrolling || !identical(_lastLrc, lrc)) {
-            return;
-          }
-          final settledIdx = _resolveCenterLyricIndex(lrc, anchorY);
-          if (_activelyDragging || _scrubTargetIndex != settledIdx) {
-            setState(() {
-              _activelyDragging = false;
-              _scrubTargetIndex = settledIdx;
-            });
-          }
-          _scheduleLyricScrollResetTimer();
-        },
-      );
+      _scrollIdleTimer = Timer(KonataPlaybackTokens.lyricScrollIdleSettleDelay, () {
+        if (!mounted || !_isUserScrolling || !identical(_lastLrc, lrc)) {
+          return;
+        }
+        final settledIdx = _resolveCenterLyricIndex(lrc, anchorY);
+        if (_activelyDragging || _scrubTargetIndex != settledIdx) {
+          setState(() {
+            _activelyDragging = false;
+            _scrubTargetIndex = settledIdx;
+          });
+        }
+        _scheduleLyricScrollResetTimer();
+      });
     } else {
       _scheduleLyricScrollResetTimer();
     }
@@ -317,8 +291,7 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
   }
 
   void _commitScrubSeek(LrcDocument lrc, LrcCueLine line) {
-    if (!_isUserScrolling ||
-        !identical(lrc, widget.controller.state.lrcDocument)) {
+    if (!_isUserScrolling || !identical(lrc, widget.controller.state.lrcDocument)) {
       return;
     }
     final offsetSec = widget.controller.state.offsetSnapshot.totalOffsetSeconds;
@@ -337,12 +310,9 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
     _programmaticScroll = true;
     _programmaticScrollTimer?.cancel();
     if (animated) {
-      _programmaticScrollTimer = Timer(
-        KonataPlaybackTokens.lyricProgrammaticScrollSettleDelay,
-        () {
-          _programmaticScroll = false;
-        },
-      );
+      _programmaticScrollTimer = Timer(KonataPlaybackTokens.lyricProgrammaticScrollSettleDelay, () {
+        _programmaticScroll = false;
+      });
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _programmaticScroll = false;
@@ -350,17 +320,11 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
     }
   }
 
-  void _scheduleCenterActiveLyric({
-    required bool animated,
-    int refineAttemptsLeft = 2,
-  }) {
+  void _scheduleCenterActiveLyric({required bool animated, int refineAttemptsLeft = 2}) {
     final gen = ++_centerGeneration;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || gen != _centerGeneration || _isUserScrolling) return;
-      _centerActiveLyric(
-        animated: animated,
-        refineAttemptsLeft: refineAttemptsLeft,
-      );
+      _centerActiveLyric(animated: animated, refineAttemptsLeft: refineAttemptsLeft);
     });
   }
 
@@ -377,50 +341,32 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
         viewport.size.height <= 1) {
       return false;
     }
-    final centerY = box
-        .localToGlobal(Offset(0, box.size.height * 0.5), ancestor: viewport)
-        .dy;
+    final centerY = box.localToGlobal(Offset(0, box.size.height * 0.5), ancestor: viewport).dy;
     final delta = centerY - _resolveAnchorY(viewport.size.height);
     if (delta.abs() <= 1.5) return true;
     final pos = _scrollCtrl.position;
-    final target = (pos.pixels + delta).clamp(
-      pos.minScrollExtent,
-      pos.maxScrollExtent,
-    );
+    final target = (pos.pixels + delta).clamp(pos.minScrollExtent, pos.maxScrollExtent);
     if (target == pos.pixels) return true;
     _beginProgrammaticScroll(animated: animated);
     if (animated) {
-      unawaited(
-        _scrollCtrl.animateTo(
-          target,
-          duration: KonataTheme.motionEmphasis,
-          curve: Curves.easeOutCubic,
-        ),
-      );
+      unawaited(_scrollCtrl.animateTo(target, duration: KonataTheme.motionEmphasis, curve: Curves.easeOutCubic));
     } else {
       _scrollCtrl.jumpTo(target);
     }
     return true;
   }
 
-  void _centerActiveLyric({
-    required bool animated,
-    required int refineAttemptsLeft,
-  }) {
+  void _centerActiveLyric({required bool animated, required int refineAttemptsLeft}) {
     final total = _lastLrc?.lines.length ?? 0;
     if (total == 0 || _scrollCtrl.positions.length != 1) return;
     // 前奏期先对齐第一句，开唱切换时不产生垂直跳动。
     final index = _lastActiveLyricIndex.clamp(0, total - 1);
-    if (_alignMountedLine(index, animated: animated) ||
-        refineAttemptsLeft <= 0) {
+    if (_alignMountedLine(index, animated: animated) || refineAttemptsLeft <= 0) {
       return;
     }
     // 远跳或手动拖离播放句后，从目标句向两侧铺排，避免估算行高并沿途逐行构建。
     setState(() => _resetOrigin(index));
-    _scheduleCenterActiveLyric(
-      animated: false,
-      refineAttemptsLeft: refineAttemptsLeft - 1,
-    );
+    _scheduleCenterActiveLyric(animated: false, refineAttemptsLeft: refineAttemptsLeft - 1);
   }
 
   void _resetOrigin(int index) {
@@ -450,11 +396,7 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    Icons.lyrics_outlined,
-                    size: 40,
-                    color: KonataTheme.pureWhite.withValues(alpha: 0.42),
-                  ),
+                  Icon(Icons.lyrics_outlined, size: 40, color: KonataTheme.pureWhite.withValues(alpha: 0.42)),
                   const SizedBox(height: 12),
                   Text(
                     st.isLookupInFlight ? '正在查找歌词…' : '当前曲目暂无同步歌词',
@@ -472,9 +414,7 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
 
         return LayoutBuilder(
           builder: (context, constraints) {
-            final viewportH = constraints.maxHeight.isFinite
-                ? constraints.maxHeight
-                : 480.0;
+            final viewportH = constraints.maxHeight.isFinite ? constraints.maxHeight : 480.0;
             final guideH = widget.compact
                 ? KonataPlaybackTokens.lyricScrubCompactGuideHeight
                 : KonataPlaybackTokens.lyricScrubGuideHeight;
@@ -483,31 +423,23 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
             final edgeInset = widget.compact ? 16.0 : 22.0;
             final topSpacer = math.max(12.0, anchorY - edgeInset);
             final lastActive = st.activeLyricIndex == lrc.lines.length - 1;
-            final bottomSpacer = math.max(
-              24.0,
-              viewportH - anchorY - (lastActive ? guideH * 0.5 : edgeInset),
-            );
+            final bottomSpacer = math.max(24.0, viewportH - anchorY - (lastActive ? guideH * 0.5 : edgeInset));
             final scrubIdx = _isUserScrolling
-                ? (_scrubTargetIndex ??
-                          (st.activeLyricIndex >= 0 ? st.activeLyricIndex : 0))
-                      .clamp(0, lrc.lines.length - 1)
+                ? (_scrubTargetIndex ?? (st.activeLyricIndex >= 0 ? st.activeLyricIndex : 0)).clamp(
+                    0,
+                    lrc.lines.length - 1,
+                  )
                 : null;
             final scrubLine = scrubIdx != null ? lrc.lines[scrubIdx] : null;
             final scrubSettled = scrubLine != null && !_activelyDragging;
             final isAndroid = KonataAdaptiveTokens.isAndroid;
-            final playButtonSize = isAndroid
-                ? KonataAdaptiveTokens.touchTarget
-                : 36.0;
+            final playButtonSize = isAndroid ? KonataAdaptiveTokens.touchTarget : 36.0;
             final listPadLeft = widget.compact ? 48.0 : 54.0;
             final listPadRight = isAndroid ? 50.0 : 42.0;
-            final viewportW = constraints.maxWidth.isFinite
-                ? constraints.maxWidth
-                : 480.0;
+            final viewportW = constraints.maxWidth.isFinite ? constraints.maxWidth : 480.0;
             final middleTrackWidth = math.max(
               0.0,
-              viewportW -
-                  KonataPlaybackTokens.lyricScrubTimeWidth -
-                  playButtonSize,
+              viewportW - KonataPlaybackTokens.lyricScrubTimeWidth - playButtonSize,
             );
 
             var textExcludeLeft = 0.0;
@@ -521,45 +453,26 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
                   : (widget.compact
                         ? KonataPlaybackTokens.lyricCompactInactiveFontSize
                         : KonataPlaybackTokens.lyricInactiveFontSize);
-              final textMaxW = math.max(
-                0.0,
-                viewportW - listPadLeft - listPadRight - 16.0,
-              );
+              final textMaxW = math.max(0.0, viewportW - listPadLeft - listPadRight - 16.0);
               final painter = TextPainter(
                 text: TextSpan(
                   text: scrubLine.primaryText,
-                  style: TextStyle(
-                    fontSize: fontSize,
-                    fontWeight: isFocusActive
-                        ? FontWeight.w700
-                        : FontWeight.w600,
-                  ),
+                  style: TextStyle(fontSize: fontSize, fontWeight: isFocusActive ? FontWeight.w700 : FontWeight.w600),
                 ),
                 textDirection: Directionality.of(context),
                 textScaler: MediaQuery.textScalerOf(context),
               )..layout(maxWidth: textMaxW);
               final measuredW = math.min(painter.width, textMaxW);
               painter.dispose();
-              final textRegionStart =
-                  (listPadLeft + 8.0) -
-                  KonataPlaybackTokens.lyricScrubTimeWidth;
+              final textRegionStart = (listPadLeft + 8.0) - KonataPlaybackTokens.lyricScrubTimeWidth;
               final textRegionWidth = textMaxW;
               if (widget.centerAligned) {
                 final centerX = textRegionStart + textRegionWidth * 0.5;
-                textExcludeLeft = (centerX - measuredW * 0.5 - 10.0).clamp(
-                  0.0,
-                  middleTrackWidth,
-                );
-                textExcludeRight = (centerX + measuredW * 0.5 + 10.0).clamp(
-                  0.0,
-                  middleTrackWidth,
-                );
+                textExcludeLeft = (centerX - measuredW * 0.5 - 10.0).clamp(0.0, middleTrackWidth);
+                textExcludeRight = (centerX + measuredW * 0.5 + 10.0).clamp(0.0, middleTrackWidth);
               } else {
                 textExcludeLeft = math.max(0.0, textRegionStart - 8.0);
-                textExcludeRight = (textRegionStart + measuredW + 12.0).clamp(
-                  0.0,
-                  middleTrackWidth,
-                );
+                textExcludeRight = (textRegionStart + measuredW + 12.0).clamp(0.0, middleTrackWidth);
               }
             }
 
@@ -576,24 +489,15 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
               playing: _effectiveIsPlayingListenable,
               viewportSize: Size(viewportW, viewportH),
               textScaler: MediaQuery.textScalerOf(context),
-              padding: EdgeInsets.fromLTRB(
-                listPadLeft,
-                topSpacer,
-                listPadRight,
-                bottomSpacer,
-              ),
+              padding: EdgeInsets.fromLTRB(listPadLeft, topSpacer, listPadRight, bottomSpacer),
             );
             final previous = _lineContent;
-            final changed =
-                previous?.itemId != content.itemId ||
-                !identical(previous?.document, lrc);
+            final changed = previous?.itemId != content.itemId || !identical(previous?.document, lrc);
             if (changed && scrubIdx != null && _hasScrollActivity) {
               // 同曲歌词更新时保留正在接收手势的滚动组件，由松手事件校准焦点。
               _origin = math.min(_origin, lrc.lines.length - 1);
             } else if (changed) {
-              _resetOrigin(
-                scrubIdx ?? st.activeLyricIndex.clamp(0, lrc.lines.length - 1),
-              );
+              _resetOrigin(scrubIdx ?? st.activeLyricIndex.clamp(0, lrc.lines.length - 1));
               if (scrubIdx != null) {
                 final generation = _listGeneration;
                 WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -642,11 +546,7 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
                     child: Listener(
                       onPointerSignal: (event) {
                         if (event.runtimeType.toString().contains('Scroll')) {
-                          _onUserLyricScrollActivity(
-                            lrc,
-                            anchorY,
-                            activeDrag: true,
-                          );
+                          _onUserLyricScrollActivity(lrc, anchorY, activeDrag: true);
                         }
                       },
                       child: GestureDetector(
@@ -662,32 +562,16 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
                         child: NotificationListener<ScrollNotification>(
                           onNotification: (notification) {
                             if (notification is ScrollStartNotification) {
-                              if (notification.dragDetails != null ||
-                                  !_programmaticScroll) {
-                                _onUserLyricScrollActivity(
-                                  lrc,
-                                  anchorY,
-                                  activeDrag: true,
-                                );
+                              if (notification.dragDetails != null || !_programmaticScroll) {
+                                _onUserLyricScrollActivity(lrc, anchorY, activeDrag: true);
                               }
                             } else if (notification is UserScrollNotification) {
                               if (notification.direction.name != 'idle') {
-                                _onUserLyricScrollActivity(
-                                  lrc,
-                                  anchorY,
-                                  activeDrag: true,
-                                );
+                                _onUserLyricScrollActivity(lrc, anchorY, activeDrag: true);
                               }
-                            } else if (notification
-                                is ScrollUpdateNotification) {
-                              if (!_programmaticScroll &&
-                                  (notification.dragDetails != null ||
-                                      _isUserScrolling)) {
-                                _onUserLyricScrollActivity(
-                                  lrc,
-                                  anchorY,
-                                  activeDrag: true,
-                                );
+                            } else if (notification is ScrollUpdateNotification) {
+                              if (!_programmaticScroll && (notification.dragDetails != null || _isUserScrolling)) {
+                                _onUserLyricScrollActivity(lrc, anchorY, activeDrag: true);
                               }
                             } else if (notification is ScrollEndNotification) {
                               if (_isUserScrolling) {
@@ -697,9 +581,7 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
                             return false;
                           },
                           child: ScrollConfiguration(
-                            behavior: ScrollConfiguration.of(
-                              context,
-                            ).copyWith(scrollbars: false),
+                            behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
                             child: ShaderMask(
                               shaderCallback: (bounds) => const LinearGradient(
                                 begin: Alignment.topCenter,
@@ -713,11 +595,7 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
                                 stops: [0.0, 0.10, 0.88, 1.0],
                               ).createShader(bounds),
                               blendMode: BlendMode.dstIn,
-                              child: _LyricFocus(
-                                active: st.activeLyricIndex,
-                                scrub: scrubIdx,
-                                child: _lineList!,
-                              ),
+                              child: _LyricFocus(active: st.activeLyricIndex, scrub: scrubIdx, child: _lineList!),
                             ),
                           ),
                         ),
@@ -729,10 +607,7 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
                       key: const ValueKey('lyric_timeline_scrub_guide'),
                       left: 0,
                       right: 0,
-                      top: (anchorY - guideH * 0.5).clamp(
-                        0.0,
-                        math.max(0.0, viewportH - guideH),
-                      ),
+                      top: (anchorY - guideH * 0.5).clamp(0.0, math.max(0.0, viewportH - guideH)),
                       height: guideH,
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
@@ -741,21 +616,14 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
                             child: SizedBox(
                               width: KonataPlaybackTokens.lyricScrubTimeWidth,
                               child: Text(
-                                PlaybackFormatters.formatMediaDuration(
-                                  scrubLine.startSeconds,
-                                ),
-                                key: const ValueKey(
-                                  'lyric_timeline_scrub_timestamp',
-                                ),
+                                PlaybackFormatters.formatMediaDuration(scrubLine.startSeconds),
+                                key: const ValueKey('lyric_timeline_scrub_timestamp'),
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
-                                  color: KonataTheme.pureWhite.withValues(
-                                    alpha: 0.88,
-                                  ),
+                                  color: KonataTheme.pureWhite.withValues(alpha: 0.88),
                                   fontSize: KonataTheme.fontSizeCaption,
                                   fontWeight: FontWeight.w500,
-                                  fontFeatures:
-                                      KonataPlaybackTokens.tabularNumbers,
+                                  fontFeatures: KonataPlaybackTokens.tabularNumbers,
                                 ),
                               ),
                             ),
@@ -766,13 +634,9 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
                               children: [
                                 IgnorePointer(
                                   child: CustomPaint(
-                                    key: const ValueKey(
-                                      'lyric_timeline_dashed_line',
-                                    ),
+                                    key: const ValueKey('lyric_timeline_dashed_line'),
                                     painter: _LyricScrubDashedLinePainter(
-                                      color: KonataTheme.pureWhite.withValues(
-                                        alpha: 0.28,
-                                      ),
+                                      color: KonataTheme.pureWhite.withValues(alpha: 0.28),
                                       excludeLeft: textExcludeLeft,
                                       excludeRight: textExcludeRight,
                                     ),
@@ -780,12 +644,9 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
                                 ),
                                 if (scrubSettled)
                                   GestureDetector(
-                                    key: const ValueKey(
-                                      'lyric_timeline_seek_band',
-                                    ),
+                                    key: const ValueKey('lyric_timeline_seek_band'),
                                     behavior: HitTestBehavior.translucent,
-                                    onTap: () =>
-                                        _commitScrubSeek(lrc, scrubLine),
+                                    onTap: () => _commitScrubSeek(lrc, scrubLine),
                                     child: const SizedBox.expand(),
                                   ),
                               ],
@@ -794,9 +655,7 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
                           MouseRegion(
                             cursor: SystemMouseCursors.click,
                             child: GestureDetector(
-                              key: const ValueKey(
-                                'lyric_timeline_seek_play_button',
-                              ),
+                              key: const ValueKey('lyric_timeline_seek_play_button'),
                               behavior: HitTestBehavior.opaque,
                               onTap: () => _commitScrubSeek(lrc, scrubLine),
                               child: SizedBox.square(
@@ -805,9 +664,7 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
                                   child: Icon(
                                     Icons.play_arrow_rounded,
                                     size: 20,
-                                    color: KonataTheme.pureWhite.withValues(
-                                      alpha: 0.92,
-                                    ),
+                                    color: KonataTheme.pureWhite.withValues(alpha: 0.92),
                                   ),
                                 ),
                               ),
@@ -828,11 +685,7 @@ class _ImmersiveLyricsViewportState extends State<ImmersiveLyricsViewport> {
 
 /// 歌词拖拽定位中央虚线绘制器：自动跳过当前焦点句文本占用区间，仅在两侧空白处绘出轻盈虚线。
 class _LyricScrubDashedLinePainter extends CustomPainter {
-  const _LyricScrubDashedLinePainter({
-    required this.color,
-    required this.excludeLeft,
-    required this.excludeRight,
-  });
+  const _LyricScrubDashedLinePainter({required this.color, required this.excludeLeft, required this.excludeRight});
 
   final Color color;
   final double excludeLeft;
@@ -841,13 +694,7 @@ class _LyricScrubDashedLinePainter extends CustomPainter {
   static const double _dashWidth = 4.5;
   static const double _dashGap = 4.0;
 
-  void _drawDashedSpan(
-    Canvas canvas,
-    Paint paint,
-    double y,
-    double startX,
-    double endX,
-  ) {
+  void _drawDashedSpan(Canvas canvas, Paint paint, double y, double startX, double endX) {
     if (endX - startX < _dashWidth) return;
     var x = startX;
     while (x < endX) {

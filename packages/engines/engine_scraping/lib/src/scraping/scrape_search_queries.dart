@@ -22,19 +22,12 @@ List<String> buildSearchQueries(
         .replaceAll(_reHot10, ' ')
         .replaceAll(_reHot11, ' ')
         .trim();
-    final sanitized = SearchQuerySanitizer.sanitize(
-      _cutTechnicalTail(stripped),
-    );
+    final sanitized = SearchQuerySanitizer.sanitize(_cutTechnicalTail(stripped));
     final clean = sanitized.isNotEmpty ? sanitized : stripped;
     // 短片名只采信作品主标题，不能让父目录或别名先占位后挡住数字番名。
-    final primaryShortTitle =
-        (raw == inv.title || raw == folder.cleanTitle) &&
-        _shortTitle.hasMatch(stripped);
-    bool skip(String term) => _isJunkQuery(
-      term,
-      allowGroupHomonym: allowGroupHomonym,
-      allowShortTitle: primaryShortTitle,
-    );
+    final primaryShortTitle = (raw == inv.title || raw == folder.cleanTitle) && _shortTitle.hasMatch(stripped);
+    bool skip(String term) =>
+        _isJunkQuery(term, allowGroupHomonym: allowGroupHomonym, allowShortTitle: primaryShortTitle);
     if (clean.isEmpty || skip(clean) || skip(stripped)) {
       return;
     }
@@ -73,10 +66,7 @@ List<String> buildSearchQueries(
     // 剥离尾部或中置 OVA/OAD/OADs/OVA1/TVSP/The Movie 及其后副标题，提炼母系列检索词。
     final beforeSpecial = _reHot15.firstMatch(raw.trim());
     if (beforeSpecial != null) {
-      final baseSeries = beforeSpecial
-          .group(1)!
-          .replaceFirst(_reHot16, '')
-          .trim();
+      final baseSeries = beforeSpecial.group(1)!.replaceFirst(_reHot16, '').trim();
       if (baseSeries.length >= 4 || _hasCjk(baseSeries)) {
         emitFallback(baseSeries);
       }
@@ -90,15 +80,11 @@ List<String> buildSearchQueries(
       if (latinSeg.length >= 4) {
         emitFallback(latinSeg);
       }
-      if (cjkSeg.length >= 2 &&
-          (_reHot20.hasMatch(cjkSeg) || cjkSeg.length >= 5)) {
+      if (cjkSeg.length >= 2 && (_reHot20.hasMatch(cjkSeg) || cjkSeg.length >= 5)) {
         emitFallback(cjkSeg);
       }
     }
-    final withoutInfixOva = raw
-        .replaceAll(_reHot21, ' ')
-        .replaceAll(_reHot11, ' ')
-        .trim();
+    final withoutInfixOva = raw.replaceAll(_reHot21, ' ').replaceAll(_reHot11, ' ').trim();
     if (withoutInfixOva != raw && withoutInfixOva.length >= 4) {
       addSingle(withoutInfixOva);
     }
@@ -116,8 +102,7 @@ List<String> buildSearchQueries(
     if (bgm.displayTitle.isNotEmpty) {
       add(bgm.displayTitle);
       final strippedRemasterBgm = _stripRemasterTag(bgm.displayTitle);
-      if (strippedRemasterBgm != bgm.displayTitle &&
-          strippedRemasterBgm.isNotEmpty) {
+      if (strippedRemasterBgm != bgm.displayTitle && strippedRemasterBgm.isNotEmpty) {
         add(strippedRemasterBgm);
       }
     }
@@ -133,9 +118,7 @@ List<String> buildSearchQueries(
     }
   }
 
-  final hints = inv.titleHints.isNotEmpty
-      ? inv.titleHints
-      : [folder.cleanTitle];
+  final hints = inv.titleHints.isNotEmpty ? inv.titleHints : [folder.cleanTitle];
   // 当首条一致文件名主干与目录名明显不同（常见于不规范目录名如 `阿伟推荐/` 内含规范番剧文件）时，
   // 将一致文件名主干紧随目录主名置入第 2 检索位，确保首波（前 3 词）必然同时召回文件主干对应作品。
   final divergentPrimaryFile =
@@ -191,19 +174,10 @@ List<String> buildSearchQueries(
   }
 
   // 父级系列目录提示（如 `动画-多作品/XX 作品集/XX 篇章名` -> `XX`）。
-  final physPath = (folder.physicalRootFolder ?? folder.folderRelativePath)
-      .replaceAll('\\', '/');
-  final parts = physPath
-      .split('/')
-      .map((s) => s.trim())
-      .where((s) => s.isNotEmpty)
-      .toList();
+  final physPath = (folder.physicalRootFolder ?? folder.folderRelativePath).replaceAll('\\', '/');
+  final parts = physPath.split('/').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
   if (parts.length >= 2) {
-    for (
-      var idx = parts.length - 2;
-      idx >= 0 && idx >= parts.length - 3;
-      idx--
-    ) {
+    for (var idx = parts.length - 2; idx >= 0 && idx >= parts.length - 3; idx--) {
       final parent = parts[idx].replaceFirst(_reHot26, '').trim();
       if (parent.isNotEmpty &&
           !_categoryFolderPattern.hasMatch(parent) &&
@@ -219,9 +193,7 @@ List<String> buildSearchQueries(
     final beforePunct = base.split(_reHot27).first.trim();
     if (beforePunct.isNotEmpty &&
         beforePunct != base &&
-        (_hasCjk(beforePunct)
-            ? beforePunct.length >= 2
-            : beforePunct.length >= 4)) {
+        (_hasCjk(beforePunct) ? beforePunct.length >= 2 : beforePunct.length >= 4)) {
       add(beforePunct, expandVariants: false);
     }
     final tokens = base.split(_reHot22).where((t) => t.isNotEmpty).toList();
@@ -278,13 +250,8 @@ int? extractSearchYear(GroupedWorkFolder folder) {
       return inv.fileYear;
     }
   }
-  final physPath = (folder.physicalRootFolder ?? folder.folderRelativePath)
-      .replaceAll('\\', '/');
-  final segments = physPath
-      .split('/')
-      .map((s) => s.trim())
-      .where((s) => s.isNotEmpty)
-      .toList();
+  final physPath = (folder.physicalRootFolder ?? folder.folderRelativePath).replaceAll('\\', '/');
+  final segments = physPath.split('/').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
   for (var i = segments.length - 1; i >= 0; i--) {
     final m = _parenYearPattern.firstMatch(segments[i]);
     if (m != null) return int.tryParse(m.group(1)!);
@@ -292,8 +259,7 @@ int? extractSearchYear(GroupedWorkFolder folder) {
   return folder.year;
 }
 
-String _stripRemasterTag(String value) =>
-    value.replaceAll(_remasterPattern, ' ').replaceAll(_reHot11, ' ').trim();
+String _stripRemasterTag(String value) => value.replaceAll(_remasterPattern, ' ').replaceAll(_reHot11, ' ').trim();
 
 /// 场景式命名在标题后紧跟合理发行年份（1950~2029）、分辨率、编码或季集标记，搜索词从首个此类标记处截断（标记不在开头时）；
 /// 科幻片名自带的未来年份（如 `Demon Lord 2099`）不被截断。
@@ -320,11 +286,7 @@ final RegExp _genericQueryWord = RegExp(
   caseSensitive: false,
 );
 
-bool _isJunkQuery(
-  String query, {
-  bool allowGroupHomonym = false,
-  bool allowShortTitle = false,
-}) {
+bool _isJunkQuery(String query, {bool allowGroupHomonym = false, bool allowShortTitle = false}) {
   final trimmed = query.trim();
   if (_genericQueryWord.hasMatch(trimmed)) return true;
   if (!allowGroupHomonym &&
@@ -341,10 +303,7 @@ bool _isJunkQuery(
 bool _isSafeFirstToken(String firstToken, String fullQuery) {
   if (_hasCjk(firstToken)) return firstToken.length >= 2;
   final stripped = fullQuery.replaceAll(_reHot45, ' ').toLowerCase();
-  final latinWords = stripped
-      .split(_reHot39)
-      .where((w) => w.length >= 3)
-      .toList();
+  final latinWords = stripped.split(_reHot39).where((w) => w.length >= 3).toList();
   return latinWords.length <= 1 && firstToken.length >= 4;
 }
 
@@ -460,23 +419,15 @@ final RegExp _reHot15 = RegExp(
 
 final RegExp _reHot16 = RegExp(r'\s+the\s+animation$', caseSensitive: false);
 
-final RegExp _reHot17 = RegExp(
-  r'^([A-Za-z0-9][A-Za-z0-9\s!\-’\x27.,]{3,}?)\s+([\u3040-\u9fff][^\r\n]{1,})$',
-);
+final RegExp _reHot17 = RegExp(r'^([A-Za-z0-9][A-Za-z0-9\s!\-’\x27.,]{3,}?)\s+([\u3040-\u9fff][^\r\n]{1,})$');
 
 final RegExp _reHot18 = RegExp(r'[\u3040-\u30ff]');
 
-final RegExp _reHot19 = RegExp(
-  r'\s+(?:ova\d*|oads?|oab|sp\d*|special|「|『)',
-  caseSensitive: false,
-);
+final RegExp _reHot19 = RegExp(r'\s+(?:ova\d*|oads?|oab|sp\d*|special|「|『)', caseSensitive: false);
 
 final RegExp _reHot20 = RegExp(r'[\u4e00-\u9fff]');
 
-final RegExp _reHot21 = RegExp(
-  r'(?<=\s)(?:OVA|OAD|OAV)(?=\s+\S)',
-  caseSensitive: false,
-);
+final RegExp _reHot21 = RegExp(r'(?<=\s)(?:OVA|OAD|OAV)(?=\s+\S)', caseSensitive: false);
 
 final RegExp _reHot22 = RegExp(r'\s+|[:：～~—\-/·・･]+');
 
@@ -485,17 +436,11 @@ final RegExp _reHot23 = RegExp(
   caseSensitive: false,
 );
 
-final RegExp _reHot26 = RegExp(
-  r'\s*(?:系列|作品集|合集|全集|Series|Collection)$',
-  caseSensitive: false,
-);
+final RegExp _reHot26 = RegExp(r'\s*(?:系列|作品集|合集|全集|Series|Collection)$', caseSensitive: false);
 
 final RegExp _reHot27 = RegExp(r'[:：～~—/·・･]+');
 
-final RegExp _reHot42 = RegExp(
-  r'(?<![a-z0-9])(?:\d{3,4}[pi]|[248]k)(?![a-z0-9])',
-  caseSensitive: false,
-);
+final RegExp _reHot42 = RegExp(r'(?<![a-z0-9])(?:\d{3,4}[pi]|[248]k)(?![a-z0-9])', caseSensitive: false);
 
 final RegExp _reHot43 = RegExp(r'字幕[组組社]|[汉漢]化[组組]|[压壓]制[组組]');
 

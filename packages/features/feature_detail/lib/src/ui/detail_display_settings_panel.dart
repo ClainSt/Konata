@@ -15,12 +15,9 @@ class DetailDisplaySettingsPanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final store = ref.watch(detailDisplayPreferencesStoreProvider);
-    final prefs =
-        ref.watch(detailDisplayPreferencesProvider).value ?? store.read();
+    final prefs = ref.watch(detailDisplayPreferencesProvider).value ?? store.read();
     final p = context.palette;
-    final titleDropdownWidth = MediaQuery.sizeOf(context).width < 390
-        ? 156.0
-        : 172.0;
+    final titleDropdownWidth = MediaQuery.sizeOf(context).width < 390 ? 156.0 : 172.0;
 
     return KonataSurfaceCard(
       padding: EdgeInsets.zero,
@@ -30,11 +27,7 @@ class DetailDisplaySettingsPanel extends ConsumerWidget {
           KonataListTile(
             title: '详情页标题',
             estimatedTrailingWidth: titleDropdownWidth,
-            leading: Icon(
-              Icons.title_rounded,
-              size: 20,
-              color: p.textSecondary,
-            ),
+            leading: Icon(Icons.title_rounded, size: 20, color: p.textSecondary),
             trailing: SizedBox(
               width: titleDropdownWidth,
               child: KonataSegmentedCapsule<_DetailTitleDisplayElement>(
@@ -45,29 +38,17 @@ class DetailDisplaySettingsPanel extends ConsumerWidget {
                     ? _DetailTitleDisplayElement.titleLogo
                     : _DetailTitleDisplayElement.textTitle,
                 options: const [
-                  KonataSegmentOption(
-                    value: _DetailTitleDisplayElement.textTitle,
-                    label: '文字标题',
-                  ),
-                  KonataSegmentOption(
-                    value: _DetailTitleDisplayElement.titleLogo,
-                    label: '标题徽标',
-                  ),
+                  KonataSegmentOption(value: _DetailTitleDisplayElement.textTitle, label: '文字标题'),
+                  KonataSegmentOption(value: _DetailTitleDisplayElement.titleLogo, label: '标题徽标'),
                 ],
-                onChanged: (item) => store.setShowTitleLogo(
-                  item == _DetailTitleDisplayElement.titleLogo,
-                ),
+                onChanged: (item) => store.setShowTitleLogo(item == _DetailTitleDisplayElement.titleLogo),
               ),
             ),
           ),
           Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
           KonataListTile(
             title: '作品简介',
-            leading: Icon(
-              Icons.subject_rounded,
-              size: 20,
-              color: p.textSecondary,
-            ),
+            leading: Icon(Icons.subject_rounded, size: 20, color: p.textSecondary),
             trailing: KonataSwitch(
               key: const ValueKey('settings_display_overview_switch'),
               value: prefs.showOverview,
@@ -77,11 +58,7 @@ class DetailDisplaySettingsPanel extends ConsumerWidget {
           Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
           KonataListTile(
             title: '原始视频文件名',
-            leading: Icon(
-              Icons.subtitles_outlined,
-              size: 20,
-              color: p.textSecondary,
-            ),
+            leading: Icon(Icons.subtitles_outlined, size: 20, color: p.textSecondary),
             trailing: KonataSwitch(
               key: const ValueKey('settings_display_raw_filename_switch'),
               value: prefs.showRawVideoFilename,
@@ -91,11 +68,7 @@ class DetailDisplaySettingsPanel extends ConsumerWidget {
           Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
           KonataListTile(
             title: '「CD」分类页签',
-            leading: Icon(
-              Icons.album_outlined,
-              size: 20,
-              color: p.textSecondary,
-            ),
+            leading: Icon(Icons.album_outlined, size: 20, color: p.textSecondary),
             trailing: KonataSwitch(
               key: const ValueKey('settings_display_cd_tab_switch'),
               value: prefs.showCdTab,
@@ -105,11 +78,7 @@ class DetailDisplaySettingsPanel extends ConsumerWidget {
           Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
           KonataListTile(
             title: '「Scan」分类页签',
-            leading: Icon(
-              Icons.photo_library_outlined,
-              size: 20,
-              color: p.textSecondary,
-            ),
+            leading: Icon(Icons.photo_library_outlined, size: 20, color: p.textSecondary),
             trailing: KonataSwitch(
               key: const ValueKey('settings_display_scan_tab_switch'),
               value: prefs.showScanTab,

@@ -5,8 +5,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 
 /// 读取清单并经真实扫描器与归组拆分器得到作品分组，同时返回扫描与归组耗时（毫秒）。
 /// 当提供 [physicalRootPrefixes] 时，仅载入位于目标物理作品根目录之下的清单行以大幅加速黄金集与错题集复测。
-Future<({List<GroupedWorkFolder> groups, int files, int scanMs, int groupMs})>
-groupListing(
+Future<({List<GroupedWorkFolder> groups, int files, int scanMs, int groupMs})> groupListing(
   String listingPath, {
   List<String> roots = const [],
   bool detectLocalCovers = false,
@@ -45,12 +44,7 @@ groupListing(
     nfoByFolder: scan.nfoByFolder,
     localCoverByFolder: detectLocalCovers ? scan.localCoverByFolder : const {},
   );
-  return (
-    groups: groups,
-    files: scan.files.length,
-    scanMs: scanMs,
-    groupMs: clock.elapsedMilliseconds - scanMs,
-  );
+  return (groups: groups, files: scan.files.length, scanMs: scanMs, groupMs: clock.elapsedMilliseconds - scanMs);
 }
 
 String _trimSlashes(String value) {
@@ -109,9 +103,7 @@ Map<String, Object?> dumpGroup(GroupedWorkFolder g) {
   if (mainEntries != null) {
     for (final item in mainEntries) {
       for (var i = 0; i < item.files.length; i++) {
-        stems[item.files[i].replaceAll(r'\', '/')] = i < item.titles.length
-            ? item.titles[i]
-            : item.title;
+        stems[item.files[i].replaceAll(r'\', '/')] = i < item.titles.length ? item.titles[i] : item.title;
       }
     }
   }
@@ -156,8 +148,7 @@ Map<String, Object?> dumpGroup(GroupedWorkFolder g) {
             if (s.fractionalLabel != null) 'f': s.fractionalLabel,
             if (s.extraType != null) 'x': s.extraType!.name,
             if (s.extraTitleHint != null) 't': s.extraTitleHint,
-            if (s.category == EpisodeCategory.main)
-              'st': ?stemOf(v.relativePath),
+            if (s.category == EpisodeCategory.main) 'st': ?stemOf(v.relativePath),
           },
         },
     ],
@@ -175,9 +166,7 @@ class ListingGateway implements MediaSourceGateway {
       final line = raw.replaceFirst('﻿', '').trimRight();
       if (line.isEmpty) continue;
       final tab = line.lastIndexOf('\t');
-      final path = (tab < 0 ? line : line.substring(0, tab))
-          .replaceAll('\\', '/')
-          .replaceAll(RegExp(r'^/+'), '');
+      final path = (tab < 0 ? line : line.substring(0, tab)).replaceAll('\\', '/').replaceAll(RegExp(r'^/+'), '');
       final size = tab < 0 ? 0 : int.tryParse(line.substring(tab + 1)) ?? 0;
       final segs = path.split('/');
       var parent = '';
@@ -188,12 +177,7 @@ class ListingGateway implements MediaSourceGateway {
             .putIfAbsent(parent, () => {})
             .putIfAbsent(
               segs[i],
-              () => RemoteEntry(
-                name: segs[i],
-                relativePath: rel,
-                isDirectory: isDir,
-                size: isDir ? 0 : size,
-              ),
+              () => RemoteEntry(name: segs[i], relativePath: rel, isDirectory: isDir, size: isDir ? 0 : size),
             );
         parent = rel;
       }
@@ -208,10 +192,7 @@ class ListingGateway implements MediaSourceGateway {
       _children[relativePath]?.values.toList(growable: false) ?? const [];
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 262144,
-  }) async => null;
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 262144}) async => null;
 
   @override
   Future<String?> testConnection() async => null;

@@ -63,9 +63,7 @@ class KonataCapsuleText extends StatelessWidget {
   /// 是否启用视觉居中校正。
   final bool centerEnabled;
 
-  static final RegExp _cjkOrKanaPattern = RegExp(
-    r'[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]',
-  );
+  static final RegExp _cjkOrKanaPattern = RegExp(r'[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]');
 
   /// 判断文本是否包含中日韩表意文字或假名，以匹配对应光学字心系数。
   static bool containsCjkOrKana(String text) => _cjkOrKanaPattern.hasMatch(text);
@@ -74,15 +72,12 @@ class KonataCapsuleText extends StatelessWidget {
   Widget build(BuildContext context) {
     final effectiveStyle = DefaultTextStyle.of(context).style.merge(style);
     final rawFontSize = effectiveStyle.fontSize ?? 14.0;
-    final textScaler =
-        MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
+    final textScaler = MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
     final scaledEm = textScaler.scale(rawFontSize);
 
     // 保留天然字高以避免小写或汉字底部被强行压缩的 height 裁切；
     // 若调用方曾传入紧缩 height，则清除以便行框基线与完整字形一致。
-    final naturalStyle = effectiveStyle.height == null
-        ? effectiveStyle
-        : effectiveStyle.copyWith(height: null);
+    final naturalStyle = effectiveStyle.height == null ? effectiveStyle : effectiveStyle.copyWith(height: null);
 
     final inner =
         child ??
@@ -103,21 +98,14 @@ class KonataCapsuleText extends StatelessWidget {
 
     // 实测 KonataNotoCJK 单行在天然行高下的光学字心位于基线上方约
     // 0.355 * em（中日韩/假名）与 0.305 * em（纯拉丁/数字）。
-    final visualCenterAboveBaseline =
-        scaledEm * (containsCjkOrKana(text) ? 0.355 : 0.305);
+    final visualCenterAboveBaseline = scaledEm * (containsCjkOrKana(text) ? 0.355 : 0.305);
 
-    return _CapsuleVisualCenterBox(
-      visualCenterAboveBaseline: visualCenterAboveBaseline,
-      child: inner,
-    );
+    return _CapsuleVisualCenterBox(visualCenterAboveBaseline: visualCenterAboveBaseline, child: inner);
   }
 }
 
 class _CapsuleVisualCenterBox extends SingleChildRenderObjectWidget {
-  const _CapsuleVisualCenterBox({
-    required this.visualCenterAboveBaseline,
-    required super.child,
-  });
+  const _CapsuleVisualCenterBox({required this.visualCenterAboveBaseline, required super.child});
 
   final double visualCenterAboveBaseline;
 
@@ -127,10 +115,7 @@ class _CapsuleVisualCenterBox extends SingleChildRenderObjectWidget {
   }
 
   @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderCapsuleVisualCenter renderObject,
-  ) {
+  void updateRenderObject(BuildContext context, _RenderCapsuleVisualCenter renderObject) {
     renderObject.visualCenterAboveBaseline = visualCenterAboveBaseline;
   }
 }
@@ -158,10 +143,7 @@ class _RenderCapsuleVisualCenter extends RenderProxyBox {
       _paintOffsetY = 0.0;
       return;
     }
-    final baseline = targetChild.getDistanceToBaseline(
-      ui.TextBaseline.alphabetic,
-      onlyReal: true,
-    );
+    final baseline = targetChild.getDistanceToBaseline(ui.TextBaseline.alphabetic, onlyReal: true);
     if (baseline == null || !baseline.isFinite) {
       _paintOffsetY = 0.0;
       return;
@@ -182,9 +164,6 @@ class _RenderCapsuleVisualCenter extends RenderProxyBox {
     if (targetChild == null) {
       return;
     }
-    context.paintChild(
-      targetChild,
-      Offset(offset.dx, offset.dy + _paintOffsetY),
-    );
+    context.paintChild(targetChild, Offset(offset.dx, offset.dy + _paintOffsetY));
   }
 }

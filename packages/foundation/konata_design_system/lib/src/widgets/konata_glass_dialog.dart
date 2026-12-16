@@ -106,27 +106,17 @@ Future<T?> showKonataGlassBottomSheet<T>({
                   ),
                 ),
               ),
-              KonataGlassCloseButton(
-                onPressed: () => Navigator.of(ctx).maybePop(),
-              ),
+              KonataGlassCloseButton(onPressed: () => Navigator.of(ctx).maybePop()),
             ],
           ),
         ),
         body: Flexible(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            child: builder(sheetCtx),
-          ),
+          child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 16), child: builder(sheetCtx)),
         ),
         footer: (actions != null && actions.isNotEmpty)
             ? Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-                child: Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: actions,
-                ),
+                child: Wrap(alignment: WrapAlignment.end, spacing: 10, runSpacing: 8, children: actions),
               )
             : null,
       );
@@ -194,12 +184,10 @@ class KonataFollowFingerSheetSurface extends StatefulWidget {
   final bool applyBottomSafeArea;
 
   @override
-  State<KonataFollowFingerSheetSurface> createState() =>
-      _KonataFollowFingerSheetSurfaceState();
+  State<KonataFollowFingerSheetSurface> createState() => _KonataFollowFingerSheetSurfaceState();
 }
 
-class _KonataFollowFingerSheetSurfaceState
-    extends State<KonataFollowFingerSheetSurface>
+class _KonataFollowFingerSheetSurfaceState extends State<KonataFollowFingerSheetSurface>
     with SingleTickerProviderStateMixin {
   final ValueNotifier<double> _dragOffset = ValueNotifier<double>(0.0);
   late final AnimationController _reboundController;
@@ -209,12 +197,11 @@ class _KonataFollowFingerSheetSurfaceState
   @override
   void initState() {
     super.initState();
-    _reboundController =
-        AnimationController(vsync: this, duration: KonataTheme.motionStandard)
-          ..addListener(() {
-            final t = Curves.easeOutCubic.transform(_reboundController.value);
-            _dragOffset.value = _reboundStartOffset * (1.0 - t);
-          });
+    _reboundController = AnimationController(vsync: this, duration: KonataTheme.motionStandard)
+      ..addListener(() {
+        final t = Curves.easeOutCubic.transform(_reboundController.value);
+        _dragOffset.value = _reboundStartOffset * (1.0 - t);
+      });
   }
 
   @override
@@ -266,9 +253,7 @@ class _KonataFollowFingerSheetSurfaceState
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final corners = BorderRadius.vertical(
-      top: Radius.circular(widget.topRadius),
-    );
+    final corners = BorderRadius.vertical(top: Radius.circular(widget.topRadius));
 
     Widget content = Column(
       mainAxisSize: widget.height != null ? MainAxisSize.max : MainAxisSize.min,
@@ -289,12 +274,7 @@ class _KonataFollowFingerSheetSurfaceState
                   key: widget.dragHandleKey,
                   color: Colors.transparent,
                   child: Padding(
-                    padding: const EdgeInsets.only(
-                      top: 10,
-                      bottom: 4,
-                      left: 32,
-                      right: 32,
-                    ),
+                    padding: const EdgeInsets.only(top: 10, bottom: 4, left: 32, right: 32),
                     child: Container(
                       width: 38,
                       height: 4,
@@ -345,8 +325,7 @@ class _KonataFollowFingerSheetSurfaceState
       child: ValueListenableBuilder<double>(
         valueListenable: _dragOffset,
         child: surface,
-        builder: (context, dy, child) =>
-            Transform.translate(offset: Offset(0, dy), child: child),
+        builder: (context, dy, child) => Transform.translate(offset: Offset(0, dy), child: child),
       ),
     );
   }
@@ -363,14 +342,12 @@ class _KonataGlassDialogInputScope extends InheritedWidget {
   final bool landscapeCompactInputActive;
 
   static _KonataGlassDialogInputScope? maybeOf(BuildContext context) {
-    return context
-        .dependOnInheritedWidgetOfExactType<_KonataGlassDialogInputScope>();
+    return context.dependOnInheritedWidgetOfExactType<_KonataGlassDialogInputScope>();
   }
 
   @override
   bool updateShouldNotify(_KonataGlassDialogInputScope oldWidget) {
-    return viewInsets != oldWidget.viewInsets ||
-        landscapeCompactInputActive != oldWidget.landscapeCompactInputActive;
+    return viewInsets != oldWidget.viewInsets || landscapeCompactInputActive != oldWidget.landscapeCompactInputActive;
   }
 }
 
@@ -431,8 +408,7 @@ class KonataGlassDialog extends StatelessWidget {
 
   /// 读取弹窗外层传入的真实系统软键盘遮挡间距（避免被 `removeViewInsets` 吞掉）。
   static EdgeInsets effectiveViewInsetsOf(BuildContext context) {
-    return _KonataGlassDialogInputScope.maybeOf(context)?.viewInsets ??
-        MediaQuery.viewInsetsOf(context);
+    return _KonataGlassDialogInputScope.maybeOf(context)?.viewInsets ?? MediaQuery.viewInsetsOf(context);
   }
 
   /// 判断当前弹窗是否处于矮横屏（`height < 500dp`）软键盘弹出紧凑输入态。
@@ -440,8 +416,7 @@ class KonataGlassDialog extends StatelessWidget {
     final scope = _KonataGlassDialogInputScope.maybeOf(context);
     if (scope != null) return scope.landscapeCompactInputActive;
     final size = MediaQuery.sizeOf(context);
-    return size.height < KonataAdaptiveTokens.shortViewportHeight &&
-        MediaQuery.viewInsetsOf(context).bottom > 0;
+    return size.height < KonataAdaptiveTokens.shortViewportHeight && MediaQuery.viewInsetsOf(context).bottom > 0;
   }
 
   @override
@@ -454,40 +429,20 @@ class KonataGlassDialog extends StatelessWidget {
         enableLandscapeCompactInput &&
         screen.height < KonataAdaptiveTokens.shortViewportHeight &&
         viewInsets.bottom > 0;
-    final shortViewport =
-        screen.height < KonataAdaptiveTokens.shortViewportHeight;
+    final shortViewport = screen.height < KonataAdaptiveTokens.shortViewportHeight;
     final narrowWidth = screen.width < KonataAdaptiveTokens.tabletBreakpoint;
     final compact = narrowWidth || shortViewport;
-    final outerMargin = landscapeCompactInput
-        ? 2.0
-        : (shortViewport ? 6.0 : 12.0);
-    final availableW = math.max(
-      220.0,
-      screen.width - safe.horizontal - outerMargin * 2,
-    );
+    final outerMargin = landscapeCompactInput ? 2.0 : (shortViewport ? 6.0 : 12.0);
+    final availableW = math.max(220.0, screen.width - safe.horizontal - outerMargin * 2);
     final availableH = landscapeCompactInput
-        ? math.max(
-            48.0,
-            screen.height - safe.top - viewInsets.bottom - outerMargin * 2,
-          )
-        : math.max(
-            180.0,
-            screen.height -
-                safe.vertical -
-                viewInsets.vertical -
-                outerMargin * 2,
-          );
+        ? math.max(48.0, screen.height - safe.top - viewInsets.bottom - outerMargin * 2)
+        : math.max(180.0, screen.height - safe.vertical - viewInsets.vertical - outerMargin * 2);
     final effectiveWidth = math.min(width, availableW);
-    final effectiveHeight = height != null
-        ? math.min(height!, availableH)
-        : null;
+    final effectiveHeight = height != null ? math.min(height!, availableH) : null;
     final effectiveMaxHeight = math.min(maxHeight ?? availableH, availableH);
 
     final autoScroll =
-        effectiveHeight == null &&
-        maxHeight == null &&
-        child is! SingleChildScrollView &&
-        child is! ScrollView;
+        effectiveHeight == null && maxHeight == null && child is! SingleChildScrollView && child is! ScrollView;
     final body = autoScroll ? SingleChildScrollView(child: child) : child;
 
     return _KonataGlassDialogInputScope(
@@ -511,10 +466,7 @@ class KonataGlassDialog extends StatelessWidget {
               padding: landscapeCompactInput
                   ? const EdgeInsets.symmetric(horizontal: 10, vertical: 4)
                   : (shortViewport
-                        ? const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 10,
-                          )
+                        ? const EdgeInsets.symmetric(horizontal: 16, vertical: 10)
                         : EdgeInsets.all(compact ? 16 : 22)),
               // 在毛玻璃表面内部建立本地透明 Material 与重绘边界，隔离内部滚动与水波纹绘制；
               // 同时使用 Offstage 而非条件增删节点，保持主体槽位深度恒定，防止软键盘切换时输入框卸载丢焦点。
@@ -522,15 +474,11 @@ class KonataGlassDialog extends StatelessWidget {
                 type: MaterialType.transparency,
                 child: RepaintBoundary(
                   child: Column(
-                    mainAxisSize: effectiveHeight != null
-                        ? MainAxisSize.max
-                        : MainAxisSize.min,
+                    mainAxisSize: effectiveHeight != null ? MainAxisSize.max : MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Offstage(
-                        offstage:
-                            landscapeCompactInput &&
-                            !(inlineHeaderTrailing && headerTrailing != null),
+                        offstage: landscapeCompactInput && !(inlineHeaderTrailing && headerTrailing != null),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -540,9 +488,7 @@ class KonataGlassDialog extends StatelessWidget {
                                 Expanded(
                                   child: KonataDialogDragHandle(
                                     child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 4,
-                                      ),
+                                      padding: const EdgeInsets.symmetric(vertical: 4),
                                       child: Text(
                                         title,
                                         maxLines: inlineHeaderTrailing ? 1 : 2,
@@ -560,32 +506,22 @@ class KonataGlassDialog extends StatelessWidget {
                                     ),
                                   ),
                                 ),
-                                if (headerTrailing != null &&
-                                    (!narrowWidth || inlineHeaderTrailing)) ...[
+                                if (headerTrailing != null && (!narrowWidth || inlineHeaderTrailing)) ...[
                                   const SizedBox(width: 8),
                                   headerTrailing!,
                                 ],
                                 const SizedBox(width: 8),
-                                KonataGlassCloseButton(
-                                  onPressed:
-                                      onClose ??
-                                      () => Navigator.of(context).maybePop(),
-                                ),
+                                KonataGlassCloseButton(onPressed: onClose ?? () => Navigator.of(context).maybePop()),
                               ],
                             ),
-                            if (headerTrailing != null &&
-                                narrowWidth &&
-                                !inlineHeaderTrailing) ...[
+                            if (headerTrailing != null && narrowWidth && !inlineHeaderTrailing) ...[
                               const SizedBox(height: 8),
                               headerTrailing!,
                             ],
                             SizedBox(
                               height: landscapeCompactInput
                                   ? 2
-                                  : (headerBottomSpacing ??
-                                        (shortViewport
-                                            ? 6
-                                            : (compact ? 12 : 16))),
+                                  : (headerBottomSpacing ?? (shortViewport ? 6 : (compact ? 12 : 16))),
                             ),
                           ],
                         ),
@@ -598,16 +534,11 @@ class KonataGlassDialog extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              SizedBox(
-                                height: shortViewport ? 8 : (compact ? 12 : 18),
-                              ),
+                              SizedBox(height: shortViewport ? 8 : (compact ? 12 : 18)),
                               Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  if (actionsLeading != null) ...[
-                                    actionsLeading!,
-                                    const SizedBox(width: 8),
-                                  ],
+                                  if (actionsLeading != null) ...[actionsLeading!, const SizedBox(width: 8)],
                                   Expanded(
                                     child: Wrap(
                                       alignment: WrapAlignment.end,
@@ -636,11 +567,7 @@ class KonataGlassDialog extends StatelessWidget {
 /// 圆形半透明微光关闭按钮（供毛玻璃侧栏与弹窗头部复用，Android 保证 48dp 热区）。
 class KonataGlassCloseButton extends StatefulWidget {
   /// 创建圆形微光关闭按钮。
-  const KonataGlassCloseButton({
-    super.key,
-    required this.onPressed,
-    this.tooltip = '关闭',
-  });
+  const KonataGlassCloseButton({super.key, required this.onPressed, this.tooltip = '关闭'});
 
   /// 点击回调。
   final VoidCallback? onPressed;
@@ -659,9 +586,7 @@ class _KonataGlassCloseButtonState extends State<KonataGlassCloseButton> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final enabled = widget.onPressed != null;
-    final touchSize = KonataAdaptiveTokens.isAndroid
-        ? KonataAdaptiveTokens.touchTarget
-        : 30.0;
+    final touchSize = KonataAdaptiveTokens.isAndroid ? KonataAdaptiveTokens.touchTarget : 30.0;
 
     return KonataTooltip(
       message: widget.tooltip,
@@ -683,17 +608,10 @@ class _KonataGlassCloseButtonState extends State<KonataGlassCloseButton> {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: _hovered && enabled ? p.surfaceHover : p.surface,
-                  border: Border.all(
-                    color: _hovered && enabled ? p.hoverBorder : p.hairline,
-                    width: 1,
-                  ),
+                  border: Border.all(color: _hovered && enabled ? p.hoverBorder : p.hairline, width: 1),
                 ),
                 alignment: Alignment.center,
-                child: Icon(
-                  Icons.close_rounded,
-                  size: 16,
-                  color: enabled ? p.textSecondary : p.textMuted,
-                ),
+                child: Icon(Icons.close_rounded, size: 16, color: enabled ? p.textSecondary : p.textMuted),
               ),
             ),
           ),

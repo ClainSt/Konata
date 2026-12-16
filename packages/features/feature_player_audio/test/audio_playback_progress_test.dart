@@ -12,11 +12,7 @@ class _Clock extends ValueNotifier<Duration> {
 void main() {
   final track = find.byKey(const ValueKey('audio_leaf_scrubber_track'));
 
-  Widget bar(
-    ValueNotifier<Duration> position,
-    ValueNotifier<Duration> total,
-    List<Duration> seeks,
-  ) => MaterialApp(
+  Widget bar(ValueNotifier<Duration> position, ValueNotifier<Duration> total, List<Duration> seeks) => MaterialApp(
     theme: KonataTheme.darkTheme(),
     home: Scaffold(
       body: Center(
@@ -42,9 +38,7 @@ void main() {
     await tester.pumpWidget(bar(position, total, []));
     final gesture = tester.widget<GestureDetector>(track);
     final label = tester.widget<Text>(find.text('00:59'));
-    final barPaint = tester.renderObject(
-      find.descendant(of: track, matching: find.byType(CustomPaint)),
-    );
+    final barPaint = tester.renderObject(find.descendant(of: track, matching: find.byType(CustomPaint)));
     expect(barPaint.debugNeedsPaint, isFalse);
     position.value = const Duration(milliseconds: 59499);
     expect(barPaint.debugNeedsPaint, isTrue);
@@ -148,8 +142,7 @@ void main() {
     addTearDown(total.dispose);
     await tester.pumpWidget(bar(position, total, seeks));
     final rect = tester.getRect(track);
-    Offset at(double ratio) =>
-        Offset(rect.left + rect.width * ratio, rect.center.dy);
+    Offset at(double ratio) => Offset(rect.left + rect.width * ratio, rect.center.dy);
     final first = await tester.startGesture(at(0.2));
     await first.moveTo(at(0.4));
     await first.moveTo(at(0.75));

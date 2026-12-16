@@ -2,8 +2,7 @@ import 'dart:async';
 
 import 'package:engine_cloud_drives/engine_cloud_drives.dart';
 import 'package:engine_playback/engine_playback.dart';
-import 'package:engine_scraping/engine_scraping.dart'
-    show BangumiTmdbIndex, ReleaseGroups;
+import 'package:engine_scraping/engine_scraping.dart' show BangumiTmdbIndex, ReleaseGroups;
 import 'package:engine_sources/engine_sources.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -101,26 +100,24 @@ final modalLayerRegistryProvider = Provider<KonataModalLayerRegistry>((ref) {
 });
 
 /// 仅保存经本机显式授权的来源；旧授权来源无法确认用户许可，不自动继承。
-final TypedPrefsSlice<List<String>> _cloudSubsetOriginsSlice =
-    TypedPrefsSlice<List<String>>(
-      namespace: 'engine_playback.cloud_subset_origins_v2',
-      schemaVersion: 1,
-      syncPolicy: SyncPolicy.deviceLocal,
-      defaultValue: const <String>[],
-      decode: (json, _) {
-        final raw = json['origins'];
-        if (raw is! List) return const <String>[];
-        return List<String>.unmodifiable(<String>[
-          for (final item in raw)
-            if (item is String && item.trim().isNotEmpty) item.trim(),
-        ]);
-      },
-      encode: (origins) => <String, Object?>{'origins': origins},
-    );
+final TypedPrefsSlice<List<String>> _cloudSubsetOriginsSlice = TypedPrefsSlice<List<String>>(
+  namespace: 'engine_playback.cloud_subset_origins_v2',
+  schemaVersion: 1,
+  syncPolicy: SyncPolicy.deviceLocal,
+  defaultValue: const <String>[],
+  decode: (json, _) {
+    final raw = json['origins'];
+    if (raw is! List) return const <String>[];
+    return List<String>.unmodifiable(<String>[
+      for (final item in raw)
+        if (item is String && item.trim().isNotEmpty) item.trim(),
+    ]);
+  },
+  encode: (origins) => <String, Object?>{'origins': origins},
+);
 
 /// 桌面外部播放器仓储延迟构建器签名（仅由 Windows 启动壳注入）。
-typedef ExternalPlayerStoreBuilder =
-    DesktopExternalPlayerStore Function(KonataDatabaseBundle databases);
+typedef ExternalPlayerStoreBuilder = DesktopExternalPlayerStore Function(KonataDatabaseBundle databases);
 
 /// 桌面外部播放器接力网关延迟构建器签名（仅由 Windows 启动壳注入）。
 typedef DesktopRelayGatewayBuilder =
@@ -327,13 +324,10 @@ final class KonataBootstrapContext {
       domainEventBus: domainEventBus,
       featureRegistry: featureRegistry,
       listCloudAccountLocations: () async => [
-        for (final account
-            in await cloudDriveSessions.credentials.listAccounts())
+        for (final account in await cloudDriveSessions.credentials.listAccounts())
           (
             location: Uri(scheme: 'guangyapan', host: account).toString(),
-            maskedPhone: await cloudDriveSessions.credentials.readMaskedPhone(
-              account,
-            ),
+            maskedPhone: await cloudDriveSessions.credentials.readMaskedPhone(account),
           ),
       ],
       removeCloudAccountLocation: (location) async {
@@ -436,49 +430,28 @@ final class KonataBootstrapContext {
     final resources = _HostResourceLifetime(diagnosticLog);
     try {
       if (desktopSurfaceBridge != null) {
-        resources.acquire(
-          _HostResource.desktopSurface,
-          desktopSurfaceBridge.dispose,
-        );
+        resources.acquire(_HostResource.desktopSurface, desktopSurfaceBridge.dispose);
       }
       if (androidSurfacePort != null) {
-        resources.acquire(
-          _HostResource.androidSurface,
-          androidSurfacePort.dispose,
-        );
+        resources.acquire(_HostResource.androidSurface, androidSurfacePort.dispose);
       }
       if (androidAudioRoutePort != null) {
-        resources.acquire(
-          _HostResource.androidAudioRoute,
-          androidAudioRoutePort.dispose,
-        );
+        resources.acquire(_HostResource.androidAudioRoute, androidAudioRoutePort.dispose);
       }
       if (androidMediaSessionPort != null) {
-        resources.acquire(
-          _HostResource.androidMediaSession,
-          androidMediaSessionPort.dispose,
-        );
+        resources.acquire(_HostResource.androidMediaSession, androidMediaSessionPort.dispose);
       }
       if (androidAudioFocusPort != null) {
-        resources.acquire(
-          _HostResource.androidAudioFocus,
-          androidAudioFocusPort.dispose,
-        );
+        resources.acquire(_HostResource.androidAudioFocus, androidAudioFocusPort.dispose);
       }
       if (androidPipPort != null) {
-        resources.acquire(
-          _HostResource.androidPip,
-          androidPipPort.unbindCallbacks,
-        );
+        resources.acquire(_HostResource.androidPip, androidPipPort.unbindCallbacks);
       }
       if (httpClient != null) {
         resources.acquire(_HostResource.httpClient, httpClient.close);
       }
       if (cloudSubsetCoordinator != null) {
-        resources.acquire(
-          _HostResource.cloudSubset,
-          cloudSubsetCoordinator.cancelAllCloudSubsetTasks,
-        );
+        resources.acquire(_HostResource.cloudSubset, cloudSubsetCoordinator.cancelAllCloudSubsetTasks);
       }
       const assetLoader = HostAssetDataLoader();
       PlaybackTableAssets.configure(assetLoader);
@@ -495,11 +468,7 @@ final class KonataBootstrapContext {
       final rootPath = await storageRoot.resolveAppRootPath();
 
       final resolvedHttpClient =
-          httpClient ??
-          KonataHttpClient(
-            config: const KonataNetworkConfig(),
-            diagnosticLog: diagnosticLog,
-          );
+          httpClient ?? KonataHttpClient(config: const KonataNetworkConfig(), diagnosticLog: diagnosticLog);
       if (httpClient == null) {
         resources.acquire(_HostResource.httpClient, resolvedHttpClient.close);
       }
@@ -513,11 +482,7 @@ final class KonataBootstrapContext {
 
       final registry =
           featureRegistry ??
-          FeatureRegistry.forRuntime(
-            databases: databases,
-            scopedPrefs: scopedPrefs,
-            httpClient: resolvedHttpClient,
-          );
+          FeatureRegistry.forRuntime(databases: databases, scopedPrefs: scopedPrefs, httpClient: resolvedHttpClient);
       final credentialStore = SourceCredentialStore(storage: secureStorage);
       final webDavPool = WebDavConnectionPool();
       resources.acquire(_HostResource.webDavPool, webDavPool.dispose);
@@ -534,15 +499,11 @@ final class KonataBootstrapContext {
       resources.acquire(_HostResource.cloudSessions, cloudDriveSessions.close);
       final gatewayFactory = MediaSourceGatewayFactory(
         credentialStore: credentialStore,
-        currentSource: (id) =>
-            databases.library.mediaSources.findById(id)?.toReadView(),
+        currentSource: (id) => databases.library.mediaSources.findById(id)?.toReadView(),
         webDavPool: webDavPool,
         documentTreeGatewayBuilder: platform == KonataPlatform.windows
             ? null
-            : (tree) => AndroidDocumentTreeGateway.open(
-                tree,
-                diagnosticLog: diagnosticLog,
-              ),
+            : (tree) => AndroidDocumentTreeGateway.open(tree, diagnosticLog: diagnosticLog),
         cloudDriveProviders: [cloudDriveSessions.contribution],
       );
       final streamBridge = LocalStreamBridge(storageRoot: storageRoot);
@@ -572,13 +533,9 @@ final class KonataBootstrapContext {
         isAndroidOverride: platform != KonataPlatform.windows,
       );
 
-      resources.acquire(
-        _HostResource.audiophile,
-        audiophileCoordinator.dispose,
-      );
+      resources.acquire(_HostResource.audiophile, audiophileCoordinator.dispose);
 
-      final resolvedExternalStore =
-          externalPlayerStore ?? externalPlayerStoreBuilder?.call(databases);
+      final resolvedExternalStore = externalPlayerStore ?? externalPlayerStoreBuilder?.call(databases);
       final resolvedRelayGateway =
           desktopRelayGateway ??
           (resolvedExternalStore == null || desktopRelayGatewayBuilder == null
@@ -606,10 +563,7 @@ final class KonataBootstrapContext {
           );
 
       if (cloudSubsetCoordinator == null) {
-        resources.acquire(
-          _HostResource.cloudSubset,
-          resolvedCloudSubset.cancelAllCloudSubsetTasks,
-        );
+        resources.acquire(_HostResource.cloudSubset, resolvedCloudSubset.cancelAllCloudSubsetTasks);
       }
       const defaultPicker = HostFilePickerAdapter();
 
@@ -631,8 +585,7 @@ final class KonataBootstrapContext {
         subsystem: DiagnosticSubsystem.app,
         code: 'APP_BOOTSTRAP_READY',
         message: 'Konata v3 底座、引擎与全部业务模块初始化完成',
-        source:
-            'apps/konata/lib/bootstrap/host_runtime_context.dart:initialize',
+        source: 'apps/konata/lib/bootstrap/host_runtime_context.dart:initialize',
         context: <String, Object?>{
           'platform': platform.name,
           'cacheDbOpen': databases.isCacheOpen,
@@ -729,8 +682,7 @@ final class _HostResourceLifetime {
     _actions[resource] = release;
   }
 
-  Future<void> dispose() =>
-      _disposeFuture ??= Future<void>.microtask(_releaseResources);
+  Future<void> dispose() => _disposeFuture ??= Future<void>.microtask(_releaseResources);
 
   Future<void> _releaseResources() async {
     Object? firstError;
@@ -749,10 +701,7 @@ final class _HostResourceLifetime {
             code: 'HOST_RESOURCE_RELEASE_FAILED',
             message: '宿主资源释放失败，继续释放其他资源',
             severity: DiagnosticSeverity.error,
-            context: {
-              'resource': resource.name,
-              'errorType': error.runtimeType.toString(),
-            },
+            context: {'resource': resource.name, 'errorType': error.runtimeType.toString()},
           );
         } catch (_) {
           // 日志异常不得打断剩余资源释放。

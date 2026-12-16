@@ -10,10 +10,7 @@ void main() {
     tester.view.display.size = const Size(2560, 1600);
     addTearDown(tester.view.reset);
     addTearDown(tester.view.display.reset);
-    expect(
-      detectAndroidFormFactor([tester.view]),
-      KonataPlatform.androidTablet,
-    );
+    expect(detectAndroidFormFactor([tester.view]), KonataPlatform.androidTablet);
     tester.view.display.size = const Size(1080, 2200);
     expect(detectAndroidFormFactor([tester.view]), KonataPlatform.androidPhone);
   });

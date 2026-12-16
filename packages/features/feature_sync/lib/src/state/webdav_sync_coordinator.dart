@@ -26,8 +26,7 @@ final class WebDavSyncCoordinator {
     required ScopedPrefsStore scopedPrefs,
     required this._deviceStore,
     required this._transport,
-    List<SyncSliceContributor<Object?>> extraSlices =
-        const <SyncSliceContributor<Object?>>[],
+    List<SyncSliceContributor<Object?>> extraSlices = const <SyncSliceContributor<Object?>>[],
     int Function()? nowMs,
     this._eventBus,
     this._diagnosticLog,
@@ -93,9 +92,7 @@ final class WebDavSyncCoordinator {
 
     final localDeviceId = _deviceStore.getOrCreateDeviceId();
     final localDeviceName = _deviceStore.resolveLocalDeviceName();
-    final activeSliceIds = config.resolveActiveSliceIds(
-      _slices.map((s) => s.sliceId),
-    );
+    final activeSliceIds = config.resolveActiveSliceIds(_slices.map((s) => s.sliceId));
     if (activeSliceIds.isEmpty) {
       return const KonataSyncOutcome(
         channel: SyncChannelIds.webDav,
@@ -110,21 +107,10 @@ final class WebDavSyncCoordinator {
     ];
 
     final key = sha256
-        .convert(
-          utf8.encode(
-            jsonEncode([
-              config.baseUrl,
-              config.remoteDir,
-              config.username,
-              config.password,
-            ]),
-          ),
-        )
+        .convert(utf8.encode(jsonEncode([config.baseUrl, config.remoteDir, config.username, config.password])))
         .toString();
     bool directoriesReady() =>
-        _directoriesKey == key &&
-        _directoriesAt != null &&
-        _directoriesAt!.elapsed < const Duration(minutes: 2);
+        _directoriesKey == key && _directoriesAt != null && _directoriesAt!.elapsed < const Duration(minutes: 2);
     if (!directoriesReady()) {
       _directoriesAt = null;
       await _transport.ensureSyncDirectories(config);
@@ -153,10 +139,7 @@ final class WebDavSyncCoordinator {
       );
       final shardsForSlice = <DownloadedSliceShard>[];
       for (final wm in remoteEntries) {
-        final lastMergedSha = _deviceStore.readRemoteSliceSha256(
-          wm.sliceId,
-          wm.deviceId,
-        );
+        final lastMergedSha = _deviceStore.readRemoteSliceSha256(wm.sliceId, wm.deviceId);
         if (wm.sha256.isNotEmpty && lastMergedSha == wm.sha256) {
           skippedDownloadsCount++;
           continue;
@@ -173,11 +156,7 @@ final class WebDavSyncCoordinator {
 
     // 第二阶段：分轮次在统一双库写事务中应用合并计划，并记录各切片变更计数。
     final aggregatedCounts = <String, _MutableSliceCounts>{
-      for (final s in activeSlices)
-        s.sliceId: _MutableSliceCounts(
-          sliceId: s.sliceId,
-          displayName: s.displayName,
-        ),
+      for (final s in activeSlices) s.sliceId: _MutableSliceCounts(sliceId: s.sliceId, displayName: s.displayName),
     };
     final updatedSliceIds = <String>{};
 
@@ -196,20 +175,13 @@ final class WebDavSyncCoordinator {
           continue;
         }
         final shard = shards[round];
-        final localPayload = await contributor.exportSlice(
-          localDeviceId: localDeviceId,
-        );
-        final plan = contributor.planMerge(
-          local: localPayload,
-          remote: shard.payload,
-        );
+        final localPayload = await contributor.exportSlice(localDeviceId: localDeviceId);
+        final plan = contributor.planMerge(local: localPayload, remote: shard.payload);
         aggregatedCounts[contributor.sliceId]!.addPlan(plan);
         if (plan.hasChanges) {
           updatedSliceIds.add(contributor.sliceId);
         }
-        plannedRuns.add(
-          _CoordinatorPlannedApply(contributor: contributor, plan: plan),
-        );
+        plannedRuns.add(_CoordinatorPlannedApply(contributor: contributor, plan: plan));
         roundWatermarks.add(shard.watermark);
       }
 
@@ -228,11 +200,7 @@ final class WebDavSyncCoordinator {
         }
         // 已合并摘要与对应切片一起恢复，避免中断后误跳过或重复应用。
         for (final wm in roundWatermarks) {
-          _deviceStore.writeRemoteSliceSha256(
-            wm.sliceId,
-            wm.deviceId,
-            wm.sha256,
-          );
+          _deviceStore.writeRemoteSliceSha256(wm.sliceId, wm.deviceId, wm.sha256);
         }
       });
     }
@@ -244,19 +212,14 @@ final class WebDavSyncCoordinator {
     final uploadNow = _nowMs();
 
     for (final contributor in activeSlices) {
-      final localPayload = await contributor.exportSlice(
-        localDeviceId: localDeviceId,
-      );
+      final localPayload = await contributor.exportSlice(localDeviceId: localDeviceId);
       final localSha = SyncSanitizer.computeSliceDataSha256(
         sliceId: contributor.sliceId,
         schemaVersion: contributor.schemaVersion,
         data: localPayload.data,
       );
 
-      final existingSelfEntry = existingManifest.findEntry(
-        contributor.sliceId,
-        localDeviceId,
-      );
+      final existingSelfEntry = existingManifest.findEntry(contributor.sliceId, localDeviceId);
       if (existingSelfEntry != null && existingSelfEntry.sha256 == localSha) {
         skippedUploadsCount++;
         _deviceStore.writeLocalSliceSha256(contributor.sliceId, localSha);
@@ -290,11 +253,7 @@ final class WebDavSyncCoordinator {
         sha256: localSha,
       );
 
-      await _transport.uploadSliceShard(
-        config: config,
-        watermark: nextWatermark,
-        payload: localPayload,
-      );
+      await _transport.uploadSliceShard(config: config, watermark: nextWatermark, payload: localPayload);
       pendingWatermarks.add(nextWatermark);
       uploadedShardsCount++;
     }
@@ -306,18 +265,13 @@ final class WebDavSyncCoordinator {
         for (final wm in pendingWatermarks) {
           final original = existingManifest.findEntry(wm.sliceId, wm.deviceId);
           final latest = snapshot.manifest.findEntry(wm.sliceId, wm.deviceId);
-          if (latest?.sha256 != original?.sha256 &&
-              latest?.sha256 != wm.sha256) {
+          if (latest?.sha256 != original?.sha256 && latest?.sha256 != wm.sha256) {
             throw const WebDavSyncException('同一设备分片已被其他会话更新，请重新同步');
           }
           nextManifest = nextManifest.withEntry(wm);
         }
         try {
-          await _transport.uploadManifest(
-            config,
-            nextManifest,
-            expected: snapshot,
-          );
+          await _transport.uploadManifest(config, nextManifest, expected: snapshot);
           break;
         } on WebDavSyncException catch (error) {
           _directoriesAt = null;
@@ -333,9 +287,7 @@ final class WebDavSyncCoordinator {
       }
     }
 
-    final outcomes = <KonataSlicePreview>[
-      for (final s in activeSlices) aggregatedCounts[s.sliceId]!.build(),
-    ];
+    final outcomes = <KonataSlicePreview>[for (final s in activeSlices) aggregatedCounts[s.sliceId]!.build()];
 
     final result = KonataSyncOutcome(
       channel: SyncChannelIds.webDav,
@@ -349,11 +301,7 @@ final class WebDavSyncCoordinator {
     );
 
     final finishedAt = _nowMs();
-    _deviceStore.writeMeta(
-      SyncDeviceStore.metaKeyWebDavLastSyncMs,
-      '$finishedAt',
-      updatedAtMs: finishedAt,
-    );
+    _deviceStore.writeMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs, '$finishedAt', updatedAtMs: finishedAt);
     _deviceStore.writeMeta(
       SyncDeviceStore.metaKeyWebDavLastSummary,
       result.toSummaryMessage(),
@@ -388,19 +336,13 @@ final class WebDavSyncCoordinator {
   }
 
   /// 已启用切片的所有设备须使用兼容版本；降级后的本机水位也不能覆盖。
-  void _requireCompatibleVersions(
-    WebDavSyncManifest manifest,
-    List<SyncSliceContributor<Object?>> activeSlices,
-  ) {
-    final contributors = {
-      for (final slice in activeSlices) slice.sliceId: slice,
-    };
+  void _requireCompatibleVersions(WebDavSyncManifest manifest, List<SyncSliceContributor<Object?>> activeSlices) {
+    final contributors = {for (final slice in activeSlices) slice.sliceId: slice};
     for (final entry in manifest.slices.values) {
       final contributor = contributors[entry.sliceId];
       final compatible = contributor is PrefsSyncSlice
           ? contributor.canReadVersion(entry.schemaVersion)
-          : contributor == null ||
-                entry.schemaVersion == contributor.schemaVersion;
+          : contributor == null || entry.schemaVersion == contributor.schemaVersion;
       if (!compatible) {
         throw WebDavSyncException('同步切片 ${entry.sliceId} 版本不兼容，请统一客户端版本');
       }
@@ -409,10 +351,7 @@ final class WebDavSyncCoordinator {
 }
 
 final class _CoordinatorPlannedApply {
-  const _CoordinatorPlannedApply({
-    required this.contributor,
-    required this.plan,
-  });
+  const _CoordinatorPlannedApply({required this.contributor, required this.plan});
 
   final SyncSliceContributor<Object?> contributor;
   final SyncMergePlan<Object?> plan;

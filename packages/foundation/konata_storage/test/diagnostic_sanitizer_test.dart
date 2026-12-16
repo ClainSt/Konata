@@ -34,8 +34,7 @@ void main() {
       error: StateError('https://fixture.invalid/?sig=sampleHIDDEN'),
       message: '网络连接中断',
       context: {
-        'address':
-            "${'a' * 221} https://user:sampleHIDDEN${'x' * 80}@fixture.invalid",
+        'address': "${'a' * 221} https://user:sampleHIDDEN${'x' * 80}@fixture.invalid",
         'refresh': {'refreshToken': 'sampleHIDDEN', 'status': 503},
         'headers': [
           {'Cookie': 'session=sampleHIDDEN'},
@@ -45,11 +44,7 @@ void main() {
         'path': '/home/sampleHIDDEN/sample',
       },
     );
-    store.recordBreadcrumb(
-      category: 'route',
-      source: '?token=sampleHIDDEN',
-      label: '详情',
-    );
+    store.recordBreadcrumb(category: 'route', source: '?token=sampleHIDDEN', label: '详情');
     store.registerSnapshotContributor(
       'report',
       () => const DiagnosticSnapshotSection(
@@ -62,14 +57,8 @@ void main() {
     expect(jsonEncode(event.toJson()), isNot(contains('sampleHIDDEN')));
     expect(event.context['refresh'], contains('503'));
     expect(event.context['address']!.length, lessThanOrEqualTo(263));
-    expect(
-      store.snapshotBreadcrumbs().single.source,
-      isNot(contains('sampleHIDDEN')),
-    );
-    for (final text in [
-      await store.buildJsonBundle(),
-      await store.buildTextReport(),
-    ]) {
+    expect(store.snapshotBreadcrumbs().single.source, isNot(contains('sampleHIDDEN')));
+    for (final text in [await store.buildJsonBundle(), await store.buildTextReport()]) {
       expect(text, isNot(contains('sampleHIDDEN')));
       expect(text, contains('网络连接中断'));
       expect(text, contains('16'));

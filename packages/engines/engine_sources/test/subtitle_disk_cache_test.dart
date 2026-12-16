@@ -6,16 +6,13 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:test/test.dart';
 
-final class _Store
-    implements ByteRangeReadableGateway, FileValidatorProbeGateway {
+final class _Store implements ByteRangeReadableGateway, FileValidatorProbeGateway {
   String? validator = '"first"';
   String data = 'one';
   int active = 0, peak = 0, downloads = 0, probes = 0;
   bool fail = false;
   @override
-  Future<({int? length, String? validator})> probeFileMetadata(
-    String relativePath,
-  ) async {
+  Future<({int? length, String? validator})> probeFileMetadata(String relativePath) async {
     probes++;
     return (length: data.length, validator: validator);
   }
@@ -23,11 +20,7 @@ final class _Store
   @override
   Future<int?> probeFileLength(String relativePath) async => data.length;
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async {
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async {
     downloads++;
     active++;
     if (active > peak) peak = active;
@@ -49,9 +42,7 @@ void main() {
   setUp(() async {
     gateway = _Store();
     root = await Directory.systemTemp.createTemp('konata_subtitle_disk_');
-    bridge = LocalStreamBridge(
-      storageRoot: PortableStorageRootService(overrideRootPath: root.path),
-    );
+    bridge = LocalStreamBridge(storageRoot: PortableStorageRootService(overrideRootPath: root.path));
   });
   tearDown(() async {
     await bridge.close();
@@ -97,16 +88,10 @@ void main() {
   test('同一桥同时收到多份相同版本的字幕只下载一次且返回顺序稳定', () async {
     final results = await Future.wait(List.generate(16, (_) => read()));
     expect(results.expand((records) => records), hasLength(16));
-    expect(
-      results.map((list) => list.single.localFilePath).toSet(),
-      hasLength(1),
-    );
+    expect(results.map((list) => list.single.localFilePath).toSet(), hasLength(1));
     expect(gateway.downloads, 1);
     expect(File(results.first.single.localFilePath).readAsStringSync(), 'one');
-    expect(
-      root.listSync(recursive: true).where((e) => e.path.contains('.part.')),
-      isEmpty,
-    );
+    expect(root.listSync(recursive: true).where((e) => e.path.contains('.part.')), isEmpty);
   });
   test('一批大量字幕有并发上限，失败后仍能重试', () async {
     final paths = List.generate(30, (i) => 'Show/$i.ass');
@@ -116,10 +101,7 @@ void main() {
     final records = await read(files: paths);
     expect(records.map((r) => r.relativePath), paths);
     expect(gateway.peak, inInclusiveRange(2, 6));
-    expect(
-      root.listSync(recursive: true).where((e) => e.path.contains('.part.')),
-      isEmpty,
-    );
+    expect(root.listSync(recursive: true).where((e) => e.path.contains('.part.')), isEmpty);
   });
   test('缓存初次没有版本且更换验证方式时优先选取最近写入的版本', () async {
     gateway.validator = null;

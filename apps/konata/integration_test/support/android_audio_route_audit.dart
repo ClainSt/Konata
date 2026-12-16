@@ -7,10 +7,7 @@ import 'pcm_fidelity_audit.dart';
 
 /// 在应用会话全部关闭后逐一探测真实 Android 音频后端，保持静音和安全链。
 /// 这只验证原生库和设备可用性，不替代应用默认回退路径或物理音频测量。
-Future<Map<String, Object?>> auditAndroidAudioBackends({
-  required Directory configDir,
-  required File fixture,
-}) async {
+Future<Map<String, Object?>> auditAndroidAudioBackends({required Directory configDir, required File fixture}) async {
   final results = <String, Object?>{};
   for (final backend in ['aaudio', 'audiotrack', 'opensles']) {
     final client = FfiLibMpvClient.create();
@@ -49,13 +46,10 @@ Future<Map<String, Object?>> auditAndroidAudioBackends({
       }
       subscription = client.events.listen((event) {
         if (event is MpvAudioReconfigEvent) audioReconfigs++;
-        if (event is MpvEndFileEvent &&
-            event.reason == MpvEndFileReason.error) {
+        if (event is MpvEndFileEvent && event.reason == MpvEndFileReason.error) {
           endError = event.errorCode;
         }
-        if (event is MpvLogMessageEvent &&
-            event.prefix.startsWith('ao') &&
-            ['error', 'fatal'].contains(event.level)) {
+        if (event is MpvLogMessageEvent && event.prefix.startsWith('ao') && ['error', 'fatal'].contains(event.level)) {
           errors++;
         }
       });
@@ -70,9 +64,7 @@ Future<Map<String, Object?>> auditAndroidAudioBackends({
       while (watch.elapsed < const Duration(seconds: 8) && endError == null) {
         final position = client.getPropertyDouble('time-pos');
         final actual = client.getPropertyString('current-ao');
-        if (actual == backend &&
-            client.getPropertyInt64('audio-out-params/samplerate') != null &&
-            position != null) {
+        if (actual == backend && client.getPropertyInt64('audio-out-params/samplerate') != null && position != null) {
           firstPosition ??= position;
           lastPosition = position;
           if (position - firstPosition > 0.5) break;
@@ -80,9 +72,7 @@ Future<Map<String, Object?>> auditAndroidAudioBackends({
         await Future<void>.delayed(const Duration(milliseconds: 80));
       }
       result.addAll(captureAudioRouteEvidence(client));
-      result['clockDelta'] = firstPosition == null || lastPosition == null
-          ? null
-          : lastPosition - firstPosition;
+      result['clockDelta'] = firstPosition == null || lastPosition == null ? null : lastPosition - firstPosition;
       result['safetyLimiterEngaged'] = plan.safetyLimiterEngaged;
       result['muted'] = client.getPropertyFlag('mute');
       final ok =

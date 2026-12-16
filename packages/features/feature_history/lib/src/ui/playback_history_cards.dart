@@ -99,11 +99,7 @@ class HistoryDaySectionView extends StatelessWidget {
                     shape: BoxShape.circle,
                     color: p.accent,
                     boxShadow: <BoxShadow>[
-                      BoxShadow(
-                        color: p.accent.withValues(alpha: 0.28),
-                        blurRadius: 6,
-                        spreadRadius: 2.5,
-                      ),
+                      BoxShadow(color: p.accent.withValues(alpha: 0.28), blurRadius: 6, spreadRadius: 2.5),
                     ],
                   ),
                 ),
@@ -132,19 +128,12 @@ class HistoryDaySectionView extends StatelessWidget {
               child: Center(child: Container(width: 1.5, color: p.hairline)),
             ),
             Padding(
-              padding: const EdgeInsets.only(
-                left: _timelineRailWidth + 8,
-                bottom: 18,
-              ),
+              padding: const EdgeInsets.only(left: _timelineRailWidth + 8, bottom: 18),
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-                  final useTwoColumns =
-                      constraints.maxWidth >=
-                      _twoColumnWorkBreakpoint * scale.clamp(1.0, 2.0);
-                  final cardWidth = useTwoColumns
-                      ? (constraints.maxWidth - _workColumnGap) / 2
-                      : constraints.maxWidth;
+                  final useTwoColumns = constraints.maxWidth >= _twoColumnWorkBreakpoint * scale.clamp(1.0, 2.0);
+                  final cardWidth = useTwoColumns ? (constraints.maxWidth - _workColumnGap) / 2 : constraints.maxWidth;
                   // 以单张卡片净宽决定紧凑形态，而不是设备类别。
                   final compact = cardWidth < 520;
                   final works = dayGroup.works;
@@ -171,19 +160,12 @@ class HistoryDaySectionView extends StatelessWidget {
                         children: <Widget>[
                           Expanded(child: _buildCard(left, compact)),
                           const SizedBox(width: _workColumnGap),
-                          Expanded(
-                            child: right == null
-                                ? const SizedBox.shrink()
-                                : _buildCard(right, compact),
-                          ),
+                          Expanded(child: right == null ? const SizedBox.shrink() : _buildCard(right, compact)),
                         ],
                       ),
                     );
                   }
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: rows,
-                  );
+                  return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
                 },
               ),
             ),
@@ -207,9 +189,7 @@ class HistoryDaySectionView extends StatelessWidget {
       onDeleteItem: onDeleteItem,
       onDeleteGroup: () => onDeleteGroup(group),
       onMarkItemCompleted: onMarkItemCompleted,
-      onMarkGroupCompleted: onMarkGroupCompleted == null
-          ? null
-          : () => onMarkGroupCompleted!(group),
+      onMarkGroupCompleted: onMarkGroupCompleted == null ? null : () => onMarkGroupCompleted!(group),
       imageLoader: imageLoader,
       pathArtworkLoader: pathArtworkLoader,
       entryArtworkLoader: entryArtworkLoader,
@@ -290,8 +270,7 @@ class HistoryWorkTimelineCard extends StatefulWidget {
   final bool compact;
 
   @override
-  State<HistoryWorkTimelineCard> createState() =>
-      _HistoryWorkTimelineCardState();
+  State<HistoryWorkTimelineCard> createState() => _HistoryWorkTimelineCardState();
 }
 
 class _HistoryWorkTimelineCardState extends State<HistoryWorkTimelineCard> {
@@ -303,26 +282,13 @@ class _HistoryWorkTimelineCardState extends State<HistoryWorkTimelineCard> {
     super.dispose();
   }
 
-  Future<void> _openCardMenu(
-    BuildContext anchorContext,
-    HistoryEntryView latest,
-    bool isGrouped,
-  ) async {
+  Future<void> _openCardMenu(BuildContext anchorContext, HistoryEntryView latest, bool isGrouped) async {
     final choice = await showKonataGlassMenu<String>(
       anchorContext: anchorContext,
       items: <KonataGlassMenuItem<String>>[
-        const KonataGlassMenuItem<String>(
-          value: 'resume',
-          label: '继续播放最新进度',
-          icon: Icons.play_arrow_rounded,
-        ),
-        const KonataGlassMenuItem<String>(
-          value: 'detail',
-          label: '打开作品详情',
-          icon: Icons.open_in_new_rounded,
-        ),
-        if (widget.onMarkGroupCompleted != null &&
-            widget.group.items.any((e) => !e.isCompleted))
+        const KonataGlassMenuItem<String>(value: 'resume', label: '继续播放最新进度', icon: Icons.play_arrow_rounded),
+        const KonataGlassMenuItem<String>(value: 'detail', label: '打开作品详情', icon: Icons.open_in_new_rounded),
+        if (widget.onMarkGroupCompleted != null && widget.group.items.any((e) => !e.isCompleted))
           KonataGlassMenuItem<String>(
             value: 'complete',
             label: latest.isAudio ? '标为已听完' : '标为已看完',
@@ -370,12 +336,8 @@ class _HistoryWorkTimelineCardState extends State<HistoryWorkTimelineCard> {
     final isGrouped = group.entryCount > 1;
     final compact = widget.compact;
 
-    final allSelected =
-        group.items.isNotEmpty &&
-        group.items.every((e) => widget.selectedIds.contains(e.record.id));
-    final anySelected = group.items.any(
-      (e) => widget.selectedIds.contains(e.record.id),
-    );
+    final allSelected = group.items.isNotEmpty && group.items.every((e) => widget.selectedIds.contains(e.record.id));
+    final anySelected = group.items.any((e) => widget.selectedIds.contains(e.record.id));
     final coverW = compact ? 52.0 : 60.0;
     final coverH = compact ? 76.0 : 88.0;
 
@@ -405,10 +367,7 @@ class _HistoryWorkTimelineCardState extends State<HistoryWorkTimelineCard> {
                 onSecondaryTap: () => _openCardMenu(context, latest, isGrouped),
                 onLongPress: () => _openCardMenu(context, latest, isGrouped),
                 child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: compact ? 10 : 12,
-                    vertical: 10,
-                  ),
+                  padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12, vertical: 10),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: <Widget>[
@@ -420,8 +379,7 @@ class _HistoryWorkTimelineCardState extends State<HistoryWorkTimelineCard> {
                             value: allSelected,
                             tristate: true,
                             activeColor: p.accent,
-                            onChanged: (_) =>
-                                _toggleGroupSelection(allSelected),
+                            onChanged: (_) => _toggleGroupSelection(allSelected),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -450,9 +408,7 @@ class _HistoryWorkTimelineCardState extends State<HistoryWorkTimelineCard> {
                               softWrap: true,
                               style: KonataTheme.textStyle(
                                 color: p.textPrimary,
-                                fontSize: KonataTypography.of(
-                                  context,
-                                ).categoryTitle,
+                                fontSize: KonataTypography.of(context).categoryTitle,
                                 weight: 700,
                                 height: 1.24,
                               ),
@@ -541,20 +497,14 @@ class _ExpandedHistoryWorkEntries extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final trayBg = p.isDark
-        ? KonataTheme.scrimBlackHairline
-        : p.secondaryButtonBg;
-    final minimumHeight = isAudioGroup
-        ? (compact ? 84.0 : 92.0)
-        : (compact ? 88.0 : 96.0);
+    final trayBg = p.isDark ? KonataTheme.scrimBlackHairline : p.secondaryButtonBg;
+    final minimumHeight = isAudioGroup ? (compact ? 84.0 : 92.0) : (compact ? 88.0 : 96.0);
 
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
         color: trayBg,
-        border: Border(
-          top: BorderSide(color: KonataTheme.subtleOutlineBorder(p)),
-        ),
+        border: Border(top: BorderSide(color: KonataTheme.subtleOutlineBorder(p))),
       ),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       child: LayoutBuilder(
@@ -569,52 +519,23 @@ class _ExpandedHistoryWorkEntries extends StatelessWidget {
               : math.min(available, (available * 0.82).clamp(180.0, 296.0));
 
           final scaler = MediaQuery.textScalerOf(context);
-          final thumbWidth = isAudioGroup
-              ? (compact ? 56.0 : 64.0)
-              : (compact ? 104.0 : 116.0);
-          final thumbHeight = isAudioGroup
-              ? (compact ? 56.0 : 64.0)
-              : (compact ? 58.0 : 65.0);
+          final thumbWidth = isAudioGroup ? (compact ? 56.0 : 64.0) : (compact ? 104.0 : 116.0);
+          final thumbHeight = isAudioGroup ? (compact ? 56.0 : 64.0) : (compact ? 58.0 : 65.0);
           final selectionWidth = isSelectionMode ? 26.0 : 0.0;
-          final preferredType = KonataTypography.of(
-            context,
-            availableWidth: preferredWidth,
-          );
+          final preferredType = KonataTypography.of(context, availableWidth: preferredWidth);
           // 文字净宽不足时先扩展单卡，仍不足则将封面与文字纵向排列。
-          final requiredWidth =
-              18 +
-              10 +
-              thumbWidth +
-              selectionWidth +
-              scaler.scale(preferredType.caption) * 7;
-          final subCardWidth = math.min(
-            available,
-            math.max(preferredWidth, requiredWidth),
-          );
+          final requiredWidth = 18 + 10 + thumbWidth + selectionWidth + scaler.scale(preferredType.caption) * 7;
+          final subCardWidth = math.min(available, math.max(preferredWidth, requiredWidth));
           final stacked = subCardWidth < requiredWidth - .01;
-          final textWidth = math.max(
-            1.0,
-            subCardWidth -
-                18 -
-                (stacked ? 0 : thumbWidth + 10 + selectionWidth),
-          );
-          final type = KonataTypography.of(
+          final textWidth = math.max(1.0, subCardWidth - 18 - (stacked ? 0 : thumbWidth + 10 + selectionWidth));
+          final type = KonataTypography.of(context, availableWidth: subCardWidth);
+          final metaType = KonataTypography.of(context, availableWidth: textWidth);
+          final style = DefaultTextStyle.of(
             context,
-            availableWidth: subCardWidth,
-          );
-          final metaType = KonataTypography.of(
-            context,
-            availableWidth: textWidth,
-          );
-          final style = DefaultTextStyle.of(context).style.merge(
-            KonataTheme.textStyle(fontSize: metaType.caption, height: 1.3),
-          );
+          ).style.merge(KonataTheme.textStyle(fontSize: metaType.caption, height: 1.3));
           // 只排版最长进度及时间格式，避免遍历每张子卡进行文本布局。
           final longestProgress = items
-              .map(
-                (item) =>
-                    item.progressLabel.replaceFirst(RegExp(r'^(看到|听到) '), ''),
-              )
+              .map((item) => item.progressLabel.replaceFirst(RegExp(r'^(看到|听到) '), ''))
               .fold('', (a, b) => a.length >= b.length ? a : b);
           Size measure(String text) {
             final painter = TextPainter(
@@ -638,20 +559,14 @@ class _ExpandedHistoryWorkEntries extends StatelessWidget {
               : progressHeight + clock.height + 2;
           final titleLine = scaler.scale(type.bodySmall) * 1.25;
           final subdirLine = scaler.scale(type.caption) * 1.25;
-          final titleHeight = isAudioGroup
-              ? math.max(titleLine * 2, titleLine + subdirLine + 2)
-              : titleLine * 2;
+          final titleHeight = isAudioGroup ? math.max(titleLine * 2, titleLine + subdirLine + 2) : titleLine * 2;
           final textHeight = titleHeight + metaHeight + 5 + 3.2 + 5 + 4;
           final drawerHeight = math.max(
             minimumHeight,
-            18 +
-                (stacked
-                    ? thumbHeight + 8 + textHeight
-                    : math.max(thumbHeight, textHeight)),
+            18 + (stacked ? thumbHeight + 8 + textHeight : math.max(thumbHeight, textHeight)),
           );
           return Listener(
-            onPointerSignal: (event) =>
-                KonataWheel.horizontalList(event, scrollController),
+            onPointerSignal: (event) => KonataWheel.horizontalList(event, scrollController),
             child: ScrollConfiguration(
               behavior: const _HistoryHorizontalDragScrollBehavior(),
               child: SizedBox(
@@ -673,9 +588,7 @@ class _ExpandedHistoryWorkEntries extends StatelessWidget {
                       onToggleSelect: () => onToggleSelect(entry.record.id),
                       onResume: () => onResumeItem(entry),
                       onDelete: () => onDeleteItem(entry),
-                      onMarkCompleted: onMarkItemCompleted == null
-                          ? null
-                          : () => onMarkItemCompleted!(entry),
+                      onMarkCompleted: onMarkItemCompleted == null ? null : () => onMarkItemCompleted!(entry),
                       imageLoader: imageLoader,
                       pathArtworkLoader: pathArtworkLoader,
                       entryArtworkLoader: entryArtworkLoader,

@@ -16,19 +16,9 @@ MediaSourceView _source({
   String label = '画册',
   String? user,
   MediaSourceKind kind = MediaSourceKind.webdav,
-}) => MediaSourceView(
-  id: const SourceId.trusted('s'),
-  kind: kind,
-  label: label,
-  location: address,
-  username: user,
-);
+}) => MediaSourceView(id: const SourceId.trusted('s'), kind: kind, label: label, location: address, username: user);
 
-MediaVariant _page({
-  int size = 1024,
-  String path = 'Scans/01.png',
-  String? remote,
-}) => MediaVariant(
+MediaVariant _page({int size = 1024, String path = 'Scans/01.png', String? remote}) => MediaVariant(
   id: 'same-id',
   workId: 'book',
   sourceId: 's',
@@ -66,9 +56,7 @@ void main() {
     testWidgets('同编号替换$change后重新生成缩略图，重启后旧来源仍可复用', (tester) async {
       await tester.runAsync(() async {
         final cloud = change == '云盘文件';
-        final src = cloud
-            ? _source(kind: MediaSourceKind.cloudDrive)
-            : _source();
+        final src = cloud ? _source(kind: MediaSourceKind.cloudDrive) : _source();
         final first = _page(remote: cloud ? 'old-file' : null);
         final second = switch (change) {
           '云盘文件' => _page(remote: 'new-file'),
@@ -89,21 +77,13 @@ void main() {
           photosStorage: PhotosStorage(overrideRoot: root),
           streamOpener: (_, _, _) async {
             opened++;
-            return (
-              stream: Stream<List<int>>.value(opened == 1 ? tall : wide),
-              close: () async {},
-            );
+            return (stream: Stream<List<int>>.value(opened == 1 ? tall : wide), close: () async {});
           },
         );
-        Future<Uint8List> fetch(
-          MediaVariant page,
-          MediaSourceView source,
-        ) async {
+        Future<Uint8List> fetch(MediaVariant page, MediaSourceView source) async {
           final scheduler = create();
           try {
-            final result = await scheduler
-                .schedule(workId: 'book', variant: page, source: source)
-                .future;
+            final result = await scheduler.schedule(workId: 'book', variant: page, source: source).future;
             expect(result, isNotEmpty);
             return result;
           } finally {
@@ -157,9 +137,7 @@ void main() {
         if (find.byIcon(Icons.collections_outlined).evaluate().isNotEmpty) {
           break;
         }
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 5)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
       }
       expect(find.byIcon(Icons.collections_outlined), findsOneWidget);
     }
@@ -194,11 +172,7 @@ void main() {
     final timestamp = file.lastModifiedSync().millisecondsSinceEpoch;
     final scheduler = ScanThumbnailScheduler(photosStorage: photos);
     addTearDown(scheduler.dispose);
-    Future<Uint8List?> check(
-      int updated, {
-      bool cloud = false,
-      String? remote,
-    }) async {
+    Future<Uint8List?> check(int updated, {bool cloud = false, String? remote}) async {
       final source = MediaSourceRecord(
         id: const SourceId.trusted('s'),
         label: '画册',
@@ -241,11 +215,8 @@ void main() {
     );
     final scheduler = ScanThumbnailScheduler(photosStorage: photos);
     addTearDown(scheduler.dispose);
-    Future<void> prewarm() => scheduler.prewarmCachedAndLocalAspectRatios(
-      workId: 'book',
-      variants: [page, page],
-      sourcesById: {'s': src},
-    );
+    Future<void> prewarm() =>
+        scheduler.prewarmCachedAndLocalAspectRatios(workId: 'book', variants: [page, page], sourcesById: {'s': src});
     final cancelled = prewarm();
     scheduler.cancelAll();
     await cancelled;
@@ -268,11 +239,7 @@ void main() {
         final png = await _png(wh.$1, wh.$2);
         await File('${root.path}/$name').writeAsBytes(png);
         final page = _page(path: name);
-        await scheduler.prewarmCachedAndLocalAspectRatios(
-          workId: 'book',
-          variants: [page],
-          sourcesById: {'s': src},
-        );
+        await scheduler.prewarmCachedAndLocalAspectRatios(workId: 'book', variants: [page], sourcesById: {'s': src});
         expect(scheduler.cachedAspectRatio(page.id), wh.$1 / wh.$2);
       }
     });

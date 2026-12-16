@@ -146,29 +146,19 @@ class AudioPlaybackPrefsData {
       defaultVolume: (defaultVolume ?? this.defaultVolume).clamp(0.0, 100.0),
       isMuted: isMuted ?? this.isMuted,
       loopMode: loopMode ?? this.loopMode,
-      audiophileSafetyLimiterEnabled:
-          audiophileSafetyLimiterEnabled ?? this.audiophileSafetyLimiterEnabled,
+      audiophileSafetyLimiterEnabled: audiophileSafetyLimiterEnabled ?? this.audiophileSafetyLimiterEnabled,
       replayGainMode: replayGainMode ?? this.replayGainMode,
-      replayGainPreampDb: (replayGainPreampDb ?? this.replayGainPreampDb).clamp(
-        -12.0,
-        6.0,
-      ),
+      replayGainPreampDb: (replayGainPreampDb ?? this.replayGainPreampDb).clamp(-12.0, 6.0),
       preferredAudioEngine: preferredAudioEngine ?? this.preferredAudioEngine,
-      audioResamplerPrecision:
-          audioResamplerPrecision ?? this.audioResamplerPrecision,
+      audioResamplerPrecision: audioResamplerPrecision ?? this.audioResamplerPrecision,
       exclusiveAudioOutput: exclusiveAudioOutput ?? this.exclusiveAudioOutput,
       audioDevice: audioDevice ?? this.audioDevice,
       keepPitch: keepPitch ?? this.keepPitch,
       bitstreamPassthrough: bitstreamPassthrough ?? this.bitstreamPassthrough,
       androidBitPerfectUsb: androidBitPerfectUsb ?? this.androidBitPerfectUsb,
-      audioFloatingMiniEnabled:
-          audioFloatingMiniEnabled ?? this.audioFloatingMiniEnabled,
-      foobarBeefwebPort: (foobarBeefwebPort ?? this.foobarBeefwebPort).clamp(
-        1,
-        65535,
-      ),
-      skipFoobarBeefwebPrompt:
-          skipFoobarBeefwebPrompt ?? this.skipFoobarBeefwebPrompt,
+      audioFloatingMiniEnabled: audioFloatingMiniEnabled ?? this.audioFloatingMiniEnabled,
+      foobarBeefwebPort: (foobarBeefwebPort ?? this.foobarBeefwebPort).clamp(1, 65535),
+      skipFoobarBeefwebPrompt: skipFoobarBeefwebPrompt ?? this.skipFoobarBeefwebPrompt,
       preferredRelayTargetId: clearPreferredRelayTargetId
           ? null
           : (preferredRelayTargetId ?? this.preferredRelayTargetId),
@@ -181,8 +171,7 @@ class AudioPlaybackPrefsData {
         other.defaultVolume == defaultVolume &&
         other.isMuted == isMuted &&
         other.loopMode == loopMode &&
-        other.audiophileSafetyLimiterEnabled ==
-            audiophileSafetyLimiterEnabled &&
+        other.audiophileSafetyLimiterEnabled == audiophileSafetyLimiterEnabled &&
         other.replayGainMode == replayGainMode &&
         other.replayGainPreampDb == replayGainPreampDb &&
         other.preferredAudioEngine == preferredAudioEngine &&
@@ -221,92 +210,76 @@ class AudioPlaybackPrefsData {
 }
 
 /// 面向 `ScopedPrefsStore` 的 `playback_audio` 强类型切片定义。
-final TypedPrefsSlice<AudioPlaybackPrefsData> audioPlaybackPrefsSlice =
-    TypedPrefsSlice<AudioPlaybackPrefsData>(
-      namespace: AudioPlaybackPreferences.namespace,
-      schemaVersion: 1,
-      syncPolicy: SyncPolicy.portable,
-      defaultValue: const AudioPlaybackPrefsData(),
-      encode: (value) => <String, Object?>{
-        'defaultVolume': value.defaultVolume,
-        'isMuted': value.isMuted,
-        'loopMode': value.loopMode.name,
-        'audiophileSafetyLimiterEnabled': value.audiophileSafetyLimiterEnabled,
-        'replayGainMode': value.replayGainMode.name,
-        'replayGainPreampDb': value.replayGainPreampDb,
-        'preferredAudioEngine': value.preferredAudioEngine.name,
-        'audioResamplerPrecision': value.audioResamplerPrecision,
-        'exclusiveAudioOutput': value.exclusiveAudioOutput,
-        'audioDevice': value.audioDevice,
-        'keepPitch': value.keepPitch,
-        'bitstreamPassthrough': value.bitstreamPassthrough,
-        'androidBitPerfectUsb': value.androidBitPerfectUsb,
-        'audioFloatingMiniEnabled': value.audioFloatingMiniEnabled,
-        'foobarBeefwebPort': value.foobarBeefwebPort,
-        'skipFoobarBeefwebPrompt': value.skipFoobarBeefwebPrompt,
-        'preferredRelayTargetId': value.preferredRelayTargetId,
-      },
-      decode: (json, _) {
-        final rawVolume = json['defaultVolume'];
-        final rawPreamp = json['replayGainPreampDb'];
-        final rawPrecision = json['audioResamplerPrecision'];
-        final rawPort = json['foobarBeefwebPort'];
-        final rawEngine = json['preferredAudioEngine'];
-        PreferredPlaybackEngine parsedEngine =
-            PreferredPlaybackEngine.builtinLibmpv;
-        if (rawEngine is String) {
-          for (final item in PreferredPlaybackEngine.values) {
-            if (item.name == rawEngine) {
-              parsedEngine = item;
-              break;
-            }
-          }
+final TypedPrefsSlice<AudioPlaybackPrefsData> audioPlaybackPrefsSlice = TypedPrefsSlice<AudioPlaybackPrefsData>(
+  namespace: AudioPlaybackPreferences.namespace,
+  schemaVersion: 1,
+  syncPolicy: SyncPolicy.portable,
+  defaultValue: const AudioPlaybackPrefsData(),
+  encode: (value) => <String, Object?>{
+    'defaultVolume': value.defaultVolume,
+    'isMuted': value.isMuted,
+    'loopMode': value.loopMode.name,
+    'audiophileSafetyLimiterEnabled': value.audiophileSafetyLimiterEnabled,
+    'replayGainMode': value.replayGainMode.name,
+    'replayGainPreampDb': value.replayGainPreampDb,
+    'preferredAudioEngine': value.preferredAudioEngine.name,
+    'audioResamplerPrecision': value.audioResamplerPrecision,
+    'exclusiveAudioOutput': value.exclusiveAudioOutput,
+    'audioDevice': value.audioDevice,
+    'keepPitch': value.keepPitch,
+    'bitstreamPassthrough': value.bitstreamPassthrough,
+    'androidBitPerfectUsb': value.androidBitPerfectUsb,
+    'audioFloatingMiniEnabled': value.audioFloatingMiniEnabled,
+    'foobarBeefwebPort': value.foobarBeefwebPort,
+    'skipFoobarBeefwebPrompt': value.skipFoobarBeefwebPrompt,
+    'preferredRelayTargetId': value.preferredRelayTargetId,
+  },
+  decode: (json, _) {
+    final rawVolume = json['defaultVolume'];
+    final rawPreamp = json['replayGainPreampDb'];
+    final rawPrecision = json['audioResamplerPrecision'];
+    final rawPort = json['foobarBeefwebPort'];
+    final rawEngine = json['preferredAudioEngine'];
+    PreferredPlaybackEngine parsedEngine = PreferredPlaybackEngine.builtinLibmpv;
+    if (rawEngine is String) {
+      for (final item in PreferredPlaybackEngine.values) {
+        if (item.name == rawEngine) {
+          parsedEngine = item;
+          break;
         }
-        final rawDevice = json['audioDevice'];
-        final rawRelayTarget = json['preferredRelayTargetId'];
-        return AudioPlaybackPrefsData(
-          defaultVolume: rawVolume is num
-              ? rawVolume.toDouble().clamp(0.0, 100.0)
-              : 85.0,
-          isMuted: json['isMuted'] == true,
-          loopMode: json['shuffleEnabled'] == true
-              ? AudioLoopMode.shuffle
-              : AudioLoopMode.parse(json['loopMode']),
-          audiophileSafetyLimiterEnabled:
-              json['audiophileSafetyLimiterEnabled'] is bool
-              ? json['audiophileSafetyLimiterEnabled']! as bool
-              : true,
-          replayGainMode: AudioReplayGainMode.parse(json['replayGainMode']),
-          replayGainPreampDb: rawPreamp is num
-              ? rawPreamp.toDouble().clamp(-12.0, 6.0)
-              : 0.0,
-          preferredAudioEngine: parsedEngine,
-          audioResamplerPrecision: rawPrecision is num
-              ? _sanitizePrecision(rawPrecision.toInt())
-              : PlaybackQualityConfig.defaultSoxrPrecision,
-          exclusiveAudioOutput: json['exclusiveAudioOutput'] == true,
-          audioDevice: rawDevice is String && rawDevice.trim().isNotEmpty
-              ? rawDevice
-              : PlaybackQualityConfig.defaultAudioDevice,
-          keepPitch: json['keepPitch'] is bool
-              ? json['keepPitch']! as bool
-              : true,
-          bitstreamPassthrough: json['bitstreamPassthrough'] == true,
-          androidBitPerfectUsb: json['androidBitPerfectUsb'] == true,
-          audioFloatingMiniEnabled: json['audioFloatingMiniEnabled'] is bool
-              ? json['audioFloatingMiniEnabled']! as bool
-              : true,
-          foobarBeefwebPort: rawPort is num
-              ? rawPort.toInt().clamp(1, 65535)
-              : FoobarBeefwebConfig.defaultPort,
-          skipFoobarBeefwebPrompt: json['skipFoobarBeefwebPrompt'] == true,
-          preferredRelayTargetId:
-              rawRelayTarget is String && rawRelayTarget.isNotEmpty
-              ? rawRelayTarget
-              : null,
-        );
-      },
+      }
+    }
+    final rawDevice = json['audioDevice'];
+    final rawRelayTarget = json['preferredRelayTargetId'];
+    return AudioPlaybackPrefsData(
+      defaultVolume: rawVolume is num ? rawVolume.toDouble().clamp(0.0, 100.0) : 85.0,
+      isMuted: json['isMuted'] == true,
+      loopMode: json['shuffleEnabled'] == true ? AudioLoopMode.shuffle : AudioLoopMode.parse(json['loopMode']),
+      audiophileSafetyLimiterEnabled: json['audiophileSafetyLimiterEnabled'] is bool
+          ? json['audiophileSafetyLimiterEnabled']! as bool
+          : true,
+      replayGainMode: AudioReplayGainMode.parse(json['replayGainMode']),
+      replayGainPreampDb: rawPreamp is num ? rawPreamp.toDouble().clamp(-12.0, 6.0) : 0.0,
+      preferredAudioEngine: parsedEngine,
+      audioResamplerPrecision: rawPrecision is num
+          ? _sanitizePrecision(rawPrecision.toInt())
+          : PlaybackQualityConfig.defaultSoxrPrecision,
+      exclusiveAudioOutput: json['exclusiveAudioOutput'] == true,
+      audioDevice: rawDevice is String && rawDevice.trim().isNotEmpty
+          ? rawDevice
+          : PlaybackQualityConfig.defaultAudioDevice,
+      keepPitch: json['keepPitch'] is bool ? json['keepPitch']! as bool : true,
+      bitstreamPassthrough: json['bitstreamPassthrough'] == true,
+      androidBitPerfectUsb: json['androidBitPerfectUsb'] == true,
+      audioFloatingMiniEnabled: json['audioFloatingMiniEnabled'] is bool
+          ? json['audioFloatingMiniEnabled']! as bool
+          : true,
+      foobarBeefwebPort: rawPort is num ? rawPort.toInt().clamp(1, 65535) : FoobarBeefwebConfig.defaultPort,
+      skipFoobarBeefwebPrompt: json['skipFoobarBeefwebPrompt'] == true,
+      preferredRelayTargetId: rawRelayTarget is String && rawRelayTarget.isNotEmpty ? rawRelayTarget : null,
     );
+  },
+);
 
 int _sanitizePrecision(int value) {
   return switch (value) {
@@ -330,8 +303,7 @@ class AudioPlaybackPreferences {
   AudioPlaybackPrefsData read() => _store.read(audioPlaybackPrefsSlice);
 
   /// 订阅命名空间 `playback_audio` 变更事件流。
-  Stream<AudioPlaybackPrefsData> watch() =>
-      _store.watch(audioPlaybackPrefsSlice);
+  Stream<AudioPlaybackPrefsData> watch() => _store.watch(audioPlaybackPrefsSlice);
 
   /// 写入完整音频偏好快照，并在可用时通过领域事件总线发出低频变更通知。
   void write(AudioPlaybackPrefsData next) {
@@ -339,17 +311,12 @@ class AudioPlaybackPreferences {
     if (current == next) return;
     _store.write(audioPlaybackPrefsSlice, next);
     _eventBus?.publish(
-      PrefsSliceChangedEvent(
-        namespace: namespace,
-        occurredAtMs: DateTime.now().millisecondsSinceEpoch,
-      ),
+      PrefsSliceChangedEvent(namespace: namespace, occurredAtMs: DateTime.now().millisecondsSinceEpoch),
     );
   }
 
   /// 基于当前快照执行纯函数式局部更新。
-  AudioPlaybackPrefsData update(
-    AudioPlaybackPrefsData Function(AudioPlaybackPrefsData current) transform,
-  ) {
+  AudioPlaybackPrefsData update(AudioPlaybackPrefsData Function(AudioPlaybackPrefsData current) transform) {
     final next = transform(read());
     write(next);
     return next;
@@ -359,10 +326,7 @@ class AudioPlaybackPreferences {
   void resetToDefaults() {
     _store.delete(namespace);
     _eventBus?.publish(
-      PrefsSliceChangedEvent(
-        namespace: namespace,
-        occurredAtMs: DateTime.now().millisecondsSinceEpoch,
-      ),
+      PrefsSliceChangedEvent(namespace: namespace, occurredAtMs: DateTime.now().millisecondsSinceEpoch),
     );
   }
 }

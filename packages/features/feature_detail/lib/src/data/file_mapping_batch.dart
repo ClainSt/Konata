@@ -30,9 +30,7 @@ abstract final class FileMappingBatch {
     required int mainSeason,
   }) {
     final change = selected.where((row) => row.category != category);
-    final restore = change
-        .where((row) => row.initialCategory == category)
-        .toList();
+    final restore = change.where((row) => row.initialCategory == category).toList();
     final extra = category == EpisodeCategory.extra;
     var next = 1;
     if (extra) {
@@ -40,11 +38,9 @@ abstract final class FileMappingBatch {
     } else {
       for (final number in [
         for (final ep in episodes)
-          if (ep.category == category && ep.seasonNumber == mainSeason)
-            ep.lastEpisodeNumber ?? 0,
+          if (ep.category == category && ep.seasonNumber == mainSeason) ep.lastEpisodeNumber ?? 0,
         for (final row in rows)
-          if (row.category == category && row.seasonNumber == mainSeason)
-            row.episodeNumberEnd ?? row.episodeNumber,
+          if (row.category == category && row.seasonNumber == mainSeason) row.episodeNumberEnd ?? row.episodeNumber,
       ]) {
         if (number >= next) {
           next = number + 1;
@@ -79,11 +75,7 @@ abstract final class FileMappingBatch {
   }) {
     if (season < 0 || start < 1) throw const FormatException('请输入有效的季号和正整数起始集');
     var next = start;
-    final groups =
-        <
-          (String?, String?, EpisodeCategory, int, int, int?, ExtraKind),
-          ({int first, int? end})
-        >{};
+    final groups = <(String?, String?, EpisodeCategory, int, int, int?, ExtraKind), ({int first, int? end})>{};
     final planned = <EditableFileMappingRow, ({int first, int? end})>{};
     for (final row in selected) {
       final id = row.targetEpisodeId ?? row.variant.episodeId;
@@ -99,9 +91,7 @@ abstract final class FileMappingBatch {
       planned[row] = groups.putIfAbsent(key, () {
         final first = next;
         final oldEnd = row.episodeNumberEnd;
-        final end = category == EpisodeCategory.main && oldEnd != null
-            ? first + (oldEnd - row.episodeNumber)
-            : null;
+        final end = category == EpisodeCategory.main && oldEnd != null ? first + (oldEnd - row.episodeNumber) : null;
         if (first <= 0 || (end != null && end <= first)) {
           throw const FormatException('顺延后的集号超出范围，未更改所选文件');
         }
@@ -116,9 +106,7 @@ abstract final class FileMappingBatch {
         ..seasonNumber = season
         ..episodeNumber = entry.value.first
         ..episodeNumberEnd = entry.value.end
-        ..extraType = category == EpisodeCategory.extra
-            ? ExtraKind.sp
-            : row.initialExtraType
+        ..extraType = category == EpisodeCategory.extra ? ExtraKind.sp : row.initialExtraType
         ..isTmdbSpecial = false
         ..targetEpisodeId = null;
     }

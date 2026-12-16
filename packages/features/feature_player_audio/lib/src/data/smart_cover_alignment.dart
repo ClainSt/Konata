@@ -20,8 +20,7 @@ class CoverCropAlignment {
   final double y;
 
   @override
-  bool operator ==(Object other) =>
-      other is CoverCropAlignment && other.x == x && other.y == y;
+  bool operator ==(Object other) => other is CoverCropAlignment && other.x == x && other.y == y;
 
   @override
   int get hashCode => Object.hash(x, y);
@@ -30,28 +29,19 @@ class CoverCropAlignment {
 /// 基于显著性梯度与二次元肤色重心的封面智能构图核心计算（零外部视觉推理依赖）。
 abstract final class SmartCoverFraming {
   /// 海报尚未完成采样时使用上偏保护锚点。
-  static const CoverCropAlignment defaultPosterAlignment = CoverCropAlignment(
-    0,
-    -0.72,
-  );
+  static const CoverCropAlignment defaultPosterAlignment = CoverCropAlignment(0, -0.72);
 
   /// 保留图像比例，以低分辨率像素滑窗计算方形取景位置。
   static Future<CoverCropAlignment> computeAlignmentFromBytes(
     Uint8List encodedBytes, {
     bool isPosterFallback = false,
   }) async {
-    final fallback = isPosterFallback
-        ? defaultPosterAlignment
-        : CoverCropAlignment.center;
+    final fallback = isPosterFallback ? defaultPosterAlignment : CoverCropAlignment.center;
     if (encodedBytes.isEmpty) return fallback;
     ui.Codec? codec;
     ui.Image? image;
     try {
-      codec = await ui.instantiateImageCodec(
-        encodedBytes,
-        targetWidth: 72,
-        allowUpscaling: false,
-      );
+      codec = await ui.instantiateImageCodec(encodedBytes, targetWidth: 72, allowUpscaling: false);
       image = (await codec.getNextFrame()).image;
       final bd = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
       if (bd == null) return fallback;
@@ -77,16 +67,10 @@ abstract final class SmartCoverFraming {
     ui.Picture? picture;
     ui.Image? square;
     try {
-      final alignment = await computeAlignmentFromBytes(
-        bytes,
-        isPosterFallback: true,
-      );
+      final alignment = await computeAlignmentFromBytes(bytes, isPosterFallback: true);
       buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
       descriptor = await ui.ImageDescriptor.encoded(buffer);
-      final scale = math.min(
-        1.0,
-        1024 / math.max(descriptor.width, descriptor.height),
-      );
+      final scale = math.min(1.0, 1024 / math.max(descriptor.width, descriptor.height));
       codec = await descriptor.instantiateCodec(
         targetWidth: math.max(1, (descriptor.width * scale).round()),
         targetHeight: math.max(1, (descriptor.height * scale).round()),
@@ -121,12 +105,7 @@ abstract final class SmartCoverFraming {
   }
 
   /// 依据原始比例和上方主体切断惩罚计算取景锚点。
-  static CoverCropAlignment computeAlignmentFromRgba(
-    Uint8List rgba,
-    int w,
-    int h, {
-    double targetAspectRatio = 1.0,
-  }) {
+  static CoverCropAlignment computeAlignmentFromRgba(Uint8List rgba, int w, int h, {double targetAspectRatio = 1.0}) {
     if (w <= 4 || h <= 4 || rgba.length < w * h * 4) {
       return CoverCropAlignment.center;
     }
@@ -145,12 +124,7 @@ abstract final class SmartCoverFraming {
   }
 
   /// 竖图（如 2:3 海报）垂直滑窗寻优：最大化框内主体细节与面部权重，严厉惩罚切断上方角色头部。
-  static CoverCropAlignment _solveVerticalWindow(
-    Uint8List rgba,
-    int w,
-    int h, {
-    required int winH,
-  }) {
+  static CoverCropAlignment _solveVerticalWindow(Uint8List rgba, int w, int h, {required int winH}) {
     final maxTop = h - winH;
     if (maxTop <= 0) return CoverCropAlignment.center;
 
@@ -179,8 +153,7 @@ abstract final class SmartCoverFraming {
 
         // 二次元角色面部暖肤色高明度特征加权（排除纯白背景与高饱和背景光）
         final spread = r - b;
-        final isAnimeSkinTone =
-            r > 155 && r >= g && g >= b && spread >= 16 && spread <= 110;
+        final isAnimeSkinTone = r > 155 && r >= g && g >= b && spread >= 16 && spread <= 110;
         final skinBonus = isAnimeSkinTone ? 0.16 : 0.0;
 
         // 水平中心区域权重略高于两侧边缘
@@ -202,8 +175,7 @@ abstract final class SmartCoverFraming {
     }
 
     // 估计顶部环境背景底噪，仅对超出背景底噪的上方主体（如头发/头顶）施加高额切头惩罚
-    final topBgFloor =
-        math.min(rowEnergy[0], rowEnergy[math.min(1, h - 1)]) * 0.85;
+    final topBgFloor = math.min(rowEnergy[0], rowEnergy[math.min(1, h - 1)]) * 0.85;
 
     var bestTop = 0;
     var bestScore = double.negativeInfinity;
@@ -225,12 +197,7 @@ abstract final class SmartCoverFraming {
   }
 
   /// 横图（如双页展开 Booklet 扫图）水平滑窗寻优：锁定人物主封皮所在侧。
-  static CoverCropAlignment _solveHorizontalWindow(
-    Uint8List rgba,
-    int w,
-    int h, {
-    required int winW,
-  }) {
+  static CoverCropAlignment _solveHorizontalWindow(Uint8List rgba, int w, int h, {required int winW}) {
     final maxLeft = w - winW;
     if (maxLeft <= 0) return CoverCropAlignment.center;
 
@@ -256,10 +223,7 @@ abstract final class SmartCoverFraming {
                 (b - rgba[idxD + 2]).abs()) /
             (255.0 * 6.0);
         final spread = r - b;
-        final skinBonus =
-            (r > 155 && r >= g && g >= b && spread >= 16 && spread <= 110)
-            ? 0.16
-            : 0.0;
+        final skinBonus = (r > 155 && r >= g && g >= b && spread >= 16 && spread <= 110) ? 0.16 : 0.0;
         sum += edge + skinBonus;
       }
       colEnergy[x] = sum / math.max(1, h - 1);
@@ -274,8 +238,7 @@ abstract final class SmartCoverFraming {
     var bestScore = double.negativeInfinity;
     for (var left = 0; left <= maxLeft; left++) {
       final inside = prefix[left + winW] - prefix[left];
-      final seam =
-          colEnergy[left] + colEnergy[math.min(w - 1, left + winW - 1)];
+      final seam = colEnergy[left] + colEnergy[math.min(w - 1, left + winW - 1)];
       final score = inside - seam * 1.2;
       if (score > bestScore) {
         bestScore = score;

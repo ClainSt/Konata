@@ -14,10 +14,7 @@ import 'package:path/path.dart' as p;
 ///   `ApplicationSupportDirectory` 路径，底层存储包无需任何 Flutter 依赖。
 final class PortableStorageRootService implements StorageRootPort {
   /// 创建存储根目录解析服务（Android 与测试环境可通过 [overrideRootPath] 显式注入）。
-  const PortableStorageRootService({
-    this._overrideRootPath,
-    this._laneOverride,
-  });
+  const PortableStorageRootService({this._overrideRootPath, this._laneOverride});
 
   final String? _overrideRootPath;
   final String? _laneOverride;
@@ -28,9 +25,7 @@ final class PortableStorageRootService implements StorageRootPort {
     if (override != null && override.trim().isNotEmpty) {
       return _applyLaneIfNeeded(override.trim(), respectCompileTimeLane: false);
     }
-    final base = detectDesktopBasePathSync(
-      resolvedExecutablePath: Platform.resolvedExecutable,
-    );
+    final base = detectDesktopBasePathSync(resolvedExecutablePath: Platform.resolvedExecutable);
     return _applyLaneIfNeeded(base, respectCompileTimeLane: true);
   }
 
@@ -56,9 +51,7 @@ final class PortableStorageRootService implements StorageRootPort {
 
   @override
   Future<String> ensureUserdataDirPath() async {
-    final dir = Directory(
-      p.join(resolveAppRootPathSync(), StoragePathNames.userdataDir),
-    );
+    final dir = Directory(p.join(resolveAppRootPathSync(), StoragePathNames.userdataDir));
     await dir.create(recursive: true);
     return dir.path;
   }
@@ -86,37 +79,24 @@ final class PortableStorageRootService implements StorageRootPort {
   }
 
   @override
-  Future<String> resolvePhotosDirPath() async =>
-      p.join(resolveAppRootPathSync(), StoragePathNames.photosDir);
+  Future<String> resolvePhotosDirPath() async => p.join(resolveAppRootPathSync(), StoragePathNames.photosDir);
 
   @override
   Future<String> ensureTempDirPath() async {
-    final dir = Directory(
-      p.join(
-        resolveAppRootPathSync(),
-        StoragePathNames.cacheDir,
-        StoragePathNames.tempSubdir,
-      ),
-    );
+    final dir = Directory(p.join(resolveAppRootPathSync(), StoragePathNames.cacheDir, StoragePathNames.tempSubdir));
     await dir.create(recursive: true);
     return dir.path;
   }
 
   @override
-  Future<String> resolveCacheRootPath() async =>
-      p.join(resolveAppRootPathSync(), StoragePathNames.cacheDir);
+  Future<String> resolveCacheRootPath() async => p.join(resolveAppRootPathSync(), StoragePathNames.cacheDir);
 
-  String _applyLaneIfNeeded(
-    String basePath, {
-    required bool respectCompileTimeLane,
-  }) {
+  String _applyLaneIfNeeded(String basePath, {required bool respectCompileTimeLane}) {
     final effectiveOverride = _laneOverride;
     if (!respectCompileTimeLane && effectiveOverride == null) {
       return basePath;
     }
-    final isolatedDir = KonataLaneConfig.isolatedDirectoryName(
-      effectiveOverride,
-    );
+    final isolatedDir = KonataLaneConfig.isolatedDirectoryName(effectiveOverride);
     if (isolatedDir == null) {
       return basePath;
     }
@@ -145,8 +125,7 @@ final class PortableStorageRootService implements StorageRootPort {
 /// 纯内存敏感凭据存储实现（仅供纯 Dart 单元测试与无宿主验证场景使用）。
 final class InMemorySecureStorage implements SecureStoragePort {
   /// 创建纯内存安全存储实例。
-  InMemorySecureStorage([Map<String, String>? initial])
-    : _entries = <String, String>{...?initial};
+  InMemorySecureStorage([Map<String, String>? initial]) : _entries = <String, String>{...?initial};
 
   final Map<String, String> _entries;
 

@@ -115,8 +115,7 @@ class _AdaptiveActionHeaderState extends State<AdaptiveActionHeader> {
   late final FocusNode _internalFocusNode = FocusNode();
   bool _narrowSearchExpanded = false;
 
-  FocusNode get _effectiveFocusNode =>
-      widget.searchFocusNode ?? _internalFocusNode;
+  FocusNode get _effectiveFocusNode => widget.searchFocusNode ?? _internalFocusNode;
 
   @override
   void initState() {
@@ -202,23 +201,12 @@ class _AdaptiveActionHeaderState extends State<AdaptiveActionHeader> {
                         action.onPressed!();
                       },
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minHeight: KonataAdaptiveTokens.touchTarget,
-                  ),
+                  constraints: const BoxConstraints(minHeight: KonataAdaptiveTokens.touchTarget),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     child: Row(
                       children: [
-                        Icon(
-                          action.icon,
-                          size: 20,
-                          color: action.highlighted
-                              ? p.progressFill
-                              : p.textSecondary,
-                        ),
+                        Icon(action.icon, size: 20, color: action.highlighted ? p.progressFill : p.textSecondary),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
@@ -226,13 +214,9 @@ class _AdaptiveActionHeaderState extends State<AdaptiveActionHeader> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: action.onPressed == null
-                                  ? p.textMuted
-                                  : p.textPrimary,
+                              color: action.onPressed == null ? p.textMuted : p.textPrimary,
                               fontSize: KonataTheme.fontSizeSubtitle,
-                              fontWeight: action.highlighted
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
+                              fontWeight: action.highlighted ? FontWeight.w600 : FontWeight.w500,
                             ),
                           ),
                         ),
@@ -249,9 +233,7 @@ class _AdaptiveActionHeaderState extends State<AdaptiveActionHeader> {
 
   Widget _buildIconButton(AdaptiveHeaderAction action, {double size = 20}) {
     final p = context.palette;
-    final btnSize = KonataAdaptiveTokens.isAndroid
-        ? KonataAdaptiveTokens.touchTarget
-        : 38.0;
+    final btnSize = KonataAdaptiveTokens.isAndroid ? KonataAdaptiveTokens.touchTarget : 38.0;
     return KonataCapsuleIconButton(
       key: action.buttonKey,
       icon: action.icon,
@@ -274,10 +256,7 @@ class _AdaptiveActionHeaderState extends State<AdaptiveActionHeader> {
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= widget.narrowBreakpoint;
         if (wide) {
-          final allActions = [
-            ...widget.primaryActions,
-            ...widget.overflowActions,
-          ];
+          final allActions = [...widget.primaryActions, ...widget.overflowActions];
           return KonataPageHeader(
             title: widget.title,
             badge: widget.badge,
@@ -297,11 +276,7 @@ class _AdaptiveActionHeaderState extends State<AdaptiveActionHeader> {
                             tooltip: '清除搜索',
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(),
-                            icon: Icon(
-                              Icons.close_rounded,
-                              size: 16,
-                              color: p.textSecondary,
-                            ),
+                            icon: Icon(Icons.close_rounded, size: 16, color: p.textSecondary),
                             onPressed: () {
                               _searchCtrl.clear();
                               widget.onSearchChanged?.call('');
@@ -311,8 +286,7 @@ class _AdaptiveActionHeaderState extends State<AdaptiveActionHeader> {
                     onChanged: widget.onSearchChanged,
                   ),
                 ),
-              for (final action in allActions)
-                action.wideWidget ?? _buildIconButton(action),
+              for (final action in allActions) action.wideWidget ?? _buildIconButton(action),
             ],
           );
         }
@@ -354,11 +328,7 @@ class _AdaptiveActionHeaderState extends State<AdaptiveActionHeader> {
                                 _searchCtrl.clear();
                                 widget.onSearchChanged?.call('');
                               },
-                              icon: Icon(
-                                Icons.close_rounded,
-                                size: 18,
-                                color: p.textSecondary,
-                              ),
+                              icon: Icon(Icons.close_rounded, size: 18, color: p.textSecondary),
                             )
                           : null,
                       onChanged: widget.onSearchChanged,
@@ -372,15 +342,10 @@ class _AdaptiveActionHeaderState extends State<AdaptiveActionHeader> {
 
         // 窄屏默认态：最多直接保留 2 个高频按钮（含折叠搜索），其余一律自动收纳进底部抽屉
         final maxDirectCount = hasSearch ? 1 : 2;
-        final visiblePrimary = widget.primaryActions
-            .take(maxDirectCount)
-            .toList(growable: false);
-        final hiddenPrimary = widget.primaryActions
-            .skip(maxDirectCount)
-            .toList(growable: false);
+        final visiblePrimary = widget.primaryActions.take(maxDirectCount).toList(growable: false);
+        final hiddenPrimary = widget.primaryActions.skip(maxDirectCount).toList(growable: false);
         final drawerActions = [...hiddenPrimary, ...widget.overflowActions];
-        final showOverflowButton =
-            drawerActions.isNotEmpty || widget.overflowContentBuilder != null;
+        final showOverflowButton = drawerActions.isNotEmpty || widget.overflowContentBuilder != null;
 
         return KonataPageHeader(
           title: widget.title,

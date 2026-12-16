@@ -1,3 +1,4 @@
+import '../../engine/sql_upsert.dart';
 import 'media_sources_schema.dart';
 
 /// `ignored_folders` 表结构与列名常量（删除作品后的重扫防复活忽略目录表）。
@@ -29,8 +30,24 @@ abstract final class IgnoredFoldersSchema {
   /// 软删除墓碑时间戳（UTC 毫秒）。
   static const String colDeletedAtMs = 'deleted_at_ms';
 
+  /// 写入时按键列和数据列的声明顺序绑定参数，冲突时只更新数据列。
+  static final upsertSql = buildUpsertSql(
+    table,
+    keys: const [colId],
+    fields: const [
+      colCanonicalKey,
+      colSourceId,
+      colRelativePath,
+      colCreatedAtMs,
+      colUpdatedAtMs,
+      colSourceDeviceId,
+      colDeletedAtMs,
+    ],
+  );
+
   /// 建表 DDL 语句。
-  static const String createTableSql = '''
+  static const String createTableSql =
+      '''
 CREATE TABLE IF NOT EXISTS $table (
   $colId TEXT NOT NULL PRIMARY KEY,
   $colCanonicalKey TEXT,

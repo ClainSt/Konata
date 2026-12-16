@@ -4,8 +4,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/rendering.dart'
-    show PaintingContext, PipelineOwner, RenderObject, RenderProxyBox;
+import 'package:flutter/rendering.dart' show PaintingContext, PipelineOwner, RenderObject, RenderProxyBox;
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens/konata_palette.dart';
@@ -43,11 +42,7 @@ final class KonataManagedImageFrameFeed {
       return false;
     }
     // 只沿直接祖先路径核对，不搜索整个渲染树。
-    for (
-      var ancestor = node.parent;
-      ancestor != null && ancestor.depth >= wrapper.depth;
-      ancestor = ancestor.parent
-    ) {
+    for (var ancestor = node.parent; ancestor != null && ancestor.depth >= wrapper.depth; ancestor = ancestor.parent) {
       if (identical(ancestor, wrapper)) return true;
     }
     return false;
@@ -62,9 +57,7 @@ final class KonataManagedImageFrameFeed {
   }
 
   _KonataManagedImagePaintTransaction? _beginPass(RenderObject wrapper) {
-    if (_active != null ||
-        _attachedPasses.length != 1 ||
-        !_attachedPasses.contains(wrapper)) {
+    if (_active != null || _attachedPasses.length != 1 || !_attachedPasses.contains(wrapper)) {
       return null;
     }
     final pass = _KonataManagedImagePaintTransaction(wrapper);
@@ -90,8 +83,7 @@ final class KonataManagedImageFrameFeed {
     if (_attachedOwners.remove(owner)) _clearFrames();
   }
 
-  bool _isOnlyOwner(RenderObject owner) =>
-      _attachedOwners.length == 1 && _attachedOwners.contains(owner);
+  bool _isOnlyOwner(RenderObject owner) => _attachedOwners.length == 1 && _attachedOwners.contains(owner);
 
   void _publish(RenderObject owner, KonataManagedImagePaintedFrame frame) {
     if (!_isOnlyOwner(owner)) return;
@@ -108,18 +100,13 @@ final class KonataManagedImageFrameFeed {
 /// 可选的同祖先绘制作用域，不改变布局、命中或重绘边界。
 final class KonataManagedImagePaintPass extends SingleChildRenderObjectWidget {
   /// 同一个帧出口只可挂载一个作用域；误挂多个时均拒绝借用。
-  const KonataManagedImagePaintPass({
-    super.key,
-    required this.feed,
-    required super.child,
-  });
+  const KonataManagedImagePaintPass({super.key, required this.feed, required super.child});
 
   /// 此局部作用域与图像使用的同一帧出口。
   final KonataManagedImageFrameFeed feed;
 
   @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _KonataManagedImagePaintPassBox(feed);
+  RenderObject createRenderObject(BuildContext context) => _KonataManagedImagePaintPassBox(feed);
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) =>
@@ -178,26 +165,19 @@ final class _KonataManagedImagePaintPassBox extends RenderProxyBox {
 
 /// 通用受管图片字节加载回调（仅透传地址、物理目标宽度与可选分桶键，严守 0 业务依赖）。
 typedef KonataManagedImageLoader =
-    Future<Uint8List?> Function(
-      String url, {
-      required int targetWidth,
-      Object? variantKey,
-    });
+    Future<Uint8List?> Function(String url, {required int targetWidth, Object? variantKey});
 
 /// 受管图片组件自身能够确定的失败阶段，业务加载异常仍原样传播。
 enum KonataManagedImageFailureKind { emptyAddress, emptyBytes, decode }
 
 /// 记录解码阶段及已确认的内存字节缓存命中，不推断网络或磁盘缓存原因。
 final class KonataManagedImageFailure extends StateError {
-  KonataManagedImageFailure(
-    this.kind, {
-    this.fromMemoryCache = false,
-    this.cause,
-  }) : super(switch (kind) {
-         KonataManagedImageFailureKind.emptyAddress => '图片地址为空',
-         KonataManagedImageFailureKind.emptyBytes => '图片字节为空',
-         KonataManagedImageFailureKind.decode => '图片解码失败',
-       });
+  KonataManagedImageFailure(this.kind, {this.fromMemoryCache = false, this.cause})
+    : super(switch (kind) {
+        KonataManagedImageFailureKind.emptyAddress => '图片地址为空',
+        KonataManagedImageFailureKind.emptyBytes => '图片字节为空',
+        KonataManagedImageFailureKind.decode => '图片解码失败',
+      });
 
   final KonataManagedImageFailureKind kind;
   final bool fromMemoryCache;
@@ -206,19 +186,7 @@ final class KonataManagedImageFailure extends StateError {
 
 /// 将物理目标像素宽度向上规整至离散档位，避免窗口拖拽微调或不同尺寸卡片导致重复解码纹理。
 int quantizeKonataImageWidth(int rawPhysicalWidth, {int maxWidth = 3840}) {
-  const buckets = <int>[
-    192,
-    256,
-    320,
-    384,
-    480,
-    640,
-    960,
-    1280,
-    1920,
-    2560,
-    3840,
-  ];
+  const buckets = <int>[192, 256, 320, 384, 480, 640, 960, 1280, 1920, 2560, 3840];
   final clampedMax = maxWidth.clamp(1, 3840);
   final desired = rawPhysicalWidth.clamp(1, clampedMax);
   for (final bucket in buckets) {
@@ -249,8 +217,7 @@ final class KonataThumbnailByteLru {
   /// 编码图片缓存总字节预算，独立于 Flutter 解码位图缓存。
   final int maxTotalBytes;
 
-  final LinkedHashMap<Object, Uint8List> _entries =
-      LinkedHashMap<Object, Uint8List>();
+  final LinkedHashMap<Object, Uint8List> _entries = LinkedHashMap<Object, Uint8List>();
   int _totalBytes = 0;
   int _generation = 0;
 
@@ -278,10 +245,7 @@ final class KonataThumbnailByteLru {
   /// 同时按条目数与总字节预算淘汰最旧条目，替换时先扣除旧字节。
   void put(Object key, Uint8List bytes) {
     final weight = _weight(bytes);
-    if (maxEntries <= 0 ||
-        bytes.isEmpty ||
-        weight > maxBytesPerEntry ||
-        weight > maxTotalBytes) {
+    if (maxEntries <= 0 || bytes.isEmpty || weight > maxBytesPerEntry || weight > maxTotalBytes) {
       return;
     }
     _remove(key);
@@ -306,8 +270,7 @@ final class KonataThumbnailByteLru {
 }
 
 /// 供海报墙等高速列表共享的默认热点缩略图字节缓存。
-final KonataThumbnailByteLru konataSharedThumbnailByteLru =
-    KonataThumbnailByteLru();
+final KonataThumbnailByteLru konataSharedThumbnailByteLru = KonataThumbnailByteLru();
 
 /// 通用受管图片缓存键（以值语义判等，避免外层重建轻量闭包导致 `ImageCache` 失效）。
 final class KonataManagedImageKey {
@@ -347,13 +310,7 @@ final class KonataManagedImageKey {
   }
 
   @override
-  int get hashCode => Object.hash(
-    url,
-    targetWidth,
-    applyDecodeWidthCap,
-    variantKey,
-    loaderToken,
-  );
+  int get hashCode => Object.hash(url, targetWidth, applyDecodeWidthCap, variantKey, loaderToken);
 }
 
 /// 支持离散物理解码宽度与可选字节 LRU 的通用受管图片提供器。
@@ -403,21 +360,11 @@ class KonataManagedImageProvider extends ImageProvider<KonataManagedImageKey> {
       SynchronousFuture<KonataManagedImageKey>(_cacheKey);
 
   @override
-  ImageStreamCompleter loadImage(
-    KonataManagedImageKey key,
-    ImageDecoderCallback decode,
-  ) {
-    return MultiFrameImageStreamCompleter(
-      codec: _decode(key, decode),
-      scale: 1,
-      debugLabel: key.url,
-    );
+  ImageStreamCompleter loadImage(KonataManagedImageKey key, ImageDecoderCallback decode) {
+    return MultiFrameImageStreamCompleter(codec: _decode(key, decode), scale: 1, debugLabel: key.url);
   }
 
-  Future<ui.Codec> _decode(
-    KonataManagedImageKey key,
-    ImageDecoderCallback decode,
-  ) async {
+  Future<ui.Codec> _decode(KonataManagedImageKey key, ImageDecoderCallback decode) async {
     Uint8List? bytes;
     final lru = byteLru;
     final generation = lru?._generation;
@@ -425,22 +372,14 @@ class KonataManagedImageProvider extends ImageProvider<KonataManagedImageKey> {
       bytes = lru?.get(key);
       final fromMemoryCache = bytes != null && bytes.isNotEmpty;
       if (bytes == null || bytes.isEmpty) {
-        bytes = await loader(
-          key.url,
-          targetWidth: key.targetWidth,
-          variantKey: key.variantKey,
-        );
+        bytes = await loader(key.url, targetWidth: key.targetWidth, variantKey: key.variantKey);
         // 清理前启动的异步加载仍可解码展示，但不回填已清理的缓存。
-        if (bytes != null &&
-            bytes.isNotEmpty &&
-            lru?._generation == generation) {
+        if (bytes != null && bytes.isNotEmpty && lru?._generation == generation) {
           lru?.put(key, bytes);
         }
       }
       if (bytes == null || bytes.isEmpty) {
-        throw KonataManagedImageFailure(
-          KonataManagedImageFailureKind.emptyBytes,
-        );
+        throw KonataManagedImageFailure(KonataManagedImageFailureKind.emptyBytes);
       }
       // 只在真实解码边界转换异常，加载器抛出的网络、文件等错误不改变类型。
       try {
@@ -454,10 +393,7 @@ class KonataManagedImageProvider extends ImageProvider<KonataManagedImageKey> {
             if (intrinsicWidth > key.targetWidth) {
               return ui.TargetImageSize(width: key.targetWidth);
             }
-            return ui.TargetImageSize(
-              width: intrinsicWidth,
-              height: intrinsicHeight,
-            );
+            return ui.TargetImageSize(width: intrinsicWidth, height: intrinsicHeight);
           },
         );
       } catch (error, stack) {
@@ -491,14 +427,7 @@ class KonataManagedImageProvider extends ImageProvider<KonataManagedImageKey> {
   }
 
   @override
-  int get hashCode => Object.hash(
-    url,
-    targetWidth,
-    variantKey,
-    loaderToken,
-    applyDecodeWidthCap,
-    byteLru,
-  );
+  int get hashCode => Object.hash(url, targetWidth, variantKey, loaderToken, applyDecodeWidthCap, byteLru);
 }
 
 /// 同一受管图片构建背景和前景时，使用该次 Image 的实际背景子节点。
@@ -506,11 +435,7 @@ class KonataManagedImageProvider extends ImageProvider<KonataManagedImageKey> {
 /// 帧凭借仅在同步构建回调内有效；包括加载、错误或无法验证来源时都保留
 /// 原背景或其占位，并传递空帧。
 typedef KonataManagedImageSceneFrameBuilder =
-    Widget Function(
-      BuildContext context,
-      Widget artworkChild,
-      KonataManagedImageSceneFrame? frame,
-    );
+    Widget Function(BuildContext context, Widget artworkChild, KonataManagedImageSceneFrame? frame);
 
 /// 构建当前图片场景时提供的同步帧凭借，不持有额外的图像资源。
 final class KonataManagedImageSceneFrame {
@@ -627,8 +552,7 @@ class KonataManagedImage extends StatefulWidget {
 
   /// 首帧位图解码通知；图像由观察器持有，回调若需异步读取须返回对应 Future。
   /// 回调结束后观察器释放图像；若需继续持有，应自行克隆并负责释放。
-  final FutureOr<void> Function(ui.Image image, ImageProvider provider)?
-  onImageResolved;
+  final FutureOr<void> Function(ui.Image image, ImageProvider provider)? onImageResolved;
 
   /// 只由实际画帧填充的可选出口；每个显示实例使用自己的出口。
   final KonataManagedImageFrameFeed? paintedFrameFeed;
@@ -654,10 +578,7 @@ class _KonataManagedImageState extends State<KonataManagedImage> {
   KonataManagedImageKey? _sceneKey;
   Object? _sceneGeneration;
 
-  void _trackSceneSource(
-    ImageProvider? provider,
-    KonataManagedImageKey? key,
-  ) {
+  void _trackSceneSource(ImageProvider? provider, KonataManagedImageKey? key) {
     if (provider == null || key == null) {
       _sceneProvider = null;
       _sceneKey = null;
@@ -691,12 +612,7 @@ class _KonataManagedImageState extends State<KonataManagedImage> {
             frame != null &&
             generation != null &&
             identical(generation, _sceneGeneration)
-        ? KonataManagedImageSceneFrame._(
-            image,
-            sourceGeneration: generation,
-            frameIndex: frame,
-            scale: raw.scale,
-          )
+        ? KonataManagedImageSceneFrame._(image, sourceGeneration: generation, frameIndex: frame, scale: raw.scale)
         : null;
     try {
       return builder(context, child, borrowed);
@@ -705,29 +621,15 @@ class _KonataManagedImageState extends State<KonataManagedImage> {
     }
   }
 
-  Widget _paintMarker(
-    Widget child,
-    KonataManagedImageFrameFeed feed, {
-    int? frame,
-    Object? generation,
-  }) {
+  Widget _paintMarker(Widget child, KonataManagedImageFrameFeed feed, {int? frame, Object? generation}) {
     // 锁版原生 Image 在 frameBuilder 交出同一 RawImage（外有语义包装）。
     // 不解析其它子树；未收到新帧时即使旧画面仍可见也不借出。
     final raw = child is Semantics ? child.child : child;
     final image = raw is RawImage ? raw.image : null;
     return _KonataManagedImagePaintMarker(
       feed: feed,
-      source:
-          raw is RawImage &&
-              image != null &&
-              frame != null &&
-              generation != null
-          ? (
-              image: image,
-              scale: raw.scale,
-              generation: generation,
-              index: frame,
-            )
+      source: raw is RawImage && image != null && frame != null && generation != null
+          ? (image: image, scale: raw.scale, generation: generation, index: frame)
           : null,
       child: child,
     );
@@ -736,9 +638,7 @@ class _KonataManagedImageState extends State<KonataManagedImage> {
   Widget _buildForLogicalWidth(BuildContext context, double logicalWidth) {
     final cleanUrl = widget.url?.trim() ?? '';
     final feed = widget.paintedFrameFeed;
-    final scene = feed == null && widget.onImageResolved == null
-        ? widget.sceneFrameBuilder
-        : null;
+    final scene = feed == null && widget.onImageResolved == null ? widget.sceneFrameBuilder : null;
     if (cleanUrl.isEmpty) {
       _trackSceneSource(null, null);
       _frameProvider = null;
@@ -757,31 +657,19 @@ class _KonataManagedImageState extends State<KonataManagedImage> {
     if (explicit != null && explicit > 0) {
       target = explicit;
     } else {
-      final dpr =
-          widget.devicePixelRatio ?? MediaQuery.devicePixelRatioOf(context);
+      final dpr = widget.devicePixelRatio ?? MediaQuery.devicePixelRatioOf(context);
       final rawPhysicalWidth = (logicalWidth * dpr).ceil().clamp(1, 3840);
       if (widget.keepFullResolution) {
         final displayMax = math
-            .max(
-              rawPhysicalWidth,
-              math.min(1920, widget.fullResolutionMaxWidth),
-            )
+            .max(rawPhysicalWidth, math.min(1920, widget.fullResolutionMaxWidth))
             .clamp(1, widget.fullResolutionMaxWidth);
-        target = quantizeKonataImageWidth(
-          math.min(rawPhysicalWidth, displayMax),
-          maxWidth: displayMax,
-        );
+        target = quantizeKonataImageWidth(math.min(rawPhysicalWidth, displayMax), maxWidth: displayMax);
       } else {
-        target = quantizeKonataImageWidth(
-          rawPhysicalWidth.clamp(1, widget.decodeWidth),
-          maxWidth: widget.decodeWidth,
-        );
+        target = quantizeKonataImageWidth(rawPhysicalWidth.clamp(1, widget.decodeWidth), maxWidth: widget.decodeWidth);
       }
     }
 
-    final effectiveLru =
-        widget.byteLru ??
-        (widget.useThumbnailByteLru ? konataSharedThumbnailByteLru : null);
+    final effectiveLru = widget.byteLru ?? (widget.useThumbnailByteLru ? konataSharedThumbnailByteLru : null);
 
     final baseProvider = KonataManagedImageProvider(
       cleanUrl,
@@ -796,8 +684,7 @@ class _KonataManagedImageState extends State<KonataManagedImage> {
         ? baseProvider
         : ResizeImage.resizeIfNeeded(target, null, baseProvider);
     final filterQuality =
-        widget.filterQuality ??
-        (widget.keepFullResolution ? FilterQuality.high : FilterQuality.medium);
+        widget.filterQuality ?? (widget.keepFullResolution ? FilterQuality.high : FilterQuality.medium);
 
     if (feed == null) {
       _frameProvider = null;
@@ -824,50 +711,25 @@ class _KonataManagedImageState extends State<KonataManagedImage> {
       frameBuilder: widget.placeholder == null && feed == null && scene == null
           ? null
           : (context, child, frame, wasSynchronouslyLoaded) {
-              final effective = wasSynchronouslyLoaded || frame != null
-                  ? child
-                  : (widget.placeholder ?? child);
+              final effective = wasSynchronouslyLoaded || frame != null ? child : (widget.placeholder ?? child);
               if (scene != null) {
-                return _buildScene(
-                  context,
-                  scene,
-                  effective,
-                  frame: frame,
-                  generation: sceneGeneration,
-                );
+                return _buildScene(context, scene, effective, frame: frame, generation: sceneGeneration);
               }
-              return feed == null
-                  ? effective
-                  : _paintMarker(
-                      effective,
-                      feed,
-                      frame: frame,
-                      generation: generation,
-                    );
+              return feed == null ? effective : _paintMarker(effective, feed, frame: frame, generation: generation);
             },
       errorBuilder: scene != null
-          ? (context, error, stack) =>
-                _buildScene(context, scene, _buildError(context, error, stack))
+          ? (context, error, stack) => _buildScene(context, scene, _buildError(context, error, stack))
           : feed == null
           ? _buildError
-          : (context, error, stack) =>
-                _paintMarker(_buildError(context, error, stack), feed),
+          : (context, error, stack) => _paintMarker(_buildError(context, error, stack), feed),
     );
 
     final observer = widget.onImageResolved;
     if (observer == null) return imageWidget;
-    return _KonataImageDecodeObserver(
-      provider: effectiveProvider,
-      onImageResolved: observer,
-      child: imageWidget,
-    );
+    return _KonataImageDecodeObserver(provider: effectiveProvider, onImageResolved: observer, child: imageWidget);
   }
 
-  Widget _buildError(
-    BuildContext context,
-    Object error,
-    StackTrace? stackTrace,
-  ) {
+  Widget _buildError(BuildContext context, Object error, StackTrace? stackTrace) {
     final custom = widget.errorBuilder;
     if (custom != null) {
       return custom(context, error, stackTrace);
@@ -878,11 +740,7 @@ class _KonataManagedImageState extends State<KonataManagedImage> {
       height: widget.height,
       color: p.softFill,
       alignment: Alignment.center,
-      child: Icon(
-        Icons.broken_image_outlined,
-        size: 18,
-        color: p.textMuted.withValues(alpha: 0.45),
-      ),
+      child: Icon(Icons.broken_image_outlined, size: 18, color: p.textMuted.withValues(alpha: 0.45)),
     );
   }
 
@@ -898,28 +756,17 @@ class _KonataManagedImageState extends State<KonataManagedImage> {
     }
     return LayoutBuilder(
       builder: (context, constraints) {
-        final logicalWidth = constraints.hasBoundedWidth
-            ? constraints.maxWidth
-            : 1280.0;
+        final logicalWidth = constraints.hasBoundedWidth ? constraints.maxWidth : 1280.0;
         return _buildForLogicalWidth(context, logicalWidth);
       },
     );
   }
 }
 
-typedef _KonataManagedImageSource = ({
-  ui.Image image,
-  double scale,
-  Object generation,
-  int index,
-});
+typedef _KonataManagedImageSource = ({ui.Image image, double scale, Object generation, int index});
 
 class _KonataManagedImagePaintMarker extends SingleChildRenderObjectWidget {
-  const _KonataManagedImagePaintMarker({
-    required this.feed,
-    required this.source,
-    required super.child,
-  });
+  const _KonataManagedImagePaintMarker({required this.feed, required this.source, required super.child});
 
   final KonataManagedImageFrameFeed feed;
   final _KonataManagedImageSource? source;
@@ -929,10 +776,8 @@ class _KonataManagedImagePaintMarker extends SingleChildRenderObjectWidget {
       _KonataManagedImagePaintRenderBox(feed, source);
 
   @override
-  void updateRenderObject(
-    BuildContext context,
-    _KonataManagedImagePaintRenderBox renderObject,
-  ) => renderObject.updateSource(feed, source);
+  void updateRenderObject(BuildContext context, _KonataManagedImagePaintRenderBox renderObject) =>
+      renderObject.updateSource(feed, source);
 }
 
 class _KonataManagedImagePaintRenderBox extends RenderProxyBox {
@@ -941,10 +786,7 @@ class _KonataManagedImagePaintRenderBox extends RenderProxyBox {
   KonataManagedImageFrameFeed _feed;
   _KonataManagedImageSource? _source;
 
-  void updateSource(
-    KonataManagedImageFrameFeed feed,
-    _KonataManagedImageSource? source,
-  ) {
+  void updateSource(KonataManagedImageFrameFeed feed, _KonataManagedImageSource? source) {
     if (identical(feed, _feed)) {
       if (source == _source) return;
       _feed._clear(this);
@@ -994,24 +836,17 @@ class _KonataManagedImagePaintRenderBox extends RenderProxyBox {
 }
 
 class _KonataImageDecodeObserver extends StatefulWidget {
-  const _KonataImageDecodeObserver({
-    required this.provider,
-    required this.onImageResolved,
-    required this.child,
-  });
+  const _KonataImageDecodeObserver({required this.provider, required this.onImageResolved, required this.child});
 
   final ImageProvider provider;
-  final FutureOr<void> Function(ui.Image image, ImageProvider provider)
-  onImageResolved;
+  final FutureOr<void> Function(ui.Image image, ImageProvider provider) onImageResolved;
   final Widget child;
 
   @override
-  State<_KonataImageDecodeObserver> createState() =>
-      _KonataImageDecodeObserverState();
+  State<_KonataImageDecodeObserver> createState() => _KonataImageDecodeObserverState();
 }
 
-class _KonataImageDecodeObserverState
-    extends State<_KonataImageDecodeObserver> {
+class _KonataImageDecodeObserverState extends State<_KonataImageDecodeObserver> {
   ImageStream? _stream;
   ImageStreamListener? _listener;
   ImageProvider? _listeningProvider;
@@ -1034,13 +869,8 @@ class _KonataImageDecodeObserverState
     if (_listeningProvider == widget.provider) return;
     _detachStream();
     _listeningProvider = widget.provider;
-    final stream = widget.provider.resolve(
-      createLocalImageConfiguration(context),
-    );
-    final listener = ImageStreamListener(
-      _handleFrame,
-      onError: (_, _) => _detachStream(),
-    );
+    final stream = widget.provider.resolve(createLocalImageConfiguration(context));
+    final listener = ImageStreamListener(_handleFrame, onError: (_, _) => _detachStream());
     _stream = stream;
     _listener = listener;
     stream.addListener(listener);
@@ -1066,13 +896,7 @@ class _KonataImageDecodeObserverState
     try {
       await callback(info.image, provider);
     } catch (error, stack) {
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stack,
-          library: '受管图片首帧观察器',
-        ),
-      );
+      FlutterError.reportError(FlutterErrorDetails(exception: error, stack: stack, library: '受管图片首帧观察器'));
     } finally {
       // ImageStream 为每个监听器克隆 ImageInfo，必须独立释放。
       info.dispose();
@@ -1102,8 +926,7 @@ class _KonataImageDecodeObserverState
 final class KonataSmartCoverAlignmentCache {
   static const int _maxCacheEntries = 96;
   final Map<Object, Alignment> _entries = <Object, Alignment>{};
-  final Map<Object, Future<Alignment>> _inFlight =
-      <Object, Future<Alignment>>{};
+  final Map<Object, Future<Alignment>> _inFlight = <Object, Future<Alignment>>{};
 
   /// 同步读取缓存中的取景对齐锚点。
   Alignment? peek(Object key) => _entries[key];
@@ -1118,10 +941,7 @@ final class KonataSmartCoverAlignmentCache {
   }
 
   /// 对同键并发计算执行单飞去重。
-  Future<Alignment> deduplicate(
-    Object key,
-    Future<Alignment> Function() compute,
-  ) {
+  Future<Alignment> deduplicate(Object key, Future<Alignment> Function() compute) {
     final cached = _entries[key];
     if (cached != null) return Future<Alignment>.value(cached);
     final running = _inFlight[key];
@@ -1167,9 +987,7 @@ abstract final class KonataSmartCoverFraming {
   }) async {
     final existing = cache?.peek(key);
     if (existing != null) return existing;
-    final fallback = isPosterFallback
-        ? defaultPosterAlignment
-        : Alignment.center;
+    final fallback = isPosterFallback ? defaultPosterAlignment : Alignment.center;
     if (bytes.length < 32) return fallback;
 
     ui.Codec? codec;
@@ -1180,17 +998,8 @@ abstract final class KonataSmartCoverFraming {
       final img = frame.image;
       final byteData = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
       if (byteData == null) return fallback;
-      final rgba = Uint8List.view(
-        byteData.buffer,
-        byteData.offsetInBytes,
-        byteData.lengthInBytes,
-      );
-      final solved = solveRgbaAlignment(
-        rgba,
-        img.width,
-        img.height,
-        targetAspectRatio: targetAspectRatio,
-      );
+      final rgba = Uint8List.view(byteData.buffer, byteData.offsetInBytes, byteData.lengthInBytes);
+      final solved = solveRgbaAlignment(rgba, img.width, img.height, targetAspectRatio: targetAspectRatio);
       cache?.put(key, solved);
       return solved;
     } catch (_) {
@@ -1202,12 +1011,7 @@ abstract final class KonataSmartCoverFraming {
   }
 
   /// 纯内存计算对应目标宽高比的最佳取景对齐锚点。
-  static Alignment solveRgbaAlignment(
-    Uint8List rgba,
-    int w,
-    int h, {
-    double targetAspectRatio = 1.0,
-  }) {
+  static Alignment solveRgbaAlignment(Uint8List rgba, int w, int h, {double targetAspectRatio = 1.0}) {
     if (w <= 4 || h <= 4 || rgba.length < w * h * 4) {
       return Alignment.center;
     }
@@ -1224,12 +1028,7 @@ abstract final class KonataSmartCoverFraming {
     return _solveHorizontalWindow(rgba, w, h, winW: winW);
   }
 
-  static Alignment _solveVerticalWindow(
-    Uint8List rgba,
-    int w,
-    int h, {
-    required int winH,
-  }) {
+  static Alignment _solveVerticalWindow(Uint8List rgba, int w, int h, {required int winH}) {
     final maxStart = h - winH;
     if (maxStart <= 0) return Alignment.center;
 
@@ -1245,10 +1044,7 @@ abstract final class KonataSmartCoverFraming {
         final g = rgba[idx + 1].toDouble();
         final b = rgba[idx + 2].toDouble();
         final lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        final pLum =
-            0.2126 * rgba[prev] +
-            0.7152 * rgba[prev + 1] +
-            0.0722 * rgba[prev + 2];
+        final pLum = 0.2126 * rgba[prev] + 0.7152 * rgba[prev + 1] + 0.0722 * rgba[prev + 2];
         grad += (lum - pLum).abs() / 255.0;
         if (r > g && g > b && (r - b) > 18 && r > 90) {
           skin += 0.35;
@@ -1275,12 +1071,7 @@ abstract final class KonataSmartCoverFraming {
     return Alignment(0.0, yAlign.clamp(-1.0, 1.0));
   }
 
-  static Alignment _solveHorizontalWindow(
-    Uint8List rgba,
-    int w,
-    int h, {
-    required int winW,
-  }) {
+  static Alignment _solveHorizontalWindow(Uint8List rgba, int w, int h, {required int winW}) {
     final maxStart = w - winW;
     if (maxStart <= 0) return Alignment.center;
 
@@ -1290,12 +1081,8 @@ abstract final class KonataSmartCoverFraming {
       for (var y = 1; y < h - 1; y++) {
         final idx = (y * w + x) * 4;
         final up = ((y - 1) * w + x) * 4;
-        final lum =
-            0.2126 * rgba[idx] +
-            0.7152 * rgba[idx + 1] +
-            0.0722 * rgba[idx + 2];
-        final uLum =
-            0.2126 * rgba[up] + 0.7152 * rgba[up + 1] + 0.0722 * rgba[up + 2];
+        final lum = 0.2126 * rgba[idx] + 0.7152 * rgba[idx + 1] + 0.0722 * rgba[idx + 2];
+        final uLum = 0.2126 * rgba[up] + 0.7152 * rgba[up + 1] + 0.0722 * rgba[up + 2];
         score += (lum - uLum).abs() / 255.0;
       }
       colScores[x] = score;
@@ -1358,21 +1145,17 @@ class KonataCoverAlignmentBuilder extends StatefulWidget {
   final Widget Function(BuildContext context, Alignment alignment) builder;
 
   @override
-  State<KonataCoverAlignmentBuilder> createState() =>
-      _KonataCoverAlignmentBuilderState();
+  State<KonataCoverAlignmentBuilder> createState() => _KonataCoverAlignmentBuilderState();
 }
 
-class _KonataCoverAlignmentBuilderState
-    extends State<KonataCoverAlignmentBuilder> {
-  static final KonataSmartCoverAlignmentCache _fallbackCache =
-      KonataSmartCoverAlignmentCache();
+class _KonataCoverAlignmentBuilderState extends State<KonataCoverAlignmentBuilder> {
+  static final KonataSmartCoverAlignmentCache _fallbackCache = KonataSmartCoverAlignmentCache();
 
   late Object _activeKey;
   late Alignment _alignment;
   int _epoch = 0;
 
-  KonataSmartCoverAlignmentCache get _effectiveCache =>
-      widget.cache ?? _fallbackCache;
+  KonataSmartCoverAlignmentCache get _effectiveCache => widget.cache ?? _fallbackCache;
 
   @override
   void initState() {
@@ -1402,10 +1185,7 @@ class _KonataCoverAlignmentBuilderState
     _activeKey = key;
     final cached = _effectiveCache.peek(key);
     _alignment =
-        cached ??
-        (widget.isPosterFallback
-            ? KonataSmartCoverFraming.defaultPosterAlignment
-            : Alignment.center);
+        cached ?? (widget.isPosterFallback ? KonataSmartCoverFraming.defaultPosterAlignment : Alignment.center);
     if (cached == null && widget.url.trim().isNotEmpty) {
       unawaited(_resolveAsync(key, epoch));
     }
@@ -1419,9 +1199,7 @@ class _KonataCoverAlignmentBuilderState
     final variant = widget.variantKey;
     final posterFallback = widget.isPosterFallback;
     final aspect = widget.targetAspectRatio;
-    final fallback = posterFallback
-        ? KonataSmartCoverFraming.defaultPosterAlignment
-        : Alignment.center;
+    final fallback = posterFallback ? KonataSmartCoverFraming.defaultPosterAlignment : Alignment.center;
     Future<Alignment> compute() async {
       final Uint8List? bytes;
       try {
@@ -1441,8 +1219,7 @@ class _KonataCoverAlignmentBuilderState
 
     final computed = await cache.deduplicate(key, compute);
     if (!mounted || epoch != _epoch || key != _activeKey) return;
-    if ((computed.x - _alignment.x).abs() > 0.01 ||
-        (computed.y - _alignment.y).abs() > 0.01) {
+    if ((computed.x - _alignment.x).abs() > 0.01 || (computed.y - _alignment.y).abs() > 0.01) {
       setState(() => _alignment = computed);
     }
   }
@@ -1452,8 +1229,5 @@ class _KonataCoverAlignmentBuilderState
 }
 
 /// 默认暗色画布背景兜底构建器（供全屏背景原画失败回退使用）。
-Widget konataBackdropErrorPlaceholder(
-  BuildContext context,
-  Object error,
-  StackTrace? stackTrace,
-) => const ColoredBox(color: KonataTheme.cinemaObsidian);
+Widget konataBackdropErrorPlaceholder(BuildContext context, Object error, StackTrace? stackTrace) =>
+    const ColoredBox(color: KonataTheme.cinemaObsidian);

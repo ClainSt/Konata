@@ -17,8 +17,7 @@ class ThumbnailBucketCache {
   /// 缓存容量上限（帧数量）。
   final int capacity;
 
-  final LinkedHashMap<int, ({double bucketSeconds, Uint8List bytes})> _entries =
-      LinkedHashMap();
+  final LinkedHashMap<int, ({double bucketSeconds, Uint8List bytes})> _entries = LinkedHashMap();
 
   /// 当前已缓存的缩略图数量。
   int get length => _entries.length;
@@ -33,20 +32,12 @@ class ThumbnailBucketCache {
   }) {
     final step = isRemote ? remoteBucketSeconds : localBucketSeconds;
     final safeStep = step > 0 ? step : 1.0;
-    var clamped = targetSeconds.isFinite && targetSeconds > 0
-        ? targetSeconds
-        : 0.0;
-    if (durationSeconds != null &&
-        durationSeconds.isFinite &&
-        durationSeconds > 0 &&
-        clamped > durationSeconds) {
+    var clamped = targetSeconds.isFinite && targetSeconds > 0 ? targetSeconds : 0.0;
+    if (durationSeconds != null && durationSeconds.isFinite && durationSeconds > 0 && clamped > durationSeconds) {
       clamped = durationSeconds;
     }
     final quantized = (clamped / safeStep).round() * safeStep;
-    if (durationSeconds != null &&
-        durationSeconds.isFinite &&
-        durationSeconds > 0 &&
-        quantized > durationSeconds) {
+    if (durationSeconds != null && durationSeconds.isFinite && durationSeconds > 0 && quantized > durationSeconds) {
       return (durationSeconds / safeStep).floor() * safeStep;
     }
     return quantized < 0 ? 0.0 : quantized;
@@ -55,8 +46,7 @@ class ThumbnailBucketCache {
   static int _keyFor(double bucketSeconds) => (bucketSeconds * 1000).round();
 
   /// 判断指定时间桶是否已有缓存帧。
-  bool containsBucket(double bucketSeconds) =>
-      _entries.containsKey(_keyFor(bucketSeconds));
+  bool containsBucket(double bucketSeconds) => _entries.containsKey(_keyFor(bucketSeconds));
 
   /// 读取精确命中时间桶的位图字节并刷新最近访问次序。
   Uint8List? getExact(double bucketSeconds) {
@@ -68,14 +58,9 @@ class ThumbnailBucketCache {
   }
 
   /// 在允许时间差范围内返回距离目标时间点最近的邻近缓存帧字节。
-  Uint8List? getNearest(
-    double targetSeconds, {
-    double maxDistanceSeconds = 120.0,
-  }) {
+  Uint8List? getNearest(double targetSeconds, {double maxDistanceSeconds = 120.0}) {
     if (_entries.isEmpty) return null;
-    final safeTarget = targetSeconds.isFinite && targetSeconds > 0
-        ? targetSeconds
-        : 0.0;
+    final safeTarget = targetSeconds.isFinite && targetSeconds > 0 ? targetSeconds : 0.0;
     Uint8List? bestBytes;
     var bestDist = double.infinity;
     for (final entry in _entries.values) {
@@ -214,9 +199,7 @@ class MpvThumbnailService extends ChangeNotifier {
     final createClient = clientFactory;
     if (createClient == null) return;
 
-    final savedPendingBucket = preservePendingUserRequest
-        ? _pendingUserBucket
-        : null;
+    final savedPendingBucket = preservePendingUserRequest ? _pendingUserBucket : null;
     final savedHovering = preservePendingUserRequest && _isUserHovering;
 
     final reset = _resetSessionOnly(clearCache: !preserveCache);
@@ -228,9 +211,7 @@ class MpvThumbnailService extends ChangeNotifier {
     _boundVariant = variant;
     _boundSource = source;
     _boundChapters = chapters;
-    _isRemote =
-        source != null &&
-        !MediaSourceLocation.usesDirectPath(source.kind, source.location);
+    _isRemote = source != null && !MediaSourceLocation.usesDirectPath(source.kind, source.location);
     _durationSeconds = durationSeconds;
     if (savedPendingBucket != null) {
       _pendingUserBucket = _quantize(savedPendingBucket);
@@ -240,13 +221,10 @@ class MpvThumbnailService extends ChangeNotifier {
     MediaSourceGateway? pendingGateway;
     try {
       String mediaTarget;
-      if (source == null ||
-          MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
+      if (source == null || MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
         mediaTarget = source == null
             ? variant.relativePath
-            : LocalSourceGateway(
-                rootPath: source.location,
-              ).resolveAbsolutePath(variant.relativePath);
+            : LocalSourceGateway(rootPath: source.location).resolveAbsolutePath(variant.relativePath);
       } else {
         final factory = gatewayFactory;
         if (factory == null) {
@@ -283,18 +261,10 @@ class MpvThumbnailService extends ChangeNotifier {
       }
       _client = client;
 
-      MpvQualityProfile.applyPreInitThumbnailOptions(
-        client,
-        logStore: logStore,
-      );
+      MpvQualityProfile.applyPreInitThumbnailOptions(client, logStore: logStore);
       final initRc = client.initialize();
       if (initRc < 0) {
-        PlaybackLogHelper.record(
-          logStore,
-          'mpv-thumb',
-          '初始化缩略图实例失败: ${client.errorString(initRc)}',
-          isError: true,
-        );
+        PlaybackLogHelper.record(logStore, 'mpv-thumb', '初始化缩略图实例失败: ${client.errorString(initRc)}', isError: true);
         return;
       }
 
@@ -303,12 +273,7 @@ class MpvThumbnailService extends ChangeNotifier {
         final alignedW = LibMpvSoftwareFrameSource.alignDimension(decodeWidth);
         final alignedH = LibMpvSoftwareFrameSource.alignDimension(decodeHeight);
         if (!fs.initSoftwareRenderer(width: alignedW, height: alignedH)) {
-          PlaybackLogHelper.record(
-            logStore,
-            'mpv-thumb',
-            '初始化软件渲染缩略图上下文失败',
-            isError: true,
-          );
+          PlaybackLogHelper.record(logStore, 'mpv-thumb', '初始化软件渲染缩略图上下文失败', isError: true);
           return;
         }
         _frameSource = fs;
@@ -324,18 +289,9 @@ class MpvThumbnailService extends ChangeNotifier {
       _eventSub = client.events.listen(_handleEvent);
       client.setPropertyFlag('pause', true);
 
-      final loadRc = client.command(<String>[
-        'loadfile',
-        mediaTarget,
-        'replace',
-      ]);
+      final loadRc = client.command(<String>['loadfile', mediaTarget, 'replace']);
       if (loadRc < 0) {
-        PlaybackLogHelper.record(
-          logStore,
-          'mpv-thumb',
-          '预热载入媒体失败: ${client.errorString(loadRc)}',
-          isError: true,
-        );
+        PlaybackLogHelper.record(logStore, 'mpv-thumb', '预热载入媒体失败: ${client.errorString(loadRc)}', isError: true);
         return;
       }
 
@@ -346,14 +302,7 @@ class MpvThumbnailService extends ChangeNotifier {
       updateChapters(chapters, durationSeconds: durationSeconds);
       unawaited(_pumpQueue());
     } catch (error, stack) {
-      PlaybackLogHelper.record(
-        logStore,
-        'mpv-thumb',
-        '缩略图预热失败',
-        isError: true,
-        error: error,
-        stackTrace: stack,
-      );
+      PlaybackLogHelper.record(logStore, 'mpv-thumb', '缩略图预热失败', isError: true, error: error, stackTrace: stack);
     } finally {
       // 注册前的网关与注册后的会话分属不同所有者，失败时只回收本代资源。
       if (pendingGateway != null) {
@@ -384,25 +333,19 @@ class MpvThumbnailService extends ChangeNotifier {
     if (_disposed) return;
     switch (event) {
       case MpvFileLoadedEvent():
-        if (_fileLoadedCompleter != null &&
-            !_fileLoadedCompleter!.isCompleted) {
+        if (_fileLoadedCompleter != null && !_fileLoadedCompleter!.isCompleted) {
           _fileLoadedCompleter!.complete();
         }
       case MpvPlaybackRestartEvent():
-        if (_seekRestartCompleter != null &&
-            !_seekRestartCompleter!.isCompleted) {
+        if (_seekRestartCompleter != null && !_seekRestartCompleter!.isCompleted) {
           _seekRestartCompleter!.complete();
         }
       case MpvEndFileEvent():
-        if (_fileLoadedCompleter != null &&
-            !_fileLoadedCompleter!.isCompleted) {
+        if (_fileLoadedCompleter != null && !_fileLoadedCompleter!.isCompleted) {
           // 文件成功加载前的结束事件不是预热成功，交由预热失败路径回收本代资源。
-          _fileLoadedCompleter!.completeError(
-            StateError('缩略图媒体加载提前结束：${event.errorCode}'),
-          );
+          _fileLoadedCompleter!.completeError(StateError('缩略图媒体加载提前结束：${event.errorCode}'));
         }
-        if (_seekRestartCompleter != null &&
-            !_seekRestartCompleter!.isCompleted) {
+        if (_seekRestartCompleter != null && !_seekRestartCompleter!.isCompleted) {
           _seekRestartCompleter!.complete();
         }
       default:
@@ -411,10 +354,7 @@ class MpvThumbnailService extends ChangeNotifier {
   }
 
   /// 更新视频章节标记列表并将未缓存时间点加入空闲预取队列。
-  void updateChapters(
-    List<PlaybackChapter> chapters, {
-    double? durationSeconds,
-  }) {
+  void updateChapters(List<PlaybackChapter> chapters, {double? durationSeconds}) {
     if (_disposed) return;
     if (durationSeconds != null && durationSeconds > 0) {
       _durationSeconds = durationSeconds;
@@ -533,33 +473,21 @@ class MpvThumbnailService extends ChangeNotifier {
 
   void _scheduleIdleRelease() {
     final delay = idleReleaseDuration;
-    if (_disposed ||
-        delay == null ||
-        delay <= Duration.zero ||
-        _client == null) {
+    if (_disposed || delay == null || delay <= Duration.zero || _client == null) {
       return;
     }
     _idleReleaseTimer?.cancel();
     _idleReleaseTimer = Timer(delay, () {
-      if (_disposed ||
-          _isUserHovering ||
-          _isExtracting ||
-          _pendingUserBucket != null) {
+      if (_disposed || _isUserHovering || _isExtracting || _pendingUserBucket != null) {
         return;
       }
       unawaited(_resetSessionOnly(clearCache: false));
     });
   }
 
-  Future<Uint8List?> _extractFrameAt(
-    double bucketSeconds, {
-    required int expectedGen,
-  }) async {
+  Future<Uint8List?> _extractFrameAt(double bucketSeconds, {required int expectedGen}) async {
     final client = _client;
-    if (_disposed ||
-        expectedGen != _generation ||
-        client == null ||
-        client.isDisposed) {
+    if (_disposed || expectedGen != _generation || client == null || client.isDisposed) {
       return null;
     }
 
@@ -567,12 +495,7 @@ class MpvThumbnailService extends ChangeNotifier {
     _renderReadyCompleter = Completer<void>();
     client.setPropertyFlag('pause', true);
 
-    final rc = client.command(<String>[
-      'seek',
-      bucketSeconds.toStringAsFixed(3),
-      'absolute',
-      'keyframes',
-    ]);
+    final rc = client.command(<String>['seek', bucketSeconds.toStringAsFixed(3), 'absolute', 'keyframes']);
     if (rc < 0) return null;
 
     try {
@@ -586,19 +509,11 @@ class MpvThumbnailService extends ChangeNotifier {
       return null;
     }
 
-    if (!frameSource.pollSoftwareFrameReady() &&
-        _renderReadyCompleter != null &&
-        !_renderReadyCompleter!.isCompleted) {
+    if (!frameSource.pollSoftwareFrameReady() && _renderReadyCompleter != null && !_renderReadyCompleter!.isCompleted) {
       try {
-        await _renderReadyCompleter!.future.timeout(
-          const Duration(milliseconds: 90),
-        );
+        await _renderReadyCompleter!.future.timeout(const Duration(milliseconds: 90));
       } catch (error) {
-        developer.log(
-          '等待软件帧渲染回调超时',
-          name: 'konata.mpv_thumbnail_service',
-          error: error,
-        );
+        developer.log('等待软件帧渲染回调超时', name: 'konata.mpv_thumbnail_service', error: error);
       }
       frameSource.pollSoftwareFrameReady();
     }
@@ -606,10 +521,7 @@ class MpvThumbnailService extends ChangeNotifier {
     if (_disposed || expectedGen != _generation) return null;
     final alignedW = LibMpvSoftwareFrameSource.alignDimension(decodeWidth);
     final alignedH = LibMpvSoftwareFrameSource.alignDimension(decodeHeight);
-    return frameSource.renderSoftwareFrameBmp(
-      width: alignedW,
-      height: alignedH,
-    );
+    return frameSource.renderSoftwareFrameBmp(width: alignedW, height: alignedH);
   }
 
   Future<void> _resetSessionOnly({bool clearCache = true}) async {
@@ -644,21 +556,11 @@ class MpvThumbnailService extends ChangeNotifier {
     _client = null;
     _streamToken = null;
 
-    Future<void> releaseResource(
-      String message,
-      FutureOr<void> Function() release,
-    ) async {
+    Future<void> releaseResource(String message, FutureOr<void> Function() release) async {
       try {
         await release();
       } catch (error, stack) {
-        PlaybackLogHelper.record(
-          logStore,
-          'mpv-thumb',
-          message,
-          isError: true,
-          error: error,
-          stackTrace: stack,
-        );
+        PlaybackLogHelper.record(logStore, 'mpv-thumb', message, isError: true, error: error, stackTrace: stack);
       }
     }
 
@@ -680,10 +582,7 @@ class MpvThumbnailService extends ChangeNotifier {
       await releaseResource('释放缩略图客户端失败', client.dispose);
     }
     if (token != null) {
-      await releaseResource(
-        '注销缩略图流会话失败',
-        () => streamBridge.unregisterSession(token),
-      );
+      await releaseResource('注销缩略图流会话失败', () => streamBridge.unregisterSession(token));
     }
   }
 

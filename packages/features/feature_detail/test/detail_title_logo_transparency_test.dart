@@ -24,19 +24,11 @@ Future<Uint8List> _logoPng(Color color) async {
 void main() {
   for (final dark in [true, false]) {
     testWidgets('透明标题徽标保留角落底色及主题切换身份：$dark', (tester) async {
-      final foreground = dark
-          ? const Color(0xFF000000)
-          : const Color(0xFFFFFFFF);
-      final background = dark
-          ? const Color(0xFF24252B)
-          : const Color(0xFFECEEF3);
+      final foreground = dark ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
+      final background = dark ? const Color(0xFF24252B) : const Color(0xFFECEEF3);
       final png = (await tester.runAsync(() => _logoPng(foreground)))!;
       var requests = 0;
-      Future<Uint8List> loader(
-        String url, {
-        int? targetWidth,
-        TmdbImageSize? imageSize,
-      }) async {
+      Future<Uint8List> loader(String url, {int? targetWidth, TmdbImageSize? imageSize}) async {
         requests++;
         return png;
       }
@@ -76,32 +68,23 @@ void main() {
       );
       await tester.pumpWidget(host(dark));
       for (var i = 0; i < 30 && outline.evaluate().isEmpty; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
         await tester.pump();
       }
       expect(outline, findsOneWidget);
       await tester.pumpAndSettle();
       final rawElement = tester.element(raw);
       final rect = tester.getRect(raw);
-      final boundary = tester.renderObject<RenderRepaintBoundary>(
-        find.byKey(surfaceKey),
-      );
+      final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(surfaceKey));
       final pixels = (await tester.runAsync(() async {
         final image = await boundary.toImage();
-        final data = (await image.toByteData(
-          format: ui.ImageByteFormat.rawRgba,
-        ))!;
+        final data = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
         image.dispose();
         return data;
       }))!;
       int rgbaAt(int x, int y) => pixels.getUint32((y * 240 + x) * 4);
       expect(rgbaAt(6, 6), (background.toARGB32() << 8 | 0xFF) & 0xFFFFFFFF);
-      expect(
-        rgbaAt(233, 120),
-        (background.toARGB32() << 8 | 0xFF) & 0xFFFFFFFF,
-      );
+      expect(rgbaAt(233, 120), (background.toARGB32() << 8 | 0xFF) & 0xFFFFFFFF);
       expect(rgbaAt(120, 64), (foreground.toARGB32() << 8 | 0xFF) & 0xFFFFFFFF);
       final beforeRequests = requests;
       await tester.pumpWidget(host(!dark));

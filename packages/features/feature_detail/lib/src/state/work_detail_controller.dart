@@ -50,19 +50,13 @@ final class WorkDetailController extends ChangeNotifier {
         _scheduleReload();
       }
     });
-    _userStateSub = _databases.userState.engine.changeBus.stream.listen((
-      tables,
-    ) {
+    _userStateSub = _databases.userState.engine.changeBus.stream.listen((tables) {
       if (tables.contains('playback_records')) {
         _scheduleReload(playbackOnly: true);
       }
     });
-    _domainEventSub = _domainEventBus.on<LibraryWorkChangedEvent>().listen((
-      event,
-    ) {
-      if (event.workId == workId ||
-          event.reason == 'merged' ||
-          event.reason == 'deleted') {
+    _domainEventSub = _domainEventBus.on<LibraryWorkChangedEvent>().listen((event) {
+      if (event.workId == workId || event.reason == 'merged' || event.reason == 'deleted') {
         _scheduleReload();
       }
     });
@@ -119,8 +113,7 @@ final class WorkDetailController extends ChangeNotifier {
   int _catalogGeneration = 0;
   bool _manualRequested = false;
   late final _catalogEngine = switch (_repository) {
-    StorageScrapeRepository repo when repo.usesDatabases(_databases) =>
-      _databases.library.engine,
+    StorageScrapeRepository repo when repo.usesDatabases(_databases) => _databases.library.engine,
     _ => null,
   };
   late DetailDisplayPreferences _displayPreferences;
@@ -131,11 +124,7 @@ final class WorkDetailController extends ChangeNotifier {
   bool _reloadPending = false;
   bool _isLoadingNow = false;
   int _frameSelections = 0;
-  late final _background = DetailBackgroundTasks(
-    _warmupService,
-    _actionsService,
-    _backfill,
-  );
+  late final _background = DetailBackgroundTasks(_warmupService, _actionsService, _backfill);
 
   /// 当前详情页聚合数据包。
   WorkDetailBundle? get bundle => _bundle;
@@ -162,8 +151,7 @@ final class WorkDetailController extends ChangeNotifier {
   Future<WorkDetailBundle?> load() {
     if (_disposed) return Future.value();
     // 事务内要能预览自己的编辑，不能等待自己提交，也不能据此启动后台写入。
-    if (_repository case final StorageScrapeRepository repo
-        when repo.inCurrentWriteTransaction) {
+    if (_repository case final StorageScrapeRepository repo when repo.inCurrentWriteTransaction) {
       return _readDetail();
     }
     _reloadDebounceTimer?.cancel();
@@ -177,16 +165,15 @@ final class WorkDetailController extends ChangeNotifier {
     _catalogGeneration++;
   }
 
-  Future<WorkDetailBundle?> _readDetail([WorkDetailBundle? reuse]) =>
-      DetailBundleLoader.loadBundle(
-        workId: workId,
-        repository: _repository,
-        platform: _platform,
-        detailTabs: _detailTabs,
-        detailActions: _detailActions,
-        isCancelled: () => _disposed,
-        unchangedCatalog: reuse,
-      );
+  Future<WorkDetailBundle?> _readDetail([WorkDetailBundle? reuse]) => DetailBundleLoader.loadBundle(
+    workId: workId,
+    repository: _repository,
+    platform: _platform,
+    detailTabs: _detailTabs,
+    detailActions: _detailActions,
+    isCancelled: () => _disposed,
+    unchangedCatalog: reuse,
+  );
 
   Future<WorkDetailBundle?> _load() async {
     if (_disposed) return null;
@@ -204,9 +191,7 @@ final class WorkDetailController extends ChangeNotifier {
       while (true) {
         var token = engine?.readSnapshotToken;
         if (manual && engine != null && token == null) {
-          token = await engine.readCommittedSnapshot(
-            () => engine.readSnapshotToken,
-          );
+          token = await engine.readCommittedSnapshot(() => engine.readSnapshotToken);
           if (_disposed) return null;
         }
         if (engine != null && token == null) {
@@ -217,9 +202,7 @@ final class WorkDetailController extends ChangeNotifier {
         final reuse = token != null && token == _catalogToken ? _bundle : null;
         nextBundle = await _readDetail(reuse);
         if (_disposed) return null;
-        if (engine == null ||
-            (generation == _catalogGeneration &&
-                token == engine.readSnapshotToken)) {
+        if (engine == null || (generation == _catalogGeneration && token == engine.readSnapshotToken)) {
           _catalogToken = nextBundle == null ? null : token;
           break;
         }
@@ -242,12 +225,7 @@ final class WorkDetailController extends ChangeNotifier {
       _refreshBackground();
       return nextBundle;
     } catch (error, stackTrace) {
-      developer.log(
-        '加载作品详情聚合包失败',
-        name: 'konata.work_detail_controller',
-        error: error,
-        stackTrace: stackTrace,
-      );
+      developer.log('加载作品详情聚合包失败', name: 'konata.work_detail_controller', error: error, stackTrace: stackTrace);
       if (!_disposed) {
         _catalogToken = null;
         _isLoading = false;
@@ -267,30 +245,18 @@ final class WorkDetailController extends ChangeNotifier {
 
   void _refreshBackground() {
     if (_disposed || !autoStartWarmupAndBackfill) return;
-    _background.refresh(
-      _bundle,
-      _displayPreferences,
-      selectingFrames: _frameSelections > 0,
-    );
+    _background.refresh(_bundle, _displayPreferences, selectingFrames: _frameSelections > 0);
   }
 
   /// 在需要时触发正片单集自动剧照补图（仅对 `EpisodeCategory.main` 正片执行，绝不抽特典）。
-  Future<bool> triggerMainStillBackfillIfNeeded([
-    WorkDetailBundle? targetBundle,
-  ]) async {
+  Future<bool> triggerMainStillBackfillIfNeeded([WorkDetailBundle? targetBundle]) async {
     final current = targetBundle ?? _bundle;
     if (_disposed || current == null) return false;
     return _backfill(current, () => false);
   }
 
-  Future<bool> _backfill(
-    WorkDetailBundle current,
-    bool Function() obsolete,
-  ) async {
-    if (_disposed ||
-        _frameSelections > 0 ||
-        !_displayPreferences.showEpisodeStillThumbnails ||
-        obsolete()) {
+  Future<bool> _backfill(WorkDetailBundle current, bool Function() obsolete) async {
+    if (_disposed || _frameSelections > 0 || !_displayPreferences.showEpisodeStillThumbnails || obsolete()) {
       return false;
     }
     if (!MainEpisodeFrameBackfillService.shouldBackfillMainEpisodeFrames(
@@ -307,10 +273,7 @@ final class WorkDetailController extends ChangeNotifier {
       variants: current.variants,
       sourcesById: current.sourcesById,
       isCancelled: () =>
-          _disposed ||
-          _frameSelections > 0 ||
-          !_displayPreferences.showEpisodeStillThumbnails ||
-          obsolete(),
+          _disposed || _frameSelections > 0 || !_displayPreferences.showEpisodeStillThumbnails || obsolete(),
     );
   }
 
@@ -320,14 +283,7 @@ final class WorkDetailController extends ChangeNotifier {
       return _rescrapeState;
     }
     _rescrapeDismissTimer?.cancel();
-    _setRescrapeState(
-      WorkRescrapeRunning(
-        workId: workId,
-        stageLabel: '正在连接元数据服务...',
-        stepIndex: 1,
-        totalSteps: 6,
-      ),
-    );
+    _setRescrapeState(WorkRescrapeRunning(workId: workId, stageLabel: '正在连接元数据服务...', stepIndex: 1, totalSteps: 6));
     try {
       final before = await _repository.findWorkById(workId.value);
       final updated = await _scrapePipeline.autoBindOrBackfillWorkTmdb(
@@ -359,17 +315,15 @@ final class WorkDetailController extends ChangeNotifier {
         final variants = await _repository.getVariantsByWork(workId.value);
         final sourceIds = variants.map((v) => v.sourceId).toSet();
         for (final sourceId in sourceIds) {
-          final merged =
-              await ReleaseGroupWorkMerger.mergeSameSourceIdentityWorks(
-                repository: _repository,
-                sourceId: sourceId,
-                focusWorkIds: <String>{workId.value},
-                photosStorage: PhotosStorageArtworkPortAdapter(_photosStorage),
-              );
+          final merged = await ReleaseGroupWorkMerger.mergeSameSourceIdentityWorks(
+            repository: _repository,
+            sourceId: sourceId,
+            focusWorkIds: <String>{workId.value},
+            photosStorage: PhotosStorageArtworkPortAdapter(_photosStorage),
+          );
           if (merged.warning case final warning?) warnings.add(warning);
           retired.addAll(merged.absorbedIds);
-          autoMerged =
-              autoMerged || merged.survivingTargetIds.contains(workId.value);
+          autoMerged = autoMerged || merged.survivingTargetIds.contains(workId.value);
           final target = merged.targets[workId.value];
           if (target != null) {
             autoMerged = true;
@@ -378,20 +332,14 @@ final class WorkDetailController extends ChangeNotifier {
           }
         }
         if (autoMerged) {
-          surviving = await _repository.findWorkById(
-            redirectedId?.value ?? workId.value,
-          );
+          surviving = await _repository.findWorkById(redirectedId?.value ?? workId.value);
         }
       }
 
       final occurredAt = DateTime.now().millisecondsSinceEpoch;
       for (final id in retired) {
         _domainEventBus.publish(
-          LibraryWorkChangedEvent(
-            workId: WorkId.trusted(id),
-            reason: 'deleted',
-            occurredAtMs: occurredAt,
-          ),
+          LibraryWorkChangedEvent(workId: WorkId.trusted(id), reason: 'deleted', occurredAtMs: occurredAt),
         );
       }
       final targetEventId = redirectedId?.value ?? workId.value;
@@ -422,15 +370,8 @@ final class WorkDetailController extends ChangeNotifier {
       _scheduleRescrapeAutoDismiss();
       return result;
     } catch (error) {
-      developer.log(
-        '单作重新抓取失败',
-        name: 'konata.work_detail_controller',
-        error: error,
-      );
-      final failed = WorkRescrapeFailed(
-        workId: workId,
-        errorMessage: '重新抓取元数据失败：$error',
-      );
+      developer.log('单作重新抓取失败', name: 'konata.work_detail_controller', error: error);
+      final failed = WorkRescrapeFailed(workId: workId, errorMessage: '重新抓取元数据失败：$error');
       _setRescrapeState(failed);
       _scheduleRescrapeAutoDismiss();
       return failed;
@@ -449,9 +390,7 @@ final class WorkDetailController extends ChangeNotifier {
     if (_disposed) return;
     _rescrapeDismissTimer?.cancel();
     _rescrapeDismissTimer = Timer(const Duration(seconds: 4), () {
-      if (!_disposed &&
-          (_rescrapeState is WorkRescrapeSucceeded ||
-              _rescrapeState is WorkRescrapeFailed)) {
+      if (!_disposed && (_rescrapeState is WorkRescrapeSucceeded || _rescrapeState is WorkRescrapeFailed)) {
         _setRescrapeState(const WorkRescrapeIdle());
       }
     });
@@ -481,16 +420,11 @@ final class WorkDetailController extends ChangeNotifier {
 
   /// 重新自动匹配待复核或未匹配作品。
   Future<RematchWorkResult> rematchReviewWork({Work? expectedWork}) async {
-    final res = await _scrapePipeline.rematchReviewWork(
-      workId.value,
-      expectedWork: expectedWork ?? _bundle?.work,
-    );
+    final res = await _scrapePipeline.rematchReviewWork(workId.value, expectedWork: expectedWork ?? _bundle?.work);
     _domainEventBus.publish(
       LibraryWorkChangedEvent(
         workId: WorkId.trusted(res.work?.id ?? workId.value),
-        reason: res.outcome == RematchWorkOutcome.autoMerged
-            ? 'merged'
-            : 'scraped',
+        reason: res.outcome == RematchWorkOutcome.autoMerged ? 'merged' : 'scraped',
         occurredAtMs: DateTime.now().millisecondsSinceEpoch,
       ),
     );
@@ -499,40 +433,27 @@ final class WorkDetailController extends ChangeNotifier {
   }
 
   /// 路由至全屏视频播放舞台，共享特典使用逻辑分集的原始归属。
-  Future<void> playEpisode({
-    required EpisodeId episodeId,
-    VariantId? variantId,
-  }) {
-    final episode = _bundle?.episodes
-        .where((e) => e.id == episodeId.value)
-        .firstOrNull;
+  Future<void> playEpisode({required EpisodeId episodeId, VariantId? variantId}) {
+    final episode = _bundle?.episodes.where((e) => e.id == episodeId.value).firstOrNull;
     final owner = episode == null ? workId : WorkId.trusted(episode.workId);
-    return _navigator.openVideoPlayer(
-      workId: owner,
-      episodeId: episodeId,
-      variantId: variantId,
-    );
+    return _navigator.openVideoPlayer(workId: owner, episodeId: episodeId, variantId: variantId);
   }
 
   /// 路由至全屏音频播放舞台，共享 CD 使用物理版本的原始归属。
   Future<void> playCdAlbum({VariantId? variantId}) {
-    final variant = variantId == null
-        ? null
-        : _bundle?.cdVariants.where((v) => v.id == variantId.value).firstOrNull;
+    final variant = variantId == null ? null : _bundle?.cdVariants.where((v) => v.id == variantId.value).firstOrNull;
     final owner = variant == null ? workId : WorkId.trusted(variant.workId);
     return _navigator.openAudioPlayer(workId: owner, variantId: variantId);
   }
 
   /// 在详情页内就地切换同系列作品成员。
-  Future<void> switchSeriesMember(WorkId targetWorkId) =>
-      _navigator.openWorkDetail(targetWorkId);
+  Future<void> switchSeriesMember(WorkId targetWorkId) => _navigator.openWorkDetail(targetWorkId);
 
   /// 返回上一页面。
   Future<bool> navigateBack() => _navigator.pop();
 
   /// 打开系统本地图片选择器并可选进入比例裁切保存。
-  Future<String?> pickLocalImageFile({String? dialogTitle}) =>
-      _filePicker.pickImageFile(dialogTitle: dialogTitle);
+  Future<String?> pickLocalImageFile({String? dialogTitle}) => _filePicker.pickImageFile(dialogTitle: dialogTitle);
 
   /// 拉取多源候选封面、背景与透明徽标列表。
   Future<WorkArtworkOptions> fetchArtworkOptions({bool includeLogos = false}) {
@@ -540,15 +461,11 @@ final class WorkDetailController extends ChangeNotifier {
     if (work == null) {
       return Future<WorkArtworkOptions>.value(const WorkArtworkOptions());
     }
-    return _artworkOptionsService.fetchForWork(
-      work,
-      includeLogos: includeLogos,
-    );
+    return _artworkOptionsService.fetchForWork(work, includeLogos: includeLogos);
   }
 
   /// 查询 `Fanart.tv` 当前中继熔断健康快照。
-  FanartRelayHealthSnapshot get fanartRelayHealth =>
-      _artworkOptionsService.fanartRelayHealth;
+  FanartRelayHealthSnapshot get fanartRelayHealth => _artworkOptionsService.fanartRelayHealth;
 
   /// 为「编辑背景图」弹窗从作品首个正片抽取候选画面。
   Future<List<VideoFrameSample>> extractBackdropFrameCandidates({
@@ -579,21 +496,11 @@ final class WorkDetailController extends ChangeNotifier {
   }
 
   /// 将用户在弹窗中选中的正片抽帧保存为作品锁定背景原画。
-  Future<String> applyExtractedBackdropFrame(
-    Uint8List pngBytes, {
-    Work? expected,
-  }) async {
+  Future<String> applyExtractedBackdropFrame(Uint8List pngBytes, {Work? expected}) async {
     final work = _artworkTarget(expected);
-    final savedPath = await _frameBackfillService.applyExtractedBackdropFrame(
-      work: work,
-      pngBytes: pngBytes,
-    );
+    final savedPath = await _frameBackfillService.applyExtractedBackdropFrame(work: work, pngBytes: pngBytes);
     _domainEventBus.publish(
-      LibraryWorkChangedEvent(
-        workId: workId,
-        reason: 'edited',
-        occurredAtMs: DateTime.now().millisecondsSinceEpoch,
-      ),
+      LibraryWorkChangedEvent(workId: workId, reason: 'edited', occurredAtMs: DateTime.now().millisecondsSinceEpoch),
     );
     await load();
     return savedPath;
@@ -624,15 +531,9 @@ final class WorkDetailController extends ChangeNotifier {
   }
 
   /// 导入本地透明标题徽标并持久化锁定。
-  Future<String> saveLocalLogoArtwork(
-    String sourceFilePath, {
-    Work? expected,
-  }) async {
+  Future<String> saveLocalLogoArtwork(String sourceFilePath, {Work? expected}) async {
     final work = _artworkTarget(expected);
-    final saved = await _actionsService.saveLocalLogoArtwork(
-      work: work,
-      sourceFilePath: sourceFilePath,
-    );
+    final saved = await _actionsService.saveLocalLogoArtwork(work: work, sourceFilePath: sourceFilePath);
     await load();
     return saved;
   }
@@ -689,21 +590,14 @@ final class WorkDetailController extends ChangeNotifier {
         ? null
         : (
             work: base.work,
-            members: {
-              for (final member in base.seriesMembers) member.id: member,
-              base.work.id: base.work,
-            },
+            members: {for (final member in base.seriesMembers) member.id: member, base.work.id: base.work},
             variants: {
               for (final v in base.variants) v.id: v,
-              for (final item in base.editableSupplementaryItems)
-                item.variant.id: item.variant,
+              for (final item in base.editableSupplementaryItems) item.variant.id: item.variant,
             },
             episodes: {
               for (final ep in base.episodes) ep.id: ep,
-              for (final ep
-                  in base.editableSupplementaryItems
-                      .map((item) => item.episode)
-                      .whereType<Episode>())
+              for (final ep in base.editableSupplementaryItems.map((item) => item.episode).whereType<Episode>())
                 ep.id: ep,
             },
           );
@@ -725,13 +619,7 @@ final class WorkDetailController extends ChangeNotifier {
     String? overview,
     bool lockMetadata = true,
   }) => saveManualEdits(
-    metadata: (
-      title: title,
-      originalTitle: originalTitle,
-      year: year,
-      overview: overview,
-      lockMetadata: lockMetadata,
-    ),
+    metadata: (title: title, originalTitle: originalTitle, year: year, overview: overview, lockMetadata: lockMetadata),
   );
 
   /// 解除基础元数据锁定并恢复自动抓取。
@@ -742,8 +630,7 @@ final class WorkDetailController extends ChangeNotifier {
   }
 
   /// 保存单文件手动剧集/特典重映射并持久化锁定。
-  Future<void> saveEpisodeMappings(List<EpisodeFileMappingEdit> mappings) =>
-      saveManualEdits(mappings: mappings);
+  Future<void> saveEpisodeMappings(List<EpisodeFileMappingEdit> mappings) => saveManualEdits(mappings: mappings);
 
   /// 解除全部文件映射锁定并按自动规则重映射。
   Future<Work?> resetFileMappingsToAuto() async {
@@ -753,8 +640,7 @@ final class WorkDetailController extends ChangeNotifier {
   }
 
   /// 保存附属资源作用域。
-  Future<void> updateSupplementaryScopes(List<SupplementaryScopeEdit> edits) =>
-      saveManualEdits(scopes: edits);
+  Future<void> updateSupplementaryScopes(List<SupplementaryScopeEdit> edits) => saveManualEdits(scopes: edits);
 
   /// 保存系列编组配置。
   Future<void> saveSeriesGroupConfig({
@@ -775,29 +661,17 @@ final class WorkDetailController extends ChangeNotifier {
   }
 
   /// 从媒体库移除当前作品记录（不删除源文件）。
-  Future<WorkRemovalResult> deleteWorkFromLibrary({
-    bool addToIgnoreList = false,
-    WorkDetailBundle? displayed,
-  }) {
+  Future<WorkRemovalResult> deleteWorkFromLibrary({bool addToIgnoreList = false, WorkDetailBundle? displayed}) {
     final seen = displayed ?? _bundle;
     return _actionsService.deleteWorkFromLibrary(
       workId.value,
       addToIgnoreList: addToIgnoreList,
-      expected: seen == null
-          ? null
-          : (
-              work: seen.work,
-              variants: seen.variants,
-              sources: seen.sourcesById,
-            ),
+      expected: seen == null ? null : (work: seen.work, variants: seen.variants, sources: seen.sourcesById),
     );
   }
 
   /// 单集标记使用实际归属作品，兼容跨季共享特典。
-  Future<PlaybackRecord> markEpisodeWatched(
-    Episode episode, {
-    WorkDetailBundle? displayed,
-  }) async {
+  Future<PlaybackRecord> markEpisodeWatched(Episode episode, {WorkDetailBundle? displayed}) async {
     final seen = displayed ?? _bundle;
     final work = seen?.work.id == episode.workId
         ? seen?.work
@@ -830,22 +704,17 @@ final class WorkDetailController extends ChangeNotifier {
 
   /// 忽略人工复核并按当前名称加锁入库。
   Future<void> dismissWorkReview({Work? expectedWork}) async {
-    await _actionsService.dismissWorkReview(
-      workId.value,
-      expectedWork: expectedWork ?? _bundle?.work,
-    );
+    await _actionsService.dismissWorkReview(workId.value, expectedWork: expectedWork ?? _bundle?.work);
     await load();
   }
 
   /// 合并整部作品到库内已有作品。
-  Future<WorkMergeOutcome> mergeWorkIntoExisting({
-    required String targetWorkId,
-    EpisodeCategory? forceCategory,
-  }) => _actionsService.mergeWorkIntoExisting(
-    sourceWorkId: workId.value,
-    targetWorkId: targetWorkId,
-    forceCategory: forceCategory,
-  );
+  Future<WorkMergeOutcome> mergeWorkIntoExisting({required String targetWorkId, EpisodeCategory? forceCategory}) =>
+      _actionsService.mergeWorkIntoExisting(
+        sourceWorkId: workId.value,
+        targetWorkId: targetWorkId,
+        forceCategory: forceCategory,
+      );
 
   /// 迁移选中物理文件至已有作品。
   Future<WorkMergeOutcome> moveVariantsToExistingWork({
@@ -867,12 +736,14 @@ final class WorkDetailController extends ChangeNotifier {
 
   /// 将选中物理文件拆分为独立作品。
   Future<WorkSplitOutcome> splitVariantsToIndependentWork({
+    Work? expectedWork,
     required List<String> variantIds,
     HybridMatchRequest? hybridRequest,
     ({int tmdbId, TmdbMediaType mediaType})? tmdbTarget,
     BangumiSubjectCandidate? bangumiOnlySubject,
   }) async {
     final created = await _actionsService.splitVariantsToIndependentWork(
+      expectedWork: expectedWork,
       sourceWorkId: workId.value,
       variantIds: variantIds,
       hybridRequest: hybridRequest,
@@ -903,21 +774,12 @@ final class WorkDetailController extends ChangeNotifier {
     return updated;
   }
 
-  /// 绑定为纯 `Bangumi` 条目。
-  Future<Work> bindWorkBangumiOnly(BangumiSubjectCandidate subject) async {
-    final updated = await _actionsService.bindWorkBangumiOnly(
-      workId: workId.value,
-      bangumiSubject: subject,
-    );
-    await load();
-    return updated;
-  }
-
-  /// 双源混合绑定。
-  Future<Work> bindWorkHybrid(HybridMatchRequest request) async {
-    final updated = await _actionsService.bindWorkHybrid(
+  /// 手动匹配独立番组或同时指定母系列。
+  Future<Work> bindBangumi(BangumiMatchRequest request, {Work? expectedWork}) async {
+    final updated = await _actionsService.bindBangumi(
       workId: workId.value,
       request: request,
+      expectedWork: expectedWork,
     );
     await load();
     return updated;
@@ -930,29 +792,19 @@ final class WorkDetailController extends ChangeNotifier {
   }
 
   /// 查询库内所有系列编组。
-  Future<List<SeriesGroup>> listAllSeriesGroups() =>
-      _repository.getAllSeriesGroups();
+  Future<List<SeriesGroup>> listAllSeriesGroups() => _repository.getAllSeriesGroups();
 
   /// 交互搜索 `TMDB` 条目候选。
   Future<List<TmdbSearchResult>> searchTmdbAnime(String query) =>
       _tmdbService.searchAnime(query, priority: RequestPriority.interactive);
 
   /// 获取 `TMDB` 作品完整详情（含分季摘要）。
-  Future<TmdbWorkDetail?> getTmdbWorkDetail(
-    int tmdbId,
-    TmdbMediaType mediaType,
-  ) => _tmdbService.getWorkDetail(
-    tmdbId,
-    mediaType,
-    priority: RequestPriority.interactive,
-  );
+  Future<TmdbWorkDetail?> getTmdbWorkDetail(int tmdbId, TmdbMediaType mediaType) =>
+      _tmdbService.getWorkDetail(tmdbId, mediaType, priority: RequestPriority.interactive);
 
   /// 交互搜索 `Bangumi` 动画条目候选。
   Future<List<BangumiSubjectCandidate>> searchBangumiSubjects(String query) =>
-      _bangumiService.searchSubjectsProgressive(
-        query,
-        priority: RequestPriority.interactive,
-      );
+      _bangumiService.searchSubjectsProgressive(query, priority: RequestPriority.interactive);
 
   /// 更新是否显示标题徽标（ClearLogo）。
   Future<void> setShowTitleLogo(bool enabled) async {

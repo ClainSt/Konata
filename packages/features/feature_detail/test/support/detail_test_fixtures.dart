@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -6,6 +7,7 @@ import 'package:engine_playback/engine_playback.dart';
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:engine_sources/engine_sources.dart';
 import 'package:feature_detail/feature_detail.dart';
+import 'package:feature_detail/src/ui/work_detail_stage_layouts.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,90 +17,57 @@ import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
 
 /// 测试专用微型透明 1x1 PNG 图片二进制（可用于解码、图片桩与缓存验证）。
-final Uint8List kMinimalValidPngBytes = Uint8List.fromList(<int>[
-  0x89,
-  0x50,
-  0x4E,
-  0x47,
-  0x0D,
-  0x0A,
-  0x1A,
-  0x0A,
-  0x00,
-  0x00,
-  0x00,
-  0x0D,
-  0x49,
-  0x48,
-  0x44,
-  0x52,
-  0x00,
-  0x00,
-  0x00,
-  0x01,
-  0x00,
-  0x00,
-  0x00,
-  0x01,
-  0x08,
-  0x06,
-  0x00,
-  0x00,
-  0x00,
-  0x1F,
-  0x15,
-  0xC4,
-  0x89,
-  0x00,
-  0x00,
-  0x00,
-  0x0A,
-  0x49,
-  0x44,
-  0x41,
-  0x54,
-  0x78,
-  0x9C,
-  0x63,
-  0x00,
-  0x01,
-  0x00,
-  0x00,
-  0x05,
-  0x00,
-  0x01,
-  0x0D,
-  0x0A,
-  0x2D,
-  0xB4,
-  0x00,
-  0x00,
-  0x00,
-  0x00,
-  0x49,
-  0x45,
-  0x4E,
-  0x44,
-  0xAE,
-  0x42,
-  0x60,
-  0x82,
-]);
+final Uint8List kMinimalValidPngBytes = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==',
+);
+
+/// 宽屏材质与滚动测试使用真实的舞台内容，仅接入测试所需的播放动作。
+DetailStageContent wideTestContent({
+  required Work work,
+  required List<Episode> episodes,
+  required ManagedImageLoader imageLoader,
+  required Widget? reviewBanner,
+  required VoidCallback onPlayPrimary,
+  bool expanded = false,
+  DetailDisplayPreferences preferences = const DetailDisplayPreferences(),
+}) => DetailStageContent(
+  bundle: WorkDetailBundle(
+    work: work,
+    episodes: episodes,
+    variants: const [],
+    sourcesById: const {},
+    latestPlayback: null,
+  ),
+  displayPreferences: preferences,
+  imageLoader: imageLoader,
+  drawerExpanded: expanded,
+  reviewBanner: reviewBanner,
+  onPlayPrimary: onPlayPrimary,
+  rescrapeState: const WorkRescrapeIdle(),
+  mergedExternalActions: const [],
+  onBack: () {},
+  onDrawerExpandedChanged: (_) {},
+  onSelectSeriesWork: (_) {},
+  onDismissRescrape: () {},
+  onBuiltInAction: (_) {},
+  onInvokeExternalAction: (_) {},
+  onTapEpisode: (_) {},
+  onTapCdVariant: (_) {},
+  onInspectEpisodeInfo: (_) {},
+  onOpenFullList: (_) {},
+);
 
 /// 记录全部路由调用的跨包导航端口测试替身。
 final class FakeAppNavigator implements AppNavigator {
   /// 已触发的详情页切换记录。
-  final List<({WorkId workId, String? initialTabId})> workDetailCalls =
-      <({WorkId workId, String? initialTabId})>[];
+  final List<({WorkId workId, String? initialTabId})> workDetailCalls = <({WorkId workId, String? initialTabId})>[];
 
   /// 已触发的视频播放器跳转记录。
-  final List<({WorkId workId, EpisodeId? episodeId, VariantId? variantId})>
-  videoPlayerCalls =
+  final List<({WorkId workId, EpisodeId? episodeId, VariantId? variantId})> videoPlayerCalls =
       <({WorkId workId, EpisodeId? episodeId, VariantId? variantId})>[];
 
   /// 已触发的音频播放器跳转记录。
-  final List<({WorkId workId, VariantId? variantId})> audioPlayerCalls =
-      <({WorkId workId, VariantId? variantId})>[];
+  final List<({WorkId workId, VariantId? variantId})> audioPlayerCalls = <({WorkId workId, VariantId? variantId})>[];
 
   /// 返回上一页调用次数。
   int popCount = 0;
@@ -112,16 +81,8 @@ final class FakeAppNavigator implements AppNavigator {
   }
 
   @override
-  Future<void> openVideoPlayer({
-    required WorkId workId,
-    EpisodeId? episodeId,
-    VariantId? variantId,
-  }) async {
-    videoPlayerCalls.add((
-      workId: workId,
-      episodeId: episodeId,
-      variantId: variantId,
-    ));
+  Future<void> openVideoPlayer({required WorkId workId, EpisodeId? episodeId, VariantId? variantId}) async {
+    videoPlayerCalls.add((workId: workId, episodeId: episodeId, variantId: variantId));
   }
 
   @override
@@ -164,16 +125,10 @@ final class FakeFilePickerPort implements FilePickerPort {
 
 /// 纯内存可读测试艺术图缓存实现。
 final class InMemoryArtworkCacheStore implements ArtworkCacheStore {
-  final Map<String, ({Uint8List bytes, int quality})> _store =
-      <String, ({Uint8List bytes, int quality})>{};
+  final Map<String, ({Uint8List bytes, int quality})> _store = <String, ({Uint8List bytes, int quality})>{};
 
   @override
-  Future<Uint8List?> read(
-    String key, {
-    int minimumQuality = 0,
-    String? owner,
-    PhotoSubfolder? subfolder,
-  }) async {
+  Future<Uint8List?> read(String key, {int minimumQuality = 0, String? owner, PhotoSubfolder? subfolder}) async {
     final fullKey = '${owner ?? ''}:${subfolder?.dirName ?? ''}:$key';
     final hit = _store[fullKey];
     if (hit == null || hit.quality < minimumQuality) return null;
@@ -181,13 +136,7 @@ final class InMemoryArtworkCacheStore implements ArtworkCacheStore {
   }
 
   @override
-  Future<void> write(
-    String key,
-    Uint8List bytes, {
-    String? owner,
-    int quality = 0,
-    PhotoSubfolder? subfolder,
-  }) async {
+  Future<void> write(String key, Uint8List bytes, {String? owner, int quality = 0, PhotoSubfolder? subfolder}) async {
     final fullKey = '${owner ?? ''}:${subfolder?.dirName ?? ''}:$key';
     _store[fullKey] = (bytes: Uint8List.fromList(bytes), quality: quality);
   }
@@ -201,17 +150,14 @@ final class InMemoryArtworkCacheStore implements ArtworkCacheStore {
 }
 
 /// 可编程 HTTP 路由处理函数签名。
-typedef HttpTestHandler =
-    FutureOr<KonataHttpResponse> Function(String method, Uri uri);
+typedef HttpTestHandler = FutureOr<KonataHttpResponse> Function(String method, Uri uri);
 
 /// 纯 Dart 测试用网络端口替身（拦截 `TMDB` 与 `Bangumi` 请求，绝不触发真实网络）。
 final class FakeHttpClientPort implements KonataHttpClientPort {
   /// 创建可控 HTTP 测试客户端。
   FakeHttpClientPort({this.handler});
 
-  KonataNetworkConfig _config = const KonataNetworkConfig(
-    credential: 'test-tmdb-key',
-  );
+  KonataNetworkConfig _config = const KonataNetworkConfig(credential: 'test-tmdb-key');
 
   /// 动态路由处理器。
   HttpTestHandler? handler;
@@ -334,8 +280,7 @@ final class FakeHttpClientPort implements KonataHttpClientPort {
 }
 
 /// 支持字节范围读取的内存测试媒体源网关。
-final class FakeByteRangeGateway
-    implements MediaSourceGateway, ByteRangeReadableGateway {
+final class FakeByteRangeGateway implements MediaSourceGateway, ByteRangeReadableGateway {
   /// 创建基于文件名映射字节流的模拟网关。
   FakeByteRangeGateway(this.files);
 
@@ -346,41 +291,26 @@ final class FakeByteRangeGateway
   Future<List<RemoteEntry>> listDirectory(String relativePath) async {
     return [
       for (final key in files.keys)
-        RemoteEntry(
-          name: p.basename(key),
-          relativePath: key,
-          isDirectory: false,
-          size: files[key]!.length,
-        ),
+        RemoteEntry(name: p.basename(key), relativePath: key, isDirectory: false, size: files[key]!.length),
     ];
   }
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) async => null;
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) async => null;
 
   @override
   Future<String?> testConnection() async => null;
 
   @override
-  Future<int?> probeFileLength(String relativePath) async =>
-      files[relativePath]?.length;
+  Future<int?> probeFileLength(String relativePath) async => files[relativePath]?.length;
 
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async {
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async {
     final data = files[relativePath] ?? Uint8List(0);
     if (start >= data.length) {
       return const Stream<List<int>>.empty();
     }
-    final end = endInclusive == null
-        ? data.length
-        : (endInclusive + 1).clamp(start, data.length);
+    final end = endInclusive == null ? data.length : (endInclusive + 1).clamp(start, data.length);
     return Stream<List<int>>.value(data.sublist(start, end));
   }
 
@@ -426,20 +356,12 @@ final class FakeStreamBridgePort implements LocalStreamBridgePort {
   }) async {
     final token = 'detail_tok_${++_seq}';
     activeTokens.add(token);
-    return (
-      token: token,
-      url: Uri.parse(
-        'http://127.0.0.1:49188/stream/$token/${Uri.encodeComponent(fileName)}',
-      ),
-    );
+    return (token: token, url: Uri.parse('http://127.0.0.1:49188/stream/$token/${Uri.encodeComponent(fileName)}'));
   }
 
   @override
-  Future<bool> prewarmSessionMetadata(
-    String token, {
-    int headBytes = 1024 * 1024,
-    int tailBytes = 512 * 1024,
-  }) async => true;
+  Future<bool> prewarmSessionMetadata(String token, {int headBytes = 1024 * 1024, int tailBytes = 512 * 1024}) async =>
+      true;
 
   @override
   Future<void> unregisterSession(String token) async {
@@ -500,10 +422,7 @@ final class FakeStreamBridgePort implements LocalStreamBridgePort {
   String? describeLastError({String? token, String? relativePath}) => null;
 
   @override
-  SourceAccessProblemKind? lastErrorKind({
-    String? token,
-    String? relativePath,
-  }) => null;
+  SourceAccessProblemKind? lastErrorKind({String? token, String? relativePath}) => null;
 
   @override
   Future<int> pruneIdleSessions({Duration? maxIdle, DateTime? now}) async => 0;
@@ -515,8 +434,7 @@ final class FakeStreamBridgePort implements LocalStreamBridgePort {
 }
 
 /// 并发追踪器与离屏软渲染假 `libmpv` 客户端（用于精准验证全局单并发串行抽帧）。
-final class FakeSoftwareFrameMpvClient
-    implements LibMpvClient, LibMpvSoftwareFrameSource {
+final class FakeSoftwareFrameMpvClient implements LibMpvClient, LibMpvSoftwareFrameSource {
   /// 创建离屏软件抽帧客户端替身。
   FakeSoftwareFrameMpvClient({
     required this.onEnterSession,
@@ -533,10 +451,8 @@ final class FakeSoftwareFrameMpvClient
   /// 模拟单次寻帧延时（用于构造并发竞争窗口）。
   final Duration seekDelay;
 
-  final StreamController<MpvClientEvent> _events =
-      StreamController<MpvClientEvent>.broadcast();
-  final StreamController<void> _renderUpdates =
-      StreamController<void>.broadcast();
+  final StreamController<MpvClientEvent> _events = StreamController<MpvClientEvent>.broadcast();
+  final StreamController<void> _renderUpdates = StreamController<void>.broadcast();
   final List<List<String>> commands = <List<String>>[];
   final List<String> loadedTargets = <String>[];
   bool _entered = false;
@@ -603,19 +519,16 @@ final class FakeSoftwareFrameMpvClient
   List<MpvTrackInfo> readTrackList() => const <MpvTrackInfo>[];
 
   @override
-  List<PlaybackChapter> readChapterList({double? totalDurationSeconds}) =>
-      const <PlaybackChapter>[];
+  List<PlaybackChapter> readChapterList({double? totalDurationSeconds}) => const <PlaybackChapter>[];
 
   @override
   List<MpvAudioDevice> readAudioDeviceList() => const <MpvAudioDevice>[];
 
   @override
-  List<MpvSeekableRange> readDemuxerSeekableRanges() =>
-      const <MpvSeekableRange>[];
+  List<MpvSeekableRange> readDemuxerSeekableRanges() => const <MpvSeekableRange>[];
 
   @override
-  int observeProperty(int replyUserdata, String name, int format) =>
-      MpvError.success;
+  int observeProperty(int replyUserdata, String name, int format) => MpvError.success;
 
   int unobserveProperty(int registeredReplyUserdata) => MpvError.success;
 
@@ -708,15 +621,21 @@ final class DetailTestHarness {
     required this.diagnosticLog,
   });
 
+  /// 合并和拆分故障必须同时回滚媒体归属、历史与待复核记录。
+  List<Map<String, Object?>> snapshotWorkRelations() => [
+    for (final table in ['works', 'episodes', 'media_variants'])
+      for (final row in databases.library.engine.select('SELECT * FROM $table ORDER BY id'))
+        Map<String, Object?>.from(row),
+    for (final row in databases.userState.engine.select('SELECT * FROM playback_records ORDER BY id'))
+      Map<String, Object?>.from(row),
+    for (final row in databases.cache.engine.select('SELECT * FROM scrape_candidates ORDER BY work_id, rank'))
+      Map<String, Object?>.from(row),
+  ];
+
   /// 创建独立临时存储与三库合一内存环境的详情测试夹具，并自动注册清理钩子。
-  static Future<DetailTestHarness> create({
-    HttpTestHandler? httpHandler,
-    MediaSourceGateway? gateway,
-  }) async {
+  static Future<DetailTestHarness> create({HttpTestHandler? httpHandler, MediaSourceGateway? gateway}) async {
     final tempRoot = await Directory.systemTemp.createTemp('konata_detail_t_');
-    final storageRoot = PortableStorageRootService(
-      overrideRootPath: tempRoot.path,
-    );
+    final storageRoot = PortableStorageRootService(overrideRootPath: tempRoot.path);
     final databases = KonataDatabaseBundle.openInMemory();
     final scopedPrefs = ScopedPrefsStore(databases.userState);
     final photosStorage = PhotosStorage(storageRoot: storageRoot);
@@ -825,8 +744,7 @@ final class DetailTestHarness {
   FeatureDetailDependencies buildDependencies({
     KonataPlatform platform = KonataPlatform.windows,
     List<DetailTabContribution> detailTabs = const <DetailTabContribution>[],
-    List<DetailActionContribution> detailActions =
-        const <DetailActionContribution>[],
+    List<DetailActionContribution> detailActions = const <DetailActionContribution>[],
     LibMpvClient Function()? libMpvClientFactory,
     DesktopRelayGateway? desktopRelayGateway,
     Future<void> Function()? prepareExternalVideo,
@@ -862,15 +780,11 @@ final class DetailTestHarness {
     WorkId workId, {
     KonataPlatform platform = KonataPlatform.windows,
     List<DetailTabContribution> detailTabs = const <DetailTabContribution>[],
-    List<DetailActionContribution> detailActions =
-        const <DetailActionContribution>[],
+    List<DetailActionContribution> detailActions = const <DetailActionContribution>[],
     MainEpisodeFrameExtractor? extractor,
     bool autoStartWarmupAndBackfill = false,
   }) {
-    final tmdb = TmdbService(
-      httpClient: httpClient,
-      artworkCache: artworkCache,
-    );
+    final tmdb = TmdbService(httpClient: httpClient, artworkCache: artworkCache);
     final bgm = BangumiService(httpClient: httpClient);
     final fanartCache = FanartArtworkCache();
     final fanart = FanartService(
@@ -878,11 +792,7 @@ final class DetailTestHarness {
       circuitBreaker: FanartCircuitBreaker(),
       artworkCache: fanartCache,
     );
-    final clearLogo = ClearLogoResolver(
-      tmdbService: tmdb,
-      fanartService: fanart,
-      networkConfig: httpClient.config,
-    );
+    final clearLogo = ClearLogoResolver(tmdbService: tmdb, fanartService: fanart, networkConfig: httpClient.config);
     final pipeline = ScrapePipeline(
       repository: repository,
       tmdbService: tmdb,
@@ -896,11 +806,7 @@ final class DetailTestHarness {
     );
     final effectiveExtractor =
         extractor ??
-        MainEpisodeFrameExtractor(
-          streamBridge: streamBridge,
-          gatewayFactory: gatewayFactory,
-          logStore: diagnosticLog,
-        );
+        MainEpisodeFrameExtractor(streamBridge: streamBridge, gatewayFactory: gatewayFactory, logStore: diagnosticLog);
     final backfill = MainEpisodeFrameBackfillService(
       repository: repository,
       photosStorage: photosStorage,
@@ -969,10 +875,7 @@ Widget wrapDetailTestApp({
           ? MaterialApp(
               theme: theme,
               localizationsDelegates: GlobalMaterialLocalizations.delegates,
-              supportedLocales: const <Locale>[
-                Locale('zh', 'CN'),
-                Locale('en', 'US'),
-              ],
+              supportedLocales: const <Locale>[Locale('zh', 'CN'), Locale('en', 'US')],
               home: child,
             )
           : Theme(
@@ -987,16 +890,9 @@ Widget wrapDetailTestApp({
                 child: WidgetsApp(
                   color: KonataTheme.cinemaObsidian,
                   localizationsDelegates: GlobalMaterialLocalizations.delegates,
-                  supportedLocales: const <Locale>[
-                    Locale('zh', 'CN'),
-                    Locale('en', 'US'),
-                  ],
-                  pageRouteBuilder:
-                      <T>(RouteSettings settings, WidgetBuilder builder) =>
-                          PageRouteBuilder<T>(
-                            settings: settings,
-                            pageBuilder: (ctx, _, _) => builder(ctx),
-                          ),
+                  supportedLocales: const <Locale>[Locale('zh', 'CN'), Locale('en', 'US')],
+                  pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) =>
+                      PageRouteBuilder<T>(settings: settings, pageBuilder: (ctx, _, _) => builder(ctx)),
                   home: child,
                 ),
               ),
@@ -1004,18 +900,12 @@ Widget wrapDetailTestApp({
     ),
   );
   if (dependencies != null) {
-    tree = ProviderScope(
-      overrides: [
-        featureDetailDependenciesProvider.overrideWithValue(dependencies),
-      ],
-      child: tree,
-    );
+    tree = ProviderScope(overrides: [featureDetailDependenciesProvider.overrideWithValue(dependencies)], child: tree);
   }
   return tree;
 }
 
 /// 测试专用可控假 `DetailManagedImageLoader`（任意请求均秒回 2x2 PNG 字节流）。
 ManagedImageLoader createStubImageLoader() {
-  return (String url, {int? targetWidth, TmdbImageSize? imageSize}) async =>
-      kMinimalValidPngBytes;
+  return (String url, {int? targetWidth, TmdbImageSize? imageSize}) async => kMinimalValidPngBytes;
 }

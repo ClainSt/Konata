@@ -125,29 +125,19 @@ class LibraryController extends ChangeNotifier {
   /// 全部可用压制组 / 字幕组标签（按自然拼音排序）。
   List<String> get availableReleaseGroups {
     if (_cachedReleaseGroups case final cached?) return cached;
-    final groups = <String>{
-      for (final item in _allVisibleItems) ...item.releaseGroups,
-    }.toList(growable: false);
+    final groups = <String>{for (final item in _allVisibleItems) ...item.releaseGroups}.toList(growable: false);
     groups.sort(ChinesePinyinCollator.compareNames);
     return _cachedReleaseGroups = List<String>.unmodifiable(groups);
   }
 
   /// 在桌面端非播放期且海报墙规模受控时启用有限离屏保活以优化滚动复用帧率。
-  bool get shouldEnableDesktopKeepAlive =>
-      !_videoPlaybackActive &&
-      _displayedItems.length <= desktopKeepAliveWorkLimit;
+  bool get shouldEnableDesktopKeepAlive => !_videoPlaybackActive && _displayedItems.length <= desktopKeepAliveWorkLimit;
 
   /// 开始监听本地数据库与领域事件总线，并立即执行首轮数据加载。
   void startWatching() {
-    _worksSub ??= databases.library.works.watchChanges().listen(
-      (_) => unawaited(reload()),
-    );
-    _workEventSub ??= eventBus.on<LibraryWorkChangedEvent>().listen(
-      (_) => unawaited(reload()),
-    );
-    _sourceEventSub ??= eventBus.on<MediaSourceChangedEvent>().listen(
-      (_) => unawaited(reload()),
-    );
+    _worksSub ??= databases.library.works.watchChanges().listen((_) => unawaited(reload()));
+    _workEventSub ??= eventBus.on<LibraryWorkChangedEvent>().listen((_) => unawaited(reload()));
+    _sourceEventSub ??= eventBus.on<MediaSourceChangedEvent>().listen((_) => unawaited(reload()));
     unawaited(reload());
   }
 
@@ -185,9 +175,7 @@ class LibraryController extends ChangeNotifier {
   void _applyLogoChanges(Map<String, Work> changes) {
     if (changes.isEmpty) return;
     if (_reviewWorks.any((work) => changes.containsKey(work.id))) {
-      _reviewWorks = List<Work>.unmodifiable(
-        _reviewWorks.map((work) => changes[work.id] ?? work),
-      );
+      _reviewWorks = List<Work>.unmodifiable(_reviewWorks.map((work) => changes[work.id] ?? work));
     }
     if (_allVisibleItems.any((item) => changes.containsKey(item.work.id))) {
       _allVisibleItems = List<WorkLibraryItem>.unmodifiable(
@@ -205,19 +193,13 @@ class LibraryController extends ChangeNotifier {
     try {
       final before = _readSnapshot();
       final previous = _loadedSnapshot;
-      if (before != null &&
-          previous != null &&
-          before.catalog == previous.catalog) {
+      if (before != null && previous != null && before.catalog == previous.catalog) {
         // 让本轮排队的写入先执行，再核对快照。保持显式刷新时的界面通知。
         await Future<void>.value();
         if (_disposed) return;
         final changes = before.cache == previous.cache
             ? null
-            : _repository.changedLogoNegatives(
-                _allVisibleItems
-                    .map((item) => item.work)
-                    .followedBy(_reviewWorks),
-              );
+            : _repository.changedLogoNegatives(_allVisibleItems.map((item) => item.work).followedBy(_reviewWorks));
         if (before == _readSnapshot()) {
           if (changes != null) _applyLogoChanges(changes);
           _loadedSnapshot = before;
@@ -239,25 +221,19 @@ class LibraryController extends ChangeNotifier {
       final mainIdsByWork = results[2] as Map<String, Set<String>>;
       final sources = results[3] as List<MediaSource>;
       final orderMetadata = databases.library.works.listOrderMetadata();
-      if (!ReleaseGroups.isLoaded &&
-          allVariants.any((variant) => variant.assetKind == AssetKind.video)) {
+      if (!ReleaseGroups.isLoaded && allVariants.any((variant) => variant.assetKind == AssetKind.video)) {
         await ReleaseGroups.prepare();
         if (_disposed) return;
       }
 
-      final sourcesById = <String, MediaSource>{
-        for (final s in sources) s.id: s,
-      };
+      final sourcesById = <String, MediaSource>{for (final s in sources) s.id: s};
       final variantsByWork = <String, List<MediaVariant>>{};
       for (final variant in allVariants) {
-        variantsByWork
-            .putIfAbsent(variant.workId, () => <MediaVariant>[])
-            .add(variant);
+        variantsByWork.putIfAbsent(variant.workId, () => <MediaVariant>[]).add(variant);
       }
       final rawWall = <WorkLibraryItem>[];
       for (final work in allWorks) {
-        final eligible =
-            work.scrapeStatus == ScrapeStatus.matched || work.isManualLocked;
+        final eligible = work.scrapeStatus == ScrapeStatus.matched || work.isManualLocked;
         if (!eligible) continue;
 
         final workVariants = variantsByWork[work.id] ?? const <MediaVariant>[];
@@ -273,10 +249,7 @@ class LibraryController extends ChangeNotifier {
 
       if (!ChinesePinyinCollator.isLoaded &&
           (_hasPinyinTitles(allWorks) ||
-              rawWall.any(
-                (item) =>
-                    item.releaseGroups.any(ChinesePinyinCollator.needsTable),
-              ))) {
+              rawWall.any((item) => item.releaseGroups.any(ChinesePinyinCollator.needsTable)))) {
         await ChinesePinyinCollator.prepare();
         if (_disposed) return;
       }
@@ -286,20 +259,12 @@ class LibraryController extends ChangeNotifier {
               !w.isManualLocked &&
               (w.scrapeStatus == ScrapeStatus.needsReview ||
                   (w.scrapeStatus == ScrapeStatus.unmatched &&
-                      (variantsByWork[w.id]?.any(
-                            (item) => item.assetKind == AssetKind.video,
-                          ) ??
-                          false))),
+                      (variantsByWork[w.id]?.any((item) => item.assetKind == AssetKind.video) ?? false))),
         ),
       );
       final visibleItems = annotateCrossSourceBadges(rawWall);
-      _insertionOrder = {
-        for (var i = 0; i < orderMetadata.length; i++)
-          orderMetadata[i].id.value: i,
-      };
-      _updatedAtByWorkId = <String, int>{
-        for (final rec in orderMetadata) rec.id.value: rec.updatedAtMs,
-      };
+      _insertionOrder = {for (var i = 0; i < orderMetadata.length; i++) orderMetadata[i].id.value: i};
+      _updatedAtByWorkId = <String, int>{for (final rec in orderMetadata) rec.id.value: rec.updatedAtMs};
       _sources = List<MediaSource>.unmodifiable(sources);
       _reviewWorks = reviewWorks;
       _allVisibleItems = List<WorkLibraryItem>.unmodifiable(visibleItems);
@@ -312,15 +277,12 @@ class LibraryController extends ChangeNotifier {
     } catch (error) {
       if (_disposed) return;
       _loadedSnapshot = null;
-      _readFailure = _hasSuccessfulRead
-          ? LibraryReadFailure.refresh
-          : LibraryReadFailure.initial;
+      _readFailure = _hasSuccessfulRead ? LibraryReadFailure.refresh : LibraryReadFailure.initial;
       diagnosticLog?.logEvent(
         subsystem: DiagnosticSubsystem.ui,
         code: 'library_reload_failed',
         severity: DiagnosticSeverity.error,
-        message:
-            '加载媒体库海报墙数据失败: ${DiagnosticTextSanitizer.redactForExport('$error')}',
+        message: '加载媒体库海报墙数据失败: ${DiagnosticTextSanitizer.redactForExport('$error')}',
         source: 'LibraryController.reload',
         context: <String, Object?>{'errorType': error.runtimeType.toString()},
       );
@@ -361,9 +323,7 @@ class LibraryController extends ChangeNotifier {
 
   /// 设置或清除按发行年份筛选条件。
   void setYearFilter(int? year) {
-    final next = year == null
-        ? _prefs.copyWith(clearYearFilter: true)
-        : _prefs.copyWith(yearFilter: year);
+    final next = year == null ? _prefs.copyWith(clearYearFilter: true) : _prefs.copyWith(yearFilter: year);
     _updatePrefs(next);
   }
 
@@ -420,15 +380,8 @@ class LibraryController extends ChangeNotifier {
     final previous = _prefs;
     _prefs = next;
     scopedPrefs.write(LibraryFilterPrefs.slice, next);
-    eventBus.publish(
-      PrefsSliceChangedEvent(
-        namespace: LibraryFilterPrefs.slice.namespace,
-        occurredAtMs: _nowMs(),
-      ),
-    );
-    if (directionOnly &&
-        identical(_prefs, next) &&
-        identical(previous, _reversiblePrefs)) {
+    eventBus.publish(PrefsSliceChangedEvent(namespace: LibraryFilterPrefs.slice.namespace, occurredAtMs: _nowMs()));
+    if (directionOnly && identical(_prefs, next) && identical(previous, _reversiblePrefs)) {
       // 搜索相关性分层不随方向反转，需用反转后的候选重新匹配。
       _replaceFilteredItems(_filteredSortedItems.reversed, reversible: true);
     } else {
@@ -446,10 +399,7 @@ class LibraryController extends ChangeNotifier {
     final byEntry = _prefs.sortMode == LibrarySortMode.libraryOrder;
     final placed = byEntry && _placeByEntryOrder(filtered);
     if (!placed) filtered.sort(_compareItems);
-    _replaceFilteredItems(
-      filtered,
-      reversible: placed || (byEntry && _hasStrictOrder(filtered)),
-    );
+    _replaceFilteredItems(filtered, reversible: placed || (byEntry && _hasStrictOrder(filtered)));
   }
 
   // 缺失的入库序号可能与首项并列，此时仍按原比较器处理，不反转并列项。
@@ -460,10 +410,7 @@ class LibraryController extends ChangeNotifier {
     return true;
   }
 
-  void _replaceFilteredItems(
-    Iterable<WorkLibraryItem> items, {
-    required bool reversible,
-  }) {
+  void _replaceFilteredItems(Iterable<WorkLibraryItem> items, {required bool reversible}) {
     _filteredSortedItems = List<WorkLibraryItem>.unmodifiable(items);
     _reversiblePrefs = reversible ? _prefs : null;
     _searchIndex = null;
@@ -507,15 +454,11 @@ class LibraryController extends ChangeNotifier {
       return false;
     }
     final targetGroup = _prefs.releaseGroupFilter;
-    if (targetGroup != null &&
-        targetGroup.isNotEmpty &&
-        !item.releaseGroups.contains(targetGroup)) {
+    if (targetGroup != null && targetGroup.isNotEmpty && !item.releaseGroups.contains(targetGroup)) {
       return false;
     }
     final targetSource = _prefs.sourceIdFilter;
-    if (targetSource != null &&
-        targetSource.isNotEmpty &&
-        !item.sourceIds.contains(targetSource)) {
+    if (targetSource != null && targetSource.isNotEmpty && !item.sourceIds.contains(targetSource)) {
       return false;
     }
     if (_prefs.onlyMultiSource && item.maxEpisodeVariantCount <= 1) {
@@ -534,10 +477,7 @@ class LibraryController extends ChangeNotifier {
         final bi = _insertionOrder[b.work.id] ?? 0;
         return asc ? ai.compareTo(bi) : bi.compareTo(ai);
       case LibrarySortMode.title:
-        primary = ChinesePinyinCollator.compareNames(
-          a.work.title,
-          b.work.title,
-        );
+        primary = ChinesePinyinCollator.compareNames(a.work.title, b.work.title);
         return asc ? primary : -primary;
       case LibrarySortMode.year:
         final ya = a.work.year;
@@ -603,9 +543,7 @@ class LibraryController extends ChangeNotifier {
       }
     }
 
-    final episodeCount = mainEpisodeIds.isEmpty
-        ? videoCount
-        : mainEpisodeIds.length;
+    final episodeCount = mainEpisodeIds.isEmpty ? videoCount : mainEpisodeIds.length;
     var maxEpVariants = 1;
     for (final videos in mainVideos.values) {
       // 单文件不可能产生多版本，只有同集存在多个文件时才收集版本证据。
@@ -625,9 +563,7 @@ class LibraryController extends ChangeNotifier {
       if (provenCount > maxEpVariants) maxEpVariants = provenCount;
     }
 
-    final primarySource = sourceIds.isNotEmpty
-        ? sourcesById[sourceIds.first]
-        : null;
+    final primarySource = sourceIds.isNotEmpty ? sourcesById[sourceIds.first] : null;
 
     return WorkLibraryItem(
       work: work,
@@ -641,9 +577,7 @@ class LibraryController extends ChangeNotifier {
     );
   }
 
-  static int _minimumDistinctEditions(
-    Iterable<_EditionGroupEvidence> editions,
-  ) {
+  static int _minimumDistinctEditions(Iterable<_EditionGroupEvidence> editions) {
     final both = <(String, String)>{};
     final releaseOnly = <String>{};
     final subtitleOnly = <String>{};
@@ -664,21 +598,16 @@ class LibraryController extends ChangeNotifier {
       releaseOnly.remove(release);
       subtitleOnly.remove(subtitle);
     }
-    return both.length +
-        (releaseOnly.length > subtitleOnly.length
-            ? releaseOnly.length
-            : subtitleOnly.length);
+    return both.length + (releaseOnly.length > subtitleOnly.length ? releaseOnly.length : subtitleOnly.length);
   }
 
   List<Work> _sortWorksByTitle(Iterable<Work> works) {
-    final list = works.toList(growable: false)
-      ..sort((a, b) => ChinesePinyinCollator.compareNames(a.title, b.title));
+    final list = works.toList(growable: false)..sort((a, b) => ChinesePinyinCollator.compareNames(a.title, b.title));
     return List<Work>.unmodifiable(list);
   }
 
   static bool _hasPinyinTitles(List<Work> works) =>
-      works.length > 1 &&
-      works.any((work) => ChinesePinyinCollator.needsTable(work.title));
+      works.length > 1 && works.any((work) => ChinesePinyinCollator.needsTable(work.title));
 
   @override
   void dispose() {
@@ -691,22 +620,10 @@ class LibraryController extends ChangeNotifier {
 }
 
 final class _EditionGroupEvidence {
-  static final _revisionSuffix = RegExp(
-    r'\s*(?:\[(?:v\d+|rev|remux|repack)\]|[\s_-]v\d+)$',
-  );
+  static final _revisionSuffix = RegExp(r'\s*(?:\[(?:v\d+|rev|remux|repack)\]|[\s_-]v\d+)$');
   static final _separators = RegExp(r'[\s._\-‐‑‒–—·]+');
   static final _wrapped = RegExp(r'^\[([^\[\]]+)\]$');
-  static const _unknown = {
-    '',
-    'unknown',
-    'na',
-    'n/a',
-    'null',
-    'none',
-    '未知',
-    '未识别',
-    '无',
-  };
+  static const _unknown = {'', 'unknown', 'na', 'n/a', 'null', 'none', '未知', '未识别', '无'};
   static const _languageOnly = {
     'chs',
     'cht',
@@ -748,13 +665,10 @@ final class _EditionGroupEvidence {
   static String? _normalizedGroup(String? raw) {
     if (raw == null) return null;
     final folded = String.fromCharCodes(
-      raw.runes.map(
-        (rune) => rune >= 0xff01 && rune <= 0xff5e ? rune - 0xfee0 : rune,
-      ),
+      raw.runes.map((rune) => rune >= 0xff01 && rune <= 0xff5e ? rune - 0xfee0 : rune),
     ).trim().toLowerCase();
     final stripped = folded.replaceFirst(_revisionSuffix, '').trim();
-    final group = (_wrapped.firstMatch(stripped)?.group(1) ?? stripped)
-        .replaceAll(_separators, '');
+    final group = (_wrapped.firstMatch(stripped)?.group(1) ?? stripped).replaceAll(_separators, '');
     return _unknown.contains(group) ? null : group;
   }
 }

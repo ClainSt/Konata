@@ -7,12 +7,7 @@ import 'package:test/test.dart';
 
 import '../support/test_helpers.dart';
 
-const _before = Work(
-  id: 'inflight',
-  title: '原作品',
-  folderTmdbHint: 73,
-  scrapeStatus: ScrapeStatus.needsReview,
-);
+const _before = Work(id: 'inflight', title: '原作品', folderTmdbHint: 73, scrapeStatus: ScrapeStatus.needsReview);
 
 const _manual = Work(
   id: 'inflight',
@@ -32,8 +27,7 @@ final class _Rename implements WorkArtworkStoragePort {
 
   final Future<void> Function(String id) onRename;
   @override
-  Future<void> renameWorkFolderIfNeeded(String workId, String newTitle) =>
-      onRename(workId);
+  Future<void> renameWorkFolderIfNeeded(String workId, String newTitle) => onRename(workId);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -45,11 +39,7 @@ ScrapePipeline _pipeline(
   WorkArtworkStoragePort? photos,
 }) {
   final client = KonataHttpClient(
-    config: const KonataNetworkConfig(
-      credential: 'fixture',
-      bangumiBackupApiBase: '',
-      tmdbBackupApiBase: '',
-    ),
+    config: const KonataNetworkConfig(credential: 'fixture', bangumiBackupApiBase: '', tmdbBackupApiBase: ''),
     scheduler: PriorityHttpScheduler(maxRetries: 0),
     httpClient: MockClient(handler),
   );
@@ -58,9 +48,8 @@ ScrapePipeline _pipeline(
     repository: repo,
     photosStorage: photos,
     tmdbService: TmdbService(httpClient: client),
-    gatewayBuilder: (source) async => scan
-        ? TestLocalSourceGateway(rootPath: source.location)
-        : throw StateError('重新匹配不应访问媒体源'),
+    gatewayBuilder: (source) async =>
+        scan ? TestLocalSourceGateway(rootPath: source.location) : throw StateError('重新匹配不应访问媒体源'),
     computeWorker: const ScrapeComputeWorker(useIsolate: false),
   );
 }
@@ -72,24 +61,13 @@ void main() {
       final repo = db.repository;
       final dir = await Directory.systemTemp.createTemp('konata_review_');
       addTearDown(() => dir.delete(recursive: true));
-      final source = MediaSource(
-        id: 'src',
-        kind: MediaSourceKind.local,
-        label: '隔离盘',
-        location: dir.path,
-      );
+      final source = MediaSource(id: 'src', kind: MediaSourceKind.local, label: '隔离盘', location: dir.path);
       await repo.upsertMediaSource(source);
       const path = '待确认电影/待确认电影.mkv';
       final file = File('${dir.path}/$path');
       await file.parent.create(recursive: true);
       await file.writeAsString('1');
-      await repo.upsertWork(
-        const Work(
-          id: 'w',
-          title: '待确认电影',
-          scrapeStatus: ScrapeStatus.needsReview,
-        ),
-      );
+      await repo.upsertWork(const Work(id: 'w', title: '待确认电影', scrapeStatus: ScrapeStatus.needsReview));
       await repo.upsertMediaVariant(
         const MediaVariant(
           id: 'file',
@@ -135,10 +113,7 @@ void main() {
       expect(renamed, isTrue);
       expect(result.phase, ScrapePhase.completed);
       expect(published, ['w']);
-      expect(
-        (await repo.getScrapeCandidates('w')).map((c) => c.tmdbId),
-        mode == '更新候选' ? [99] : isEmpty,
-      );
+      expect((await repo.getScrapeCandidates('w')).map((c) => c.tmdbId), mode == '更新候选' ? [99] : isEmpty);
     });
   }
 
@@ -181,11 +156,7 @@ void main() {
         isManualLocked: true,
       );
       await repo.upsertWork(existing);
-      final pipeline = _pipeline(
-        repo,
-        (req) async =>
-            jsonResponse({'id': 789, 'name': '母剧', 'vote_count': 40}),
-      );
+      final pipeline = _pipeline(repo, (req) async => jsonResponse({'id': 789, 'name': '母剧', 'vote_count': 40}));
       final result = await pipeline.rebindWorkToTmdb(
         existing.id,
         789,
@@ -211,17 +182,8 @@ void main() {
       final db = openTestScrapeDatabase();
       final repo = db.repository;
       await repo.upsertWork(sourceWork.copyWith(clearSeries: true));
-      final pipeline = _pipeline(
-        repo,
-        (req) async =>
-            jsonResponse({'id': 73, 'title': '另一部电影', 'vote_count': 25}),
-      );
-      final updated = await pipeline.rebindWorkToTmdb(
-        sourceWork.id,
-        73,
-        TmdbMediaType.movie,
-        resetManualLocks: reset,
-      );
+      final pipeline = _pipeline(repo, (req) async => jsonResponse({'id': 73, 'title': '另一部电影', 'vote_count': 25}));
+      final updated = await pipeline.rebindWorkToTmdb(sourceWork.id, 73, TmdbMediaType.movie, resetManualLocks: reset);
       final stored = (await repo.findWorkById(sourceWork.id))!;
       expect(stored.tmdbId, 73);
       expect(stored.bangumiId, isNull);
@@ -235,9 +197,7 @@ void main() {
       expect(stored.logoPath, isNull);
       expect(updated.bangumiId, isNull);
       expect(
-        db.bundle.library.engine
-            .select("SELECT canonical_key FROM works WHERE id='rebind'")
-            .single['canonical_key'],
+        db.bundle.library.engine.select("SELECT canonical_key FROM works WHERE id='rebind'").single['canonical_key'],
         'tmdb:movie:73:s0',
       );
     });
@@ -258,13 +218,7 @@ void main() {
   test('已有明确季号改季后不得以原季编号上报完播', () {
     final updated = ScrapeWorkPersister.mergeWorkWithLocks(
       existing: sourceWork,
-      candidate: const Work(
-        id: 'rebind',
-        title: '第三季',
-        tmdbId: 314,
-        tmdbMediaType: TmdbMediaType.tv,
-        matchedSeason: 3,
-      ),
+      candidate: const Work(id: 'rebind', title: '第三季', tmdbId: 314, tmdbMediaType: TmdbMediaType.tv, matchedSeason: 3),
     );
     expect(updated.bangumiId, isNull);
     expect(updated.bangumiScore, isNull);
@@ -313,11 +267,7 @@ void main() {
   });
   test('已人工锁定的艺术图和系列归属在重新绑定时继续保留', () {
     final updated = ScrapeWorkPersister.mergeWorkWithLocks(
-      existing: sourceWork.copyWith(
-        seriesLocked: true,
-        posterLocked: true,
-        portraitBackdropLocked: true,
-      ),
+      existing: sourceWork.copyWith(seriesLocked: true, posterLocked: true, portraitBackdropLocked: true),
       candidate: newMovie,
     );
     expect(updated.seriesId, sourceWork.seriesId);
@@ -330,16 +280,9 @@ void main() {
   for (final change in ['正常', '删除', '改绑']) {
     test('全库扫描等待详情时$change，其他作品照常写入', () async {
       final repo = openTestScrapeDatabase().repository;
-      final dir = await Directory.systemTemp.createTemp(
-        'konata_scan_conflict_',
-      );
+      final dir = await Directory.systemTemp.createTemp('konata_scan_conflict_');
       addTearDown(() => dir.delete(recursive: true));
-      final source = MediaSource(
-        id: 'src',
-        kind: MediaSourceKind.local,
-        label: '隔离盘',
-        location: dir.path,
-      );
+      final source = MediaSource(id: 'src', kind: MediaSourceKind.local, label: '隔离盘', location: dir.path);
       await repo.upsertMediaSource(source);
       const path = '原作品 {tmdbmovie-73}/原作品.mkv';
       for (final rel in [path, '另一部 {tmdbmovie-84}/另一部.mkv']) {
@@ -367,11 +310,7 @@ void main() {
           if (change == '删除') await repo.deleteWork(_before.id);
         }
         if (id == 73 || id == 84) {
-          return jsonResponse({
-            'id': id,
-            'title': id == 73 ? '旧响应' : '另一部',
-            'poster_path': '/$id.jpg',
-          });
+          return jsonResponse({'id': id, 'title': id == 73 ? '旧响应' : '另一部', 'poster_path': '/$id.jpg'});
         }
         return http.Response('', 404);
       }, scan: true);
@@ -397,37 +336,16 @@ void main() {
   for (final locked in [false, true]) {
     test('重新匹配无命中保留${locked ? "手动确认" : "已上墙"}的原绑定与分集', () async {
       final repo = openTestScrapeDatabase().repository;
-      final work = _manual.copyWith(
-        isManualLocked: locked,
-        metadataLocked: locked,
-      );
+      final work = _manual.copyWith(isManualLocked: locked, metadataLocked: locked);
       await repo.upsertWork(work);
-      const ep = Episode(
-        id: 'ep-stable',
-        workId: 'inflight',
-        seasonNumber: 1,
-        episodeNumber: 1,
-        title: '保留第一集',
-      );
+      const ep = Episode(id: 'ep-stable', workId: 'inflight', seasonNumber: 1, episodeNumber: 1, title: '保留第一集');
       await repo.upsertEpisode(ep);
       final before = (await repo.findWorkById(work.id))!;
-      final pipeline = _pipeline(
-        repo,
-        (_) async => jsonResponse({'results': <Object?>[], 'total_results': 0}),
-      );
-      final result = await pipeline.rematchReviewWork(
-        work.id,
-        expectedWork: before,
-      );
+      final pipeline = _pipeline(repo, (_) async => jsonResponse({'results': <Object?>[], 'total_results': 0}));
+      final result = await pipeline.rematchReviewWork(work.id, expectedWork: before);
       expect(result.outcome, RematchWorkOutcome.unmatched);
-      expect(
-        (await repo.findWorkById(work.id))!.scrapeStatus,
-        ScrapeStatus.matched,
-      );
-      expect(
-        (await repo.findWorkById(work.id))!.hasSameScrapeState(before),
-        isTrue,
-      );
+      expect((await repo.findWorkById(work.id))!.scrapeStatus, ScrapeStatus.matched);
+      expect((await repo.findWorkById(work.id))!.hasSameScrapeState(before), isTrue);
       expect(result.work!.hasSameScrapeState(before), isTrue);
       expect((await repo.getEpisodesByWork(work.id)).single.title, ep.title);
     });
@@ -435,17 +353,11 @@ void main() {
 
   test('没有其他编辑时正常匹配并保留手动选择的海报', () async {
     final repo = openTestScrapeDatabase().repository;
-    await repo.upsertWork(
-      _before.copyWith(posterPath: '/cover.jpg', posterLocked: true),
-    );
+    await repo.upsertWork(_before.copyWith(posterPath: '/cover.jpg', posterLocked: true));
     final pipeline = _pipeline(
       repo,
       (req) async => req.url.path.endsWith('/movie/73')
-          ? jsonResponse({
-              'id': 73,
-              'title': '远程片名',
-              'poster_path': '/remote.jpg',
-            })
+          ? jsonResponse({'id': 73, 'title': '远程片名', 'poster_path': '/remote.jpg'})
           : http.Response('', 404),
     );
     final result = await pipeline.rematchReviewWork(_before.id);
@@ -464,20 +376,13 @@ void main() {
     final pipeline = _pipeline(repo, (_) async => http.Response('', 429));
     final result = await pipeline.rematchReviewWork(_manual.id);
     expect(result.outcome, RematchWorkOutcome.networkError);
-    expect(
-      (await repo.findWorkById(_manual.id))!.hasSameScrapeState(before!),
-      isTrue,
-    );
+    expect((await repo.findWorkById(_manual.id))!.hasSameScrapeState(before!), isTrue);
   });
 
   test('后台补图等待期间手动更新作品时不会把旧编号写回', () async {
     final repo = openTestScrapeDatabase().repository;
     await repo.upsertWork(
-      _before.copyWith(
-        tmdbId: 73,
-        tmdbMediaType: TmdbMediaType.movie,
-        scrapeStatus: ScrapeStatus.matched,
-      ),
+      _before.copyWith(tmdbId: 73, tmdbMediaType: TmdbMediaType.movie, scrapeStatus: ScrapeStatus.matched),
     );
     var changed = false;
     final pipeline = _pipeline(repo, (req) async {
@@ -485,11 +390,7 @@ void main() {
         changed = true;
         await repo.upsertWork(_manual);
       }
-      return jsonResponse({
-        'id': 73,
-        'title': '旧片名',
-        'poster_path': '/old.jpg',
-      });
+      return jsonResponse({'id': 73, 'title': '旧片名', 'poster_path': '/old.jpg'});
     });
     try {
       await pipeline.autoBindOrBackfillWorkTmdb(_before.id);
@@ -524,11 +425,7 @@ void main() {
         Object? conflict;
         try {
           if (action == '手动重绑') {
-            await pipeline.rebindWorkToTmdb(
-              _before.id,
-              73,
-              TmdbMediaType.movie,
-            );
+            await pipeline.rebindWorkToTmdb(_before.id, 73, TmdbMediaType.movie);
           } else {
             await pipeline.rematchReviewWork(_before.id);
           }

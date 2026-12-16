@@ -1,14 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:engine_playback/engine_playback.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
-import '../data/data.dart';
-import '../state/state.dart';
+import '../data/audio_playback_models.dart';
+import '../state/audio_playback_controller.dart';
 
 part 'audio_playback_progress.dart';
 
@@ -80,9 +79,7 @@ class AudioPlaybackCapsule extends StatelessWidget {
       AudioLoopMode.shuffle => '随机播放',
     };
     final loopActive = snapshot.loopMode != AudioLoopMode.sequence;
-    final quickSidePanels = sidePanels
-        .where((panel) => panel.id != 'lyrics_control')
-        .toList(growable: false);
+    final quickSidePanels = sidePanels.where((panel) => panel.id != 'lyrics_control').toList(growable: false);
 
     if (compact) {
       return KonataGlassCapsule(
@@ -125,9 +122,7 @@ class AudioPlaybackCapsule extends StatelessWidget {
                   valueListenable: controller.playingListenable,
                   builder: (context, playing, _) => KonataCapsuleIconButton(
                     key: const ValueKey('audio_compact_play_pause_button'),
-                    icon: playing
-                        ? Icons.pause_rounded
-                        : Icons.play_arrow_rounded,
+                    icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                     tooltip: playing ? '暂停' : '继续播放',
                     color: p.textPrimary,
                     fixedSize: 46,
@@ -145,9 +140,7 @@ class AudioPlaybackCapsule extends StatelessWidget {
                   fixedSize: 40.0,
                 ),
                 KonataCapsuleIconButton(
-                  icon: isQueueOpen
-                      ? Icons.lyrics_outlined
-                      : Icons.queue_music_rounded,
+                  icon: isQueueOpen ? Icons.lyrics_outlined : Icons.queue_music_rounded,
                   tooltip: isQueueOpen ? '歌词' : '播放队列',
                   color: p.textSecondary,
                   showHoverBackground: false,
@@ -165,16 +158,12 @@ class AudioPlaybackCapsule extends StatelessWidget {
     final touch = platform != KonataPlatform.windows;
     final title = snapshot.currentItem?.title ?? '未选择音轨';
     final spec = snapshot.formattedAudioSpec;
-    final hasExtraActions =
-        quickSidePanels.isNotEmpty ||
-        onRelayToDesktop != null ||
-        onToggleDesktopMini != null;
+    final hasExtraActions = quickSidePanels.isNotEmpty || onRelayToDesktop != null || onToggleDesktopMini != null;
     return LayoutBuilder(
       builder: (context, constraints) {
         final gap = constraints.maxWidth < 640 ? 4.0 : 8.0;
         final controlsWidth = touch ? 256.0 : 229.0;
-        final metadataWidth =
-            constraints.maxWidth - 38 - controlsWidth - 3 * gap;
+        final metadataWidth = constraints.maxWidth - 38 - controlsWidth - 3 * gap;
         return KonataGlassCapsule(
           key: const ValueKey('salt_smoke_playback_capsule'),
           radius: 999,
@@ -211,11 +200,7 @@ class AudioPlaybackCapsule extends StatelessWidget {
                           key: const ValueKey('audio_track_heading_title'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: p.textPrimary,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          style: TextStyle(color: p.textPrimary, fontSize: 16, fontWeight: FontWeight.w700),
                         ),
                       ),
                     ),
@@ -251,22 +236,16 @@ class AudioPlaybackCapsule extends StatelessWidget {
                         const SizedBox(width: 6),
                         ValueListenableBuilder<bool>(
                           valueListenable: controller.playingListenable,
-                          builder: (context, playing, _) =>
-                              KonataCapsuleIconButton(
-                                key: const ValueKey(
-                                  'audio_desktop_play_pause_button',
-                                ),
-                                showHoverBackground: false,
-                                icon: playing
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                                tooltip: playing ? '暂停' : '播放',
-                                color: p.textPrimary,
-                                fixedSize: touch ? 48 : 40,
-                                size: 24,
-                                onTap: () =>
-                                    unawaited(controller.togglePlayPause()),
-                              ),
+                          builder: (context, playing, _) => KonataCapsuleIconButton(
+                            key: const ValueKey('audio_desktop_play_pause_button'),
+                            showHoverBackground: false,
+                            icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                            tooltip: playing ? '暂停' : '播放',
+                            color: p.textPrimary,
+                            fixedSize: touch ? 48 : 40,
+                            size: 24,
+                            onTap: () => unawaited(controller.togglePlayPause()),
+                          ),
                         ),
                         const SizedBox(width: 6),
                         KonataCapsuleIconButton(
@@ -279,9 +258,7 @@ class AudioPlaybackCapsule extends StatelessWidget {
                         ),
                         KonataCapsuleIconButton(
                           key: const ValueKey('audio_desktop_queue_button'),
-                          icon: isQueueOpen
-                              ? Icons.lyrics_outlined
-                              : Icons.queue_music_rounded,
+                          icon: isQueueOpen ? Icons.lyrics_outlined : Icons.queue_music_rounded,
                           tooltip: isQueueOpen ? '歌词' : '播放队列',
                           color: p.textPrimary,
                           fixedSize: touch ? 48 : 34,
@@ -295,10 +272,8 @@ class AudioPlaybackCapsule extends StatelessWidget {
                             builder: (context, level, _) => KonataVolumeControl(
                               volume: level.volume / 100.0,
                               isMuted: level.isMuted,
-                              onVolumeChanged: (v) =>
-                                  unawaited(controller.setVolume(v * 100.0)),
-                              onToggleMute: () =>
-                                  unawaited(controller.toggleMute()),
+                              onVolumeChanged: (v) => unawaited(controller.setVolume(v * 100.0)),
+                              onToggleMute: () => unawaited(controller.toggleMute()),
                             ),
                           ),
                       ],
@@ -318,13 +293,10 @@ class AudioPlaybackCapsule extends StatelessWidget {
                                   children: [
                                     for (final panel in quickSidePanels)
                                       KonataCapsuleIconButton(
-                                        icon: KonataIconRegistry.resolve(
-                                          panel.iconKey,
-                                        ),
+                                        icon: KonataIconRegistry.resolve(panel.iconKey),
                                         tooltip: panel.label,
                                         color: p.textSecondary,
-                                        highlighted:
-                                            activeSidePanelId == panel.id,
+                                        highlighted: activeSidePanelId == panel.id,
                                         size: 18,
                                         fixedSize: touch ? 48 : 34,
                                         onTap: () => onOpenSidePanel(panel),
@@ -342,15 +314,10 @@ class AudioPlaybackCapsule extends StatelessWidget {
                                       KonataCapsuleIconButton(
                                         icon: snapshot.layoutDesktopMiniWindow
                                             ? Icons.open_in_full_rounded
-                                            : Icons
-                                                  .picture_in_picture_alt_rounded,
-                                        tooltip:
-                                            snapshot.layoutDesktopMiniWindow
-                                            ? '恢复窗口'
-                                            : '桌面小窗',
+                                            : Icons.picture_in_picture_alt_rounded,
+                                        tooltip: snapshot.layoutDesktopMiniWindow ? '恢复窗口' : '桌面小窗',
                                         color: p.textSecondary,
-                                        highlighted:
-                                            snapshot.layoutDesktopMiniWindow,
+                                        highlighted: snapshot.layoutDesktopMiniWindow,
                                         size: 18,
                                         fixedSize: 34,
                                         onTap: onToggleDesktopMini,
@@ -366,9 +333,7 @@ class AudioPlaybackCapsule extends StatelessWidget {
                                 child: KonataSpecBadge(
                                   key: const ValueKey('audio_format_badge'),
                                   label: spec,
-                                  highlighted: snapshot
-                                      .audiophilePlan
-                                      .safetyLimiterEngaged,
+                                  highlighted: snapshot.audiophilePlan.safetyLimiterEngaged,
                                 ),
                               ),
                             ),

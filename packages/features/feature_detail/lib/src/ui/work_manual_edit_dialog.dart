@@ -84,70 +84,45 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
     _yearCtrl.text = work.year?.toString() ?? '';
     _overviewCtrl.text = work.overview ?? '';
 
-    final epById = <String, Episode>{
-      for (final ep in widget.bundle.episodes) ep.id: ep,
-    };
-    _mappingRows =
-        [
-          for (final variant in widget.bundle.variants)
-            if (variant.workId == work.id &&
-                variant.assetKind == AssetKind.video)
-              () {
-                final ep = variant.episodeId != null
-                    ? epById[variant.episodeId]
-                    : null;
-                final category = ep?.category ?? EpisodeCategory.main;
-                final seasonNumber =
-                    ep?.seasonNumber ??
-                    (category == EpisodeCategory.extra
-                        ? 0
-                        : (work.matchedSeason ?? 1));
-                final episodeNumber = ep?.episodeNumber ?? 0;
-                final extraType = ep?.extraType ?? ExtraKind.sp;
-                return EditableFileMappingRow(
-                  variant: variant,
-                  category: category,
-                  seasonNumber: seasonNumber,
-                  episodeNumber: episodeNumber,
-                  episodeNumberEnd: ep?.episodeNumberEnd,
-                  extraType: extraType,
-                  recognizedExtraLabel: category == EpisodeCategory.extra
-                      ? (ep?.title ?? '')
-                      : '',
-                  isTmdbSpecial:
-                      category == EpisodeCategory.extra &&
-                      seasonNumber == 0 &&
-                      extraType == ExtraKind.sp,
-                );
-              }(),
-        ]..sort(
-          (a, b) => a.variant.relativePath.toLowerCase().compareTo(
-            b.variant.relativePath.toLowerCase(),
-          ),
-        );
+    final epById = <String, Episode>{for (final ep in widget.bundle.episodes) ep.id: ep};
+    _mappingRows = [
+      for (final variant in widget.bundle.variants)
+        if (variant.workId == work.id && variant.assetKind == AssetKind.video)
+          () {
+            final ep = variant.episodeId != null ? epById[variant.episodeId] : null;
+            final category = ep?.category ?? EpisodeCategory.main;
+            final seasonNumber =
+                ep?.seasonNumber ?? (category == EpisodeCategory.extra ? 0 : (work.matchedSeason ?? 1));
+            final episodeNumber = ep?.episodeNumber ?? 0;
+            final extraType = ep?.extraType ?? ExtraKind.sp;
+            return EditableFileMappingRow(
+              variant: variant,
+              category: category,
+              seasonNumber: seasonNumber,
+              episodeNumber: episodeNumber,
+              episodeNumberEnd: ep?.episodeNumberEnd,
+              extraType: extraType,
+              recognizedExtraLabel: category == EpisodeCategory.extra ? (ep?.title ?? '') : '',
+              isTmdbSpecial: category == EpisodeCategory.extra && seasonNumber == 0 && extraType == ExtraKind.sp,
+            );
+          }(),
+    ]..sort((a, b) => a.variant.relativePath.toLowerCase().compareTo(b.variant.relativePath.toLowerCase()));
 
     final initialEpisodeId = widget.initialMappingEpisodeId;
     if (initialEpisodeId != null) {
       _selectedVariantIds.addAll(
-        _mappingRows
-            .where((row) => row.variant.episodeId == initialEpisodeId)
-            .map((row) => row.variant.id),
+        _mappingRows.where((row) => row.variant.episodeId == initialEpisodeId).map((row) => row.variant.id),
       );
       // 选中的文件排在前面，打开时无需再次搜索长列表。
       _mappingRows.sort((a, b) {
         final aSelected = _selectedVariantIds.contains(a.variant.id);
         final bSelected = _selectedVariantIds.contains(b.variant.id);
         if (aSelected != bSelected) return aSelected ? -1 : 1;
-        return a.variant.relativePath.toLowerCase().compareTo(
-          b.variant.relativePath.toLowerCase(),
-        );
+        return a.variant.relativePath.toLowerCase().compareTo(b.variant.relativePath.toLowerCase());
       });
     }
 
-    _suppDrafts = [
-      for (final item in widget.bundle.editableSupplementaryItems)
-        SupplementaryScopeDraft(item: item),
-    ];
+    _suppDrafts = [for (final item in widget.bundle.editableSupplementaryItems) SupplementaryScopeDraft(item: item)];
   }
 
   @override
@@ -328,9 +303,7 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final work = widget.bundle.work;
-    final hasLockedMappings = widget.bundle.variants.any(
-      (v) => v.workId == work.id && v.mappingLocked,
-    );
+    final hasLockedMappings = widget.bundle.variants.any((v) => v.workId == work.id && v.mappingLocked);
 
     return KonataGlassDialog(
       width: 760,
@@ -338,13 +311,8 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
       title: '编辑信息与文件映射 · ${work.title}',
       onClose: _saving ? null : () => Navigator.of(context).pop(false),
       actions: [
-        if (work.metadataLocked &&
-            (work.tmdbId != null || work.bangumiId != null))
-          KonataPillButton.ghost(
-            label: '恢复元数据自动抓取',
-            compact: true,
-            onPressed: _saving ? null : _resetMetadataLock,
-          ),
+        if (work.metadataLocked && (work.tmdbId != null || work.bangumiId != null))
+          KonataPillButton.ghost(label: '恢复元数据自动抓取', compact: true, onPressed: _saving ? null : _resetMetadataLock),
         KonataPillButton.ghost(
           label: '取消',
           compact: true,
@@ -366,18 +334,9 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
             selected: _section,
             onChanged: (next) => setState(() => _section = next),
             options: [
-              const KonataSegmentOption(
-                value: WorkManualEditSection.metadata,
-                label: '基础元数据',
-              ),
-              KonataSegmentOption(
-                value: WorkManualEditSection.mappings,
-                label: '分集映射 (${_mappingRows.length})',
-              ),
-              KonataSegmentOption(
-                value: WorkManualEditSection.supplementary,
-                label: '系列共享 (${_suppDrafts.length})',
-              ),
+              const KonataSegmentOption(value: WorkManualEditSection.metadata, label: '基础元数据'),
+              KonataSegmentOption(value: WorkManualEditSection.mappings, label: '分集映射 (${_mappingRows.length})'),
+              KonataSegmentOption(value: WorkManualEditSection.supplementary, label: '系列共享 (${_suppDrafts.length})'),
             ],
           ),
           const SizedBox(height: 12),
@@ -422,44 +381,24 @@ class _WorkManualEditDialogState extends State<WorkManualEditDialog> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            KonataSoftTextField(
-              controller: _titleCtrl,
-              label: '主展示标题',
-              hintText: '输入作品中文或常用显示名称',
-            ),
+            KonataSoftTextField(controller: _titleCtrl, label: '主展示标题', hintText: '输入作品中文或常用显示名称'),
             const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
                   flex: 3,
-                  child: KonataSoftTextField(
-                    controller: _originalTitleCtrl,
-                    label: '原始标题',
-                    hintText: '日文/英文原名（可选）',
-                  ),
+                  child: KonataSoftTextField(controller: _originalTitleCtrl, label: '原始标题', hintText: '日文/英文原名（可选）'),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: KonataSoftTextField(
-                    controller: _yearCtrl,
-                    label: '首播年份',
-                    hintText: '例如 2024',
-                  ),
+                  child: KonataSoftTextField(controller: _yearCtrl, label: '首播年份', hintText: '例如 2024'),
                 ),
               ],
             ),
             const SizedBox(height: 12),
-            KonataSoftTextField(
-              controller: _overviewCtrl,
-              label: '作品剧情简介',
-              hintText: '输入或修正剧情简介...',
-              maxLines: 6,
-            ),
+            KonataSoftTextField(controller: _overviewCtrl, label: '作品剧情简介', hintText: '输入或修正剧情简介...', maxLines: 6),
             const SizedBox(height: 10),
-            Text(
-              '保存基础元数据修改将自动锁定对应字段，防止后续全库重刮覆盖。',
-              style: KonataTheme.captionStyle(p).copyWith(color: p.textMuted),
-            ),
+            Text('保存基础元数据修改将自动锁定对应字段，防止后续全库重刮覆盖。', style: KonataTheme.captionStyle(p).copyWith(color: p.textMuted)),
           ],
         ),
       ),

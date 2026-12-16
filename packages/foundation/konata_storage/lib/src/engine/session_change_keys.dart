@@ -11,10 +11,8 @@ final class SessionChangeKeys {
   int _offset = 0;
 
   /// 只接受经过真实表结构校验的单列文本主键。遇到未知格式时终止整个事务。
-  static Set<({String table, String key})> read(
-    Uint8List bytes,
-    Map<String, ({int columns, int primary})> tables,
-  ) => SessionChangeKeys._(bytes)._read(tables);
+  static Set<({String table, String key})> read(Uint8List bytes, Map<String, ({int columns, int primary})> tables) =>
+      SessionChangeKeys._(bytes)._read(tables);
 
   static const _header = 0x54;
   static const _insert = 0x12;
@@ -22,9 +20,7 @@ final class SessionChangeKeys {
   static const _delete = 0x09;
   static const _text = 3;
 
-  Set<({String table, String key})> _read(
-    Map<String, ({int columns, int primary})> tables,
-  ) {
+  Set<({String table, String key})> _read(Map<String, ({int columns, int primary})> tables) {
     final keys = <({String table, String key})>{};
     while (_offset < _bytes.length) {
       if (_byte() != _header) throw StateError('双库事务变化集表头无效');
@@ -37,9 +33,7 @@ final class SessionChangeKeys {
       _offset = end + 1;
       final table = tables[name];
       if (table == null) throw StateError('双库事务修改了不支持的用户状态表');
-      if (count != table.columns ||
-          table.primary < 0 ||
-          table.primary >= count) {
+      if (count != table.columns || table.primary < 0 || table.primary >= count) {
         throw StateError('双库事务变化集列数与实际表结构不符');
       }
       for (var i = 0; i < count; i++) {
@@ -66,12 +60,7 @@ final class SessionChangeKeys {
     return keys;
   }
 
-  String? _record(
-    int count,
-    int primary, {
-    required bool update,
-    bool after = false,
-  }) {
+  String? _record(int count, int primary, {required bool update, bool after = false}) {
     String? key;
     for (var i = 0; i < count; i++) {
       final type = _byte();

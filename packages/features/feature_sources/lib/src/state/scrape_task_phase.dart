@@ -28,281 +28,92 @@ enum ScrapeTaskStage {
 ///
 /// 由 `SourceScrapeController` 驱动并在状态切换时通知监听方；UI 与测试可直接基于
 /// Dart 3 穷尽式模式匹配消费具体子状态。
-sealed class ScrapeTaskPhase {
+sealed class ScrapeTaskPhase extends ScrapeSnapshot {
   /// 构造扫库任务阶段基类。
   const ScrapeTaskPhase({
-    this.sourceId,
-    this.sourceLabel = '',
-    this.currentItemName = '',
-    this.scannedDirectories = 0,
-    this.foundFiles = 0,
-    this.totalWorks = 0,
-    this.processedWorks = 0,
-    this.performance,
-    this.matchedWorks = 0,
-    this.reviewWorks = 0,
-    this.unmatchedWorks = 0,
-    this.easyWorks = 0,
-    this.mediumWorks = 0,
-    this.hardWorks = 0,
-    this.hardRescuedWorks = 0,
-    this.currentDifficulty,
-    this.lastMatchedTitle,
-    this.selectedRoots = const <String>[],
-    this.folderVideoCounts = const <String, int>{},
-    this.completedFolders = const <String>{},
-    this.cancelRequested = false,
-    this.errorMessage,
+    super.sourceId,
+    super.sourceLabel,
+    super.currentItemName,
+    super.scannedDirectories,
+    super.foundFiles,
+    super.totalWorks,
+    super.processedWorks,
+    super.performance,
+    super.matchedWorks,
+    super.reviewWorks,
+    super.unmatchedWorks,
+    super.easyWorks,
+    super.mediumWorks,
+    super.hardWorks,
+    super.hardRescuedWorks,
+    super.currentDifficulty,
+    super.lastMatchedTitle,
+    super.selectedRoots,
+    super.folderVideoCounts,
+    super.completedFolders,
+    super.cancelRequested,
+    super.errorMessage,
   });
 
-  /// 从底层 `ScrapeProgress` 快照构造对应的强类型阶段实例。
-  factory ScrapeTaskPhase.fromProgress(ScrapeProgress progress) {
-    return switch (progress.phase) {
-      ScrapePhase.idle => const ScrapeIdlePhase(),
-      ScrapePhase.scanning || ScrapePhase.grouping => ScrapeScanningPhase(
-        sourceId: progress.sourceId,
-        sourceLabel: progress.sourceLabel,
-        currentItemName: progress.currentItemName,
-        scannedDirectories: progress.scannedDirectories,
-        foundFiles: progress.foundFiles,
-        totalWorks: progress.totalWorks,
-        selectedRoots: progress.selectedRoots,
-        folderVideoCounts: progress.folderVideoCounts,
-        completedFolders: progress.completedFolders,
-        cancelRequested: progress.cancelRequested,
-        isGrouping: progress.phase == ScrapePhase.grouping,
-      ),
-      ScrapePhase.scraping => ScrapeRunningPhase(
-        sourceId: progress.sourceId,
-        sourceLabel: progress.sourceLabel,
-        currentItemName: progress.currentItemName,
-        scannedDirectories: progress.scannedDirectories,
-        foundFiles: progress.foundFiles,
-        totalWorks: progress.totalWorks,
-        processedWorks: progress.processedWorks,
-        performance: progress.performance,
-        matchedWorks: progress.matchedWorks,
-        reviewWorks: progress.reviewWorks,
-        unmatchedWorks: progress.unmatchedWorks,
-        easyWorks: progress.easyWorks,
-        mediumWorks: progress.mediumWorks,
-        hardWorks: progress.hardWorks,
-        hardRescuedWorks: progress.hardRescuedWorks,
-        currentDifficulty: progress.currentDifficulty,
-        lastMatchedTitle: progress.lastMatchedTitle,
-        selectedRoots: progress.selectedRoots,
-        folderVideoCounts: progress.folderVideoCounts,
-        completedFolders: progress.completedFolders,
-        cancelRequested: progress.cancelRequested,
-      ),
-      ScrapePhase.completed => ScrapeCompletedPhase(
-        errorMessage: progress.errorMessage,
-        sourceId: progress.sourceId,
-        sourceLabel: progress.sourceLabel,
-        currentItemName: progress.currentItemName,
-        scannedDirectories: progress.scannedDirectories,
-        foundFiles: progress.foundFiles,
-        totalWorks: progress.totalWorks,
-        processedWorks: progress.processedWorks,
-        performance: progress.performance,
-        matchedWorks: progress.matchedWorks,
-        reviewWorks: progress.reviewWorks,
-        unmatchedWorks: progress.unmatchedWorks,
-        easyWorks: progress.easyWorks,
-        mediumWorks: progress.mediumWorks,
-        hardWorks: progress.hardWorks,
-        hardRescuedWorks: progress.hardRescuedWorks,
-        lastMatchedTitle: progress.lastMatchedTitle,
-        selectedRoots: progress.selectedRoots,
-        folderVideoCounts: progress.folderVideoCounts,
-        completedFolders: progress.completedFolders,
-      ),
-      ScrapePhase.cancelled => ScrapeCancelledPhase(
-        sourceId: progress.sourceId,
-        sourceLabel: progress.sourceLabel,
-        currentItemName: progress.currentItemName,
-        scannedDirectories: progress.scannedDirectories,
-        foundFiles: progress.foundFiles,
-        totalWorks: progress.totalWorks,
-        processedWorks: progress.processedWorks,
-        performance: progress.performance,
-        matchedWorks: progress.matchedWorks,
-        reviewWorks: progress.reviewWorks,
-        unmatchedWorks: progress.unmatchedWorks,
-        easyWorks: progress.easyWorks,
-        mediumWorks: progress.mediumWorks,
-        hardWorks: progress.hardWorks,
-        hardRescuedWorks: progress.hardRescuedWorks,
-        lastMatchedTitle: progress.lastMatchedTitle,
-        selectedRoots: progress.selectedRoots,
-        folderVideoCounts: progress.folderVideoCounts,
-        completedFolders: progress.completedFolders,
-        errorMessage: progress.errorMessage,
-      ),
-      ScrapePhase.failed => ScrapeFailedPhase(
-        sourceId: progress.sourceId,
-        sourceLabel: progress.sourceLabel,
-        currentItemName: progress.currentItemName,
-        scannedDirectories: progress.scannedDirectories,
-        foundFiles: progress.foundFiles,
-        totalWorks: progress.totalWorks,
-        processedWorks: progress.processedWorks,
-        performance: progress.performance,
-        matchedWorks: progress.matchedWorks,
-        reviewWorks: progress.reviewWorks,
-        unmatchedWorks: progress.unmatchedWorks,
-        easyWorks: progress.easyWorks,
-        mediumWorks: progress.mediumWorks,
-        hardWorks: progress.hardWorks,
-        hardRescuedWorks: progress.hardRescuedWorks,
-        lastMatchedTitle: progress.lastMatchedTitle,
-        selectedRoots: progress.selectedRoots,
-        folderVideoCounts: progress.folderVideoCounts,
-        completedFolders: progress.completedFolders,
-        errorMessage: progress.errorMessage ?? '扫库过程发生未知错误',
-      ),
-    };
-  }
+  // 只复制刮削与终态共用的统计。取消标记、实时难度与错误说明由目标阶段选择保留。
+  ScrapeTaskPhase._work(
+    ScrapeSnapshot progress, {
+    String? sourceId,
+    String? sourceLabel,
+    super.currentDifficulty,
+    super.cancelRequested,
+    super.errorMessage,
+  }) : super(
+         sourceId: sourceId ?? progress.sourceId,
+         sourceLabel: sourceLabel ?? progress.sourceLabel,
+         currentItemName: progress.currentItemName,
+         scannedDirectories: progress.scannedDirectories,
+         foundFiles: progress.foundFiles,
+         totalWorks: progress.totalWorks,
+         processedWorks: progress.processedWorks,
+         performance: progress.performance,
+         matchedWorks: progress.matchedWorks,
+         reviewWorks: progress.reviewWorks,
+         unmatchedWorks: progress.unmatchedWorks,
+         easyWorks: progress.easyWorks,
+         mediumWorks: progress.mediumWorks,
+         hardWorks: progress.hardWorks,
+         hardRescuedWorks: progress.hardRescuedWorks,
+         lastMatchedTitle: progress.lastMatchedTitle,
+         selectedRoots: progress.selectedRoots,
+         folderVideoCounts: progress.folderVideoCounts,
+         completedFolders: progress.completedFolders,
+       );
 
-  static final RegExp _edgeSlashes = RegExp(r'^/+|/+$');
-
-  /// 当前正在处理的媒体源 ID。
-  final String? sourceId;
-
-  /// 当前正在处理的媒体源显示名称。
-  final String sourceLabel;
-
-  /// 当前正在扫描的目录或正在刮削的作品名。
-  final String currentItemName;
-
-  /// 已扫描目录数。
-  final int scannedDirectories;
-
-  /// 已发现的媒体文件总数。
-  final int foundFiles;
-
-  /// 归组待刮削的作品总数。
-  final int totalWorks;
-
-  /// 已处理完毕的作品数。
-  final int processedWorks;
-  final ScrapePerformance? performance;
-
-  /// 自动高置信匹配的作品数。
-  final int matchedWorks;
-
-  /// 进入待人工复核的作品数。
-  final int reviewWorks;
-
-  /// 未能匹配任何元数据的作品数。
-  final int unmatchedWorks;
-
-  /// 识别为「简单」档位的作品数。
-  final int easyWorks;
-
-  /// 识别为「中等」档位的作品数。
-  final int mediumWorks;
-
-  /// 识别为「困难」档位的作品数。
-  final int hardWorks;
-
-  /// 困难档位中由联合纠偏救回的作品数。
-  final int hardRescuedWorks;
-
-  /// 当前正在处理条目的难度档位。
-  final MatchDifficulty? currentDifficulty;
-
-  /// 最近一次成功匹配的中文或标准标题。
-  final String? lastMatchedTitle;
-
-  /// 本轮扫描勾选的子目录集合。
-  final List<String> selectedRoots;
-
-  /// 已发现的各目录视频计数快照。
-  final Map<String, int> folderVideoCounts;
-
-  /// 已完成处理或已复用的目录路径集合。
-  final Set<String> completedFolders;
-
-  /// 是否已触发取消指令（任务正在收尾退出）。
-  final bool cancelRequested;
-
-  /// 异常中止时的中文错误原因。
-  final String? errorMessage;
+  /// 从底层进度快照构造对应的强类型任务阶段。
+  factory ScrapeTaskPhase.fromProgress(ScrapeProgress progress) => switch (progress.phase) {
+    ScrapePhase.idle => const ScrapeIdlePhase(),
+    ScrapePhase.scanning ||
+    ScrapePhase.grouping => ScrapeScanningPhase._scan(progress, isGrouping: progress.phase == ScrapePhase.grouping),
+    ScrapePhase.scraping => ScrapeRunningPhase._running(progress),
+    ScrapePhase.completed => ScrapeCompletedPhase._completed(progress),
+    ScrapePhase.cancelled => ScrapeCancelledPhase._cancelled(progress, errorMessage: progress.errorMessage),
+    ScrapePhase.failed => ScrapeFailedPhase._failed(progress),
+  };
 
   /// 当前阶段枚举标识。
   ScrapeTaskStage get stage;
 
   /// 任务是否正在运行（横幅应展示实时进度与取消按钮）。
   bool get isActive =>
-      stage == ScrapeTaskStage.checkingIndex ||
-      stage == ScrapeTaskStage.scanning ||
-      stage == ScrapeTaskStage.running;
+      stage == ScrapeTaskStage.checkingIndex || stage == ScrapeTaskStage.scanning || stage == ScrapeTaskStage.running;
 
   /// 任务是否已进入终态。
   bool get isTerminal =>
-      stage == ScrapeTaskStage.completed ||
-      stage == ScrapeTaskStage.cancelled ||
-      stage == ScrapeTaskStage.failed;
-
-  /// 按目录层级排序后的已遍历目录路径列表。
-  List<String> get visitedFolders {
-    final list = folderVideoCounts.keys.toList()..sort();
-    return list;
-  }
-
-  /// 本次扫描已发现的纯视频文件总数。
-  int get totalVideos {
-    var sum = 0;
-    for (final v in folderVideoCounts.values) {
-      sum += v;
-    }
-    return sum;
-  }
-
-  /// 统计指定勾选子目录树下累计发现的视频文件数。
-  int videosUnderRoot(String root) {
-    final norm = root.trim().replaceAll('\\', '/').replaceAll(_edgeSlashes, '');
-    if (norm.isEmpty) return totalVideos;
-    var sum = 0;
-    folderVideoCounts.forEach((folder, count) {
-      final f = folder
-          .trim()
-          .replaceAll('\\', '/')
-          .replaceAll(_edgeSlashes, '');
-      if (f == norm || f.startsWith('$norm/')) {
-        sum += count;
-      }
-    });
-    return sum;
-  }
-
-  /// 整体完成进度比例（无确定总数时返回 `null` 以显示不定长进度条）。
-  double? get progressRatio {
-    if (stage == ScrapeTaskStage.completed) return 1.0;
-    if (totalWorks <= 0) return null;
-    return (processedWorks / totalWorks).clamp(0.0, 1.0);
-  }
-
-  /// 兼容进度条百分比计算（无确定总数时返回 `0.0`）。
-  double get fraction {
-    if (stage == ScrapeTaskStage.completed) return 1.0;
-    if (totalWorks <= 0) return 0.0;
-    return (processedWorks / totalWorks).clamp(0.0, 1.0);
-  }
+      stage == ScrapeTaskStage.completed || stage == ScrapeTaskStage.cancelled || stage == ScrapeTaskStage.failed;
 
   /// 横幅与详情共同使用独立状态，不拼接媒体源名称、统计或错误细节。
   String get statusLabel => switch (this) {
     ScrapeIdlePhase() => '当前无活动扫描任务',
     ScrapeCheckingIndexPhase(:final statusMessage) => statusMessage,
-    ScrapeScanningPhase(:final isGrouping) =>
-      isGrouping ? '正在整理作品归组' : '正在扫描目录',
+    ScrapeScanningPhase(:final isGrouping) => isGrouping ? '正在整理作品归组' : '正在扫描目录',
     ScrapeRunningPhase() =>
-      cancelRequested
-          ? '正在取消扫描'
-          : (totalWorks > 0 && processedWorks >= totalWorks
-                ? '正在整理系列归组'
-                : '正在刮削'),
+      cancelRequested ? '正在取消扫描' : (totalWorks > 0 && processedWorks >= totalWorks ? '正在整理系列归组' : '正在刮削'),
     ScrapeCompletedPhase() => '扫描完成',
     ScrapeCancelledPhase() => '扫描已取消',
     ScrapeFailedPhase() => '扫描失败',
@@ -321,10 +132,8 @@ sealed class ScrapeTaskPhase {
         totalWorks > 0
             ? '进度 $processedWorks / $totalWorks · ${currentItemName.isEmpty ? "正在处理" : currentItemName}'
             : currentItemName,
-      ScrapeCompletedPhase() =>
-        '共 $totalWorks 部 · 已匹配 $matchedWorks · 待复核 $reviewWorks · 未匹配 $unmatchedWorks',
-      ScrapeCancelledPhase() =>
-        '已处理 $processedWorks / $totalWorks 部（已保存进度随时可继续）',
+      ScrapeCompletedPhase() => '共 $totalWorks 部 · 已匹配 $matchedWorks · 待复核 $reviewWorks · 未匹配 $unmatchedWorks',
+      ScrapeCancelledPhase() => '已处理 $processedWorks / $totalWorks 部（已保存进度随时可继续）',
       ScrapeFailedPhase(:final errorMessage) => errorMessage ?? '扫库发生未知错误',
     };
   }
@@ -373,6 +182,24 @@ final class ScrapeScanningPhase extends ScrapeTaskPhase {
     this.isGrouping = false,
   });
 
+  ScrapeScanningPhase._scan(ScrapeSnapshot progress, {required this.isGrouping, bool? cancelRequested})
+    : super(
+        sourceId: progress.sourceId,
+        sourceLabel: progress.sourceLabel,
+        currentItemName: progress.currentItemName,
+        scannedDirectories: progress.scannedDirectories,
+        foundFiles: progress.foundFiles,
+        totalWorks: progress.totalWorks,
+        selectedRoots: progress.selectedRoots,
+        folderVideoCounts: progress.folderVideoCounts,
+        completedFolders: progress.completedFolders,
+        cancelRequested: cancelRequested ?? progress.cancelRequested,
+      );
+
+  /// 取消时保留扫描目录与归组状态。
+  ScrapeScanningPhase withCancelRequested() =>
+      ScrapeScanningPhase._scan(this, isGrouping: isGrouping, cancelRequested: true);
+
   /// 是否处于后台 Isolate 归组与词法解析阶段。
   final bool isGrouping;
 
@@ -410,32 +237,14 @@ final class ScrapeRunningPhase extends ScrapeTaskPhase {
   @override
   ScrapeTaskStage get stage => ScrapeTaskStage.running;
 
-  /// 复制并标记已发起取消请求（保留已有进度统计）。
-  ScrapeRunningPhase withCancelRequested() {
-    return ScrapeRunningPhase(
-      sourceId: sourceId,
-      sourceLabel: sourceLabel,
-      currentItemName: currentItemName,
-      scannedDirectories: scannedDirectories,
-      foundFiles: foundFiles,
-      totalWorks: totalWorks,
-      processedWorks: processedWorks,
-      performance: performance,
-      matchedWorks: matchedWorks,
-      reviewWorks: reviewWorks,
-      unmatchedWorks: unmatchedWorks,
-      easyWorks: easyWorks,
-      mediumWorks: mediumWorks,
-      hardWorks: hardWorks,
-      hardRescuedWorks: hardRescuedWorks,
-      currentDifficulty: currentDifficulty,
-      lastMatchedTitle: lastMatchedTitle,
-      selectedRoots: selectedRoots,
-      folderVideoCounts: folderVideoCounts,
-      completedFolders: completedFolders,
-      cancelRequested: true,
-    );
-  }
+  ScrapeRunningPhase._running(super.progress, {bool? cancelRequested})
+    : super._work(
+        currentDifficulty: progress.currentDifficulty,
+        cancelRequested: cancelRequested ?? progress.cancelRequested,
+      );
+
+  /// 取消时仍需显示已有的匹配统计。
+  ScrapeRunningPhase withCancelRequested() => ScrapeRunningPhase._running(this, cancelRequested: true);
 }
 
 /// 扫描正常完成阶段。
@@ -463,6 +272,11 @@ final class ScrapeCompletedPhase extends ScrapeTaskPhase {
     super.folderVideoCounts,
     super.completedFolders,
   });
+
+  ScrapeCompletedPhase._completed(ScrapeProgress super.progress) : super._work(errorMessage: progress.errorMessage);
+
+  @override
+  double get progressRatio => 1.0;
 
   @override
   ScrapeTaskStage get stage => ScrapeTaskStage.completed;
@@ -494,6 +308,13 @@ final class ScrapeCancelledPhase extends ScrapeTaskPhase {
     super.errorMessage,
   });
 
+  ScrapeCancelledPhase._cancelled(super.progress, {super.sourceId, super.sourceLabel, super.errorMessage})
+    : super._work();
+
+  /// 收到取消请求时保留当前任务进度，忽略异步返回的旧失败原因。
+  ScrapeCancelledPhase.fromTask(ScrapeTaskPhase task, MediaSource source)
+    : this._cancelled(task, sourceId: source.id, sourceLabel: source.label);
+
   @override
   ScrapeTaskStage get stage => ScrapeTaskStage.cancelled;
 }
@@ -523,6 +344,9 @@ final class ScrapeFailedPhase extends ScrapeTaskPhase {
     super.completedFolders,
     required String super.errorMessage,
   });
+
+  ScrapeFailedPhase._failed(ScrapeProgress super.progress)
+    : super._work(errorMessage: progress.errorMessage ?? '扫库过程发生未知错误');
 
   @override
   ScrapeTaskStage get stage => ScrapeTaskStage.failed;

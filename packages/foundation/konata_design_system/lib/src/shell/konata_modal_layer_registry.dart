@@ -8,8 +8,7 @@ class KonataModalLayerRegistry extends ChangeNotifier {
   /// 创建模态路由层级注册表。
   KonataModalLayerRegistry();
 
-  final LinkedHashSet<OverlayRoute<dynamic>> _modalRoutes =
-      LinkedHashSet<OverlayRoute<dynamic>>();
+  final LinkedHashSet<OverlayRoute<dynamic>> _modalRoutes = LinkedHashSet<OverlayRoute<dynamic>>();
   bool _disposed = false;
 
   /// 由宿主根 Navigator 注册，覆盖不使用公共弹窗组件的标准模态路由。
@@ -17,17 +16,12 @@ class KonataModalLayerRegistry extends ChangeNotifier {
 
   /// 退场动画期间遮罩仍有效，直到路由实际完成才释放浮层。
   bool get hasActiveModal =>
-      !_disposed &&
-      _modalRoutes.any(
-        (route) => route.navigator != null && route.overlayEntries.isNotEmpty,
-      );
+      !_disposed && _modalRoutes.any((route) => route.navigator != null && route.overlayEntries.isNotEmpty);
 
   /// 当前已登记且仍处于挂载态的模态路由列表。
   List<OverlayRoute<dynamic>> routesFor(NavigatorState navigator) {
     if (_disposed) return const <OverlayRoute<dynamic>>[];
-    return _modalRoutes
-        .where((r) => r.navigator == navigator && r.overlayEntries.isNotEmpty)
-        .toList(growable: false);
+    return _modalRoutes.where((r) => r.navigator == navigator && r.overlayEntries.isNotEmpty).toList(growable: false);
   }
 
   /// 登记一个活跃模态路由，并在其进退场动画状态跃迁与结束时同步层级。
@@ -43,8 +37,7 @@ class KonataModalLayerRegistry extends ChangeNotifier {
             unregisterRoute(route);
             return;
           }
-          if (status == AnimationStatus.completed ||
-              status == AnimationStatus.reverse) {
+          if (status == AnimationStatus.completed || status == AnimationStatus.reverse) {
             notifyListeners();
           }
         }
@@ -123,11 +116,7 @@ final class _ModalLayerObserver extends NavigatorObserver {
 
 /// 模态存在时只停用外层浮层的绘制和交互，保留内部组件及会话状态。
 class KonataModalOverlayGate extends StatefulWidget {
-  const KonataModalOverlayGate({
-    super.key,
-    required this.registry,
-    required this.child,
-  });
+  const KonataModalOverlayGate({super.key, required this.registry, required this.child});
 
   final KonataModalLayerRegistry registry;
   final Widget child;
@@ -190,25 +179,18 @@ class _KonataModalOverlayGateState extends State<KonataModalOverlayGate> {
 /// 向子树提供 [KonataModalLayerRegistry] 的纯 Flutter 作用域（0 Riverpod 依赖）。
 class KonataModalLayerScope extends InheritedWidget {
   /// 创建模态层级注册表作用域。
-  const KonataModalLayerScope({
-    super.key,
-    required this.registry,
-    required super.child,
-  });
+  const KonataModalLayerScope({super.key, required this.registry, required super.child});
 
   /// 模态层级资源供路由访问，层级监听由悬浮窗直接管理。
   final KonataModalLayerRegistry registry;
 
   /// 读取最近的 [KonataModalLayerRegistry]（无订阅副作用，未挂载时返回 `null`）。
   static KonataModalLayerRegistry? maybeOf(BuildContext context) {
-    return context
-        .getInheritedWidgetOfExactType<KonataModalLayerScope>()
-        ?.registry;
+    return context.getInheritedWidgetOfExactType<KonataModalLayerScope>()?.registry;
   }
 
   @override
-  bool updateShouldNotify(KonataModalLayerScope oldWidget) =>
-      !identical(registry, oldWidget.registry);
+  bool updateShouldNotify(KonataModalLayerScope oldWidget) => !identical(registry, oldWidget.registry);
 }
 
 /// 在弹窗、底部抽屉与弹出菜单根节点自动向 [KonataModalLayerRegistry] 登记所属 `ModalRoute` 的轻量作用域。
@@ -231,9 +213,7 @@ class _KonataModalRouteScopeState extends State<KonataModalRouteScope> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final modalRoute = ModalRoute.of(context);
-    if (modalRoute != null &&
-        modalRoute is! PageRoute &&
-        !identical(modalRoute, _registeredRoute)) {
+    if (modalRoute != null && modalRoute is! PageRoute && !identical(modalRoute, _registeredRoute)) {
       final registry = KonataModalLayerScope.maybeOf(context);
       _registeredRoute = modalRoute;
       _registry = registry;
@@ -264,14 +244,12 @@ class KonataRootRouteObserver extends NavigatorObserver {
 
   final ValueChanged<bool> _onSubRouteChanged;
   final List<Route<dynamic>> _activeRoutes = <Route<dynamic>>[];
-  final LinkedHashSet<Route<dynamic>> _exitingModalRoutes =
-      LinkedHashSet<Route<dynamic>>();
+  final LinkedHashSet<Route<dynamic>> _exitingModalRoutes = LinkedHashSet<Route<dynamic>>();
   final List<VoidCallback> _stackListeners = <VoidCallback>[];
   int _nonRootPageCount = 0;
 
   /// 当前根路由栈上有序的 `PageRoute` 列表。
-  List<Route<dynamic>> get pageRoutes =>
-      _activeRoutes.whereType<PageRoute<dynamic>>().toList(growable: false);
+  List<Route<dynamic>> get pageRoutes => _activeRoutes.whereType<PageRoute<dynamic>>().toList(growable: false);
 
   /// 当前根路由栈上有序的非页面模态路由列表（含退场动画期间尚未卸载遮罩的弹窗路由）。
   List<Route<dynamic>> get modalRoutes {
@@ -282,8 +260,7 @@ class KonataRootRouteObserver extends NavigatorObserver {
       }
     }
     for (final r in _exitingModalRoutes) {
-      final stillAnimatingOut =
-          r is TransitionRoute<dynamic> && r.animation?.isDismissed == false;
+      final stillAnimatingOut = r is TransitionRoute<dynamic> && r.animation?.isDismissed == false;
       if (stillAnimatingOut && !result.contains(r)) {
         result.add(r);
       }
@@ -324,8 +301,7 @@ class KonataRootRouteObserver extends NavigatorObserver {
         _notifyStackListeners();
         return;
       }
-      if (status == AnimationStatus.completed ||
-          status == AnimationStatus.reverse) {
+      if (status == AnimationStatus.completed || status == AnimationStatus.reverse) {
         _notifyStackListeners();
       }
     }

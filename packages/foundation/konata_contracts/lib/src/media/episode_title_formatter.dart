@@ -34,8 +34,7 @@ abstract final class EpisodeTitleFormatter {
       return false;
     }
     if (workMediaType == TmdbMediaType.movie) {
-      return episodeNumber == null ||
-          (mainEpisodeCount == 1 && episodeNumber <= 1);
+      return episodeNumber == null || (mainEpisodeCount == 1 && episodeNumber <= 1);
     }
     if (seasonNumber == 0 && mainEpisodeCount == 1) {
       return true;
@@ -96,9 +95,7 @@ abstract final class EpisodeTitleFormatter {
       }
       final numStr = episodeNumber?.toString().padLeft(2, '0');
       if (extraType != null) {
-        return numStr == null
-            ? extraType.name.toUpperCase()
-            : '${extraType.name.toUpperCase()} $numStr';
+        return numStr == null ? extraType.name.toUpperCase() : '${extraType.name.toUpperCase()} $numStr';
       }
       return numStr == null ? '特典' : '特典 $numStr';
     }
@@ -111,9 +108,7 @@ abstract final class EpisodeTitleFormatter {
       workMediaType: workMediaType,
       mainEpisodeCount: mainEpisodeCount,
     )) {
-      if (rawTitle != null &&
-          rawTitle.isNotEmpty &&
-          !isGenericEpisodePlaceholder(rawTitle)) {
+      if (rawTitle != null && rawTitle.isNotEmpty && !isGenericEpisodePlaceholder(rawTitle)) {
         return rawTitle;
       }
       final trimmedWork = workTitle?.trim();
@@ -131,12 +126,8 @@ abstract final class EpisodeTitleFormatter {
     }
     final epNumStr = formatEpisodeNumberLabel(episodeNumber, episodeNumberEnd);
     final useSeasonTag = showSeasonPrefix && seasonNumber > 0;
-    if (rawTitle != null &&
-        rawTitle.isNotEmpty &&
-        !isGenericEpisodePlaceholder(rawTitle)) {
-      return useSeasonTag
-          ? 'S${seasonNumber}E$epNumStr · $rawTitle'
-          : '$epNumStr · $rawTitle';
+    if (rawTitle != null && rawTitle.isNotEmpty && !isGenericEpisodePlaceholder(rawTitle)) {
+      return useSeasonTag ? 'S${seasonNumber}E$epNumStr · $rawTitle' : '$epNumStr · $rawTitle';
     }
     return useSeasonTag ? 'S$seasonNumber 第 $epNumStr 话' : '第 $epNumStr 话';
   }
@@ -183,8 +174,7 @@ abstract final class EpisodeTitleFormatter {
     int? mainEpisodeCount,
   }) {
     final rawTitle = episodeTitle.trim();
-    final isValidTitle =
-        rawTitle.isNotEmpty && !RegExp(r'\bnull\b').hasMatch(rawTitle);
+    final isValidTitle = rawTitle.isNotEmpty && !RegExp(r'\bnull\b').hasMatch(rawTitle);
 
     if (isAudioRecord) {
       if (isValidTitle) {
@@ -203,9 +193,7 @@ abstract final class EpisodeTitleFormatter {
       return '特典';
     }
 
-    final isSingleMain =
-        workMediaType == TmdbMediaType.movie ||
-        (mainEpisodeCount == 1 && episodeNumber == null);
+    final isSingleMain = workMediaType == TmdbMediaType.movie || (mainEpisodeCount == 1 && episodeNumber == null);
     if (isSingleMain) {
       if (isValidTitle && !isGenericEpisodePlaceholder(rawTitle)) {
         return rawTitle;
@@ -222,9 +210,7 @@ abstract final class EpisodeTitleFormatter {
         return rawTitle;
       }
       final trimmedWork = workTitle?.trim();
-      return (trimmedWork != null && trimmedWork.isNotEmpty)
-          ? trimmedWork
-          : '未分集';
+      return (trimmedWork != null && trimmedWork.isNotEmpty) ? trimmedWork : '未分集';
     }
     final epNumStr = episodeNumber.toString().padLeft(2, '0');
     if (isValidTitle && !isGenericEpisodePlaceholder(rawTitle)) {
@@ -283,9 +269,7 @@ abstract final class EpisodeTitleFormatter {
         }
         return trimmedWork;
       }
-      if (rawEpTitle != null &&
-          rawEpTitle.isNotEmpty &&
-          !isGenericEpisodePlaceholder(rawEpTitle)) {
+      if (rawEpTitle != null && rawEpTitle.isNotEmpty && !isGenericEpisodePlaceholder(rawEpTitle)) {
         return rawEpTitle;
       }
     } else {
@@ -337,18 +321,12 @@ abstract final class EpisodeTitleFormatter {
   static String _cleanAudioHistoryTitle(String raw) {
     var text = raw.trim();
     text = text.replaceFirst(
-      RegExp(
-        r'\.(?:flac|mp3|wav|m4a|aac|ogg|opus|ape|alac|tak|tta|dsf|dff|mka|wma)$',
-        caseSensitive: false,
-      ),
+      RegExp(r'\.(?:flac|mp3|wav|m4a|aac|ogg|opus|ape|alac|tak|tta|dsf|dff|mka|wma)$', caseSensitive: false),
       '',
     );
     final stripped = text
         .replaceFirst(
-          RegExp(
-            r'^(?:(?:disc|cd)?\s*\d{1,2}\s*[-_.]\s*)?\d{1,3}\s*(?:[.\-_·:：、]+|\s+)\s*',
-            caseSensitive: false,
-          ),
+          RegExp(r'^(?:(?:disc|cd)?\s*\d{1,2}\s*[-_.]\s*)?\d{1,3}\s*(?:[.\-_·:：、]+|\s+)\s*', caseSensitive: false),
           '',
         )
         .trim();

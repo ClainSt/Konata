@@ -15,8 +15,7 @@ class _ChaptersSectionState extends State<_ChaptersSection> {
   late int _activeIndex;
 
   int _resolveActiveIndex() {
-    final seconds =
-        widget.controller.positionNotifier.value.inMicroseconds / 1e6;
+    final seconds = widget.controller.positionNotifier.value.inMicroseconds / 1e6;
     final chapters = widget.state.chapters;
     for (var i = chapters.length - 1; i >= 0; i--) {
       if (seconds >= chapters[i].startSeconds) return i;
@@ -56,12 +55,7 @@ class _ChaptersSectionState extends State<_ChaptersSection> {
   Widget build(BuildContext context) {
     final chapters = widget.state.chapters;
     if (chapters.isEmpty) {
-      return Center(
-        child: Text(
-          '当前视频未嵌入章节标记',
-          style: KonataTheme.bodyLabelStyle(context.palette),
-        ),
-      );
+      return Center(child: Text('当前视频未嵌入章节标记', style: KonataTheme.bodyLabelStyle(context.palette)));
     }
     return KonataDraggableScrollbar(
       builder: (_, scrollController) => ListView.separated(
@@ -73,9 +67,7 @@ class _ChaptersSectionState extends State<_ChaptersSection> {
           final chapter = chapters[index];
           return _TrackSelectionRow(
             key: ValueKey('video_chapter_${chapter.index}'),
-            title: chapter.title.trim().isEmpty
-                ? '章节 ${index + 1}'
-                : chapter.title.trim(),
+            title: chapter.title.trim().isEmpty ? '章节 ${index + 1}' : chapter.title.trim(),
             badge: PlaybackFormatters.formatMediaDuration(chapter.startSeconds),
             icon: Icons.bookmark_outline_rounded,
             selected: index == _activeIndex,
@@ -119,25 +111,16 @@ class _TrackSelectionRow extends StatelessWidget {
             radius: KonataTheme.radiusTile,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             enableHover: true,
-            backgroundColor: selected
-                ? KonataPlaybackTokens.activePillBg(p)
-                : null,
-            borderColor: selected
-                ? KonataPlaybackTokens.activeGlassBorder(p)
-                : null,
+            backgroundColor: selected ? KonataPlaybackTokens.activePillBg(p) : null,
+            borderColor: selected ? KonataPlaybackTokens.activeGlassBorder(p) : null,
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                minHeight: KonataAdaptiveTokens.isAndroid
-                    ? KonataAdaptiveTokens.touchTarget - 20
-                    : 18,
+                minHeight: KonataAdaptiveTokens.isAndroid ? KonataAdaptiveTokens.touchTarget - 20 : 18,
               ),
               child: Row(
                 children: [
                   Icon(
-                    icon ??
-                        (selected
-                            ? Icons.radio_button_checked_rounded
-                            : Icons.radio_button_unchecked_rounded),
+                    icon ?? (selected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded),
                     size: 16,
                     color: selected ? p.textPrimary : p.textMuted,
                   ),
@@ -149,9 +132,7 @@ class _TrackSelectionRow extends StatelessWidget {
                         palette: p,
                         color: p.textPrimary,
                         fontSize: KonataTheme.fontSizeBodySm,
-                        fontWeight: selected
-                            ? FontWeight.w600
-                            : FontWeight.w400,
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                       ),
                     ),
                   ),
@@ -188,9 +169,7 @@ class _PlaybackValueStepper extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      Expanded(
-        child: Text(label, style: KonataTheme.bodyLabelStyle(context.palette)),
-      ),
+      Expanded(child: Text(label, style: KonataTheme.bodyLabelStyle(context.palette))),
       KonataCapsuleIconButton(
         icon: Icons.remove_circle_outline_rounded,
         tooltip: '减少$label',

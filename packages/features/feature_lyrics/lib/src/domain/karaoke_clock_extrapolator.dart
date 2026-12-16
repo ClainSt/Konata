@@ -30,11 +30,7 @@ class KaraokeClockExtrapolator {
   bool get isSoftCorrecting => _correctionRemainingSeconds > 1e-6;
 
   /// 立即硬对齐至指定媒体位置并清空残余柔性纠偏（用于首帧初始化、切行、暂停与跳转）。
-  double snapTo(
-    double positionSeconds, {
-    required double clockSeconds,
-    double playbackRate = 1.0,
-  }) {
+  double snapTo(double positionSeconds, {required double clockSeconds, double playbackRate = 1.0}) {
     _currentPositionSeconds = positionSeconds;
     _lastClockSeconds = clockSeconds;
     _playbackRate = playbackRate > 0 ? playbackRate : 1.0;
@@ -81,22 +77,14 @@ class KaraokeClockExtrapolator {
   }) {
     final safeRate = playbackRate > 0 ? playbackRate : 1.0;
     if (!_initialized || !isPlaying || forceSnap) {
-      return snapTo(
-        reportedPositionSeconds,
-        clockSeconds: clockSeconds,
-        playbackRate: safeRate,
-      );
+      return snapTo(reportedPositionSeconds, clockSeconds: clockSeconds, playbackRate: safeRate);
     }
 
     advanceTo(clockSeconds);
     _playbackRate = safeRate;
     final error = reportedPositionSeconds - _currentPositionSeconds;
     if (error.abs() >= softCorrectionThresholdSeconds) {
-      return snapTo(
-        reportedPositionSeconds,
-        clockSeconds: clockSeconds,
-        playbackRate: safeRate,
-      );
+      return snapTo(reportedPositionSeconds, clockSeconds: clockSeconds, playbackRate: safeRate);
     }
     if (error.abs() <= 0.001) {
       _correctionRemainingSeconds = 0.0;
@@ -105,14 +93,9 @@ class KaraokeClockExtrapolator {
     }
 
     final maxDelta = safeRate * maxSoftRateDeltaRatio;
-    final rateDelta = (error / softCorrectionWindowSeconds).clamp(
-      -maxDelta,
-      maxDelta,
-    );
+    final rateDelta = (error / softCorrectionWindowSeconds).clamp(-maxDelta, maxDelta);
     _correctionRateDelta = rateDelta;
-    _correctionRemainingSeconds = rateDelta.abs() > 1e-6
-        ? (error.abs() / rateDelta.abs())
-        : 0.0;
+    _correctionRemainingSeconds = rateDelta.abs() > 1e-6 ? (error.abs() / rateDelta.abs()) : 0.0;
     return _currentPositionSeconds;
   }
 }

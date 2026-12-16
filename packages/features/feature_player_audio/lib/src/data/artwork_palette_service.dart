@@ -94,11 +94,7 @@ class ArtworkAuroraPalette {
 }
 
 /// 纯 `Isolate` 像素聚类算法：将缩放后的 `RGBA8888` 缓冲区按 12 色相桶统计并生成平衡流光色板。
-ArtworkAuroraPalette clusterAuroraPaletteArgb(
-  Uint8List rgbaBytes,
-  int width,
-  int height,
-) {
+ArtworkAuroraPalette clusterAuroraPaletteArgb(Uint8List rgbaBytes, int width, int height) {
   if (rgbaBytes.lengthInBytes < 4 || width <= 0 || height <= 0) {
     return ArtworkAuroraPalette.fallback;
   }
@@ -204,14 +200,7 @@ ArtworkAuroraPalette clusterAuroraPaletteArgb(
       targetMaxLuma: 0.62,
     );
   } else {
-    primaryArgb = _tuneAuroraRgb(
-      avgR,
-      avgG,
-      avgB,
-      targetMinSat: 0.26,
-      targetMinLuma: 0.32,
-      targetMaxLuma: 0.56,
-    );
+    primaryArgb = _tuneAuroraRgb(avgR, avgG, avgB, targetMinSat: 0.26, targetMinLuma: 0.32, targetMaxLuma: 0.56);
   }
 
   var secondaryBin = -1;
@@ -219,10 +208,7 @@ ArtworkAuroraPalette clusterAuroraPaletteArgb(
   if (primaryBin >= 0) {
     for (var b = 0; b < binCount; b++) {
       if (binWeight[b] <= 0) continue;
-      final dist = math.min(
-        (b - primaryBin).abs(),
-        binCount - (b - primaryBin).abs(),
-      );
+      final dist = math.min((b - primaryBin).abs(), binCount - (b - primaryBin).abs());
       if (dist < 2) continue;
       final score = binWeight[b] * (0.7 + dist * 0.22);
       if (score > bestSecScore) {
@@ -283,22 +269,10 @@ ArtworkAuroraPalette clusterAuroraPaletteArgb(
     );
   }
 
-  final qTopLeft = tuneQuadrant(
-    0,
-    _rotateHueAndDarken(primaryArgb, -12.0, 0.72),
-  );
-  final qTopRight = tuneQuadrant(
-    1,
-    _rotateHueAndDarken(secondaryArgb, 18.0, 0.74),
-  );
-  final qBottomLeft = tuneQuadrant(
-    2,
-    _rotateHueAndDarken(primaryArgb, 28.0, 0.62),
-  );
-  final qBottomRight = tuneQuadrant(
-    3,
-    _rotateHueAndDarken(secondaryArgb, -24.0, 0.68),
-  );
+  final qTopLeft = tuneQuadrant(0, _rotateHueAndDarken(primaryArgb, -12.0, 0.72));
+  final qTopRight = tuneQuadrant(1, _rotateHueAndDarken(secondaryArgb, 18.0, 0.74));
+  final qBottomLeft = tuneQuadrant(2, _rotateHueAndDarken(primaryArgb, 28.0, 0.62));
+  final qBottomRight = tuneQuadrant(3, _rotateHueAndDarken(secondaryArgb, -24.0, 0.68));
 
   return ArtworkAuroraPalette(
     primaryArgb: primaryArgb,
@@ -420,26 +394,17 @@ int _hslToArgb(double h, double s, double l) {
 }
 
 /// 从编码图片字节高效解码缩略帧并在后台线程完成聚类的工具函数。
-Future<ArtworkAuroraPalette> extractAuroraPaletteInIsolate(
-  Uint8List encodedImageBytes,
-) async {
+Future<ArtworkAuroraPalette> extractAuroraPaletteInIsolate(Uint8List encodedImageBytes) async {
   if (encodedImageBytes.isEmpty) return ArtworkAuroraPalette.fallback;
   ui.Codec? codec;
   ui.Image? image;
   try {
-    codec = await ui.instantiateImageCodec(
-      encodedImageBytes,
-      targetWidth: 48,
-      targetHeight: 48,
-    );
+    codec = await ui.instantiateImageCodec(encodedImageBytes, targetWidth: 48, targetHeight: 48);
     final frame = await codec.getNextFrame();
     image = frame.image;
     final byteData = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
     if (byteData == null) return ArtworkAuroraPalette.fallback;
-    final rgba = byteData.buffer.asUint8List(
-      byteData.offsetInBytes,
-      byteData.lengthInBytes,
-    );
+    final rgba = byteData.buffer.asUint8List(byteData.offsetInBytes, byteData.lengthInBytes);
     final w = image.width;
     final h = image.height;
     return await Isolate.run(() => clusterAuroraPaletteArgb(rgba, w, h));
@@ -469,25 +434,24 @@ class ArtworkPaletteCache {
   }
 
   /// 获取或后台提炼封面流光色板，相同键的并发提取仅执行一次。
-  Future<ArtworkAuroraPalette> getOrExtract(
-    String cacheKey,
-    Uint8List encodedBytes,
-  ) {
+  Future<ArtworkAuroraPalette> getOrExtract(String cacheKey, Uint8List encodedBytes) {
     final cached = peek(cacheKey);
     if (cached != null) return Future.value(cached);
 
     final pending = _inFlight[cacheKey];
     if (pending != null) return pending;
 
-    final future = extractAuroraPaletteInIsolate(encodedBytes).then((palette) {
-      if (_cache.length >= maxEntries) {
-        _cache.remove(_cache.keys.first);
-      }
-      _cache[cacheKey] = palette;
-      return palette;
-    }).whenComplete(() {
-      _inFlight.remove(cacheKey);
-    });
+    final future = extractAuroraPaletteInIsolate(encodedBytes)
+        .then((palette) {
+          if (_cache.length >= maxEntries) {
+            _cache.remove(_cache.keys.first);
+          }
+          _cache[cacheKey] = palette;
+          return palette;
+        })
+        .whenComplete(() {
+          _inFlight.remove(cacheKey);
+        });
     _inFlight[cacheKey] = future;
     return future;
   }

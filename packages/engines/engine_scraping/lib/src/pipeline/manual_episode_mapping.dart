@@ -23,8 +23,7 @@ final class ManualEpisodeMapping {
   /// 以提交时的文件记录为准，保留解析期间补齐的编码、字幕等字段。
   List<MediaVariant> applyTo(List<MediaVariant> current) => [
     for (final v in current)
-      if (_byVariant[v.id] case final id?)
-        v.copyWith(episodeId: id, mappingLocked: true, workLocked: true),
+      if (_byVariant[v.id] case final id?) v.copyWith(episodeId: id, mappingLocked: true, workLocked: true),
   ];
 
   /// 明确指定的映射优先。自动补号必须跳过文件中已声明的集号与合并区间。
@@ -49,50 +48,37 @@ final class ManualEpisodeMapping {
     }
     final reserved = previousEpisodes.keys.toSet();
     final generated = <String, String>{};
-    String allocate(String seed) => generated.putIfAbsent(
-      seed,
-      () => ScrapeWorkPersister.reserveEpisodeId(reserved, seed),
-    );
+    String allocate(String seed) =>
+        generated.putIfAbsent(seed, () => ScrapeWorkPersister.reserveEpisodeId(reserved, seed));
     final groups = _partitionVideosForManualBind(
       videos,
       workTitle: work.title,
       forcedMainVariantIds: customSlots?.keys.toSet() ?? const {},
     );
     final pure = work.tmdbId == null;
-    final sameSubject =
-        work.bangumiId != null && work.bangumiId == previous.bangumiId;
+    final sameSubject = work.bangumiId != null && work.bangumiId == previous.bangumiId;
     final sameSeason =
         !pure &&
         previous.tmdbId == work.tmdbId &&
         previous.tmdbMediaType == work.tmdbMediaType &&
         previous.matchedSeason == work.matchedSeason;
     final tmdbByNumber = {
-      for (final ep in season?.episodes ?? const <TmdbEpisodeDetail>[])
-        (ep.seasonNumber, ep.episodeNumber): ep,
+      for (final ep in season?.episodes ?? const <TmdbEpisodeDetail>[]) (ep.seasonNumber, ep.episodeNumber): ep,
     };
-    var main = bangumiEpisodes
-        .where((item) => item.type == 0)
-        .toList(growable: false);
+    var main = bangumiEpisodes.where((item) => item.type == 0).toList(growable: false);
     if (main.isEmpty && (pure || work.matchedSeason == 0)) {
-      main = bangumiEpisodes
-          .where((item) => item.type == 1)
-          .toList(growable: false);
+      main = bangumiEpisodes.where((item) => item.type == 1).toList(growable: false);
     }
     final byNumber = BangumiEpisodeEntry.indexByNumber(main);
     final base = startEpisodeNumber;
     final defaultSeason = work.matchedSeason ?? 1;
-    final useParsed =
-        pure || work.tmdbMediaType == TmdbMediaType.tv && defaultSeason > 0;
+    final useParsed = pure || work.tmdbMediaType == TmdbMediaType.tv && defaultSeason > 0;
     final parsedNumbers = [
       for (final entry in groups.mains)
-        if (useParsed &&
-            (entry.parsed.episode ?? 0) > 0 &&
-            customSlots?[entry.variant.id] == null)
+        if (useParsed && (entry.parsed.episode ?? 0) > 0 && customSlots?[entry.variant.id] == null)
           entry.parsed.episode!,
     ];
-    final shift = base > 1 && parsedNumbers.isNotEmpty
-        ? base - parsedNumbers.reduce((a, b) => a < b ? a : b)
-        : 0;
+    final shift = base > 1 && parsedNumbers.isNotEmpty ? base - parsedNumbers.reduce((a, b) => a < b ? a : b) : 0;
     final used = <({int first, int last})>[];
     final slots = <String, ({int season, int episode, int? end})>{};
     for (final entry in groups.mains) {
@@ -106,9 +92,7 @@ final class ManualEpisodeMapping {
       final target = override?.season ?? defaultSeason;
       if (target < 0 || number <= 0) throw StateError('手动指定的季号或集号无效');
       final last = parsed.episodeEnd;
-      final end = override == null && last != null && last > first!
-          ? last + shift
-          : null;
+      final end = override == null && last != null && last > first! ? last + shift : null;
       if (end != null && end <= number) throw StateError('顺延后的合并集区间无效');
       slots[entry.variant.id] = (season: target, episode: number, end: end);
       if (target == defaultSeason) {
@@ -120,9 +104,7 @@ final class ManualEpisodeMapping {
     final known = <(int, int, int?), Episode?>{};
     for (final old in previousEpisodes.values) {
       final number = old.episodeNumber;
-      if (old.category != EpisodeCategory.main ||
-          number == null ||
-          old.extraType != null) {
+      if (old.category != EpisodeCategory.main || number == null || old.extraType != null) {
         continue;
       }
       final key = (old.seasonNumber, number, old.episodeNumberEnd);
@@ -156,24 +138,16 @@ final class ManualEpisodeMapping {
           ? old
           : known[(target, number, end)];
       final fallback = sameSubject || sameSeason ? existing : null;
-      final id =
-          existing?.id ??
-          allocate(
-            '${work.id}::main:$target:$number${end == null ? '' : '-$end'}::',
-          );
+      final id = existing?.id ?? allocate('${work.id}::main:$target:$number${end == null ? '' : '-$end'}::');
       final tmdb = tmdbByNumber[(target, number)];
       final bgm =
           byNumber[number] ??
-          (shift != 0 && slot != null && customSlots?[variant.id] == null
-              ? byNumber[number - shift]
-              : null);
+          (shift != 0 && slot != null && customSlots?[variant.id] == null ? byNumber[number - shift] : null);
       final title = _firstNonEmpty([
         tmdb?.title,
         bgm?.displayName,
         fallback?.title,
-        groups.mains.length == 1 && entry.parsed.episode == null
-            ? work.title
-            : null,
+        groups.mains.length == 1 && entry.parsed.episode == null ? work.title : null,
         end == null ? '第 $number 话' : '第 $number–$end 话',
       ])!;
       result._episodes[id] = Episode(
@@ -183,11 +157,7 @@ final class ManualEpisodeMapping {
         episodeNumber: number,
         episodeNumberEnd: end,
         title: title,
-        overview: _firstNonEmpty([
-          tmdb?.overview,
-          fallback?.overview,
-          work.overview,
-        ]),
+        overview: _firstNonEmpty([tmdb?.overview, fallback?.overview, work.overview]),
         stillPath: _firstNonEmpty([
           tmdb?.stillPath,
           fallback?.stillPath,
@@ -237,13 +207,9 @@ final class ManualEpisodeMapping {
     );
     final label = (slot.extraType?.name ?? 'EXTRA').toUpperCase();
     final title = _firstNonEmpty(<String?>[
-      slot.fractionalLabel != null && slot.fractionalLabel!.isNotEmpty
-          ? 'SP ${slot.fractionalLabel}'
-          : null,
+      slot.fractionalLabel != null && slot.fractionalLabel!.isNotEmpty ? 'SP ${slot.fractionalLabel}' : null,
       slot.extraTitleHint,
-      slot.episodeNumber != null
-          ? '$label ${slot.episodeNumber.toString().padLeft(2, '0')}'
-          : label,
+      slot.episodeNumber != null ? '$label ${slot.episodeNumber.toString().padLeft(2, '0')}' : label,
     ])!;
 
     final previous =
@@ -270,15 +236,8 @@ final class ManualEpisodeMapping {
   }
 
   static List<MediaVariant> _sortedVideoVariants(List<MediaVariant> variants) {
-    final list =
-        variants
-            .where((v) => v.assetKind == AssetKind.video)
-            .toList(growable: false)
-          ..sort(
-            (a, b) => a.relativePath.toLowerCase().compareTo(
-              b.relativePath.toLowerCase(),
-            ),
-          );
+    final list = variants.where((v) => v.assetKind == AssetKind.video).toList(growable: false)
+      ..sort((a, b) => a.relativePath.toLowerCase().compareTo(b.relativePath.toLowerCase()));
     return list;
   }
 
@@ -295,18 +254,12 @@ final class ManualEpisodeMapping {
       for (final v in videoVariants)
         (
           variant: v,
-          parsed: BdripParser.parseFileName(
-            v.fileName,
-            relativePath: v.relativePath,
-            folderTitle: workTitle,
-          ),
+          parsed: BdripParser.parseFileName(v.fileName, relativePath: v.relativePath, folderTitle: workTitle),
         ),
     ];
     final strongMainEps = <int>{
       for (final e in parsedEntries)
-        if (e.parsed.category == EpisodeCategory.main &&
-            e.parsed.episode != null)
-          e.parsed.episode!,
+        if (e.parsed.category == EpisodeCategory.main && e.parsed.episode != null) e.parsed.episode!,
     };
     final mains = <({MediaVariant variant, ParsedBdripRelease parsed})>[];
     final extras = <({MediaVariant variant, ParsedBdripRelease parsed})>[];
@@ -339,9 +292,7 @@ final class ManualEpisodeMapping {
       for (final entry in extras) {
         final parsed = entry.parsed;
         if (parsed.fractionalEpisode == null &&
-            (parsed.extraType == null ||
-                parsed.extraType == ExtraKind.ova ||
-                parsed.extraType == ExtraKind.sp)) {
+            (parsed.extraType == null || parsed.extraType == ExtraKind.ova || parsed.extraType == ExtraKind.sp)) {
           mains.add(entry);
         }
       }

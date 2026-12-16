@@ -15,8 +15,7 @@ class _TestSyncTx implements SyncTransactionContext {
   String get localDeviceId => 'dev_a';
 
   @override
-  Object? rawHandleFor(String databaseName) =>
-      databaseName == 'user_state' ? _handle : null;
+  Object? rawHandleFor(String databaseName) => databaseName == 'user_state' ? _handle : null;
 }
 
 void main() {
@@ -61,16 +60,9 @@ void main() {
           sourceDeviceId: 'dev_a',
         ),
       );
-      dao.softDelete(
-        'track::song_deleted',
-        deletedAtMs: 2000,
-        sourceDeviceId: 'dev_a',
-      );
+      dao.softDelete('track::song_deleted', deletedAtMs: 2000, sourceDeviceId: 'dev_a');
 
-      final slice = LyricOverridesSyncSlice(
-        userStateDb: bundle.userState,
-        now: () => DateTime.utc(2026, 7, 1, 10, 0),
-      );
+      final slice = LyricOverridesSyncSlice(userStateDb: bundle.userState, now: () => DateTime.utc(2026, 7, 1, 10, 0));
 
       expect(slice.sliceId, 'lyric_overrides_slice');
       expect(slice.schemaVersion, 1);
@@ -100,24 +92,13 @@ void main() {
         skippedCount: 0,
         planData: const LyricOverrideMergePlan(
           upserts: [
-            LyricUserOverrideRecord(
-              overrideKey: 'track::first',
-              scope: LyricOverrideScope.track,
-              trackKey: 'first',
-            ),
-            LyricUserOverrideRecord(
-              overrideKey: 'track::second',
-              scope: LyricOverrideScope.track,
-              trackKey: 'second',
-            ),
+            LyricUserOverrideRecord(overrideKey: 'track::first', scope: LyricOverrideScope.track, trackKey: 'first'),
+            LyricUserOverrideRecord(overrideKey: 'track::second', scope: LyricOverrideScope.track, trackKey: 'second'),
           ],
         ),
       );
       final engine = bundle.userState.engine;
-      expect(
-        () => slice.applyMergePlan(_TestSyncTx(engine), plan),
-        throwsStateError,
-      );
+      expect(() => slice.applyMergePlan(_TestSyncTx(engine), plan), throwsStateError);
       expect(bundle.userState.lyricUserOverrides.listAll(), isEmpty);
       engine.runTransaction((tx) {
         tx.execute(
@@ -125,26 +106,12 @@ void main() {
         );
       });
       expect(
-        () => engine.runTransaction(
-          (tx) => slice.applyMergePlan(_TestSyncTx(tx), plan),
-        ),
-        throwsA(
-          predicate<Object>((e) => e.toString().contains('audit second write')),
-        ),
+        () => engine.runTransaction((tx) => slice.applyMergePlan(_TestSyncTx(tx), plan)),
+        throwsA(predicate<Object>((e) => e.toString().contains('audit second write'))),
       );
-      expect(
-        bundle.userState.lyricUserOverrides.listAll(includeDeleted: true),
-        isEmpty,
-      );
-      engine.runTransaction(
-        (tx) => tx.execute('DROP TRIGGER audit_fail_second;'),
-      );
-      expect(
-        engine.runTransaction(
-          (tx) => slice.applyMergePlan(_TestSyncTx(tx), plan),
-        ),
-        SyncApplyCompletion.completed,
-      );
+      expect(bundle.userState.lyricUserOverrides.listAll(includeDeleted: true), isEmpty);
+      engine.runTransaction((tx) => tx.execute('DROP TRIGGER audit_fail_second;'));
+      expect(engine.runTransaction((tx) => slice.applyMergePlan(_TestSyncTx(tx), plan)), SyncApplyCompletion.completed);
       expect(bundle.userState.lyricUserOverrides.listAll(), hasLength(2));
     });
     test('planMerge 与 applyMergePlan 按最后写入胜出原则仲裁并原子提交', () async {
@@ -267,22 +234,13 @@ void main() {
         sourceDeviceId: 'dev_z',
       );
 
-      final localSlice = LyricOverridesSyncSlice(
-        userStateDb: localBundle.userState,
-      );
-      final remoteSlice = LyricOverridesSyncSlice(
-        userStateDb: remoteBundle.userState,
-      );
+      final localSlice = LyricOverridesSyncSlice(userStateDb: localBundle.userState);
+      final remoteSlice = LyricOverridesSyncSlice(userStateDb: remoteBundle.userState);
 
       final localPayload = await localSlice.exportSlice(localDeviceId: 'dev_a');
-      final remotePayload = await remoteSlice.exportSlice(
-        localDeviceId: 'dev_z',
-      );
+      final remotePayload = await remoteSlice.exportSlice(localDeviceId: 'dev_z');
 
-      final plan = localSlice.planMerge(
-        local: localPayload,
-        remote: remotePayload,
-      );
+      final plan = localSlice.planMerge(local: localPayload, remote: remotePayload);
       expect(plan.updateCount, 2); // older_local + tie_break
       expect(plan.deleteCount, 1); // remote_deleted 墓碑新增
       expect(plan.skippedCount, 2); // newer_local + same
@@ -291,9 +249,7 @@ void main() {
         localSlice.applyMergePlan(_TestSyncTx(tx), plan);
       });
 
-      final allAfter = localBundle.userState.lyricUserOverrides.listAll(
-        includeDeleted: true,
-      );
+      final allAfter = localBundle.userState.lyricUserOverrides.listAll(includeDeleted: true);
       final byKey = {for (final r in allAfter) r.overrideKey: r};
 
       expect(byKey['track::older_local']?.lrcContent, '[00:05.00]远端胜出');

@@ -5,12 +5,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 /// 选图弹窗内的正片视频抽帧候选网格单元卡片。
 class VideoFrameCandidateTile extends StatefulWidget {
   /// 创建视频抽帧候选卡片。
-  const VideoFrameCandidateTile({
-    super.key,
-    required this.sample,
-    required this.selected,
-    required this.onTap,
-  });
+  const VideoFrameCandidateTile({super.key, required this.sample, required this.selected, required this.onTap});
 
   /// 抽帧采样候选数据。
   final VideoFrameSample sample;
@@ -22,8 +17,7 @@ class VideoFrameCandidateTile extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<VideoFrameCandidateTile> createState() =>
-      _VideoFrameCandidateTileState();
+  State<VideoFrameCandidateTile> createState() => _VideoFrameCandidateTileState();
 }
 
 class _VideoFrameCandidateTileState extends State<VideoFrameCandidateTile> {
@@ -33,9 +27,7 @@ class _VideoFrameCandidateTileState extends State<VideoFrameCandidateTile> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final selected = widget.selected;
-    final borderColor = selected
-        ? p.accent
-        : (_hovered ? p.hoverBorder : p.posterBorder);
+    final borderColor = selected ? p.accent : (_hovered ? p.hoverBorder : p.posterBorder);
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -45,13 +37,8 @@ class _VideoFrameCandidateTileState extends State<VideoFrameCandidateTile> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: KonataOverlayStyle.reduced(context)
-              ? Duration.zero
-              : KonataTheme.motionFast,
-          decoration: BoxDecoration(
-            borderRadius: KonataTheme.borderRadiusControl,
-            color: p.softFill,
-          ),
+          duration: KonataOverlayStyle.reduced(context) ? Duration.zero : KonataTheme.motionFast,
+          decoration: BoxDecoration(borderRadius: KonataTheme.borderRadiusControl, color: p.softFill),
           padding: const EdgeInsets.all(1),
           foregroundDecoration: BoxDecoration(
             borderRadius: KonataTheme.borderRadiusControl,
@@ -62,11 +49,7 @@ class _VideoFrameCandidateTileState extends State<VideoFrameCandidateTile> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Image.memory(
-                  widget.sample.imageBytes,
-                  fit: BoxFit.cover,
-                  gaplessPlayback: true,
-                ),
+                Image.memory(widget.sample.imageBytes, fit: BoxFit.cover, gaplessPlayback: true),
                 Positioned(
                   left: 6,
                   top: 6,
@@ -75,12 +58,8 @@ class _VideoFrameCandidateTileState extends State<VideoFrameCandidateTile> {
                     children: [
                       ArtworkOverlayMiniBadge(
                         text: '视频抽帧',
-                        backgroundColor: KonataTheme.specVideoPurple.withValues(
-                          alpha: 0.28,
-                        ),
-                        borderColor: KonataTheme.specVideoPurple.withValues(
-                          alpha: 0.62,
-                        ),
+                        backgroundColor: KonataTheme.specVideoPurple.withValues(alpha: 0.28),
+                        borderColor: KonataTheme.specVideoPurple.withValues(alpha: 0.62),
                         fontWeight: FontWeight.w700,
                       ),
                       const SizedBox(width: 4),
@@ -92,19 +71,12 @@ class _VideoFrameCandidateTileState extends State<VideoFrameCandidateTile> {
                     ],
                   ),
                 ),
-                if (selected)
-                  const Positioned(
-                    top: 6,
-                    right: 6,
-                    child: _SelectedBadgeChip(),
-                  ),
+                if (selected) const Positioned(top: 6, right: 6, child: _SelectedBadgeChip()),
                 if (widget.sample.width > 0 && widget.sample.height > 0)
                   Positioned(
                     right: 6,
                     bottom: 6,
-                    child: ArtworkOverlayMiniBadge.resolution(
-                      '${widget.sample.width}×${widget.sample.height}',
-                    ),
+                    child: ArtworkOverlayMiniBadge.resolution('${widget.sample.width}×${widget.sample.height}'),
                   ),
               ],
             ),
@@ -127,13 +99,7 @@ class _SelectedBadgeChip extends StatelessWidget {
         color: p.accent,
         borderRadius: KonataTheme.borderRadiusPill,
         border: Border.all(color: KonataTheme.overlayWhiteTextMid, width: 1),
-        boxShadow: const [
-          BoxShadow(
-            color: KonataTheme.scrimBlackSubtle,
-            blurRadius: 6,
-            offset: Offset(0, 2),
-          ),
-        ],
+        boxShadow: const [BoxShadow(color: KonataTheme.scrimBlackSubtle, blurRadius: 6, offset: Offset(0, 2))],
       ),
       child: const Row(
         mainAxisSize: MainAxisSize.min,
@@ -158,12 +124,7 @@ class _SelectedBadgeChip extends StatelessWidget {
 /// 选图弹窗内图片加载失败时的可点击重试兜底视图。
 class ArtworkErrorFallback extends StatelessWidget {
   /// 创建图片失败兜底视图。
-  const ArtworkErrorFallback({
-    super.key,
-    required this.compact,
-    required this.message,
-    required this.onRetry,
-  });
+  const ArtworkErrorFallback({super.key, required this.compact, required this.message, required this.onRetry});
 
   /// 从实际加载异常映射出的可读提示。
   final String message;
@@ -182,19 +143,12 @@ class ArtworkErrorFallback extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onRetry,
         child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: 6,
-            vertical: compact ? 2 : 10,
-          ),
+          padding: EdgeInsets.symmetric(horizontal: 6, vertical: compact ? 2 : 10),
           child: compact
               ? Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.broken_image_outlined,
-                      size: 14,
-                      color: p.textMuted,
-                    ),
+                    Icon(Icons.broken_image_outlined, size: 14, color: p.textMuted),
                     const SizedBox(width: 5),
                     Flexible(
                       child: Text(
@@ -214,11 +168,7 @@ class ArtworkErrorFallback extends StatelessWidget {
               : Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.broken_image_outlined,
-                      size: 26,
-                      color: p.textMuted,
-                    ),
+                    Icon(Icons.broken_image_outlined, size: 26, color: p.textMuted),
                     const SizedBox(height: 6),
                     Text(
                       message,
@@ -331,9 +281,7 @@ class ArtworkOverlayMiniBadge extends StatelessWidget {
         fontWeight: fontWeight,
         height: 1.2,
         leadingDistribution: TextLeadingDistribution.even,
-        fontFeatures: tabularFigures
-            ? const [FontFeature.tabularFigures()]
-            : null,
+        fontFeatures: tabularFigures ? const [FontFeature.tabularFigures()] : null,
         shadows: shadows,
       ),
     );
@@ -342,9 +290,7 @@ class ArtworkOverlayMiniBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: backgroundColor,
         borderRadius: KonataTheme.borderRadiusChip,
-        border: borderColor == null
-            ? null
-            : Border.all(color: borderColor!, width: 0.9),
+        border: borderColor == null ? null : Border.all(color: borderColor!, width: 0.9),
       ),
       child: Align(
         alignment: Alignment.center,
@@ -353,9 +299,8 @@ class ArtworkOverlayMiniBadge extends StatelessWidget {
         child: textGradient == null
             ? textWidget
             : ShaderMask(
-                shaderCallback: (bounds) => textGradient!.createShader(
-                  Rect.fromLTWH(0, 0, bounds.width, bounds.height),
-                ),
+                shaderCallback: (bounds) =>
+                    textGradient!.createShader(Rect.fromLTWH(0, 0, bounds.width, bounds.height)),
                 blendMode: BlendMode.srcIn,
                 child: textWidget,
               ),

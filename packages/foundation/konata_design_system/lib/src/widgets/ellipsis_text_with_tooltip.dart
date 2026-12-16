@@ -91,8 +91,7 @@ class EllipsisTextWithTooltip extends StatelessWidget {
       if (lowerBound > boundedWidth * 1.12) {
         return true;
       }
-    } else if (text.length * scaledFontSize * 1.08 < lineBudget * 0.72 &&
-        !text.contains('\n')) {
+    } else if (text.length * scaledFontSize * 1.08 < lineBudget * 0.72 && !text.contains('\n')) {
       return false;
     }
 
@@ -127,13 +126,7 @@ class EllipsisTextWithTooltip extends StatelessWidget {
         color: KonataTheme.tooltipSurface(p),
         borderRadius: KonataTheme.borderRadiusSm,
         border: Border.all(color: KonataTheme.tooltipBorder(p), width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: KonataTheme.tooltipShadow(p),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        boxShadow: [BoxShadow(color: KonataTheme.tooltipShadow(p), blurRadius: 16, offset: const Offset(0, 6))],
       ),
       child: child,
     );
@@ -145,11 +138,7 @@ class EllipsisTextWithTooltip extends StatelessWidget {
     Widget textWidget,
     double boundedWidth,
   ) {
-    if (!_detectOverflow(
-      context: context,
-      effectiveStyle: effectiveStyle,
-      boundedWidth: boundedWidth,
-    )) {
+    if (!_detectOverflow(context: context, effectiveStyle: effectiveStyle, boundedWidth: boundedWidth)) {
       return textWidget;
     }
     if (deferTooltipToHover) {
@@ -165,8 +154,7 @@ class EllipsisTextWithTooltip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mergedStyle = DefaultTextStyle.of(context).style.merge(style);
-    final effectiveStyle =
-        centerVisualInBox && maxLines == 1 && mergedStyle.height != null
+    final effectiveStyle = centerVisualInBox && maxLines == 1 && mergedStyle.height != null
         ? mergedStyle.copyWith(height: null)
         : mergedStyle;
     final rawText = Text(
@@ -178,12 +166,7 @@ class EllipsisTextWithTooltip extends StatelessWidget {
       strutStyle: strutStyle,
     );
     final textWidget = centerVisualInBox && maxLines == 1
-        ? KonataCapsuleText.wrap(
-            text: text,
-            style: effectiveStyle,
-            maxLines: maxLines,
-            child: rawText,
-          )
+        ? KonataCapsuleText.wrap(text: text, style: effectiveStyle, maxLines: maxLines, child: rawText)
         : rawText;
 
     if (text.isEmpty) {
@@ -191,12 +174,7 @@ class EllipsisTextWithTooltip extends StatelessWidget {
     }
     final knownWidth = maxWidth;
     if (knownWidth != null && knownWidth.isFinite && knownWidth > 0) {
-      return _wrapWithTooltipIfNeeded(
-        context,
-        effectiveStyle,
-        textWidget,
-        knownWidth,
-      );
+      return _wrapWithTooltipIfNeeded(context, effectiveStyle, textWidget, knownWidth);
     }
 
     return LayoutBuilder(
@@ -204,12 +182,7 @@ class EllipsisTextWithTooltip extends StatelessWidget {
         if (!constraints.hasBoundedWidth) {
           return textWidget;
         }
-        return _wrapWithTooltipIfNeeded(
-          context,
-          effectiveStyle,
-          textWidget,
-          constraints.maxWidth,
-        );
+        return _wrapWithTooltipIfNeeded(context, effectiveStyle, textWidget, constraints.maxWidth);
       },
     );
   }
@@ -217,11 +190,7 @@ class EllipsisTextWithTooltip extends StatelessWidget {
 
 /// 仅在桌面鼠标静止悬停到截断标题上时再惰性挂载 `Tooltip`，避免列表高速滚动期批量创建浮层控制器。
 class _DeferredHoverTooltip extends StatefulWidget {
-  const _DeferredHoverTooltip({
-    required this.tooltipBuilder,
-    required this.child,
-    this.suppressHoverCheck,
-  });
+  const _DeferredHoverTooltip({required this.tooltipBuilder, required this.child, this.suppressHoverCheck});
 
   final Widget Function(BuildContext context, Widget child) tooltipBuilder;
   final Widget child;

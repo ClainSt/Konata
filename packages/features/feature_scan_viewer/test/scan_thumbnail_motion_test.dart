@@ -13,9 +13,7 @@ void main() {
     testWidgets('扫图页码和悬停标题遵循动效设置：$reduced', (tester) async {
       final root = Directory.systemTemp.createTempSync('konata_scan_motion_');
       addTearDown(() => root.deleteSync(recursive: true));
-      final scheduler = ScanThumbnailScheduler(
-        photosStorage: PhotosStorage(overrideRoot: root),
-      );
+      final scheduler = ScanThumbnailScheduler(photosStorage: PhotosStorage(overrideRoot: root));
       addTearDown(scheduler.dispose);
       var taps = 0;
       var holds = 0;
@@ -53,14 +51,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       final card = find.byType(ScanThumbnailCard);
-      final frame = find.descendant(
-        of: card,
-        matching: find.byType(AnimatedContainer),
-      );
-      final captions = find.descendant(
-        of: card,
-        matching: find.byType(AnimatedOpacity),
-      );
+      final frame = find.descendant(of: card, matching: find.byType(AnimatedContainer));
+      final captions = find.descendant(of: card, matching: find.byType(AnimatedOpacity));
       expect(captions, findsNWidgets(2));
       final bounds = tester.getSize(card);
       final initial = tester.widget<AnimatedContainer>(frame).decoration;
@@ -71,20 +63,12 @@ void main() {
       await tester.pump();
       final expected = reduced ? Duration.zero : KonataTheme.motionFast;
       expect(tester.widget<AnimatedContainer>(frame).duration, expected);
-      expect(
-        tester.widget<AnimatedContainer>(frame).decoration,
-        isNot(initial),
-      );
+      expect(tester.widget<AnimatedContainer>(frame).decoration, isNot(initial));
       for (final caption in tester.widgetList<AnimatedOpacity>(captions)) {
         expect(caption.duration, expected);
       }
       List<double> opacity() => tester
-          .widgetList<FadeTransition>(
-            find.descendant(
-              of: captions,
-              matching: find.byType(FadeTransition),
-            ),
-          )
+          .widgetList<FadeTransition>(find.descendant(of: captions, matching: find.byType(FadeTransition)))
           .map((w) => w.opacity.value)
           .toList();
       if (reduced) {

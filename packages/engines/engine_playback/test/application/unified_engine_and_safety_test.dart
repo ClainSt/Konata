@@ -49,18 +49,10 @@ void main() {
       engine.bindMainStreamLease('lease-main-1');
       engine.bindPrefetchStreamLease('lease-prefetch-2', playlistEntryId: 8);
 
-      final subToken = engine.acquireTaskToken(
-        PlaybackTaskDomain.rawSubtitleFetch,
-      );
-      final cloudToken = engine.acquireTaskToken(
-        PlaybackTaskDomain.cloudSubset,
-      );
-      final lyricToken = engine.acquireTaskToken(
-        PlaybackTaskDomain.lyricLookup,
-      );
-      final colorToken = engine.acquireTaskToken(
-        PlaybackTaskDomain.artworkColor,
-      );
+      final subToken = engine.acquireTaskToken(PlaybackTaskDomain.rawSubtitleFetch);
+      final cloudToken = engine.acquireTaskToken(PlaybackTaskDomain.cloudSubset);
+      final lyricToken = engine.acquireTaskToken(PlaybackTaskDomain.lyricLookup);
+      final colorToken = engine.acquireTaskToken(PlaybackTaskDomain.artworkColor);
 
       engine.cancelTaskDomain(PlaybackTaskDomain.cloudSubset);
       expect(engine.isTaskAlive(cloudToken), isFalse);
@@ -88,11 +80,7 @@ void main() {
       expect(engine.mainStreamLease?.leaseToken, 'lease-prefetch-2');
       expect(engine.prefetchStreamLease, isNull);
       expect(
-        engine.matchesPhysicalEvent(
-          physicalMediaEpoch: mediaEpoch,
-          nativeInstanceId: instId,
-          playlistEntryId: 7,
-        ),
+        engine.matchesPhysicalEvent(physicalMediaEpoch: mediaEpoch, nativeInstanceId: instId, playlistEntryId: 7),
         isFalse,
       );
     });
@@ -133,10 +121,7 @@ void main() {
       test('已停止接收指令的客户端仍须等到原生销毁结束，终止失败为$fail', () async {
         final engine = UnifiedPlaybackEngine();
         final previous = _ClosingNativeClient();
-        await engine.acquireExclusiveNativeClient(
-          stage: PlaybackStageKind.video,
-          factoryOverride: () => previous,
-        );
+        await engine.acquireExclusiveNativeClient(stage: PlaybackStageKind.video, factoryOverride: () => previous);
         final closing = previous.dispose();
         await previous.started.future;
         expect(previous.isDisposed, isTrue);
@@ -157,10 +142,7 @@ void main() {
           final second = expectLater(pending, throwsA(same(error)));
           previous.finish.completeError(error);
           await Future.wait([first, second]);
-          await expectLater(
-            engine.releaseNativeClient(previous),
-            throwsA(same(error)),
-          );
+          await expectLater(engine.releaseNativeClient(previous), throwsA(same(error)));
           expect(created, isFalse);
           expect(engine.activeNativeClient, same(previous));
         } else {
@@ -231,10 +213,7 @@ void main() {
           );
         }
 
-        await expectLater(
-          direct ? engine.releaseNativeClient(original) : replace(),
-          throwsA(same(original.failure)),
-        );
+        await expectLater(direct ? engine.releaseNativeClient(original) : replace(), throwsA(same(original.failure)));
         expect(engine.liveNativeClientCount, 1);
         expect(engine.activeNativeClient, same(original));
         final retry = replace();
@@ -255,17 +234,11 @@ void main() {
         final engine = UnifiedPlaybackEngine();
         final first = FakeLibMpvClient();
         final lateClient = FakeLibMpvClient();
-        await engine.acquireExclusiveNativeClient(
-          stage: PlaybackStageKind.video,
-          factoryOverride: () => first,
-        );
+        await engine.acquireExclusiveNativeClient(stage: PlaybackStageKind.video, factoryOverride: () => first);
         if (mode == '重置') {
           engine.resetSession();
         } else {
-          engine.bindActiveNativeClient(
-            mode == '解绑' ? null : lateClient,
-            stage: PlaybackStageKind.video,
-          );
+          engine.bindActiveNativeClient(mode == '解绑' ? null : lateClient, stage: PlaybackStageKind.video);
         }
         final replacement = await engine.acquireExclusiveNativeClient(
           stage: PlaybackStageKind.audio,
@@ -284,25 +257,11 @@ void main() {
       final next = engine.attachNativeInstance(stage: PlaybackStageKind.video);
       final epoch = engine.beginPhysicalMedia(nativeInstanceId: next);
       engine.bindMainStreamLease('new');
-      final token = engine.acquireTaskToken(
-        PlaybackTaskDomain.rawSubtitleFetch,
-      );
-      expect(
-        engine.resetSession(
-          stage: PlaybackStageKind.video,
-          nativeInstanceId: first,
-        ),
-        isEmpty,
-      );
+      final token = engine.acquireTaskToken(PlaybackTaskDomain.rawSubtitleFetch);
+      expect(engine.resetSession(stage: PlaybackStageKind.video, nativeInstanceId: first), isEmpty);
       expect(engine.physicalMediaEpoch, epoch);
       expect(engine.isTaskAlive(token), isTrue);
-      expect(
-        engine.resetSession(
-          stage: PlaybackStageKind.video,
-          nativeInstanceId: next,
-        ),
-        ['new'],
-      );
+      expect(engine.resetSession(stage: PlaybackStageKind.video, nativeInstanceId: next), ['new']);
       expect(engine.isTaskAlive(token), isFalse);
     });
 
@@ -310,15 +269,9 @@ void main() {
       final engine = UnifiedPlaybackEngine();
       final video = engine.attachNativeInstance(stage: PlaybackStageKind.video);
       final audio = engine.attachNativeInstance(stage: PlaybackStageKind.audio);
-      engine.resumeOrRebindStage(
-        PlaybackStageKind.video,
-        nativeInstanceId: video,
-      );
+      engine.resumeOrRebindStage(PlaybackStageKind.video, nativeInstanceId: video);
       expect(engine.nativeInstanceId, video);
-      expect(
-        engine.attachNativeInstance(stage: PlaybackStageKind.audio),
-        greaterThan(audio),
-      );
+      expect(engine.attachNativeInstance(stage: PlaybackStageKind.audio), greaterThan(audio));
     });
 
     test('重绑或登记其他客户端不得覆盖尚未销毁的原生句柄', () async {
@@ -330,19 +283,9 @@ void main() {
       final late = FakeLibMpvClient();
       addTearDown(late.dispose);
       addTearDown(() => engine.releaseNativeClient(lease.client));
+      expect(() => engine.attachNativeInstance(stage: PlaybackStageKind.audio, client: late), throwsStateError);
       expect(
-        () => engine.attachNativeInstance(
-          stage: PlaybackStageKind.audio,
-          client: late,
-        ),
-        throwsStateError,
-      );
-      expect(
-        () => engine.resumeOrRebindStage(
-          PlaybackStageKind.audio,
-          nativeInstanceId: 33,
-          client: late,
-        ),
+        () => engine.resumeOrRebindStage(PlaybackStageKind.audio, nativeInstanceId: 33, client: late),
         throwsStateError,
       );
       expect(engine.activeStage, PlaybackStageKind.video);
@@ -355,9 +298,7 @@ void main() {
       final second = FakeLibMpvClient();
       var evictedFirst = false;
 
-      final engine = UnifiedPlaybackEngine(
-        defaultClientFactory: ({preferredLibraryPath}) => FakeLibMpvClient(),
-      );
+      final engine = UnifiedPlaybackEngine(defaultClientFactory: ({preferredLibraryPath}) => FakeLibMpvClient());
 
       final lease1 = await engine.acquireExclusiveNativeClient(
         stage: PlaybackStageKind.video,
@@ -379,10 +320,7 @@ void main() {
       expect(engine.liveNativeClientCount, equals(1));
 
       // 视频重新拉起恢复暂挂租约，并验证安全释放后计数清零
-      engine.resumeOrRebindStage(
-        PlaybackStageKind.video,
-        nativeInstanceId: lease1.nativeInstanceId,
-      );
+      engine.resumeOrRebindStage(PlaybackStageKind.video, nativeInstanceId: lease1.nativeInstanceId);
       expect(engine.mainStreamLease?.leaseToken, equals('video-main-lease'));
 
       await engine.releaseNativeClient(lease2.client);
@@ -399,13 +337,8 @@ void main() {
         isAndroidOverride: false,
       );
       addTearDown(coordinator.dispose);
-      const prefs = AudiophileAudioPreferences(
-        qualityConfig: PlaybackQualityConfig(exclusiveAudioOutput: true),
-      );
-      expect(
-        (await coordinator.verifyActiveHardwareRoute(prefs)).verified,
-        isFalse,
-      );
+      const prefs = AudiophileAudioPreferences(qualityConfig: PlaybackQualityConfig(exclusiveAudioOutput: true));
+      expect((await coordinator.verifyActiveHardwareRoute(prefs)).verified, isFalse);
       expect(await coordinator.confirmSessionFullScaleUnlock(prefs), isFalse);
       final client = FakeLibMpvClient()..initialize();
       addTearDown(client.dispose);
@@ -416,25 +349,13 @@ void main() {
         onTransientMuteAndPause: (_) {},
       );
       coordinator.applyToClient(client, prefs: prefs);
-      expect(
-        (await coordinator.verifyActiveHardwareRoute(prefs)).verified,
-        isFalse,
-      );
+      expect((await coordinator.verifyActiveHardwareRoute(prefs)).verified, isFalse);
       client.setPropertyFlag('audio-exclusive', true);
       client.setPropertyString('current-ao', 'wasapi');
-      expect(
-        (await coordinator.verifyActiveHardwareRoute(prefs)).verified,
-        isFalse,
-      );
+      expect((await coordinator.verifyActiveHardwareRoute(prefs)).verified, isFalse);
       expect(await coordinator.confirmSessionFullScaleUnlock(prefs), isFalse);
-      coordinator.setBackendMeterVerified(
-        true,
-        deviceFingerprint: 'win:wasapi-exclusive',
-      );
-      expect(
-        (await coordinator.verifyActiveHardwareRoute(prefs)).verified,
-        isTrue,
-      );
+      coordinator.setBackendMeterVerified(true, deviceFingerprint: 'win:wasapi-exclusive');
+      expect((await coordinator.verifyActiveHardwareRoute(prefs)).verified, isTrue);
       expect(await coordinator.confirmSessionFullScaleUnlock(prefs), isTrue);
       coordinator.detachSession('video');
       expect(coordinator.deviceSafetyState.allowFullScaleBypass, isFalse);
@@ -448,9 +369,7 @@ void main() {
       addTearDown(coordinator.dispose);
       final client = FakeLibMpvClient()..initialize();
       addTearDown(client.dispose);
-      const active = AudiophileAudioPreferences(
-        qualityConfig: PlaybackQualityConfig(exclusiveAudioOutput: true),
-      );
+      const active = AudiophileAudioPreferences(qualityConfig: PlaybackQualityConfig(exclusiveAudioOutput: true));
       const idle = AudiophileAudioPreferences();
       AudioSafetyChainPlan? idlePlan;
       coordinator.attachSession(
@@ -469,40 +388,19 @@ void main() {
       coordinator.applyToClient(client, prefs: active);
       client.setPropertyFlag('audio-exclusive', true);
       client.setPropertyString('current-ao', 'wasapi');
-      expect(
-        (await coordinator.verifyActiveHardwareRoute(active)).verified,
-        isFalse,
-      );
+      expect((await coordinator.verifyActiveHardwareRoute(active)).verified, isFalse);
       expect(await coordinator.confirmSessionFullScaleUnlock(active), isFalse);
-      coordinator.setBackendMeterVerified(
-        true,
-        deviceFingerprint: 'win:wasapi-exclusive',
-      );
-      expect(
-        (await coordinator.verifyActiveHardwareRoute(active)).verified,
-        isTrue,
-      );
+      coordinator.setBackendMeterVerified(true, deviceFingerprint: 'win:wasapi-exclusive');
+      expect((await coordinator.verifyActiveHardwareRoute(active)).verified, isTrue);
       expect(await coordinator.confirmSessionFullScaleUnlock(active), isTrue);
-      expect(
-        coordinator.activePlan.routeMode,
-        AudioOutputRouteMode.exclusiveAudioOutput,
-      );
+      expect(coordinator.activePlan.routeMode, AudioOutputRouteMode.exclusiveAudioOutput);
       expect(idlePlan?.routeMode, AudioOutputRouteMode.sharedResampled);
-      expect(
-        coordinator.compilePlan(idle).routeMode,
-        AudioOutputRouteMode.sharedResampled,
-      );
+      expect(coordinator.compilePlan(idle).routeMode, AudioOutputRouteMode.sharedResampled);
       expect(coordinator.deviceSafetyState.allowFullScaleBypass, isTrue);
-      expect(
-        coordinator.activePlan.routeMode,
-        AudioOutputRouteMode.exclusiveAudioOutput,
-      );
+      expect(coordinator.activePlan.routeMode, AudioOutputRouteMode.exclusiveAudioOutput);
       await coordinator.reapplyAll(idle);
       expect(coordinator.deviceSafetyState.allowFullScaleBypass, isTrue);
-      expect(
-        coordinator.activePlan.routeMode,
-        AudioOutputRouteMode.exclusiveAudioOutput,
-      );
+      expect(coordinator.activePlan.routeMode, AudioOutputRouteMode.exclusiveAudioOutput);
       expect(client.stringProps['af'], isEmpty);
     });
 
@@ -518,10 +416,7 @@ void main() {
       addTearDown(coordinator.dispose);
       addTearDown(route.dispose);
       var prefs = const AudiophileAudioPreferences(androidBitPerfectUsb: true);
-      expect(
-        (await coordinator.verifyActiveHardwareRoute(prefs)).verified,
-        isFalse,
-      );
+      expect((await coordinator.verifyActiveHardwareRoute(prefs)).verified, isFalse);
       expect(route.negotiateCallCount, 0);
       final client = FakeLibMpvClient()..initialize();
       addTearDown(client.dispose);
@@ -537,40 +432,23 @@ void main() {
       route.onNegotiate = (enable) => enable
           ? pending.future
           : Future.value(
-              const AndroidBitPerfectNegotiationResult(
-                supported: true,
-                engaged: false,
-                operationSucceeded: true,
-              ),
+              const AndroidBitPerfectNegotiationResult(supported: true, engaged: false, operationSucceeded: true),
             );
       final verification = coordinator.verifyActiveHardwareRoute(prefs);
       prefs = const AudiophileAudioPreferences();
       await coordinator.reapplyAll(prefs);
       pending.complete(
-        const AndroidBitPerfectNegotiationResult(
-          supported: true,
-          engaged: true,
-          operationSucceeded: true,
-        ),
+        const AndroidBitPerfectNegotiationResult(supported: true, engaged: true, operationSucceeded: true),
       );
       expect((await verification).verified, isFalse);
       expect(await coordinator.confirmSessionFullScaleUnlock(prefs), isFalse);
       route.onNegotiate = null;
       prefs = const AudiophileAudioPreferences(androidBitPerfectUsb: true);
       coordinator.applyToClient(client, prefs: prefs);
-      expect(
-        (await coordinator.verifyActiveHardwareRoute(prefs)).verified,
-        isFalse,
-      );
+      expect((await coordinator.verifyActiveHardwareRoute(prefs)).verified, isFalse);
       expect(await coordinator.confirmSessionFullScaleUnlock(prefs), isFalse);
-      coordinator.setBackendMeterVerified(
-        true,
-        deviceFingerprint: 'android-usb:Mock USB DAC',
-      );
-      expect(
-        (await coordinator.verifyActiveHardwareRoute(prefs)).verified,
-        isTrue,
-      );
+      coordinator.setBackendMeterVerified(true, deviceFingerprint: 'android-usb:Mock USB DAC');
+      expect((await coordinator.verifyActiveHardwareRoute(prefs)).verified, isTrue);
       expect(await coordinator.confirmSessionFullScaleUnlock(prefs), isTrue);
       prefs = const AudiophileAudioPreferences();
       route.nextNegotiationResult = const AndroidBitPerfectNegotiationResult(
@@ -608,30 +486,17 @@ void main() {
         onTransientMuteAndPause: (_) {},
       );
       coordinator.applyToClient(client, prefs: prefs);
-      expect(
-        (await coordinator.verifyActiveHardwareRoute(prefs)).verified,
-        isFalse,
-      );
+      expect((await coordinator.verifyActiveHardwareRoute(prefs)).verified, isFalse);
       expect(await coordinator.confirmSessionFullScaleUnlock(prefs), isFalse);
-      coordinator.setBackendMeterVerified(
-        true,
-        deviceFingerprint: 'android-usb:Mock USB DAC',
-      );
-      expect(
-        (await coordinator.verifyActiveHardwareRoute(prefs)).verified,
-        isTrue,
-      );
+      coordinator.setBackendMeterVerified(true, deviceFingerprint: 'android-usb:Mock USB DAC');
+      expect((await coordinator.verifyActiveHardwareRoute(prefs)).verified, isTrue);
       expect(await coordinator.confirmSessionFullScaleUnlock(prefs), isTrue);
 
       final pending = Completer<AndroidBitPerfectNegotiationResult>();
       route.onNegotiate = (enable) => enable
           ? pending.future
           : Future.value(
-              const AndroidBitPerfectNegotiationResult(
-                supported: true,
-                engaged: false,
-                operationSucceeded: true,
-              ),
+              const AndroidBitPerfectNegotiationResult(supported: true, engaged: false, operationSucceeded: true),
             );
       final oldVerification = coordinator.verifyActiveHardwareRoute(prefs);
       activeClient = null;
@@ -642,11 +507,7 @@ void main() {
         expect(coordinator.activePlan.safetyLimiterEngaged, isTrue);
       } finally {
         pending.complete(
-          const AndroidBitPerfectNegotiationResult(
-            supported: true,
-            engaged: true,
-            operationSucceeded: true,
-          ),
+          const AndroidBitPerfectNegotiationResult(supported: true, engaged: true, operationSucceeded: true),
         );
       }
       expect((await oldVerification).verified, isFalse);
@@ -684,23 +545,14 @@ void main() {
 
       final lockedPlan = coordinator.applyToClient(client, prefs: prefs);
       expect(lockedPlan.safetyLimiterEngaged, isTrue);
-      expect(
-        client.stringProps['af'],
-        equals(AudiophileSafetyPolicy.postDspSafetyLimiterFilter),
-      );
+      expect(client.stringProps['af'], equals(AudiophileSafetyPolicy.postDspSafetyLimiterFilter));
 
       // 未获实证前拒绝强行解锁满幅
       expect(await coordinator.confirmSessionFullScaleUnlock(prefs), isFalse);
 
       // 完成 Android USB DAC 实证并二次确认解锁
-      expect(
-        (await coordinator.verifyActiveHardwareRoute(prefs)).verified,
-        isFalse,
-      );
-      coordinator.setBackendMeterVerified(
-        true,
-        deviceFingerprint: 'android-usb:Mock USB DAC',
-      );
+      expect((await coordinator.verifyActiveHardwareRoute(prefs)).verified, isFalse);
+      coordinator.setBackendMeterVerified(true, deviceFingerprint: 'android-usb:Mock USB DAC');
       final verifyRes = await coordinator.verifyActiveHardwareRoute(prefs);
       expect(verifyRes.verified, isTrue);
       expect(await coordinator.confirmSessionFullScaleUnlock(prefs), isTrue);
@@ -738,10 +590,7 @@ void main() {
       addTearDown(fakeClient.dispose);
       final unifiedEngine = UnifiedPlaybackEngine();
       unifiedEngine.beginPhysicalMedia();
-      final memEngine = SubtitleMemoryEngine(
-        clientSupplier: () => fakeClient,
-        playbackEngine: unifiedEngine,
-      );
+      final memEngine = SubtitleMemoryEngine(clientSupplier: () => fakeClient, playbackEngine: unifiedEngine);
 
       final sampleAssBytes = Uint8List.fromList(
         utf8.encode('''
@@ -763,9 +612,7 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,這個動畫真好看
           ),
         ),
       );
-      final disableRes = await memEngine.applyIntent(
-        const AuthoritativeSubtitleIntent.disable(),
-      );
+      final disableRes = await memEngine.applyIntent(const AuthoritativeSubtitleIntent.disable());
       expect(disableRes.applied, isTrue);
       expect(fakeClient.stringProps['sid'], equals('no'));
 
@@ -787,19 +634,14 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,這個動畫真好看
             fileName: 'ep02.ass',
             displayTitle: 'EP02 简中重映射',
             openCcMode: SubtitleOpenCcMode.toSimplified,
-            timelineTransform: const SubtitleTimelineTransform(
-              offsetSeconds: 2.0,
-            ),
+            timelineTransform: const SubtitleTimelineTransform(offsetSeconds: 2.0),
           ),
         ),
       );
       expect(okRes.applied, isTrue);
       expect(okRes.zeroedInstantSubDelay, isTrue);
       expect(fakeClient.doubleProps['sub-delay'], equals(0.0));
-      expect(
-        fakeClient.propWrites.any((w) => w.name == 'sub-codepage'),
-        isFalse,
-      );
+      expect(fakeClient.propWrites.any((w) => w.name == 'sub-codepage'), isFalse);
       final subAddCmd = fakeClient.commands.last;
       expect(subAddCmd[0], equals('sub-add'));
       expect(subAddCmd[1], startsWith('memory://'));
@@ -815,9 +657,7 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,這個動畫真好看
             fileName: 'ep02.ass',
             displayTitle: 'EP02 简中重映射',
             openCcMode: SubtitleOpenCcMode.toSimplified,
-            timelineTransform: const SubtitleTimelineTransform(
-              offsetSeconds: 2.0,
-            ),
+            timelineTransform: const SubtitleTimelineTransform(offsetSeconds: 2.0),
           ),
         ),
       );
@@ -837,10 +677,7 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,我穿越了，这个动画真
       addTearDown(fakeClient.dispose);
       final unifiedEngine = UnifiedPlaybackEngine();
       unifiedEngine.beginPhysicalMedia();
-      final memEngine = SubtitleMemoryEngine(
-        clientSupplier: () => fakeClient,
-        playbackEngine: unifiedEngine,
-      );
+      final memEngine = SubtitleMemoryEngine(clientSupplier: () => fakeClient, playbackEngine: unifiedEngine);
 
       final mountRes = await memEngine.mountDiscoveredExternalSubtitles(
         textSubtitlePaths: [chsFile.path],

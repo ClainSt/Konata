@@ -16,9 +16,7 @@ const _pendingNamespace = 'sync_webdav_pending_credential';
 
 Future<Directory> _sandbox() async {
   if (!Platform.isAndroid) throw StateError('仅允许 Android 实机验收');
-  final root = Directory(
-    await (await createAndroidStorageRoot()).resolveAppRootPath(),
-  );
+  final root = Directory(await (await createAndroidStorageRoot()).resolveAppRootPath());
   if (!root.path.split(Platform.pathSeparator).contains(_package)) {
     throw StateError('不是隔离验收包的私有目录');
   }
@@ -81,27 +79,21 @@ final class _FixtureVault implements SecureStoragePort {
   }
 }
 
-WebDavSyncConfig _config(String label) => WebDavSyncConfig(
-  baseUrl: 'https://fixture.invalid/$label',
-  password: 'fixture-$label',
-);
+WebDavSyncConfig _config(String label) =>
+    WebDavSyncConfig(baseUrl: 'https://fixture.invalid/$label', password: 'fixture-$label');
 
 String? _slot(UserStateDatabase db, String namespace, String field) {
   final row = db.scopedPrefs.findByNamespace(namespace);
   if (row == null) return null;
-  return (jsonDecode(row.payloadJson) as Map<String, dynamic>)[field]
-      as String?;
+  return (jsonDecode(row.payloadJson) as Map<String, dynamic>)[field] as String?;
 }
 
-WebDavSyncConfigRepository _repository(
-  Directory root,
-  UserStateDatabase db,
-  SecureStoragePort vault,
-) => WebDavSyncConfigRepository(
-  scopedPrefs: ScopedPrefsStore(db),
-  secureStorage: vault,
-  storageRoot: PortableStorageRootService(overrideRootPath: root.path),
-);
+WebDavSyncConfigRepository _repository(Directory root, UserStateDatabase db, SecureStoragePort vault) =>
+    WebDavSyncConfigRepository(
+      scopedPrefs: ScopedPrefsStore(db),
+      secureStorage: vault,
+      storageRoot: PortableStorageRootService(overrideRootPath: root.path),
+    );
 
 Future<void> _until(bool Function() condition, String description) async {
   final deadline = DateTime.now().add(const Duration(seconds: 45));
@@ -114,9 +106,7 @@ Future<void> _until(bool Function() condition, String description) async {
 Future<void> _worker(Directory parent) async {
   final root = Directory('${parent.path}/$_fixtureName');
   final request = File('${parent.path}/$_requestName');
-  final mode =
-      (jsonDecode(await request.readAsString()) as Map<String, dynamic>)['mode']
-          as String;
+  final mode = (jsonDecode(await request.readAsString()) as Map<String, dynamic>)['mode'] as String;
   if (mode != 'before' && mode != 'after') throw StateError('未知验收阶段');
   final db = UserStateDatabase.openFile('${root.path}/state.db');
   final ready = File('${root.path}/$mode-ready.json');
@@ -126,12 +116,7 @@ Future<void> _worker(Directory parent) async {
     if (pending == null) throw StateError('没有持久暂存登记');
     final temp = File('${ready.path}.tmp');
     await temp.writeAsString(
-      jsonEncode({
-        'pid': pid,
-        'pending': pending,
-        'active': active,
-        'pausedKey': key,
-      }),
+      jsonEncode({'pid': pid, 'pending': pending, 'active': active, 'pausedKey': key}),
       flush: true,
     );
     await temp.rename(ready.path);
@@ -149,9 +134,7 @@ Future<void> _worker(Directory parent) async {
     await _repository(root, db, vault).save(_config(mode));
     throw StateError('未命中指定暂停边界');
   } catch (error) {
-    await File(
-      '${root.path}/$mode-error',
-    ).writeAsString(error.runtimeType.toString(), flush: true);
+    await File('${root.path}/$mode-error').writeAsString(error.runtimeType.toString(), flush: true);
     rethrow;
   } finally {
     await db.close();
@@ -162,8 +145,7 @@ Future<void> _worker(Directory parent) async {
 Future<void> credentialProcessAuditWorker() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (!Platform.isAndroid ||
-      File('/proc/self/cmdline').readAsStringSync().split('\u0000').first !=
-          '$_package:credential_audit') {
+      File('/proc/self/cmdline').readAsStringSync().split('\u0000').first != '$_package:credential_audit') {
     throw StateError('不是独立凭据验收进程');
   }
   await _worker(await _sandbox());
@@ -193,29 +175,15 @@ void main() {
       for (final mode in ['before', 'after']) {
         final ready = File('${root.path}/$mode-ready.json');
         final error = File('${root.path}/$mode-error');
-        const library = String.fromEnvironment(
-          'KONATA_CREDENTIAL_PROCESS_LIBRARY',
-        );
+        const library = String.fromEnvironment('KONATA_CREDENTIAL_PROCESS_LIBRARY');
         expect(library, startsWith('file:'));
-        await request.writeAsString(
-          jsonEncode({'mode': mode, 'library': library}),
-          flush: true,
-        );
-        await _until(
-          () => ready.existsSync() || error.existsSync(),
-          '独立进程没有到达指定仓储边界',
-        );
+        await request.writeAsString(jsonEncode({'mode': mode, 'library': library}), flush: true);
+        await _until(() => ready.existsSync() || error.existsSync(), '独立进程没有到达指定仓储边界');
         expect(error.existsSync(), isFalse);
-        final state =
-            jsonDecode(await ready.readAsString()) as Map<String, dynamic>;
+        final state = jsonDecode(await ready.readAsString()) as Map<String, dynamic>;
         workerPid = state['pid'] as int;
         expect(workerPid, isNot(pid));
-        expect(
-          File(
-            '/proc/$workerPid/cmdline',
-          ).readAsStringSync().split('\u0000').first,
-          '$_package:credential_audit',
-        );
+        expect(File('/proc/$workerPid/cmdline').readAsStringSync().split('\u0000').first, '$_package:credential_audit');
         final pending = state['pending'] as String;
         final active = state['active'] as String;
         final pausedKey = state['pausedKey'] as String;
@@ -226,11 +194,7 @@ void main() {
         expect(await vault.read(original), 'fixture-original');
         expect(await vault.read(pending), 'fixture-$mode');
         final currentRow = db.scopedPrefs.findByNamespace('sync_webdav');
-        final busy = isA<WebDavConfigSaveException>().having(
-          (error) => error.requiresReload,
-          '需要重新读取',
-          isTrue,
-        );
+        final busy = isA<WebDavConfigSaveException>().having((error) => error.requiresReload, '需要重新读取', isTrue);
         await expectLater(repository.load(), throwsA(busy));
         await expectLater(repository.save(_config('competing')), throwsA(busy));
         expect(db.scopedPrefs.findByNamespace('sync_webdav'), currentRow);
@@ -240,31 +204,17 @@ void main() {
 
         expect(Process.killPid(workerPid, ProcessSignal.sigkill), isTrue);
         final killedPid = workerPid;
-        await _until(
-          () => !Directory('/proc/$killedPid').existsSync(),
-          '独立持锁进程尚未退出',
-        );
+        await _until(() => !Directory('/proc/$killedPid').existsSync(), '独立持锁进程尚未退出');
         workerPid = null;
         final restored = await repository.load();
-        expect(
-          restored.password,
-          mode == 'before' ? 'fixture-original' : 'fixture-after',
-        );
+        expect(restored.password, mode == 'before' ? 'fixture-original' : 'fixture-after');
         expect(
           restored.baseUrl,
-          mode == 'before'
-              ? 'https://fixture.invalid/original'
-              : 'https://fixture.invalid/after',
+          mode == 'before' ? 'https://fixture.invalid/original' : 'https://fixture.invalid/after',
         );
         expect(_slot(db, _pendingNamespace, 'slot'), isNull);
-        expect(
-          await vault.read(original),
-          mode == 'before' ? 'fixture-original' : isNull,
-        );
-        expect(
-          await vault.read(pending),
-          mode == 'before' ? isNull : 'fixture-after',
-        );
+        expect(await vault.read(original), mode == 'before' ? 'fixture-original' : isNull);
+        expect(await vault.read(pending), mode == 'before' ? isNull : 'fixture-after');
         expect(await vault.read(unrelated), 'fixture-unrelated');
         final repeated = await repository.load();
         expect(repeated.password, restored.password);

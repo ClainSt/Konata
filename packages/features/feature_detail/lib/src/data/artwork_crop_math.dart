@@ -18,12 +18,7 @@ enum ArtworkCropCorner {
 /// 归一化至原图宽高的裁切选框 `[0.0, 1.0]`，彻底与预览控件像素尺寸解耦。
 class ArtworkNormalizedCropRect {
   /// 创建归一化裁切选框。
-  const ArtworkNormalizedCropRect({
-    required this.left,
-    required this.top,
-    required this.width,
-    required this.height,
-  });
+  const ArtworkNormalizedCropRect({required this.left, required this.top, required this.width, required this.height});
 
   /// 左边界比例（`0.0 ~ 1.0`）。
   final double left;
@@ -53,12 +48,7 @@ class ArtworkNormalizedCropRect {
 /// 映射回原始图片真实像素坐标系的整数裁切矩形。
 class ArtworkSourcePixelRect {
   /// 创建原图像素级裁切区域。
-  const ArtworkSourcePixelRect({
-    required this.left,
-    required this.top,
-    required this.width,
-    required this.height,
-  });
+  const ArtworkSourcePixelRect({required this.left, required this.top, required this.width, required this.height});
 
   /// 左上角 X 像素坐标。
   final int left;
@@ -76,12 +66,7 @@ class ArtworkSourcePixelRect {
 /// 预览画布内图片的等比适配绘制矩形。
 class ArtworkDisplayRect {
   /// 创建等比适配矩形。
-  const ArtworkDisplayRect({
-    required this.left,
-    required this.top,
-    required this.width,
-    required this.height,
-  });
+  const ArtworkDisplayRect({required this.left, required this.top, required this.width, required this.height});
 
   /// 左偏移。
   final double left;
@@ -119,10 +104,7 @@ abstract final class ArtworkCropMath {
     required int imageWidth,
     required int imageHeight,
   }) {
-    if (stageWidth <= 0 ||
-        stageHeight <= 0 ||
-        imageWidth <= 0 ||
-        imageHeight <= 0) {
+    if (stageWidth <= 0 || stageHeight <= 0 || imageWidth <= 0 || imageHeight <= 0) {
       return const ArtworkDisplayRect(left: 0, top: 0, width: 0, height: 0);
     }
     final imageRatio = imageWidth / imageHeight;
@@ -136,12 +118,7 @@ abstract final class ArtworkCropMath {
       h = stageHeight;
       w = stageHeight * imageRatio;
     }
-    return ArtworkDisplayRect(
-      left: (stageWidth - w) * 0.5,
-      top: (stageHeight - h) * 0.5,
-      width: w,
-      height: h,
-    );
+    return ArtworkDisplayRect(left: (stageWidth - w) * 0.5, top: (stageHeight - h) * 0.5, width: w, height: h);
   }
 
   /// 生成初始最大居中框选区（严格按目标比例最大化撑满原图，且背景/海报优先居中保护）。
@@ -162,12 +139,7 @@ abstract final class ArtworkCropMath {
       w = 1.0;
       h = 1.0 / normRatio;
     }
-    return ArtworkNormalizedCropRect(
-      left: (1.0 - w) * 0.5,
-      top: (1.0 - h) * 0.5,
-      width: w,
-      height: h,
-    );
+    return ArtworkNormalizedCropRect(left: (1.0 - w) * 0.5, top: (1.0 - h) * 0.5, width: w, height: h);
   }
 
   /// 在保持尺寸与比例完全不变的前提下平移选框，严格钳制在原图 `[0, 1]` 范围内。
@@ -180,12 +152,7 @@ abstract final class ArtworkCropMath {
     final h = current.height.clamp(0.01, 1.0);
     final nextLeft = (current.left + deltaNormX).clamp(0.0, 1.0 - w);
     final nextTop = (current.top + deltaNormY).clamp(0.0, 1.0 - h);
-    return ArtworkNormalizedCropRect(
-      left: nextLeft,
-      top: nextTop,
-      width: w,
-      height: h,
-    );
+    return ArtworkNormalizedCropRect(left: nextLeft, top: nextTop, width: w, height: h);
   }
 
   /// 拖拽四角锚点进行固定对角点的等比缩放，超出画幅边界或下限时平滑止步且绝不漂移比例。
@@ -201,11 +168,7 @@ abstract final class ArtworkCropMath {
     final safeW = math.max(1, imageWidth);
     final safeH = math.max(1, imageHeight);
     final normRatio = aspectRatio / (safeW / safeH);
-    final bounds = _computeNormWidthBounds(
-      imageWidth: safeW,
-      imageHeight: safeH,
-      normRatio: normRatio,
-    );
+    final bounds = _computeNormWidthBounds(imageWidth: safeW, imageHeight: safeH, normRatio: normRatio);
 
     final double anchorX;
     final double anchorY;
@@ -243,14 +206,9 @@ abstract final class ArtworkCropMath {
     final rawH = signY < 0 ? (anchorY - pointerNormY) : (pointerNormY - anchorY);
     final candFromX = rawW;
     final candFromY = rawH * normRatio;
-    final desiredW =
-        (candFromX - current.width).abs() >= (candFromY - current.width).abs()
-            ? candFromX
-            : candFromY;
+    final desiredW = (candFromX - current.width).abs() >= (candFromY - current.width).abs() ? candFromX : candFromY;
 
-    final clampedW = desiredW
-        .clamp(minAllowedW, math.max(minAllowedW, maxAllowedW))
-        .toDouble();
+    final clampedW = desiredW.clamp(minAllowedW, math.max(minAllowedW, maxAllowedW)).toDouble();
     final clampedH = clampedW / normRatio;
 
     final nextLeft = signX < 0 ? (anchorX - clampedW) : anchorX;
@@ -275,23 +233,12 @@ abstract final class ArtworkCropMath {
     final safeW = math.max(1, imageWidth);
     final safeH = math.max(1, imageHeight);
     final normRatio = aspectRatio / (safeW / safeH);
-    final bounds = _computeNormWidthBounds(
-      imageWidth: safeW,
-      imageHeight: safeH,
-      normRatio: normRatio,
-    );
-    final nextW = (current.width * zoomScale)
-        .clamp(bounds.minW, bounds.maxW)
-        .toDouble();
+    final bounds = _computeNormWidthBounds(imageWidth: safeW, imageHeight: safeH, normRatio: normRatio);
+    final nextW = (current.width * zoomScale).clamp(bounds.minW, bounds.maxW).toDouble();
     final nextH = nextW / normRatio;
     final nextLeft = (current.centerX - nextW * 0.5).clamp(0.0, 1.0 - nextW);
     final nextTop = (current.centerY - nextH * 0.5).clamp(0.0, 1.0 - nextH);
-    return ArtworkNormalizedCropRect(
-      left: nextLeft,
-      top: nextTop,
-      width: nextW,
-      height: nextH,
-    );
+    return ArtworkNormalizedCropRect(left: nextLeft, top: nextTop, width: nextW, height: nextH);
   }
 
   /// 将归一化选框换算为原图真实像素整框区域，严格对齐目标宽高比并防越界。
@@ -306,12 +253,7 @@ abstract final class ArtworkCropMath {
     final pxH = (rect.height * safeH).round().clamp(1, safeH);
     final pxLeft = (rect.left * safeW).round().clamp(0, safeW - pxW);
     final pxTop = (rect.top * safeH).round().clamp(0, safeH - pxH);
-    return ArtworkSourcePixelRect(
-      left: pxLeft,
-      top: pxTop,
-      width: pxW,
-      height: pxH,
-    );
+    return ArtworkSourcePixelRect(left: pxLeft, top: pxTop, width: pxW, height: pxH);
   }
 
   static ({double minW, double maxW}) _computeNormWidthBounds({
@@ -320,14 +262,8 @@ abstract final class ArtworkCropMath {
     required double normRatio,
   }) {
     final maxW = math.min(1.0, normRatio);
-    final minFromRatio = math.min(
-      minNormalizedExtent,
-      minNormalizedExtent * normRatio,
-    );
-    final minFromPixels = math.max(
-      minPixelExtent / imageWidth,
-      (minPixelExtent / imageHeight) * normRatio,
-    );
+    final minFromRatio = math.min(minNormalizedExtent, minNormalizedExtent * normRatio);
+    final minFromPixels = math.max(minPixelExtent / imageWidth, (minPixelExtent / imageHeight) * normRatio);
     final minW = math.min(maxW, math.max(minFromRatio, minFromPixels));
     return (minW: minW, maxW: maxW);
   }

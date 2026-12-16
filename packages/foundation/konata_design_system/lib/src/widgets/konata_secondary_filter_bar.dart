@@ -32,12 +32,10 @@ class KonataSecondaryFilterBar<T> extends StatefulWidget {
   }
 
   @override
-  State<KonataSecondaryFilterBar<T>> createState() =>
-      _KonataSecondaryFilterBarState<T>();
+  State<KonataSecondaryFilterBar<T>> createState() => _KonataSecondaryFilterBarState<T>();
 }
 
-class _KonataSecondaryFilterBarState<T>
-    extends State<KonataSecondaryFilterBar<T>> {
+class _KonataSecondaryFilterBarState<T> extends State<KonataSecondaryFilterBar<T>> {
   final _scrollController = ScrollController();
 
   @override
@@ -51,17 +49,13 @@ class _KonataSecondaryFilterBarState<T>
     if (widget.items.isEmpty) return const SizedBox.shrink();
     final touch = KonataAdaptiveTokens.isAndroid;
     final compact =
-        widget.compact ||
-        (touch &&
-            MediaQuery.sizeOf(context).shortestSide <
-                KonataAdaptiveTokens.tabletBreakpoint);
+        widget.compact || (touch && MediaQuery.sizeOf(context).shortestSide < KonataAdaptiveTokens.tabletBreakpoint);
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.15,
       child: SizedBox(
         height: KonataSecondaryFilterBar.heightFor(context, compact: compact),
         child: Listener(
-          onPointerSignal: (event) =>
-              KonataWheel.horizontalList(event, _scrollController),
+          onPointerSignal: (event) => KonataWheel.horizontalList(event, _scrollController),
           child: SingleChildScrollView(
             controller: _scrollController,
             scrollDirection: Axis.horizontal,
@@ -120,11 +114,7 @@ class _KonataFilterPillState extends State<KonataFilterPill> {
   Widget build(BuildContext context) {
     final p = widget.onDarkBackdrop ? KonataPalette.dark : context.palette;
     final touch = KonataAdaptiveTokens.isAndroid;
-    final foreground = KonataPlaybackTokens.secondaryFilterPillText(
-      p,
-      selected: widget.selected,
-      hovered: _hovered,
-    );
+    final foreground = KonataPlaybackTokens.secondaryFilterPillText(p, selected: widget.selected, hovered: _hovered);
     final label = EllipsisTextWithTooltip(
       text: widget.label,
       maxLines: 1,
@@ -132,9 +122,7 @@ class _KonataFilterPillState extends State<KonataFilterPill> {
       style: KonataTheme.detailTextStyle(
         palette: p,
         color: foreground,
-        fontSize: widget.compact
-            ? KonataTheme.fontSizeCaptionSm
-            : KonataTheme.fontSizeCaption,
+        fontSize: widget.compact ? KonataTheme.fontSizeCaptionSm : KonataTheme.fontSizeCaption,
         fontWeight: widget.selected ? FontWeight.w600 : FontWeight.w500,
       ),
     );
@@ -145,26 +133,16 @@ class _KonataFilterPillState extends State<KonataFilterPill> {
         minWidth: touch ? KonataAdaptiveTokens.touchTarget : 0,
         maxWidth: widget.compact ? 210 : 280,
       ),
-      padding: EdgeInsets.symmetric(
-        horizontal: widget.compact ? 11 : 13,
-        vertical: widget.compact ? 5.5 : 6,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: widget.compact ? 11 : 13, vertical: widget.compact ? 5.5 : 6),
       decoration: BoxDecoration(
         gradient: KonataTheme.opticalSheenGradient(
           p,
           hovered: _hovered,
-          baseColor: KonataPlaybackTokens.secondaryFilterPillBg(
-            p,
-            selected: widget.selected,
-            hovered: _hovered,
-          ),
+          baseColor: KonataPlaybackTokens.secondaryFilterPillBg(p, selected: widget.selected, hovered: _hovered),
         ),
         borderRadius: KonataTheme.borderRadiusPill,
         border: Border.all(
-          color: KonataPlaybackTokens.secondaryFilterPillBorder(
-            p,
-            selected: widget.selected,
-          ),
+          color: KonataPlaybackTokens.secondaryFilterPillBorder(p, selected: widget.selected),
           width: KonataAdaptiveTokens.borderWidth,
         ),
       ),
@@ -182,10 +160,7 @@ class _KonataFilterPillState extends State<KonataFilterPill> {
     final pill = widget.sampleBackdrop
         ? ClipRRect(
             borderRadius: KonataTheme.borderRadiusPill,
-            child: KonataAdaptiveBackdropBlur(
-              filter: KonataTheme.blurFilterMedium,
-              child: surface,
-            ),
+            child: KonataAdaptiveBackdropBlur(filter: KonataTheme.blurFilterMedium, child: surface),
           )
         : surface;
     return Semantics(

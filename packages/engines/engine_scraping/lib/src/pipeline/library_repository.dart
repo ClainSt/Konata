@@ -7,11 +7,7 @@ import '../models/tmdb_models.dart';
 import '../models/work.dart';
 
 /// 用户打开移除窗口时看到的作品、所属文件与来源。按作品自身归属排除跨季共享素材。
-typedef WorkRemovalTarget = ({
-  Work work,
-  List<MediaVariant> variants,
-  Map<String, MediaSource> sources,
-});
+typedef WorkRemovalTarget = ({Work work, List<MediaVariant> variants, Map<String, MediaSource> sources});
 
 /// 用户操作分集时看到的归属和文件快照，标题、图片等资料更新不影响观看操作。
 typedef EpisodeWatchTarget = ({
@@ -85,12 +81,7 @@ abstract interface class LibraryCommitHooks {
 }
 
 /// 系列归组仅需核对视频所属作品、媒体源和相对路径。
-typedef SeriesVideoPath = ({
-  String id,
-  String workId,
-  String sourceId,
-  String relativePath,
-});
+typedef SeriesVideoPath = ({String id, String workId, String sourceId, String relativePath});
 
 /// 大库归组时避免加载每个视频的编码、字幕与附属信息。
 abstract interface class SeriesLibraryReader {
@@ -107,8 +98,7 @@ final class ScrapeWorkConflict extends StateError {
   ScrapeWorkConflict(this.workId) : super('作品已修改或移除，本次未应用旧的匹配结果');
 
   /// 拆分前就已存在的手动锁不会因重新抓取而释放。
-  ScrapeWorkConflict.protectedFile(this.workId)
-    : super('部分文件已锁定归属、映射或素材范围，已保留原作品和文件');
+  ScrapeWorkConflict.protectedFile(this.workId) : super('部分文件已锁定归属、映射或素材范围，已保留原作品和文件');
 
   /// 扫描收尾时跳过本次遇到冲突的作品。
   final String workId;
@@ -180,9 +170,7 @@ abstract interface class LibraryRepository {
   Future<Set<String>> mergeCandidateIds(Set<String>? focus);
 
   /// 按作品批量读取特典、音乐和扫图，保留每个作品的版本顺序。
-  Future<Map<String, List<SupplementaryVariant>>> getSupplementaryByWorkIds(
-    List<String> workIds,
-  );
+  Future<Map<String, List<SupplementaryVariant>>> getSupplementaryByWorkIds(List<String> workIds);
 
   /// 查询指定媒体源下全部已入库的物理文件版本。
   Future<List<MediaVariant>> getVariantsBySource(String sourceId);
@@ -191,11 +179,7 @@ abstract interface class LibraryRepository {
   Future<Set<String>> getUnmappedVideoIds(String sourceId);
 
   /// 读取同源其他作品已占用的有效相对路径，可按原样包含的目录名预筛。
-  Future<List<String>> getOtherWorkPaths(
-    String sourceId,
-    String workId, {
-    String? containing,
-  });
+  Future<List<String>> getOtherWorkPaths(String sourceId, String workId, {String? containing});
 
   /// 查询库内全部物理文件版本。
   Future<List<MediaVariant>> getAllVariants();
@@ -204,16 +188,10 @@ abstract interface class LibraryRepository {
   Future<T> runInTransaction<T>(Future<T> Function() action);
 
   /// 资料库编辑与受到影响的播放记录一次提交，准备期间只允许读取。
-  Future<void> applyManualEdit(
-    String workId,
-    Future<void> Function(ManualLibraryEdit edit) prepare,
-  );
+  Future<void> applyManualEdit(String workId, Future<void> Function(ManualLibraryEdit edit) prepare);
 
   /// 保存作品的 Top-5 待复核候选摘要（覆盖旧候选）。
-  Future<void> saveScrapeCandidates(
-    String workId,
-    List<ScrapeCandidateSummary> candidates,
-  );
+  Future<void> saveScrapeCandidates(String workId, List<ScrapeCandidateSummary> candidates);
 
   /// 查询指定作品的待复核候选摘要列表（按排名升序）。
   Future<List<ScrapeCandidateSummary>> getScrapeCandidates(String workId);
@@ -236,11 +214,7 @@ abstract interface class LibraryRepository {
 
   /// 在同一资料库事务内提交忽略目录和作品及子关系墓碑。
   /// 作品不存在或已经移除时返回 null，否则返回新增忽略目录的媒体源集合。
-  Set<String>? deleteWorkRelations(
-    String workId, {
-    WorkRemovalTarget? expected,
-    required bool ignoreFolderOnRescan,
-  });
+  Set<String>? deleteWorkRelations(String workId, {WorkRemovalTarget? expected, required bool ignoreFolderOnRescan});
 
   /// 在同一同步事务内生成并提交作品关系迁移计划。
   /// 自动归并同时校验扫描用的媒体源连接和当前忽略规则。手动迁移允许跨源。
@@ -254,12 +228,7 @@ abstract interface class LibraryRepository {
   /// 在同一同步资料库事务内创建独立目标、迁移归属并收敛源墓碑。
   WorkRelationMergePlan applyWorkSplit({
     required String sourceWorkId,
-    required WorkRelationMergePlan Function(
-      Work source,
-      List<Episode> episodes,
-      List<MediaVariant> variants,
-    )
-    plan,
+    required WorkRelationMergePlan Function(Work source, List<Episode> episodes, List<MediaVariant> variants) plan,
   });
 
   /// 资料库归属提交后，在同一独立用户库事务内迁移至各实际归属作品。
@@ -287,9 +256,7 @@ abstract interface class LibraryRepository {
   Future<List<PlaybackRecord>> getPlaybacksByWork(String workId);
 
   /// 仅按指定的剧集与原归属作品读取最新有效视频进度，忽略音频与旧的错误归属。
-  Future<Map<String, PlaybackRecord>> getSharedVideoPlaybacks(
-    Map<String, String> episodeOwners,
-  );
+  Future<Map<String, PlaybackRecord>> getSharedVideoPlaybacks(Map<String, String> episodeOwners);
 
   /// 查询指定作品最近一次播放记录。
   Future<PlaybackRecord?> getLatestPlaybackForWork(String workId);

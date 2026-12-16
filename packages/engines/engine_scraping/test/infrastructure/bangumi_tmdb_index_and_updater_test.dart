@@ -16,31 +16,27 @@ import '../support/test_helpers.dart';
 void main() {
   group('BangumiTmdbIndex 二进制编解码与实测基准校验', () {
     test('编码、二分查找、多目标季号解析与损坏头拦截', () {
-      final raw = BangumiTmdbIndex.encode(
-        const [
-          BangumiTmdbRecord(
-            bangumiId: 300,
-            type: TmdbMediaType.tv,
-            tmdbId: 9001,
-            season: 2,
-            flags: BangumiTmdbTarget.flagOpenAni,
-          ),
-          BangumiTmdbRecord(
-            bangumiId: 100,
-            type: TmdbMediaType.movie,
-            tmdbId: 12345,
-            flags: BangumiTmdbTarget.flagWikidata,
-          ),
-          BangumiTmdbRecord(
-            bangumiId: 300,
-            type: TmdbMediaType.movie,
-            tmdbId: 9002,
-            flags:
-                BangumiTmdbTarget.flagOpenAni | BangumiTmdbTarget.flagWikidata,
-          ),
-        ],
-        snapshotDateYyyymmdd: 20261120,
-      );
+      final raw = BangumiTmdbIndex.encode(const [
+        BangumiTmdbRecord(
+          bangumiId: 300,
+          type: TmdbMediaType.tv,
+          tmdbId: 9001,
+          season: 2,
+          flags: BangumiTmdbTarget.flagOpenAni,
+        ),
+        BangumiTmdbRecord(
+          bangumiId: 100,
+          type: TmdbMediaType.movie,
+          tmdbId: 12345,
+          flags: BangumiTmdbTarget.flagWikidata,
+        ),
+        BangumiTmdbRecord(
+          bangumiId: 300,
+          type: TmdbMediaType.movie,
+          tmdbId: 9002,
+          flags: BangumiTmdbTarget.flagOpenAni | BangumiTmdbTarget.flagWikidata,
+        ),
+      ], snapshotDateYyyymmdd: 20261120);
 
       final index = BangumiTmdbIndex.fromBytes(raw);
       expect(index.recordCount, 3);
@@ -64,15 +60,9 @@ void main() {
 
       // 魔数损坏与截断字节必须被严格拒绝
       final badMagic = Uint8List.fromList(raw)..[0] = 0x00;
-      expect(
-        () => BangumiTmdbIndex.fromBytes(badMagic),
-        throwsA(isA<FormatException>()),
-      );
+      expect(() => BangumiTmdbIndex.fromBytes(badMagic), throwsA(isA<FormatException>()));
       final truncated = Uint8List.sublistView(raw, 0, raw.length - 4);
-      expect(
-        () => BangumiTmdbIndex.fromBytes(truncated),
-        throwsA(isA<FormatException>()),
-      );
+      expect(() => BangumiTmdbIndex.fromBytes(truncated), throwsA(isA<FormatException>()));
     });
 
     test('随包资产 bangumi_tmdb_map.bin 可直接载入且在 r7 验收库保持零误绑与定季提升', () {
@@ -84,23 +74,13 @@ void main() {
       expect(index.uniqueBangumiCount, greaterThanOrEqualTo(20000));
       expect(index.recordCount, greaterThanOrEqualTo(index.uniqueBangumiCount));
       // 验证经典条目与 Season 0 特典条目映射均已保留
-      expect(
-        index.lookup(237).any((e) => e.key == 'movie:9323'),
-        isTrue,
-      );
-      expect(
-        index.lookup(22599).any((e) => e.key == 'tv:45305' && e.season == 0),
-        isTrue,
-      );
+      expect(index.lookup(237).any((e) => e.key == 'movie:9323'), isTrue);
+      expect(index.lookup(22599).any((e) => e.key == 'tv:45305' && e.season == 0), isTrue);
 
       // 使用真实二进制映射表通过生产适配器 evaluateMatch 重跑 r7 离线基准，
       // 验证跨库防误拼与映射定季协同后保持零误绑且季号准确度不回退
       final fixture =
-          jsonDecode(
-                File(
-                  'test/scraping_parity/fixtures/r7_scrape_benchmark.json',
-                ).readAsStringSync(),
-              )
+          jsonDecode(File('test/scraping_parity/fixtures/r7_scrape_benchmark.json').readAsStringSync())
               as Map<String, dynamic>;
       final works = (fixture['works'] as List).cast<Map<String, dynamic>>();
 
@@ -124,9 +104,7 @@ void main() {
           explicitTmdbId: inventory.tmdbId,
           explicitMediaType: inventory.tmdbType == null
               ? null
-              : (inventory.tmdbType == 'movie'
-                    ? TmdbMediaType.movie
-                    : TmdbMediaType.tv),
+              : (inventory.tmdbType == 'movie' ? TmdbMediaType.movie : TmdbMediaType.tv),
           year: inventory.year,
           seasonHint: inventory.season,
           mainEpisodeNumbers: inventory.episodes.toList(growable: false),
@@ -141,25 +119,17 @@ void main() {
               name: (row['title'] ?? '').toString(),
               nameCn: (row['title'] ?? '').toString(),
               year: (row['year'] as num?)?.toInt(),
-              aliases: [
-                for (final a in ((row['aliases'] as List<Object?>?) ?? const <Object?>[]))
-                  a.toString(),
-              ],
+              aliases: [for (final a in ((row['aliases'] as List<Object?>?) ?? const <Object?>[])) a.toString()],
             ),
         ];
         final tmdbCands = [
           for (final row in (work['tmdb'] as List<Object?>).whereType<Map<String, Object?>>())
             TmdbWorkDetail(
               tmdbId: (row['id'] as num).toInt(),
-              mediaType: row['type'] == 'movie'
-                  ? TmdbMediaType.movie
-                  : TmdbMediaType.tv,
+              mediaType: row['type'] == 'movie' ? TmdbMediaType.movie : TmdbMediaType.tv,
               title: (row['title'] ?? '').toString(),
               year: (row['year'] as num?)?.toInt(),
-              aliases: [
-                for (final a in ((row['aliases'] as List<Object?>?) ?? const <Object?>[]))
-                  a.toString(),
-              ],
+              aliases: [for (final a in ((row['aliases'] as List<Object?>?) ?? const <Object?>[])) a.toString()],
               seasons: [
                 for (final s in ((row['seasons'] as List<Object?>?) ?? const <Object?>[]).whereType<List<Object?>>())
                   TmdbSeasonSummary(
@@ -172,21 +142,12 @@ void main() {
             ),
         ];
 
-        final decision = evaluateMatch(
-          folder,
-          tmdbCands,
-          bangumiCandidates: bgmCands,
-          mappingIndex: index,
-        );
+        final decision = evaluateMatch(folder, tmdbCands, bangumiCandidates: bgmCands, mappingIndex: index);
         final expectMap = work['expect'] as Map<String, dynamic>;
         if (!expectMap.containsKey('tmdb')) continue;
         final wantKey = expectMap['tmdb'] as String?;
-        final gotDetail = decision.level == MatchLevel.unmatched
-            ? null
-            : decision.best?.detail;
-        final gotKey = gotDetail == null
-            ? null
-            : '${gotDetail.mediaType.name}:${gotDetail.tmdbId}';
+        final gotDetail = decision.level == MatchLevel.unmatched ? null : decision.best?.detail;
+        final gotKey = gotDetail == null ? null : '${gotDetail.mediaType.name}:${gotDetail.tmdbId}';
         if (wantKey != null && gotKey == wantKey) {
           tmdbBound++;
           final wantSeason = expectMap['season'] as int?;
@@ -228,7 +189,6 @@ void main() {
     setUp(() async {
       tempRoot = await Directory.systemTemp.createTemp('konata_map_upd_');
       storageRoot = PortableStorageRootService(overrideRootPath: tempRoot.path);
-      
     });
 
     tearDown(() async {
@@ -247,30 +207,13 @@ void main() {
     test('多镜像回退成功下载、校验 SHA-256 原子落盘，并在 24 小时内静默跳过重复检查', () async {
       final bundledBytes = buildBin(
         dateInt: 20261110,
-        recs: const [
-          BangumiTmdbRecord(
-            bangumiId: 10,
-            type: TmdbMediaType.tv,
-            tmdbId: 1000,
-            season: 1,
-          ),
-        ],
+        recs: const [BangumiTmdbRecord(bangumiId: 10, type: TmdbMediaType.tv, tmdbId: 1000, season: 1)],
       );
       final remoteBytes = buildBin(
         dateInt: 20261121,
         recs: const [
-          BangumiTmdbRecord(
-            bangumiId: 10,
-            type: TmdbMediaType.tv,
-            tmdbId: 1000,
-            season: 1,
-          ),
-          BangumiTmdbRecord(
-            bangumiId: 20,
-            type: TmdbMediaType.tv,
-            tmdbId: 2000,
-            season: 2,
-          ),
+          BangumiTmdbRecord(bangumiId: 10, type: TmdbMediaType.tv, tmdbId: 1000, season: 1),
+          BangumiTmdbRecord(bangumiId: 20, type: TmdbMediaType.tv, tmdbId: 2000, season: 2),
         ],
       );
       final remoteSha = sha256.convert(remoteBytes).toString();
@@ -294,11 +237,7 @@ void main() {
           if (request.headers['If-None-Match'] == '"etag-v2"') {
             return http.Response('', 304);
           }
-          return http.Response(
-            remoteManifest,
-            200,
-            headers: const {'etag': '"etag-v2"'},
-          );
+          return http.Response(remoteManifest, 200, headers: const {'etag': '"etag-v2"'});
         }
         if (request.url.path.endsWith('/bangumi_tmdb_map.bin')) {
           return http.Response.bytes(remoteBytes, 200);
@@ -313,10 +252,7 @@ void main() {
         bundledAssetLoader: fakeAssetLoader(bundledBytes),
         httpClient: mockClient,
         nowProvider: () => now,
-        mirrorBases: const [
-          'https://mirror1.example/mapping',
-          'https://mirror2.example/mapping',
-        ],
+        mirrorBases: const ['https://mirror1.example/mapping', 'https://mirror2.example/mapping'],
       );
 
       // 首次载入应命中内置资产
@@ -350,13 +286,7 @@ void main() {
     test('SHA-256 校验失败拒绝覆盖现有可用快照，损坏本地文件可自动自愈回退内置快照', () async {
       final bundledBytes = buildBin(
         dateInt: 20261110,
-        recs: const [
-          BangumiTmdbRecord(
-            bangumiId: 10,
-            type: TmdbMediaType.tv,
-            tmdbId: 1000,
-          ),
-        ],
+        recs: const [BangumiTmdbRecord(bangumiId: 10, type: TmdbMediaType.tv, tmdbId: 1000)],
       );
       final tamperedBytes = Uint8List.fromList(bundledBytes)..[0] = 0xFF;
 
@@ -403,33 +333,17 @@ void main() {
     test('安装包内置快照日期新于本地旧热更新文件时自动选用新版内置快照', () async {
       final oldLocal = buildBin(
         dateInt: 20261101,
-        recs: const [
-          BangumiTmdbRecord(
-            bangumiId: 10,
-            type: TmdbMediaType.tv,
-            tmdbId: 1000,
-          ),
-        ],
+        recs: const [BangumiTmdbRecord(bangumiId: 10, type: TmdbMediaType.tv, tmdbId: 1000)],
       );
       final newerBundled = buildBin(
         dateInt: 20261125,
         recs: const [
-          BangumiTmdbRecord(
-            bangumiId: 10,
-            type: TmdbMediaType.tv,
-            tmdbId: 1000,
-          ),
-          BangumiTmdbRecord(
-            bangumiId: 99,
-            type: TmdbMediaType.movie,
-            tmdbId: 9999,
-          ),
+          BangumiTmdbRecord(bangumiId: 10, type: TmdbMediaType.tv, tmdbId: 1000),
+          BangumiTmdbRecord(bangumiId: 99, type: TmdbMediaType.movie, tmdbId: 9999),
         ],
       );
       final userdata = Directory(await storageRoot.ensureUserdataDirPath());
-      await File(
-        p.join(userdata.path, 'bangumi_tmdb_map.bin'),
-      ).writeAsBytes(oldLocal, flush: true);
+      await File(p.join(userdata.path, 'bangumi_tmdb_map.bin')).writeAsBytes(oldLocal, flush: true);
 
       final stateStore = InMemoryMappingUpdateStateStore();
       final updater = BangumiTmdbMapUpdater(
@@ -446,50 +360,21 @@ void main() {
     test('KTBM v2 二进制编解码携带 tvdbId 并支持通过 manifest_v2.json 热更新', () async {
       final bundledV1 = buildBin(
         dateInt: 20261110,
-        recs: const [
-          BangumiTmdbRecord(
-            bangumiId: 10,
-            type: TmdbMediaType.tv,
-            tmdbId: 1000,
-            season: 1,
-          ),
-        ],
+        recs: const [BangumiTmdbRecord(bangumiId: 10, type: TmdbMediaType.tv, tmdbId: 1000, season: 1)],
       );
       final remoteV2 = buildBin(
         dateInt: 20261121,
         recs: const [
-          BangumiTmdbRecord(
-            bangumiId: 400602,
-            type: TmdbMediaType.tv,
-            tmdbId: 209867,
-            season: 1,
-            tvdbId: 424536,
-          ),
-          BangumiTmdbRecord(
-            bangumiId: 10,
-            type: TmdbMediaType.movie,
-            tmdbId: 129,
-          ),
+          BangumiTmdbRecord(bangumiId: 400602, type: TmdbMediaType.tv, tmdbId: 209867, season: 1, tvdbId: 424536),
+          BangumiTmdbRecord(bangumiId: 10, type: TmdbMediaType.movie, tmdbId: 129),
         ],
       );
       final parsedV2 = BangumiTmdbIndex.fromBytes(remoteV2);
       expect(parsedV2.version, BangumiTmdbIndex.formatVersionV2);
       expect(parsedV2.supportsTvdbId, isTrue);
       expect(parsedV2.lookup(400602).first.tvdbId, 424536);
-      expect(
-        parsedV2.lookupTvdbIdByTmdb(
-          mediaType: TmdbMediaType.tv,
-          tmdbId: 209867,
-        ),
-        424536,
-      );
-      expect(
-        parsedV2.lookupTvdbIdByTmdb(
-          mediaType: TmdbMediaType.movie,
-          tmdbId: 129,
-        ),
-        isNull,
-      );
+      expect(parsedV2.lookupTvdbIdByTmdb(mediaType: TmdbMediaType.tv, tmdbId: 209867), 424536);
+      expect(parsedV2.lookupTvdbIdByTmdb(mediaType: TmdbMediaType.movie, tmdbId: 129), isNull);
 
       final v2Sha = sha256.convert(remoteV2).toString();
       final mockClient = MockClient((request) async {
@@ -525,13 +410,7 @@ void main() {
       expect(updated.state, BangumiTmdbUpdateState.updated);
       expect(updated.snapshot.source, BangumiTmdbMapSource.localHotUpdate);
       expect(updated.snapshot.index.supportsTvdbId, isTrue);
-      expect(
-        updated.snapshot.index.lookupTvdbIdByTmdb(
-          mediaType: TmdbMediaType.tv,
-          tmdbId: 209867,
-        ),
-        424536,
-      );
+      expect(updated.snapshot.index.lookupTvdbIdByTmdb(mediaType: TmdbMediaType.tv, tmdbId: 209867), 424536);
     });
   });
 }

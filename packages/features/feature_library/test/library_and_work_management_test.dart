@@ -8,86 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
-import 'support/test_storage_root.dart';
+import 'support/library_test_fixtures.dart';
 
-class _FakeHttpClient implements KonataHttpClientPort {
-  KonataNetworkConfig _config = const KonataNetworkConfig();
-
-  @override
-  KonataNetworkConfig get config => _config;
-
-  @override
-  void updateConfig(KonataNetworkConfig next) {
-    _config = next;
-  }
-
-  @override
-  void close() {}
-
-  @override
-  Future<KonataHttpResponse> get(
-    Uri uri, {
-    Map<String, String> headers = const <String, String>{},
-    RequestPriority priority = RequestPriority.background,
-    String? dedupeKey,
-    String? bucketKey,
-  }) async => KonataHttpResponse(
-    statusCode: 404,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
-
-  @override
-  Future<KonataHttpResponse> getWithFallback(
-    Uri primaryUri, {
-    Uri? backupUri,
-    Map<String, String> headers = const <String, String>{},
-    RequestPriority priority = RequestPriority.background,
-    String? dedupeKey,
-    String? bucketKey,
-    bool retryOnRateLimit = true,
-    Duration? timeoutOverride,
-  }) => get(primaryUri);
-
-  @override
-  Future<KonataHttpResponse> post(
-    Uri uri, {
-    Map<String, String> headers = const <String, String>{},
-    Object? body,
-    RequestPriority priority = RequestPriority.background,
-    String? dedupeKey,
-    String? bucketKey,
-  }) => get(uri);
-
-  @override
-  Future<KonataHttpResponse> postWithFallback(
-    Uri primaryUri, {
-    Uri? backupUri,
-    Map<String, String> headers = const <String, String>{},
-    Object? body,
-    RequestPriority priority = RequestPriority.background,
-    String? dedupeKey,
-    String? bucketKey,
-    bool retryOnRateLimit = true,
-    Duration? timeoutOverride,
-  }) => get(primaryUri);
-
-  @override
-  Future<KonataHttpResponse> sendWithFallback({
-    required String method,
-    required Uri primaryUri,
-    Uri? backupUri,
-    Map<String, String> headers = const <String, String>{},
-    Object? body,
-    RequestPriority priority = RequestPriority.background,
-    String? dedupeKey,
-    String? bucketKey,
-    bool retryOnRateLimit = true,
-    Duration? timeoutOverride,
-  }) => get(primaryUri);
-}
-
-final class _DuringBinding extends _FakeHttpClient {
+final class _DuringBinding extends LibraryTestHttpClient {
   _DuringBinding(this.onRequest, {this.movie});
   final String? movie;
   final Future<void> Function() onRequest;
@@ -132,6 +55,34 @@ void main() {
     }
   });
 
+  LibraryController createLibrary({int Function()? nowMs}) {
+    final controller = LibraryController(
+      databases: db,
+      scopedPrefs: prefs,
+      eventBus: eventBus,
+      autoStart: false,
+      nowMs: nowMs,
+    );
+    addTearDown(controller.dispose);
+    return controller;
+  }
+
+  WorkManagementController createManagement({
+    KonataHttpClientPort? httpClient,
+    PhotosStorage? photosStorage,
+    DiagnosticLogPort? diagnosticLog,
+    int Function()? nowMs,
+  }) => WorkManagementController(
+    databases: db,
+    storageRoot: storageRoot,
+    scopedPrefs: prefs,
+    eventBus: eventBus,
+    httpClient: httpClient ?? LibraryTestHttpClient(),
+    photosStorage: photosStorage ?? photos,
+    nowMs: nowMs,
+    diagnosticLog: diagnosticLog,
+  );
+
   for (final replaced in [false, true]) {
     test('复核队列采纳保留手选海报且拒绝同编号异类型替换 · $replaced', () async {
       final repo = StorageScrapeRepository(db);
@@ -156,34 +107,23 @@ void main() {
       ]);
 
       var triggered = false;
-      final client = _DuringBinding(
-        () async {
-          if (replaced && !triggered) {
-            triggered = true;
-            await repo.saveScrapeCandidates('w', const [
-              ScrapeCandidateSummary(
-                workId: 'w',
-                tmdbId: 84,
-                mediaType: TmdbMediaType.tv,
-                title: '另一部',
-                score: .93,
-                rank: 1,
-              ),
-            ]);
-          }
-        },
-        movie:
-            '{"id":84,"title":"新作","poster_path":"/remote.jpg","vote_count":85}',
-      );
+      final client = _DuringBinding(() async {
+        if (replaced && !triggered) {
+          triggered = true;
+          await repo.saveScrapeCandidates('w', const [
+            ScrapeCandidateSummary(
+              workId: 'w',
+              tmdbId: 84,
+              mediaType: TmdbMediaType.tv,
+              title: '另一部',
+              score: .93,
+              rank: 1,
+            ),
+          ]);
+        }
+      }, movie: '{"id":84,"title":"新作","poster_path":"/remote.jpg","vote_count":85}');
       client.updateConfig(const KonataNetworkConfig(credential: 'fixture'));
-      final ctrl = WorkManagementController(
-        databases: db,
-        storageRoot: storageRoot,
-        scopedPrefs: prefs,
-        eventBus: eventBus,
-        httpClient: client,
-        photosStorage: photos,
-      );
+      final ctrl = createManagement(httpClient: client);
       final action = ctrl.bindWorkToTmdb(
         workId: 'w',
         tmdbId: 84,
@@ -194,10 +134,7 @@ void main() {
       if (replaced) {
         await expectLater(action, throwsA(isA<ScrapeWorkConflict>()));
         expect(triggered, isTrue);
-        expect(
-          (await repo.getScrapeCandidates('w')).single.mediaType,
-          TmdbMediaType.tv,
-        );
+        expect((await repo.getScrapeCandidates('w')).single.mediaType, TmdbMediaType.tv);
         expect((await repo.findWorkById('w'))!.tmdbId, isNull);
         return;
       }
@@ -214,27 +151,16 @@ void main() {
   for (final action in ['保留原名', '应用候选', '重新匹配']) {
     test('复核队列对改绑后的条目拒绝$action', () async {
       final repo = StorageScrapeRepository(db);
-      const work = Work(
-        id: 'review',
-        title: '我的原名',
-        scrapeStatus: ScrapeStatus.needsReview,
-      );
+      const work = Work(id: 'review', title: '我的原名', scrapeStatus: ScrapeStatus.needsReview);
       await repo.upsertWork(work);
       var calls = 0;
-      final ctrl = WorkManagementController(
-        databases: db,
-        storageRoot: storageRoot,
-        scopedPrefs: prefs,
-        eventBus: eventBus,
+      final ctrl = createManagement(
         httpClient: _DuringBinding(() async {
           calls++;
         }),
-        photosStorage: photos,
       );
       final displayed = (await repo.findWorkById(work.id))!;
-      await repo.upsertWork(
-        work.copyWith(tmdbId: 55, scrapeStatus: ScrapeStatus.matched),
-      );
+      await repo.upsertWork(work.copyWith(tmdbId: 55, scrapeStatus: ScrapeStatus.matched));
       final result = switch (action) {
         '保留原名' => ctrl.dismissWorkReview(work.id, expectedWork: displayed),
         '应用候选' => ctrl.bindWorkToTmdb(
@@ -253,19 +179,10 @@ void main() {
 
   test('无命中作品仍可从复核中心找回，确认后只在海报墙显示', () async {
     final repo = StorageScrapeRepository(db);
-    const missed = Work(
-      id: 'missing',
-      title: '未识别文件',
-      scrapeStatus: ScrapeStatus.unmatched,
-    );
+    const missed = Work(id: 'missing', title: '未识别文件', scrapeStatus: ScrapeStatus.unmatched);
     await repo.upsertWork(missed);
     await repo.upsertMediaSource(
-      const MediaSource(
-        id: 's',
-        label: '测试源',
-        kind: MediaSourceKind.local,
-        location: 'D:/test',
-      ),
+      const MediaSource(id: 's', label: '测试源', kind: MediaSourceKind.local, location: 'D:/test'),
     );
     await repo.upsertWork(const Work(id: 'album', title: '仅有附册'));
     await repo.upsertWork(const Work(id: 'none', title: '空记录'));
@@ -292,62 +209,26 @@ void main() {
     );
 
     await repo.upsertWork(
-      const Work(
-        id: 'locked',
-        title: '人工确认',
-        scrapeStatus: ScrapeStatus.unmatched,
-        isManualLocked: true,
-      ),
+      const Work(id: 'locked', title: '人工确认', scrapeStatus: ScrapeStatus.unmatched, isManualLocked: true),
     );
     await repo.upsertWork(const Work(id: 'deleted', title: '已移除'));
     await repo.deleteWork('deleted');
-    final ctrl = LibraryController(
-      databases: db,
-      scopedPrefs: prefs,
-      eventBus: eventBus,
-      autoStart: false,
-    );
-    addTearDown(ctrl.dispose);
+    final ctrl = createLibrary();
     await ctrl.reload();
     expect(ctrl.reviewWorks.map((w) => w.id), ['missing']);
     expect(ctrl.allVisibleItems.map((x) => x.work.id), ['locked']);
-    final mgmt = WorkManagementController(
-      databases: db,
-      storageRoot: storageRoot,
-      scopedPrefs: prefs,
-      eventBus: eventBus,
-      httpClient: _FakeHttpClient(),
-      photosStorage: photos,
-    );
-    await mgmt.dismissWorkReview(
-      missed.id,
-      expectedWork: ctrl.reviewWorks.single,
-    );
+    final mgmt = createManagement();
+    await mgmt.dismissWorkReview(missed.id, expectedWork: ctrl.reviewWorks.single);
     await ctrl.reload();
     expect(ctrl.reviewWorks, isEmpty);
-    expect(
-      ctrl.allVisibleItems.map((x) => x.work.id),
-      unorderedEquals(['locked', 'missing']),
-    );
+    expect(ctrl.allVisibleItems.map((x) => x.work.id), unorderedEquals(['locked', 'missing']));
   });
 
   test('媒体库人工保留原名后，后续元数据刷新也不能替换该标题', () async {
     final repo = StorageScrapeRepository(db);
-    const work = Work(
-      id: 'review',
-      title: '我的原名',
-      scrapeStatus: ScrapeStatus.needsReview,
-      reviewReason: '需确认',
-    );
+    const work = Work(id: 'review', title: '我的原名', scrapeStatus: ScrapeStatus.needsReview, reviewReason: '需确认');
     await repo.upsertWork(work);
-    final ctrl = WorkManagementController(
-      databases: db,
-      storageRoot: storageRoot,
-      scopedPrefs: prefs,
-      eventBus: eventBus,
-      httpClient: _FakeHttpClient(),
-      photosStorage: photos,
-    );
+    final ctrl = createManagement();
     final accepted = await ctrl.dismissWorkReview('review');
     final persisted = (await repo.findWorkById('review'))!;
     final refreshed = ScrapeWorkPersister.mergeWorkWithLocks(
@@ -364,21 +245,9 @@ void main() {
   for (final hybrid in [false, true]) {
     test('手动绑定${hybrid ? "混合" : "纯番组"}保留原分集断点、缺集与片头分类', () async {
       final repo = StorageScrapeRepository(db);
-      final ctrl = WorkManagementController(
-        databases: db,
-        storageRoot: storageRoot,
-        scopedPrefs: prefs,
-        eventBus: eventBus,
-        httpClient: _FakeHttpClient(),
-        photosStorage: photos,
-      );
+      final ctrl = createManagement();
       await repo.upsertMediaSource(
-        const MediaSource(
-          id: 'src',
-          kind: MediaSourceKind.local,
-          label: '测试库',
-          location: 'D:/fixture',
-        ),
+        const MediaSource(id: 'src', kind: MediaSourceKind.local, label: '测试库', location: 'D:/fixture'),
       );
       await repo.upsertWork(const Work(id: 'old', title: '原剧集', bangumiId: 28));
       await repo.upsertEpisode(
@@ -391,11 +260,7 @@ void main() {
           stillPath: '/old-03.jpg',
         ),
       );
-      for (final (id, name) in [
-        ('one', '作品 - 01.mkv'),
-        ('three', '作品 - 03.mkv'),
-        ('opening', 'NCOP 01.mkv'),
-      ]) {
+      for (final (id, name) in [('one', '作品 - 01.mkv'), ('three', '作品 - 03.mkv'), ('opening', 'NCOP 01.mkv')]) {
         await repo.upsertMediaVariant(
           MediaVariant(
             id: id,
@@ -428,34 +293,20 @@ void main() {
       );
       const request = HybridMatchRequest(
         bangumiSubject: subject,
-        tmdbDetail: TmdbWorkDetail(
-          tmdbId: 89,
-          mediaType: TmdbMediaType.tv,
-          title: '作品',
-        ),
+        tmdbDetail: TmdbWorkDetail(tmdbId: 89, mediaType: TmdbMediaType.tv, title: '作品'),
         tmdbSeasonNumber: 1,
         startEpisodeNumber: 1,
       );
       await (hybrid
           ? ctrl.bindWorkHybrid(workId: 'old', request: request)
           : ctrl.bindWorkBangumiOnly(workId: 'old', bangumiSubject: subject));
-      final episodes = {
-        for (final e in await repo.getEpisodesByWork('old')) e.id: e,
-      };
-      final byFile = {
-        for (final v in await repo.getVariantsByWork('old'))
-          v.id: episodes[v.episodeId],
-      };
+      final episodes = {for (final e in await repo.getEpisodesByWork('old')) e.id: e};
+      final byFile = {for (final v in await repo.getVariantsByWork('old')) v.id: episodes[v.episodeId]};
       expect(byFile['opening']?.category, EpisodeCategory.extra);
       expect(byFile['one']?.episodeNumber, 1);
       final three = byFile['three']!;
       expect(three.episodeNumber, 3);
-      expect(
-        db.userState.playbackRecords
-            .findLatestByEpisode(EpisodeId(three.id))
-            ?.positionSeconds,
-        257,
-      );
+      expect(db.userState.playbackRecords.findLatestByEpisode(EpisodeId(three.id))?.positionSeconds, 257);
       expect(three.title, '人工保留集名');
       expect(three.stillPath, '/old-03.jpg');
     });
@@ -463,12 +314,7 @@ void main() {
       test('手动绑定${hybrid ? "混合" : "纯番组"} · $change', () async {
         final repo = StorageScrapeRepository(db);
         await repo.upsertMediaSource(
-          const MediaSource(
-            id: 'src',
-            kind: MediaSourceKind.local,
-            label: '测试库',
-            location: 'D:/fixture',
-          ),
+          const MediaSource(id: 'src', kind: MediaSourceKind.local, label: '测试库', location: 'D:/fixture'),
         );
         const work = Work(
           id: 'old',
@@ -521,9 +367,7 @@ void main() {
             case '删作品':
               await repo.deleteWork('old');
             case '改名称':
-              await repo.upsertWork(
-                work.copyWith(title: '已人工编辑', metadataLocked: true),
-              );
+              await repo.upsertWork(work.copyWith(title: '已人工编辑', metadataLocked: true));
             case '改文件归属锁':
               await repo.upsertMediaVariant(video.copyWith(workLocked: true));
           }
@@ -538,22 +382,11 @@ void main() {
         );
         const request = HybridMatchRequest(
           bangumiSubject: subject,
-          tmdbDetail: TmdbWorkDetail(
-            tmdbId: 73,
-            mediaType: TmdbMediaType.movie,
-            title: '新电影',
-          ),
+          tmdbDetail: TmdbWorkDetail(tmdbId: 73, mediaType: TmdbMediaType.movie, title: '新电影'),
           tmdbSeasonNumber: 1,
           startEpisodeNumber: 1,
         );
-        final ctrl = WorkManagementController(
-          databases: db,
-          storageRoot: storageRoot,
-          scopedPrefs: prefs,
-          eventBus: eventBus,
-          httpClient: _DuringBinding(onRequest),
-          photosStorage: photos,
-        );
+        final ctrl = createManagement(httpClient: _DuringBinding(onRequest));
         final binding = hybrid
             ? ctrl.bindWorkHybrid(workId: 'old', request: request)
             : ctrl.bindWorkBangumiOnly(workId: 'old', bangumiSubject: subject);
@@ -579,10 +412,7 @@ void main() {
           expect(actual?.backdropPath, isNull);
           expect(actual?.portraitBackdropPath, 'photos/locked.jpg');
           expect((await repo.getScrapeCandidates('old')), isEmpty);
-          expect(
-            (await repo.getVariantsByWork('old')).single.episodeId,
-            isNotNull,
-          );
+          expect((await repo.getVariantsByWork('old')).single.episodeId, isNotNull);
         } else if (change == '删作品') {
           expect(actual, isNull);
           expect(failure, isA<ScrapeWorkConflict>());
@@ -607,20 +437,10 @@ void main() {
   test('KLG1 LibraryController 多维筛选、排序持久化与跨源角标识别', () async {
     final repo = StorageScrapeRepository(db);
     await repo.upsertMediaSource(
-      const MediaSource(
-        id: 'src_local',
-        kind: MediaSourceKind.local,
-        label: '本地盘',
-        location: 'D:/Anime',
-      ),
+      const MediaSource(id: 'src_local', kind: MediaSourceKind.local, label: '本地盘', location: 'D:/Anime'),
     );
     await repo.upsertMediaSource(
-      const MediaSource(
-        id: 'src_dav',
-        kind: MediaSourceKind.webdav,
-        label: '云盘',
-        location: 'https://dav.local/anime',
-      ),
+      const MediaSource(id: 'src_dav', kind: MediaSourceKind.webdav, label: '云盘', location: 'https://dav.local/anime'),
     );
 
     await repo.upsertWork(
@@ -669,49 +489,24 @@ void main() {
       ),
     );
 
-    await repo.upsertWork(
-      const Work(
-        id: 'w_hidden',
-        title: '隐藏番剧',
-        year: 2020,
-        scrapeStatus: ScrapeStatus.matched,
-      ),
-    );
-    await repo.upsertWork(
-      const Work(
-        id: 'w_review',
-        title: '待复核番剧',
-        scrapeStatus: ScrapeStatus.needsReview,
-      ),
-    );
+    await repo.upsertWork(const Work(id: 'w_hidden', title: '隐藏番剧', year: 2020, scrapeStatus: ScrapeStatus.matched));
+    await repo.upsertWork(const Work(id: 'w_review', title: '待复核番剧', scrapeStatus: ScrapeStatus.needsReview));
 
-    final controller = LibraryController(
-      databases: db,
-      scopedPrefs: prefs,
-      eventBus: eventBus,
-    );
+    final controller = LibraryController(databases: db, scopedPrefs: prefs, eventBus: eventBus);
     await controller.reload();
 
     expect(controller.allVisibleItems.length, 3);
     expect(controller.prefs.sortMode, LibrarySortMode.libraryOrder);
-    expect(controller.displayedItems.map((e) => e.work.id), [
-      'w_frieren_local',
-      'w_frieren_dav',
-      'w_hidden',
-    ]);
+    expect(controller.displayedItems.map((e) => e.work.id), ['w_frieren_local', 'w_frieren_dav', 'w_hidden']);
     expect(
-      controller.allVisibleItems
-          .where((e) => e.work.id != 'w_hidden')
-          .every((e) => e.crossSourceBadgeLabel != null),
+      controller.allVisibleItems.where((e) => e.work.id != 'w_hidden').every((e) => e.crossSourceBadgeLabel != null),
       isTrue,
     );
     expect(controller.reviewWorks.map((w) => w.id), ['w_review']);
     controller.setOnlyMultiSource(true);
     expect(controller.displayedItems, isEmpty);
     expect(
-      controller.allVisibleItems
-          .where((e) => e.work.id != 'w_hidden')
-          .every((e) => e.crossSourceBadgeLabel != null),
+      controller.allVisibleItems.where((e) => e.work.id != 'w_hidden').every((e) => e.crossSourceBadgeLabel != null),
       isTrue,
     );
     controller.setOnlyMultiSource(false);
@@ -721,21 +516,13 @@ void main() {
     controller.setSourceIdFilter(null);
 
     controller.setReleaseGroupFilter('VCB-Studio');
-    expect(controller.displayedItems.map((e) => e.work.id), [
-      'w_frieren_local',
-    ]);
+    expect(controller.displayedItems.map((e) => e.work.id), ['w_frieren_local']);
 
     controller.setSortMode(LibrarySortMode.score);
     controller.setSortOrder(LibrarySortOrder.descending);
     controller.dispose();
 
-    final restored = LibraryController(
-      databases: db,
-      scopedPrefs: prefs,
-      eventBus: eventBus,
-      autoStart: false,
-    );
-    addTearDown(restored.dispose);
+    final restored = createLibrary();
     expect(restored.prefs.sortMode, LibrarySortMode.score);
     expect(restored.prefs.sortOrder, LibrarySortOrder.descending);
     expect(restored.prefs.releaseGroupFilter, 'VCB-Studio');
@@ -765,22 +552,9 @@ void main() {
       String? title,
       ExtraKind? extraType,
     }) async {
-      await repo.upsertWork(
-        Work(
-          id: workId,
-          title: title ?? workId,
-          scrapeStatus: ScrapeStatus.matched,
-        ),
-      );
+      await repo.upsertWork(Work(id: workId, title: title ?? workId, scrapeStatus: ScrapeStatus.matched));
       if (hasMain) {
-        await repo.upsertEpisode(
-          Episode(
-            id: '${workId}_main',
-            workId: workId,
-            seasonNumber: 1,
-            episodeNumber: 1,
-          ),
-        );
+        await repo.upsertEpisode(Episode(id: '${workId}_main', workId: workId, seasonNumber: 1, episodeNumber: 1));
       }
       await repo.upsertEpisode(
         Episode(
@@ -826,14 +600,8 @@ void main() {
     );
 
     await seed('single', [
-      variant(
-        'single',
-        'episode',
-        'BD/01.mkv',
-        subtitles: ['01.sc.ass', '01.tc.ass'],
-      ),
-      for (var i = 1; i <= 3; i++)
-        variant('single', 'x$i', 'BD/SP/$i.mkv', slot: 'extra'),
+      variant('single', 'episode', 'BD/01.mkv', subtitles: ['01.sc.ass', '01.tc.ass']),
+      for (var i = 1; i <= 3; i++) variant('single', 'x$i', 'BD/SP/$i.mkv', slot: 'extra'),
       variant('single', 'cd', 'BD/CD', kind: AssetKind.cdAlbum),
       variant('single', 'scan', 'BD/Scan', kind: AssetKind.scanGallery),
     ]);
@@ -841,28 +609,16 @@ void main() {
       variant('stable_alias', 'a', 'A/01.mkv', remoteId: 'known-id'),
       variant('stable_alias', 'b', 'B/01.mkv', remoteId: 'known-id'),
     ]);
-    await seed('same_path', [
-      variant('same_path', 'a', 'A/01.mkv'),
-      variant('same_path', 'b', 'A/01.mkv'),
-    ]);
+    await seed('same_path', [variant('same_path', 'a', 'A/01.mkv'), variant('same_path', 'b', 'A/01.mkv')]);
     await seed('cross_source', [
       variant('cross_source', 'a', 'BD/01.mkv', remoteId: 'same-id'),
-      variant(
-        'cross_source',
-        'b',
-        'BD/01.mkv',
-        remoteId: 'same-id',
-        sourceId: 'src_b',
-      ),
+      variant('cross_source', 'b', 'BD/01.mkv', remoteId: 'same-id', sourceId: 'src_b'),
     ]);
     await seed('real_versions', [
       variant('real_versions', 'a', 'BD/1080p/01.mkv', resolution: '1080p'),
       variant('real_versions', 'b', 'BD/2160p/01.mkv', resolution: '2160p'),
     ]);
-    await seed('unknown_identity', [
-      variant('unknown_identity', 'a', ''),
-      variant('unknown_identity', 'b', ''),
-    ]);
+    await seed('unknown_identity', [variant('unknown_identity', 'a', ''), variant('unknown_identity', 'b', '')]);
     await seed('partial_identity', [
       variant('partial_identity', 'known', 'BD/01.mkv', remoteId: 'known-id'),
       variant('partial_identity', 'unknown', 'BD/01.mkv'),
@@ -873,22 +629,11 @@ void main() {
     ]);
     await seed('spellings', [
       variant('spellings', 'a', 'BOX1/01.mkv'),
-      variant(
-        'spellings',
-        'b',
-        'BOX2/01.mkv',
-        releaseGroup: ' vcb _ studio [v2] ',
-      ),
+      variant('spellings', 'b', 'BOX2/01.mkv', releaseGroup: ' vcb _ studio [v2] '),
     ]);
     await seed('known_release', [
       variant('known_release', 'a', 'BOX1/01.mkv'),
-      variant(
-        'known_release',
-        'b',
-        'BOX2/01.mkv',
-        sourceId: 'src_b',
-        releaseGroup: 'UHA-WINGS',
-      ),
+      variant('known_release', 'b', 'BOX2/01.mkv', sourceId: 'src_b', releaseGroup: 'UHA-WINGS'),
     ]);
     await seed('known_subtitle', [
       variant('known_subtitle', 'a', 'BOX1/01.mkv', subtitleGroup: 'Sakura'),
@@ -896,39 +641,16 @@ void main() {
     ]);
     await seed('one_known', [
       variant('one_known', 'a', 'BOX1/01.mkv', subtitleGroup: 'Sakura'),
-      variant(
-        'one_known',
-        'b',
-        'BOX2/01.mkv',
-        releaseGroup: null,
-        subtitleGroup: '未知',
-      ),
+      variant('one_known', 'b', 'BOX2/01.mkv', releaseGroup: null, subtitleGroup: '未知'),
     ]);
     await seed('conflicting_alias', [
       variant('conflicting_alias', 'a', 'BOX1/01.mkv', remoteId: 'same'),
-      variant(
-        'conflicting_alias',
-        'alias',
-        'BOX2/01.mkv',
-        remoteId: 'same',
-        releaseGroup: 'UHA-WINGS',
-      ),
-      variant(
-        'conflicting_alias',
-        'b',
-        'BOX3/01.mkv',
-        releaseGroup: 'UHA-WINGS',
-      ),
+      variant('conflicting_alias', 'alias', 'BOX2/01.mkv', remoteId: 'same', releaseGroup: 'UHA-WINGS'),
+      variant('conflicting_alias', 'b', 'BOX3/01.mkv', releaseGroup: 'UHA-WINGS'),
     ]);
     await seed('cross_field', [
       variant('cross_field', 'a', 'BOX1/01.mkv'),
-      variant(
-        'cross_field',
-        'b',
-        'BOX2/01.mkv',
-        releaseGroup: null,
-        subtitleGroup: 'Sakura',
-      ),
+      variant('cross_field', 'b', 'BOX2/01.mkv', releaseGroup: null, subtitleGroup: 'Sakura'),
     ]);
     await seed('three_proven', [
       variant('three_proven', 'a', 'BOX1/01.mkv', subtitleGroup: 'Sakura'),
@@ -974,19 +696,11 @@ void main() {
       variant('only_extra', 'loose', 'Import/file.mkv', slot: null),
     ], hasMain: false);
 
-    final controller = LibraryController(
-      databases: db,
-      scopedPrefs: prefs,
-      eventBus: eventBus,
-      autoStart: false,
-    );
-    addTearDown(controller.dispose);
+    final controller = createLibrary();
     await controller.reload();
     await controller.reload();
 
-    final byId = {
-      for (final item in controller.allVisibleItems) item.work.id: item,
-    };
+    final byId = {for (final item in controller.allVisibleItems) item.work.id: item};
     const expected = {
       'single': 1,
       'stable_alias': 1,
@@ -1013,24 +727,16 @@ void main() {
     for (final entry in expected.entries) {
       expect(
         byId[entry.key]!.variants.map((variant) => variant.id),
-        persisted
-            .where((variant) => variant.workId == entry.key)
-            .map((variant) => variant.id),
+        persisted.where((variant) => variant.workId == entry.key).map((variant) => variant.id),
       );
     }
-    expect(
-      byId['real_versions']!.variants.map((variant) => variant.resolution),
-      ['1080p', '2160p'],
-    );
+    expect(byId['real_versions']!.variants.map((variant) => variant.resolution), ['1080p', '2160p']);
     expect(byId['single']!.releaseGroups, ['VCB-Studio']);
     expect(byId['single']!.sourceIds, ['src_a']);
     expect(byId['cross_source']!.sourceIds, ['src_a', 'src_b']);
     expect(byId['single']!.episodeCount, 1);
     expect(byId['only_extra']!.episodeCount, 3);
-    expect({
-      for (final entry in byId.entries)
-        entry.key: entry.value.maxEpisodeVariantCount,
-    }, expected);
+    expect({for (final entry in byId.entries) entry.key: entry.value.maxEpisodeVariantCount}, expected);
 
     const sourceBadged = ['mirror_a', 'mirror_b', 'menu_only_a', 'menu_only_b'];
     for (final id in sourceBadged) {
@@ -1042,79 +748,45 @@ void main() {
     controller.setOnlyMultiSource(true);
     expect(
       controller.displayedItems.map((item) => item.work.id),
-      unorderedEquals(
-        expected.entries
-            .where((entry) => entry.value > 1)
-            .map((entry) => entry.key),
-      ),
+      unorderedEquals(expected.entries.where((entry) => entry.value > 1).map((entry) => entry.key)),
     );
     controller.setOnlyMultiSource(false);
-    expect(
-      controller.displayedItems.map((item) => item.work.id),
-      containsAll(sourceBadged),
-    );
+    expect(controller.displayedItems.map((item) => item.work.id), containsAll(sourceBadged));
     controller.setSourceIdFilter('src_b');
-    final sourceMatches = {
-      for (final item in controller.displayedItems) item.work.id: item,
-    };
+    final sourceMatches = {for (final item in controller.displayedItems) item.work.id: item};
     expect(sourceMatches['mirror_b']!.crossSourceBadgeLabel, 'src_b');
     expect(sourceMatches['menu_only_b']!.crossSourceBadgeLabel, 'src_b');
     expect(sourceMatches, isNot(contains('mirror_a')));
     expect(sourceMatches, isNot(contains('menu_only_a')));
     expect(
       sourceMatches['menu_only_b']!.variants.map((variant) => variant.id),
-      unorderedEquals([
-        'menu_only_b_box1',
-        'menu_only_b_box2',
-        'menu_only_b_box3',
-      ]),
+      unorderedEquals(['menu_only_b_box1', 'menu_only_b_box2', 'menu_only_b_box3']),
     );
   });
 
   test('同一轮重复刷新合并，加载期间新增作品仍会重新读取', () async {
-    final controller = LibraryController(
-      databases: db,
-      scopedPrefs: prefs,
-      eventBus: eventBus,
-      autoStart: false,
-    );
-    addTearDown(controller.dispose);
+    final controller = createLibrary();
     var notifications = 0;
     Future<void>? trailing;
     controller.addListener(() {
       notifications++;
       if (notifications != 1) return;
       db.library.works.upsert(
-        WorkRecord(
-          id: WorkId('late-work'),
-          title: 'Late work',
-          scrapeStatus: ScrapeStatus.matched,
-        ),
+        WorkRecord(id: WorkId('late-work'), title: 'Late work', scrapeStatus: ScrapeStatus.matched),
       );
       trailing = controller.reload();
     });
-    final requests = [
-      controller.reload(),
-      controller.reload(),
-      controller.reload(),
-    ];
+    final requests = [controller.reload(), controller.reload(), controller.reload()];
     await Future.wait(requests);
     await trailing;
     expect(notifications, 2);
-    expect(controller.displayedItems.map((item) => item.work.id), [
-      'late-work',
-    ]);
+    expect(controller.displayedItems.map((item) => item.work.id), ['late-work']);
     await controller.reload();
     expect(notifications, 3);
   });
 
   test('释放控制器后不执行已排队的刷新通知', () async {
-    final controller = LibraryController(
-      databases: db,
-      scopedPrefs: prefs,
-      eventBus: eventBus,
-      autoStart: false,
-    );
+    final controller = LibraryController(databases: db, scopedPrefs: prefs, eventBus: eventBus, autoStart: false);
     var notifications = 0;
     controller.addListener(() => notifications++);
     final pending = controller.reload();
@@ -1135,13 +807,7 @@ void main() {
     for (var i = 0; i < 32; i++) {
       put(i);
     }
-    final controller = LibraryController(
-      databases: db,
-      scopedPrefs: prefs,
-      eventBus: eventBus,
-      autoStart: false,
-    );
-    addTearDown(controller.dispose);
+    final controller = createLibrary();
     await controller.reload();
     final initial = controller.displayedItems;
     final raw = controller.allVisibleItems;
@@ -1192,23 +858,11 @@ void main() {
   test('偏好通知中断后切换入库方向会重新应用筛选', () async {
     for (final year in [2024, 2025]) {
       db.library.works.upsert(
-        WorkRecord(
-          id: WorkId('w$year'),
-          title: '作品 $year',
-          year: year,
-          scrapeStatus: ScrapeStatus.matched,
-        ),
+        WorkRecord(id: WorkId('w$year'), title: '作品 $year', year: year, scrapeStatus: ScrapeStatus.matched),
       );
     }
     var fail = false;
-    final controller = LibraryController(
-      databases: db,
-      scopedPrefs: prefs,
-      eventBus: eventBus,
-      nowMs: () => fail ? throw StateError('中断通知') : 100,
-      autoStart: false,
-    );
-    addTearDown(controller.dispose);
+    final controller = createLibrary(nowMs: () => fail ? throw StateError('中断通知') : 100);
     await controller.reload();
     expect(controller.displayedItems, hasLength(2));
     fail = true;
@@ -1220,30 +874,16 @@ void main() {
 
   test('搜索复用有序快照且筛选排序及数据变更使快照失效', () async {
     void put(String id, String title, int year) {
-      db.library.works.upsert(
-        WorkRecord(
-          id: WorkId(id),
-          title: title,
-          year: year,
-          scrapeStatus: ScrapeStatus.matched,
-        ),
-      );
+      db.library.works.upsert(WorkRecord(id: WorkId(id), title: title, year: year, scrapeStatus: ScrapeStatus.matched));
     }
 
     put('ten', 'Anime 10', 2020);
     put('two', 'Anime 2', 2021);
     put('other', 'Other', 2020);
-    final controller = LibraryController(
-      databases: db,
-      scopedPrefs: prefs,
-      eventBus: eventBus,
-      autoStart: false,
-    );
-    addTearDown(controller.dispose);
+    final controller = createLibrary();
     await controller.reload();
     controller.setSortMode(LibrarySortMode.title);
-    List<String> ids() =>
-        controller.displayedItems.map((item) => item.work.id).toList();
+    List<String> ids() => controller.displayedItems.map((item) => item.work.id).toList();
     controller.setSearchQuery('Anime');
     expect(ids(), ['two', 'ten']);
     controller.setSearchQuery('Anime 10');
@@ -1295,28 +935,10 @@ void main() {
 
     final repo = StorageScrapeRepository(db);
     await repo.upsertMediaSource(
-      MediaSource(
-        id: 'src_del',
-        kind: MediaSourceKind.local,
-        label: '本地源',
-        location: '${tempRoot.path}/source_media',
-      ),
+      MediaSource(id: 'src_del', kind: MediaSourceKind.local, label: '本地源', location: '${tempRoot.path}/source_media'),
     );
-    await repo.upsertWork(
-      const Work(
-        id: 'w_del_1',
-        title: '测试删除',
-        scrapeStatus: ScrapeStatus.matched,
-      ),
-    );
-    await repo.upsertEpisode(
-      const Episode(
-        id: 'ep_del_1',
-        workId: 'w_del_1',
-        seasonNumber: 1,
-        episodeNumber: 1,
-      ),
-    );
+    await repo.upsertWork(const Work(id: 'w_del_1', title: '测试删除', scrapeStatus: ScrapeStatus.matched));
+    await repo.upsertEpisode(const Episode(id: 'ep_del_1', workId: 'w_del_1', seasonNumber: 1, episodeNumber: 1));
     await repo.upsertMediaVariant(
       const MediaVariant(
         id: 'var_del_1',
@@ -1329,23 +951,13 @@ void main() {
       ),
     );
 
-    final mgmt = WorkManagementController(
-      databases: db,
-      storageRoot: storageRoot,
-      scopedPrefs: prefs,
-      eventBus: eventBus,
-      httpClient: _FakeHttpClient(),
-      photosStorage: photos,
-      nowMs: () => 99999,
-    );
+    final mgmt = createManagement(nowMs: () => 99999);
 
     final workEvents = <LibraryWorkChangedEvent>[];
     final sub = eventBus.on<LibraryWorkChangedEvent>().listen(workEvents.add);
     addTearDown(() => unawaited(sub.cancel()));
 
-    final priorVariant = db.library.mediaVariants.findById(
-      const VariantId.trusted('var_del_1'),
-    )!;
+    final priorVariant = db.library.mediaVariants.findById(const VariantId.trusted('var_del_1'))!;
     db.library.engine.execute("""
       CREATE TRIGGER reject_delete_variant BEFORE UPDATE ON media_variants
       WHEN NEW.id = 'var_del_1' AND NEW.deleted_at_ms IS NOT NULL
@@ -1379,9 +991,7 @@ void main() {
     expect(await repo.getEpisodesByWork('w_del_1'), isEmpty);
     expect(await repo.getVariantsByWork('w_del_1'), isEmpty);
     expect(
-      db.library.mediaVariants
-          .findById(const VariantId.trusted('var_del_1'), includeDeleted: true)
-          ?.deletedAtMs,
+      db.library.mediaVariants.findById(const VariantId.trusted('var_del_1'), includeDeleted: true)?.deletedAtMs,
       priorVariant.updatedAtMs > 99999 ? priorVariant.updatedAtMs : 99999,
     );
     expect(await repo.getIgnoredFolders('src_del'), ['MyAnime']);
@@ -1396,10 +1006,7 @@ void main() {
       ),
       isNull,
     );
-    expect(
-      db.library.works.listAll(includeDeleted: true).first.deletedAtMs,
-      99999,
-    );
+    expect(db.library.works.listAll(includeDeleted: true).first.deletedAtMs, 99999);
     expect(videoFile.existsSync(), isTrue);
     expect(videoFile.readAsStringSync(), 'do-not-delete-user-media');
   });
@@ -1436,15 +1043,7 @@ void main() {
           if (photosFail) throw StateError('注入受管图片清理失败');
         },
       );
-      final mgmt = WorkManagementController(
-        databases: db,
-        storageRoot: storageRoot,
-        scopedPrefs: prefs,
-        eventBus: eventBus,
-        httpClient: _FakeHttpClient(),
-        photosStorage: managedPhotos,
-        nowMs: () => 99999,
-      );
+      final mgmt = createManagement(photosStorage: managedPhotos, nowMs: () => 99999);
       final events = <LibraryWorkChangedEvent>[];
       final sub = eventBus.on<LibraryWorkChangedEvent>().listen(events.add);
       addTearDown(sub.cancel);
@@ -1464,10 +1063,7 @@ void main() {
       });
       await Future<void>.delayed(Duration.zero);
       expect(await repo.findWorkById('w_cleanup'), isNull);
-      expect(
-        await repo.getScrapeCandidates('w_cleanup'),
-        hasLength(cacheFails ? 1 : 0),
-      );
+      expect(await repo.getScrapeCandidates('w_cleanup'), hasLength(cacheFails ? 1 : 0));
       expect(
         await photos.readArtwork(
           workId: 'w_cleanup',
@@ -1479,10 +1075,7 @@ void main() {
       );
       expect(events.map((event) => event.reason), ['deleted']);
       expect(evictionCalls, 1);
-      final repeated = await mgmt.deleteWork(
-        'w_cleanup',
-        ignoreFolderOnRescan: true,
-      );
+      final repeated = await mgmt.deleteWork('w_cleanup', ignoreFolderOnRescan: true);
       expect(repeated.removed, isFalse);
       await Future<void>.delayed(Duration.zero);
       expect(events, hasLength(1));
@@ -1493,24 +1086,13 @@ void main() {
   test('作品合并途中写入失败时所有关系和锁定状态原子回滚', () async {
     final repo = StorageScrapeRepository(db, nowMs: () => 100);
     await repo.upsertMediaSource(
-      MediaSource(
-        id: 'src_atomic',
-        kind: MediaSourceKind.local,
-        label: '隔离素材',
-        location: tempRoot.path,
-      ),
+      MediaSource(id: 'src_atomic', kind: MediaSourceKind.local, label: '隔离素材', location: tempRoot.path),
     );
     await repo.upsertWork(const Work(id: 'w_atomic_source', title: '源作品'));
     await repo.upsertWork(const Work(id: 'w_atomic_target', title: '目标作品'));
     for (var i = 1; i <= 2; i++) {
       await repo.upsertEpisode(
-        Episode(
-          id: 'ep_atomic_$i',
-          workId: 'w_atomic_source',
-          seasonNumber: 1,
-          episodeNumber: i,
-          title: '第$i话',
-        ),
+        Episode(id: 'ep_atomic_$i', workId: 'w_atomic_source', seasonNumber: 1, episodeNumber: i, title: '第$i话'),
       );
       final file = File('${tempRoot.path}/$i.mkv')..writeAsBytesSync([i, 2, 3]);
       await repo.upsertMediaVariant(
@@ -1530,17 +1112,14 @@ void main() {
       storageRoot: storageRoot,
       scopedPrefs: prefs,
       eventBus: eventBus,
-      httpClient: _FakeHttpClient(),
+      httpClient: LibraryTestHttpClient(),
       photosStorage: photos,
       nowMs: () => 200,
       sourceDeviceId: 'atomic-test',
     );
     List<Map<String, Object?>> snapshot() => [
       for (final table in ['works', 'episodes', 'media_variants'])
-        for (final row in db.library.engine.select(
-          'SELECT * FROM $table ORDER BY id',
-        ))
-          Map<String, Object?>.from(row),
+        for (final row in db.library.engine.select('SELECT * FROM $table ORDER BY id')) Map<String, Object?>.from(row),
     ];
     final before = snapshot();
     final tableEvents = <Set<String>>[];
@@ -1550,9 +1129,7 @@ void main() {
       tableEvents.add(event);
       observedSnapshots.add(snapshot());
     });
-    final workSub = eventBus.on<LibraryWorkChangedEvent>().listen(
-      workEvents.add,
-    );
+    final workSub = eventBus.on<LibraryWorkChangedEvent>().listen(workEvents.add);
     addTearDown(tableSub.cancel);
     addTearDown(workSub.cancel);
     db.library.engine.execute("""
@@ -1560,14 +1137,9 @@ void main() {
       WHEN NEW.id = 'var_atomic_2' AND NEW.work_id = 'w_atomic_target'
       BEGIN SELECT RAISE(ABORT, '注入第二个媒体版本写入失败'); END;
     """);
-    Future<WorkMergeOutcome> merge() => mgmt.mergeWorkIntoTarget(
-      sourceWorkId: 'w_atomic_source',
-      targetWorkId: 'w_atomic_target',
-    );
-    await expectLater(
-      merge(),
-      throwsA(predicate((error) => error.toString().contains('注入第二个媒体版本写入失败'))),
-    );
+    Future<WorkMergeOutcome> merge() =>
+        mgmt.mergeWorkIntoTarget(sourceWorkId: 'w_atomic_source', targetWorkId: 'w_atomic_target');
+    await expectLater(merge(), throwsA(predicate((error) => error.toString().contains('注入第二个媒体版本写入失败'))));
     await Future<void>.delayed(Duration.zero);
     expect(snapshot(), before);
     expect(tableEvents, isEmpty);
@@ -1582,10 +1154,7 @@ void main() {
       WHEN NEW.id = 'w_atomic_source' AND NEW.deleted_at_ms IS NOT NULL
       BEGIN SELECT RAISE(ABORT, '注入源作品墓碑写入失败'); END;
     """);
-    await expectLater(
-      merge(),
-      throwsA(predicate((error) => error.toString().contains('注入源作品墓碑写入失败'))),
-    );
+    await expectLater(merge(), throwsA(predicate((error) => error.toString().contains('注入源作品墓碑写入失败'))));
     await Future<void>.delayed(Duration.zero);
     expect(snapshot(), before);
     expect(tableEvents, isEmpty);
@@ -1597,15 +1166,9 @@ void main() {
     await second;
     await Future<void>.delayed(Duration.zero);
     expect(tableEvents, isNotEmpty);
-    expect(
-      tableEvents.first,
-      containsAll(['works', 'episodes', 'media_variants']),
-    );
+    expect(tableEvents.first, containsAll(['works', 'episodes', 'media_variants']));
     expect(observedSnapshots.first, snapshot());
-    expect(
-      workEvents.map((e) => e.reason),
-      unorderedEquals(['merged_target', 'merged_source_deleted']),
-    );
+    expect(workEvents.map((e) => e.reason), unorderedEquals(['merged_target', 'merged_source_deleted']));
     expect(outcome.movedVariantCount, 2);
     expect(outcome.sourceDeleted, isTrue);
     expect(await repo.getVariantsByWork('w_atomic_target'), hasLength(2));
@@ -1623,29 +1186,13 @@ void main() {
       test('作品关系编辑拒绝$invalid选择（拆包：$split）', () async {
         final repo = StorageScrapeRepository(db);
         await repo.upsertMediaSource(
-          MediaSource(
-            id: 'selection_source',
-            kind: MediaSourceKind.local,
-            label: '隔离来源',
-            location: tempRoot.path,
-          ),
+          MediaSource(id: 'selection_source', kind: MediaSourceKind.local, label: '隔离来源', location: tempRoot.path),
         );
         for (final id in ['from', 'to', 'other']) {
           await repo.upsertWork(Work(id: id, title: id));
-          await repo.upsertEpisode(
-            Episode(
-              id: 'ep_$id',
-              workId: id,
-              seasonNumber: 1,
-              episodeNumber: 1,
-            ),
-          );
+          await repo.upsertEpisode(Episode(id: 'ep_$id', workId: id, seasonNumber: 1, episodeNumber: 1));
         }
-        for (final (id, owner) in [
-          ('valid', 'from'),
-          ('kept', 'from'),
-          ('moved', 'other'),
-        ]) {
+        for (final (id, owner) in [('valid', 'from'), ('kept', 'from'), ('moved', 'other')]) {
           File('${tempRoot.path}/$id.mkv').writeAsBytesSync([1, 2, 3]);
           await repo.upsertMediaVariant(
             MediaVariant(
@@ -1674,40 +1221,22 @@ void main() {
             durationSeconds: 1441,
           ),
         );
-        final mgmt = WorkManagementController(
-          databases: db,
-          storageRoot: storageRoot,
-          scopedPrefs: prefs,
-          eventBus: eventBus,
-          httpClient: _FakeHttpClient(),
-          photosStorage: photos,
-          nowMs: () => 200,
-        );
+        final mgmt = createManagement(nowMs: () => 200);
         List<Map<String, Object?>> snapshot() => [
           for (final table in ['works', 'episodes', 'media_variants'])
-            for (final row in db.library.engine.select(
-              'SELECT * FROM $table ORDER BY id',
-            ))
+            for (final row in db.library.engine.select('SELECT * FROM $table ORDER BY id'))
               Map<String, Object?>.from(row),
-          for (final row in db.userState.engine.select(
-            'SELECT * FROM playback_records ORDER BY id',
-          ))
+          for (final row in db.userState.engine.select('SELECT * FROM playback_records ORDER BY id'))
             Map<String, Object?>.from(row),
-          for (final row in db.cache.engine.select(
-            'SELECT * FROM scrape_candidates ORDER BY work_id, rank',
-          ))
+          for (final row in db.cache.engine.select('SELECT * FROM scrape_candidates ORDER BY work_id, rank'))
             Map<String, Object?>.from(row),
         ];
         await Future<void>.delayed(Duration.zero);
         final before = snapshot();
         final tableEvents = <Set<String>>[];
         final workEvents = <LibraryWorkChangedEvent>[];
-        final tableSub = db.library.engine.changeBus.stream.listen(
-          tableEvents.add,
-        );
-        final workSub = eventBus.on<LibraryWorkChangedEvent>().listen(
-          workEvents.add,
-        );
+        final tableSub = db.library.engine.changeBus.stream.listen(tableEvents.add);
+        final workSub = eventBus.on<LibraryWorkChangedEvent>().listen(workEvents.add);
         addTearDown(tableSub.cancel);
         addTearDown(workSub.cancel);
         final ids = switch (invalid) {
@@ -1718,15 +1247,8 @@ void main() {
         };
         await expectLater(
           split
-              ? mgmt.splitVariantsToIndependentWork(
-                  sourceWorkId: 'from',
-                  variantIds: ids,
-                )
-              : mgmt.mergeWorkIntoTarget(
-                  sourceWorkId: 'from',
-                  targetWorkId: 'to',
-                  onlyVariantIds: ids,
-                ),
+              ? mgmt.splitVariantsToIndependentWork(sourceWorkId: 'from', variantIds: ids)
+              : mgmt.mergeWorkIntoTarget(sourceWorkId: 'from', targetWorkId: 'to', onlyVariantIds: ids),
           throwsStateError,
         );
         await Future<void>.delayed(Duration.zero);
@@ -1743,14 +1265,7 @@ void main() {
   for (final mode in ['整部', '部分', '拆包', '合并集', '相同分集', '特典', '音轨', '评分']) {
     test('媒体库归属变更保留正确的分集和播放记录 $mode', () async {
       final repo = StorageScrapeRepository(db);
-      final ctrl = WorkManagementController(
-        databases: db,
-        storageRoot: storageRoot,
-        scopedPrefs: prefs,
-        eventBus: eventBus,
-        httpClient: _FakeHttpClient(),
-        photosStorage: photos,
-      );
+      final ctrl = createManagement();
       final partial = mode == '部分' || mode == '拆包' || mode == '特典';
       final extra = mode == '特典';
       final range = mode == '合并集';
@@ -1758,29 +1273,12 @@ void main() {
       final audio = mode == '音轨';
       final rating = mode == '评分';
       await repo.upsertMediaSource(
-        MediaSource(
-          id: 's',
-          kind: MediaSourceKind.local,
-          label: '测试盘',
-          location: tempRoot.path,
-        ),
+        MediaSource(id: 's', kind: MediaSourceKind.local, label: '测试盘', location: tempRoot.path),
       );
       await repo.upsertWork(
-        Work(
-          id: 'from',
-          title: '源作品',
-          bangumiId: rating ? 11 : null,
-          bangumiScore: rating ? 7.8 : null,
-        ),
+        Work(id: 'from', title: '源作品', bangumiId: rating ? 11 : null, bangumiScore: rating ? 7.8 : null),
       );
-      await repo.upsertWork(
-        Work(
-          id: 'to',
-          title: '目标作品',
-          matchedSeason: 1,
-          bangumiId: rating ? 12 : null,
-        ),
-      );
+      await repo.upsertWork(Work(id: 'to', title: '目标作品', matchedSeason: 1, bangumiId: rating ? 12 : null));
       Future<void> put(
         String owner,
         String vid,
@@ -1834,23 +1332,12 @@ void main() {
         );
       }
 
-      await put(
-        'from',
-        'v1',
-        1,
-        67,
-        album: audio,
-        sp: extra,
-        end: range ? 2 : null,
-      );
+      await put('from', 'v1', 1, 67, album: audio, sp: extra, end: range ? 2 : null);
       if (partial) await put('from', 'v2', 3, 96);
       await put('to', 'v3', range || same || extra ? 1 : 5, 137, sp: extra);
       var dest = 'to';
       if (mode == '拆包') {
-        dest = await ctrl.splitVariantsToIndependentWork(
-          sourceWorkId: 'from',
-          variantIds: ['v1'],
-        );
+        dest = await ctrl.splitVariantsToIndependentWork(sourceWorkId: 'from', variantIds: ['v1']);
       } else {
         final result = await ctrl.mergeWorkIntoTarget(
           sourceWorkId: 'from',
@@ -1884,53 +1371,27 @@ void main() {
         {for (final r in records) r.variantId: r.positionSeconds},
         {'v1': 67, if (!same && mode != '拆包') 'v3': 137},
       );
-      expect(
-        records.singleWhere((r) => r.variantId == 'v1').episodeId,
-        audio ? 'cd::v1' : moved.episodeId,
-      );
+      expect(records.singleWhere((r) => r.variantId == 'v1').episodeId, audio ? 'cd::v1' : moved.episodeId);
       final remaining = await repo.getPlaybacksByWork('from');
-      expect(
-        {for (final r in remaining) r.variantId: r.positionSeconds},
-        {if (partial) 'v2': 96},
-      );
+      expect({for (final r in remaining) r.variantId: r.positionSeconds}, {if (partial) 'v2': 96});
     });
   }
   test('合并后历史库及图片冲突分别报告，保留两边原件并通知界面', () async {
     final repo = StorageScrapeRepository(db);
     final notes = DiagnosticLogStore();
-    final ctrl = WorkManagementController(
-      databases: db,
-      storageRoot: storageRoot,
-      scopedPrefs: prefs,
-      eventBus: eventBus,
-      httpClient: _FakeHttpClient(),
-      photosStorage: photos,
-      diagnosticLog: notes,
-    );
+    final ctrl = createManagement(diagnosticLog: notes);
     await repo.upsertMediaSource(
-      MediaSource(
-        id: 's',
-        kind: MediaSourceKind.local,
-        label: '测试盘',
-        location: tempRoot.path,
-      ),
+      MediaSource(id: 's', kind: MediaSourceKind.local, label: '测试盘', location: tempRoot.path),
     );
     final files = <File>[];
     for (final owner in ['from', 'to']) {
       await repo.upsertWork(Work(id: owner, title: owner));
-      final folder = await photos.resolveSubfolderDirectory(
-        owner,
-        PhotoSubfolder.posters,
-        title: owner,
-      );
+      final folder = await photos.resolveSubfolderDirectory(owner, PhotoSubfolder.posters, title: owner);
       folder.createSync(recursive: true);
-      final file = File('${folder.path}/custom_same.jpg')
-        ..writeAsStringSync(owner);
+      final file = File('${folder.path}/custom_same.jpg')..writeAsStringSync(owner);
       files.add(file);
     }
-    await repo.upsertEpisode(
-      const Episode(id: 'a', workId: 'from', seasonNumber: 1, episodeNumber: 1),
-    );
+    await repo.upsertEpisode(const Episode(id: 'a', workId: 'from', seasonNumber: 1, episodeNumber: 1));
     await repo.upsertMediaVariant(
       const MediaVariant(
         id: 'v',
@@ -1962,20 +1423,12 @@ void main() {
       WHEN NEW.work_id = 'to' BEGIN SELECT RAISE(ABORT, '注入写入失败'); END;
     ''');
     final changes = <String>[];
-    final sub = eventBus.on<LibraryWorkChangedEvent>().listen(
-      (event) => changes.add(event.workId.value),
-    );
+    final sub = eventBus.on<LibraryWorkChangedEvent>().listen((event) => changes.add(event.workId.value));
     addTearDown(sub.cancel);
-    final result = await ctrl.mergeWorkIntoTarget(
-      sourceWorkId: 'from',
-      targetWorkId: 'to',
-    );
+    final result = await ctrl.mergeWorkIntoTarget(sourceWorkId: 'from', targetWorkId: 'to');
     await Future<void>.delayed(Duration.zero);
     expect(result.sourceDeleted, isTrue);
-    expect(result.followUpFailures, {
-      WorkMergeFollowUp.playbackHistory,
-      WorkMergeFollowUp.photos,
-    });
+    expect(result.followUpFailures, {WorkMergeFollowUp.playbackHistory, WorkMergeFollowUp.photos});
     expect(changes, unorderedEquals(['from', 'to']));
     expect((await repo.getVariantsByWork('to')).single.id, 'v');
     expect((await repo.getPlaybacksByWork('from')).single.positionSeconds, 67);
@@ -1989,12 +1442,7 @@ void main() {
   test('作品合并与手动 Bangumi 绑定写入锁定标记并清空复核状态', () async {
     final repo = StorageScrapeRepository(db);
     await repo.upsertMediaSource(
-      const MediaSource(
-        id: 'src_m',
-        kind: MediaSourceKind.local,
-        label: '本地',
-        location: 'D:/Anime',
-      ),
+      const MediaSource(id: 'src_m', kind: MediaSourceKind.local, label: '本地', location: 'D:/Anime'),
     );
     await repo.upsertWork(
       const Work(
@@ -2017,13 +1465,7 @@ void main() {
       ),
     );
     await repo.upsertEpisode(
-      const Episode(
-        id: 'ep_s2',
-        workId: 'w_source',
-        seasonNumber: 1,
-        episodeNumber: 2,
-        title: '第 02 话',
-      ),
+      const Episode(id: 'ep_s2', workId: 'w_source', seasonNumber: 1, episodeNumber: 2, title: '第 02 话'),
     );
     await repo.upsertMediaVariant(
       const MediaVariant(
@@ -2052,35 +1494,15 @@ void main() {
       CREATE TRIGGER test_reject_series_group BEFORE INSERT ON series_groups
       BEGIN SELECT RAISE(ABORT, '注入系列编组失败'); END;
     """);
-    final mgmt = WorkManagementController(
-      databases: db,
-      storageRoot: storageRoot,
-      scopedPrefs: prefs,
-      eventBus: eventBus,
-      httpClient: _FakeHttpClient(),
-      photosStorage: photos,
-      nowMs: () => 77777,
-      diagnosticLog: diagnosticLog,
-    );
+    final mgmt = createManagement(nowMs: () => 77777, diagnosticLog: diagnosticLog);
 
-    final outcome = await mgmt.mergeWorkIntoTarget(
-      sourceWorkId: 'w_source',
-      targetWorkId: 'w_target',
-    );
+    final outcome = await mgmt.mergeWorkIntoTarget(sourceWorkId: 'w_source', targetWorkId: 'w_target');
     expect(outcome.movedVariantCount, 1);
     expect(outcome.sourceDeleted, isTrue);
     expect(outcome.seriesReconciliationFailed, isTrue);
-    expect(
-      diagnosticLog.snapshotEvents().any(
-        (e) => e.code == 'work_merge_series_reconcile_failed',
-      ),
-      isTrue,
-    );
+    expect(diagnosticLog.snapshotEvents().any((e) => e.code == 'work_merge_series_reconcile_failed'), isTrue);
     db.library.engine.execute('DROP TRIGGER test_reject_series_group');
-    await SeriesAutoLinker.reconcileAll(
-      repository: repo,
-      focusWorkIds: {'w_target'},
-    );
+    await SeriesAutoLinker.reconcileAll(repository: repo, focusWorkIds: {'w_target'});
     final groupId = (await repo.findWorkById('w_target'))?.seriesId;
     expect(groupId, isNotNull);
     expect((await repo.findWorkById('w_sibling'))?.seriesId, groupId);
@@ -2111,18 +1533,11 @@ void main() {
 
   test('复核标签翻译、目录路径摘要、局部文件归类并入与独立作品拆包正确工作', () async {
     expect(
-      ReviewReasonLabels.formatAll(const <String>[
-        'network_error',
-        'ambiguous_candidates',
-        'network_error',
-      ]),
+      ReviewReasonLabels.formatAll(const <String>['network_error', 'ambiguous_candidates', 'network_error']),
       equals(<String>['元数据网络请求异常', '存在多个近似候选，需人工确认唯一条目']),
     );
     expect(ReviewReasonLabels.isNetworkDegradedReason('api_timeout'), isTrue);
-    expect(
-      ReviewReasonLabels.isNetworkDegradedReason('title_conflict'),
-      isFalse,
-    );
+    expect(ReviewReasonLabels.isNetworkDegradedReason('title_conflict'), isFalse);
 
     final folderLabel = MediaDisplayFormatter.summarizeWorkFolderLabel(
       const <MediaVariant>[
@@ -2144,39 +1559,18 @@ void main() {
         ),
       ],
       sourcesById: const <String, MediaSource>{
-        'src_1': MediaSource(
-          id: 'src_1',
-          kind: MediaSourceKind.local,
-          label: '本机动画盘',
-          location: 'D:/Anime',
-        ),
+        'src_1': MediaSource(id: 'src_1', kind: MediaSourceKind.local, label: '本机动画盘', location: 'D:/Anime'),
       },
     );
     expect(folderLabel, equals('[本机动画盘] Season 1'));
 
     final repo = StorageScrapeRepository(db);
     await repo.upsertMediaSource(
-      const MediaSource(
-        id: 'src_split',
-        kind: MediaSourceKind.local,
-        label: '本地',
-        location: 'D:/Media',
-      ),
+      const MediaSource(id: 'src_split', kind: MediaSourceKind.local, label: '本地', location: 'D:/Media'),
     );
+    await repo.upsertWork(const Work(id: 'w_mix', title: '混合作品目录', scrapeStatus: ScrapeStatus.needsReview));
     await repo.upsertWork(
-      const Work(
-        id: 'w_mix',
-        title: '混合作品目录',
-        scrapeStatus: ScrapeStatus.needsReview,
-      ),
-    );
-    await repo.upsertWork(
-      const Work(
-        id: 'w_keep',
-        title: '目标收录作品',
-        matchedSeason: 1,
-        scrapeStatus: ScrapeStatus.matched,
-      ),
+      const Work(id: 'w_keep', title: '目标收录作品', matchedSeason: 1, scrapeStatus: ScrapeStatus.matched),
     );
     await repo.upsertEpisode(
       const Episode(
@@ -2236,7 +1630,7 @@ void main() {
       storageRoot: TestStorageRoot(tempRoot.path),
       scopedPrefs: prefs,
       eventBus: eventBus,
-      httpClient: _FakeHttpClient(),
+      httpClient: LibraryTestHttpClient(),
       photosStorage: photos,
       nowMs: () => 55555,
     );
@@ -2256,10 +1650,7 @@ void main() {
 
     List<Map<String, Object?>> snapshot() => [
       for (final table in ['works', 'episodes', 'media_variants'])
-        for (final row in db.library.engine.select(
-          'SELECT * FROM $table ORDER BY id',
-        ))
-          Map<String, Object?>.from(row),
+        for (final row in db.library.engine.select('SELECT * FROM $table ORDER BY id')) Map<String, Object?>.from(row),
     ];
     final beforeSplit = snapshot();
     db.library.engine.execute("""

@@ -49,9 +49,7 @@ final class ArtworkFetchFailure extends StateError {
   final ArtworkCacheReadIssue? cacheIssue;
 
   factory ArtworkFetchFailure.fromStatus(int statusCode) => ArtworkFetchFailure(
-    statusCode == 404 || statusCode == 410
-        ? ArtworkFetchFailureKind.notFound
-        : ArtworkFetchFailureKind.httpResponse,
+    statusCode == 404 || statusCode == 410 ? ArtworkFetchFailureKind.notFound : ArtworkFetchFailureKind.httpResponse,
     statusCode: statusCode,
   );
 }
@@ -80,9 +78,7 @@ class TmdbService {
   int _sessionCacheDepth = 0;
 
   /// 是否可读取元数据（配置了凭证，或评测专用传输端允许离线重放）。
-  bool get isConfigured =>
-      allowOfflineReplay ||
-      _http.config.credentialKind != TmdbCredentialKind.none;
+  bool get isConfigured => allowOfflineReplay || _http.config.credentialKind != TmdbCredentialKind.none;
 
   /// 当前是否处于批量刮削会话缓存窗口内。
   bool get isSessionCacheActive => _alwaysMemoize || _sessionCacheDepth > 0;
@@ -136,20 +132,12 @@ class TmdbService {
 
         final merged = <TmdbSearchResult>[];
         if (mediaTypeFilter == TmdbMediaType.tv) {
-          final tvBody = await _getJson(
-            '/search/tv',
-            tvParams,
-            priority: priority,
-          );
+          final tvBody = await _getJson('/search/tv', tvParams, priority: priority);
           _parseSearchList(tvBody, TmdbMediaType.tv, merged);
           return List<TmdbSearchResult>.unmodifiable(merged);
         }
         if (mediaTypeFilter == TmdbMediaType.movie) {
-          final movieBody = await _getJson(
-            '/search/movie',
-            movieParams,
-            priority: priority,
-          );
+          final movieBody = await _getJson('/search/movie', movieParams, priority: priority);
           _parseSearchList(movieBody, TmdbMediaType.movie, merged);
           return List<TmdbSearchResult>.unmodifiable(merged);
         }
@@ -197,16 +185,9 @@ class TmdbService {
           'append_to_response': includeImages
               ? 'alternative_titles,translations,images,external_ids'
               : 'alternative_titles,translations',
-          if (includeImages)
-            'include_image_language': includeEnglishImages
-                ? 'zh,ja,en,null'
-                : 'zh,ja,null',
+          if (includeImages) 'include_image_language': includeEnglishImages ? 'zh,ja,en,null' : 'zh,ja,null',
         };
-        final json = await _getJson(
-          '/$segment/$tmdbId',
-          query,
-          priority: priority,
-        );
+        final json = await _getJson('/$segment/$tmdbId', query, priority: priority);
         if (json == null) return null;
         if (metadataId(json['id'], 'TMDB 详情') != tmdbId) {
           throw MetadataResponseError('TMDB 详情的编号与请求不符');
@@ -239,40 +220,22 @@ class TmdbService {
           }
         }
 
-        final logoPath = includeImages
-            ? _selectBestLogoPath(json, tmdbId: tmdbId, mediaType: mediaType)
-            : null;
+        final logoPath = includeImages ? _selectBestLogoPath(json, tmdbId: tmdbId, mediaType: mediaType) : null;
         final voteAverage = (json['vote_average'] as num?)?.toDouble();
         final rawPosterPath = json['poster_path']?.toString();
         final rawBackdropPath = json['backdrop_path']?.toString();
         final candidatePosters = includeImages
-            ? _extractImageOptions(
-                json,
-                'posters',
-                primaryDefaultPath: rawPosterPath,
-              )
+            ? _extractImageOptions(json, 'posters', primaryDefaultPath: rawPosterPath)
             : const <TmdbArtworkImage>[];
         final candidateBackdrops = includeImages
-            ? _extractImageOptions(
-                json,
-                'backdrops',
-                primaryDefaultPath: rawBackdropPath,
-              )
+            ? _extractImageOptions(json, 'backdrops', primaryDefaultPath: rawBackdropPath)
             : const <TmdbArtworkImage>[];
-        final candidateLogos = includeImages
-            ? _extractImageOptions(json, 'logos')
-            : const <TmdbArtworkImage>[];
+        final candidateLogos = includeImages ? _extractImageOptions(json, 'logos') : const <TmdbArtworkImage>[];
         final preferredPoster = includeImages
-            ? ArtworkRanker.selectBestTmdbPoster(
-                candidatePosters,
-                primaryDefaultPath: rawPosterPath,
-              )
+            ? ArtworkRanker.selectBestTmdbPoster(candidatePosters, primaryDefaultPath: rawPosterPath)
             : rawPosterPath;
         final preferredBackdrop = includeImages
-            ? ArtworkRanker.selectBestTmdbBackdrop(
-                candidateBackdrops,
-                primaryDefaultPath: rawBackdropPath,
-              )
+            ? ArtworkRanker.selectBestTmdbBackdrop(candidateBackdrops, primaryDefaultPath: rawBackdropPath)
             : rawBackdropPath;
         final preferredPortraitBackdrop = includeImages
             ? ArtworkRanker.selectBestTextlessPortraitBackdrop(candidatePosters)
@@ -338,13 +301,11 @@ class TmdbService {
         if (json == null) return null;
 
         final list = <TmdbEpisodeDetail>[];
-        if (json['season_number'] != null &&
-            json['season_number'] != seasonNumber) {
+        if (json['season_number'] != null && json['season_number'] != seasonNumber) {
           throw MetadataResponseError('TMDB 返回的季度与请求不符');
         }
         for (final item in metadataRows(json['episodes'], 'TMDB 分集')) {
-          if (item['season_number'] != null &&
-              item['season_number'] != seasonNumber) {
+          if (item['season_number'] != null && item['season_number'] != seasonNumber) {
             throw MetadataResponseError('TMDB 分集所属季度与请求不符');
           }
           final epNum = item['episode_number'];
@@ -364,17 +325,12 @@ class TmdbService {
         }
 
         final rawSeasonPoster = json['poster_path']?.toString();
-        final seasonPosters = _extractImageOptions(
-          json,
-          'posters',
-          primaryDefaultPath: rawSeasonPoster,
-        );
+        final seasonPosters = _extractImageOptions(json, 'posters', primaryDefaultPath: rawSeasonPoster);
         final preferredSeasonPoster = ArtworkRanker.selectBestTmdbPoster(
           seasonPosters,
           primaryDefaultPath: rawSeasonPoster,
         );
-        final preferredSeasonPortraitBackdrop =
-            ArtworkRanker.selectBestTextlessPortraitBackdrop(seasonPosters);
+        final preferredSeasonPortraitBackdrop = ArtworkRanker.selectBestTextlessPortraitBackdrop(seasonPosters);
 
         return TmdbSeasonDetail(
           seasonNumber: seasonNumber,
@@ -397,11 +353,7 @@ class TmdbService {
     int seasonNumber, {
     RequestPriority priority = RequestPriority.background,
   }) async {
-    final detail = await getSeasonDetail(
-      tmdbId,
-      seasonNumber,
-      priority: priority,
-    );
+    final detail = await getSeasonDetail(tmdbId, seasonNumber, priority: priority);
     return detail?.episodes ?? const [];
   }
 
@@ -420,13 +372,8 @@ class TmdbService {
     if (trimmed.isEmpty) return Uint8List(0);
 
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-      final cached = await artworkCache?.read(
-        'url:$trimmed',
-        owner: ownerWorkId,
-        subfolder: subfolder,
-      );
-      if (cached != null &&
-          !ImageHeaderParser.isObviouslyNonRasterPayload(cached)) {
+      final cached = await artworkCache?.read('url:$trimmed', owner: ownerWorkId, subfolder: subfolder);
+      if (cached != null && !ImageHeaderParser.isObviouslyNonRasterPayload(cached)) {
         return cached;
       }
       return null;
@@ -442,10 +389,7 @@ class TmdbService {
       return localResult.bytes;
     }
 
-    final effectiveSize = resolveImageSize(
-      size: size,
-      targetWidth: targetWidth,
-    );
+    final effectiveSize = resolveImageSize(size: size, targetWidth: targetWidth);
     final normalizedPath = _normalizeTmdbRasterPath(trimmed);
     final cacheKey = buildSizedArtworkCacheKey(effectiveSize, normalizedPath);
     final cached = await artworkCache?.read(
@@ -454,8 +398,7 @@ class TmdbService {
       owner: ownerWorkId,
       subfolder: subfolder,
     );
-    if (cached != null &&
-        !ImageHeaderParser.isObviouslyNonRasterPayload(cached)) {
+    if (cached != null && !ImageHeaderParser.isObviouslyNonRasterPayload(cached)) {
       return cached;
     }
     return null;
@@ -466,8 +409,7 @@ class TmdbService {
   /// 单段前导 `/` 路径（如 `/abc123.jpg`）属于 TMDB 标准图片相对路径，直接跳过驱动器根目录 `stat` 系统调用。
   /// 当作品标题变更导致 `photos/` 目录改名（或绿色便携目录搬迁）使既有绝对路径失配时，
   /// 自动按归属作品与规范子目录重新定位同名本地文件，避免抽帧剧照断链变黑框。
-  static Future<({bool isExplicitLocal, Uint8List? bytes})>
-  _tryReadExplicitLocalImage(
+  static Future<({bool isExplicitLocal, Uint8List? bytes})> _tryReadExplicitLocalImage(
     String trimmed, {
     ArtworkCacheStore? artworkCache,
     String? ownerWorkId,
@@ -476,10 +418,7 @@ class TmdbService {
     final isFileUri = trimmed.startsWith('file://');
     final localPath = isFileUri ? Uri.parse(trimmed).toFilePath() : trimmed;
     final isSingleSegmentTmdbPath =
-        !isFileUri &&
-        localPath.startsWith('/') &&
-        localPath.indexOf('/', 1) == -1 &&
-        !localPath.contains('\\');
+        !isFileUri && localPath.startsWith('/') && localPath.indexOf('/', 1) == -1 && !localPath.contains('\\');
     if (isSingleSegmentTmdbPath) {
       return (isExplicitLocal: false, bytes: null);
     }
@@ -500,16 +439,10 @@ class TmdbService {
     final cleanOwner = ownerWorkId?.trim();
     if (artworkCache != null && cleanOwner != null && cleanOwner.isNotEmpty) {
       final normalized = localPath.replaceAll('\\', '/');
-      final segments = normalized
-          .split('/')
-          .where((s) => s.isNotEmpty)
-          .toList(growable: false);
+      final segments = normalized.split('/').where((s) => s.isNotEmpty).toList(growable: false);
       if (segments.isNotEmpty) {
         final fileName = segments.last;
-        final inferredSubfolder = _inferPhotoSubfolderFromSegments(
-          segments,
-          fallback: subfolder,
-        );
+        final inferredSubfolder = _inferPhotoSubfolderFromSegments(segments, fallback: subfolder);
         if (inferredSubfolder != null) {
           final relocated = await artworkCache.readLocalWorkFile(
             owner: cleanOwner,
@@ -526,10 +459,7 @@ class TmdbService {
   }
 
   /// 从本地文件路径倒数第二段目录名推断所属 `photos/` 子目录，未命中时回落调用方指定子目录。
-  static PhotoSubfolder? _inferPhotoSubfolderFromSegments(
-    List<String> segments, {
-    PhotoSubfolder? fallback,
-  }) {
+  static PhotoSubfolder? _inferPhotoSubfolderFromSegments(List<String> segments, {PhotoSubfolder? fallback}) {
     if (segments.length >= 2) {
       final parentDir = segments[segments.length - 2].toLowerCase();
       for (final folder in PhotoSubfolder.values) {
@@ -554,30 +484,21 @@ class TmdbService {
     if (trimmed.isEmpty) return Uint8List(0);
     // 请求入口捕获代次，跨网络等待、镜像和降档回退统一使用同一缓存作用域。
     final store = _artworkCache;
-    final requestCache = store is RequestScopedArtworkCacheStore
-        ? store.captureRequestScope()
-        : store;
+    final requestCache = store is RequestScopedArtworkCacheStore ? store.captureRequestScope() : store;
     ArtworkCacheReadIssue? cacheIssue;
-    Future<Uint8List?> readCache(String key, {int minimumQuality = 0}) =>
-        _readRemoteArtworkCache(
-          requestCache,
-          key,
-          minimumQuality: minimumQuality,
-          owner: ownerWorkId,
-          subfolder: subfolder,
-          onIssue: (issue) => cacheIssue ??= issue,
-        );
+    Future<Uint8List?> readCache(String key, {int minimumQuality = 0}) => _readRemoteArtworkCache(
+      requestCache,
+      key,
+      minimumQuality: minimumQuality,
+      owner: ownerWorkId,
+      subfolder: subfolder,
+      onIssue: (issue) => cacheIssue ??= issue,
+    );
 
     Never throwTerminal(Object error, StackTrace stack) {
-      if (error is ArtworkFetchFailure &&
-          error.kind != ArtworkFetchFailureKind.cancelled &&
-          cacheIssue != null) {
+      if (error is ArtworkFetchFailure && error.kind != ArtworkFetchFailureKind.cancelled && cacheIssue != null) {
         Error.throwWithStackTrace(
-          ArtworkFetchFailure(
-            error.kind,
-            statusCode: error.statusCode,
-            cacheIssue: cacheIssue,
-          ),
+          ArtworkFetchFailure(error.kind, statusCode: error.statusCode, cacheIssue: cacheIssue),
           stack,
         );
       }
@@ -596,20 +517,14 @@ class TmdbService {
       final backupUri = _resolveBackupImageUrl(primaryUri);
       Uint8List bytes;
       try {
-        bytes = await _fetchValidatedRasterBytes(
-          primaryUri: primaryUri,
-          backupUri: backupUri,
-          priority: priority,
-        );
+        bytes = await _fetchValidatedRasterBytes(primaryUri: primaryUri, backupUri: backupUri, priority: priority);
       } catch (error, stack) {
-        if (error is ArtworkFetchFailure &&
-            error.kind == ArtworkFetchFailureKind.cancelled) {
+        if (error is ArtworkFetchFailure && error.kind == ArtworkFetchFailureKind.cancelled) {
           rethrow;
         }
         // Fanart 的预览图可能缺失，而对应原图仍然可用。沿同源原图及其镜像继续加载。
         final original = Uri.parse(FanartUrlHelper.toOriginalUrl(trimmed));
-        if (primaryUri.host.toLowerCase() != 'assets.fanart.tv' ||
-            original == primaryUri) {
+        if (primaryUri.host.toLowerCase() != 'assets.fanart.tv' || original == primaryUri) {
           throwTerminal(error, stack);
         }
         try {
@@ -622,13 +537,7 @@ class TmdbService {
           throwTerminal(error, stack);
         }
       }
-      await _writeRemoteArtworkCache(
-        requestCache,
-        cacheKey,
-        bytes,
-        owner: ownerWorkId,
-        subfolder: subfolder,
-      );
+      await _writeRemoteArtworkCache(requestCache, cacheKey, bytes, owner: ownerWorkId, subfolder: subfolder);
       return bytes;
     }
 
@@ -651,8 +560,7 @@ class TmdbService {
     if (localResult.isExplicitLocal) {
       final bytes = localResult.bytes;
       if (bytes != null) {
-        if (bytes.isEmpty ||
-            ImageHeaderParser.isObviouslyNonRasterPayload(bytes)) {
+        if (bytes.isEmpty || ImageHeaderParser.isObviouslyNonRasterPayload(bytes)) {
           throw ArtworkFetchFailure(ArtworkFetchFailureKind.invalidData);
         }
         return bytes;
@@ -661,36 +569,23 @@ class TmdbService {
     }
 
     // 3. 标准 TMDB 相对路径：自动将 `.svg` 矢量徽标改写为 CDN 栅格化 `.png`，并校验位图载荷再缓存
-    final effectiveSize = resolveImageSize(
-      size: size,
-      targetWidth: targetWidth,
-    );
+    final effectiveSize = resolveImageSize(size: size, targetWidth: targetWidth);
     final rawNormalized = trimmed.startsWith('/') ? trimmed : '/$trimmed';
     final isSvgLogo = rawNormalized.toLowerCase().endsWith('.svg');
     final normalizedPath = _normalizeTmdbRasterPath(rawNormalized);
     final cacheKey = buildSizedArtworkCacheKey(effectiveSize, normalizedPath);
 
-    final cached = forceRefresh
-        ? null
-        : await readCache(cacheKey, minimumQuality: effectiveSize.qualityRank);
+    final cached = forceRefresh ? null : await readCache(cacheKey, minimumQuality: effectiveSize.qualityRank);
     if (cached != null) return cached;
 
     final backupBase = _http.config.normalizedTmdbBackupImageBase;
-    final tiersToTry = _buildFallbackTiers(
-      effectiveSize: effectiveSize,
-      isSvgLogo: isSvgLogo,
-      subfolder: subfolder,
-    );
+    final tiersToTry = _buildFallbackTiers(effectiveSize: effectiveSize, isSvgLogo: isSvgLogo, subfolder: subfolder);
 
     Object? lastError;
     StackTrace? lastStack;
     for (final tier in tiersToTry) {
-      final primaryUri = Uri.parse(
-        '${TmdbNetworkConfig.defaultImageBase}/${tier.apiSegment}$normalizedPath',
-      );
-      final backupUri = backupBase.isNotEmpty
-          ? Uri.tryParse('$backupBase/${tier.apiSegment}$normalizedPath')
-          : null;
+      final primaryUri = Uri.parse('${TmdbNetworkConfig.defaultImageBase}/${tier.apiSegment}$normalizedPath');
+      final backupUri = backupBase.isNotEmpty ? Uri.tryParse('$backupBase/${tier.apiSegment}$normalizedPath') : null;
       try {
         final bytes = await _fetchValidatedRasterBytes(
           primaryUri: primaryUri,
@@ -698,12 +593,8 @@ class TmdbService {
           priority: priority,
         );
         final writeAsRequestedTier = tier == effectiveSize || isSvgLogo;
-        final writeCacheKey = writeAsRequestedTier
-            ? cacheKey
-            : buildSizedArtworkCacheKey(tier, normalizedPath);
-        final writeQuality = writeAsRequestedTier
-            ? effectiveSize.qualityRank
-            : tier.qualityRank;
+        final writeCacheKey = writeAsRequestedTier ? cacheKey : buildSizedArtworkCacheKey(tier, normalizedPath);
+        final writeQuality = writeAsRequestedTier ? effectiveSize.qualityRank : tier.qualityRank;
         await _writeRemoteArtworkCache(
           requestCache,
           writeCacheKey,
@@ -714,8 +605,7 @@ class TmdbService {
         );
         return bytes;
       } catch (e, stack) {
-        if (e is ArtworkFetchFailure &&
-            e.kind == ArtworkFetchFailureKind.cancelled) {
+        if (e is ArtworkFetchFailure && e.kind == ArtworkFetchFailureKind.cancelled) {
           rethrow;
         }
         lastError = e;
@@ -725,16 +615,11 @@ class TmdbService {
     if (!forceRefresh) {
       // 全部网络清晰度档位失败（如大图超时或临时离线）时，按清晰度从高到低回退读取已落盘的同源本地缓存图。
       for (final tier in tiersToTry) {
-        final staleCached = await readCache(
-          buildSizedArtworkCacheKey(tier, normalizedPath),
-        );
+        final staleCached = await readCache(buildSizedArtworkCacheKey(tier, normalizedPath));
         if (staleCached != null) return staleCached;
       }
     }
-    throwTerminal(
-      lastError ?? StateError('图片加载失败'),
-      lastStack ?? StackTrace.current,
-    );
+    throwTerminal(lastError ?? StateError('图片加载失败'), lastStack ?? StackTrace.current);
   }
 
   /// 远程艺术图缓存属于可再生数据，读取故障按未命中处理。
@@ -747,25 +632,15 @@ class TmdbService {
     required void Function(ArtworkCacheReadIssue) onIssue,
   }) async {
     try {
-      final bytes = await cache?.read(
-        key,
-        minimumQuality: minimumQuality,
-        owner: owner,
-        subfolder: subfolder,
-      );
-      if (bytes != null &&
-          ImageHeaderParser.isObviouslyNonRasterPayload(bytes)) {
+      final bytes = await cache?.read(key, minimumQuality: minimumQuality, owner: owner, subfolder: subfolder);
+      if (bytes != null && ImageHeaderParser.isObviouslyNonRasterPayload(bytes)) {
         onIssue(ArtworkCacheReadIssue.invalidPayload);
         return null;
       }
       return bytes;
     } catch (error) {
       onIssue(ArtworkCacheReadIssue.readFailed);
-      developer.log(
-        '远程艺术图缓存读取失败，按未命中处理',
-        name: 'konata.tmdb_service',
-        error: error.runtimeType,
-      );
+      developer.log('远程艺术图缓存读取失败，按未命中处理', name: 'konata.tmdb_service', error: error.runtimeType);
       return null;
     }
   }
@@ -780,19 +655,9 @@ class TmdbService {
     PhotoSubfolder? subfolder,
   }) async {
     try {
-      await cache?.write(
-        key,
-        bytes,
-        quality: quality,
-        owner: owner,
-        subfolder: subfolder,
-      );
+      await cache?.write(key, bytes, quality: quality, owner: owner, subfolder: subfolder);
     } catch (error) {
-      developer.log(
-        '远程艺术图缓存写入失败，保留已下载的图片',
-        name: 'konata.tmdb_service',
-        error: error.runtimeType,
-      );
+      developer.log('远程艺术图缓存写入失败，保留已下载的图片', name: 'konata.tmdb_service', error: error.runtimeType);
     }
   }
 
@@ -849,11 +714,7 @@ class TmdbService {
     required RequestPriority priority,
   }) async {
     try {
-      final response = await _http.getWithFallback(
-        primaryUri,
-        backupUri: backupUri,
-        priority: priority,
-      );
+      final response = await _http.getWithFallback(primaryUri, backupUri: backupUri, priority: priority);
       if (response.statusCode == 200 && _isValidHttpImageResponse(response)) {
         return response.bodyBytes;
       }
@@ -865,8 +726,7 @@ class TmdbService {
           priority: priority,
           dedupeKey: 'img_backup:${backupUri.toString()}',
         );
-        if (backupResp.statusCode == 200 &&
-            _isValidHttpImageResponse(backupResp)) {
+        if (backupResp.statusCode == 200 && _isValidHttpImageResponse(backupResp)) {
           return backupResp.bodyBytes;
         }
         if (backupResp.statusCode != 200) {
@@ -899,16 +759,11 @@ class TmdbService {
   static bool _isValidHttpImageResponse(KonataHttpResponse response) {
     final bytes = response.bodyBytes;
     if (bytes.isEmpty) return false;
-    final expectedLen = int.tryParse(
-      response.headers['content-length']?.trim() ?? '',
-    );
+    final expectedLen = int.tryParse(response.headers['content-length']?.trim() ?? '');
     if (expectedLen != null && expectedLen > 0 && bytes.length < expectedLen) {
       return false;
     }
-    return !ImageHeaderParser.isObviouslyNonRasterPayload(
-      bytes,
-      contentType: response.headers['content-type'],
-    );
+    return !ImageHeaderParser.isObviouslyNonRasterPayload(bytes, contentType: response.headers['content-type']);
   }
 
   Uri? _resolveBackupImageUrl(Uri primary) {
@@ -916,9 +771,7 @@ class TmdbService {
     if (host == 'lain.bgm.tv') {
       final backupBase = _http.config.normalizedBangumiBackupImageBase;
       if (backupBase.isEmpty) return null;
-      return Uri.tryParse(
-        '$backupBase${primary.path}${primary.hasQuery ? '?${primary.query}' : ''}',
-      );
+      return Uri.tryParse('$backupBase${primary.path}${primary.hasQuery ? '?${primary.query}' : ''}');
     }
     if (host == 'image.tmdb.org') {
       final backupBase = _http.config.normalizedTmdbBackupImageBase;
@@ -927,25 +780,18 @@ class TmdbService {
       final suffix = primary.path.startsWith(officialPrefix)
           ? primary.path.substring(officialPrefix.length)
           : primary.path;
-      return Uri.tryParse(
-        '$backupBase$suffix${primary.hasQuery ? '?${primary.query}' : ''}',
-      );
+      return Uri.tryParse('$backupBase$suffix${primary.hasQuery ? '?${primary.query}' : ''}');
     }
     if (host == 'assets.fanart.tv') {
       final backupBase = _http.config.normalizedFanartBackupImageBase;
       if (backupBase.isEmpty) return null;
-      return Uri.tryParse(
-        '$backupBase${primary.path}${primary.hasQuery ? '?${primary.query}' : ''}',
-      );
+      return Uri.tryParse('$backupBase${primary.path}${primary.hasQuery ? '?${primary.query}' : ''}');
     }
     return null;
   }
 
   /// 根据显式尺寸档位或目标渲染像素宽度解析 TMDB 图片档位。
-  static TmdbImageSize resolveImageSize({
-    TmdbImageSize? size,
-    int? targetWidth,
-  }) {
+  static TmdbImageSize resolveImageSize({TmdbImageSize? size, int? targetWidth}) {
     if (size != null) return size;
     if (targetWidth == null || targetWidth <= 0) return TmdbImageSize.w500;
     if (targetWidth <= 360) return TmdbImageSize.w342;
@@ -962,10 +808,7 @@ class TmdbService {
   }) async {
     if (!isConfigured) return null;
     final primaryBase = Uri.parse('${TmdbNetworkConfig.defaultApiBase}$path');
-    final finalQuery = <String, String>{
-      ...primaryBase.queryParameters,
-      ...query,
-    };
+    final finalQuery = <String, String>{...primaryBase.queryParameters, ...query};
     final headers = <String, String>{};
 
     switch (_http.config.credentialKind) {
@@ -1014,11 +857,7 @@ class TmdbService {
     ];
   }
 
-  void _parseSearchList(
-    Map<String, Object?>? body,
-    TmdbMediaType type,
-    List<TmdbSearchResult> out,
-  ) {
+  void _parseSearchList(Map<String, Object?>? body, TmdbMediaType type, List<TmdbSearchResult> out) {
     if (body == null) return;
     for (final item in metadataRows(body['results'], 'TMDB 搜索')) {
       final id = metadataId(item['id'], 'TMDB 搜索');
@@ -1076,19 +915,13 @@ class TmdbService {
     43167: {'/wsQCRIHeVQJlO0MgU2oA3z6hgQd.png': 381873},
   };
 
-  static String? _selectBestLogoPath(
-    Map<String, Object?> json, {
-    int? tmdbId,
-    TmdbMediaType? mediaType,
-  }) {
+  static String? _selectBestLogoPath(Map<String, Object?> json, {int? tmdbId, TmdbMediaType? mediaType}) {
     final images = json['images'];
     if (images is! Map) return null;
     final logos = images['logos'];
     if (logos is! List || logos.isEmpty) return null;
 
-    final mistaggedForTv = mediaType == TmdbMediaType.tv && tmdbId != null
-        ? tmdbMistaggedTvLogoTargets[tmdbId]
-        : null;
+    final mistaggedForTv = mediaType == TmdbMediaType.tv && tmdbId != null ? tmdbMistaggedTvLogoTargets[tmdbId] : null;
 
     Map<dynamic, dynamic>? best;
     var bestLangRank = 99;
@@ -1108,17 +941,9 @@ class TmdbService {
       final isoLang = item['iso_639_1']?.toString();
       final isoCountry = item['iso_3166_1']?.toString();
       final rank = logoLanguageRank(isoLang, isoCountry);
-      final explicitCnBonus =
-          (rank == 0 && _isExplicitSimplifiedRegion(isoCountry)) ? 0.1 : 0.0;
-      final smoothedVote = ClearLogoRanker.bayesianTmdbVoteScore(
-        rawVoteAvg,
-        rawVoteCount ?? (rawVoteAvg > 0 ? 1 : 0),
-      );
-      final vote =
-          smoothedVote +
-          (isPng ? 0.5 : 0.0) +
-          ((rawVoteCount ?? 1) > 0 ? 0.25 : 0.0) +
-          explicitCnBonus;
+      final explicitCnBonus = (rank == 0 && _isExplicitSimplifiedRegion(isoCountry)) ? 0.1 : 0.0;
+      final smoothedVote = ClearLogoRanker.bayesianTmdbVoteScore(rawVoteAvg, rawVoteCount ?? (rawVoteAvg > 0 ? 1 : 0));
+      final vote = smoothedVote + (isPng ? 0.5 : 0.0) + ((rawVoteCount ?? 1) > 0 ? 0.25 : 0.0) + explicitCnBonus;
       if (rank < bestLangRank || (rank == bestLangRank && vote > bestVote)) {
         bestLangRank = rank;
         bestVote = vote;
@@ -1167,9 +992,7 @@ class TmdbService {
       parsed.add(
         TmdbArtworkImage(
           filePath: path,
-          isoLanguage: key == 'logos' || item.containsKey('iso_639_1')
-              ? item['iso_639_1']?.toString()
-              : 'und',
+          isoLanguage: key == 'logos' || item.containsKey('iso_639_1') ? item['iso_639_1']?.toString() : 'und',
           isoCountry: item['iso_3166_1']?.toString(),
           width: (item['width'] as num?)?.toInt(),
           height: (item['height'] as num?)?.toInt(),
@@ -1180,23 +1003,14 @@ class TmdbService {
     }
 
     if (key == 'backdrops') {
-      return ArtworkRanker.rankTmdbBackdrops(
-        parsed,
-        primaryDefaultPath: primaryDefaultPath,
-      );
+      return ArtworkRanker.rankTmdbBackdrops(parsed, primaryDefaultPath: primaryDefaultPath);
     }
     if (key == 'posters') {
-      return ArtworkRanker.rankTmdbPosters(
-        parsed,
-        primaryDefaultPath: primaryDefaultPath,
-      );
+      return ArtworkRanker.rankTmdbPosters(parsed, primaryDefaultPath: primaryDefaultPath);
     }
 
     parsed.sort((a, b) {
-      final lc = logoLanguageRank(
-        a.isoLanguage,
-        a.isoCountry,
-      ).compareTo(logoLanguageRank(b.isoLanguage, b.isoCountry));
+      final lc = logoLanguageRank(a.isoLanguage, a.isoCountry).compareTo(logoLanguageRank(b.isoLanguage, b.isoCountry));
       if (lc != 0) return lc;
       if (logoLanguageRank(a.isoLanguage, a.isoCountry) == 0) {
         final aCn = _isExplicitSimplifiedRegion(a.isoCountry) ? 0 : 1;
@@ -1246,11 +1060,7 @@ class TmdbService {
   }
 
   /// 会话级有界内存缓存：仅在批量扫描会话窗口内缓存后台请求，前台手动刷新强制拉取最新数据并覆写缓存。
-  Future<Object?> _memoized(
-    String key, {
-    required RequestPriority priority,
-    required Future<Object?> Function() load,
-  }) {
+  Future<Object?> _memoized(String key, {required RequestPriority priority, required Future<Object?> Function() load}) {
     if (!isSessionCacheActive) {
       return load();
     }

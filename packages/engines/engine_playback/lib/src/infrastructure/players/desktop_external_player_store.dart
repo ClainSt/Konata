@@ -63,8 +63,7 @@ class SqliteDesktopExternalPlayerStore implements DesktopExternalPlayerStore {
           name: (row['name'] as String?) ?? '',
           kind: _parseKind(rawKind),
           executablePath: (row['executable_path'] as String?) ?? '',
-          argumentsTemplate:
-              (row['arguments_template'] as String?) ?? '{url}',
+          argumentsTemplate: (row['arguments_template'] as String?) ?? '{url}',
           isDefault: ((row['is_default'] as int?) ?? 0) != 0,
         ),
       );
@@ -115,16 +114,13 @@ class SqliteDesktopExternalPlayerStore implements DesktopExternalPlayerStore {
 /// 纯内存桌面外部播放器配置存储实现（供单元测试与无数据库隔离验证使用）。
 class InMemoryDesktopExternalPlayerStore implements DesktopExternalPlayerStore {
   /// 创建纯内存外部播放器存储实例，可预填初始列表。
-  InMemoryDesktopExternalPlayerStore([
-    Iterable<ExternalPlayerConfig> initialPlayers = const [],
-  ]) {
+  InMemoryDesktopExternalPlayerStore([Iterable<ExternalPlayerConfig> initialPlayers = const []]) {
     for (final p in initialPlayers) {
       _items[p.id] = p;
     }
   }
 
-  final Map<String, ExternalPlayerConfig> _items =
-      <String, ExternalPlayerConfig>{};
+  final Map<String, ExternalPlayerConfig> _items = <String, ExternalPlayerConfig>{};
 
   @override
   Future<List<ExternalPlayerConfig>> getExternalPlayers() async {

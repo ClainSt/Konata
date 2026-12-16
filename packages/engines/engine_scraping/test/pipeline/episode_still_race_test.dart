@@ -34,46 +34,21 @@ void main() {
         logoLocked: true,
       );
       const still = 'thumbs/video_still_01.png';
-      final retained = action == '相同路径含相对段'
-          ? 'thumbs/temp/../video_still_01.png'
-          : still;
+      final retained = action == '相同路径含相对段' ? 'thumbs/temp/../video_still_01.png' : still;
       await repo.upsertWork(work);
       await repo.upsertEpisode(
-        const Episode(
-          id: 'ep',
-          workId: 'a',
-          seasonNumber: 1,
-          episodeNumber: 1,
-          stillPath: still,
-        ),
+        const Episode(id: 'ep', workId: 'a', seasonNumber: 1, episodeNumber: 1, stillPath: still),
       );
-      await repo.upsertEpisode(
-        Episode(
-          id: 'ep2',
-          workId: 'a',
-          seasonNumber: 1,
-          episodeNumber: 2,
-          stillPath: retained,
-        ),
-      );
+      await repo.upsertEpisode(Episode(id: 'ep2', workId: 'a', seasonNumber: 1, episodeNumber: 2, stillPath: retained));
       final http = KonataHttpClient(
-        config: const KonataNetworkConfig(
-          credential: 'fixture',
-          bangumiBackupApiBase: '',
-          tmdbBackupApiBase: '',
-        ),
+        config: const KonataNetworkConfig(credential: 'fixture', bangumiBackupApiBase: '', tmdbBackupApiBase: ''),
         scheduler: PriorityHttpScheduler(maxRetries: 0),
         httpClient: MockClient(
           (req) async => jsonResponse({
             'season_number': 1,
             'episodes': [
               {'episode_number': 1, 'name': '首集', 'still_path': '/first.jpg'},
-              if (action == '两个引用均替换')
-                {
-                  'episode_number': 2,
-                  'name': '次集',
-                  'still_path': '/second.jpg',
-                },
+              if (action == '两个引用均替换') {'episode_number': 2, 'name': '次集', 'still_path': '/second.jpg'},
             ],
           }),
         ),
@@ -90,25 +65,12 @@ void main() {
       await pipeline.autoBindOrBackfillWorkTmdb(work.id);
       final episodes = await repo.getEpisodesByWork('a');
       expect(episodes.firstWhere((e) => e.id == 'ep').stillPath, '/first.jpg');
-      expect(
-        episodes.firstWhere((e) => e.id == 'ep2').stillPath,
-        action == '两个引用均替换' ? '/second.jpg' : retained,
-      );
+      expect(episodes.firstWhere((e) => e.id == 'ep2').stillPath, action == '两个引用均替换' ? '/second.jpg' : retained);
       expect(photos.deleted, action == '两个引用均替换' ? [still] : isEmpty);
     });
   }
 
-  for (final action in [
-    '正常',
-    '修改标题',
-    '手选剧照',
-    '改集号',
-    '移除分集',
-    '移除作品',
-    '切换绑定',
-    '将正片改为特典',
-    '改动另一集',
-  ]) {
+  for (final action in ['正常', '修改标题', '手选剧照', '改集号', '移除分集', '移除作品', '切换绑定', '将正片改为特典', '改动另一集']) {
     test('补拉剧照期间$action', () async {
       final db = openTestScrapeDatabase();
       final repo = db.repository;
@@ -123,30 +85,14 @@ void main() {
         backdropLocked: true,
         logoLocked: true,
       );
-      const ep = Episode(
-        id: 'ep',
-        workId: 'a',
-        seasonNumber: 1,
-        episodeNumber: 1,
-        title: '第 1 集',
-      );
+      const ep = Episode(id: 'ep', workId: 'a', seasonNumber: 1, episodeNumber: 1, title: '第 1 集');
       await repo.upsertWork(work);
       await repo.upsertEpisode(ep);
-      const second = Episode(
-        id: 'ep2',
-        workId: 'a',
-        seasonNumber: 1,
-        episodeNumber: 2,
-        title: '第 2 集',
-      );
+      const second = Episode(id: 'ep2', workId: 'a', seasonNumber: 1, episodeNumber: 2, title: '第 2 集');
       await repo.upsertEpisode(second);
       var requested = false;
       final http = KonataHttpClient(
-        config: const KonataNetworkConfig(
-          credential: 'fixture',
-          bangumiBackupApiBase: '',
-          tmdbBackupApiBase: '',
-        ),
+        config: const KonataNetworkConfig(credential: 'fixture', bangumiBackupApiBase: '', tmdbBackupApiBase: ''),
         scheduler: PriorityHttpScheduler(maxRetries: 0),
         httpClient: MockClient((req) async {
           if (!req.url.path.endsWith('/tv/123/season/1')) {
@@ -157,9 +103,7 @@ void main() {
             case '修改标题':
               await repo.upsertEpisode(ep.copyWith(title: '手动集名'));
             case '手选剧照':
-              await repo.upsertEpisode(
-                ep.copyWith(stillPath: 'photos/custom.jpg'),
-              );
+              await repo.upsertEpisode(ep.copyWith(stillPath: 'photos/custom.jpg'));
             case '改集号':
               await repo.upsertEpisode(ep.copyWith(episodeNumber: 9));
             case '移除分集':
@@ -169,29 +113,15 @@ void main() {
             case '切换绑定':
               await repo.upsertWork(work.copyWith(tmdbId: 567, title: '新条目'));
             case '将正片改为特典':
-              await repo.upsertEpisode(
-                ep.copyWith(category: EpisodeCategory.extra),
-              );
+              await repo.upsertEpisode(ep.copyWith(category: EpisodeCategory.extra));
             case '改动另一集':
-              await repo.upsertEpisode(
-                second.copyWith(title: '另一集的手动标题', overview: '用户简介'),
-              );
+              await repo.upsertEpisode(second.copyWith(title: '另一集的手动标题', overview: '用户简介'));
           }
           return jsonResponse({
             'season_number': 1,
             'episodes': [
-              {
-                'episode_number': 1,
-                'name': '官方集名',
-                'overview': '官方简介',
-                'still_path': '/first.jpg',
-              },
-              {
-                'episode_number': 2,
-                'name': '第二集',
-                'overview': '第二集简介',
-                'still_path': '/second.jpg',
-              },
+              {'episode_number': 1, 'name': '官方集名', 'overview': '官方简介', 'still_path': '/first.jpg'},
+              {'episode_number': 2, 'name': '第二集', 'overview': '第二集简介', 'still_path': '/second.jpg'},
             ],
           });
         }),
@@ -233,10 +163,7 @@ void main() {
         expect(first.stillPath, isNull);
       } else {
         expect(first.title, action == '修改标题' ? '手动集名' : '官方集名');
-        expect(
-          first.stillPath,
-          action == '手选剧照' ? 'photos/custom.jpg' : '/first.jpg',
-        );
+        expect(first.stillPath, action == '手选剧照' ? 'photos/custom.jpg' : '/first.jpg');
       }
       expect(last.stillPath, '/second.jpg');
       if (action == '改动另一集') {

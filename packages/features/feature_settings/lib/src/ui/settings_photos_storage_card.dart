@@ -16,11 +16,7 @@ import 'photo_custom_cleanup_dialog.dart';
 /// 展示根目录路径、五类图片分项占用统计，并支持打开存储目录与按「作品 × 分类」自定义清理。
 class SettingsPhotosStorageCard extends ConsumerWidget {
   /// 创建图片存储管理卡片。
-  const SettingsPhotosStorageCard({
-    super.key,
-    this.controller,
-    this.isWindowsOverride,
-  });
+  const SettingsPhotosStorageCard({super.key, this.controller, this.isWindowsOverride});
 
   /// 可选直传设置控制器；为空时从 [settingsControllerProvider] 获取。
   final SettingsController? controller;
@@ -28,11 +24,7 @@ class SettingsPhotosStorageCard extends ConsumerWidget {
   /// 可选平台覆盖标记（用于直传控制器单测）。
   final bool? isWindowsOverride;
 
-  Future<void> _openPhotosFolder(
-    BuildContext context,
-    SettingsController ctrl,
-    String rootPath,
-  ) async {
+  Future<void> _openPhotosFolder(BuildContext context, SettingsController ctrl, String rootPath) async {
     try {
       final dir = Directory(rootPath);
       if (!dir.existsSync()) {
@@ -49,10 +41,7 @@ class SettingsPhotosStorageCard extends ConsumerWidget {
     }
   }
 
-  Future<void> _onCustomCleanup(
-    BuildContext context,
-    SettingsController ctrl,
-  ) async {
+  Future<void> _onCustomCleanup(BuildContext context, SettingsController ctrl) async {
     final snapshot = ctrl.photosSnapshot ?? await ctrl.refreshPhotosStorage();
     if (!context.mounted) {
       return;
@@ -60,10 +49,8 @@ class SettingsPhotosStorageCard extends ConsumerWidget {
     await showPhotoCustomCleanupDialog(
       context,
       snapshot: snapshot,
-      onExecuteCleanup: (selection) => ctrl.clearCustomPhotos(
-        workDirKeys: selection.workDirKeys,
-        categories: selection.categories,
-      ),
+      onExecuteCleanup: (selection) =>
+          ctrl.clearCustomPhotos(workDirKeys: selection.workDirKeys, categories: selection.categories),
     );
   }
 
@@ -80,14 +67,12 @@ class SettingsPhotosStorageCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final direct = controller;
-    final SettingsController effectiveController =
-        direct ?? ref.watch(settingsControllerProvider);
+    final SettingsController effectiveController = direct ?? ref.watch(settingsControllerProvider);
     final bool showWindowsOpenFolder =
         isWindowsOverride ??
         (direct != null
             ? KonataAdaptiveTokens.isWindows
-            : ref.watch(featureSettingsDependenciesProvider).currentPlatform ==
-                  KonataPlatform.windows);
+            : ref.watch(featureSettingsDependenciesProvider).currentPlatform == KonataPlatform.windows);
     final p = context.palette;
 
     return AnimatedBuilder(
@@ -96,12 +81,10 @@ class SettingsPhotosStorageCard extends ConsumerWidget {
         final snapshot = effectiveController.photosSnapshot;
         final stats = snapshot?.globalStats;
         final loading = effectiveController.isScanningPhotos;
-        final rootPath =
-            stats?.rootPath ?? effectiveController.photosRootPath ?? '--';
+        final rootPath = stats?.rootPath ?? effectiveController.photosRootPath ?? '--';
         final regenerableBytes = stats?.regenerableBytes ?? 0;
         final regenerableFiles = stats?.regenerableFiles ?? 0;
-        final canCustomizeClean =
-            !loading && snapshot != null && snapshot.workEntries.isNotEmpty;
+        final canCustomizeClean = !loading && snapshot != null && snapshot.workEntries.isNotEmpty;
 
         final summaryText = stats == null
             ? '--'
@@ -123,11 +106,9 @@ class SettingsPhotosStorageCard extends ConsumerWidget {
                         '本地图片存储',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: p.textPrimary,
-                            ),
+                        style: Theme.of(
+                          context,
+                        ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600, color: p.textPrimary),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -135,11 +116,7 @@ class SettingsPhotosStorageCard extends ConsumerWidget {
                       label: loading ? '统计中...' : '刷新',
                       icon: Icons.refresh_rounded,
                       compact: true,
-                      onPressed: loading
-                          ? null
-                          : () => unawaited(
-                              effectiveController.refreshPhotosStorage(),
-                            ),
+                      onPressed: loading ? null : () => unawaited(effectiveController.refreshPhotosStorage()),
                     ),
                   ],
                 ),
@@ -151,10 +128,7 @@ class SettingsPhotosStorageCard extends ConsumerWidget {
                   children: [
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 9,
-                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                       decoration: BoxDecoration(
                         color: p.softFill,
                         borderRadius: KonataTheme.borderRadiusControl,
@@ -167,11 +141,7 @@ class SettingsPhotosStorageCard extends ConsumerWidget {
                         stackedTrailingAlignment: Alignment.centerLeft,
                         leading: Row(
                           children: [
-                            Icon(
-                              Icons.folder_outlined,
-                              size: 16,
-                              color: p.textSecondary,
-                            ),
+                            Icon(Icons.folder_outlined, size: 16, color: p.textSecondary),
                             const SizedBox(width: 8),
                             Expanded(
                               child: EllipsisTextWithTooltip(
@@ -205,10 +175,7 @@ class SettingsPhotosStorageCard extends ConsumerWidget {
                       runSpacing: 10,
                       children: [
                         for (final sub in PhotoSubfolder.values)
-                          _CategoryStatChip(
-                            label: _categoryTitle(sub),
-                            stat: stats?.byCategory[sub],
-                          ),
+                          _CategoryStatChip(label: _categoryTitle(sub), stat: stats?.byCategory[sub]),
                       ],
                     ),
                     const SizedBox(height: 14),
@@ -237,28 +204,15 @@ class SettingsPhotosStorageCard extends ConsumerWidget {
                               label: '打开 photos 文件夹',
                               icon: Icons.folder_open_rounded,
                               compact: true,
-                              onPressed: () => unawaited(
-                                _openPhotosFolder(
-                                  context,
-                                  effectiveController,
-                                  rootPath,
-                                ),
-                              ),
+                              onPressed: () => unawaited(_openPhotosFolder(context, effectiveController, rootPath)),
                             ),
                           KonataPillButton.secondary(
-                            key: const ValueKey(
-                              'settings_photos_custom_cleanup_button',
-                            ),
+                            key: const ValueKey('settings_photos_custom_cleanup_button'),
                             label: '自定义清理',
                             icon: Icons.cleaning_services_outlined,
                             compact: true,
                             onPressed: canCustomizeClean
-                                ? () => unawaited(
-                                    _onCustomCleanup(
-                                      context,
-                                      effectiveController,
-                                    ),
-                                  )
+                                ? () => unawaited(_onCustomCleanup(context, effectiveController))
                                 : null,
                           ),
                         ],

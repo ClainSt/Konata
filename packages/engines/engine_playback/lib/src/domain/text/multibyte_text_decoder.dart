@@ -20,8 +20,7 @@ enum LegacyTextEncoding {
 }
 
 /// 可选外部代码页解码桥接签名（由基础设施层按需注入 Win32 `MultiByteToWideChar` 高精桥接）。
-typedef LegacyCodePageDecoder =
-    String? Function(List<int> bytes, LegacyTextEncoding encoding);
+typedef LegacyCodePageDecoder = String? Function(List<int> bytes, LegacyTextEncoding encoding);
 
 /// 多字符集探测结果枚举。
 enum DetectedTextCharset {
@@ -50,11 +49,7 @@ enum DetectedTextCharset {
 /// 纯字节解码结果（同时保留探测到的源字符集与是否携带 BOM）。
 class DecodedTextResult {
   /// 创建解码结果。
-  const DecodedTextResult({
-    required this.text,
-    required this.charset,
-    this.hadBom = false,
-  });
+  const DecodedTextResult({required this.text, required this.charset, this.hadBom = false});
 
   /// 规范化后的 Unicode 文本。
   final String text;
@@ -74,15 +69,11 @@ class MultibyteTextDecoder {
   MultibyteTextDecoder._();
 
   /// 将原始字节精准探测并解码为 Unicode 字符串与字符集元数据。
-  static DecodedTextResult decodeWithInfo(
-    Uint8List bytes, {
-    LegacyCodePageDecoder? legacyDecoder,
-  }) {
+  static DecodedTextResult decodeWithInfo(Uint8List bytes, {LegacyCodePageDecoder? legacyDecoder}) {
     final unicode = decodeUnicode(bytes);
     if (unicode != null) return unicode;
     final encoding = detectLegacyEncoding(bytes);
-    return _tryPlatformDecode(bytes, encoding, legacyDecoder) ??
-        _decodeLegacy(bytes, encoding);
+    return _tryPlatformDecode(bytes, encoding, legacyDecoder) ?? _decodeLegacy(bytes, encoding);
   }
 
   /// 异步文本入口只在确实需要传统代码页时调用宿主加载资产。
@@ -91,9 +82,7 @@ class MultibyteTextDecoder {
     LegacyCodePageDecoder? legacyDecoder,
     bool offload = false,
   }) async {
-    final unicode = offload
-        ? await Isolate.run(() => decodeUnicode(bytes))
-        : decodeUnicode(bytes);
+    final unicode = offload ? await Isolate.run(() => decodeUnicode(bytes)) : decodeUnicode(bytes);
     if (unicode != null) return unicode;
     final encoding = detectLegacyEncoding(bytes);
     final platform = _tryPlatformDecode(bytes, encoding, legacyDecoder);
@@ -109,17 +98,11 @@ class MultibyteTextDecoder {
   /// 读取 UTF 编码文本，确实需要传统代码页时返回空值。
   static DecodedTextResult? decodeUnicode(Uint8List bytes) {
     if (bytes.isEmpty) {
-      return const DecodedTextResult(
-        text: '',
-        charset: DetectedTextCharset.utf8,
-      );
+      return const DecodedTextResult(text: '', charset: DetectedTextCharset.utf8);
     }
 
     // 1. 优先识别显式 BOM 标记（UTF-8 / UTF-16LE / UTF-16BE）。
-    if (bytes.length >= 3 &&
-        bytes[0] == 0xEF &&
-        bytes[1] == 0xBB &&
-        bytes[2] == 0xBF) {
+    if (bytes.length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) {
       return DecodedTextResult(
         text: utf8.decode(bytes.sublist(3), allowMalformed: true),
         charset: DetectedTextCharset.utf8Bom,
@@ -145,10 +128,7 @@ class MultibyteTextDecoder {
     final bomlessUtf16 = _detectBomlessUtf16(bytes);
     if (bomlessUtf16 != null) {
       return DecodedTextResult(
-        text: _decodeUtf16(
-          bytes,
-          littleEndian: bomlessUtf16 == DetectedTextCharset.utf16Le,
-        ),
+        text: _decodeUtf16(bytes, littleEndian: bomlessUtf16 == DetectedTextCharset.utf16Le),
         charset: bomlessUtf16,
       );
     }
@@ -156,10 +136,7 @@ class MultibyteTextDecoder {
     // 3. 严格 UTF-8 校验（零替换字符通过即直接返回）。
     try {
       final strictUtf8 = utf8.decode(bytes, allowMalformed: false);
-      return DecodedTextResult(
-        text: strictUtf8,
-        charset: DetectedTextCharset.utf8,
-      );
+      return DecodedTextResult(text: strictUtf8, charset: DetectedTextCharset.utf8);
     } on FormatException {
       return null;
     }
@@ -175,10 +152,7 @@ class MultibyteTextDecoder {
     return DecodedTextResult(text: text, charset: _toDetectedCharset(legacy));
   }
 
-  static DecodedTextResult _decodeLegacy(
-    Uint8List bytes,
-    LegacyTextEncoding legacy,
-  ) {
+  static DecodedTextResult _decodeLegacy(Uint8List bytes, LegacyTextEncoding legacy) {
     return switch (legacy) {
       LegacyTextEncoding.shiftJis => DecodedTextResult(
         text: _decodeShiftJisPureDart(bytes),
@@ -188,18 +162,12 @@ class MultibyteTextDecoder {
         text: _decodeGbkPureDart(bytes),
         charset: DetectedTextCharset.gb18030Gbk,
       ),
-      LegacyTextEncoding.big5 => DecodedTextResult(
-        text: _decodeBig5PureDart(bytes),
-        charset: DetectedTextCharset.big5,
-      ),
+      LegacyTextEncoding.big5 => DecodedTextResult(text: _decodeBig5PureDart(bytes), charset: DetectedTextCharset.big5),
     };
   }
 
   /// 将原始字节解码为 Unicode 字符串（便捷入口）。
-  static String decodeBytes(
-    Uint8List bytes, {
-    LegacyCodePageDecoder? legacyDecoder,
-  }) {
+  static String decodeBytes(Uint8List bytes, {LegacyCodePageDecoder? legacyDecoder}) {
     return decodeWithInfo(bytes, legacyDecoder: legacyDecoder).text;
   }
 
@@ -221,12 +189,7 @@ class MultibyteTextDecoder {
         final b2 = bytes[i + 1];
         final b3 = bytes[i + 2];
         final b4 = bytes[i + 3];
-        if (b2 >= 0x30 &&
-            b2 <= 0x39 &&
-            b3 >= 0x81 &&
-            b3 <= 0xFE &&
-            b4 >= 0x30 &&
-            b4 <= 0x39) {
+        if (b2 >= 0x30 && b2 <= 0x39 && b3 >= 0x81 && b3 <= 0xFE && b4 >= 0x30 && b4 <= 0x39) {
           gbkExclusive += 10;
           gbkScore += 10;
           i += 3;
@@ -249,12 +212,8 @@ class MultibyteTextDecoder {
       final b2 = bytes[i + 1];
 
       // 3. Shift-JIS 独占首字节区 0x81..0x9F（后接 0x40..0x7E 或 0x80..0xFC）。
-      if (b >= 0x81 &&
-          b <= 0x9F &&
-          ((b2 >= 0x40 && b2 <= 0x7E) || (b2 >= 0x80 && b2 <= 0xFC))) {
-        final isKana =
-            (b == 0x82 && b2 >= 0x9F && b2 <= 0xF1) ||
-            (b == 0x83 && b2 >= 0x40 && b2 <= 0x96 && b2 != 0x7F);
+      if (b >= 0x81 && b <= 0x9F && ((b2 >= 0x40 && b2 <= 0x7E) || (b2 >= 0x80 && b2 <= 0xFC))) {
+        final isKana = (b == 0x82 && b2 >= 0x9F && b2 <= 0xF1) || (b == 0x83 && b2 >= 0x40 && b2 <= 0x96 && b2 != 0x7F);
         final weight = isKana ? 8 : 3;
         sjisExclusive += weight;
         sjisScore += weight;
@@ -303,9 +262,7 @@ class MultibyteTextDecoder {
       }
 
       // 6. Shift-JIS 第二汉字段 0xE0..0xEF（后接低尾字节 0x40..0x7E 或 0x80..0xA0）。
-      if (b >= 0xE0 &&
-          b <= 0xEF &&
-          ((b2 >= 0x40 && b2 <= 0x7E) || (b2 >= 0x80 && b2 <= 0xA0))) {
+      if (b >= 0xE0 && b <= 0xEF && ((b2 >= 0x40 && b2 <= 0x7E) || (b2 >= 0x80 && b2 <= 0xA0))) {
         sjisScore += 3;
         i++;
       }
@@ -388,8 +345,7 @@ class MultibyteTextDecoder {
       }
       if (i + 1 < bytes.length) {
         final b2 = bytes[i + 1];
-        if ((b1 >= 0x81 && b1 <= 0xFE) &&
-            ((b2 >= 0x40 && b2 <= 0x7E) || (b2 >= 0xA1 && b2 <= 0xFE))) {
+        if ((b1 >= 0x81 && b1 <= 0xFE) && ((b2 >= 0x40 && b2 <= 0x7E) || (b2 >= 0xA1 && b2 <= 0xFE))) {
           final codePoint = Big5Cp950Table.lookup(b1, b2);
           if (codePoint > 0) {
             out.writeCharCode(codePoint);

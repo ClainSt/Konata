@@ -4,8 +4,7 @@ import 'dart:typed_data';
 import 'package:android_file_picker/android_file_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:flutter_secure_storage/flutter_secure_storage.dart'
-    hide WindowsOptions;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart' hide WindowsOptions;
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:path_provider/path_provider.dart';
@@ -66,9 +65,7 @@ final class HostFilePickerAdapter implements FilePickerPort, BackupFilePort {
   /// 创建宿主文件选择器适配器。
   const HostFilePickerAdapter();
 
-  static const WindowsOptions _windowsPickerOptions = WindowsOptions(
-    lockParentWindow: false,
-  );
+  static const WindowsOptions _windowsPickerOptions = WindowsOptions(lockParentWindow: false);
 
   @override
   Future<String?> pickDirectory({String? dialogTitle}) async {
@@ -144,18 +141,11 @@ final class HostFilePickerAdapter implements FilePickerPort, BackupFilePort {
       allowedExtensions: const <String>['glsl', 'hook'],
       windowsOptions: _windowsPickerOptions,
     );
-    return <HostPickedFile>[
-      for (final file in picked)
-        HostPickedFile(name: file.name, path: file.path),
-    ];
+    return <HostPickedFile>[for (final file in picked) HostPickedFile(name: file.name, path: file.path)];
   }
 
   @override
-  Future<String?> saveFile({
-    required String fileName,
-    required Uint8List bytes,
-    String? dialogTitle,
-  }) async {
+  Future<String?> saveFile({required String fileName, required Uint8List bytes, String? dialogTitle}) async {
     final outputUri = await FilePicker.saveFile(
       dialogTitle: dialogTitle,
       fileName: fileName,

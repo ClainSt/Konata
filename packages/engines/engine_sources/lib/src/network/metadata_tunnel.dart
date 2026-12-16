@@ -3,11 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 /// 让连接池按目标站点复用代理隧道，避免每次查询都重新与同一站点握手。
-Future<ConnectionTask<Socket>> startMetadataTunnel(
-  Uri target,
-  Uri proxy,
-  Duration timeout,
-) async {
+Future<ConnectionTask<Socket>> startMetadataTunnel(Uri target, Uri proxy, Duration timeout) async {
   final task = proxy.scheme == 'https'
       ? await SecureSocket.startConnect(proxy.host, proxy.port)
       : await Socket.startConnect(proxy.host, proxy.port);
@@ -74,11 +70,7 @@ Future<void> _readConnectResponse(Socket socket) {
         return;
       }
       final n = bytes.length;
-      if (n < 4 ||
-          bytes[n - 4] != 13 ||
-          bytes[n - 3] != 10 ||
-          bytes[n - 2] != 13 ||
-          bytes[n - 1] != 10) {
+      if (n < 4 || bytes[n - 4] != 13 || bytes[n - 3] != 10 || bytes[n - 2] != 13 || bytes[n - 1] != 10) {
         return;
       }
       sub.pause();

@@ -15,8 +15,7 @@ import 'host_video_surface.dart';
 import 'playback_audio_focus_coordinator.dart';
 
 /// 从悬浮视频小窗回弹展开全屏舞台的定位回调签名。
-typedef ExpandVideoStageCallback =
-    void Function(WorkId workId, EpisodeId? episodeId, VariantId? variantId);
+typedef ExpandVideoStageCallback = void Function(WorkId workId, EpisodeId? episodeId, VariantId? variantId);
 
 /// 桌面音频小窗独占客户区，保留原导航树与正常布局尺寸。
 Widget buildHostDesktopAudioSurface({
@@ -27,8 +26,7 @@ Widget buildHostDesktopAudioSurface({
   required VoidCallback onExpandAudioStage,
   required VoidCallback onCloseAudioStage,
 }) {
-  if (platform != KonataPlatform.windows ||
-      !registry.containsFeature('feature_player_audio')) {
+  if (platform != KonataPlatform.windows || !registry.containsFeature('feature_player_audio')) {
     return child;
   }
   return Consumer(
@@ -58,8 +56,7 @@ class _HostDesktopAudioSurface extends StatefulWidget {
   final Widget child;
 
   @override
-  State<_HostDesktopAudioSurface> createState() =>
-      _HostDesktopAudioSurfaceState();
+  State<_HostDesktopAudioSurface> createState() => _HostDesktopAudioSurfaceState();
 }
 
 class _HostDesktopAudioSurfaceState extends State<_HostDesktopAudioSurface> {
@@ -96,10 +93,7 @@ class _HostDesktopAudioSurfaceState extends State<_HostDesktopAudioSurface> {
                     data: MediaQuery.of(context).copyWith(size: layoutSize),
                     child: TickerMode(
                       enabled: !hideNormal,
-                      child: ExcludeFocus(
-                        excluding: hideNormal,
-                        child: widget.child,
-                      ),
+                      child: ExcludeFocus(excluding: hideNormal, child: widget.child),
                     ),
                   ),
                 ),
@@ -184,12 +178,10 @@ final class _HostFloatingPlaybackOverlay extends ConsumerStatefulWidget {
   final AndroidPipPort? androidPipPort;
 
   @override
-  ConsumerState<_HostFloatingPlaybackOverlay> createState() =>
-      _HostFloatingPlaybackOverlayState();
+  ConsumerState<_HostFloatingPlaybackOverlay> createState() => _HostFloatingPlaybackOverlayState();
 }
 
-final class _HostFloatingPlaybackOverlayState
-    extends ConsumerState<_HostFloatingPlaybackOverlay>
+final class _HostFloatingPlaybackOverlayState extends ConsumerState<_HostFloatingPlaybackOverlay>
     with WidgetsBindingObserver {
   ActiveVideoSessionManager? _videoManager;
   AudioPlaybackController? _audioController;
@@ -217,9 +209,7 @@ final class _HostFloatingPlaybackOverlayState
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.paused ||
-        state == AppLifecycleState.detached) {
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
       unawaited(_saveActiveProgress());
     }
   }
@@ -234,17 +224,13 @@ final class _HostFloatingPlaybackOverlayState
   @override
   void didUpdateWidget(covariant _HostFloatingPlaybackOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(
-      oldWidget.androidAudioFocusPort,
-      widget.androidAudioFocusPort,
-    )) {
+    if (!identical(oldWidget.androidAudioFocusPort, widget.androidAudioFocusPort)) {
       _handleAudioFocusGain();
       _audioFocus?.dispose();
       _bindAudioFocus();
       _syncPlaybackSideEffects();
     }
-    if (oldWidget.videoStageOpen != widget.videoStageOpen ||
-        oldWidget.audioStageOpen != widget.audioStageOpen) {
+    if (oldWidget.videoStageOpen != widget.videoStageOpen || oldWidget.audioStageOpen != widget.audioStageOpen) {
       _syncPlaybackSideEffects();
     }
   }
@@ -294,9 +280,7 @@ final class _HostFloatingPlaybackOverlayState
     WidgetsBinding.instance.removeObserver(this);
     _videoManager?.removeListener(_syncPlaybackSideEffects);
     _audioController?.activeListenable.removeListener(_syncPlaybackSideEffects);
-    _audioController?.playingListenable.removeListener(
-      _syncPlaybackSideEffects,
-    );
+    _audioController?.playingListenable.removeListener(_syncPlaybackSideEffects);
     widget.androidPipPort?.unbindCallbacks();
     _handleAudioFocusGain();
     _audioFocus?.dispose();
@@ -366,10 +350,7 @@ final class _HostFloatingPlaybackOverlayState
       ref.read(syncBackupControllerProvider).notifyPlaybackStopped();
     }
 
-    final showVideoMini =
-        videoMgr != null &&
-        videoMgr.shouldShowFloatingMiniPlayer &&
-        !widget.videoStageOpen;
+    final showVideoMini = videoMgr != null && videoMgr.shouldShowFloatingMiniPlayer && !widget.videoStageOpen;
     final showAudioMini =
         audioCtrl != null &&
         audioCtrl.activeListenable.value &&
@@ -379,9 +360,7 @@ final class _HostFloatingPlaybackOverlayState
 
     final nextMiniKind = showVideoMini
         ? FloatingMiniPlayerKind.video
-        : (showAudioMini
-              ? FloatingMiniPlayerKind.audio
-              : FloatingMiniPlayerKind.none);
+        : (showAudioMini ? FloatingMiniPlayerKind.audio : FloatingMiniPlayerKind.none);
     if (nextMiniKind != _lastNotifiedMiniKind) {
       _lastNotifiedMiniKind = nextMiniKind;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -400,10 +379,7 @@ final class _HostFloatingPlaybackOverlayState
     final pipPort = widget.androidPipPort;
     if (pipPort != null) {
       final eligible =
-          videoCtrl?.canAutoEnterSystemPip(
-            stageExpanded:
-                videoMgr?.isStageExpanded == true && widget.videoStageOpen,
-          ) ??
+          videoCtrl?.canAutoEnterSystemPip(stageExpanded: videoMgr?.isStageExpanded == true && widget.videoStageOpen) ??
           false;
       final aspect = PipAspectRatioPolicy.clampRational(
         videoCtrl?.state.probeStats.videoWidth ?? 0,
@@ -428,12 +404,8 @@ final class _HostFloatingPlaybackOverlayState
   Widget build(BuildContext context) {
     final hasVideo = widget.registry.containsFeature('feature_player_video');
     final hasAudio = widget.registry.containsFeature('feature_player_audio');
-    final videoManager = hasVideo
-        ? ref.watch(activeVideoSessionManagerProvider)
-        : null;
-    final audioController = hasAudio
-        ? ref.watch(audioPlaybackControllerProvider)
-        : null;
+    final videoManager = hasVideo ? ref.watch(activeVideoSessionManagerProvider) : null;
+    final audioController = hasAudio ? ref.watch(audioPlaybackControllerProvider) : null;
 
     return Stack(
       fit: StackFit.expand,
@@ -443,9 +415,7 @@ final class _HostFloatingPlaybackOverlayState
             listenable: videoManager,
             builder: (context, _) {
               final ctrl = videoManager.controller;
-              if (ctrl == null ||
-                  widget.videoStageOpen ||
-                  !videoManager.shouldShowFloatingMiniPlayer) {
+              if (ctrl == null || widget.videoStageOpen || !videoManager.shouldShowFloatingMiniPlayer) {
                 return const SizedBox.shrink();
               }
               final size = MediaQuery.sizeOf(context);
@@ -454,13 +424,9 @@ final class _HostFloatingPlaybackOverlayState
                   : KonataPlaybackTokens.floatingMiniVideoWidth;
               final miniHeight = miniWidth * 9.0 / 16.0;
               const margin = KonataPlaybackTokens.floatingMiniEdgeMargin;
-              final bottomClearance =
-                  widget.platform == KonataPlatform.androidPhone ? 96.0 : 28.0;
+              final bottomClearance = widget.platform == KonataPlatform.androidPhone ? 96.0 : 28.0;
               final defaultOffset = Offset(
-                (size.width - miniWidth - margin).clamp(
-                  margin,
-                  double.infinity,
-                ),
+                (size.width - miniWidth - margin).clamp(margin, double.infinity),
                 (size.height - miniHeight - bottomClearance).clamp(
                   KonataPlaybackTokens.floatingMiniDesktopTopBarClearance,
                   double.infinity,
@@ -475,11 +441,7 @@ final class _HostFloatingPlaybackOverlayState
                 onExpand: () {
                   final req = videoManager.activeRequest;
                   if (req != null) {
-                    widget.onExpandVideoStage(
-                      req.workId,
-                      req.episodeId,
-                      req.variantId,
-                    );
+                    widget.onExpandVideoStage(req.workId, req.episodeId, req.variantId);
                   }
                 },
                 onClose: () => unawaited(videoManager.closeActiveSession()),
@@ -496,14 +458,11 @@ final class _HostFloatingPlaybackOverlayState
               return ValueListenableBuilder<bool>(
                 valueListenable: audioController.activeListenable,
                 builder: (context, isActive, _) {
-                  if (!isActive ||
-                      widget.audioStageOpen ||
-                      widget.videoStageOpen) {
+                  if (!isActive || widget.audioStageOpen || widget.videoStageOpen) {
                     return const SizedBox.shrink();
                   }
                   return ValueListenableBuilder<bool>(
-                    valueListenable:
-                        audioController.desktopMiniLayoutListenable,
+                    valueListenable: audioController.desktopMiniLayoutListenable,
                     builder: (context, mini, _) {
                       if (mini) {
                         return const SizedBox.shrink();
@@ -511,8 +470,7 @@ final class _HostFloatingPlaybackOverlayState
                       return MiniAudioBar(
                         controller: audioController,
                         visible: true,
-                        desktopMiniWindowSupported:
-                            widget.platform == KonataPlatform.windows,
+                        desktopMiniWindowSupported: widget.platform == KonataPlatform.windows,
                         onExpandFullStage: widget.onExpandAudioStage,
                       );
                     },

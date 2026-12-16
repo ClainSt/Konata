@@ -8,11 +8,7 @@ import 'package:test/test.dart';
 
 import '../support/playback_test_fixtures.dart';
 
-class _Gateway
-    implements
-        MediaSourceGateway,
-        ByteRangeReadableGateway,
-        PlaybackConnectionWarmupGateway {
+class _Gateway implements MediaSourceGateway, ByteRangeReadableGateway, PlaybackConnectionWarmupGateway {
   final warmupStarted = Completer<void>();
   final warmupRelease = Completer<void>();
   bool closed = false;
@@ -24,23 +20,16 @@ class _Gateway
   }
 
   @override
-  Future<List<RemoteEntry>> listDirectory(String relativePath) async =>
-      const [];
+  Future<List<RemoteEntry>> listDirectory(String relativePath) async => const [];
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) async => null;
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) async => null;
   @override
   Future<String?> testConnection() async => null;
   @override
   Future<int?> probeFileLength(String relativePath) async => 100;
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async => const Stream.empty();
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async =>
+      const Stream.empty();
   @override
   Future<void> close() async {
     closed = true;
@@ -59,11 +48,7 @@ class _Factory implements MediaSourceGatewayFactoryPort {
 }
 
 void main() {
-  for (final kind in [
-    MediaSourceKind.webdav,
-    MediaSourceKind.smb,
-    MediaSourceKind.cloudDrive,
-  ]) {
+  for (final kind in [MediaSourceKind.webdav, MediaSourceKind.smb, MediaSourceKind.cloudDrive]) {
     test('启动媒体准备与原生初始化并行，$kind', () async {
       final root = await Directory.systemTemp.createTemp('konata-startup-');
       addTearDown(() => root.delete(recursive: true));
@@ -102,15 +87,9 @@ void main() {
           fileSize: 100,
         ),
       );
-      final pending = session.initializeAndLoad(
-        request: request,
-        qualityConfig: const PlaybackQualityConfig(),
-      );
+      final pending = session.initializeAndLoad(request: request, qualityConfig: const PlaybackQualityConfig());
       // 两路都进入门闩，而非串行等待其中任意一路结束。
-      await Future.wait([
-        nativeStarted.future,
-        gateway.warmupStarted.future,
-      ]).timeout(const Duration(seconds: 5));
+      await Future.wait([nativeStarted.future, gateway.warmupStarted.future]).timeout(const Duration(seconds: 5));
       expect(client.commands.where((c) => c.first == 'loadfile'), isEmpty);
       nativeRelease.complete();
       gateway.warmupRelease.complete();
@@ -191,10 +170,7 @@ void main() {
         fileSize: 100,
       ),
     );
-    final initial = session.initializeAndLoad(
-      request: request('01.mkv'),
-      qualityConfig: const PlaybackQualityConfig(),
-    );
+    final initial = session.initializeAndLoad(request: request('01.mkv'), qualityConfig: const PlaybackQualityConfig());
     await entered.future.timeout(const Duration(seconds: 5));
     final second = session.loadMediaVariant(request('02.mkv'));
     final last = session.loadMediaVariant(request('03.mkv'));
@@ -214,9 +190,7 @@ void main() {
     final positions = <double>[];
     final session =
         EmbeddedMpvSession(
-            storageRoot: PortableStorageRootService(
-              overrideRootPath: root.path,
-            ),
+            storageRoot: PortableStorageRootService(overrideRootPath: root.path),
             streamBridge: FakeLocalStreamBridge(),
             gatewayFactory: _Factory(gateway),
             nativeClientAcquirer: ({onEvicted}) async => client,
@@ -227,23 +201,19 @@ void main() {
           ..onPositionChanged = positions.add
           ..onEndOfFile = (reason, error) => finished.add(reason);
     addTearDown(session.dispose);
-    EmbeddedVideoLoadRequest request(String name, {MediaSourceView? source}) =>
-        EmbeddedVideoLoadRequest(
-          workId: 'work',
-          source: source,
-          variant: MediaVariantRecord(
-            id: VariantId.trusted(name),
-            workId: const WorkId.trusted('work'),
-            sourceId: const SourceId.trusted('source'),
-            relativePath: name,
-            fileName: name,
-            fileSize: 100,
-          ),
-        );
-    await session.initializeAndLoad(
-      request: request('01.mkv'),
-      qualityConfig: const PlaybackQualityConfig(),
+    EmbeddedVideoLoadRequest request(String name, {MediaSourceView? source}) => EmbeddedVideoLoadRequest(
+      workId: 'work',
+      source: source,
+      variant: MediaVariantRecord(
+        id: VariantId.trusted(name),
+        workId: const WorkId.trusted('work'),
+        sourceId: const SourceId.trusted('source'),
+        relativePath: name,
+        fileName: name,
+        fileSize: 100,
+      ),
     );
+    await session.initializeAndLoad(request: request('01.mkv'), qualityConfig: const PlaybackQualityConfig());
     await Future<void>.delayed(Duration.zero);
     expect(started, hasLength(1));
     final pending = session.loadMediaVariant(
@@ -261,9 +231,7 @@ void main() {
     session.seekRelative(5);
     client.emitEvent(const MpvSeekEvent());
     client.emitEvent(const MpvStartFileEvent(99));
-    client.emitEvent(
-      const MpvEndFileEvent(reason: 0, errorCode: 0, playlistEntryId: 99),
-    );
+    client.emitEvent(const MpvEndFileEvent(reason: 0, errorCode: 0, playlistEntryId: 99));
     await Future<void>.delayed(Duration.zero);
     gateway.warmupRelease.complete();
     await pending;
@@ -274,12 +242,7 @@ void main() {
     client.emitEvent(const MpvFileLoadedEvent());
     client.emitEvent(const MpvPlaybackRestartEvent());
     client.emitEvent(
-      const MpvPropertyChangeEvent(
-        name: 'time-pos',
-        replyUserdata: 201,
-        format: MpvFormat.double_,
-        doubleValue: 12,
-      ),
+      const MpvPropertyChangeEvent(name: 'time-pos', replyUserdata: 201, format: MpvFormat.double_, doubleValue: 12),
     );
     await Future<void>.delayed(Duration.zero);
     expect(positions, contains(12));
@@ -319,10 +282,7 @@ void main() {
       ),
     );
     gateway.warmupRelease.complete();
-    final initial = session.initializeAndLoad(
-      request: request('01.mkv'),
-      qualityConfig: const PlaybackQualityConfig(),
-    );
+    final initial = session.initializeAndLoad(request: request('01.mkv'), qualityConfig: const PlaybackQualityConfig());
     await bridge.firstEntered.future.timeout(const Duration(seconds: 5));
     final deadline = DateTime.now().add(const Duration(seconds: 5));
     while (!session.isInitialized && DateTime.now().isBefore(deadline)) {

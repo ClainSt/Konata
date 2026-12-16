@@ -14,20 +14,8 @@ final class KonataLayoutSpace {
   }) {
     return KonataLayoutSpace(
       Size(
-        math.max(
-          0.0,
-          (constraints.hasBoundedWidth
-                  ? constraints.maxWidth
-                  : fallback.width) -
-              reserved.horizontal,
-        ),
-        math.max(
-          0.0,
-          (constraints.hasBoundedHeight
-                  ? constraints.maxHeight
-                  : fallback.height) -
-              reserved.vertical,
-        ),
+        math.max(0.0, (constraints.hasBoundedWidth ? constraints.maxWidth : fallback.width) - reserved.horizontal),
+        math.max(0.0, (constraints.hasBoundedHeight ? constraints.maxHeight : fallback.height) - reserved.vertical),
       ),
     );
   }
@@ -35,27 +23,14 @@ final class KonataLayoutSpace {
   final Size size;
 
   /// 各组件提供自身内容的最小合理宽高，必要时附加构图比例。
-  bool fits({
-    required double minWidth,
-    double minHeight = 0,
-    double minAspectRatio = 0,
-  }) =>
-      size.width >= minWidth &&
-      size.height >= minHeight &&
-      size.width >= size.height * minAspectRatio;
+  bool fits({required double minWidth, double minHeight = 0, double minAspectRatio = 0}) =>
+      size.width >= minWidth && size.height >= minHeight && size.width >= size.height * minAspectRatio;
 
   /// 最小卡宽优先；窄至不足一张卡宽时仍保留一列，不虚增视口。
-  static int columnsFor({
-    required double usableWidth,
-    required double minTileWidth,
-    required double spacing,
-  }) {
+  static int columnsFor({required double usableWidth, required double minTileWidth, required double spacing}) {
     assert(usableWidth.isFinite && usableWidth >= 0);
     assert(minTileWidth.isFinite && minTileWidth > 0);
     assert(spacing.isFinite && spacing >= 0);
-    return math.max(
-      1,
-      ((usableWidth + spacing) / (minTileWidth + spacing)).floor(),
-    );
+    return math.max(1, ((usableWidth + spacing) / (minTileWidth + spacing)).floor());
   }
 }

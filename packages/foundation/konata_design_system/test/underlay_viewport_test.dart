@@ -21,29 +21,20 @@ void main() {
               top: 20,
               width: w,
               height: 90,
-              child: KonataUnderlayViewport(
-                owner: owner,
-                cornerRadius: 8,
-                onGeometryChanged: events.add,
-              ),
+              child: KonataUnderlayViewport(owner: owner, cornerRadius: 8, onGeometryChanged: events.add),
             ),
           ],
         ),
       ),
     );
     await tester.pumpWidget(frame(10, 160, 2));
-    expect(events, [
-      (rect: const Rect.fromLTRB(20, 40, 340, 220), radius: 16.0),
-    ]);
+    expect(events, [(rect: const Rect.fromLTRB(20, 40, 340, 220), radius: 16.0)]);
     await tester.pumpWidget(frame(10, 160, 2));
     expect(events, hasLength(1));
     await tester.pumpWidget(frame(30, 160, 2));
     expect(events.last?.rect, const Rect.fromLTRB(60, 40, 380, 220));
     await tester.pumpWidget(frame(30, 120, 1.5));
-    expect(events.last, (
-      rect: const Rect.fromLTRB(45, 30, 225, 165),
-      radius: 12.0,
-    ));
+    expect(events.last, (rect: const Rect.fromLTRB(45, 30, 225, 165), radius: 12.0));
     await tester.pumpWidget(const SizedBox.shrink());
     expect(events.last, isNull);
     expect(events, hasLength(4));

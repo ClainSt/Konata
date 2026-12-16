@@ -5,18 +5,11 @@ import 'dart:ui' as ui;
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_sources/feature_sources.dart';
-import 'package:feature_sources/src/providers.dart'
-    show ignoredFolderIndexStreamProvider, sourceMetadataProvider;
+import 'package:feature_sources/src/providers.dart' show ignoredFolderIndexStreamProvider, sourceMetadataProvider;
 import 'package:feature_sources/src/ui/source_card.dart';
-import 'package:flutter/foundation.dart'
-    show debugDefaultTargetPlatformOverride;
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart'
-    show
-        OffsetLayer,
-        PaintingContext,
-        RenderBox,
-        RenderParagraph,
-        RenderRepaintBoundary;
+    show OffsetLayer, PaintingContext, RenderBox, RenderParagraph, RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -73,11 +66,7 @@ class _FakeNavigator implements AppNavigator {
   }
 
   @override
-  Future<void> openVideoPlayer({
-    required WorkId workId,
-    EpisodeId? episodeId,
-    VariantId? variantId,
-  }) async {}
+  Future<void> openVideoPlayer({required WorkId workId, EpisodeId? episodeId, VariantId? variantId}) async {}
 
   @override
   Future<void> openWorkDetail(WorkId workId, {String? initialTabId}) async {
@@ -112,76 +101,6 @@ class _FakeFilePicker implements FilePickerPort {
   Future<String?> pickSubtitleFile({String? dialogTitle}) async => null;
 }
 
-class _FakeDiagnosticLog implements DiagnosticLogPort {
-  @override
-  Future<String> buildJsonBundle() async => '{}';
-
-  @override
-  Future<String> buildTextReport() async => '';
-
-  @override
-  void clear() {}
-
-  @override
-  void logError({
-    required DiagnosticSubsystem subsystem,
-    required String code,
-    required String message,
-    required Object error,
-    StackTrace? stackTrace,
-    DiagnosticSeverity severity = DiagnosticSeverity.error,
-    String? source,
-    Map<String, Object?> context = const <String, Object?>{},
-  }) {}
-
-  @override
-  void logEvent({
-    required DiagnosticSubsystem subsystem,
-    required String code,
-    required String message,
-    DiagnosticSeverity severity = DiagnosticSeverity.info,
-    String? source,
-    Map<String, Object?> context = const <String, Object?>{},
-    Object? error,
-    StackTrace? stackTrace,
-  }) {}
-
-  @override
-  void recordBreadcrumb({
-    required String category,
-    required String label,
-    String? source,
-    String? detail,
-  }) {}
-
-  @override
-  void Function() registerSnapshotContributor(
-    String sectionId,
-    DiagnosticSnapshotContributor contributor,
-  ) => () {};
-
-  @override
-  void setVerbose(bool enabled) {}
-
-  @override
-  List<DiagnosticEvent> snapshotEvents() => const <DiagnosticEvent>[];
-
-  @override
-  List<DiagnosticFaultSummary> summarizeFaults() =>
-      const <DiagnosticFaultSummary>[];
-
-  @override
-  DiagnosticSummaryCounts get summaryCounts => const DiagnosticSummaryCounts(
-    totalEvents: 0,
-    warningCount: 0,
-    errorCount: 0,
-    breadcrumbCount: 0,
-  );
-
-  @override
-  bool get verboseEnabled => false;
-}
-
 class _FakeHttpClient implements KonataHttpClientPort {
   KonataNetworkConfig _config = const KonataNetworkConfig();
 
@@ -203,11 +122,7 @@ class _FakeHttpClient implements KonataHttpClientPort {
     RequestPriority priority = RequestPriority.background,
     String? dedupeKey,
     String? bucketKey,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 
   @override
   Future<KonataHttpResponse> getWithFallback(
@@ -269,36 +184,19 @@ class _FakeGateway implements MediaSourceGateway {
   Future<List<RemoteEntry>> listDirectory(String relativePath) async {
     if (relativePath == '2024') {
       return const [
-        RemoteEntry(
-          name: 'Frieren',
-          relativePath: '2024/Frieren',
-          isDirectory: true,
-        ),
-        RemoteEntry(
-          name: '01.mkv',
-          relativePath: '2024/01.mkv',
-          isDirectory: false,
-          size: 1024 * 1024 * 512,
-        ),
+        RemoteEntry(name: 'Frieren', relativePath: '2024/Frieren', isDirectory: true),
+        RemoteEntry(name: '01.mkv', relativePath: '2024/01.mkv', isDirectory: false, size: 1024 * 1024 * 512),
       ];
     }
     return const [
       RemoteEntry(name: '2024', relativePath: '2024', isDirectory: true),
       RemoteEntry(name: '剧场版', relativePath: '剧场版', isDirectory: true),
-      RemoteEntry(
-        name: 'readme.nfo',
-        relativePath: 'readme.nfo',
-        isDirectory: false,
-        size: 2048,
-      ),
+      RemoteEntry(name: 'readme.nfo', relativePath: 'readme.nfo', isDirectory: false, size: 2048),
     ];
   }
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) async => null;
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) async => null;
 
   @override
   Future<String?> testConnection() async => await delayed?.future;
@@ -315,20 +213,13 @@ class _FakeGatewayFactory implements MediaSourceGatewayFactoryPort {
 }
 
 class _StubWidgetPipeline extends ScrapePipeline {
-  _StubWidgetPipeline({
-    required super.repository,
-    required KonataHttpClientPort httpClient,
-    required this.onRun,
-  }) : super(
-         tmdbService: TmdbService(httpClient: httpClient),
-         gatewayBuilder: (_) => throw UnimplementedError(),
-       );
+  _StubWidgetPipeline({required super.repository, required KonataHttpClientPort httpClient, required this.onRun})
+    : super(
+        tmdbService: TmdbService(httpClient: httpClient),
+        gatewayBuilder: (_) => throw UnimplementedError(),
+      );
 
-  final Future<ScrapeProgress> Function(
-    MediaSource source,
-    ScrapeProgressListener? onProgress,
-  )
-  onRun;
+  final Future<ScrapeProgress> Function(MediaSource source, ScrapeProgressListener? onProgress) onRun;
 
   @override
   Future<ScrapeProgress> scanAndScrapeSource(
@@ -352,10 +243,7 @@ Future<Widget> _wrapTestApp({
   return ProviderScope(
     overrides: [
       featureSourcesDependenciesProvider.overrideWithValue(deps),
-      if (scrapeControllerOverride != null)
-        sourceScrapeControllerProvider.overrideWithValue(
-          scrapeControllerOverride,
-        ),
+      if (scrapeControllerOverride != null) sourceScrapeControllerProvider.overrideWithValue(scrapeControllerOverride),
     ],
     child: MaterialApp(
       theme: theme ?? KonataTheme.darkTheme(),
@@ -413,17 +301,13 @@ final class _SourceFaultVault implements SecureStoragePort {
 Future<void> _captureScanResult(WidgetTester tester, String name) async {
   final root = Platform.environment['KONATA_SCAN_CAPTURE'];
   if (root == null) return;
-  final boundary = tester.renderObject<RenderRepaintBoundary>(
-    find.byKey(const ValueKey('scan_result_capture')),
-  );
+  final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('scan_result_capture')));
   await tester.runAsync(() async {
     final image = await boundary.toImage();
     try {
       final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
       Directory(root).createSync(recursive: true);
-      File('$root/$name.png').writeAsBytesSync(
-        bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
-      );
+      File('$root/$name.png').writeAsBytesSync(bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes));
     } finally {
       image.dispose();
     }
@@ -443,7 +327,7 @@ FeatureSourcesDependencies _scanDependencies() {
     databases: db,
     storageRoot: root,
     secureStorage: InMemorySecureStorage(),
-    diagnosticLog: _FakeDiagnosticLog(),
+    diagnosticLog: DiagnosticLogStore(),
     scopedPrefs: prefs,
     domainEventBus: bus,
     navigator: _FakeNavigator(),
@@ -465,8 +349,7 @@ class _ReviewProgressController extends SourceScrapeController {
         httpClient: deps.httpClient,
         gatewayFactory: deps.gatewayFactory,
       );
-  final requests =
-      <({String id, StreamController<List<SourcePendingReviewWork>> stream})>[];
+  final requests = <({String id, StreamController<List<SourcePendingReviewWork>> stream})>[];
   ScrapeTaskPhase _current = const ScrapeIdlePhase();
 
   @override
@@ -480,19 +363,12 @@ class _ReviewProgressController extends SourceScrapeController {
   void progress(String id, {int count = 0}) {
     _current = id.isEmpty
         ? const ScrapeIdlePhase()
-        : ScrapeScanningPhase(
-            sourceId: id,
-            sourceLabel: id,
-            scannedDirectories: count,
-          );
+        : ScrapeScanningPhase(sourceId: id, sourceLabel: id, scannedDirectories: count);
     notifyListeners();
   }
 
   @override
-  Stream<List<SourcePendingReviewWork>> watchNeedsReviewForSource(
-    String sourceId, {
-    bool includeUnmatched = false,
-  }) {
+  Stream<List<SourcePendingReviewWork>> watchNeedsReviewForSource(String sourceId, {bool includeUnmatched = false}) {
     expect(includeUnmatched, isTrue);
     final stream = StreamController<List<SourcePendingReviewWork>>();
     addTearDown(() => stream.close());
@@ -530,22 +406,16 @@ void main() {
         child: ValueListenableBuilder<bool>(
           valueListenable: visible,
           child: const SourcesPage(),
-          builder: (_, enabled, child) =>
-              TickerMode(enabled: enabled, child: child!),
+          builder: (_, enabled, child) => TickerMode(enabled: enabled, child: child!),
         ),
       ),
     );
     await _pumpFrames(tester);
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(SourcesPage)),
-      listen: false,
-    );
+    final container = ProviderScope.containerOf(tester.element(find.byType(SourcesPage)), listen: false);
     final controller = container.read(sourcesControllerProvider);
     KonataSurfaceCard surface(String id) => tester.widget<KonataSurfaceCard>(
       find.descendant(
-        of: find.byWidgetPredicate(
-          (w) => w is MediaSourceCard && w.source.id == id,
-        ),
+        of: find.byWidgetPredicate((w) => w is MediaSourceCard && w.source.id == id),
         matching: find.byType(KonataSurfaceCard),
       ),
     );
@@ -559,19 +429,13 @@ void main() {
     await _pumpFrames(tester);
     expect(find.text('预告片'), findsNothing);
     expect(surface('s1'), same(other));
-    SourceScopePrefs.writeLastScannedAtMs(
-      deps.scopedPrefs,
-      's0',
-      1700000000000,
-    );
+    SourceScopePrefs.writeLastScannedAtMs(deps.scopedPrefs, 's0', 1700000000000);
     await _pumpFrames(tester);
     expect(find.textContaining('上次扫描'), findsOneWidget);
     expect(surface('s1'), same(other));
     await controller.addIgnoredFolder('s0', '花絮');
     await _pumpFrames(tester);
-    final scroll = tester
-        .widget<CustomScrollView>(find.byType(CustomScrollView))
-        .controller!;
+    final scroll = tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!;
     scroll.jumpTo(scroll.position.maxScrollExtent);
     await _pumpFrames(tester);
     expect(find.text('花絮'), findsNothing);
@@ -598,10 +462,7 @@ void main() {
     expect(find.textContaining('上次扫描'), findsNothing);
     await _pumpFrames(tester);
     expect(container.read(sourceMetadataProvider(true).exists), isTrue);
-    expect(
-      container.read(ignoredFolderIndexStreamProvider).requireValue['s0'],
-      ['访谈'],
-    );
+    expect(container.read(ignoredFolderIndexStreamProvider).requireValue['s0'], ['访谈']);
     expect(tester.takeException(), isNull);
   });
 
@@ -614,12 +475,7 @@ void main() {
     addTearDown(tester.view.reset);
     for (final id in ['a', 'b']) {
       db.library.mediaSources.upsert(
-        MediaSourceRecord(
-          id: SourceId.trusted(id),
-          kind: MediaSourceKind.local,
-          label: '来源$id',
-          location: 'D:/$id',
-        ),
+        MediaSourceRecord(id: SourceId.trusted(id), kind: MediaSourceKind.local, label: '来源$id', location: 'D:/$id'),
       );
     }
     final controller = _ReviewProgressController(deps);
@@ -636,29 +492,21 @@ void main() {
         child: ValueListenableBuilder<bool>(
           valueListenable: visible,
           child: const SourcesPage(),
-          builder: (_, enabled, child) =>
-              TickerMode(enabled: enabled, child: child!),
+          builder: (_, enabled, child) => TickerMode(enabled: enabled, child: child!),
         ),
       ),
     );
     await _pumpFrames(tester);
-    MediaSourceCard card(String id) => tester
-        .widgetList<MediaSourceCard>(find.byType(MediaSourceCard))
-        .singleWhere((item) => item.source.id == id);
-    KonataPillButton action(String label) => tester.widget<KonataPillButton>(
-      find.ancestor(
-        of: find.text(label),
-        matching: find.byType(KonataPillButton),
-      ),
-    );
+    MediaSourceCard card(String id) =>
+        tester.widgetList<MediaSourceCard>(find.byType(MediaSourceCard)).singleWhere((item) => item.source.id == id);
+    KonataPillButton action(String label) =>
+        tester.widget<KonataPillButton>(find.ancestor(of: find.text(label), matching: find.byType(KonataPillButton)));
     expect(card('a').anyScanning, isFalse);
     controller.progress('a');
     await _pumpFrames(tester);
     final first = card('a');
     final other = card('b');
-    final scroll = tester.widget<CustomScrollView>(
-      find.byType(CustomScrollView),
-    );
+    final scroll = tester.widget<CustomScrollView>(find.byType(CustomScrollView));
     expect(first.scanning, isTrue);
     expect(other.scanning, isFalse);
     expect(other.anyScanning, isTrue);
@@ -670,10 +518,7 @@ void main() {
       expect(find.text('目录 $i'), findsOneWidget);
       expect(card('a'), same(first));
       expect(card('b'), same(other));
-      expect(
-        tester.widget<CustomScrollView>(find.byType(CustomScrollView)),
-        same(scroll),
-      );
+      expect(tester.widget<CustomScrollView>(find.byType(CustomScrollView)), same(scroll));
     }
     visible.value = false;
     await _pumpFrames(tester);
@@ -696,11 +541,7 @@ void main() {
     await _pumpFrames(tester);
     expect(controller.requests.single.stream.hasListener, isFalse);
     db.library.works.upsert(
-      const WorkRecord(
-        id: WorkId.trusted('work'),
-        title: '作品',
-        scrapeStatus: ScrapeStatus.needsReview,
-      ),
+      const WorkRecord(id: WorkId.trusted('work'), title: '作品', scrapeStatus: ScrapeStatus.needsReview),
     );
     db.library.mediaVariants.upsert(
       const MediaVariantRecord(
@@ -722,11 +563,7 @@ void main() {
     expect(card('b'), same(updated));
     expect(find.text('目录 8'), findsOneWidget);
     db.library.works.upsert(
-      const WorkRecord(
-        id: WorkId.trusted('work'),
-        title: '更新后的标题',
-        scrapeStatus: ScrapeStatus.needsReview,
-      ),
+      const WorkRecord(id: WorkId.trusted('work'), title: '更新后的标题', scrapeStatus: ScrapeStatus.needsReview),
     );
     controller.progress('b', count: 9);
     await _pumpFrames(tester);
@@ -734,11 +571,7 @@ void main() {
     expect(find.text('目录 9'), findsOneWidget);
     expect(find.text('待复核 1 ↗'), findsOneWidget);
     db.library.works.upsert(
-      const WorkRecord(
-        id: WorkId.trusted('work'),
-        title: '更新后的标题',
-        scrapeStatus: ScrapeStatus.matched,
-      ),
+      const WorkRecord(id: WorkId.trusted('work'), title: '更新后的标题', scrapeStatus: ScrapeStatus.matched),
     );
     await _pumpFrames(tester);
     expect(card('b').stats.reviewCount, 0);
@@ -769,20 +602,9 @@ void main() {
     const source = SourceId.trusted('test');
     const work = WorkId.trusted('series');
     db.library.mediaSources.upsert(
-      const MediaSourceRecord(
-        id: source,
-        kind: MediaSourceKind.local,
-        label: '本地盘',
-        location: 'D:/Fixture',
-      ),
+      const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '本地盘', location: 'D:/Fixture'),
     );
-    db.library.works.upsert(
-      const WorkRecord(
-        id: work,
-        title: '测试',
-        scrapeStatus: ScrapeStatus.needsReview,
-      ),
-    );
+    db.library.works.upsert(const WorkRecord(id: work, title: '测试', scrapeStatus: ScrapeStatus.needsReview));
     void add(String id) {
       db.library.mediaVariants.upsert(
         MediaVariantRecord(
@@ -808,16 +630,12 @@ void main() {
         child: ValueListenableBuilder<bool>(
           valueListenable: active,
           child: const SourcesPage(),
-          builder: (_, visible, child) =>
-              TickerMode(enabled: visible, child: child!),
+          builder: (_, visible, child) => TickerMode(enabled: visible, child: child!),
         ),
       ),
     );
     await _pumpFrames(tester);
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(SourcesPage)),
-      listen: false,
-    );
+    final container = ProviderScope.containerOf(tester.element(find.byType(SourcesPage)), listen: false);
     expect(container.read(sourceStatsStreamProvider.exists), isTrue);
     expect(find.text('1 部 · 1 视频'), findsOneWidget);
     expect(find.text('待复核 1 ↗'), findsOneWidget);
@@ -825,13 +643,7 @@ void main() {
     await _pumpFrames(tester);
     expect(container.read(sourceStatsStreamProvider.exists), isFalse);
     add('second');
-    db.library.works.upsert(
-      const WorkRecord(
-        id: work,
-        title: '已复核',
-        scrapeStatus: ScrapeStatus.matched,
-      ),
-    );
+    db.library.works.upsert(const WorkRecord(id: work, title: '已复核', scrapeStatus: ScrapeStatus.matched));
     await _pumpFrames(tester);
     expect(container.read(sourceStatsStreamProvider.exists), isFalse);
     expect(find.text('1 部 · 1 视频'), findsOneWidget);
@@ -862,8 +674,7 @@ void main() {
         child: Builder(
           builder: (context) => KonataPillButton.secondary(
             label: '打开扫描',
-            onPressed: () =>
-                showScanProgressDialog(context, initialTabIndex: 1),
+            onPressed: () => showScanProgressDialog(context, initialTabIndex: 1),
           ),
         ),
       ),
@@ -915,10 +726,7 @@ void main() {
   });
 
   _registerRealSourcePillInkRegression();
-  for (final (size, rootCount) in [
-    (const Size(710, 103.5), 1),
-    (const Size(310, 130), 12),
-  ]) {
+  for (final (size, rootCount) in [(const Size(710, 103.5), 1), (const Size(310, 130), 12)]) {
     testWidgets('已扫目录短视口作用域与列表可达 $size', (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -946,12 +754,7 @@ void main() {
       expect(find.text('已勾选扫描作用域 ($rootCount)'), findsOneWidget);
       final scrollable = find.byType(Scrollable);
       expect(scrollable, findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text(folders.last),
-        100,
-        scrollable: scrollable,
-        maxScrolls: 100,
-      );
+      await tester.scrollUntilVisible(find.text(folders.last), 100, scrollable: scrollable, maxScrolls: 100);
       await tester.pumpAndSettle();
       expect(find.text(folders.last).hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -967,14 +770,7 @@ void main() {
     });
   }
   for (final (name, size, scale, platform, target, inline) in [
-    (
-      'phone-actual-portrait',
-      const Size(375.4, 834.5),
-      1.0,
-      KonataPlatform.androidPhone,
-      TargetPlatform.android,
-      true,
-    ),
+    ('phone-actual-portrait', const Size(375.4, 834.5), 1.0, KonataPlatform.androidPhone, TargetPlatform.android, true),
     (
       'tablet-actual-portrait',
       const Size(812.8, 1219.2),
@@ -991,54 +787,12 @@ void main() {
       TargetPlatform.android,
       true,
     ),
-    (
-      '390-1x',
-      const Size(390, 844),
-      1.0,
-      KonataPlatform.androidPhone,
-      TargetPlatform.android,
-      true,
-    ),
-    (
-      '390-2x',
-      const Size(390, 844),
-      2.0,
-      KonataPlatform.androidPhone,
-      TargetPlatform.android,
-      true,
-    ),
-    (
-      '320-2x',
-      const Size(320, 700),
-      2.0,
-      KonataPlatform.androidPhone,
-      TargetPlatform.android,
-      false,
-    ),
-    (
-      '780-1x',
-      const Size(780, 390),
-      1.0,
-      KonataPlatform.androidPhone,
-      TargetPlatform.android,
-      true,
-    ),
-    (
-      '580-2x',
-      const Size(580, 700),
-      2.0,
-      KonataPlatform.windows,
-      TargetPlatform.windows,
-      true,
-    ),
-    (
-      '813-2x',
-      const Size(813, 1219),
-      2.0,
-      KonataPlatform.androidTablet,
-      TargetPlatform.android,
-      true,
-    ),
+    ('390-1x', const Size(390, 844), 1.0, KonataPlatform.androidPhone, TargetPlatform.android, true),
+    ('390-2x', const Size(390, 844), 2.0, KonataPlatform.androidPhone, TargetPlatform.android, true),
+    ('320-2x', const Size(320, 700), 2.0, KonataPlatform.androidPhone, TargetPlatform.android, false),
+    ('780-1x', const Size(780, 390), 1.0, KonataPlatform.androidPhone, TargetPlatform.android, true),
+    ('580-2x', const Size(580, 700), 2.0, KonataPlatform.windows, TargetPlatform.windows, true),
+    ('813-2x', const Size(813, 1219), 2.0, KonataPlatform.androidTablet, TargetPlatform.android, true),
   ]) {
     testWidgets('真实媒体源首页扫描完成状态与操作 $name', (tester) async {
       debugDefaultTargetPlatformOverride = target;
@@ -1053,16 +807,12 @@ void main() {
         await tester.runAsync(() async {
           final font = FontLoader('KonataNotoCJK')
             ..addFont(
-              File(
-                '../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf',
-              ).readAsBytes().then(ByteData.sublistView),
+              File('../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf').readAsBytes().then(ByteData.sublistView),
             );
           await font.load();
           final iconPath = Platform.environment['KONATA_DETAIL_CAPTURE_ICONS'];
           if (iconPath != null) {
-            final icons = FontLoader(
-              'MaterialIcons',
-            )..addFont(File(iconPath).readAsBytes().then(ByteData.sublistView));
+            final icons = FontLoader('MaterialIcons')..addFont(File(iconPath).readAsBytes().then(ByteData.sublistView));
             await icons.load();
           }
         });
@@ -1091,7 +841,7 @@ void main() {
         databases: db,
         storageRoot: storageRoot,
         secureStorage: InMemorySecureStorage(),
-        diagnosticLog: _FakeDiagnosticLog(),
+        diagnosticLog: DiagnosticLogStore(),
         scopedPrefs: prefs,
         domainEventBus: bus,
         navigator: _FakeNavigator(),
@@ -1109,22 +859,21 @@ void main() {
         httpClient: http,
         gatewayFactory: gateway,
         mappingLoaderOverride: () async => null,
-        pipelineBuilder: ({required repository, required mappingIndex}) =>
-            _StubWidgetPipeline(
-              repository: repository,
-              httpClient: http,
-              onRun: (src, _) async => ScrapeProgress(
-                phase: ScrapePhase.completed,
-                sourceId: src.id,
-                sourceLabel: src.label,
-                scannedDirectories: 1234,
-                foundFiles: 2468,
-                totalWorks: 1234,
-                processedWorks: 1234,
-                matchedWorks: 1000,
-                reviewWorks: 234,
-              ),
-            ),
+        pipelineBuilder: ({required repository, required mappingIndex}) => _StubWidgetPipeline(
+          repository: repository,
+          httpClient: http,
+          onRun: (src, _) async => ScrapeProgress(
+            phase: ScrapePhase.completed,
+            sourceId: src.id,
+            sourceLabel: src.label,
+            scannedDirectories: 1234,
+            foundFiles: 2468,
+            totalWorks: 1234,
+            processedWorks: 1234,
+            matchedWorks: 1000,
+            reviewWorks: 234,
+          ),
+        ),
       );
       addTearDown(controller.dispose);
       await controller.scanSource(source, scanRootsOverride: const ['2024']);
@@ -1147,30 +896,18 @@ void main() {
       final banner = find.byType(ScrapeProgressBanner);
       expect(banner, findsOneWidget);
       Finder within(Finder f) => find.descendant(of: banner, matching: f);
-      final sourceName = within(
-        find.byKey(const ValueKey('scan_result_source')),
-      );
+      final sourceName = within(find.byKey(const ValueKey('scan_result_source')));
       final status = within(find.byKey(const ValueKey('scan_result_status')));
       final inspect = within(find.widgetWithText(KonataPillButton, '查看详情'));
-      final dismiss = within(
-        find.byWidgetPredicate(
-          (widget) => widget is KonataTooltip && widget.message == '关闭提示',
-        ),
-      );
+      final dismiss = within(find.byWidgetPredicate((widget) => widget is KonataTooltip && widget.message == '关闭提示'));
       final counts = within(find.byKey(const ValueKey('scan_result_counts')));
       await _captureScanResult(tester, 'scan-completed-$name');
       debugPrint(
         '扫描完成 $name 名称=${tester.getRect(sourceName)} 状态=${tester.getRect(status)} 详情=${tester.getRect(inspect)} 关闭=${tester.getRect(dismiss)} 统计=${tester.getRect(counts)}',
       );
       if (inline) {
-        expect(
-          tester.getCenter(status).dy,
-          closeTo(tester.getCenter(inspect).dy, 2),
-        );
-        expect(
-          tester.getCenter(status).dy,
-          closeTo(tester.getCenter(dismiss).dy, 2),
-        );
+        expect(tester.getCenter(status).dy, closeTo(tester.getCenter(inspect).dy, 2));
+        expect(tester.getCenter(status).dy, closeTo(tester.getCenter(dismiss).dy, 2));
       }
       final statusRect = tester.getRect(status);
       final inspectRect = tester.getRect(inspect);
@@ -1183,14 +920,8 @@ void main() {
         expect(rect.right, lessThanOrEqualTo(size.width));
         expect(tester.getRect(counts).top, greaterThanOrEqualTo(rect.bottom));
       }
-      expect(
-        tester.getRect(sourceName).bottom,
-        lessThanOrEqualTo(tester.getRect(status).top),
-      );
-      expect(
-        tester.renderObject<RenderParagraph>(sourceName).didExceedMaxLines,
-        isFalse,
-      );
+      expect(tester.getRect(sourceName).bottom, lessThanOrEqualTo(tester.getRect(status).top));
+      expect(tester.renderObject<RenderParagraph>(sourceName).didExceedMaxLines, isFalse);
       expect(within(find.text('扫描完成')), findsOneWidget);
       expect(within(find.text('刮削完成')), findsNothing);
       for (final label in ['作品 1234/1234', '已匹配 1000', '待复核 234', '未识别 0']) {
@@ -1223,9 +954,7 @@ void main() {
       expect(cardParagraph.didExceedMaxLines, isFalse, reason: '媒体源卡片名称不可截断');
       for (var i = 0; i < source.label.length; i++) {
         expect(
-          cardParagraph.getBoxesForSelection(
-            TextSelection(baseOffset: i, extentOffset: i + 1),
-          ),
+          cardParagraph.getBoxesForSelection(TextSelection(baseOffset: i, extentOffset: i + 1)),
           isNotEmpty,
           reason: '媒体源名称第 $i 个字形必须可见',
         );
@@ -1239,12 +968,7 @@ void main() {
     final deps = _scanDependencies();
     final repo = StorageScrapeRepository(deps.databases);
     await repo.upsertMediaSource(
-      const MediaSource(
-        id: 's',
-        kind: MediaSourceKind.webdav,
-        label: '旧来源',
-        location: 'https://fixture.invalid/a',
-      ),
+      const MediaSource(id: 's', kind: MediaSourceKind.webdav, label: '旧来源', location: 'https://fixture.invalid/a'),
     );
     final snapshot = (await repo.findSourceById('s'))!;
     final toastCtrl = KonataToastController();
@@ -1259,18 +983,14 @@ void main() {
         child: Builder(
           builder: (context) => KonataPillButton.primary(
             label: '编辑',
-            onPressed: () =>
-                showSourceEditorDialog(context, existingSource: snapshot),
+            onPressed: () => showSourceEditorDialog(context, existingSource: snapshot),
           ),
         ),
       ),
     );
     await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
-    final fields = find.descendant(
-      of: find.byType(KonataGlassDialog),
-      matching: find.byType(EditableText),
-    );
+    final fields = find.descendant(of: find.byType(KonataGlassDialog), matching: find.byType(EditableText));
     await tester.tap(find.text('测试连通'));
     await tester.pumpAndSettle();
     expect(find.textContaining('连接成功'), findsOneWidget);
@@ -1334,7 +1054,7 @@ void main() {
       databases: db,
       storageRoot: storageRoot,
       secureStorage: vault,
-      diagnosticLog: _FakeDiagnosticLog(),
+      diagnosticLog: DiagnosticLogStore(),
       scopedPrefs: ScopedPrefsStore(db.userState),
       domainEventBus: bus,
       navigator: _FakeNavigator(),
@@ -1393,10 +1113,7 @@ void main() {
     expect(vault.mutations, [boundKey, passwordKey]);
     expect(vault.values[passwordKey], isNull);
     expect(
-      ((jsonDecode(vault.values[boundKey]!) as Map<String, dynamic>)['entries']
-              as Map)
-          .values
-          .single,
+      ((jsonDecode(vault.values[boundKey]!) as Map<String, dynamic>)['entries'] as Map).values.single,
       'old-password',
     );
     await tester.tap(find.text('取消'));
@@ -1404,12 +1121,7 @@ void main() {
 
     vault.unreadable = true;
     await openEditor();
-    final password = find
-        .descendant(
-          of: find.byType(KonataGlassDialog),
-          matching: find.byType(EditableText),
-        )
-        .last;
+    final password = find.descendant(of: find.byType(KonataGlassDialog), matching: find.byType(EditableText)).last;
     await tester.ensureVisible(password);
     await tester.enterText(password, 'replacement-password');
     final gate = Completer<void>();
@@ -1433,10 +1145,7 @@ void main() {
     expect(vault.mutations, [boundKey, passwordKey, boundKey, passwordKey]);
     expect(vault.values[passwordKey], isNull);
     expect(
-      ((jsonDecode(vault.values[boundKey]!) as Map<String, dynamic>)['entries']
-              as Map)
-          .values
-          .single,
+      ((jsonDecode(vault.values[boundKey]!) as Map<String, dynamic>)['entries'] as Map).values.single,
       'replacement-password',
     );
 
@@ -1448,22 +1157,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
-    expect(vault.mutations, [
-      boundKey,
-      passwordKey,
-      boundKey,
-      passwordKey,
-      boundKey,
-      passwordKey,
-    ]);
+    expect(vault.mutations, [boundKey, passwordKey, boundKey, passwordKey, boundKey, passwordKey]);
     expect(vault.values[passwordKey], isNull);
-    expect(
-      ((jsonDecode(vault.values[boundKey]!) as Map<String, dynamic>)['entries']
-              as Map)
-          .values
-          .single,
-      isNull,
-    );
+    expect(((jsonDecode(vault.values[boundKey]!) as Map<String, dynamic>)['entries'] as Map).values.single, isNull);
     expect(tester.takeException(), isNull);
   });
 
@@ -1530,7 +1226,7 @@ void main() {
       databases: db,
       storageRoot: storageRoot,
       secureStorage: InMemorySecureStorage(),
-      diagnosticLog: _FakeDiagnosticLog(),
+      diagnosticLog: DiagnosticLogStore(),
       scopedPrefs: prefs,
       domainEventBus: eventBus,
       navigator: navigator,
@@ -1539,14 +1235,8 @@ void main() {
       gatewayFactory: _FakeGatewayFactory(),
       photosStorage: photos,
       platform: KonataPlatform.windows,
-      listCloudAccountLocations: () async => cloudAuthorized
-          ? const [
-              (
-                location: 'guangyapan://account_fixture',
-                maskedPhone: '138****1234',
-              ),
-            ]
-          : const [],
+      listCloudAccountLocations: () async =>
+          cloudAuthorized ? const [(location: 'guangyapan://account_fixture', maskedPhone: '138****1234')] : const [],
       removeCloudAccountLocation: (location) async {
         expect(location, 'guangyapan://account_fixture');
         cloudRemovals++;
@@ -1558,12 +1248,7 @@ void main() {
       },
     );
 
-    const viewports = <Size>[
-      Size(390, 780),
-      Size(780, 390),
-      Size(1024, 700),
-      Size(1440, 900),
-    ];
+    const viewports = <Size>[Size(390, 780), Size(780, 390), Size(1024, 700), Size(1440, 900)];
 
     for (final theme in [KonataTheme.darkTheme(), KonataTheme.lightTheme()]) {
       for (final viewport in viewports) {
@@ -1579,11 +1264,7 @@ void main() {
             deps: deps,
             toastCtrl: toastCtrl,
             theme: theme,
-            child:
-                featureSourcesManifest.navSections.first.viewBuilder(
-                      const ViewSlotContext(),
-                    )
-                    as Widget,
+            child: featureSourcesManifest.navSections.first.viewBuilder(const ViewSlotContext()) as Widget,
           ),
         );
         await tester.pumpAndSettle();
@@ -1605,13 +1286,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('sources_add_button')));
     await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: find.byType(KonataGlassDialog),
-        matching: find.text('添加媒体源'),
-      ),
-      findsOneWidget,
-    );
+    expect(find.descendant(of: find.byType(KonataGlassDialog), matching: find.text('添加媒体源')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('source_kind_dropdown')));
     await tester.pumpAndSettle();
@@ -1620,21 +1295,12 @@ void main() {
     expect(find.textContaining('本机尚无已授权光鸭账号'), findsOneWidget);
     expect(find.textContaining('密码（'), findsNothing);
     expect(find.text('选择范围'), findsNothing);
-    expect(
-      tester.getCenter(find.text('登录账号')).dx,
-      lessThan(tester.getCenter(find.text('测试连通').last).dx),
-    );
+    expect(tester.getCenter(find.text('登录账号')).dx, lessThan(tester.getCenter(find.text('测试连通').last).dx));
     await tester.tap(find.text('登录账号'));
     await tester.pumpAndSettle();
     expect(find.text('光鸭账号授权'), findsOneWidget);
-    final phoneField = find.descendant(
-      of: find.byType(KonataGlassDialog).last,
-      matching: find.byType(EditableText),
-    );
-    expect(
-      tester.widget<EditableText>(phoneField.first).controller.text,
-      '+86',
-    );
+    final phoneField = find.descendant(of: find.byType(KonataGlassDialog).last, matching: find.byType(EditableText));
+    expect(tester.widget<EditableText>(phoneField.first).controller.text, '+86');
     await tester.enterText(phoneField.at(1), '13800101234');
     await tester.tap(find.text('发送验证码'));
     await tester.pumpAndSettle();
@@ -1645,9 +1311,7 @@ void main() {
     expect(fakeSignIn.finishCount, 1);
     expect(fakeSignIn.cancelled, isTrue);
     expect(find.text('光鸭账号 1 (138****1234)'), findsOneWidget);
-    final removeAccount = find.byKey(
-      const ValueKey('source_remove_cloud_account'),
-    );
+    final removeAccount = find.byKey(const ValueKey('source_remove_cloud_account'));
     expect(removeAccount, findsOneWidget);
     await tester.tap(removeAccount);
     await tester.pumpAndSettle();
@@ -1674,12 +1338,7 @@ void main() {
     expect(cloudRemovals, 1);
     expect(find.textContaining('本机尚无已授权光鸭账号'), findsOneWidget);
     expect(find.text('光鸭账号 1 (138****1234)'), findsNothing);
-    expect(
-      (await repo.getMediaSources()).any(
-        (source) => source.id == 'cloud_bound_fixture',
-      ),
-      isTrue,
-    );
+    expect((await repo.getMediaSources()).any((source) => source.id == 'cloud_bound_fixture'), isTrue);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.byKey(const ValueKey('source_kind_dropdown')));
@@ -1735,9 +1394,7 @@ void main() {
     await tester.tap(find.byTooltip('删除').first);
     await tester.pumpAndSettle();
     final before = await repo.getMediaSources();
-    final deleting = before.singleWhere(
-      (s) => find.text('移除媒体源「${s.label}」？').evaluate().isNotEmpty,
-    );
+    final deleting = before.singleWhere((s) => find.text('移除媒体源「${s.label}」？').evaluate().isNotEmpty);
     await repo.upsertMediaSource(deleting.copyWith(label: '已换名的源'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('确认移除索引'));
@@ -1774,12 +1431,7 @@ void main() {
     final photos = PhotosStorage(storageRoot: storageRoot);
 
     final repo = StorageScrapeRepository(db);
-    const source = MediaSource(
-      id: 'src_scan_ui',
-      kind: MediaSourceKind.local,
-      label: '动画盘',
-      location: 'D:/Anime',
-    );
+    const source = MediaSource(id: 'src_scan_ui', kind: MediaSourceKind.local, label: '动画盘', location: 'D:/Anime');
     await repo.upsertMediaSource(source);
     await repo.upsertWork(
       const Work(
@@ -1805,7 +1457,7 @@ void main() {
       databases: db,
       storageRoot: storageRoot,
       secureStorage: InMemorySecureStorage(),
-      diagnosticLog: _FakeDiagnosticLog(),
+      diagnosticLog: DiagnosticLogStore(),
       scopedPrefs: prefs,
       domainEventBus: eventBus,
       navigator: navigator,
@@ -1827,69 +1479,63 @@ void main() {
       httpClient: fakeHttp,
       gatewayFactory: _FakeGatewayFactory(),
       mappingLoaderOverride: () async => null,
-      pipelineBuilder: ({required repository, required mappingIndex}) =>
-          _StubWidgetPipeline(
-            repository: repository,
-            httpClient: fakeHttp,
-            onRun: (src, onProgress) async {
-              onProgress?.call(
-                ScrapeProgress(
-                  phase: ScrapePhase.scraping,
-                  sourceId: src.id,
-                  sourceLabel: src.label,
-                  currentItemName: '葬送的芙莉莲',
-                  scannedDirectories: 4,
-                  foundFiles: 30,
-                  totalWorks: 5,
-                  processedWorks: 2,
-                  performance: const ScrapePerformance(
-                    elapsed: Duration(seconds: 8),
-                    processing: Duration(seconds: 6),
-                    requests: {'tmdb · 分集': (count: 2, micros: 1500000)},
-                    slowest: [
-                      (title: '葬送的芙莉莲', micros: 1700000, stage: 'tmdb · 分集'),
-                    ],
-                    persistMicros: 30000,
-                    timeouts: 0,
-                    retries: 1,
-                    hits: 1,
-                    lookups: 3,
-                    skipped: 0,
-                    failures: 0,
-                    workMicros: 1900000,
-                  ),
-                  matchedWorks: 1,
-                  unmatchedWorks: 1,
-                  selectedRoots: const <String>['2024'],
-                  folderVideoCounts: const <String, int>{'2024/Frieren': 24},
-                  completedFolders: const <String>{'2024/Frieren'},
-                ),
-              );
-              enteredScrape.complete();
-              await allowFinish.future;
-              return ScrapeProgress(
-                phase: ScrapePhase.completed,
-                errorMessage: '1 部已合并，播放历史、作品图片未完整迁移',
-                sourceId: src.id,
-                sourceLabel: src.label,
-                scannedDirectories: 4,
-                foundFiles: 30,
-                totalWorks: 5,
-                processedWorks: 5,
-                matchedWorks: 4,
-                reviewWorks: 1,
-                selectedRoots: const <String>['2024'],
-                folderVideoCounts: const <String, int>{'2024/Frieren': 24},
-                completedFolders: const <String>{'2024/Frieren'},
-              );
-            },
-          ),
+      pipelineBuilder: ({required repository, required mappingIndex}) => _StubWidgetPipeline(
+        repository: repository,
+        httpClient: fakeHttp,
+        onRun: (src, onProgress) async {
+          onProgress?.call(
+            ScrapeProgress(
+              phase: ScrapePhase.scraping,
+              sourceId: src.id,
+              sourceLabel: src.label,
+              currentItemName: '葬送的芙莉莲',
+              scannedDirectories: 4,
+              foundFiles: 30,
+              totalWorks: 5,
+              processedWorks: 2,
+              performance: const ScrapePerformance(
+                elapsed: Duration(seconds: 8),
+                processing: Duration(seconds: 6),
+                requests: {'tmdb · 分集': (count: 2, micros: 1500000)},
+                slowest: [(title: '葬送的芙莉莲', micros: 1700000, stage: 'tmdb · 分集')],
+                persistMicros: 30000,
+                timeouts: 0,
+                retries: 1,
+                hits: 1,
+                lookups: 3,
+                skipped: 0,
+                failures: 0,
+                workMicros: 1900000,
+              ),
+              matchedWorks: 1,
+              unmatchedWorks: 1,
+              selectedRoots: const <String>['2024'],
+              folderVideoCounts: const <String, int>{'2024/Frieren': 24},
+              completedFolders: const <String>{'2024/Frieren'},
+            ),
+          );
+          enteredScrape.complete();
+          await allowFinish.future;
+          return ScrapeProgress(
+            phase: ScrapePhase.completed,
+            errorMessage: '1 部已合并，播放历史、作品图片未完整迁移',
+            sourceId: src.id,
+            sourceLabel: src.label,
+            scannedDirectories: 4,
+            foundFiles: 30,
+            totalWorks: 5,
+            processedWorks: 5,
+            matchedWorks: 4,
+            reviewWorks: 1,
+            selectedRoots: const <String>['2024'],
+            folderVideoCounts: const <String, int>{'2024/Frieren': 24},
+            completedFolders: const <String>{'2024/Frieren'},
+          );
+        },
+      ),
     );
     addTearDown(scrapeController.dispose);
-    final scanFuture = scrapeController.scanSource(
-      source,
-      scanRootsOverride: const ['2024'],
-    );
+    final scanFuture = scrapeController.scanSource(source, scanRootsOverride: const ['2024']);
     await enteredScrape.future;
 
     tester.view.physicalSize = const Size(780, 390);
@@ -1911,20 +1557,14 @@ void main() {
               children: [
                 ScrapeProgressBanner(
                   phase: scrapeController.phase,
-                  onInspectDetail: () => showScanProgressDialog(
-                    context,
-                    focusSourceId: 'src_scan_ui',
-                  ),
+                  onInspectDetail: () => showScanProgressDialog(context, focusSourceId: 'src_scan_ui'),
                   onCancelScan: scrapeController.cancelActiveScan,
                   onDismissTerminal: scrapeController.dismissTerminalBanner,
                 ),
                 const SizedBox(height: 12),
                 KonataPillButton.primary(
                   label: '打开进度',
-                  onPressed: () => showScanProgressDialog(
-                    context,
-                    focusSourceId: 'src_scan_ui',
-                  ),
+                  onPressed: () => showScanProgressDialog(context, focusSourceId: 'src_scan_ui'),
                 ),
                 KonataPillButton.secondary(
                   label: '打开目录',
@@ -1959,9 +1599,7 @@ void main() {
     expect(find.text('2024/Frieren'), findsOneWidget);
 
     Stream<List<SourcePendingReviewWork>>? reviewStream() => tester
-        .widget<StreamBuilder<List<SourcePendingReviewWork>>>(
-          find.byType(StreamBuilder<List<SourcePendingReviewWork>>),
-        )
+        .widget<StreamBuilder<List<SourcePendingReviewWork>>>(find.byType(StreamBuilder<List<SourcePendingReviewWork>>))
         .stream;
     await tester.tap(find.text('未识别 1 ↗'));
     await _pumpFrames(tester);
@@ -1977,10 +1615,7 @@ void main() {
     await _pumpFrames(tester);
     expect(tester.takeException(), isNull);
     expect(find.text('性能统计').hitTestable(), findsOneWidget);
-    expect(
-      tester.getSize(find.byType(KonataSmoothSectionSwitcher).last).height,
-      greaterThan(100),
-    );
+    expect(tester.getSize(find.byType(KonataSmoothSectionSwitcher).last).height, greaterThan(100));
     tester.platformDispatcher.clearTextScaleFactorTestValue();
     tester.view.physicalSize = const Size(780, 390);
     await _pumpFrames(tester);
@@ -2007,12 +1642,7 @@ void main() {
     expect(find.text('多个候选分数接近，需人工核实'), findsOneWidget);
 
     final previous = (await repo.findWorkById('w_rev_ui'))!;
-    await repo.upsertWork(
-      previous.copyWith(
-        scrapeStatus: ScrapeStatus.unmatched,
-        clearReviewReason: true,
-      ),
-    );
+    await repo.upsertWork(previous.copyWith(scrapeStatus: ScrapeStatus.unmatched, clearReviewReason: true));
     await _pumpFrames(tester);
     expect(find.text('待复核条目 (1)'), findsOneWidget);
     expect(find.text('未识别，可手动匹配'), findsOneWidget);
@@ -2091,8 +1721,7 @@ class _SourcePillFontManifest extends CachingAssetBundle {
   }
 }
 
-class _PillConnectionGateway extends _FakeGateway
-    implements MediaSourceGatewayFactoryPort {
+class _PillConnectionGateway extends _FakeGateway implements MediaSourceGatewayFactoryPort {
   final requests = <Completer<String?>>[];
 
   @override
@@ -2110,41 +1739,18 @@ class _PillConnectionGateway extends _FakeGateway
   }
 }
 
-typedef _SourcePillInk = ({
-  double box,
-  double highBox,
-  double centroid,
-  List<Object?> geometry,
-});
+typedef _SourcePillInk = ({double box, double highBox, double centroid, List<Object?> geometry});
 
-Future<_SourcePillInk> _captureSourcePillInk(
-  WidgetTester tester,
-  Finder label,
-  double dpr,
-) async {
+Future<_SourcePillInk> _captureSourcePillInk(WidgetTester tester, Finder label, double dpr) async {
   expect(label, findsOneWidget);
-  final pill = find.ancestor(
-    of: label,
-    matching: find.byType(KonataPillButton),
-  );
-  final fill = find.descendant(
-    of: pill,
-    matching: find.byType(AnimatedContainer),
-  );
+  final pill = find.ancestor(of: label, matching: find.byType(KonataPillButton));
+  final fill = find.descendant(of: pill, matching: find.byType(AnimatedContainer));
   final outer = tester.getRect(fill);
   final labelRect = tester.getRect(label);
   final paragraph = tester.renderObject<RenderParagraph>(label);
   final parent = paragraph.parent! as RenderBox;
-  final origin = Offset(
-    (labelRect.left * dpr).floorToDouble() / dpr,
-    (labelRect.top * dpr).floorToDouble() / dpr,
-  );
-  final bounds = Rect.fromLTWH(
-    0,
-    0,
-    labelRect.right - origin.dx + 1,
-    labelRect.bottom - origin.dy + 1,
-  );
+  final origin = Offset((labelRect.left * dpr).floorToDouble() / dpr, (labelRect.top * dpr).floorToDouble() / dpr);
+  final bounds = Rect.fromLTWH(0, 0, labelRect.right - origin.dx + 1, labelRect.bottom - origin.dy + 1);
   final layer = OffsetLayer();
   final paint = _SourcePillRecordingContext(layer, bounds);
   // 画真实按钮文字的父渲染对象，不在夹具中手动模拟字形位移。
@@ -2153,9 +1759,7 @@ Future<_SourcePillInk> _captureSourcePillInk(
   final centers = (await tester.runAsync(() async {
     final image = await layer.toImage(bounds, pixelRatio: dpr);
     try {
-      final rgba = (await image.toByteData(
-        format: ui.ImageByteFormat.rawRgba,
-      ))!;
+      final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
       var lowTop = image.height;
       var lowBottom = -1;
       var highTop = image.height;
@@ -2217,11 +1821,7 @@ Future<_SourcePillInk> _captureSourcePillInk(
 Future<void>? _confirmedSourcePillFont;
 
 void _registerRealSourcePillInkRegression() {
-  for (final (dpr, systemScale) in const [
-    (1.0, 1.0),
-    (1.25, 1.25),
-    (2.0, 2.0),
-  ]) {
+  for (final (dpr, systemScale) in const [(1.0, 1.0), (1.25, 1.25), (2.0, 2.0)]) {
     for (final dark in [false, true]) {
       testWidgets('真实媒体源卡与编辑器的连通按钮文字光学对齐 $dpr/$dark', (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.windows;
@@ -2233,18 +1833,12 @@ void _registerRealSourcePillInkRegression() {
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         await tester.runAsync(
           () => _confirmedSourcePillFont ??= () async {
-            final path = File(
-              '../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf',
-            );
-            await (FontLoader(
-              KonataTheme.uiFontFamily,
-            )..addFont(path.readAsBytes().then(ByteData.sublistView))).load();
+            final path = File('../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf');
+            await (FontLoader(KonataTheme.uiFontFamily)..addFont(path.readAsBytes().then(ByteData.sublistView))).load();
           }(),
         );
         final semantics = tester.ensureSemantics();
-        final directory = Directory.systemTemp.createTempSync(
-          'source-pill-ink-',
-        );
+        final directory = Directory.systemTemp.createTempSync('source-pill-ink-');
         addTearDown(() => directory.deleteSync(recursive: true));
         final storage = TestStorageRoot(directory.path);
         final db = KonataDatabaseBundle.openInMemory();
@@ -2266,7 +1860,7 @@ void _registerRealSourcePillInkRegression() {
           databases: db,
           storageRoot: storage,
           secureStorage: _SourceFaultVault()..unreadable = false,
-          diagnosticLog: _FakeDiagnosticLog(),
+          diagnosticLog: DiagnosticLogStore(),
           scopedPrefs: ScopedPrefsStore(db.userState),
           domainEventBus: bus,
           navigator: _FakeNavigator(),
@@ -2280,10 +1874,7 @@ void _registerRealSourcePillInkRegression() {
         const caption = '测试连通';
         const ordinaryCaption = '测试写入';
         const openCaption = '打开隔离编辑器';
-        Future<List<_SourcePillInk>> scenario(
-          bool canonical, {
-          bool exerciseCard = false,
-        }) async {
+        Future<List<_SourcePillInk>> scenario(bool canonical, {bool exerciseCard = false}) async {
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump();
           var cardActivations = 0;
@@ -2326,21 +1917,12 @@ void _registerRealSourcePillInkRegression() {
                           return KonataPillButton.primary(
                             label: openCaption,
                             onPressed: () {
-                              unawaited(
-                                showSourceEditorDialog(
-                                  context,
-                                  existingSource: source,
-                                ),
-                              );
+                              unawaited(showSourceEditorDialog(context, existingSource: source));
                             },
                           );
                         },
                       ),
-                      KonataPillButton.secondary(
-                        label: ordinaryCaption,
-                        compact: true,
-                        onPressed: () {},
-                      ),
+                      KonataPillButton.secondary(label: ordinaryCaption, compact: true, onPressed: () {}),
                     ],
                   ),
                 ),
@@ -2350,24 +1932,14 @@ void _registerRealSourcePillInkRegression() {
           await tester.pumpAndSettle();
           focus.requestFocus();
           await tester.pump();
-          final card = find.descendant(
-            of: find.byType(MediaSourceCard),
-            matching: find.text(caption),
-          );
+          final card = find.descendant(of: find.byType(MediaSourceCard), matching: find.text(caption));
           final ordinary = find.text(ordinaryCaption);
           final cardInk = await _captureSourcePillInk(tester, card, dpr);
-          final ordinaryInk = await _captureSourcePillInk(
-            tester,
-            ordinary,
-            dpr,
-          );
+          final ordinaryInk = await _captureSourcePillInk(tester, ordinary, dpr);
           if (exerciseCard) {
             await tester.tap(card);
             await tester.pumpAndSettle();
-            final progress = find.descendant(
-              of: find.byType(MediaSourceCard),
-              matching: find.text('测试中...'),
-            );
+            final progress = find.descendant(of: find.byType(MediaSourceCard), matching: find.text('测试中...'));
             expect(progress, findsOneWidget);
             await tester.tap(progress);
             await tester.pump();
@@ -2388,19 +1960,13 @@ void _registerRealSourcePillInkRegression() {
           await tester.tap(open);
           await tester.pumpAndSettle();
           final dialog = find.byType(KonataGlassDialog);
-          final button = find.descendant(
-            of: dialog,
-            matching: find.text(caption),
-          );
+          final button = find.descendant(of: dialog, matching: find.text(caption));
           final idle = await _captureSourcePillInk(tester, button, dpr);
           if (canonical) {
             await tester.tap(button);
             await tester.pump();
             expect(gateway.requests, hasLength(1));
-            final running = find.descendant(
-              of: dialog,
-              matching: find.text('测试中...'),
-            );
+            final running = find.descendant(of: dialog, matching: find.text('测试中...'));
             expect(running, findsOneWidget);
             await tester.tap(running);
             await tester.pump();
@@ -2420,16 +1986,8 @@ void _registerRealSourcePillInkRegression() {
         }
 
         void centered(_SourcePillInk ink, String tag) {
-          expect(
-            ink.box.abs(),
-            lessThanOrEqualTo(1.25),
-            reason: '$tag box=${ink.box.toStringAsFixed(2)}',
-          );
-          expect(
-            ink.highBox.abs(),
-            lessThanOrEqualTo(1.25),
-            reason: '$tag highBox=${ink.highBox.toStringAsFixed(2)}',
-          );
+          expect(ink.box.abs(), lessThanOrEqualTo(1.25), reason: '$tag box=${ink.box.toStringAsFixed(2)}');
+          expect(ink.highBox.abs(), lessThanOrEqualTo(1.25), reason: '$tag highBox=${ink.highBox.toStringAsFixed(2)}');
           expect(
             ink.centroid.abs(),
             lessThanOrEqualTo(1.25),

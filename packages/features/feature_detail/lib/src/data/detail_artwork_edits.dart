@@ -36,8 +36,7 @@ abstract final class DetailArtworkEdits {
           logoPath: logo,
           posterLocked: poster != null || current.posterLocked,
           backdropLocked: backdrop != null || current.backdropLocked,
-          portraitBackdropLocked:
-              portrait != null || current.portraitBackdropLocked,
+          portraitBackdropLocked: portrait != null || current.portraitBackdropLocked,
           logoLocked: logo != null || current.logoLocked,
           clearLogoNegative: logo != null,
           isManualLocked: true,
@@ -65,17 +64,12 @@ abstract final class DetailArtworkEdits {
     bool Function(Episode)? shareWithSingleEpisode,
   }) async {
     final folder = switch (field) {
-      WorkResetField.poster ||
-      WorkResetField.portraitBackdrop => PhotoSubfolder.posters,
+      WorkResetField.poster || WorkResetField.portraitBackdrop => PhotoSubfolder.posters,
       WorkResetField.backdrop => PhotoSubfolder.backdrops,
       WorkResetField.logo => PhotoSubfolder.logos,
       _ => throw ArgumentError.value(field),
     };
-    WorkResetField.verifyArtwork(
-      expected,
-      await repository.findWorkById(expected.id),
-      {field},
-    );
+    WorkResetField.verifyArtwork(expected, await repository.findWorkById(expected.id), {field});
     final file = await save();
     try {
       await commit(
@@ -91,24 +85,11 @@ abstract final class DetailArtworkEdits {
       try {
         final now = await repository.findWorkById(expected.id);
         if (now == null ||
-            ![
-              now.posterPath,
-              now.portraitBackdropPath,
-              now.backdropPath,
-              now.logoPath,
-            ].contains(file.path)) {
-          await photos.deleteManagedArtworkFile(
-            workId: expected.id,
-            subfolder: folder,
-            path: file.path,
-          );
+            ![now.posterPath, now.portraitBackdropPath, now.backdropPath, now.logoPath].contains(file.path)) {
+          await photos.deleteManagedArtworkFile(workId: expected.id, subfolder: folder, path: file.path);
         }
       } catch (error) {
-        developer.log(
-          '未能清理未提交的自定义图片',
-          name: 'konata.detail_artwork_edits',
-          error: error,
-        );
+        developer.log('未能清理未提交的自定义图片', name: 'konata.detail_artwork_edits', error: error);
       }
       rethrow;
     }

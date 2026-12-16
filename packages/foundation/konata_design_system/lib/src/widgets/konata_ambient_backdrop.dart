@@ -32,9 +32,7 @@ class KonataAuroraFieldCanvas extends StatelessWidget {
     final p = context.palette;
     final canvasBase = KonataPlaybackTokens.auroraCanvas(p);
     final scrimColor = KonataPlaybackTokens.detailScrimBase(p).withValues(
-      alpha: p.isDark
-          ? KonataPlaybackTokens.auroraScrimDarkAlpha
-          : KonataPlaybackTokens.auroraScrimLightAlpha,
+      alpha: p.isDark ? KonataPlaybackTokens.auroraScrimDarkAlpha : KonataPlaybackTokens.auroraScrimLightAlpha,
     );
     return RepaintBoundary(
       child: CustomPaint(
@@ -77,36 +75,11 @@ class _AuroraRadialFieldPainter extends CustomPainter {
     final blendWarm = Color.lerp(glowA, glowB, 0.45) ?? glowA;
     final blendCool = Color.lerp(glowB, glowC, 0.55) ?? glowC;
     final sources = <({Offset center, double radius, Color color, double alpha})>[
-      (
-        center: Offset(size.width * 0.16, size.height * 0.24),
-        radius: maxDim * 0.84,
-        color: glowA,
-        alpha: 0.86,
-      ),
-      (
-        center: Offset(size.width * 0.84, size.height * 0.28),
-        radius: maxDim * 0.78,
-        color: glowB,
-        alpha: 0.78,
-      ),
-      (
-        center: Offset(size.width * 0.78, size.height * 0.82),
-        radius: maxDim * 0.76,
-        color: glowC,
-        alpha: 0.70,
-      ),
-      (
-        center: Offset(size.width * 0.24, size.height * 0.84),
-        radius: maxDim * 0.72,
-        color: blendCool,
-        alpha: 0.64,
-      ),
-      (
-        center: Offset(size.width * 0.50, size.height * 0.46),
-        radius: maxDim * 0.64,
-        color: blendWarm,
-        alpha: 0.44,
-      ),
+      (center: Offset(size.width * 0.16, size.height * 0.24), radius: maxDim * 0.84, color: glowA, alpha: 0.86),
+      (center: Offset(size.width * 0.84, size.height * 0.28), radius: maxDim * 0.78, color: glowB, alpha: 0.78),
+      (center: Offset(size.width * 0.78, size.height * 0.82), radius: maxDim * 0.76, color: glowC, alpha: 0.70),
+      (center: Offset(size.width * 0.24, size.height * 0.84), radius: maxDim * 0.72, color: blendCool, alpha: 0.64),
+      (center: Offset(size.width * 0.50, size.height * 0.46), radius: maxDim * 0.64, color: blendWarm, alpha: 0.44),
     ];
 
     for (final src in sources) {
@@ -142,11 +115,7 @@ class _AuroraRadialFieldPainter extends CustomPainter {
 /// 供 Android 主壳层常驻铺底，以及 Windows 端用户开启「流光氛围画布」时柔和叠色使用。
 class KonataAmbientShellBackdrop extends StatelessWidget {
   /// 创建壳层静态流光氛围画布。
-  const KonataAmbientShellBackdrop({
-    super.key,
-    this.opaqueBase = true,
-    this.intensity = 1.0,
-  });
+  const KonataAmbientShellBackdrop({super.key, this.opaqueBase = true, this.intensity = 1.0});
 
   /// 是否绘制不透明主题底色（Android 实底壳层为 `true`；Windows 透明窗叠加模式为 `false`）。
   final bool opaqueBase;
@@ -160,11 +129,7 @@ class KonataAmbientShellBackdrop extends StatelessWidget {
     return RepaintBoundary(
       child: IgnorePointer(
         child: CustomPaint(
-          painter: _AmbientShellPainter(
-            isDark: p.isDark,
-            opaqueBase: opaqueBase,
-            intensity: intensity,
-          ),
+          painter: _AmbientShellPainter(isDark: p.isDark, opaqueBase: opaqueBase, intensity: intensity),
           child: const SizedBox.expand(),
         ),
       ),
@@ -173,11 +138,7 @@ class KonataAmbientShellBackdrop extends StatelessWidget {
 }
 
 class _AmbientShellPainter extends CustomPainter {
-  const _AmbientShellPainter({
-    required this.isDark,
-    required this.opaqueBase,
-    required this.intensity,
-  });
+  const _AmbientShellPainter({required this.isDark, required this.opaqueBase, required this.intensity});
 
   final bool isDark;
   final bool opaqueBase;
@@ -190,45 +151,18 @@ class _AmbientShellPainter extends CustomPainter {
     final maxDim = size.longestSide;
 
     if (opaqueBase) {
-      canvas.drawRect(
-        rect,
-        Paint()
-          ..color = isDark
-              ? KonataTheme.cinemaObsidian
-              : KonataTheme.themePreviewLightCanvas,
-      );
+      canvas.drawRect(rect, Paint()..color = isDark ? KonataTheme.cinemaObsidian : KonataTheme.themePreviewLightCanvas);
     }
 
-    final glowA = isDark
-        ? KonataTheme.ambientShellDarkGlowA
-        : KonataTheme.ambientShellLightGlowA;
-    final glowB = isDark
-        ? KonataTheme.ambientShellDarkGlowB
-        : KonataTheme.ambientShellLightGlowB;
-    final glowC = isDark
-        ? KonataTheme.ambientShellDarkGlowC
-        : KonataTheme.ambientShellLightGlowC;
+    final glowA = isDark ? KonataTheme.ambientShellDarkGlowA : KonataTheme.ambientShellLightGlowA;
+    final glowB = isDark ? KonataTheme.ambientShellDarkGlowB : KonataTheme.ambientShellLightGlowB;
+    final glowC = isDark ? KonataTheme.ambientShellDarkGlowC : KonataTheme.ambientShellLightGlowC;
     final baseAlpha = (isDark ? 0.24 : 0.42) * intensity.clamp(0.0, 1.0);
 
     final blobs = <({Offset center, double radius, Color color, double weight})>[
-      (
-        center: Offset(size.width * 0.14, size.height * 0.12),
-        radius: maxDim * 0.72,
-        color: glowA,
-        weight: 1.0,
-      ),
-      (
-        center: Offset(size.width * 0.88, size.height * 0.24),
-        radius: maxDim * 0.68,
-        color: glowB,
-        weight: 0.92,
-      ),
-      (
-        center: Offset(size.width * 0.56, size.height * 0.94),
-        radius: maxDim * 0.66,
-        color: glowC,
-        weight: 0.80,
-      ),
+      (center: Offset(size.width * 0.14, size.height * 0.12), radius: maxDim * 0.72, color: glowA, weight: 1.0),
+      (center: Offset(size.width * 0.88, size.height * 0.24), radius: maxDim * 0.68, color: glowB, weight: 0.92),
+      (center: Offset(size.width * 0.56, size.height * 0.94), radius: maxDim * 0.66, color: glowC, weight: 0.80),
     ];
 
     for (final blob in blobs) {
@@ -237,11 +171,7 @@ class _AmbientShellPainter extends CustomPainter {
         ..shader = ui.Gradient.radial(
           blob.center,
           blob.radius,
-          <Color>[
-            blob.color.withValues(alpha: a),
-            blob.color.withValues(alpha: a * 0.34),
-            Colors.transparent,
-          ],
+          <Color>[blob.color.withValues(alpha: a), blob.color.withValues(alpha: a * 0.34), Colors.transparent],
           const <double>[0.0, 0.48, 1.0],
         );
       canvas.drawRect(rect, paint);
@@ -250,8 +180,6 @@ class _AmbientShellPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _AmbientShellPainter oldDelegate) {
-    return oldDelegate.isDark != isDark ||
-        oldDelegate.opaqueBase != opaqueBase ||
-        oldDelegate.intensity != intensity;
+    return oldDelegate.isDark != isDark || oldDelegate.opaqueBase != opaqueBase || oldDelegate.intensity != intensity;
   }
 }

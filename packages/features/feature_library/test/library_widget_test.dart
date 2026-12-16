@@ -5,8 +5,7 @@ import 'dart:ui';
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_library/feature_library.dart';
-import 'package:flutter/foundation.dart'
-    show debugDefaultTargetPlatformOverride;
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter/widgets.dart';
@@ -16,7 +15,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 
-import 'support/test_storage_root.dart';
+import 'support/library_test_fixtures.dart';
 
 final Uint8List _samplePng = Uint8List.fromList(<int>[
   0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, //
@@ -46,11 +45,7 @@ class _FakeNavigator implements AppNavigator {
   Future<void> openSettings({String? sectionId}) async {}
 
   @override
-  Future<void> openVideoPlayer({
-    required WorkId workId,
-    EpisodeId? episodeId,
-    VariantId? variantId,
-  }) async {}
+  Future<void> openVideoPlayer({required WorkId workId, EpisodeId? episodeId, VariantId? variantId}) async {}
 
   @override
   Future<void> openWorkDetail(WorkId workId, {String? initialTabId}) async {
@@ -66,153 +61,6 @@ class _FakeNavigator implements AppNavigator {
   }
 }
 
-class _FakeDiagnosticLog implements DiagnosticLogPort {
-  @override
-  Future<String> buildJsonBundle() async => '{}';
-
-  @override
-  Future<String> buildTextReport() async => '';
-
-  @override
-  void clear() {}
-
-  @override
-  void logError({
-    required DiagnosticSubsystem subsystem,
-    required String code,
-    required String message,
-    required Object error,
-    StackTrace? stackTrace,
-    DiagnosticSeverity severity = DiagnosticSeverity.error,
-    String? source,
-    Map<String, Object?> context = const <String, Object?>{},
-  }) {}
-
-  @override
-  void logEvent({
-    required DiagnosticSubsystem subsystem,
-    required String code,
-    required String message,
-    DiagnosticSeverity severity = DiagnosticSeverity.info,
-    String? source,
-    Map<String, Object?> context = const <String, Object?>{},
-    Object? error,
-    StackTrace? stackTrace,
-  }) {}
-
-  @override
-  void recordBreadcrumb({
-    required String category,
-    required String label,
-    String? source,
-    String? detail,
-  }) {}
-
-  @override
-  void Function() registerSnapshotContributor(
-    String sectionId,
-    DiagnosticSnapshotContributor contributor,
-  ) => () {};
-
-  @override
-  void setVerbose(bool enabled) {}
-
-  @override
-  List<DiagnosticEvent> snapshotEvents() => const <DiagnosticEvent>[];
-
-  @override
-  List<DiagnosticFaultSummary> summarizeFaults() =>
-      const <DiagnosticFaultSummary>[];
-
-  @override
-  DiagnosticSummaryCounts get summaryCounts => const DiagnosticSummaryCounts(
-    totalEvents: 0,
-    warningCount: 0,
-    errorCount: 0,
-    breadcrumbCount: 0,
-  );
-
-  @override
-  bool get verboseEnabled => false;
-}
-
-class _FakeHttpClient implements KonataHttpClientPort {
-  KonataNetworkConfig _config = const KonataNetworkConfig();
-
-  @override
-  KonataNetworkConfig get config => _config;
-
-  @override
-  void updateConfig(KonataNetworkConfig next) {
-    _config = next;
-  }
-
-  @override
-  void close() {}
-
-  @override
-  Future<KonataHttpResponse> get(
-    Uri uri, {
-    Map<String, String> headers = const <String, String>{},
-    RequestPriority priority = RequestPriority.background,
-    String? dedupeKey,
-    String? bucketKey,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
-
-  @override
-  Future<KonataHttpResponse> getWithFallback(
-    Uri primaryUri, {
-    Uri? backupUri,
-    Map<String, String> headers = const <String, String>{},
-    RequestPriority priority = RequestPriority.background,
-    String? dedupeKey,
-    String? bucketKey,
-    bool retryOnRateLimit = true,
-    Duration? timeoutOverride,
-  }) => get(primaryUri);
-
-  @override
-  Future<KonataHttpResponse> post(
-    Uri uri, {
-    Map<String, String> headers = const <String, String>{},
-    Object? body,
-    RequestPriority priority = RequestPriority.background,
-    String? dedupeKey,
-    String? bucketKey,
-  }) => get(uri);
-
-  @override
-  Future<KonataHttpResponse> postWithFallback(
-    Uri primaryUri, {
-    Uri? backupUri,
-    Map<String, String> headers = const <String, String>{},
-    Object? body,
-    RequestPriority priority = RequestPriority.background,
-    String? dedupeKey,
-    String? bucketKey,
-    bool retryOnRateLimit = true,
-    Duration? timeoutOverride,
-  }) => get(primaryUri);
-
-  @override
-  Future<KonataHttpResponse> sendWithFallback({
-    required String method,
-    required Uri primaryUri,
-    Uri? backupUri,
-    Map<String, String> headers = const <String, String>{},
-    Object? body,
-    RequestPriority priority = RequestPriority.background,
-    String? dedupeKey,
-    String? bucketKey,
-    bool retryOnRateLimit = true,
-    Duration? timeoutOverride,
-  }) => get(primaryUri);
-}
-
 class _CountingArtworkCache implements ArtworkCacheStore {
   _CountingArtworkCache(this.inner);
   final ArtworkDiskCache inner;
@@ -221,37 +69,15 @@ class _CountingArtworkCache implements ArtworkCacheStore {
   int writes = 0;
 
   @override
-  Future<Uint8List?> read(
-    String key, {
-    int minimumQuality = 0,
-    String? owner,
-    PhotoSubfolder? subfolder,
-  }) {
+  Future<Uint8List?> read(String key, {int minimumQuality = 0, String? owner, PhotoSubfolder? subfolder}) {
     reads++;
-    return inner.read(
-      key,
-      minimumQuality: minimumQuality,
-      owner: owner,
-      subfolder: subfolder,
-    );
+    return inner.read(key, minimumQuality: minimumQuality, owner: owner, subfolder: subfolder);
   }
 
   @override
-  Future<void> write(
-    String key,
-    Uint8List bytes, {
-    String? owner,
-    int quality = 0,
-    PhotoSubfolder? subfolder,
-  }) {
+  Future<void> write(String key, Uint8List bytes, {String? owner, int quality = 0, PhotoSubfolder? subfolder}) {
     writes++;
-    return inner.write(
-      key,
-      bytes,
-      owner: owner,
-      quality: quality,
-      subfolder: subfolder,
-    );
+    return inner.write(key, bytes, owner: owner, quality: quality, subfolder: subfolder);
   }
 
   @override
@@ -261,15 +87,13 @@ class _CountingArtworkCache implements ArtworkCacheStore {
     required String fileName,
   }) {
     localReads++;
-    return inner.readLocalWorkFile(
-      owner: owner,
-      subfolder: subfolder,
-      fileName: fileName,
-    );
+    return inner.readLocalWorkFile(owner: owner, subfolder: subfolder, fileName: fileName);
   }
 }
 
-class _ArtworkAuditHttp extends _FakeHttpClient {
+class _ArtworkAuditHttp extends LibraryTestHttpClient {
+  _ArtworkAuditHttp() : super(statusCode: 200);
+
   final requests = <Uri>[];
 
   @override
@@ -313,11 +137,11 @@ void main() {
             FeatureLibraryDependencies(
               databases: db,
               storageRoot: storage,
-              diagnosticLog: _FakeDiagnosticLog(),
+              diagnosticLog: DiagnosticLogStore(),
               scopedPrefs: ScopedPrefsStore(db.userState),
               domainEventBus: eventBus,
               navigator: _FakeNavigator(),
-              httpClient: _FakeHttpClient(),
+              httpClient: LibraryTestHttpClient(statusCode: 200),
               photosStorage: photos,
               artworkCache: ArtworkDiskCache(photosStorage: photos),
               platform: platform,
@@ -330,12 +154,9 @@ void main() {
 
     Future<void> openLibrary(WidgetTester tester) async {
       if (captureRoot != null) {
-        final font = File(
-          '../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf',
-        );
+        final font = File('../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf');
         await tester.runAsync(() {
-          final loader = FontLoader('KonataNotoCJK')
-            ..addFont(font.readAsBytes().then(ByteData.sublistView));
+          final loader = FontLoader('KonataNotoCJK')..addFont(font.readAsBytes().then(ByteData.sublistView));
           return loader.load();
         });
       }
@@ -356,26 +177,20 @@ void main() {
 
     Future<void> capture(WidgetTester tester, String name) async {
       if (captureRoot == null) return;
-      final boundary = tester.renderObject<RenderRepaintBoundary>(
-        find.byKey(captureKey),
-      );
+      final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(captureKey));
       await tester.runAsync(() async {
         final image = await boundary.toImage();
         try {
           final png = (await image.toByteData(format: ImageByteFormat.png))!;
-          File('$captureRoot/$name.png').writeAsBytesSync(
-            png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
-          );
+          File('$captureRoot/$name.png').writeAsBytesSync(png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes));
         } finally {
           image.dispose();
         }
       });
     }
 
-    void failReads() =>
-        db.library.engine.execute('ALTER TABLE works RENAME TO offline_works');
-    void restoreReads() =>
-        db.library.engine.execute('ALTER TABLE offline_works RENAME TO works');
+    void failReads() => db.library.engine.execute('ALTER TABLE works RENAME TO offline_works');
+    void restoreReads() => db.library.engine.execute('ALTER TABLE offline_works RENAME TO works');
 
     for (final (platform, viewport) in const [
       (KonataPlatform.windows, Size(560, 550)),
@@ -406,9 +221,7 @@ void main() {
       });
     }
 
-    testWidgets('KLG-LIB-FILTER-SPACING Android 实际两行筛选胶囊紧凑但不缩触区', (
-      tester,
-    ) async {
+    testWidgets('KLG-LIB-FILTER-SPACING Android 实际两行筛选胶囊紧凑但不缩触区', (tester) async {
       prepare(KonataPlatform.androidPhone);
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -418,34 +231,17 @@ void main() {
       tester.view.devicePixelRatio = 1;
       await tester.runAsync(() async {
         await (FontLoader('KonataNotoCJK')..addFont(
-              File(
-                '../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf',
-              ).readAsBytes().then(ByteData.sublistView),
+              File('../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf').readAsBytes().then(ByteData.sublistView),
             ))
             .load();
         await repository.upsertMediaSource(
-          const MediaSource(
-            id: 'filter-src',
-            kind: MediaSourceKind.local,
-            label: '测试盘',
-            location: 'D:/Fixture',
-          ),
+          const MediaSource(id: 'filter-src', kind: MediaSourceKind.local, label: '测试盘', location: 'D:/Fixture'),
         );
         await repository.upsertWork(
-          const Work(
-            id: 'filter-work',
-            title: 'Filter Fixture',
-            year: 2024,
-            scrapeStatus: ScrapeStatus.matched,
-          ),
+          const Work(id: 'filter-work', title: 'Filter Fixture', year: 2024, scrapeStatus: ScrapeStatus.matched),
         );
         await repository.upsertEpisode(
-          const Episode(
-            id: 'filter-ep',
-            workId: 'filter-work',
-            seasonNumber: 1,
-            episodeNumber: 1,
-          ),
+          const Episode(id: 'filter-ep', workId: 'filter-work', seasonNumber: 1, episodeNumber: 1),
         );
         for (final group in ['VCB-Studio', 'SweetSub']) {
           final name = '[$group] Filter Fixture - 01.mkv';
@@ -469,22 +265,12 @@ void main() {
       await tester.pumpAndSettle();
 
       final controller = container.read(libraryControllerProvider);
-      Finder pill(String label) => find.byWidgetPredicate(
-        (widget) => widget is KonataFilterPill && widget.label == label,
-      );
-      Rect hit(String label) => tester.getRect(
-        find
-            .descendant(of: pill(label), matching: find.byType(GestureDetector))
-            .first,
-      );
-      Rect paint(String label) => tester.getRect(
-        find
-            .descendant(
-              of: pill(label),
-              matching: find.byType(AnimatedContainer),
-            )
-            .first,
-      );
+      Finder pill(String label) =>
+          find.byWidgetPredicate((widget) => widget is KonataFilterPill && widget.label == label);
+      Rect hit(String label) =>
+          tester.getRect(find.descendant(of: pill(label), matching: find.byType(GestureDetector)).first);
+      Rect paint(String label) =>
+          tester.getRect(find.descendant(of: pill(label), matching: find.byType(AnimatedContainer)).first);
       const first = ['排序：默认顺序', '升序', '年份'];
       const second = ['压制/字幕组', '仅多版本'];
       const labels = [...first, ...second];
@@ -519,9 +305,7 @@ void main() {
       final bottomPaint = paint(second.first);
       final hitGap = bottom.top - top.bottom;
       final paintGap = bottomPaint.top - topPaint.bottom;
-      debugPrint(
-        '筛选胶囊 320dp：触区间距=$hitGap、绘制间距=$paintGap、热区=${top.height}/${bottom.height}',
-      );
+      debugPrint('筛选胶囊 320dp：触区间距=$hitGap、绘制间距=$paintGap、热区=${top.height}/${bottom.height}');
 
       final sort = hit('升序');
       await tester.tapAt(Offset(sort.center.dx, sort.top + 1));
@@ -542,31 +326,18 @@ void main() {
       tester.view.physicalSize = const Size(800, 680);
       await tester.pumpAndSettle();
       checkTargets(800);
-      final wrap = find
-          .ancestor(of: pill(first.first), matching: find.byType(Wrap))
-          .first;
+      final wrap = find.ancestor(of: pill(first.first), matching: find.byType(Wrap)).first;
       expect(tester.widget<Wrap>(wrap).runSpacing, 8);
 
       expect(hitGap, closeTo(2, 0.01));
-      expect(
-        paintGap,
-        closeTo(
-          2 + top.bottom - topPaint.bottom + bottomPaint.top - bottom.top,
-          0.01,
-        ),
-      );
+      expect(paintGap, closeTo(2 + top.bottom - topPaint.bottom + bottomPaint.top - bottom.top, 0.01));
     });
 
     testWidgets('刷新查询失败保留海报、搜索、筛选和滚动位置', (tester) async {
       prepare(KonataPlatform.windows);
       for (var index = 0; index < 30; index++) {
         await repository.upsertWork(
-          Work(
-            id: 'read-$index',
-            title: 'Konata $index',
-            year: 2024,
-            scrapeStatus: ScrapeStatus.matched,
-          ),
+          Work(id: 'read-$index', title: 'Konata $index', year: 2024, scrapeStatus: ScrapeStatus.matched),
         );
       }
       await openLibrary(tester);
@@ -589,10 +360,7 @@ void main() {
       expect(controller.displayedItems, hasLength(30));
       expect(controller.searchQuery, 'Konata');
       expect(controller.prefs.yearFilter, 2024);
-      expect(
-        tester.widget<GridView>(grid).controller!.position,
-        same(position),
-      );
+      expect(tester.widget<GridView>(grid).controller!.position, same(position));
       expect(position.pixels, offset);
 
       await capture(tester, 'windows-refresh-failure');
@@ -609,12 +377,7 @@ void main() {
       await openLibrary(tester);
       expect(find.text('媒体库暂无作品'), findsOneWidget);
       await repository.upsertWork(
-        const Work(
-          id: 'read-work',
-          title: 'Konata',
-          year: 2024,
-          scrapeStatus: ScrapeStatus.matched,
-        ),
+        const Work(id: 'read-work', title: 'Konata', year: 2024, scrapeStatus: ScrapeStatus.matched),
       );
       final controller = container.read(libraryControllerProvider);
       await controller.reload();
@@ -643,11 +406,7 @@ void main() {
       final refresh = controller.reload();
       await Future<void>.microtask(() async {
         await repository.upsertWork(
-          const Work(
-            id: 'read-during-refresh',
-            title: 'During refresh',
-            scrapeStatus: ScrapeStatus.matched,
-          ),
+          const Work(id: 'read-during-refresh', title: 'During refresh', scrapeStatus: ScrapeStatus.matched),
         );
       });
       await refresh;
@@ -668,9 +427,7 @@ void main() {
         eventBus: eventBus,
         autoStart: false,
       );
-      databases.library.engine.execute(
-        'ALTER TABLE works RENAME TO offline_works',
-      );
+      databases.library.engine.execute('ALTER TABLE works RENAME TO offline_works');
       var notifications = 0;
       controller.addListener(() => notifications++);
       final pending = controller.reload();
@@ -720,10 +477,7 @@ void main() {
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: Offset.zero);
     addTearDown(mouse.removePointer);
-    final fullTitleCount = find
-        .text(longTitle, findRichText: true)
-        .evaluate()
-        .length;
+    final fullTitleCount = find.text(longTitle, findRichText: true).evaluate().length;
     final titleFinder = find.text(longTitle).last;
     final point = tester.getCenter(titleFinder);
 
@@ -736,9 +490,7 @@ void main() {
     await mouse.moveTo(point + const Offset(2, 0));
     await tester.pumpAndSettle();
     expect(find.byTooltip(longTitle), findsOneWidget, reason: '黄金源长标题全文提示必须恢复');
-    await tester.pump(
-      KonataTheme.tooltipWaitDuration + const Duration(milliseconds: 200),
-    );
+    await tester.pump(KonataTheme.tooltipWaitDuration + const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
     expect(
       find.text(longTitle, findRichText: true).evaluate().length,
@@ -785,7 +537,7 @@ void main() {
           FeatureLibraryDependencies(
             databases: db,
             storageRoot: root,
-            diagnosticLog: _FakeDiagnosticLog(),
+            diagnosticLog: DiagnosticLogStore(),
             scopedPrefs: ScopedPrefsStore(db.userState),
             domainEventBus: bus,
             navigator: _FakeNavigator(),
@@ -805,8 +557,7 @@ void main() {
     const tmdb = '/audit-poster.png';
     final counts = <String, int>{};
 
-    Future<Uint8List?> load(String path) =>
-        loader(path, ownerWorkId: owner, subfolder: slot);
+    Future<Uint8List?> load(String path) => loader(path, ownerWorkId: owner, subfolder: slot);
 
     // 首次未命中后请求一次，并持久化；后续加载直接复用同一字节对象。
     final first = await load(remote);
@@ -821,19 +572,13 @@ void main() {
     // 两层缓存保存的是同一个 Uint8List，而不是另外复制一份编码图。
     final thumbnail = KonataThumbnailByteLru();
     thumbnail.put(remote, first!);
-    expect(
-      thumbnail.get(remote),
-      same(await disk.read('url:$remote', owner: owner, subfolder: slot)),
-    );
+    expect(thumbnail.get(remote), same(await disk.read('url:$remote', owner: owner, subfolder: slot)));
 
     disk.clearMemoryCache();
     final cold = await load(remote);
     expect(cold, _samplePng);
     expect(identical(cold, first), isFalse);
-    expect(
-      await disk.read('url:$remote', owner: owner, subfolder: slot),
-      same(cold),
-    );
+    expect(await disk.read('url:$remote', owner: owner, subfolder: slot), same(cold));
     expect(http.requests, hasLength(1));
 
     final tmdbStart = cache.reads;
@@ -901,9 +646,7 @@ void main() {
     final concurrentReadStart = cache.reads;
     final concurrentWriteStart = cache.writes;
     final concurrentHttpStart = http.requests.length;
-    final concurrent = await Future.wait([
-      for (var i = 0; i < 12; i++) loader(concurrentUrl),
-    ]);
+    final concurrent = await Future.wait([for (var i = 0; i < 12; i++) loader(concurrentUrl)]);
     expect(concurrent, everyElement(equals(_samplePng)));
     stdout.writeln(
       'ARTWORK_CONCURRENT reads=${cache.reads - concurrentReadStart} '
@@ -936,30 +679,10 @@ void main() {
     start = http.requests.length;
     writes = cache.writes;
     final separated = await Future.wait([
-      loader(
-        isolated,
-        ownerWorkId: owner,
-        subfolder: slot,
-        imageSize: TmdbImageSize.w342,
-      ),
-      loader(
-        isolated,
-        ownerWorkId: 'other-owner',
-        subfolder: slot,
-        imageSize: TmdbImageSize.w342,
-      ),
-      loader(
-        isolated,
-        ownerWorkId: owner,
-        subfolder: PhotoSubfolder.backdrops,
-        imageSize: TmdbImageSize.w342,
-      ),
-      loader(
-        isolated,
-        ownerWorkId: owner,
-        subfolder: slot,
-        imageSize: TmdbImageSize.w500,
-      ),
+      loader(isolated, ownerWorkId: owner, subfolder: slot, imageSize: TmdbImageSize.w342),
+      loader(isolated, ownerWorkId: 'other-owner', subfolder: slot, imageSize: TmdbImageSize.w342),
+      loader(isolated, ownerWorkId: owner, subfolder: PhotoSubfolder.backdrops, imageSize: TmdbImageSize.w342),
+      loader(isolated, ownerWorkId: owner, subfolder: slot, imageSize: TmdbImageSize.w500),
     ]);
     expect(separated, everyElement(equals(_samplePng)));
     expect(http.requests.length - start, 4);
@@ -967,10 +690,7 @@ void main() {
 
     // 失败只合并当前进行中的请求，下一次调用仍然允许重试。
     start = http.requests.length;
-    final failures = await Future.wait([
-      for (var i = 0; i < 4; i++)
-        loader('https://isolated.invalid/failure.png'),
-    ]);
+    final failures = await Future.wait([for (var i = 0; i < 4; i++) loader('https://isolated.invalid/failure.png')]);
     expect(failures, everyElement(isNull));
     expect(http.requests.length - start, 1);
     expect(await loader('https://isolated.invalid/failure.png'), isNull);
@@ -1008,16 +728,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     final card = find.byType(PosterCard);
-    final titleText = find
-        .descendant(of: card, matching: find.text(title))
-        .last;
+    final titleText = find.descendant(of: card, matching: find.text(title)).last;
     final paragraph = tester.renderObject<RenderParagraph>(titleText);
     expect(paragraph.didExceedMaxLines, isFalse, reason: '两行预算内的标题完整显示');
     expect(
       paragraph
-          .getBoxesForSelection(
-            const TextSelection(baseOffset: 0, extentOffset: title.length),
-          )
+          .getBoxesForSelection(const TextSelection(baseOffset: 0, extentOffset: title.length))
           .map((box) => box.top)
           .toSet()
           .length,
@@ -1030,15 +746,9 @@ void main() {
       final rect = tester.getRect(item);
       expect(rect.left, greaterThanOrEqualTo(cardRect.left));
       expect(rect.right, lessThanOrEqualTo(cardRect.right));
-      expect(
-        tester.renderObject<RenderParagraph>(item).didExceedMaxLines,
-        isFalse,
-      );
+      expect(tester.renderObject<RenderParagraph>(item).didExceedMaxLines, isFalse);
     }
-    expect(
-      tester.getRect(sourceText).overlaps(tester.getRect(versions)),
-      isFalse,
-    );
+    expect(tester.getRect(sourceText).overlaps(tester.getRect(versions)), isFalse);
     expect(tester.takeException(), isNull);
   });
 
@@ -1062,12 +772,7 @@ void main() {
 
     final repo = StorageScrapeRepository(db);
     await repo.upsertMediaSource(
-      const MediaSource(
-        id: 'src_wall',
-        kind: MediaSourceKind.local,
-        label: '本地源',
-        location: 'D:/Anime',
-      ),
+      const MediaSource(id: 'src_wall', kind: MediaSourceKind.local, label: '本地源', location: 'D:/Anime'),
     );
     await repo.upsertWork(
       const Work(
@@ -1079,14 +784,7 @@ void main() {
         scrapeStatus: ScrapeStatus.matched,
       ),
     );
-    await repo.upsertEpisode(
-      const Episode(
-        id: 'ep_w1',
-        workId: 'w_wall_1',
-        seasonNumber: 3,
-        episodeNumber: 1,
-      ),
-    );
+    await repo.upsertEpisode(const Episode(id: 'ep_w1', workId: 'w_wall_1', seasonNumber: 3, episodeNumber: 1));
     await repo.upsertMediaVariant(
       const MediaVariant(
         id: 'var_w1',
@@ -1099,19 +797,18 @@ void main() {
       ),
     );
 
-    FeatureLibraryDependencies dependencies(KonataPlatform platform) =>
-        FeatureLibraryDependencies(
-          databases: db,
-          storageRoot: storageRoot,
-          diagnosticLog: _FakeDiagnosticLog(),
-          scopedPrefs: prefs,
-          domainEventBus: eventBus,
-          navigator: navigator,
-          httpClient: _FakeHttpClient(),
-          photosStorage: photos,
-          artworkCache: artworkCache,
-          platform: platform,
-        );
+    FeatureLibraryDependencies dependencies(KonataPlatform platform) => FeatureLibraryDependencies(
+      databases: db,
+      storageRoot: storageRoot,
+      diagnosticLog: DiagnosticLogStore(),
+      scopedPrefs: prefs,
+      domainEventBus: eventBus,
+      navigator: navigator,
+      httpClient: LibraryTestHttpClient(statusCode: 200),
+      photosStorage: photos,
+      artworkCache: artworkCache,
+      platform: platform,
+    );
 
     const viewports = <Size>[
       Size(390, 780),
@@ -1132,9 +829,7 @@ void main() {
           ? KonataPlatform.androidPhone
           : KonataPlatform.androidTablet;
       final deps = dependencies(platform);
-      debugDefaultTargetPlatformOverride = index >= 4
-          ? TargetPlatform.android
-          : TargetPlatform.windows;
+      debugDefaultTargetPlatformOverride = index >= 4 ? TargetPlatform.android : TargetPlatform.windows;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       tester.view.physicalSize = viewport;
       tester.view.devicePixelRatio = 1.0;
@@ -1146,9 +841,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           key: ValueKey(platform),
-          overrides: [
-            featureLibraryDependenciesProvider.overrideWithValue(deps),
-          ],
+          overrides: [featureLibraryDependenciesProvider.overrideWithValue(deps)],
           child: MaterialApp(
             theme: KonataTheme.darkTheme(),
             home: KonataToastScope(
@@ -1159,9 +852,7 @@ void main() {
                     KonataBottomClearanceScope(
                       bottomClearance: clearance,
                       child: LibraryPage(
-                        slotContext: const ViewSlotContext(
-                          arguments: <String, Object?>{'searchQuery': ''},
-                        ),
+                        slotContext: const ViewSlotContext(arguments: <String, Object?>{'searchQuery': ''}),
                         imageLoaderOverride:
                             (
                               _, {
@@ -1184,38 +875,22 @@ void main() {
 
       expect(tester.takeException(), isNull);
       final grid = tester.widget<GridView>(find.byType(GridView));
-      final adaptive = tester.widget<AdaptiveCardGrid>(
-        find.byType(AdaptiveCardGrid),
-      );
+      final adaptive = tester.widget<AdaptiveCardGrid>(find.byType(AdaptiveCardGrid));
       expect(adaptive.findChildIndexCallback!(const ValueKey('w_wall_1')), 0);
-      expect(
-        adaptive.findChildIndexCallback!(const ValueKey('missing')),
-        isNull,
-      );
-      expect(
-        grid.padding!.resolve(TextDirection.ltr).bottom,
-        28 + clearance,
-        reason: '黄金源底部留白应独立叠加胶囊避让',
-      );
+      expect(adaptive.findChildIndexCallback!(const ValueKey('missing')), isNull);
+      expect(grid.padding!.resolve(TextDirection.ltr).bottom, 28 + clearance, reason: '黄金源底部留白应独立叠加胶囊避让');
       final poster = tester.widget<ManagedImage>(find.byType(ManagedImage));
       final card = tester.widget<PosterCard>(find.byType(PosterCard));
       final type = KonataTypography.of(tester.element(find.byType(PosterCard)));
       final expectedCompact = card.cardWidth! < 132;
-      expect(
-        card.compactText,
-        expectedCompact,
-        reason: '海报文字紧凑形态只由卡片净宽决定，视口：$viewport',
-      );
+      expect(card.compactText, expectedCompact, reason: '海报文字紧凑形态只由卡片净宽决定，视口：$viewport');
       expect(
         card.titleFontSize,
         closeTo(expectedCompact ? type.bodySmall : type.body, .01),
         reason: '统一语义字号，视口：$viewport',
       );
       final titleFinder = find.text('吹响！上低音号 第三季');
-      expect(
-        tester.renderObject<RenderParagraph>(titleFinder).didExceedMaxLines,
-        isFalse,
-      );
+      expect(tester.renderObject<RenderParagraph>(titleFinder).didExceedMaxLines, isFalse);
       final titleRect = tester.getRect(titleFinder);
       final posterRect = tester.getRect(find.byType(ManagedImage));
       expect(titleRect.top, greaterThanOrEqualTo(posterRect.bottom));
@@ -1235,18 +910,12 @@ void main() {
       ),
     );
     eventBus.publish(
-      const LibraryWorkChangedEvent(
-        workId: WorkId.trusted('w_wall_2'),
-        reason: 'scraped',
-        occurredAtMs: 123456,
-      ),
+      const LibraryWorkChangedEvent(workId: WorkId.trusted('w_wall_2'), reason: 'scraped', occurredAtMs: 123456),
     );
     await tester.pumpAndSettle();
 
     expect(find.text('少女乐队的呐喊'), findsOneWidget);
-    final adaptive = tester.widget<AdaptiveCardGrid>(
-      find.byType(AdaptiveCardGrid),
-    );
+    final adaptive = tester.widget<AdaptiveCardGrid>(find.byType(AdaptiveCardGrid));
     final a = adaptive.findChildIndexCallback!(const ValueKey('w_wall_1'));
     final b = adaptive.findChildIndexCallback!(const ValueKey('w_wall_2'));
     expect({a, b}, {0, 1});
@@ -1298,11 +967,11 @@ void main() {
     final deps = FeatureLibraryDependencies(
       databases: db,
       storageRoot: storageRoot,
-      diagnosticLog: _FakeDiagnosticLog(),
+      diagnosticLog: DiagnosticLogStore(),
       scopedPrefs: prefs,
       domainEventBus: eventBus,
       navigator: navigator,
-      httpClient: _FakeHttpClient(),
+      httpClient: LibraryTestHttpClient(statusCode: 200),
       photosStorage: photos,
       artworkCache: ArtworkDiskCache(photosStorage: photos),
       platform: KonataPlatform.windows,
@@ -1368,9 +1037,7 @@ void main() {
     expect(find.byType(BackdropFilter), findsNothing);
 
     suppressHover = false;
-    await gesture.moveTo(
-      tester.getCenter(find.byType(PosterCard)) + const Offset(3, 0),
-    );
+    await gesture.moveTo(tester.getCenter(find.byType(PosterCard)) + const Offset(3, 0));
     await tester.pumpAndSettle();
     expect(find.byType(BackdropFilter), findsOneWidget);
     // 鼠标静止时滚动开始/结束必须直接驱动当前叶子，不能依赖整页刷新。
@@ -1397,9 +1064,7 @@ void main() {
           theme: KonataTheme.darkTheme(),
           home: Scaffold(
             body: LibraryPage(
-              slotContext: const ViewSlotContext(
-                arguments: <String, Object?>{'searchQuery': 'CLANNAD'},
-              ),
+              slotContext: const ViewSlotContext(arguments: <String, Object?>{'searchQuery': 'CLANNAD'}),
               imageLoaderOverride:
                   (
                     _, {
@@ -1443,10 +1108,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(searchController.searchQuery, 'CLANNAD', reason: '输入法组合期间取消旧定时器');
     tester.testTextInput.updateEditingValue(
-      const TextEditingValue(
-        text: '轻音',
-        selection: TextSelection.collapsed(offset: 2),
-      ),
+      const TextEditingValue(text: '轻音', selection: TextSelection.collapsed(offset: 2)),
     );
     await tester.pump(const Duration(milliseconds: 149));
     expect(searchController.searchQuery, 'CLANNAD');
@@ -1483,39 +1145,15 @@ void main() {
 
     final repo = StorageScrapeRepository(db);
     await repo.upsertMediaSource(
-      const MediaSource(
-        id: 'src_modal',
-        kind: MediaSourceKind.local,
-        label: '本地源',
-        location: 'D:/Anime',
-      ),
+      const MediaSource(id: 'src_modal', kind: MediaSourceKind.local, label: '本地源', location: 'D:/Anime'),
     );
     await repo.upsertWork(
-      const Work(
-        id: 'w_m1',
-        title: '轻音少女',
-        year: 2009,
-        bangumiScore: 8.6,
-        scrapeStatus: ScrapeStatus.matched,
-      ),
+      const Work(id: 'w_m1', title: '轻音少女', year: 2009, bangumiScore: 8.6, scrapeStatus: ScrapeStatus.matched),
     );
     await repo.upsertWork(
-      const Work(
-        id: 'w_m2',
-        title: 'CLANNAD',
-        year: 2007,
-        bangumiScore: 9.0,
-        scrapeStatus: ScrapeStatus.matched,
-      ),
+      const Work(id: 'w_m2', title: 'CLANNAD', year: 2007, bangumiScore: 9.0, scrapeStatus: ScrapeStatus.matched),
     );
-    await repo.upsertWork(
-      const Work(
-        id: 'w_hidden',
-        title: '隐藏测试动画',
-        year: 2020,
-        scrapeStatus: ScrapeStatus.matched,
-      ),
-    );
+    await repo.upsertWork(const Work(id: 'w_hidden', title: '隐藏测试动画', year: 2020, scrapeStatus: ScrapeStatus.matched));
     await repo.upsertWork(
       const Work(
         id: 'w_review',
@@ -1573,11 +1211,11 @@ void main() {
     final deps = FeatureLibraryDependencies(
       databases: db,
       storageRoot: storageRoot,
-      diagnosticLog: _FakeDiagnosticLog(),
+      diagnosticLog: DiagnosticLogStore(),
       scopedPrefs: prefs,
       domainEventBus: eventBus,
       navigator: navigator,
-      httpClient: _FakeHttpClient(),
+      httpClient: LibraryTestHttpClient(statusCode: 200),
       photosStorage: photos,
       artworkCache: artworkCache,
       platform: KonataPlatform.windows,
@@ -1612,9 +1250,7 @@ void main() {
             controller: toastController,
             child: Scaffold(
               body: LibraryPage(
-                slotContext: const ViewSlotContext(
-                  arguments: <String, Object?>{'searchQuery': ''},
-                ),
+                slotContext: const ViewSlotContext(arguments: <String, Object?>{'searchQuery': ''}),
                 imageLoaderOverride:
                     (
                       _, {
@@ -1638,10 +1274,7 @@ void main() {
     expect(find.byIcon(Icons.visibility_off_outlined), findsNothing);
     expect(find.byKey(const ValueKey<String>('w_hidden')), findsOneWidget);
     expect(
-      find.descendant(
-        of: find.byKey(const ValueKey<String>('w_hidden')),
-        matching: find.text('隐藏测试动画'),
-      ),
+      find.descendant(of: find.byKey(const ValueKey<String>('w_hidden')), matching: find.text('隐藏测试动画')),
       findsWidgets,
     );
     expect(tester.takeException(), isNull, reason: 'desktop wall');
@@ -1678,10 +1311,7 @@ void main() {
     await tester.tap(find.text('移出媒体库'));
     await tester.pumpAndSettle();
     expect(await repo.findWorkById('w_m1'), isNotNull);
-    expect(
-      (await repo.getVariantsByWork('w_m1')).any((item) => item.id == 'new'),
-      isTrue,
-    );
+    expect((await repo.getVariantsByWork('w_m1')).any((item) => item.id == 'new'), isTrue);
     expect(find.textContaining('重新核对后再移除'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
@@ -1713,10 +1343,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('手动搜索'));
     await tester.pumpAndSettle();
-    expect(dialogs.calls, [
-      ('源文件', const WorkId.trusted('w_review')),
-      ('手动搜索', const WorkId.trusted('w_review')),
-    ]);
+    expect(dialogs.calls, [('源文件', const WorkId.trusted('w_review')), ('手动搜索', const WorkId.trusted('w_review'))]);
 
     // 单条处理期间，即使两次点击在同一帧内也不能再发起一次批量重试。
     await tester.tap(find.text('忽略复核'));
@@ -1785,10 +1412,7 @@ final class _RecordingWorkDialogs implements WorkManageDialogPort {
   }
 
   @override
-  Future<bool> showSourceFilesReviewDialog(
-    Object platformContext, {
-    required WorkId workId,
-  }) async {
+  Future<bool> showSourceFilesReviewDialog(Object platformContext, {required WorkId workId}) async {
     calls.add(('源文件', workId));
     return false;
   }
@@ -1831,10 +1455,7 @@ class _FailOnceReviewManagement extends WorkManagementController {
   }
 
   @override
-  Future<RematchWorkResult> rematchReviewWork(
-    String workId, {
-    Work? expectedWork,
-  }) async {
+  Future<RematchWorkResult> rematchReviewWork(String workId, {Work? expectedWork}) async {
     if (workId == 'w_m1') {
       menuExpected = expectedWork;
       if (expectedWork != null) {

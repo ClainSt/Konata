@@ -47,32 +47,13 @@ final class ArtworkNegativeCacheDao {
   /// 写入或刷新指定作品槽位的无图负缓存冷却记录。
   void upsert(ArtworkNegativeCacheRecord record) {
     _engine.runTransaction((tx) {
-      tx.execute(
-        '''
-INSERT INTO ${ArtworkNegativeCacheSchema.table} (
-  ${ArtworkNegativeCacheSchema.colWorkId},
-  ${ArtworkNegativeCacheSchema.colSlot},
-  ${ArtworkNegativeCacheSchema.colNegativeUntilMs},
-  ${ArtworkNegativeCacheSchema.colProbedSourceMask},
-  ${ArtworkNegativeCacheSchema.colUpdatedAtMs}
-) VALUES (?, ?, ?, ?, ?)
-ON CONFLICT(
-  ${ArtworkNegativeCacheSchema.colWorkId},
-  ${ArtworkNegativeCacheSchema.colSlot}
-) DO UPDATE SET
-  ${ArtworkNegativeCacheSchema.colNegativeUntilMs} = excluded.${ArtworkNegativeCacheSchema.colNegativeUntilMs},
-  ${ArtworkNegativeCacheSchema.colProbedSourceMask} = excluded.${ArtworkNegativeCacheSchema.colProbedSourceMask},
-  ${ArtworkNegativeCacheSchema.colUpdatedAtMs} = excluded.${ArtworkNegativeCacheSchema.colUpdatedAtMs};
-''',
-        <Object?>[
-          record.workId.value,
-          record.slot.name,
-          record.negativeUntilMs,
-          record.probedSourceMask,
-          record.updatedAtMs,
-        ],
-        _tables,
-      );
+      tx.execute(ArtworkNegativeCacheSchema.upsertSql, <Object?>[
+        record.workId.value,
+        record.slot.name,
+        record.negativeUntilMs,
+        record.probedSourceMask,
+        record.updatedAtMs,
+      ], _tables);
     });
   }
 
@@ -118,18 +99,10 @@ ON CONFLICT(
 
   ArtworkNegativeCacheRecord _mapRow(Row row) {
     return ArtworkNegativeCacheRecord(
-      workId: WorkId.trusted(
-        row[ArtworkNegativeCacheSchema.colWorkId] as String,
-      ),
-      slot: SqliteRowCodec.decodeEnum(
-        ArtworkSlot.values,
-        row[ArtworkNegativeCacheSchema.colSlot],
-        ArtworkSlot.logo,
-      ),
-      negativeUntilMs:
-          row[ArtworkNegativeCacheSchema.colNegativeUntilMs] as int? ?? 0,
-      probedSourceMask:
-          row[ArtworkNegativeCacheSchema.colProbedSourceMask] as int? ?? 0,
+      workId: WorkId.trusted(row[ArtworkNegativeCacheSchema.colWorkId] as String),
+      slot: SqliteRowCodec.decodeEnum(ArtworkSlot.values, row[ArtworkNegativeCacheSchema.colSlot], ArtworkSlot.logo),
+      negativeUntilMs: row[ArtworkNegativeCacheSchema.colNegativeUntilMs] as int? ?? 0,
+      probedSourceMask: row[ArtworkNegativeCacheSchema.colProbedSourceMask] as int? ?? 0,
       updatedAtMs: row[ArtworkNegativeCacheSchema.colUpdatedAtMs] as int? ?? 0,
     );
   }

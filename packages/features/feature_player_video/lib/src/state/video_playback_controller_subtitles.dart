@@ -15,9 +15,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
         viewportHeight <= 0) {
       return 0.0;
     }
-    return ((bottomCapsuleOccupiedHeight / viewportHeight) * 100.0)
-        .clamp(0.0, 45.0)
-        .toDouble();
+    return ((bottomCapsuleOccupiedHeight / viewportHeight) * 100.0).clamp(0.0, 45.0).toDouble();
   }
 
   /// 按底部播控胶囊真实占高同步 `libmpv` 字幕垂直上抬比例，隐藏瞬间立即归零复原。
@@ -64,16 +62,13 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     final raw = prefs.fontInAssEndpoint.trim();
     if (raw.isEmpty) return null;
     final uri = Uri.tryParse(raw);
-    if (uri == null ||
-        !(uri.scheme == 'http' || uri.scheme == 'https') ||
-        uri.host.isEmpty) {
+    if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https') || uri.host.isEmpty) {
       return null;
     }
     final origin = CloudSubsetOrigin.fromUri(uri);
     final coordinator = env.cloudSubsetCoordinator;
     if (coordinator == null || uri.userInfo.isNotEmpty) return null;
-    if (!prefs.authorizedCloudSubsetOrigins.contains(origin.key) &&
-        !prefs.authorizedCloudSubsetOrigins.contains(raw)) {
+    if (!prefs.authorizedCloudSubsetOrigins.contains(origin.key) && !prefs.authorizedCloudSubsetOrigins.contains(raw)) {
       return null;
     }
     await coordinator.cloudClient.authorizationStore.ensureHydrated();
@@ -96,10 +91,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     final coordinator = env.cloudSubsetCoordinator;
     if (endpointUri == null || coordinator == null) return null;
     try {
-      final result = await coordinator.runCloudSubset(
-        endpointUri: endpointUri,
-        originalAssContent: originalAssContent,
-      );
+      final result = await coordinator.runCloudSubset(endpointUri: endpointUri, originalAssContent: originalAssContent);
       PlaybackLogHelper.record(
         env.diagnosticLog,
         'mpv-cloud-subset',
@@ -110,20 +102,14 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
           _closing ||
           !latest.enableCloudSubset ||
           Uri.tryParse(latest.fontInAssEndpoint.trim()) != endpointUri ||
-          !coordinator.cloudClient.authorizationStore.isAuthorized(
-            endpointUri,
-          )) {
+          !coordinator.cloudClient.authorizationStore.isAuthorized(endpointUri)) {
         return null;
       }
       return result.subsettedAssContent;
     } on CloudSubsetCancelledException {
       return null;
     } on Object catch (error) {
-      PlaybackLogHelper.record(
-        env.diagnosticLog,
-        'mpv-cloud-subset',
-        '云端字体子集化降级回退本地正文：$error',
-      );
+      PlaybackLogHelper.record(env.diagnosticLog, 'mpv-cloud-subset', '云端字体子集化降级回退本地正文：$error');
       return null;
     }
   }
@@ -131,19 +117,13 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
   Future<void> _ingestAssEmbeddedFontsIfPresent(String assContent) async {
     try {
       final pool =
-          env.fontPoolManager ??
-          (_ownedFontPoolManager ??= SubtitleFontPoolManager(
-            storageRoot: env.storageRoot,
-          ));
+          env.fontPoolManager ?? (_ownedFontPoolManager ??= SubtitleFontPoolManager(storageRoot: env.storageRoot));
       final resolved = await pool.ingestAssEmbeddedFonts(assContent);
       if (resolved != null && !_disposed && !_closing) {
         if (_state.isApplyingCloudSubset) {
           _lastIngestedCloudSubsetFontsDir = resolved.directoryPath;
         } else {
-          _session?.applySubFontsDir(
-            resolved.directoryPath,
-            isCloudSubsetOverride: false,
-          );
+          _session?.applySubFontsDir(resolved.directoryPath, isCloudSubsetOverride: false);
         }
         PlaybackLogHelper.record(
           env.diagnosticLog,
@@ -152,20 +132,14 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
         );
       }
     } on Object catch (error) {
-      PlaybackLogHelper.record(
-        env.diagnosticLog,
-        'mpv-fonts',
-        '提取内嵌字库忽略：$error',
-      );
+      PlaybackLogHelper.record(env.diagnosticLog, 'mpv-fonts', '提取内嵌字库忽略：$error');
     }
   }
 
   Map<int, String> _readMountedSubtitleSourcePaths() =>
-      _subtitleMemoryEngine?.mountedSourcePathsSnapshot ??
-      const <int, String>{};
+      _subtitleMemoryEngine?.mountedSourcePathsSnapshot ?? const <int, String>{};
 
-  Set<int> _readMountedCloudSubsetTrackIds() =>
-      _subtitleMemoryEngine?.cloudSubsetTrackIdsSnapshot ?? const <int>{};
+  Set<int> _readMountedCloudSubsetTrackIds() => _subtitleMemoryEngine?.cloudSubsetTrackIdsSnapshot ?? const <int>{};
 
   Future<void> _mountDiscoveredExternalTextSubtitles(
     List<String> textSubtitlePaths,
@@ -219,10 +193,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     }
 
     final memoryTarget = choice.mpvTrackId != null
-        ? SubtitleSlotRequest.existingTrack(
-            choice.mpvTrackId!,
-            displayTitle: choice.title,
-          )
+        ? SubtitleSlotRequest.existingTrack(choice.mpvTrackId!, displayTitle: choice.title)
         : (choice.externalPath != null
               ? SubtitleSlotRequest.memory(
                   localFilePath: choice.externalPath,
@@ -283,9 +254,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
 
     final trackId = currentPrimary.mpvTrackId;
     final rawSourcePath =
-        (trackId != null
-            ? _ensureSubtitleMemoryEngine().lookupSourcePathForTrackId(trackId)
-            : null) ??
+        (trackId != null ? _ensureSubtitleMemoryEngine().lookupSourcePathForTrackId(trackId) : null) ??
         currentPrimary.externalPath;
     if (rawSourcePath == null || rawSourcePath.trim().isEmpty) {
       showTransientNotice('仅外挂文本字幕支持即时繁简转换');
@@ -311,16 +280,13 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
         clearActiveSubtitleSubsetState: res.primarySubsetState == null,
       ),
     );
-    if (res.primaryOpenCcSkipReason != null &&
-        res.primaryOpenCcSkipReason!.isNotEmpty) {
+    if (res.primaryOpenCcSkipReason != null && res.primaryOpenCcSkipReason!.isNotEmpty) {
       showTransientNotice(res.primaryOpenCcSkipReason!);
     }
   }
 
   /// 对当前外挂字幕应用离线分段线性时间轴重映射并归零瞬时延迟。
-  Future<void> applySubtitleTimelineRemap(
-    SubtitleTimelineTransform transform,
-  ) async {
+  Future<void> applySubtitleTimelineRemap(SubtitleTimelineTransform transform) async {
     if (_disposed || _closing) return;
     final currentPrimary = _state.subtitles.cast<SubtitleChoice?>().firstWhere(
       (s) => s?.selected ?? false,
@@ -328,13 +294,9 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     );
     final trackId = currentPrimary?.mpvTrackId;
     final rawSourcePath =
-        (trackId != null
-            ? _ensureSubtitleMemoryEngine().lookupSourcePathForTrackId(trackId)
-            : null) ??
+        (trackId != null ? _ensureSubtitleMemoryEngine().lookupSourcePathForTrackId(trackId) : null) ??
         currentPrimary?.externalPath;
-    if (currentPrimary == null ||
-        rawSourcePath == null ||
-        rawSourcePath.trim().isEmpty) {
+    if (currentPrimary == null || rawSourcePath == null || rawSourcePath.trim().isEmpty) {
       showTransientNotice('请先选中外挂文本字幕再应用离线调轴');
       return;
     }
@@ -352,13 +314,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
       ),
     );
     if (_disposed || _closing || !res.applied || res.staleAborted) return;
-    _setState(
-      _state.copyWith(
-        subtitleDelaySeconds: res.zeroedInstantSubDelay
-            ? 0.0
-            : _state.subtitleDelaySeconds,
-      ),
-    );
+    _setState(_state.copyWith(subtitleDelaySeconds: res.zeroedInstantSubDelay ? 0.0 : _state.subtitleDelaySeconds));
     showTransientNotice('已生成时间轴校准后的内存字幕');
   }
 
@@ -371,13 +327,9 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     );
     final trackId = currentPrimary?.mpvTrackId;
     final rawSourcePath =
-        (trackId != null
-            ? _ensureSubtitleMemoryEngine().lookupSourcePathForTrackId(trackId)
-            : null) ??
+        (trackId != null ? _ensureSubtitleMemoryEngine().lookupSourcePathForTrackId(trackId) : null) ??
         currentPrimary?.externalPath;
-    if (currentPrimary == null ||
-        rawSourcePath == null ||
-        rawSourcePath.trim().isEmpty) {
+    if (currentPrimary == null || rawSourcePath == null || rawSourcePath.trim().isEmpty) {
       showTransientNotice('当前仅支持对外挂 ASS 字幕执行云端字体子集化');
       return;
     }
@@ -425,9 +377,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     if (media == null || !_matchesWatchMedia(media)) return;
     bool stillCurrent() => _watchMedia == media && _matchesWatchMedia(media);
 
-    final pickedPath = await env.filePicker.pickSubtitleFile(
-      dialogTitle: '选择外挂字幕文件',
-    );
+    final pickedPath = await env.filePicker.pickSubtitleFile(dialogTitle: '选择外挂字幕文件');
     final trimmed = pickedPath?.trim();
     if (trimmed == null || trimmed.isEmpty || !stillCurrent()) return;
     final engine = _ensureSubtitleMemoryEngine();
@@ -496,12 +446,8 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
   Future<void> selectAudioDevice(String deviceName) async {
     final trimmed = deviceName.trim();
     if (trimmed.isEmpty) return;
-    env.preferencesStore.updateQualityConfig(
-      (q) => q.copyWith(audioDevice: trimmed),
-    );
-    await env.audiophileCoordinator.reapplyAll(
-      env.preferencesStore.read().audiophilePreferences,
-    );
+    env.preferencesStore.updateQualityConfig((q) => q.copyWith(audioDevice: trimmed));
+    await env.audiophileCoordinator.reapplyAll(env.preferencesStore.read().audiophilePreferences);
   }
 
   /// 切换视频画面填充与比例模式。
@@ -535,10 +481,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     if (_disposed || _closing || session == null || work == null) {
       return null;
     }
-    final workPhotoDir = await PlaybackStoragePaths.resolveWorkScreenshotDir(
-      env.storageRoot,
-      work.id.value,
-    );
+    final workPhotoDir = await PlaybackStoragePaths.resolveWorkScreenshotDir(env.storageRoot, work.id.value);
     final result = await session.captureScreenshot(
       workPhotoDir: workPhotoDir,
       episodeTag: PlaybackRecordHelper.formatEpisodeTag(

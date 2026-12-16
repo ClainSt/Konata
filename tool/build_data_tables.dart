@@ -15,21 +15,14 @@ void main(List<String> args) {
   }
   final check = args.isNotEmpty;
   final root = File.fromUri(Platform.script).parent.parent;
-  final output = Directory.fromUri(
-    root.uri.resolve('apps/konata/assets/data/'),
-  );
+  final output = Directory.fromUri(root.uri.resolve('apps/konata/assets/data/'));
   final groupsSource = _source(root, '$_scraping/parsing/release_groups.dart');
-  final groups = RegExp(
-    "static const _data = r'''([\\s\\S]*?)'''",
-  ).firstMatch(groupsSource)?.group(1);
+  final groups = RegExp("static const _data = r'''([\\s\\S]*?)'''").firstMatch(groupsSource)?.group(1);
   if (groups == null || groups.isEmpty) {
     throw const FormatException('未识别发行组原始词表');
   }
 
-  final openCcSource = _source(
-    root,
-    '$_playback/playback/opencc_dictionaries.dart',
-  );
+  final openCcSource = _source(root, '$_playback/playback/opencc_dictionaries.dart');
   final assets = <String, List<int>>{
     'release_groups.bin.gz': utf8.encode(groups),
     'opencc_dict.bin.gz': _sections('KOC1', [
@@ -37,24 +30,12 @@ void main(List<String> args) {
       _base64Literal(openCcSource, '_tsPhrasesBase64'),
       _base64Literal(openCcSource, '_stCharsBase64'),
       [
-        ..._table(
-          root,
-          '$_playback/playback/opencc_st_phrases_part1.dart',
-          '_openCcStPhrasesPart1Base64',
-        ),
+        ..._table(root, '$_playback/playback/opencc_st_phrases_part1.dart', '_openCcStPhrasesPart1Base64'),
         0x0a,
-        ..._table(
-          root,
-          '$_playback/playback/opencc_st_phrases_part2.dart',
-          '_openCcStPhrasesPart2Base64',
-        ),
+        ..._table(root, '$_playback/playback/opencc_st_phrases_part2.dart', '_openCcStPhrasesPart2Base64'),
       ],
     ]),
-    'pinyin.bin.gz': _table(
-      root,
-      '$_library/chinese_pinyin_table.dart',
-      'chinesePinyinRankTableBase64',
-    ),
+    'pinyin.bin.gz': _table(root, '$_library/chinese_pinyin_table.dart', 'chinesePinyinRankTableBase64'),
   };
   if (assets['pinyin.bin.gz']!.length != 20902) {
     throw const FormatException('拼音词表没有覆盖全部基本汉字');
@@ -65,8 +46,7 @@ void main(List<String> args) {
   void emit(String name, int sourceBytes, List<int> compressed) {
     final target = File.fromUri(output.uri.resolve(name));
     if (check) {
-      if (!target.existsSync() ||
-          !_equalBytes(target.readAsBytesSync(), compressed)) {
+      if (!target.existsSync() || !_equalBytes(target.readAsBytesSync(), compressed)) {
         stderr.writeln('$name 与原始词表生成结果不一致');
         exitCode = 1;
         return;
@@ -83,11 +63,7 @@ void main(List<String> args) {
   final pages = [
     _table(root, '$_playback/text/gbk_cp936_table.dart', '_payloadBase64'),
     _table(root, '$_playback/text/big5_cp950_table.dart', '_packedBase64'),
-    _table(
-      root,
-      '$_playback/text/shift_jis_cp932_table.dart',
-      '_payloadBase64',
-    ),
+    _table(root, '$_playback/text/shift_jis_cp932_table.dart', '_payloadBase64'),
   ];
   final codepages = BytesBuilder(copy: false);
   var codepageSize = 0;
@@ -131,13 +107,10 @@ String _source(Directory root, String path) {
   return (result.stdout as String).replaceAll('\r\n', '\n');
 }
 
-List<int> _table(Directory root, String path, String name) =>
-    _base64Literal(_source(root, path), name);
+List<int> _table(Directory root, String path, String name) => _base64Literal(_source(root, path), name);
 
 Uint8List _base64Literal(String source, String name) {
-  final match = RegExp(
-    '\\b${RegExp.escape(name)}\\s*=\\s*((?:\'[A-Za-z0-9+/=]+\'\\s*)+);',
-  ).firstMatch(source);
+  final match = RegExp('\\b${RegExp.escape(name)}\\s*=\\s*((?:\'[A-Za-z0-9+/=]+\'\\s*)+);').firstMatch(source);
   if (match == null) throw FormatException('未识别原始数据段 $name');
   final parts = RegExp("'([A-Za-z0-9+/=]+)'").allMatches(match.group(1)!);
   return base64Decode(parts.map((part) => part.group(1)!).join());

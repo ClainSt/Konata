@@ -44,8 +44,7 @@ class _PausedVault implements SecureStoragePort {
   @override
   Future<void> delete(String key) => delegate.delete(key);
   @override
-  Future<Map<String, String>> readAllWithPrefix(String prefix) =>
-      delegate.readAllWithPrefix(prefix);
+  Future<Map<String, String>> readAllWithPrefix(String prefix) => delegate.readAllWithPrefix(prefix);
 }
 
 void main() {
@@ -53,10 +52,7 @@ void main() {
     final vault = InMemorySecureStorage({_legacyKey: 'fixture-old-password'});
     final credentials = SourceCredentialStore(storage: vault);
     MediaSourceView? current = _old;
-    final factory = MediaSourceGatewayFactory(
-      credentialStore: credentials,
-      currentSource: (_) => current,
-    );
+    final factory = MediaSourceGatewayFactory(credentialStore: credentials, currentSource: (_) => current);
     final existing = await factory.create(_old) as WebDavSourceGateway;
     addTearDown(existing.close);
     expect(existing.password == 'fixture-old-password', isTrue);
@@ -76,30 +72,18 @@ void main() {
     final fresh = await factory.create(_next) as WebDavSourceGateway;
     addTearDown(fresh.close);
     expect(fresh.password == 'fixture-new-password', isTrue);
-    await expectLater(
-      factory.create(_old),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(factory.create(_old), throwsA(isA<SourceAccessException>()));
     current = null;
-    await expectLater(
-      factory.create(_next),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(factory.create(_next), throwsA(isA<SourceAccessException>()));
   });
 
   test('异步读取旧槽期间源变化必须拒绝且不迁移至错误身份', () async {
     final vault = _PausedVault();
     final credentials = SourceCredentialStore(storage: vault);
     MediaSourceView current = _old;
-    final factory = MediaSourceGatewayFactory(
-      credentialStore: credentials,
-      currentSource: (_) => current,
-    );
+    final factory = MediaSourceGatewayFactory(credentialStore: credentials, currentSource: (_) => current);
     final pending = factory.create(_old);
-    final rejected = expectLater(
-      pending,
-      throwsA(isA<SourceAccessException>()),
-    );
+    final rejected = expectLater(pending, throwsA(isA<SourceAccessException>()));
     await vault.reading.future;
     current = _next;
     vault.resume.complete();
@@ -112,8 +96,7 @@ void main() {
     final vault = InMemorySecureStorage({_legacyKey: 'fixture-old-password'});
     final credentials = SourceCredentialStore(storage: vault);
     MediaSourceView current = _old;
-    Future<String?> read(MediaSourceView view) =>
-        credentials.readForSource(view, currentSource: (_) => current);
+    Future<String?> read(MediaSourceView view) => credentials.readForSource(view, currentSource: (_) => current);
     await expectLater(
       credentials.publishSource(
         next: _next,
@@ -146,9 +129,7 @@ void main() {
   });
 
   test('发布期间旧队列取密等待，提交后拒绝旧身份且不覆盖新发布', () async {
-    final credentials = SourceCredentialStore(
-      storage: InMemorySecureStorage({_legacyKey: 'fixture-old-password'}),
-    );
+    final credentials = SourceCredentialStore(storage: InMemorySecureStorage({_legacyKey: 'fixture-old-password'}));
     MediaSourceView current = _old;
     final entered = Completer<void>();
     final release = Completer<void>();
@@ -164,10 +145,7 @@ void main() {
       },
     );
     await entered.future;
-    final stale = credentials.readForSource(
-      _old,
-      currentSource: (_) => current,
-    );
+    final stale = credentials.readForSource(_old, currentSource: (_) => current);
     final rejected = expectLater(stale, throwsA(isA<SourceAccessException>()));
     final second = credentials.publishSource(
       next: _old,
@@ -178,18 +156,12 @@ void main() {
         fail('过期保存不得进入提交');
       },
     );
-    final secondRejected = expectLater(
-      second,
-      throwsA(isA<SourceAccessException>()),
-    );
+    final secondRejected = expectLater(second, throwsA(isA<SourceAccessException>()));
     release.complete();
     await publishing;
     await rejected;
     await secondRejected;
-    expect(
-      await credentials.readForSource(_next, currentSource: (_) => current),
-      'fixture-new-password',
-    );
+    expect(await credentials.readForSource(_next, currentSource: (_) => current), 'fixture-new-password');
   });
 
   test('更换服务器不隐式迁移密码，同身份改名保留且清除不复活旧槽', () async {
@@ -222,10 +194,7 @@ void main() {
         current = renamed;
       },
     );
-    expect(
-      await credentials.readForSource(renamed, currentSource: (_) => current),
-      'fixture-old-password',
-    );
+    expect(await credentials.readForSource(renamed, currentSource: (_) => current), 'fixture-old-password');
     await credentials.publishSource(
       next: _next,
       previous: renamed,
@@ -236,10 +205,7 @@ void main() {
       clearPassword: true,
     );
     await vault.write(_legacyKey, 'fixture-retired-password');
-    expect(
-      await credentials.readForSource(_next, currentSource: (_) => current),
-      isNull,
-    );
+    expect(await credentials.readForSource(_next, currentSource: (_) => current), isNull);
     await credentials.deletePassword(_id.value);
     expect(await vault.read(_legacyKey), isNull);
     expect(await vault.read(_boundKey), isNull);
@@ -248,8 +214,7 @@ void main() {
   test('真实旧流租约在编辑后仍使用原认证，新请求不污染旧会话', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
-    final expectedAuth =
-        'Basic ${base64Encode(utf8.encode('fixture-user:fixture-old-password'))}';
+    final expectedAuth = 'Basic ${base64Encode(utf8.encode('fixture-user:fixture-old-password'))}';
     final auths = <String>[];
     final payload = List<int>.generate(64, (i) => i);
     final sub = server.listen((request) async {
@@ -259,25 +224,15 @@ void main() {
       response.headers.set(HttpHeaders.etagHeader, '"fixture-v1"');
       if (auth != expectedAuth) {
         response.statusCode = 401;
-        response.headers.set(
-          HttpHeaders.wwwAuthenticateHeader,
-          'Basic realm="fixture"',
-        );
+        response.headers.set(HttpHeaders.wwwAuthenticateHeader, 'Basic realm="fixture"');
       } else if (request.method == 'HEAD') {
         response.contentLength = payload.length;
       } else {
-        final range = RegExp(
-          r'^bytes=(\d+)-(\d+)$',
-        ).firstMatch(request.headers.value(HttpHeaders.rangeHeader) ?? '');
+        final range = RegExp(r'^bytes=(\d+)-(\d+)$').firstMatch(request.headers.value(HttpHeaders.rangeHeader) ?? '');
         final start = range == null ? 0 : int.parse(range.group(1)!);
-        final end = range == null
-            ? payload.length - 1
-            : int.parse(range.group(2)!).clamp(start, payload.length - 1);
+        final end = range == null ? payload.length - 1 : int.parse(range.group(2)!).clamp(start, payload.length - 1);
         response.statusCode = 206;
-        response.headers.set(
-          HttpHeaders.contentRangeHeader,
-          'bytes $start-$end/${payload.length}',
-        );
+        response.headers.set(HttpHeaders.contentRangeHeader, 'bytes $start-$end/${payload.length}');
         response.add(payload.sublist(start, end + 1));
       }
       await response.close();
@@ -285,9 +240,7 @@ void main() {
     addTearDown(sub.cancel);
     final root = await Directory('.dart_tool').createTemp('source-lease-');
     addTearDown(() => root.delete(recursive: true));
-    final bridge = LocalStreamBridge(
-      storageRoot: PortableStorageRootService(overrideRootPath: root.path),
-    );
+    final bridge = LocalStreamBridge(storageRoot: PortableStorageRootService(overrideRootPath: root.path));
     addTearDown(bridge.close);
     final old = MediaSourceView(
       id: _id,
@@ -297,13 +250,8 @@ void main() {
       username: 'fixture-user',
     );
     MediaSourceView current = old;
-    final credentials = SourceCredentialStore(
-      storage: InMemorySecureStorage({_legacyKey: 'fixture-old-password'}),
-    );
-    final factory = MediaSourceGatewayFactory(
-      credentialStore: credentials,
-      currentSource: (_) => current,
-    );
+    final credentials = SourceCredentialStore(storage: InMemorySecureStorage({_legacyKey: 'fixture-old-password'}));
+    final factory = MediaSourceGatewayFactory(credentialStore: credentials, currentSource: (_) => current);
     final gateway = await factory.create(old) as WebDavSourceGateway;
     final lease = await bridge.registerSession(
       gateway: gateway,
@@ -319,10 +267,7 @@ void main() {
       request.headers.set(HttpHeaders.rangeHeader, 'bytes=$start-$end');
       final response = await request.close();
       expect(response.statusCode, 206);
-      expect(
-        await response.fold<List<int>>([], (a, b) => a..addAll(b)),
-        payload.sublist(start, end + 1),
-      );
+      expect(await response.fold<List<int>>([], (a, b) => a..addAll(b)), payload.sublist(start, end + 1));
     }
 
     await readRange(0, 7);
@@ -335,18 +280,12 @@ void main() {
       },
       password: 'fixture-new-password',
     );
-    await expectLater(
-      factory.create(old),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(factory.create(old), throwsA(isA<SourceAccessException>()));
     await readRange(32, 39);
     expect(auths, isNotEmpty);
     expect(auths.every((auth) => auth == expectedAuth), isTrue);
     await bridge.unregisterSession(lease.token);
     expect(bridge.activeSessionCount, 0);
-    await expectLater(
-      gateway.openByteRange('track.flac', start: 0, endInclusive: 7),
-      throwsStateError,
-    );
+    await expectLater(gateway.openByteRange('track.flac', start: 0, endInclusive: 7), throwsStateError);
   });
 }

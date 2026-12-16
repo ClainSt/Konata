@@ -14,8 +14,7 @@ void main() {
       engine.execute('CREATE TABLE sample(id TEXT PRIMARY KEY, value TEXT);');
       engine.execute("INSERT INTO sample VALUES ('a','甲'),('b','乙');");
       const sql = 'SELECT value FROM sample WHERE id = ?';
-      String read(String id) =>
-          engine.selectRepeated(sql, [id]).single['value'] as String;
+      String read(String id) => engine.selectRepeated(sql, [id]).single['value'] as String;
       final original = engine.selectRepeated(sql, ['a']);
       expect(read('b'), '乙');
       expect(original.single['value'], '甲');
@@ -32,14 +31,8 @@ void main() {
       expect(read('a'), '已更新');
       expect(original.single['value'], '甲');
       expect(() => engine.selectRepeated(sql, []), throwsArgumentError);
-      expect(
-        () => engine.selectRepeated('DELETE FROM sample'),
-        throwsArgumentError,
-      );
-      expect(
-        () => engine.selectRepeated('SELECT 1; DELETE FROM sample'),
-        throwsArgumentError,
-      );
+      expect(() => engine.selectRepeated('DELETE FROM sample'), throwsArgumentError);
+      expect(() => engine.selectRepeated('SELECT 1; DELETE FROM sample'), throwsArgumentError);
       for (var i = 0; i < 20; i++) {
         expect(engine.selectRepeated('SELECT $i AS n').single['n'], i);
       }
@@ -55,9 +48,7 @@ void main() {
           SqliteMigration(
             targetVersion: 1,
             migrate: (db) {
-              db.execute(
-                'CREATE TABLE parents (id TEXT PRIMARY KEY, name TEXT NOT NULL);',
-              );
+              db.execute('CREATE TABLE parents (id TEXT PRIMARY KEY, name TEXT NOT NULL);');
             },
           ),
           SqliteMigration(
@@ -81,10 +72,7 @@ void main() {
 
       // 外键开启后插入悬空子记录应被 SQLite 拦截。
       expect(
-        () => engine.execute(
-          'INSERT INTO children (id, parent_id) VALUES (?, ?);',
-          <Object?>['c1', 'missing_parent'],
-        ),
+        () => engine.execute('INSERT INTO children (id, parent_id) VALUES (?, ?);', <Object?>['c1', 'missing_parent']),
         throwsA(isA<Object>()),
       );
     });
@@ -96,9 +84,7 @@ void main() {
           SqliteMigration(
             targetVersion: 1,
             migrate: (db) {
-              db.execute(
-                'CREATE TABLE items (id TEXT PRIMARY KEY, title TEXT NOT NULL);',
-              );
+              db.execute('CREATE TABLE items (id TEXT PRIMARY KEY, title TEXT NOT NULL);');
               db.execute('CREATE TABLE other (id TEXT PRIMARY KEY);');
             },
           ),
@@ -111,10 +97,7 @@ void main() {
           .watchQuery<List<String>>(
             tables: const <String>{'items'},
             query: (db) => <String>[
-              for (final row in db.select(
-                'SELECT title FROM items ORDER BY id ASC;',
-              ))
-                row['title'] as String,
+              for (final row in db.select('SELECT title FROM items ORDER BY id ASC;')) row['title'] as String,
             ],
           )
           .listen(snapshots.add);
@@ -125,11 +108,7 @@ void main() {
 
       // 写入无关表不得误触发 items 订阅。
       engine.runTransaction((tx) {
-        tx.execute(
-          'INSERT INTO other (id) VALUES (?);',
-          <Object?>['o1'],
-          const <String>{'other'},
-        );
+        tx.execute('INSERT INTO other (id) VALUES (?);', <Object?>['o1'], const <String>{'other'});
       });
       await Future<void>.delayed(Duration.zero);
       expect(snapshots, hasLength(1));
@@ -137,11 +116,7 @@ void main() {
       // 事务中途抛异常回滚：数据库无残留且绝不广播 TableChangeBus。
       expect(
         () => engine.runTransaction((tx) {
-          tx.execute(
-            'INSERT INTO items (id, title) VALUES (?, ?);',
-            <Object?>['1', '回滚条目'],
-            const <String>{'items'},
-          );
+          tx.execute('INSERT INTO items (id, title) VALUES (?, ?);', <Object?>['1', '回滚条目'], const <String>{'items'});
           throw StateError('模拟事务异常');
         }),
         throwsStateError,
@@ -152,11 +127,7 @@ void main() {
 
       // 正常提交后应精确触发一次新快照。
       engine.runTransaction((tx) {
-        tx.execute(
-          'INSERT INTO items (id, title) VALUES (?, ?);',
-          <Object?>['1', '轻音少女'],
-          const <String>{'items'},
-        );
+        tx.execute('INSERT INTO items (id, title) VALUES (?, ?);', <Object?>['1', '轻音少女'], const <String>{'items'});
       });
       await Future<void>.delayed(Duration.zero);
       expect(snapshots, hasLength(2));
@@ -239,14 +210,10 @@ void main() {
       addTearDown(subscription.cancel);
 
       engine.runTransaction((outer) {
-        outer.execute('INSERT INTO outer_items VALUES (1);', [], {
-          'outer_items',
-        });
+        outer.execute('INSERT INTO outer_items VALUES (1);', [], {'outer_items'});
         expect(
           () => engine.runTransaction((inner) {
-            engine.execute('INSERT INTO inner_items VALUES (1);', [], {
-              'inner_items',
-            });
+            engine.execute('INSERT INTO inner_items VALUES (1);', [], {'inner_items'});
             throw StateError('模拟保存点回滚');
           }),
           throwsStateError,
@@ -264,9 +231,7 @@ void main() {
 
       engine.runTransaction((outer) {
         engine.runTransaction((inner) {
-          engine.execute('INSERT INTO inner_items VALUES (2);', [], {
-            'inner_items',
-          });
+          engine.execute('INSERT INTO inner_items VALUES (2);', [], {'inner_items'});
         });
       });
       await Future<void>.delayed(Duration.zero);
@@ -302,18 +267,14 @@ void main() {
       );
       addTearDown(engine.close);
 
-      final journalMode =
-          (engine.select('PRAGMA journal_mode;').first.columnAt(0) as String)
-              .toLowerCase();
+      final journalMode = (engine.select('PRAGMA journal_mode;').first.columnAt(0) as String).toLowerCase();
       expect(journalMode, 'wal');
 
       final counts = <int>[];
       final sub = engine
           .watchQuery<int>(
             tables: const <String>{'entries'},
-            query: (db) =>
-                db.select('SELECT COUNT(*) FROM entries;').first.columnAt(0)
-                    as int,
+            query: (db) => db.select('SELECT COUNT(*) FROM entries;').first.columnAt(0) as int,
           )
           .listen(counts.add);
       addTearDown(sub.cancel);

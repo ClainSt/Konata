@@ -23,11 +23,7 @@ class PriorityHttpScheduler {
   static const int defaultBackgroundConcurrency = 3;
 
   /// 未显式覆写时的分域后台默认并发上限（平衡吞吐与上游风控）。
-  static const Map<String, int> defaultBucketConcurrency = <String, int>{
-    'tmdb': 6,
-    'bangumi': 4,
-    'fanart': 2,
-  };
+  static const Map<String, int> defaultBucketConcurrency = <String, int>{'tmdb': 6, 'bangumi': 4, 'fanart': 2};
 
   /// 前台交互通道最大并发数。
   final int interactiveConcurrency;
@@ -43,8 +39,7 @@ class PriorityHttpScheduler {
   int _interactiveActive = 0;
   final Queue<Completer<void>> _interactiveQueue = Queue<Completer<void>>();
 
-  final Map<String, _BackgroundBucket> _backgroundBuckets =
-      <String, _BackgroundBucket>{};
+  final Map<String, _BackgroundBucket> _backgroundBuckets = <String, _BackgroundBucket>{};
   final _inflightBackground = <(String, String, Type, bool), Future<Object?>>{};
 
   /// 当前处于执行中的后台任务总数（供测试观测）。
@@ -65,8 +60,7 @@ class PriorityHttpScheduler {
     final custom = _customBucketLimits[key];
     if (custom != null && custom > 0) return custom;
     final fallback = backgroundConcurrency < 1 ? 1 : backgroundConcurrency;
-    if (key.isNotEmpty &&
-        backgroundConcurrency == defaultBackgroundConcurrency) {
+    if (key.isNotEmpty && backgroundConcurrency == defaultBackgroundConcurrency) {
       return defaultBucketConcurrency[key] ?? fallback;
     }
     return fallback;
@@ -87,9 +81,7 @@ class PriorityHttpScheduler {
     if (priority == RequestPriority.interactive) {
       return _runInChannel(
         queue: _interactiveQueue,
-        isFull: () =>
-            _interactiveActive >=
-            (interactiveConcurrency < 1 ? 1 : interactiveConcurrency),
+        isFull: () => _interactiveActive >= (interactiveConcurrency < 1 ? 1 : interactiveConcurrency),
         increment: () => _interactiveActive++,
         decrement: () => _interactiveActive--,
         action: task,
@@ -97,9 +89,7 @@ class PriorityHttpScheduler {
     }
 
     final bucketName = _normalizeBucketKey(bucketKey);
-    final key = dedupeKey == null
-        ? null
-        : (bucketName, dedupeKey, T, retryOnRateLimit);
+    final key = dedupeKey == null ? null : (bucketName, dedupeKey, T, retryOnRateLimit);
     if (key != null) {
       final shared = _inflightBackground[key];
       if (shared != null) return (await shared) as T;
@@ -110,11 +100,7 @@ class PriorityHttpScheduler {
       () => _BackgroundBucket(limit: concurrencyLimitForBucket(bucketName)),
     );
 
-    final future = _runBackgroundWithRetry(
-      bucket,
-      task,
-      retryOnRateLimit: retryOnRateLimit,
-    );
+    final future = _runBackgroundWithRetry(bucket, task, retryOnRateLimit: retryOnRateLimit);
     if (key == null) return future;
     _inflightBackground[key] = future;
     try {
@@ -195,8 +181,7 @@ class PriorityHttpScheduler {
     }
   }
 
-  static String _normalizeBucketKey(String? raw) =>
-      (raw ?? '').trim().toLowerCase();
+  static String _normalizeBucketKey(String? raw) => (raw ?? '').trim().toLowerCase();
 }
 
 class _BackgroundBucket {

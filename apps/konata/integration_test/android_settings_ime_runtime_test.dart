@@ -12,7 +12,8 @@ import 'package:konata/bootstrap/app_bootstrap.dart';
 import 'package:konata/bootstrap/host_storage_adapters.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
-import 'package:konata_storage/konata_storage.dart';
+
+import 'support/android_test_host.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -22,13 +23,8 @@ void main() {
     expect(Platform.isAndroid, isTrue);
     const run = String.fromEnvironment('KONATA_SETTINGS_IME_RUN');
     expect(run, matches(RegExp(r'^[0-9a-f]{32}$')));
-    final parent = Directory(
-      await (await createAndroidStorageRoot()).resolveAppRootPath(),
-    );
-    expect(
-      parent.path,
-      contains('com.anime.konata.android_settings_audit.validation'),
-    );
+    final parent = Directory(await (await createAndroidStorageRoot()).resolveAppRootPath());
+    expect(parent.path, contains('com.anime.konata.android_settings_audit.validation'));
     await parent.create(recursive: true);
     final root = await parent.createTemp('konata-settings-ime-');
     final surface = AndroidVideoSurfaceAdapter();
@@ -56,13 +52,9 @@ void main() {
       }
     }
 
-    double inset() =>
-        tester.view.viewInsets.bottom / tester.view.devicePixelRatio;
+    double inset() => tester.view.viewInsets.bottom / tester.view.devicePixelRatio;
 
-    Future<void> assertBackKeepsPage(
-      Finder editor,
-      EditableTextState state,
-    ) async {
+    Future<void> assertBackKeepsPage(Finder editor, EditableTextState state) async {
       final watch = Stopwatch()..start();
       double? stableSince;
       // 系统返回只允许收键盘，不能退出 Activity 或切走当前设置路由。
@@ -73,11 +65,7 @@ void main() {
         expect(editor, findsOneWidget);
         expect(tester.state<EditableTextState>(editor), same(state));
         expect(
-          tester
-              .widget<AdaptiveSettingsContainer<String>>(
-                find.byType(AdaptiveSettingsContainer<String>),
-              )
-              .selected,
+          tester.widget<AdaptiveSettingsContainer<String>>(find.byType(AdaptiveSettingsContainer<String>)).selected,
           'network',
         );
         if (inset() != 0) {
@@ -90,8 +78,7 @@ void main() {
       }, '返回后设置页面未持续保留或系统键盘未稳定关闭');
     }
 
-    Finder editors() =>
-        find.descendant(of: panel, matching: find.byType(EditableText));
+    Finder editors() => find.descendant(of: panel, matching: find.byType(EditableText));
     Future<void> focusEditor(Finder editor, {bool switching = false}) async {
       await tester.ensureVisible(editor);
       await frames();
@@ -126,19 +113,13 @@ void main() {
             'inset_dp': current,
             'focus_retained': focus.hasFocus,
           });
-          debugPrint(
-            'SETTINGS_IME_SWITCH_SAMPLE=$run/${jsonEncode(samples.last)}',
-          );
+          debugPrint('SETTINGS_IME_SWITCH_SAMPLE=$run/${jsonEncode(samples.last)}');
           if (current <= 0) {
             // 不再次点击；仅观测系统切换输入连接是否自行恢复。
             zeroSamples++;
             stable = 0;
             previous = null;
-            expect(
-              transition.elapsedMilliseconds,
-              lessThan(5000),
-              reason: '第二编辑器系统输入法未自行恢复',
-            );
+            expect(transition.elapsedMilliseconds, lessThan(5000), reason: '第二编辑器系统输入法未自行恢复');
             return false;
           }
         } else {
@@ -158,9 +139,7 @@ void main() {
     try {
       // 原生运行器启动时尚未布局，必须等待实际全屏视口后再识别平台。
       final view = tester.view;
-      debugPrint(
-        'SETTINGS_IME_VIEW_INITIAL=${view.physicalSize}/${view.devicePixelRatio}/${view.display.size}',
-      );
+      debugPrint('SETTINGS_IME_VIEW_INITIAL=${view.physicalSize}/${view.devicePixelRatio}/${view.display.size}');
       await until(() {
         final size = view.physicalSize;
         final display = view.display.size;
@@ -175,33 +154,12 @@ void main() {
       final ratio = view.devicePixelRatio;
       final logical = physical / ratio;
       expect(logical.shortestSide, greaterThan(0));
-      debugPrint(
-        'SETTINGS_IME_VIEW_SETTLED=$physical/$ratio/${view.display.size}',
-      );
-      final platform =
-          logical.shortestSide >= KonataAdaptiveTokens.tabletBreakpoint
+      debugPrint('SETTINGS_IME_VIEW_SETTLED=$physical/$ratio/${view.display.size}');
+      final platform = logical.shortestSide >= KonataAdaptiveTokens.tabletBreakpoint
           ? KonataPlatform.androidTablet
           : KonataPlatform.androidPhone;
-      boot = await KonataBootstrapContext.initialize(
-        platform: platform,
-        storageRoot: PortableStorageRootService(overrideRootPath: root.path),
-        secureStorage: InMemorySecureStorage(),
-        filePicker: const NoopFilePickerPort(),
-        backupFilePort: const NoopBackupFilePort(),
-        urlOpener: const NoopUrlOpenerPort(),
-        hostWindow: host,
-        androidSurfacePort: surface,
-        androidAudioRoutePort: route,
-        androidAudioFocusPort: AndroidAudioFocusAdapter(),
-        androidMediaSessionPort: AndroidMediaSessionAdapter(),
-        androidPipPort: AndroidPipAdapter(),
-        useInMemoryDatabases: true,
-        autoStartDetailWarmupAndBackfill: false,
-        autoStartOngoingWorksSync: false,
-      );
-      await tester.pumpWidget(
-        KonataBootstrapApp(bootstrap: boot, platformLabel: platform.name),
-      );
+      boot = await startAndroidTestHost(root, platform, host: host, surface: surface, route: route);
+      await tester.pumpWidget(KonataBootstrapApp(bootstrap: boot, platformLabel: platform.name));
       await frames();
       await tester.tap(find.byKey(const ValueKey('capsule_nav_settings')));
       await until(() => page.evaluate().length == 1, '真实设置首页未打开');
@@ -211,25 +169,18 @@ void main() {
       await until(() => panel.evaluate().length == 1, '刮削与网络面板未打开');
       final nativeScale = tester.platformDispatcher.textScaleFactor;
       final nativeScaler = MediaQueryData.fromView(view).textScaler;
-      final settings = ProviderScope.containerOf(
-        tester.element(page),
-      ).read(settingsControllerProvider);
+      final settings = ProviderScope.containerOf(tester.element(page)).read(settingsControllerProvider);
       Future<void> capture(String stage) async {
         final ack = File(
           '/data/user/0/com.anime.konata.android_settings_audit.validation/files/konata-settings-$run-$stage.ack',
         );
         expect(ack.existsSync(), isFalse);
-        debugPrint(
-          'SETTINGS_IME_CAPTURE=$run/$stage/${physical.width.toInt()}x${physical.height.toInt()}',
-        );
+        debugPrint('SETTINGS_IME_CAPTURE=$run/$stage/${physical.width.toInt()}x${physical.height.toInt()}');
         await until(ack.existsSync, '未收到真实屏幕截图确认');
         await ack.delete();
       }
 
-      for (final (label, theme) in [
-        ('dark', ThemeMode.dark),
-        ('light', ThemeMode.light),
-      ]) {
+      for (final (label, theme) in [('dark', ThemeMode.dark), ('light', ThemeMode.light)]) {
         settings.setThemeMode(theme);
         await frames();
         expect(tester.element(page).palette.isDark, theme == ThemeMode.dark);
@@ -244,43 +195,25 @@ void main() {
           ('Bangumi 服务', '恢复默认'),
           ('Fanart.tv 透明徽标', '获取个人 Key'),
         ]) {
-          final text = find.descendant(
-            of: panel,
-            matching: find.text(cardTitle),
-          );
+          final text = find.descendant(of: panel, matching: find.text(cardTitle));
           expect(text, findsOneWidget);
           await tester.ensureVisible(text);
           await frames();
           final paragraph = tester.renderObject<RenderParagraph>(text);
           expect(paragraph.didExceedMaxLines, isFalse);
           for (var i = 0; i < cardTitle.length; i++) {
-            expect(
-              paragraph.getBoxesForSelection(
-                TextSelection(baseOffset: i, extentOffset: i + 1),
-              ),
-              isNotEmpty,
-            );
+            expect(paragraph.getBoxesForSelection(TextSelection(baseOffset: i, extentOffset: i + 1)), isNotEmpty);
           }
-          final card = find
-              .ancestor(of: text, matching: find.byType(KonataSurfaceCard))
-              .first;
+          final card = find.ancestor(of: text, matching: find.byType(KonataSurfaceCard)).first;
           final button = find.descendant(of: card, matching: find.text(action));
           await tester.ensureVisible(button);
           await frames();
           expect(button.hitTestable(), findsOneWidget);
-          expect(
-            tester.getRect(text).overlaps(tester.getRect(button)),
-            isFalse,
-          );
-          expect(
-            tester.widget<Text>(text).style!.fontSize!,
-            inInclusiveRange(16.5, 18.0),
-          );
+          expect(tester.getRect(text).overlaps(tester.getRect(button)), isFalse);
+          expect(tester.widget<Text>(text).style!.fontSize!, inInclusiveRange(16.5, 18.0));
           expect(tester.takeException(), isNull);
           if (cardTitle == 'TMDB API 密钥' || cardTitle == 'Fanart.tv 透明徽标') {
-            final section = cardTitle.startsWith('TMDB')
-                ? 'credential'
-                : 'fanart';
+            final section = cardTitle.startsWith('TMDB') ? 'credential' : 'fanart';
             await capture('$label-$section');
           }
         }
@@ -297,21 +230,12 @@ void main() {
       final initialInset = inset();
       // 宿主只在独立包为前台时发送普通系统输入；不使用 tester.enterText 注入编辑值。
       debugPrint('SETTINGS_IME_READY=$run/input');
-      await until(
-        () =>
-            tester.widget<EditableText>(editor).controller.text ==
-            'konataaudit',
-        '未收到真实系统输入',
-      );
+      await until(() => tester.widget<EditableText>(editor).controller.text == 'konataaudit', '未收到真实系统输入');
       expect(tester.state<EditableTextState>(editor), same(state));
       expect(focus.hasFocus, isTrue);
       expect(inset(), greaterThan(0));
       debugPrint('SETTINGS_IME_READY=$run/delete');
-      await until(
-        () =>
-            tester.widget<EditableText>(editor).controller.text == 'konataaudi',
-        '未收到真实系统删除',
-      );
+      await until(() => tester.widget<EditableText>(editor).controller.text == 'konataaudi', '未收到真实系统删除');
       expect(focus.hasFocus, isTrue);
       expect(inset(), greaterThan(0));
       debugPrint('SETTINGS_IME_READY=$run/back');
@@ -331,22 +255,9 @@ void main() {
       expect(secondFocus, isNot(same(focus)));
       expect(focus.hasFocus, isFalse);
       debugPrint('SETTINGS_IME_READY=$run/second-input');
-      await until(
-        () => tester
-            .widget<EditableText>(second)
-            .controller
-            .text
-            .contains('konatasecond'),
-        '第二编辑器未收到系统输入',
-      );
-      expect(
-        tester.widget<EditableText>(second).controller.text,
-        isNot(secondBefore),
-      );
-      expect(
-        tester.widget<EditableText>(second).controller.text,
-        contains('konatasecond'),
-      );
+      await until(() => tester.widget<EditableText>(second).controller.text.contains('konatasecond'), '第二编辑器未收到系统输入');
+      expect(tester.widget<EditableText>(second).controller.text, isNot(secondBefore));
+      expect(tester.widget<EditableText>(second).controller.text, contains('konatasecond'));
       expect(tester.state<EditableTextState>(second), same(secondState));
       expect(secondFocus.hasFocus, isTrue);
       expect(focus.hasFocus, isFalse);
@@ -362,11 +273,7 @@ void main() {
         await frames();
         expect(network, findsOneWidget);
         expect(
-          tester
-              .widget<AdaptiveSettingsContainer<String>>(
-                find.byType(AdaptiveSettingsContainer<String>),
-              )
-              .selected,
+          tester.widget<AdaptiveSettingsContainer<String>>(find.byType(AdaptiveSettingsContainer<String>)).selected,
           'network',
         );
         await tester.ensureVisible(network);

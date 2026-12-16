@@ -9,12 +9,8 @@ void main() {
 
   test('媒体封面发送失败后同键重发，成功后正常去重，停止失败可重试', () async {
     const channel = MethodChannel('konata/test_media_delivery');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final adapter = AndroidMediaSessionAdapter(
-      channel: channel,
-      isSupported: () => true,
-    );
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final adapter = AndroidMediaSessionAdapter(channel: channel, isSupported: () => true);
     addTearDown(adapter.dispose);
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     final calls = <MethodCall>[];
@@ -56,20 +52,13 @@ void main() {
     await adapter.stopSession();
     expect(calls.map((c) => c.method), ['update', 'update', 'stop', 'stop']);
     await send();
-    expect(
-      (calls.last.arguments as Map<Object?, Object?>)['coverBytes'],
-      bytes,
-    );
+    expect((calls.last.arguments as Map<Object?, Object?>)['coverBytes'], bytes);
   });
 
   test('原生封面解码未确认时重发同键封面', () async {
     const channel = MethodChannel('konata/test_media_artwork_ack');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final adapter = AndroidMediaSessionAdapter(
-      channel: channel,
-      isSupported: () => true,
-    );
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final adapter = AndroidMediaSessionAdapter(channel: channel, isSupported: () => true);
     addTearDown(adapter.dispose);
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     final bytes = Uint8List.fromList([1, 2, 3]);
@@ -97,12 +86,8 @@ void main() {
 
   test('在途媒体更新完成后才执行停止与下一曲发布', () async {
     const channel = MethodChannel('konata/test_media_delivery_order');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final adapter = AndroidMediaSessionAdapter(
-      channel: channel,
-      isSupported: () => true,
-    );
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final adapter = AndroidMediaSessionAdapter(channel: channel, isSupported: () => true);
     addTearDown(adapter.dispose);
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     final firstStarted = Completer<void>();

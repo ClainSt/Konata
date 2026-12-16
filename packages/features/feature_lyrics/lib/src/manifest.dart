@@ -20,11 +20,7 @@ import 'ui/settings_lyrics_card.dart';
 @immutable
 final class LyricSourceDescriptor {
   /// 构造歌词源描述信息。
-  const LyricSourceDescriptor({
-    required this.source,
-    required this.defaultEnabled,
-    required this.requiresDisclaimer,
-  });
+  const LyricSourceDescriptor({required this.source, required this.defaultEnabled, required this.requiresDisclaimer});
 
   /// 对应领域歌词来源枚举。
   final LyricSource source;
@@ -49,13 +45,9 @@ FeatureManifest createFeatureLyricsManifest({
   required KonataDatabaseBundle databases,
   KonataHttpClientPort? httpClient,
 }) {
-  final transport = httpClient == null
-      ? null
-      : KonataHttpClientLyricTransport(httpClient);
+  final transport = httpClient == null ? null : KonataHttpClientLyricTransport(httpClient);
   return _buildManifest(
-    syncSlices: <SyncSliceContributor<Object?>>[
-      LyricOverridesSyncSlice(userStateDb: databases.userState),
-    ],
+    syncSlices: <SyncSliceContributor<Object?>>[LyricOverridesSyncSlice(userStateDb: databases.userState)],
     dataProviders: transport == null
         ? _staticDataProviders
         : <DataProviderContribution>[
@@ -87,49 +79,32 @@ FeatureManifest createFeatureLyricsManifest({
   );
 }
 
-const List<DataProviderContribution> _staticDataProviders =
-    <DataProviderContribution>[
-      LyricSourceProviderContribution(
-        id: 'amll',
-        displayName: 'AMLL 逐字歌词',
-        priority: 10,
-        provider: LyricSourceDescriptor(
-          source: LyricSource.amll,
-          defaultEnabled: true,
-          requiresDisclaimer: false,
-        ),
-      ),
-      LyricSourceProviderContribution(
-        id: 'netease',
-        displayName: '网易云音乐',
-        priority: 20,
-        provider: LyricSourceDescriptor(
-          source: LyricSource.netease,
-          defaultEnabled: true,
-          requiresDisclaimer: false,
-        ),
-      ),
-      LyricSourceProviderContribution(
-        id: 'lrclib',
-        displayName: 'LRCLIB',
-        priority: 30,
-        provider: LyricSourceDescriptor(
-          source: LyricSource.lrclib,
-          defaultEnabled: true,
-          requiresDisclaimer: false,
-        ),
-      ),
-      LyricSourceProviderContribution(
-        id: 'qq',
-        displayName: 'QQ 音乐（非官方）',
-        priority: 40,
-        provider: LyricSourceDescriptor(
-          source: LyricSource.qq,
-          defaultEnabled: false,
-          requiresDisclaimer: true,
-        ),
-      ),
-    ];
+const List<DataProviderContribution> _staticDataProviders = <DataProviderContribution>[
+  LyricSourceProviderContribution(
+    id: 'amll',
+    displayName: 'AMLL 逐字歌词',
+    priority: 10,
+    provider: LyricSourceDescriptor(source: LyricSource.amll, defaultEnabled: true, requiresDisclaimer: false),
+  ),
+  LyricSourceProviderContribution(
+    id: 'netease',
+    displayName: '网易云音乐',
+    priority: 20,
+    provider: LyricSourceDescriptor(source: LyricSource.netease, defaultEnabled: true, requiresDisclaimer: false),
+  ),
+  LyricSourceProviderContribution(
+    id: 'lrclib',
+    displayName: 'LRCLIB',
+    priority: 30,
+    provider: LyricSourceDescriptor(source: LyricSource.lrclib, defaultEnabled: true, requiresDisclaimer: false),
+  ),
+  LyricSourceProviderContribution(
+    id: 'qq',
+    displayName: 'QQ 音乐（非官方）',
+    priority: 40,
+    provider: LyricSourceDescriptor(source: LyricSource.qq, defaultEnabled: false, requiresDisclaimer: true),
+  ),
+];
 
 FeatureManifest _buildManifest({
   required List<SyncSliceContributor<Object?>> syncSlices,
@@ -146,9 +121,7 @@ FeatureManifest _buildManifest({
         iconKey: 'lyrics',
         order: 30,
         viewBuilder: (slotContext) => _SettingsLyricsSectionSlot(
-          preferencesStore:
-              slotContext.arguments['preferencesStore']
-                  as LyricsPreferencesStore?,
+          preferencesStore: slotContext.arguments['preferencesStore'] as LyricsPreferencesStore?,
         ),
       ),
     ],
@@ -186,19 +159,13 @@ class _SettingsLyricsSectionSlot extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final store =
-        preferencesStore ??
-        ref.watch<LyricsPreferencesStore>(lyricsPreferencesStoreProvider);
+    final store = preferencesStore ?? ref.watch<LyricsPreferencesStore>(lyricsPreferencesStoreProvider);
     return SettingsLyricsCard(preferencesStore: store);
   }
 }
 
 class _PlayerLyricControlPanelSlot extends ConsumerWidget {
-  const _PlayerLyricControlPanelSlot({
-    this.controller,
-    this.onClose,
-    this.embedded = false,
-  });
+  const _PlayerLyricControlPanelSlot({this.controller, this.onClose, this.embedded = false});
 
   final LyricDisplayController? controller;
   final VoidCallback? onClose;
@@ -206,13 +173,7 @@ class _PlayerLyricControlPanelSlot extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final resolvedController =
-        controller ??
-        ref.watch<LyricDisplayController>(lyricDisplayControllerProvider);
-    return ImmersiveLyricControlSheet(
-      controller: resolvedController,
-      onClose: onClose ?? () {},
-      embedded: embedded,
-    );
+    final resolvedController = controller ?? ref.watch<LyricDisplayController>(lyricDisplayControllerProvider);
+    return ImmersiveLyricControlSheet(controller: resolvedController, onClose: onClose ?? () {}, embedded: embedded);
   }
 }

@@ -13,11 +13,7 @@ import 'konata_navigation_target.dart';
 @immutable
 class KonataNavItem {
   /// 创建主导航项描述符。
-  const KonataNavItem({
-    required this.id,
-    required this.label,
-    required this.icon,
-  });
+  const KonataNavItem({required this.id, required this.label, required this.icon});
 
   /// 稳定导航分区标识（如 `library`、`sources`、`history`、`settings`）。
   final String id;
@@ -30,11 +26,7 @@ class KonataNavItem {
 
   /// 默认四主页标准导航集合。
   static const List<KonataNavItem> defaults = <KonataNavItem>[
-    KonataNavItem(
-      id: 'library',
-      label: '媒体库',
-      icon: Icons.video_library_outlined,
-    ),
+    KonataNavItem(id: 'library', label: '媒体库', icon: Icons.video_library_outlined),
     KonataNavItem(id: 'sources', label: '媒体源', icon: Icons.folder_open_rounded),
     KonataNavItem(id: 'history', label: '播放记录', icon: Icons.history_rounded),
     KonataNavItem(id: 'settings', label: '设置', icon: Icons.settings_outlined),
@@ -76,8 +68,7 @@ class CapsuleNavigation extends StatefulWidget {
   State<CapsuleNavigation> createState() => _CapsuleNavigationState();
 }
 
-class _CapsuleNavigationState extends State<CapsuleNavigation>
-    with SingleTickerProviderStateMixin {
+class _CapsuleNavigationState extends State<CapsuleNavigation> with SingleTickerProviderStateMixin {
   late final AnimationController _motion;
   late double _from;
   late double _target;
@@ -85,30 +76,20 @@ class _CapsuleNavigationState extends State<CapsuleNavigation>
 
   double get _t => Curves.easeOutQuart.transform(_motion.value);
   double get _position => lerpDouble(_from, _target, _t)!;
-  int get _selected => widget.items.isEmpty
-      ? 0
-      : widget.selectedIndex.clamp(0, widget.items.length - 1);
-  double _weight(int i) =>
-      lerpDouble(_fromWeights[i], i == _target ? 1 : 0, _t)!;
+  int get _selected => widget.items.isEmpty ? 0 : widget.selectedIndex.clamp(0, widget.items.length - 1);
+  double _weight(int i) => lerpDouble(_fromWeights[i], i == _target ? 1 : 0, _t)!;
   bool get _reduced => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
   @override
   void initState() {
     super.initState();
-    _motion = AnimationController(
-      vsync: this,
-      duration: KonataTheme.navSliderDuration,
-      value: 1,
-    );
+    _motion = AnimationController(vsync: this, duration: KonataTheme.navSliderDuration, value: 1);
     _reset();
   }
 
   void _reset() {
     _from = _target = _selected.toDouble();
-    _fromWeights = List.generate(
-      widget.items.length,
-      (i) => i == _selected ? 1 : 0,
-    );
+    _fromWeights = List.generate(widget.items.length, (i) => i == _selected ? 1 : 0);
     _motion.value = 1;
   }
 
@@ -123,9 +104,7 @@ class _CapsuleNavigationState extends State<CapsuleNavigation>
     super.didUpdateWidget(oldWidget);
     final sameItems =
         oldWidget.items.length == widget.items.length &&
-        Iterable<int>.generate(
-          widget.items.length,
-        ).every((i) => oldWidget.items[i].id == widget.items[i].id);
+        Iterable<int>.generate(widget.items.length).every((i) => oldWidget.items[i].id == widget.items[i].id);
     if (!sameItems || _reduced) {
       _reset();
       return;
@@ -150,9 +129,7 @@ class _CapsuleNavigationState extends State<CapsuleNavigation>
     if (widget.items.isEmpty) return const SizedBox.shrink();
     final p = context.palette;
     final vertical = widget.vertical;
-    final size = vertical
-        ? KonataAdaptiveTokens.tabletNavItemSize
-        : KonataAdaptiveTokens.touchTarget;
+    final size = vertical ? KonataAdaptiveTokens.tabletNavItemSize : KonataAdaptiveTokens.touchTarget;
     final gap = vertical ? KonataAdaptiveTokens.tabletNavItemGap : 0.0;
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.15,
@@ -162,9 +139,7 @@ class _CapsuleNavigationState extends State<CapsuleNavigation>
         showShadow: true,
         child: Padding(
           padding: EdgeInsets.all(
-            vertical
-                ? KonataAdaptiveTokens.tabletNavPadding
-                : KonataAdaptiveTokens.navigationPadding,
+            vertical ? KonataAdaptiveTokens.tabletNavPadding : KonataAdaptiveTokens.navigationPadding,
           ),
           child: Stack(
             children: [
@@ -184,10 +159,7 @@ class _CapsuleNavigationState extends State<CapsuleNavigation>
                   builder: (context, child) {
                     final offset = _position * (size + gap);
                     // 固定布局槽，逐帧只改变绘制位置。
-                    return Transform.translate(
-                      offset: vertical ? Offset(0, offset) : Offset(offset, 0),
-                      child: child,
-                    );
+                    return Transform.translate(offset: vertical ? Offset(0, offset) : Offset(offset, 0), child: child);
                   },
                 ),
               ),
@@ -213,12 +185,8 @@ class _CapsuleNavigationState extends State<CapsuleNavigation>
                               id: widget.items[i].id,
                               fallback: widget.items[i].icon,
                               selected: _selected == i,
-                              color: p.textPrimary.withValues(
-                                alpha: lerpDouble(.80, 1, weight)!,
-                              ),
-                              size: vertical
-                                  ? KonataNavigationGlyph.tabletSize
-                                  : KonataNavigationGlyph.phoneSize,
+                              color: p.textPrimary.withValues(alpha: lerpDouble(.80, 1, weight)!),
+                              size: vertical ? KonataNavigationGlyph.tabletSize : KonataNavigationGlyph.phoneSize,
                             ),
                           );
                         },

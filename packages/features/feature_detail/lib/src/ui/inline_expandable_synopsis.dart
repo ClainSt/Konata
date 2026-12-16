@@ -27,8 +27,7 @@ class InlineExpandableSynopsis extends StatefulWidget {
   final TextStyle? style;
 
   @override
-  State<InlineExpandableSynopsis> createState() =>
-      _InlineExpandableSynopsisState();
+  State<InlineExpandableSynopsis> createState() => _InlineExpandableSynopsisState();
 }
 
 class _InlineExpandableSynopsisState extends State<InlineExpandableSynopsis> {
@@ -66,14 +65,10 @@ class _InlineExpandableSynopsisState extends State<InlineExpandableSynopsis> {
           height: 1.65,
           letterSpacing: 0.35,
           palette: p,
-          color: p.isDark
-              ? p.textPrimary.withValues(alpha: 0.92)
-              : KonataTheme.detailPrimaryTextColor(p),
+          color: p.isDark ? p.textPrimary.withValues(alpha: 0.92) : KonataTheme.detailPrimaryTextColor(p),
         );
     final toggleStyle = bodyStyle.copyWith(
-      color: _hovered
-          ? KonataTheme.detailPrimaryTextColor(p)
-          : KonataTheme.detailSecondaryTextColor(p),
+      color: _hovered ? KonataTheme.detailPrimaryTextColor(p) : KonataTheme.detailSecondaryTextColor(p),
     );
 
     return LayoutBuilder(
@@ -87,8 +82,7 @@ class _InlineExpandableSynopsisState extends State<InlineExpandableSynopsis> {
           );
         }
 
-        final textDirection =
-            Directionality.maybeOf(context) ?? TextDirection.ltr;
+        final textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr;
         final textScaler = MediaQuery.textScalerOf(context);
         final locale = Localizations.maybeLocaleOf(context);
 
@@ -109,9 +103,7 @@ class _InlineExpandableSynopsisState extends State<InlineExpandableSynopsis> {
           content = ConstrainedBox(
             constraints: BoxConstraints(maxHeight: widget.maxExpandedHeight),
             child: ScrollConfiguration(
-              behavior: ScrollConfiguration.of(
-                context,
-              ).copyWith(scrollbars: false),
+              behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
               child: SingleChildScrollView(
                 physics: const ClampingScrollPhysics(),
                 child: Text.rich(
@@ -155,10 +147,7 @@ class _InlineExpandableSynopsisState extends State<InlineExpandableSynopsis> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: _toggle,
-            child: DetailMotionSize(
-              alignment: Alignment.topLeft,
-              child: content,
-            ),
+            child: DetailMotionSize(alignment: Alignment.topLeft, child: content),
           ),
         );
       },
@@ -179,12 +168,7 @@ class _InlineExpandableSynopsisState extends State<InlineExpandableSynopsis> {
     final runes = text.runes.toList(growable: false);
     if (runes.isEmpty) return '';
 
-    final probe = TextPainter(
-      maxLines: maxLines,
-      textDirection: textDirection,
-      textScaler: textScaler,
-      locale: locale,
-    );
+    final probe = TextPainter(maxLines: maxLines, textDirection: textDirection, textScaler: textScaler, locale: locale);
 
     var lo = 0;
     var hi = runes.length;

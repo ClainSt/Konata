@@ -5,6 +5,7 @@ import 'package:engine_playback/engine_playback.dart';
 import 'package:feature_player_video/feature_player_video.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
@@ -125,10 +126,7 @@ final class FakePlaybackHostWindowPort implements PlaybackHostWindowPort {
   }
 
   @override
-  Future<void> enterDesktopMiniWindow({
-    required double width,
-    required double height,
-  }) async {
+  Future<void> enterDesktopMiniWindow({required double width, required double height}) async {
     if (failEnterMini) throw StateError('窗口切换失败');
     _previousAlwaysOnTop = alwaysOnTop;
     _previousFullscreen = fullScreen;
@@ -172,11 +170,7 @@ final class FakeVideoNavigator implements AppNavigator {
   Future<void> openWorkDetail(WorkId workId, {String? initialTabId}) async {}
 
   @override
-  Future<void> openVideoPlayer({
-    required WorkId workId,
-    EpisodeId? episodeId,
-    VariantId? variantId,
-  }) async {}
+  Future<void> openVideoPlayer({required WorkId workId, EpisodeId? episodeId, VariantId? variantId}) async {}
 
   @override
   Future<void> openAudioPlayer({
@@ -233,12 +227,8 @@ final class FakeDiagnosticLogPort implements DiagnosticLogPort {
   bool get verboseEnabled => _verbose;
 
   @override
-  DiagnosticSummaryCounts get summaryCounts => const DiagnosticSummaryCounts(
-    totalEvents: 0,
-    warningCount: 0,
-    errorCount: 0,
-    breadcrumbCount: 0,
-  );
+  DiagnosticSummaryCounts get summaryCounts =>
+      const DiagnosticSummaryCounts(totalEvents: 0, warningCount: 0, errorCount: 0, breadcrumbCount: 0);
 
   @override
   void setVerbose(bool enabled) {
@@ -274,22 +264,13 @@ final class FakeDiagnosticLogPort implements DiagnosticLogPort {
   }
 
   @override
-  void recordBreadcrumb({
-    required String category,
-    required String label,
-    String? source,
-    String? detail,
-  }) {}
+  void recordBreadcrumb({required String category, required String label, String? source, String? detail}) {}
 
   @override
-  void Function() registerSnapshotContributor(
-    String sectionId,
-    DiagnosticSnapshotContributor contributor,
-  ) => () {};
+  void Function() registerSnapshotContributor(String sectionId, DiagnosticSnapshotContributor contributor) => () {};
 
   @override
-  List<DiagnosticFaultSummary> summarizeFaults() =>
-      const <DiagnosticFaultSummary>[];
+  List<DiagnosticFaultSummary> summarizeFaults() => const <DiagnosticFaultSummary>[];
 
   @override
   List<DiagnosticEvent> snapshotEvents() => const <DiagnosticEvent>[];
@@ -339,11 +320,8 @@ final class FakeLocalStreamBridge implements LocalStreamBridgePort {
   }) async => (token: 'tok', url: Uri.parse('http://127.0.0.1/tok'));
 
   @override
-  Future<bool> prewarmSessionMetadata(
-    String token, {
-    int headBytes = 1024 * 1024,
-    int tailBytes = 512 * 1024,
-  }) async => true;
+  Future<bool> prewarmSessionMetadata(String token, {int headBytes = 1024 * 1024, int tailBytes = 512 * 1024}) async =>
+      true;
 
   @override
   Future<void> unregisterSession(String token) async {
@@ -400,10 +378,7 @@ final class FakeLocalStreamBridge implements LocalStreamBridgePort {
   String? describeLastError({String? token, String? relativePath}) => null;
 
   @override
-  SourceAccessProblemKind? lastErrorKind({
-    String? token,
-    String? relativePath,
-  }) => null;
+  SourceAccessProblemKind? lastErrorKind({String? token, String? relativePath}) => null;
 
   @override
   Future<int> pruneIdleSessions({Duration? maxIdle, DateTime? now}) async => 0;
@@ -416,16 +391,14 @@ final class FakeLocalStreamBridge implements LocalStreamBridgePort {
 final class FakeDesktopRelayGateway implements DesktopRelayGateway {
   int launchCount = 0;
   int? lastStartSeconds;
-  FoobarComponentStatusSnapshot probeResult =
-      const FoobarComponentStatusSnapshot(
-        state: FoobarComponentState.connected,
-        port: 8880,
-      );
+  FoobarComponentStatusSnapshot probeResult = const FoobarComponentStatusSnapshot(
+    state: FoobarComponentState.connected,
+    port: 8880,
+  );
   PlaybackProgressCallback? lastProgressCallback;
 
   @override
-  Future<List<RelayTargetDescriptor>> listVideoTargets() async =>
-      const <RelayTargetDescriptor>[];
+  Future<List<RelayTargetDescriptor>> listVideoTargets() async => const <RelayTargetDescriptor>[];
 
   @override
   Future<LaunchPlaybackResult> launchVideo({
@@ -469,19 +442,15 @@ final class FakeDesktopRelayGateway implements DesktopRelayGateway {
   }) async => probeResult;
 
   @override
-  Future<void> stopActiveExternalAudioSession({
-    int beefwebPort = FoobarBeefwebConfig.defaultPort,
-  }) async {}
+  Future<void> stopActiveExternalAudioSession({int beefwebPort = FoobarBeefwebConfig.defaultPort}) async {}
 }
 
 /// 内存态外置播放器配置存储替身。
 final class InMemoryExternalPlayerStore implements DesktopExternalPlayerStore {
-  final Map<String, ExternalPlayerConfig> _items =
-      <String, ExternalPlayerConfig>{};
+  final Map<String, ExternalPlayerConfig> _items = <String, ExternalPlayerConfig>{};
 
   @override
-  Future<List<ExternalPlayerConfig>> getExternalPlayers() async =>
-      _items.values.toList();
+  Future<List<ExternalPlayerConfig>> getExternalPlayers() async => _items.values.toList();
 
   @override
   Future<void> upsertExternalPlayer(ExternalPlayerConfig config) async {
@@ -496,8 +465,7 @@ final class InMemoryExternalPlayerStore implements DesktopExternalPlayerStore {
 
 /// 纯内存无原生库的客户端测试替身，便于验证选项下发与事件监听。
 final class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
-  final StreamController<MpvClientEvent> _events =
-      StreamController<MpvClientEvent>.broadcast();
+  final StreamController<MpvClientEvent> _events = StreamController<MpvClientEvent>.broadcast();
 
   final Map<String, String> options = <String, String>{};
   final Map<String, Object?> properties = <String, Object?>{};
@@ -580,15 +548,13 @@ final class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
   List<MpvTrackInfo> readTrackList() => trackList;
 
   @override
-  List<PlaybackChapter> readChapterList({double? totalDurationSeconds}) =>
-      chapterList;
+  List<PlaybackChapter> readChapterList({double? totalDurationSeconds}) => chapterList;
 
   @override
   List<MpvAudioDevice> readAudioDeviceList() => audioDevices;
 
   @override
-  List<MpvSeekableRange> readDemuxerSeekableRanges() =>
-      const <MpvSeekableRange>[];
+  List<MpvSeekableRange> readDemuxerSeekableRanges() => const <MpvSeekableRange>[];
 
   @override
   int observeProperty(int replyUserdata, String name, int format) {
@@ -629,6 +595,24 @@ final class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
     _disposed = true;
     await _events.close();
   }
+}
+
+/// 标准测试作品的剧集和版本。
+typedef SampleAnime = ({
+  WorkRecord work,
+  EpisodeRecord ep1,
+  EpisodeRecord ep2,
+  MediaVariantRecord v1,
+  MediaVariantRecord v2,
+});
+
+/// 播放器测试共用两话本地样本，播完或断言失败都会清理临时根目录。
+Future<({VideoTestHarness harness, SampleAnime seeded})> seedVideoTest({
+  KonataPlatform platform = KonataPlatform.windows,
+}) async {
+  final harness = await VideoTestHarness.create(platform: platform);
+  addTearDown(harness.dispose);
+  return (harness: harness, seeded: await harness.seedSampleAnime());
 }
 
 /// 完整装配内存数据库、事件总线与可观察替身端口的包级测试台架。
@@ -678,9 +662,7 @@ final class VideoTestHarness {
   final KonataPlatform platform;
   int currentClockMs = 1700000000000;
 
-  static Future<VideoTestHarness> create({
-    KonataPlatform platform = KonataPlatform.windows,
-  }) async {
+  static Future<VideoTestHarness> create({KonataPlatform platform = KonataPlatform.windows}) async {
     final tempDir = Directory.systemTemp.createTempSync('konata_video_test_');
     final storageRoot = TempStorageRootPort(tempDir);
     final databases = KonataDatabaseBundle.openInMemory();
@@ -741,14 +723,15 @@ final class VideoTestHarness {
     return harness;
   }
 
-  /// 构造内置视频控制器测试实例。
+  /// 默认跟随测试销毁。由会话管理器持有或需要在循环内释放时由调用方管理。
   VideoPlaybackController createController({
     LibMpvClient Function()? libMpvClientFactory,
     AndroidVideoSurfacePort? androidSurfacePort,
     KonataVideoTextureBridge? desktopSurfaceBridge,
     bool enablePeriodicTimers = true,
+    bool disposeWithTest = true,
   }) {
-    return VideoPlaybackController(
+    final controller = VideoPlaybackController(
       env: VideoPlaybackEnvironment(
         databases: databases,
         storageRoot: storageRoot,
@@ -774,12 +757,13 @@ final class VideoTestHarness {
         enablePeriodicTimers: enablePeriodicTimers,
       ),
     );
+    if (disposeWithTest) addTearDown(controller.dispose);
+    return controller;
   }
 
   /// 构造业务包外层依赖集合用于组件测试注入。
   FeaturePlayerVideoDependencies buildDependencies({
-    List<PlayerSidePanelContribution> playerSidePanels =
-        const <PlayerSidePanelContribution>[],
+    List<PlayerSidePanelContribution> playerSidePanels = const <PlayerSidePanelContribution>[],
     Future<String?> Function({String? dialogTitle})? pickExecutableFile,
     Future<List<ShaderImportSource>> Function()? pickShaderFiles,
     ({int port, bool skipGuide}) Function()? readAudioRelayPreferences,
@@ -813,28 +797,10 @@ final class VideoTestHarness {
   }
 
   /// 向内存媒体库写入一部含两话正片的标准测试作品与物理版本数据。
-  Future<
-    ({
-      WorkRecord work,
-      EpisodeRecord ep1,
-      EpisodeRecord ep2,
-      MediaVariantRecord v1,
-      MediaVariantRecord v2,
-    })
-  >
-  seedSampleAnime({
-    String workId = 'work_sample',
-    String? videoCodec,
-    String? bitDepth,
-  }) async {
+  Future<SampleAnime> seedSampleAnime({String workId = 'work_sample', String? videoCodec, String? bitDepth}) async {
     const sourceId = SourceId.trusted('src_local');
     databases.library.mediaSources.upsert(
-      MediaSourceRecord(
-        id: sourceId,
-        kind: MediaSourceKind.local,
-        label: '本地测试源',
-        location: tempDir.path,
-      ),
+      MediaSourceRecord(id: sourceId, kind: MediaSourceKind.local, label: '本地测试源', location: tempDir.path),
     );
 
     final work = WorkRecord(
@@ -910,11 +876,7 @@ final class VideoTestHarness {
 }
 
 /// 使用无边框纯基础壳层与主题容器包裹测试目标组件。
-Widget wrapVideoTestApp({
-  required Widget child,
-  FeaturePlayerVideoDependencies? dependencies,
-  bool dark = true,
-}) {
+Widget wrapVideoTestApp({required Widget child, FeaturePlayerVideoDependencies? dependencies, bool dark = true}) {
   final theme = dark ? KonataTheme.darkTheme() : KonataTheme.lightTheme();
   final palette = dark ? KonataPalette.dark : KonataPalette.light;
   final toastCtrl = KonataToastController();
@@ -946,9 +908,7 @@ Widget wrapVideoTestApp({
 
   if (dependencies != null) {
     tree = ProviderScope(
-      overrides: [
-        featurePlayerVideoDependenciesProvider.overrideWithValue(dependencies),
-      ],
+      overrides: [featurePlayerVideoDependenciesProvider.overrideWithValue(dependencies)],
       child: tree,
     );
   }

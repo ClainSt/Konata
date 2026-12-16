@@ -13,19 +13,16 @@ abstract final class LyricLookupConfig {
   static const String lrclibSearchEndpoint = 'https://lrclib.net/api/search';
 
   /// 网易云歌曲搜索端点。
-  static const String neteaseSearchEndpoint =
-      'https://music.163.com/api/search/get';
+  static const String neteaseSearchEndpoint = 'https://music.163.com/api/search/get';
 
   /// 网易云歌词正文端点。
-  static const String neteaseLyricEndpoint =
-      'https://music.163.com/api/song/lyric';
+  static const String neteaseLyricEndpoint = 'https://music.163.com/api/song/lyric';
 
   /// 网易云搜索结果条数上限。
   static const int neteaseSearchLimit = 8;
 
   /// QQ 音乐统一网关端点（搜索与歌词拉取）。
-  static const String qqMusicUnifiedEndpoint =
-      'https://u.y.qq.com/cgi-bin/musicu.fcg';
+  static const String qqMusicUnifiedEndpoint = 'https://u.y.qq.com/cgi-bin/musicu.fcg';
 
   /// QQ 音乐请求来源头（防盗链校验）。
   static const String qqMusicReferer = 'https://y.qq.com/';
@@ -61,18 +58,13 @@ abstract final class LyricLookupConfig {
   static const Duration notFoundRetryAfter = Duration(days: 7);
 
   /// LRCLIB 要求的应用标识用户代理。
-  static const String userAgent =
-      'Konata/3.0 (+https://github.com/konata-player)';
+  static const String userAgent = 'Konata/3.0 (+https://github.com/konata-player)';
 }
 
 /// 歌词检索传输抽象（生产环境接入统一网络客户端端口，测试注入模拟客户端）。
 abstract interface class LyricHttpTransport {
   /// 发起 GET 请求，超过 [timeout] 抛出超时异常。
-  Future<http.Response> get(
-    Uri uri, {
-    Map<String, String> headers = const {},
-    required Duration timeout,
-  });
+  Future<http.Response> get(Uri uri, {Map<String, String> headers = const {}, required Duration timeout});
 
   /// 发起 POST 请求，超过 [timeout] 抛出超时异常。
   Future<http.Response> post(
@@ -86,10 +78,7 @@ abstract interface class LyricHttpTransport {
 /// 基于统一网络客户端端口的歌词传输适配器（复用全局代理与限流策略）。
 class KonataHttpClientLyricTransport implements LyricHttpTransport {
   /// 使用统一网络客户端端口构造传输适配器。
-  const KonataHttpClientLyricTransport(
-    this._client, {
-    this.priority = RequestPriority.interactive,
-  });
+  const KonataHttpClientLyricTransport(this._client, {this.priority = RequestPriority.interactive});
 
   final KonataHttpClientPort _client;
 
@@ -97,11 +86,7 @@ class KonataHttpClientLyricTransport implements LyricHttpTransport {
   final RequestPriority priority;
 
   @override
-  Future<http.Response> get(
-    Uri uri, {
-    Map<String, String> headers = const {},
-    required Duration timeout,
-  }) async {
+  Future<http.Response> get(Uri uri, {Map<String, String> headers = const {}, required Duration timeout}) async {
     final resp = await _client.getWithFallback(
       uri,
       headers: headers,
@@ -111,12 +96,7 @@ class KonataHttpClientLyricTransport implements LyricHttpTransport {
       retryOnRateLimit: false,
       timeoutOverride: timeout,
     );
-    return http.Response.bytes(
-      resp.bodyBytes,
-      resp.statusCode,
-      headers: resp.headers,
-      reasonPhrase: resp.reasonPhrase,
-    );
+    return http.Response.bytes(resp.bodyBytes, resp.statusCode, headers: resp.headers, reasonPhrase: resp.reasonPhrase);
   }
 
   @override
@@ -135,12 +115,7 @@ class KonataHttpClientLyricTransport implements LyricHttpTransport {
       retryOnRateLimit: false,
       timeoutOverride: timeout,
     );
-    return http.Response.bytes(
-      resp.bodyBytes,
-      resp.statusCode,
-      headers: resp.headers,
-      reasonPhrase: resp.reasonPhrase,
-    );
+    return http.Response.bytes(resp.bodyBytes, resp.statusCode, headers: resp.headers, reasonPhrase: resp.reasonPhrase);
   }
 }
 
@@ -152,11 +127,7 @@ class ClientLyricTransport implements LyricHttpTransport {
   final http.Client _client;
 
   @override
-  Future<http.Response> get(
-    Uri uri, {
-    Map<String, String> headers = const {},
-    required Duration timeout,
-  }) {
+  Future<http.Response> get(Uri uri, {Map<String, String> headers = const {}, required Duration timeout}) {
     return _client.get(uri, headers: headers).timeout(timeout);
   }
 

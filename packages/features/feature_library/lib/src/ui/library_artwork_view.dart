@@ -73,17 +73,11 @@ class ManagedImage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.palette;
-    final LibraryArtworkLoader source =
-        imageLoaderOverride ?? ref.watch(libraryArtworkLoaderProvider);
+    final LibraryArtworkLoader source = imageLoaderOverride ?? ref.watch(libraryArtworkLoaderProvider);
     return KonataManagedImage(
       url: path,
-      loader: (url, {required targetWidth, variantKey}) => source(
-        url,
-        targetWidth: targetWidth,
-        imageSize: imageSize,
-        ownerWorkId: ownerWorkId,
-        subfolder: subfolder,
-      ),
+      loader: (url, {required targetWidth, variantKey}) =>
+          source(url, targetWidth: targetWidth, imageSize: imageSize, ownerWorkId: ownerWorkId, subfolder: subfolder),
       loaderToken: source,
       variantKey: (imageSize, ownerWorkId, subfolder),
       explicitTargetWidth: targetWidth,
@@ -91,20 +85,12 @@ class ManagedImage extends ConsumerWidget {
       alignment: alignment,
       filterQuality: filterQuality,
       useThumbnailByteLru: imageLoaderOverride == null,
-      placeholder:
-          placeholder ??
-          ColoredBox(color: palette.elevatedSurface.withValues(alpha: 0.6)),
+      placeholder: placeholder ?? ColoredBox(color: palette.elevatedSurface.withValues(alpha: 0.6)),
       errorBuilder: (_, _, _) =>
           errorWidget ??
           ColoredBox(
             color: palette.elevatedSurface.withValues(alpha: 0.65),
-            child: Center(
-              child: Icon(
-                Icons.movie_outlined,
-                size: 28,
-                color: palette.textMuted,
-              ),
-            ),
+            child: Center(child: Icon(Icons.movie_outlined, size: 28, color: palette.textMuted)),
           ),
     );
   }

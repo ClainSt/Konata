@@ -58,16 +58,12 @@ void main() {
         year: 2020,
         scrapeStatus: ScrapeStatus.matched,
         isManualLocked: scenario == '人工锁定的 TMDB 作品',
-        bangumiPosterPath: scenario == '已有封面'
-            ? 'https://image.invalid/old.jpg'
-            : null,
+        bangumiPosterPath: scenario == '已有封面' ? 'https://image.invalid/old.jpg' : null,
       );
       await repo.upsertWork(work);
       final seen = <String>[];
       final events = <LibraryWorkChangedEvent>[];
-      final sub = h.domainEventBus.on<LibraryWorkChangedEvent>().listen(
-        events.add,
-      );
+      final sub = h.domainEventBus.on<LibraryWorkChangedEvent>().listen(events.add);
       addTearDown(sub.cancel);
       Map<String, Object> record(int id) => {
         'id': id,
@@ -84,14 +80,10 @@ void main() {
         seen.add(uri.path);
         if (uri.path.contains('/search/')) {
           final candidates = [
-            if (['其他条目排第一', '只有其他条目', '相同标题多个结果'].contains(scenario))
-              record(99),
+            if (['其他条目排第一', '只有其他条目', '相同标题多个结果'].contains(scenario)) record(99),
             if (scenario != '只有其他条目') record(25),
           ];
-          return KonataHttpResponse.text(
-            jsonEncode({'data': candidates, 'total': candidates.length}),
-            statusCode: 200,
-          );
+          return KonataHttpResponse.text(jsonEncode({'data': candidates, 'total': candidates.length}), statusCode: 200);
         }
         if (['其他条目排第一', '只有其他条目'].contains(scenario)) {
           return KonataHttpResponse.text('{}', statusCode: 404);
@@ -99,27 +91,16 @@ void main() {
         if (seen.length == 1) {
           switch (scenario) {
             case '等待时换绑':
-              await repo.upsertWork(
-                work.copyWith(
-                  bangumiId: 88,
-                  title: '用户指定',
-                  isManualLocked: true,
-                ),
-              );
+              await repo.upsertWork(work.copyWith(bangumiId: 88, title: '用户指定', isManualLocked: true));
             case '等待时换季':
-              await repo.upsertWork(
-                work.copyWith(matchedSeason: 2, title: '第二季'),
-              );
+              await repo.upsertWork(work.copyWith(matchedSeason: 2, title: '第二季'));
             case '等待时清空绑定':
               await repo.upsertWork(Work(id: work.id, title: '已解绑'));
             case '等待时删除':
               await repo.deleteWork(work.id);
             case '等待时补齐':
               await repo.upsertWork(
-                work.copyWith(
-                  bangumiScore: 7.6,
-                  bangumiPosterPath: 'https://image.invalid/manual.jpg',
-                ),
+                work.copyWith(bangumiScore: 7.6, bangumiPosterPath: 'https://image.invalid/manual.jpg'),
               );
           }
         }
@@ -146,12 +127,7 @@ void main() {
           return BangumiTmdbIndex.fromBytes(
             BangumiTmdbIndex.encode([
               for (final n in [25, if (multi) 99])
-                BangumiTmdbRecord(
-                  bangumiId: n,
-                  type: TmdbMediaType.tv,
-                  tmdbId: 77,
-                  season: multi ? 0 : 1,
-                ),
+                BangumiTmdbRecord(bangumiId: n, type: TmdbMediaType.tv, tmdbId: 77, season: multi ? 0 : 1),
             ], snapshotDateYyyymmdd: 20261123),
           );
         },
@@ -173,10 +149,7 @@ void main() {
       if (['正确绑定', '其他条目排第一', '唯一离线映射', '标题年份都匹配', '已有封面'].contains(scenario)) {
         expect(latest!.bangumiId, 25);
         expect(latest.bangumiScore, 8.3);
-        expect(
-          latest.bangumiPosterPath,
-          work.bangumiPosterPath ?? 'https://image.invalid/25.jpg',
-        );
+        expect(latest.bangumiPosterPath, work.bangumiPosterPath ?? 'https://image.invalid/25.jpg');
         expect(events, hasLength(1));
         return;
       }

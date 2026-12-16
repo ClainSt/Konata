@@ -21,9 +21,7 @@ abstract final class PlaybackTableAssets {
   static Uint8List loadFromCheckout(String name) {
     var directory = Directory.current.absolute;
     while (true) {
-      final file = File.fromUri(
-        directory.uri.resolve('apps/konata/assets/data/$name'),
-      );
+      final file = File.fromUri(directory.uri.resolve('apps/konata/assets/data/$name'));
       if (file.existsSync()) return file.readAsBytesSync();
       final parent = directory.parent;
       if (parent.path == directory.path) {
@@ -34,11 +32,7 @@ abstract final class PlaybackTableAssets {
   }
 
   /// 校验版本与数据段边界，然后返回共享底层字节的只读视图。
-  static List<Uint8List> decodeSections(
-    Uint8List compressed,
-    String magic,
-    int count,
-  ) {
+  static List<Uint8List> decodeSections(Uint8List compressed, String magic, int count) {
     final bytes = Uint8List.fromList(gzip.decode(compressed));
     var offset = 4 + count * 4;
     if (bytes.length < offset || ascii.decode(bytes.sublist(0, 4)) != magic) {
@@ -51,9 +45,7 @@ abstract final class PlaybackTableAssets {
       if (end <= offset || end > bytes.length) {
         throw FormatException('无效的播放词表区间 $magic#$i');
       }
-      sections.add(
-        Uint8List.sublistView(bytes, offset, end).asUnmodifiableView(),
-      );
+      sections.add(Uint8List.sublistView(bytes, offset, end).asUnmodifiableView());
       offset = end;
     }
     if (offset != bytes.length) throw FormatException('播放词表存在多余数据 $magic');

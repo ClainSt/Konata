@@ -14,16 +14,14 @@ void main() {
           ScannedFileInput(
             relativePath:
                 '$root/[VCB-Studio] 86 -Eighty Six- [${ep.toString().padLeft(2, '0')}][Ma10p_1080p][x265_flac].mkv',
-            fileName:
-                '[VCB-Studio] 86 -Eighty Six- [${ep.toString().padLeft(2, '0')}][Ma10p_1080p][x265_flac].mkv',
+            fileName: '[VCB-Studio] 86 -Eighty Six- [${ep.toString().padLeft(2, '0')}][Ma10p_1080p][x265_flac].mkv',
             fileSize: 1024,
             assetKind: AssetKind.video,
           ),
         // Vol.01 ~ Vol.08 特典视频
         for (var vol = 1; vol <= 8; vol++)
           ScannedFileInput(
-            relativePath:
-                '$root/Vol.0$vol/[VCB-Studio] 86 [NCOP0$vol][Ma10p_1080p].mkv',
+            relativePath: '$root/Vol.0$vol/[VCB-Studio] 86 [NCOP0$vol][Ma10p_1080p].mkv',
             fileName: '[VCB-Studio] 86 [NCOP0$vol][Ma10p_1080p].mkv',
             fileSize: 1024,
             assetKind: AssetKind.video,
@@ -50,16 +48,14 @@ void main() {
         ),
         // 官方广播特典目录样例（AAC 音频格式）
         const ScannedFileInput(
-          relativePath:
-              '$root/[210322] Official Radio Program (aac)/Radio #01.aac',
+          relativePath: '$root/[210322] Official Radio Program (aac)/Radio #01.aac',
           fileName: 'Radio #01.aac',
           fileSize: 1024,
           assetKind: AssetKind.cdAlbum,
         ),
         // 无损特典专辑目录样例（FLAC 与扫图）
         const ScannedFileInput(
-          relativePath:
-              '$root/[210602] 86 Original Soundtrack (flac+webp)/Disc 1/01.flac',
+          relativePath: '$root/[210602] 86 Original Soundtrack (flac+webp)/Disc 1/01.flac',
           fileName: '01.flac',
           fileSize: 1024,
           assetKind: AssetKind.cdAlbum,
@@ -80,10 +76,7 @@ void main() {
         ),
       ];
 
-      final groups = DirectoryGrouper.groupFiles(
-        sourceId: 'src_bd',
-        files: files,
-      );
+      final groups = DirectoryGrouper.groupFiles(sourceId: 'src_bd', files: files);
 
       expect(groups.length, 1);
       expect(groups.first.folderRelativePath, root);
@@ -119,8 +112,7 @@ void main() {
           ScannedFileInput(
             relativePath:
                 '$root/[VCB-Studio] 86 -Eighty Six- [${ep.toString().padLeft(2, '0')}][Ma10p_1080p][x265_flac].mkv',
-            fileName:
-                '[VCB-Studio] 86 -Eighty Six- [${ep.toString().padLeft(2, '0')}][Ma10p_1080p][x265_flac].mkv',
+            fileName: '[VCB-Studio] 86 -Eighty Six- [${ep.toString().padLeft(2, '0')}][Ma10p_1080p][x265_flac].mkv',
             fileSize: 900 * 1024 * 1024,
             assetKind: AssetKind.video,
           ),
@@ -132,8 +124,7 @@ void main() {
           assetKind: AssetKind.video,
         ),
         const ScannedFileInput(
-          relativePath:
-              '$root/SPs/[VCB-Studio] 86 -Eighty Six- [NCOP1][Ma10p_1080p].mkv',
+          relativePath: '$root/SPs/[VCB-Studio] 86 -Eighty Six- [NCOP1][Ma10p_1080p].mkv',
           fileName: '[VCB-Studio] 86 -Eighty Six- [NCOP1][Ma10p_1080p].mkv',
           fileSize: 90 * 1024 * 1024,
           assetKind: AssetKind.video,
@@ -158,44 +149,24 @@ void main() {
         ),
       ];
 
-      final groups = DirectoryGrouper.groupFiles(
-        sourceId: 'src_86',
-        files: files,
-      );
+      final groups = DirectoryGrouper.groupFiles(sourceId: 'src_86', files: files);
       expect(groups.length, 1);
 
       final testDb = openTestScrapeDatabase();
       final repo = testDb.repository;
       await repo.upsertMediaSource(
-        const MediaSource(
-          id: 'src_86',
-          kind: MediaSourceKind.local,
-          label: 'Local',
-          location: 'D:/Anime',
-        ),
+        const MediaSource(id: 'src_86', kind: MediaSourceKind.local, label: 'Local', location: 'D:/Anime'),
       );
 
-      const work = Work(
-        id: 'w_86_persisted',
-        title: '86 -不存在的战区-',
-        scrapeStatus: ScrapeStatus.matched,
-      );
+      const work = Work(id: 'w_86_persisted', title: '86 -不存在的战区-', scrapeStatus: ScrapeStatus.matched);
       await repo.upsertWork(work);
 
       final persister = ScrapeWorkPersister(repo);
-      await persister.syncEpisodesAndVariants(
-        work: work,
-        folder: groups.first,
-        tmdbEpisodes: const [],
-      );
+      await persister.syncEpisodesAndVariants(work: work, folder: groups.first, tmdbEpisodes: const []);
 
       final episodes = await repo.getEpisodesByWork(work.id);
-      final mainEps = episodes
-          .where((e) => e.category == EpisodeCategory.main)
-          .toList();
-      final extraEps = episodes
-          .where((e) => e.category == EpisodeCategory.extra)
-          .toList();
+      final mainEps = episodes.where((e) => e.category == EpisodeCategory.main).toList();
+      final extraEps = episodes.where((e) => e.category == EpisodeCategory.extra).toList();
 
       expect(mainEps.length, 11);
       expect(mainEps.any((e) => e.episodeNumber == 86), isFalse);
@@ -213,12 +184,7 @@ void main() {
       const secondName = '[VCB-Studio] Aチャンネル 01 [1080p][x265_flac].mkv';
       String num(int ep) => ep.toString().padLeft(2, '0');
       ScannedFileInput entry(String path, String name, int size) =>
-          ScannedFileInput(
-            relativePath: '$root/$path',
-            fileName: name,
-            fileSize: size,
-            assetKind: AssetKind.video,
-          );
+          ScannedFileInput(relativePath: '$root/$path', fileName: name, fileSize: size, assetKind: AssetKind.video);
 
       for (final sizes in [(864000000, 60400000), (60400000, 864000000)]) {
         final files = <ScannedFileInput>[
@@ -231,36 +197,20 @@ void main() {
               sizes.$1,
             ),
           entry(specialName, specialName, sizes.$2),
-          for (var ep = 2; ep <= 11; ep++)
-            entry(
-              'SPs/+Aチャンネル #${num(ep)}.mkv',
-              '+Aチャンネル #${num(ep)}.mkv',
-              sizes.$2,
-            ),
+          for (var ep = 2; ep <= 11; ep++) entry('SPs/+Aチャンネル #${num(ep)}.mkv', '+Aチャンネル #${num(ep)}.mkv', sizes.$2),
           for (var disc = 1; disc <= 3; disc++)
             for (var menu = 1; menu <= 2; menu++)
-              entry(
-                'BOX$disc/MENU/MENU${num(menu)}.mkv',
-                'MENU${num(menu)}.mkv',
-                12000000,
-              ),
+              entry('BOX$disc/MENU/MENU${num(menu)}.mkv', 'MENU${num(menu)}.mkv', 12000000),
         ];
-        final groups = groupAndSplitFiles(
-          sourceId: sourceId,
-          files: files,
-        );
+        final groups = groupAndSplitFiles(sourceId: sourceId, files: files);
         final group = groups.singleWhere(
-          (candidate) => candidate.variants.any(
-            (variant) => variant.relativePath == '$root/$originalName',
-          ),
+          (candidate) => candidate.variants.any((variant) => variant.relativePath == '$root/$originalName'),
         );
         expect(group.inventory, isNotNull);
         final otherGroups = groups.where((candidate) => candidate != group);
         for (final candidate in otherGroups) {
           expect(
-            candidate.variants.every(
-              (variant) => variant.fileName.startsWith('MENU'),
-            ),
+            candidate.variants.every((variant) => variant.fileName.startsWith('MENU')),
             isTrue,
             reason:
                 '独立桶只允许光盘菜单：'
@@ -277,95 +227,55 @@ void main() {
             location: 'https://example.invalid/media',
           ),
         );
-        const work = Work(
-          id: 'ord_sp_work',
-          title: 'Aチャンネル',
-          scrapeStatus: ScrapeStatus.matched,
-        );
+        const work = Work(id: 'ord_sp_work', title: 'Aチャンネル', scrapeStatus: ScrapeStatus.matched);
         await repo.upsertWork(work);
         await ScrapeWorkPersister(repo).syncEpisodesAndVariants(
           work: work,
           folder: group,
           tmdbEpisodes: const [],
           bangumiEpisodes: [
-            for (var ep = 1; ep <= 12; ep++)
-              BangumiEpisodeEntry(
-                id: ep,
-                ep: ep.toDouble(),
-                name: '合成正片 ${num(ep)}',
-              ),
+            for (var ep = 1; ep <= 12; ep++) BangumiEpisodeEntry(id: ep, ep: ep.toDouble(), name: '合成正片 ${num(ep)}'),
             for (var ep = 1; ep <= 11; ep++)
-              BangumiEpisodeEntry(
-                id: 100 + ep,
-                ep: ep.toDouble(),
-                type: 1,
-                name: '+Aチャンネル #${num(ep)}',
-              ),
+              BangumiEpisodeEntry(id: 100 + ep, ep: ep.toDouble(), type: 1, name: '+Aチャンネル #${num(ep)}'),
           ],
         );
         for (final candidate in otherGroups) {
-          await ScrapeWorkPersister(repo).syncEpisodesAndVariants(
-            work: work,
-            folder: candidate,
-            tmdbEpisodes: const [],
-          );
+          await ScrapeWorkPersister(
+            repo,
+          ).syncEpisodesAndVariants(work: work, folder: candidate, tmdbEpisodes: const []);
         }
         final episodes = await repo.getEpisodesByWork(work.id);
         final variants = await repo.getVariantsByWork(work.id);
-        final main = episodes
-            .where((episode) => episode.category == EpisodeCategory.main)
-            .toList();
-        expect(
-          main.map((episode) => episode.episodeNumber).toSet(),
-          equals({for (var ep = 1; ep <= 12; ep++) ep}),
-        );
+        final main = episodes.where((episode) => episode.category == EpisodeCategory.main).toList();
+        expect(main.map((episode) => episode.episodeNumber).toSet(), equals({for (var ep = 1; ep <= 12; ep++) ep}));
         final first = main.singleWhere((episode) => episode.episodeNumber == 1);
-        final pickerFiles = variants.where(
-          (variant) => variant.episodeId == first.id,
-        );
-        expect(
-          pickerFiles.map((variant) => variant.fileName),
-          unorderedEquals([originalName, secondName]),
-        );
-        final companion = variants.singleWhere(
-          (variant) => variant.relativePath == '$root/$specialName',
-        );
-        final sp = episodes.singleWhere(
-          (episode) => episode.id == companion.episodeId,
-        );
+        final pickerFiles = variants.where((variant) => variant.episodeId == first.id);
+        expect(pickerFiles.map((variant) => variant.fileName), unorderedEquals([originalName, secondName]));
+        final companion = variants.singleWhere((variant) => variant.relativePath == '$root/$specialName');
+        final sp = episodes.singleWhere((episode) => episode.id == companion.episodeId);
         expect(sp.category, EpisodeCategory.extra);
         expect(sp.extraType, ExtraKind.sp);
         expect(sp.episodeNumber, 1);
-        expect(
-          episodes.where((episode) => episode.extraType == ExtraKind.sp),
-          hasLength(11),
-        );
+        expect(episodes.where((episode) => episode.extraType == ExtraKind.sp), hasLength(11));
         final menuEpisodeIds = {
           for (final episode in episodes)
             if (episode.extraType == ExtraKind.menu) episode.id,
         };
-        final menus = variants.where(
-          (variant) => menuEpisodeIds.contains(variant.episodeId),
-        );
+        final menus = variants.where((variant) => menuEpisodeIds.contains(variant.episodeId));
         expect(
           menus.map((variant) => variant.relativePath),
           unorderedEquals([
             for (var disc = 1; disc <= 3; disc++)
-              for (var menu = 1; menu <= 2; menu++)
-                '$root/BOX$disc/MENU/MENU${num(menu)}.mkv',
+              for (var menu = 1; menu <= 2; menu++) '$root/BOX$disc/MENU/MENU${num(menu)}.mkv',
           ]),
         );
-        expect(
-          variants.map((variant) => variant.id).toSet(),
-          hasLength(files.length),
-        );
+        expect(variants.map((variant) => variant.id).toSet(), hasLength(files.length));
       }
     });
 
     test('ORD-SP 不凭单加号、其他作品的特典或正文加号改类', () {
       final inventory = DirectoryAnalyzer.analyze('Aチャンネル (2011)', [
-        for (final label in ['01', '02', '03'])
-          (path: '[ANK-Raws] Aチャンネル $label.mkv', size: 864000000),
+        for (final label in ['01', '02', '03']) (path: '[ANK-Raws] Aチャンネル $label.mkv', size: 864000000),
         (path: '+Aチャンネル #01.mkv', size: 60400000),
         (path: 'SPs/+无关作品 #02.mkv', size: 60400000),
         (path: 'A+チャンネル #02.mkv', size: 60400000),
@@ -375,21 +285,18 @@ void main() {
       expect(inventory.extras, isNot(contains('A+チャンネル #02.mkv')));
 
       final independent = DirectoryAnalyzer.analyze('+单独作品 (2011)', [
-        for (final label in ['01', '02', '03'])
-          (path: '+单独作品 #$label.mkv', size: 60400000),
+        for (final label in ['01', '02', '03']) (path: '+单独作品 #$label.mkv', size: 60400000),
       ]);
       expect(independent.extras, isEmpty);
       expect(independent.episodes, equals({1, 2, 3}));
 
       final differentTitle = DirectoryAnalyzer.analyze('A+チャンネル (2011)', [
-        for (final label in ['01', '02', '03'])
-          (path: 'A+チャンネル #$label.mkv', size: 60400000),
+        for (final label in ['01', '02', '03']) (path: 'A+チャンネル #$label.mkv', size: 60400000),
         (path: 'SPs/+Aチャンネル #02.mkv', size: 60400000),
         (path: '+Aチャンネル #01.mkv', size: 60400000),
       ]);
       expect(differentTitle.extras, isNot(contains('+Aチャンネル #01.mkv')));
     });
-
 
     test('ORD-SP 不借用另一季的同名特别篇锚点', () async {
       const root = 'Aチャンネル (2011)';
@@ -407,8 +314,7 @@ void main() {
         sourceId: sourceId,
         files: [
           for (var season = 1; season <= 2; season++)
-            for (var e = 1; e <= 3; e++)
-              video('$root/Season $season/Aチャンネル S${num(season)}E${num(e)}.mkv'),
+            for (var e = 1; e <= 3; e++) video('$root/Season $season/Aチャンネル S${num(season)}E${num(e)}.mkv'),
           video(witness),
           video(target),
         ],
@@ -430,34 +336,17 @@ void main() {
           location: 'https://example.invalid/media',
         ),
       );
-      const work = Work(
-        id: 'ord_sp_season_work',
-        title: 'Aチャンネル',
-        scrapeStatus: ScrapeStatus.matched,
-      );
+      const work = Work(id: 'ord_sp_season_work', title: 'Aチャンネル', scrapeStatus: ScrapeStatus.matched);
       await repo.upsertWork(work);
-      await ScrapeWorkPersister(repo).syncEpisodesAndVariants(
-        work: work,
-        folder: group,
-        tmdbEpisodes: const [],
-      );
-      final episodeById = {
-        for (final ep in await repo.getEpisodesByWork(work.id)) ep.id: ep,
-      };
-      final variants = {
-        for (final variant in await repo.getVariantsByWork(work.id))
-          variant.relativePath: variant,
-      };
+      await ScrapeWorkPersister(repo).syncEpisodesAndVariants(work: work, folder: group, tmdbEpisodes: const []);
+      final episodeById = {for (final ep in await repo.getEpisodesByWork(work.id)) ep.id: ep};
+      final variants = {for (final variant in await repo.getVariantsByWork(work.id)) variant.relativePath: variant};
       expect(variants.keys, containsAll([firstMain, secondMain, witness, target]));
       final witnessEpisode = episodeById[variants[witness]!.episodeId];
       expect(witnessEpisode?.category, EpisodeCategory.extra);
       expect(witnessEpisode?.extraType, ExtraKind.sp);
       final targetEpisode = episodeById[variants[target]!.episodeId];
-      expect(
-        targetEpisode?.category,
-        isNot(EpisodeCategory.extra),
-        reason: '第二季未取得独立特典证据，不能借用第一季的同名SP目录',
-      );
+      expect(targetEpisode?.category, isNot(EpisodeCategory.extra), reason: '第二季未取得独立特典证据，不能借用第一季的同名SP目录');
     });
 
     test('TitleNormalizer.expandQueryVariants 生成中英副标题与扩展检索词', () {

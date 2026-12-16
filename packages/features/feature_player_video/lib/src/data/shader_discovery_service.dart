@@ -12,12 +12,7 @@ import 'video_playback_preferences.dart';
 @immutable
 class ShaderImportSource {
   /// 创建着色器导入源描述。
-  const ShaderImportSource({
-    required this.name,
-    this.sourcePath,
-    this.bytes,
-    this.readBytes,
-  });
+  const ShaderImportSource({required this.name, this.sourcePath, this.bytes, this.readBytes});
 
   /// 原始文件名称（含扩展名）。
   final String name;
@@ -65,8 +60,7 @@ class ShaderFileEntry {
   final String name;
 
   @override
-  bool operator ==(Object other) =>
-      other is ShaderFileEntry && other.path == path && other.name == name;
+  bool operator ==(Object other) => other is ShaderFileEntry && other.path == path && other.name == name;
 
   @override
   int get hashCode => Object.hash(path, name);
@@ -76,11 +70,7 @@ class ShaderFileEntry {
 @immutable
 class ShaderDiscoveryState {
   /// 创建着色器目录发现状态快照。
-  const ShaderDiscoveryState({
-    this.directoryPath,
-    this.files = const <ShaderFileEntry>[],
-    this.isScanning = false,
-  });
+  const ShaderDiscoveryState({this.directoryPath, this.files = const <ShaderFileEntry>[], this.isScanning = false});
 
   /// 应用专属着色器目录绝对路径。
   final String? directoryPath;
@@ -92,11 +82,7 @@ class ShaderDiscoveryState {
   final bool isScanning;
 
   /// 生成局部替换后的新状态快照。
-  ShaderDiscoveryState copyWith({
-    String? directoryPath,
-    List<ShaderFileEntry>? files,
-    bool? isScanning,
-  }) {
+  ShaderDiscoveryState copyWith({String? directoryPath, List<ShaderFileEntry>? files, bool? isScanning}) {
     return ShaderDiscoveryState(
       directoryPath: directoryPath ?? this.directoryPath,
       files: files ?? this.files,
@@ -108,11 +94,7 @@ class ShaderDiscoveryState {
 /// 异步着色器目录发现、原子导入与安全删除服务（完全隔离界面线程磁盘遍历）。
 class ShaderDiscoveryService extends ChangeNotifier {
   /// 创建着色器发现服务实例。
-  ShaderDiscoveryService({
-    required this.storageRoot,
-    required this.preferencesStore,
-    this.logStore,
-  });
+  ShaderDiscoveryService({required this.storageRoot, required this.preferencesStore, this.logStore});
 
   /// 跨端存储根目录端口。
   final StorageRootPort storageRoot;
@@ -123,9 +105,7 @@ class ShaderDiscoveryService extends ChangeNotifier {
   /// 可选脱敏结构化诊断日志端口。
   final DiagnosticLogPort? logStore;
 
-  static final RegExp _unsafeShaderNameChars = RegExp(
-    r'[<>:"/\\|?*;\x00-\x1F]',
-  );
+  static final RegExp _unsafeShaderNameChars = RegExp(r'[<>:"/\\|?*;\x00-\x1F]');
 
   ShaderDiscoveryState _state = const ShaderDiscoveryState();
   bool _pendingRefresh = false;
@@ -146,29 +126,20 @@ class ShaderDiscoveryService extends ChangeNotifier {
       _setState(_state.copyWith(isScanning: true));
       try {
         final targetDir = await _ensureUserShadersDir();
-        final files = await PlaybackStoragePaths.discoverShaderFiles(
-          storageRoot,
-        );
+        final files = await PlaybackStoragePaths.discoverShaderFiles(storageRoot);
         if (_disposed) return;
         _setState(
           ShaderDiscoveryState(
             directoryPath: targetDir.path,
             files: List<ShaderFileEntry>.unmodifiable(<ShaderFileEntry>[
-              for (final file in files)
-                ShaderFileEntry(path: file.path, name: p.basename(file.path)),
+              for (final file in files) ShaderFileEntry(path: file.path, name: p.basename(file.path)),
             ]),
             isScanning: false,
           ),
         );
       } catch (error) {
         if (!_disposed) {
-          PlaybackLogHelper.record(
-            logStore,
-            'SHADER',
-            '异步扫描着色器目录失败：$error',
-            isError: true,
-            error: error,
-          );
+          PlaybackLogHelper.record(logStore, 'SHADER', '异步扫描着色器目录失败：$error', isError: true, error: error);
           _setState(_state.copyWith(isScanning: false));
         }
         return;
@@ -190,9 +161,7 @@ class ShaderDiscoveryService extends ChangeNotifier {
   }
 
   /// 校验扩展名并原子写入自定义着色器文件至用户专属着色器目录。
-  Future<ShaderImportResult> importShaderFiles(
-    List<ShaderImportSource> sources,
-  ) async {
+  Future<ShaderImportResult> importShaderFiles(List<ShaderImportSource> sources) async {
     if (sources.isEmpty) {
       return const ShaderImportResult();
     }
@@ -210,10 +179,7 @@ class ShaderDiscoveryService extends ChangeNotifier {
         skippedUnsupported++;
         continue;
       }
-      final stem = rawName
-          .substring(0, dotIdx)
-          .replaceAll(_unsafeShaderNameChars, '_')
-          .trim();
+      final stem = rawName.substring(0, dotIdx).replaceAll(_unsafeShaderNameChars, '_').trim();
       final safeName = '${stem.isEmpty ? 'shader' : stem}$ext';
 
       try {
@@ -235,9 +201,7 @@ class ShaderDiscoveryService extends ChangeNotifier {
         }
 
         final targetPath = p.join(dir.path, safeName);
-        final tempFile = File(
-          '$targetPath.tmp_${DateTime.now().microsecondsSinceEpoch}',
-        );
+        final tempFile = File('$targetPath.tmp_${DateTime.now().microsecondsSinceEpoch}');
         try {
           await tempFile.writeAsBytes(content, flush: true);
           final targetFile = File(targetPath);
@@ -253,13 +217,7 @@ class ShaderDiscoveryService extends ChangeNotifier {
         imported.add(ShaderFileEntry(path: targetPath, name: safeName));
       } catch (error) {
         failedCount++;
-        PlaybackLogHelper.record(
-          logStore,
-          'SHADER',
-          '导入着色器 $rawName 失败：$error',
-          isError: true,
-          error: error,
-        );
+        PlaybackLogHelper.record(logStore, 'SHADER', '导入着色器 $rawName 失败：$error', isError: true, error: error);
       }
     }
 
@@ -293,22 +251,14 @@ class ShaderDiscoveryService extends ChangeNotifier {
       }
       return true;
     } catch (error) {
-      PlaybackLogHelper.record(
-        logStore,
-        'SHADER',
-        '删除着色器失败：$error',
-        isError: true,
-        error: error,
-      );
+      PlaybackLogHelper.record(logStore, 'SHADER', '删除着色器失败：$error', isError: true, error: error);
       return false;
     }
   }
 
   Future<Directory> _ensureUserShadersDir() async {
     final userdataPath = await storageRoot.ensureUserdataDirPath();
-    final dir = Directory(
-      p.join(userdataPath, StoragePathNames.shadersSubdir),
-    );
+    final dir = Directory(p.join(userdataPath, StoragePathNames.shadersSubdir));
     if (!dir.existsSync()) {
       dir.createSync(recursive: true);
     }

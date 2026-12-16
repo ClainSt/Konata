@@ -101,10 +101,8 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
   @override
   void didUpdateWidget(covariant ScanThumbnailCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (scanImageIdentity(oldWidget.variant, oldWidget.source) !=
-            scanImageIdentity(widget.variant, widget.source) ||
-        (oldWidget.workId ?? oldWidget.variant.workId) !=
-            (widget.workId ?? widget.variant.workId) ||
+    if (scanImageIdentity(oldWidget.variant, oldWidget.source) != scanImageIdentity(widget.variant, widget.source) ||
+        (oldWidget.workId ?? oldWidget.variant.workId) != (widget.workId ?? widget.variant.workId) ||
         !identical(oldWidget.scheduler, widget.scheduler)) {
       _cancelActiveTicket();
       _rebuildingThumbnail = false;
@@ -130,11 +128,7 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
   void _onThumbnailDecodeFailure(Uint8List bytes) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !identical(_thumbBytes, bytes)) return;
-      widget.scheduler.rejectThumbnail(
-        variant: widget.variant,
-        source: widget.source,
-        bytes: bytes,
-      );
+      widget.scheduler.rejectThumbnail(variant: widget.variant, source: widget.source, bytes: bytes);
       setState(() {
         _thumbBytes = null;
         if (!_rebuildingThumbnail) {
@@ -187,9 +181,7 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
     final v = widget.variant;
     final thumbBytes = _thumbBytes;
     final subLine = ScanDisplayFormatter.formatBytes(v.fileSize);
-    final displayTitle =
-        (widget.displayTitleOverride != null &&
-            widget.displayTitleOverride!.trim().isNotEmpty)
+    final displayTitle = (widget.displayTitleOverride != null && widget.displayTitleOverride!.trim().isNotEmpty)
         ? widget.displayTitleOverride!.trim()
         : ScanDisplayFormatter.stripExtension(v.fileName);
 
@@ -197,9 +189,7 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
         ? KonataTheme.cinemaObsidian.withValues(alpha: 0.62)
         : p.softFill;
 
-    final motionDuration = KonataOverlayStyle.reduced(context)
-        ? Duration.zero
-        : KonataTheme.motionFast;
+    final motionDuration = KonataOverlayStyle.reduced(context) ? Duration.zero : KonataTheme.motionFast;
 
     final frame = AnimatedContainer(
       duration: motionDuration,
@@ -207,18 +197,10 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
       decoration: BoxDecoration(
         borderRadius: KonataTheme.borderRadiusCard,
         border: Border.all(
-          color: _hovered
-              ? KonataPlaybackTokens.activeGlassBorder(p)
-              : KonataPlaybackTokens.glassBorder(p),
+          color: _hovered ? KonataPlaybackTokens.activeGlassBorder(p) : KonataPlaybackTokens.glassBorder(p),
           width: 1,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: KonataPlaybackTokens.shadowColor(p),
-            blurRadius: 12,
-            offset: const Offset(0, 5),
-          ),
-        ],
+        boxShadow: [BoxShadow(color: KonataPlaybackTokens.shadowColor(p), blurRadius: 12, offset: const Offset(0, 5))],
       ),
       child: ClipRRect(
         borderRadius: KonataTheme.borderRadiusTile,
@@ -248,13 +230,8 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
                       : const _ScanPlaceholder(),
                 ),
               ),
-              if (widget.showSeriesSharedBadge &&
-                  v.assetScope == SupplementaryAssetScope.seriesShared)
-                const Positioned(
-                  top: 6,
-                  left: 6,
-                  child: _MiniTag(label: '系列共用'),
-                ),
+              if (widget.showSeriesSharedBadge && v.assetScope == SupplementaryAssetScope.seriesShared)
+                const Positioned(top: 6, left: 6, child: _MiniTag(label: '系列共用')),
               if (widget.galleryOverlayCaption) ...[
                 if (widget.pageIndex != null)
                   Positioned(
@@ -265,17 +242,11 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
                         opacity: _hovered ? 0.0 : 0.92,
                         duration: motionDuration,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
                             color: KonataTheme.scrimBlackDense,
                             borderRadius: KonataTheme.borderRadiusChipSm,
-                            border: Border.all(
-                              color: KonataTheme.overlayWhiteBorder,
-                              width: 0.7,
-                            ),
+                            border: Border.all(color: KonataTheme.overlayWhiteBorder, width: 0.7),
                           ),
                           child: Text(
                             '#${widget.pageIndex.toString().padLeft(2, '0')}',
@@ -304,12 +275,7 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
                           gradient: LinearGradient(
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              KonataTheme.cinemaObsidian.withValues(
-                                alpha: 0.88,
-                              ),
-                            ],
+                            colors: [Colors.transparent, KonataTheme.cinemaObsidian.withValues(alpha: 0.88)],
                           ),
                         ),
                         child: Column(
@@ -352,9 +318,7 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
     final Widget content = widget.galleryOverlayCaption
         ? KonataTooltip(
             message: v.relativePath,
-            triggerMode: widget.onLongPressInfo == null
-                ? null
-                : TooltipTriggerMode.manual,
+            triggerMode: widget.onLongPressInfo == null ? null : TooltipTriggerMode.manual,
             child: frame,
           )
         : Column(
@@ -368,9 +332,7 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
                 style: KonataTheme.detailTextStyle(
                   palette: p,
                   color: (widget.onDarkBackdrop || p.isDark)
-                      ? (_hovered
-                            ? KonataTheme.pureWhite
-                            : KonataTheme.overlayWhiteTextStrong)
+                      ? (_hovered ? KonataTheme.pureWhite : KonataTheme.overlayWhiteTextStrong)
                       : p.textPrimary,
                   fontSize: KonataTheme.fontSizeBodyXs,
                   fontWeight: FontWeight.w600,
@@ -383,9 +345,7 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
                   maxLines: 1,
                   style: KonataTheme.detailTextStyle(
                     palette: p,
-                    color: (widget.onDarkBackdrop || p.isDark)
-                        ? KonataTheme.overlayWhiteTextSub
-                        : p.textSecondary,
+                    color: (widget.onDarkBackdrop || p.isDark) ? KonataTheme.overlayWhiteTextSub : p.textSecondary,
                     fontSize: KonataTheme.fontSizeCaptionXs,
                     fontWeight: FontWeight.w400,
                   ),
@@ -404,9 +364,7 @@ class _ScanThumbnailCardState extends State<ScanThumbnailCard> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           onLongPress: widget.onLongPressInfo,
-          child: widget.fillAvailableWidth
-              ? content
-              : SizedBox(width: widget.cardWidth, child: content),
+          child: widget.fillAvailableWidth ? content : SizedBox(width: widget.cardWidth, child: content),
         ),
       ),
     );
@@ -419,13 +377,7 @@ class _ScanPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return Center(
-      child: Icon(
-        Icons.collections_outlined,
-        size: 30,
-        color: p.textMuted.withValues(alpha: 0.72),
-      ),
-    );
+    return Center(child: Icon(Icons.collections_outlined, size: 30, color: p.textMuted.withValues(alpha: 0.72)));
   }
 }
 
@@ -441,19 +393,12 @@ class _MiniTag extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2),
       decoration: BoxDecoration(
         color: KonataPlaybackTokens.glassSurface(p),
-        border: Border.all(
-          color: KonataPlaybackTokens.glassBorder(p),
-          width: 0.8,
-        ),
+        border: Border.all(color: KonataPlaybackTokens.glassBorder(p), width: 0.8),
         borderRadius: KonataTheme.borderRadiusChip,
       ),
       child: Text(
         label,
-        style: TextStyle(
-          color: p.textPrimary,
-          fontSize: KonataTheme.fontSizeBadge,
-          fontWeight: FontWeight.w600,
-        ),
+        style: TextStyle(color: p.textPrimary, fontSize: KonataTheme.fontSizeBadge, fontWeight: FontWeight.w600),
       ),
     );
   }

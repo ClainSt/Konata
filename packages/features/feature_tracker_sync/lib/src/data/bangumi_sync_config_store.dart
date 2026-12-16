@@ -29,23 +29,16 @@ final class BangumiSyncConfigStore {
   final BangumiOAuthSessionStore? oauthSession;
   final String? localOAuthClientId;
 
-  static String localOAuthSecretKey(String clientId) =>
-      'feature_tracker_sync.bangumi.local_oauth_app.$clientId';
+  static String localOAuthSecretKey(String clientId) => 'feature_tracker_sync.bangumi.local_oauth_app.$clientId';
 
   /// 不读取密钥内容至界面，仅返回是否已配置。
   Future<bool> hasLocalOAuthSecret() async {
     final id = localOAuthClientId;
     if (id == null) return true;
     try {
-      return (await _secureStorage.read(
-            localOAuthSecretKey(id),
-          ))?.trim().isNotEmpty ??
-          false;
+      return (await _secureStorage.read(localOAuthSecretKey(id)))?.trim().isNotEmpty ?? false;
     } catch (_, stack) {
-      Error.throwWithStackTrace(
-        const BangumiLocalCredentialUnavailable(),
-        stack,
-      );
+      Error.throwWithStackTrace(const BangumiLocalCredentialUnavailable(), stack);
     }
   }
 
@@ -68,23 +61,20 @@ final class BangumiSyncConfigStore {
   static const String patStorageKey = 'feature_tracker_sync.bangumi.pat';
 
   /// `SyncMetaDao` 中保存鉴权失效标记的键名（绝不写入凭据明文）。
-  static const String authInvalidMetaKey =
-      'feature_tracker_sync.bangumi.auth_invalid';
+  static const String authInvalidMetaKey = 'feature_tracker_sync.bangumi.auth_invalid';
 
   /// `SyncMetaDao` 中保存已脱敏鉴权提示文案的键名。
-  static const String authErrorMetaKey =
-      'feature_tracker_sync.bangumi.auth_error';
+  static const String authErrorMetaKey = 'feature_tracker_sync.bangumi.auth_error';
 
   /// `ScopedPrefsStore` 中的类型安全配置分片。
-  static final TypedPrefsSlice<BangumiSyncConfig> configSlice =
-      TypedPrefsSlice<BangumiSyncConfig>(
-        namespace: 'feature_tracker_sync.bangumi',
-        schemaVersion: 1,
-        syncPolicy: SyncPolicy.portable,
-        defaultValue: const BangumiSyncConfig(),
-        decode: (json, _) => BangumiSyncConfig.fromJson(json),
-        encode: (config) => config.toJson(),
-      );
+  static final TypedPrefsSlice<BangumiSyncConfig> configSlice = TypedPrefsSlice<BangumiSyncConfig>(
+    namespace: 'feature_tracker_sync.bangumi',
+    schemaVersion: 1,
+    syncPolicy: SyncPolicy.portable,
+    defaultValue: const BangumiSyncConfig(),
+    decode: (json, _) => BangumiSyncConfig.fromJson(json),
+    encode: (config) => config.toJson(),
+  );
 
   final ScopedPrefsStore _scopedPrefs;
   final SecureStoragePort _secureStorage;
@@ -106,22 +96,13 @@ final class BangumiSyncConfigStore {
     final session = oauthSession;
     if (session != null) {
       try {
-        final token = await session.accessToken(
-          loadClientSecret: _loadClientSecret!,
-        );
+        final token = await session.accessToken(loadClientSecret: _loadClientSecret!);
         if (token != null) return token;
       } on BangumiOAuthException catch (error) {
         if (!error.retryable) {
-          throw BangumiAuthException(
-            statusCode: error.statusCode ?? 401,
-            message: 'Bangumi 网页授权需要重新登录或检查应用配置',
-          );
+          throw BangumiAuthException(statusCode: error.statusCode ?? 401, message: 'Bangumi 网页授权需要重新登录或检查应用配置');
         }
-        throw BangumiApiException(
-          statusCode: error.statusCode,
-          message: 'Bangumi 网页授权暂时无法续期',
-          retryable: true,
-        );
+        throw BangumiApiException(statusCode: error.statusCode, message: 'Bangumi 网页授权暂时无法续期', retryable: true);
       }
     }
     return readLegacyToken();
@@ -134,10 +115,7 @@ final class BangumiSyncConfigStore {
       raw = await _secureStorage.read(patStorageKey);
     } catch (_, stack) {
       // 原始存储异常可能包含令牌，业务层仅接收安全的本机故障类型。
-      Error.throwWithStackTrace(
-        const BangumiLocalCredentialUnavailable(),
-        stack,
-      );
+      Error.throwWithStackTrace(const BangumiLocalCredentialUnavailable(), stack);
     }
     final trimmed = raw?.trim();
     if (trimmed == null || trimmed.isEmpty) {
@@ -172,8 +150,7 @@ final class BangumiSyncConfigStore {
   }
 
   /// 队列所属的本机账号编号。负值表示退出时存在无法确定归属的旧队列。
-  static const String queueAccountMetaKey =
-      'feature_tracker_sync.bangumi.queue_account';
+  static const String queueAccountMetaKey = 'feature_tracker_sync.bangumi.queue_account';
 
   int? readQueueAccountId() {
     final entry = _syncMetaDao.get(queueAccountMetaKey);
@@ -187,11 +164,7 @@ final class BangumiSyncConfigStore {
     if (accountId == null) {
       _syncMetaDao.delete(queueAccountMetaKey);
     } else {
-      _syncMetaDao.put(
-        queueAccountMetaKey,
-        accountId.toString(),
-        updatedAtMs: updatedAtMs,
-      );
+      _syncMetaDao.put(queueAccountMetaKey, accountId.toString(), updatedAtMs: updatedAtMs);
     }
   }
 
@@ -200,23 +173,13 @@ final class BangumiSyncConfigStore {
     final rawFlag = _syncMetaDao.get(authInvalidMetaKey)?.value;
     final authInvalid = rawFlag == '1' || rawFlag == 'true';
     final rawErr = _syncMetaDao.get(authErrorMetaKey)?.value;
-    final authError = rawErr != null && rawErr.trim().isNotEmpty
-        ? rawErr.trim()
-        : null;
+    final authError = rawErr != null && rawErr.trim().isNotEmpty ? rawErr.trim() : null;
     return (authInvalid: authInvalid, authError: authError);
   }
 
   /// 写入鉴权失效标记与脱敏提示，绝不写入任何 PAT 内容。
-  void writeAuthState({
-    required bool authInvalid,
-    String? authError,
-    required int updatedAtMs,
-  }) {
-    _syncMetaDao.put(
-      authInvalidMetaKey,
-      authInvalid ? '1' : '0',
-      updatedAtMs: updatedAtMs,
-    );
+  void writeAuthState({required bool authInvalid, String? authError, required int updatedAtMs}) {
+    _syncMetaDao.put(authInvalidMetaKey, authInvalid ? '1' : '0', updatedAtMs: updatedAtMs);
     if (!authInvalid || authError == null || authError.trim().isEmpty) {
       _syncMetaDao.delete(authErrorMetaKey);
       return;

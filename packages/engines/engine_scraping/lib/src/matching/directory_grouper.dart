@@ -1,19 +1,16 @@
-import 'package:engine_sources/engine_sources.dart' show ScannedFileEntry;
+import 'package:engine_sources/engine_sources.dart' show ScannedFileEntry, SourcePathRules;
 
 import '../models/episode.dart';
 import '../models/media_variant.dart';
 import '../models/work.dart';
 import '../parsing/bdrip_parser.dart';
+import '../scraping/cloud_media_file_classifier.dart';
 import '../scraping/directory_analyzer.dart';
 import '../scraping/match_difficulty_classifier.dart';
-import 'supplementary_folder_rules.dart';
 
 /// 连续正片序列防误降级保护：当仅命中弱特典词（如 `Recap`/`Special`/`総集編`）
 /// 且集号正好填补同目录连续正片序列缺口或紧接末尾时，保留为正片。
-bool shouldRestoreWeakExtraToMain(
-  ParsedBdripRelease parsed,
-  Set<int> strongMainEpisodes,
-) {
+bool shouldRestoreWeakExtraToMain(ParsedBdripRelease parsed, Set<int> strongMainEpisodes) {
   if (!parsed.isWeakExtra) return false;
   final ep = parsed.episode;
   if (ep == null || ep <= 0 || strongMainEpisodes.length < 3) return false;
@@ -131,10 +128,8 @@ class GroupedWorkFolder {
     final analyzed = inventory;
     if (analyzed != null) return analyzed;
     final main = [
-      for (final episode in mainEpisodeNumbers)
-        LogicalItem('e::$episode', cleanTitle, episode, seasonHint),
-      if (mainEpisodeNumbers.isEmpty && variants.isNotEmpty)
-        LogicalItem('f:main', cleanTitle, null, seasonHint),
+      for (final episode in mainEpisodeNumbers) LogicalItem('e::$episode', cleanTitle, episode, seasonHint),
+      if (mainEpisodeNumbers.isEmpty && variants.isNotEmpty) LogicalItem('f:main', cleanTitle, null, seasonHint),
     ];
     final shape = mainEpisodeNumbers.length >= 2
         ? WorkShape.series
@@ -194,8 +189,7 @@ class GroupedWorkFolder {
   final MatchDifficulty matchDifficulty;
 
   /// 从文件夹或文件名提取的显式 Bangumi ID（盲测或失效回退时屏蔽）。
-  int? get explicitBangumiId =>
-      ignoreExplicitTmdb ? null : inventory?.bangumiId;
+  int? get explicitBangumiId => ignoreExplicitTmdb ? null : inventory?.bangumiId;
 
   /// 当目录存在正片集号（或已识别为 TV 剧集）且未显式标记为电影或覆写媒体类型时，
   /// TMDB 候选检索仅锁定 `/search/tv`，避免同名冷门电影（如无背景图条目）污染结果。
@@ -273,26 +267,16 @@ typedef ScannedFileInput = ScannedFileEntry;
 class DirectoryGrouper {
   const DirectoryGrouper._();
 
-  static final RegExp _movieMarkerPattern = RegExp(
-    r'\b(?:movie|film|theatrical)\b|剧场版|劇場版',
-    caseSensitive: false,
-  );
+  static final RegExp _movieMarkerPattern = RegExp(r'\b(?:movie|film|theatrical)\b|剧场版|劇場版', caseSensitive: false);
 
   /// 从 `.nfo` 文本提取显式 TMDB ID 与媒体类型。
-  static ({int? tmdbId, TmdbMediaType? mediaType}) parseNfoText(
-    String nfoContent,
-  ) {
+  static ({int? tmdbId, TmdbMediaType? mediaType}) parseNfoText(String nfoContent) {
     final lower = nfoContent.toLowerCase();
     final isMovie = lower.contains('<movie');
     final isTv = lower.contains('<tvshow');
-    final type = isMovie
-        ? TmdbMediaType.movie
-        : (isTv ? TmdbMediaType.tv : null);
+    final type = isMovie ? TmdbMediaType.movie : (isTv ? TmdbMediaType.tv : null);
 
-    final direct = RegExp(
-      r'<tmdbid>\s*(\d+)\s*</tmdbid>',
-      caseSensitive: false,
-    ).firstMatch(nfoContent);
+    final direct = RegExp(r'<tmdbid>\s*(\d+)\s*</tmdbid>', caseSensitive: false).firstMatch(nfoContent);
     if (direct != null) {
       return (tmdbId: int.tryParse(direct.group(1)!), mediaType: type);
     }
@@ -321,21 +305,16 @@ class DirectoryGrouper {
     }
 
     final buckets = <String, List<ScannedFileInput>>{};
-    final hasRootVideo =
-        rawBuckets['']?.any((f) => f.assetKind == AssetKind.video) ?? false;
+    final hasRootVideo = rawBuckets['']?.any((f) => f.assetKind == AssetKind.video) ?? false;
     final videoFolderKeys = rawBuckets.entries
-        .where(
-          (e) =>
-              e.key.isNotEmpty &&
-              e.value.any((f) => f.assetKind == AssetKind.video),
-        )
+        .where((e) => e.key.isNotEmpty && e.value.any((f) => f.assetKind == AssetKind.video))
         .map((e) => e.key)
         .toSet();
 
     for (final entry in rawBuckets.entries) {
       if (entry.key.isNotEmpty &&
           !videoFolderKeys.contains(entry.key) &&
-          SupplementaryFolderRules.isAudioOrScanPath(entry.key)) {
+          SourcePathRules.isAudioOrScanPath(entry.key)) {
         final ancestor = _findNearestAncestorFolder(entry.key, videoFolderKeys);
         if (ancestor != null) {
           buckets.putIfAbsent(ancestor, () => []).addAll(entry.value);
@@ -351,9 +330,7 @@ class DirectoryGrouper {
 
     final result = <GroupedWorkFolder>[];
     for (final entry in buckets.entries) {
-      final videoFiles = entry.value
-          .where((e) => e.assetKind == AssetKind.video)
-          .toList();
+      final videoFiles = entry.value.where((e) => e.assetKind == AssetKind.video).toList();
       if (videoFiles.isEmpty) continue;
 
       final folderPath = entry.key;
@@ -413,9 +390,7 @@ class DirectoryGrouper {
       }
 
       final mainEpisodeSet = <int>{...strongMainEps};
-      var effectiveMainCount = parsedVideos
-          .where((p) => p.category == EpisodeCategory.main)
-          .length;
+      var effectiveMainCount = parsedVideos.where((p) => p.category == EpisodeCategory.main).length;
       ParsedBdripRelease? singleMainCandidate;
       for (final p in parsedVideos) {
         if (p.category == EpisodeCategory.main) {
@@ -437,17 +412,12 @@ class DirectoryGrouper {
 
       final sortedMainEps = mainEpisodeSet.toList()..sort();
       final resolvedSeasonHint =
-          folderHint.season ??
-          (mainSeasons.length == 1 && mainSeasons.first > 1
-              ? mainSeasons.first
-              : null);
+          folderHint.season ?? (mainSeasons.length == 1 && mainSeasons.first > 1 ? mainSeasons.first : null);
 
       final isMovieHint =
           explicitType == TmdbMediaType.movie ||
           _movieMarkerPattern.hasMatch(folderName) ||
-          (effectiveMainCount == 1 &&
-              singleMainCandidate != null &&
-              singleMainCandidate.episode == null);
+          (effectiveMainCount == 1 && singleMainCandidate != null && singleMainCandidate.episode == null);
 
       result.add(
         GroupedWorkFolder(
@@ -469,17 +439,13 @@ class DirectoryGrouper {
   }
 
   static String _resolveWorkFolder(String relativePath) {
-    final segments = relativePath
-        .replaceAll('\\', '/')
-        .split('/')
-        .where((s) => s.isNotEmpty)
-        .toList();
+    final segments = relativePath.replaceAll('\\', '/').split('/').where((s) => s.isNotEmpty).toList();
     if (segments.length <= 1) return '';
     final parentSegments = segments.sublist(0, segments.length - 1);
 
     var firstSuppIndex = -1;
     for (var i = 1; i < parentSegments.length; i++) {
-      if (SupplementaryFolderRules.isSupplementarySegment(parentSegments[i])) {
+      if (CloudMediaFileClassifier.isSupplementarySegment(parentSegments[i])) {
         firstSuppIndex = i;
         break;
       }
@@ -488,17 +454,13 @@ class DirectoryGrouper {
       return parentSegments.sublist(0, firstSuppIndex).join('/');
     }
 
-    while (parentSegments.length > 1 &&
-        SupplementaryFolderRules.isSupplementarySegment(parentSegments.last)) {
+    while (parentSegments.length > 1 && CloudMediaFileClassifier.isSupplementarySegment(parentSegments.last)) {
       parentSegments.removeLast();
     }
     return parentSegments.join('/');
   }
 
-  static String? _findNearestAncestorFolder(
-    String folderPath,
-    Set<String> candidates,
-  ) {
+  static String? _findNearestAncestorFolder(String folderPath, Set<String> candidates) {
     if (folderPath.isEmpty) return null;
     final parts = folderPath.split('/');
     for (var len = parts.length - 1; len >= 1; len--) {

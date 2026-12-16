@@ -35,10 +35,7 @@ final class HostWorkManageDialogs implements WorkManageDialogPort {
   }
 
   @override
-  Future<bool> showSourceFilesReviewDialog(
-    Object platformContext, {
-    required WorkId workId,
-  }) {
+  Future<bool> showSourceFilesReviewDialog(Object platformContext, {required WorkId workId}) {
     final context = platformContext as BuildContext;
     return _withWork(
       context,
@@ -74,10 +71,7 @@ final class HostWorkManageDialogs implements WorkManageDialogPort {
         ),
       );
       if (outcome != null && outcome.followUpComplete && context.mounted) {
-        showKonataToast(
-          context,
-          '已并入「${outcome.targetWork.title}」（迁移 ${outcome.movedVariantCount} 个文件）',
-        );
+        showKonataToast(context, '已并入「${outcome.targetWork.title}」（迁移 ${outcome.movedVariantCount} 个文件）');
       }
       return outcome != null;
     });
@@ -95,10 +89,7 @@ final class HostWorkManageDialogs implements WorkManageDialogPort {
   ) async {
     if (!context.mounted) return false;
     final container = ProviderScope.containerOf(context, listen: false);
-    final subscription = container.listen(
-      detail.workDetailControllerProvider(workId),
-      (_, _) {},
-    );
+    final subscription = container.listen(detail.workDetailControllerProvider(workId), (_, _) {});
     try {
       final controller = subscription.read();
       if (controller.isLoading) {
@@ -122,11 +113,7 @@ final class HostWorkManageDialogs implements WorkManageDialogPort {
         showKonataToast(context, '无法加载作品信息', isError: true);
         return false;
       }
-      return await open(
-        controller,
-        bundle,
-        container.read(detail.detailManagedImageLoaderProvider),
-      );
+      return await open(controller, bundle, container.read(detail.detailManagedImageLoaderProvider));
     } finally {
       subscription.close();
     }

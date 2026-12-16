@@ -16,15 +16,10 @@ abstract final class KonataOverlayStyle {
   static const Curve exitCurve = Curves.easeInCubic;
   static const double initialScale = .97;
 
-  static const BorderRadius dialogCorners = BorderRadius.all(
-    Radius.circular(dialogRadius),
-  );
-  static const BorderRadius menuCorners = BorderRadius.all(
-    Radius.circular(menuRadius),
-  );
+  static const BorderRadius dialogCorners = BorderRadius.all(Radius.circular(dialogRadius));
+  static const BorderRadius menuCorners = BorderRadius.all(Radius.circular(menuRadius));
 
-  static bool reduced(BuildContext context) =>
-      MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  static bool reduced(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
   static AnimationStyle animationStyle(BuildContext context) => reduced(context)
       ? AnimationStyle.noAnimation
@@ -42,46 +37,29 @@ abstract final class KonataOverlayStyle {
     Color? borderColor,
     bool bottomSheet = false,
   }) {
-    final edge = BorderSide(
-      color: borderColor ?? KonataTheme.glassDialogBorder(palette),
-      width: 1,
-    );
+    final edge = BorderSide(color: borderColor ?? KonataTheme.glassDialogBorder(palette), width: 1);
     return BoxDecoration(
       gradient: KonataTheme.opticalSheenGradient(
         palette,
         baseColor: surfaceColor ?? KonataTheme.glassDialogSurface(palette),
       ),
       borderRadius: corners,
-      border: bottomSheet
-          ? Border(top: edge, left: edge, right: edge)
-          : Border.fromBorderSide(edge),
+      border: bottomSheet ? Border(top: edge, left: edge, right: edge) : Border.fromBorderSide(edge),
     );
   }
 
   static List<BoxShadow> shadows(KonataPalette palette) => [
-    BoxShadow(
-      color: KonataTheme.glassDialogShadow(palette),
-      blurRadius: 28,
-      offset: const Offset(0, 10),
-    ),
+    BoxShadow(color: KonataTheme.glassDialogShadow(palette), blurRadius: 28, offset: const Offset(0, 10)),
   ];
 
   /// 只缩放真实浮层，不改变锚点、路由命中范围或内容测量约束。
-  static Widget scalePanel(
-    BuildContext context, {
-    required Widget child,
-    Alignment alignment = Alignment.center,
-  }) {
+  static Widget scalePanel(BuildContext context, {required Widget child, Alignment alignment = Alignment.center}) {
     final route = ModalRoute.of(context);
-    final animation = route is PopupRoute && !reduced(context)
-        ? route.animation
-        : null;
+    final animation = route is PopupRoute && !reduced(context) ? route.animation : null;
     return ScaleTransition(
       alignment: alignment,
       scale:
-          animation
-              ?.drive(CurveTween(curve: enterCurve))
-              .drive(Tween<double>(begin: initialScale, end: 1)) ??
+          animation?.drive(CurveTween(curve: enterCurve)).drive(Tween<double>(begin: initialScale, end: 1)) ??
           const AlwaysStoppedAnimation<double>(1),
       child: child,
     );

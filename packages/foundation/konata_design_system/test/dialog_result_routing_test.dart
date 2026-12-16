@@ -37,13 +37,7 @@ void main() {
         nav.pop(false);
         if (status == '已关闭') await tester.pumpAndSettle();
       } else if (status == '被覆盖') {
-        unawaited(
-          nav.push(
-            PageRouteBuilder<void>(
-              pageBuilder: (_, _, _) => const Scaffold(body: Text('上层页面')),
-            ),
-          ),
-        );
+        unawaited(nav.push(PageRouteBuilder<void>(pageBuilder: (_, _, _) => const Scaffold(body: Text('上层页面')))));
         await tester.pumpAndSettle();
       }
       completeKonataDialog(dialog, true);

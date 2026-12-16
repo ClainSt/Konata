@@ -13,13 +13,7 @@ Future<DetailTestHarness> _prepare() async {
   final repo = h.repository;
   final time = DateTime(2026);
   await repo.upsertSeriesGroup(
-    SeriesGroup(
-      id: 'old',
-      title: '原系列',
-      rootFolderHint: '收藏/原系列',
-      createdAt: time,
-      updatedAt: time,
-    ),
+    SeriesGroup(id: 'old', title: '原系列', rootFolderHint: '收藏/原系列', createdAt: time, updatedAt: time),
   );
   for (final member in [_a, _b]) {
     await repo.upsertWork(
@@ -50,13 +44,7 @@ void main() {
       switch (change) {
         case '新增成员':
           await repo.upsertWork(
-            const Work(
-              id: 'c',
-              title: '新增成员',
-              seriesId: 'old',
-              seriesOrder: 3,
-              seriesLocked: true,
-            ),
+            const Work(id: 'c', title: '新增成员', seriesId: 'old', seriesOrder: 3, seriesLocked: true),
           );
         case '改系列名':
           await repo.upsertSeriesGroup(group.copyWith(title: '新系列名'));
@@ -82,10 +70,7 @@ void main() {
       } else {
         await expectLater(save, throwsStateError);
         expect(bus.revision, revision);
-        expect(
-          (await repo.findSeriesGroupById('old'))?.title,
-          change == '改系列名' ? '新系列名' : '原系列',
-        );
+        expect((await repo.findSeriesGroupById('old'))?.title, change == '改系列名' ? '新系列名' : '原系列');
         if (change == '新增成员') {
           expect((await repo.findWorkById('c'))?.seriesId, 'old');
         }
@@ -130,11 +115,7 @@ void main() {
     final ctrl = h.createController(const WorkId.trusted('a'));
     final bus = h.databases.library.engine.changeBus;
     final revision = bus.revision;
-    await ctrl.saveSeriesGroupConfig(
-      seriesId: 'old',
-      title: '改名',
-      members: const [_a, _b],
-    );
+    await ctrl.saveSeriesGroupConfig(seriesId: 'old', title: '改名', members: const [_a, _b]);
     final group = await repo.findSeriesGroupById('old');
     expect(group?.title, '改名');
     expect(group?.rootFolderHint, '收藏/原系列');
@@ -149,10 +130,7 @@ void main() {
     expect(await repo.findSeriesGroupById('old'), isNull);
     final group = (await repo.getAllSeriesGroups()).single;
     expect(group.title, '新系列');
-    expect(
-      (await repo.getWorksBySeries(group.id)).map((w) => w.id),
-      unorderedEquals(['a', 'b']),
-    );
+    expect((await repo.getWorksBySeries(group.id)).map((w) => w.id), unorderedEquals(['a', 'b']));
   });
 
   test('新建系列不能复用仍有其他成员的旧系列编号', () async {
@@ -161,16 +139,9 @@ void main() {
     final ctrl = h.createController(const WorkId.trusted('a'));
     final id = ScrapeWorkPersister.deterministicId('manual_series::a');
     await repo.upsertSeriesGroup(
-      SeriesGroup(
-        id: id,
-        title: '另一个系列',
-        createdAt: DateTime(2025),
-        updatedAt: DateTime(2025),
-      ),
+      SeriesGroup(id: id, title: '另一个系列', createdAt: DateTime(2025), updatedAt: DateTime(2025)),
     );
-    await repo.upsertWork(
-      Work(id: 'c', title: '第三部', seriesId: id, seriesLocked: true),
-    );
+    await repo.upsertWork(Work(id: 'c', title: '第三部', seriesId: id, seriesLocked: true));
     await ctrl.saveSeriesGroupConfig(title: '新系列', members: const [_a]);
     expect((await repo.findSeriesGroupById(id))?.title, '另一个系列');
     expect((await repo.findWorkById('c'))?.seriesId, id);
@@ -189,9 +160,7 @@ void main() {
           title: '新系列',
           members: [
             _a,
-            invalid == '重复成员'
-                ? _a
-                : const SeriesMemberEdit(workId: 'gone', order: 2, label: '失效'),
+            invalid == '重复成员' ? _a : const SeriesMemberEdit(workId: 'gone', order: 2, label: '失效'),
           ],
         ),
         throwsStateError,

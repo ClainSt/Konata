@@ -40,10 +40,7 @@ final class ProcessFixtureVault implements SecureStoragePort {
     if (mode == 'pause') {
       stdout.writeln('STAGED');
       await stdout.flush();
-      final input = await stdin
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .first;
+      final input = await stdin.transform(utf8.decoder).transform(const LineSplitter()).first;
       if (input != 'resume') throw StateError('无效测试握手');
     }
   }
@@ -90,9 +87,7 @@ Future<void> main(List<String> args) async {
     final repository = WebDavSyncConfigRepository(
       scopedPrefs: ScopedPrefsStore(db),
       secureStorage: vault,
-      storageRoot: journal
-          ? PortableStorageRootService(overrideRootPath: root.path)
-          : null,
+      storageRoot: journal ? PortableStorageRootService(overrideRootPath: root.path) : null,
     );
     if (mode == 'corrupt') {
       db.scopedPrefs.upsert(
@@ -108,16 +103,12 @@ Future<void> main(List<String> args) async {
     }
     if (mode == 'inspect' || mode == 'inspect-fail-delete') {
       final config = await repository.load();
-      final slots = await vault.readAllWithPrefix(
-        WebDavSyncConfigRepository.passwordSecretKey,
-      );
+      final slots = await vault.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey);
       // 输出仅含已知合成夹具的匹配结果及槽数，不输出凭据明文。
       stdout.writeln(
         jsonEncode({
           'address': config.baseUrl,
-          'matches':
-              config.password ==
-              'fixture-${Uri.parse(config.baseUrl).pathSegments.last}',
+          'matches': config.password == 'fixture-${Uri.parse(config.baseUrl).pathSegments.last}',
           'slots': slots.length,
         }),
       );
@@ -130,12 +121,7 @@ Future<void> main(List<String> args) async {
       _ => throw ArgumentError('未知测试阶段'),
     };
     try {
-      await repository.save(
-        WebDavSyncConfig(
-          baseUrl: 'https://fixture.invalid/$label',
-          password: 'fixture-$label',
-        ),
-      );
+      await repository.save(WebDavSyncConfig(baseUrl: 'https://fixture.invalid/$label', password: 'fixture-$label'));
     } on WebDavConfigSaveException catch (error) {
       if (mode == 'pause' && error.requiresReload) {
         stdout.writeln('CONFLICT');

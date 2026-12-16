@@ -26,9 +26,6 @@ abstract final class ScanDisplayFormatter {
     if (raw.length <= 32 && !raw.contains('][') && !raw.contains('_')) {
       return raw;
     }
-    return raw
-        .replaceAll('][', ']\u200B[')
-        .replaceAll('_', '_\u200B')
-        .replaceAll('.', '.\u200B');
+    return raw.replaceAll('][', ']\u200B[').replaceAll('_', '_\u200B').replaceAll('.', '.\u200B');
   }
 }

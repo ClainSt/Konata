@@ -71,9 +71,7 @@ class MediaTechParser {
     caseSensitive: false,
   );
 
-  static final RegExp _crcRegex = RegExp(
-    r'\[[0-9A-Fa-f]{8}\]|\([0-9A-Fa-f]{8}\)',
-  );
+  static final RegExp _crcRegex = RegExp(r'\[[0-9A-Fa-f]{8}\]|\([0-9A-Fa-f]{8}\)');
 
   /// 仅当位于场景串尾部且前置技术字段或点号分词时剥离 `-Group` 无括号尾缀（如 `-Shiniori`）。
   static final RegExp _trailingSceneGroupRegex = RegExp(
@@ -103,11 +101,7 @@ class MediaTechParser {
 
     var stripped = stem.replaceAll(_crcRegex, ' ');
     final hadTechTail =
-        resolution != null ||
-        videoCodec != null ||
-        audioCodec != null ||
-        sourceTag != null ||
-        bitDepth != null;
+        resolution != null || videoCodec != null || audioCodec != null || sourceTag != null || bitDepth != null;
     if (hadTechTail && _trailingSceneGroupRegex.hasMatch(stripped)) {
       stripped = stripped.replaceFirst(_trailingSceneGroupRegex, '');
     }
@@ -125,16 +119,15 @@ class MediaTechParser {
   }
 
   /// 仅解析技术规格字段而不执行整串剥离替换（供调用方不读取 `strippedText` 时跳过昂贵正则替换）。
-  static ParsedMediaTechSpecs parseSpecsOnly(String stem) =>
-      ParsedMediaTechSpecs(
-        resolution: _parseResolution(stem),
-        videoCodec: _parseVideoCodec(stem),
-        bitDepth: _parseBitDepth(stem),
-        audioCodec: _parseAudioCodec(stem),
-        dynamicRange: _parseDynamicRange(stem),
-        mediaSourceTag: _parseSourceTag(stem),
-        strippedText: '',
-      );
+  static ParsedMediaTechSpecs parseSpecsOnly(String stem) => ParsedMediaTechSpecs(
+    resolution: _parseResolution(stem),
+    videoCodec: _parseVideoCodec(stem),
+    bitDepth: _parseBitDepth(stem),
+    audioCodec: _parseAudioCodec(stem),
+    dynamicRange: _parseDynamicRange(stem),
+    mediaSourceTag: _parseSourceTag(stem),
+    strippedText: '',
+  );
 
   /// 短路探测文本是否包含任一核心技术参数，同时返回剥离技术标签后的残余文本（供括号块纯技术判定与集号预处理复用）。
   static ({bool hasSpec, String strippedText}) stripTechTokens(String stem) {
@@ -156,9 +149,7 @@ class MediaTechParser {
   /// 若无括号 Scene 文件名末尾存在 `-Group`（前置技术标识），提取发布组名。
   static String? extractTrailingSceneGroup(String stem) {
     final hasTech =
-        _resolutionRegex.hasMatch(stem) ||
-        _videoCodecRegex.hasMatch(stem) ||
-        _sourceTagRegex.hasMatch(stem);
+        _resolutionRegex.hasMatch(stem) || _videoCodecRegex.hasMatch(stem) || _sourceTagRegex.hasMatch(stem);
     if (!hasTech) return null;
     final match = _trailingSceneGroupRegex.firstMatch(stem.trim());
     if (match == null) return null;
@@ -192,11 +183,7 @@ class MediaTechParser {
     final m = _bitDepthRegex.firstMatch(text);
     if (m == null) return null;
     final raw = m.group(1)!.toLowerCase().replaceAll(_bitDepthCompact, '');
-    if (raw == 'hi10p' ||
-        raw == 'hi10' ||
-        raw == 'ma10p' ||
-        raw == '10bpp' ||
-        raw.contains('p10')) {
+    if (raw == 'hi10p' || raw == 'hi10' || raw == 'ma10p' || raw == '10bpp' || raw.contains('p10')) {
       return '10bit';
     }
     if (raw == 'ma12p' || raw == '12bpp' || raw.contains('p12')) {
@@ -214,9 +201,7 @@ class MediaTechParser {
     if (raw == 'LPCM' || raw == 'PCM') return 'PCM';
     if (raw.startsWith('FLAC')) return 'FLAC';
     if (raw.startsWith('AAC')) return 'AAC';
-    if (raw.startsWith('EAC3') ||
-        raw.startsWith('E-AC-3') ||
-        raw.startsWith('DDP')) {
+    if (raw.startsWith('EAC3') || raw.startsWith('E-AC-3') || raw.startsWith('DDP')) {
       return 'DD+';
     }
     if (raw == 'AC-3' || raw == 'AC3') return 'AC3';

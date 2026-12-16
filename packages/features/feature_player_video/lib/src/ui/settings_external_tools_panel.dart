@@ -49,12 +49,10 @@ class SettingsExternalToolsPanel extends ConsumerStatefulWidget {
   final Future<String?> Function({String? dialogTitle})? pickExecutableFile;
 
   @override
-  ConsumerState<SettingsExternalToolsPanel> createState() =>
-      _SettingsExternalToolsPanelState();
+  ConsumerState<SettingsExternalToolsPanel> createState() => _SettingsExternalToolsPanelState();
 }
 
-class _SettingsExternalToolsPanelState
-    extends ConsumerState<SettingsExternalToolsPanel> {
+class _SettingsExternalToolsPanelState extends ConsumerState<SettingsExternalToolsPanel> {
   static const double _rowControlHeight = 40.0;
 
   final TextEditingController _mpvController = TextEditingController();
@@ -70,47 +68,32 @@ class _SettingsExternalToolsPanelState
   DesktopExternalPlayerStore? _resolvePlayerStore() {
     if (widget.externalPlayerStore != null) return widget.externalPlayerStore;
     final deps = ref.read(featurePlayerVideoDependenciesProvider);
-    return deps.externalPlayerStore ??
-        SqliteDesktopExternalPlayerStore(deps.databases.userState.engine);
+    return deps.externalPlayerStore ?? SqliteDesktopExternalPlayerStore(deps.databases.userState.engine);
   }
 
   DesktopRelayGateway? _resolveRelayGateway() =>
-      widget.desktopRelayGateway ??
-      ref.read(featurePlayerVideoDependenciesProvider).desktopRelayGateway;
+      widget.desktopRelayGateway ?? ref.read(featurePlayerVideoDependenciesProvider).desktopRelayGateway;
 
   VideoPlaybackPreferencesStore _resolvePrefsStore() =>
-      widget.preferencesStore ??
-      ref.read(videoPlaybackPreferencesStoreProvider);
+      widget.preferencesStore ?? ref.read(videoPlaybackPreferencesStoreProvider);
 
-  UrlOpenerPort _resolveUrlOpener() =>
-      widget.urlOpener ??
-      ref.read(featurePlayerVideoDependenciesProvider).urlOpener;
+  UrlOpenerPort _resolveUrlOpener() => widget.urlOpener ?? ref.read(featurePlayerVideoDependenciesProvider).urlOpener;
 
   Future<String?> Function({String? dialogTitle})? _resolveExePicker() =>
-      widget.pickExecutableFile ??
-      ref.read(featurePlayerVideoDependenciesProvider).pickExecutableFile;
+      widget.pickExecutableFile ?? ref.read(featurePlayerVideoDependenciesProvider).pickExecutableFile;
 
   ({int port, bool skipGuide}) _audioRelayPrefs() {
-    final reader = ref
-        .read(featurePlayerVideoDependenciesProvider)
-        .readAudioRelayPreferences;
+    final reader = ref.read(featurePlayerVideoDependenciesProvider).readAudioRelayPreferences;
     final legacy = _resolvePrefsStore().read().skipFoobarBeefwebGuidePrompt;
     final prefs = reader?.call();
-    return (
-      port: prefs?.port ?? FoobarBeefwebConfig.defaultPort,
-      skipGuide: (prefs?.skipGuide ?? false) || legacy,
-    );
+    return (port: prefs?.port ?? FoobarBeefwebConfig.defaultPort, skipGuide: (prefs?.skipGuide ?? false) || legacy);
   }
 
   void _saveAudioRelayPrefs({int? port, bool? skipGuide}) {
-    final writer = ref
-        .read(featurePlayerVideoDependenciesProvider)
-        .writeAudioRelayPreferences;
+    final writer = ref.read(featurePlayerVideoDependenciesProvider).writeAudioRelayPreferences;
     writer?.call(port: port, skipGuide: skipGuide);
     if (skipGuide != null) {
-      _resolvePrefsStore().setSkipFoobarBeefwebGuidePrompt(
-        writer == null && skipGuide,
-      );
+      _resolvePrefsStore().setSkipFoobarBeefwebGuidePrompt(writer == null && skipGuide);
     }
   }
 
@@ -158,9 +141,7 @@ class _SettingsExternalToolsPanelState
       _mpvController.text = mpvCfg?.executablePath ?? '';
       _potController.text = potCfg?.executablePath ?? '';
       _audioController.text = audioCfg?.executablePath ?? '';
-      _preferredVideoKind = (potCfg?.isDefault == true)
-          ? ExternalPlayerKind.potplayer
-          : ExternalPlayerKind.mpv;
+      _preferredVideoKind = (potCfg?.isDefault == true) ? ExternalPlayerKind.potplayer : ExternalPlayerKind.mpv;
     });
     if (_showFoobarSection && _audioController.text.trim().isNotEmpty) {
       await _probeBeefweb(persist: false);
@@ -200,10 +181,7 @@ class _SettingsExternalToolsPanelState
     _autoSaveTimer?.cancel();
     _autoSaveTimer = Timer(const Duration(milliseconds: 400), () async {
       await _persistNow();
-      if (mounted &&
-          probeAudio &&
-          _showFoobarSection &&
-          _audioController.text.trim().isNotEmpty) {
+      if (mounted && probeAudio && _showFoobarSection && _audioController.text.trim().isNotEmpty) {
         await _probeBeefweb(persist: false);
       }
     });
@@ -217,10 +195,7 @@ class _SettingsExternalToolsPanelState
     }
   }
 
-  Future<void> _browseExeFor(
-    TextEditingController controller,
-    String title,
-  ) async {
+  Future<void> _browseExeFor(TextEditingController controller, String title) async {
     final picker = _resolveExePicker();
     if (picker == null) {
       if (mounted) {
@@ -235,9 +210,7 @@ class _SettingsExternalToolsPanelState
       if (identical(controller, _audioController)) _probeSnapshot = null;
     });
     await _persistNow();
-    if (mounted &&
-        identical(controller, _audioController) &&
-        _showFoobarSection) {
+    if (mounted && identical(controller, _audioController) && _showFoobarSection) {
       await _probeBeefweb(persist: false);
     }
   }
@@ -264,9 +237,7 @@ class _SettingsExternalToolsPanelState
         return;
       }
       final snap = await relay.probeAudioPlayerStatus(beefwebPort: port);
-      if (mounted &&
-          path == _audioController.text.trim() &&
-          portText == _beefwebPortController.text.trim()) {
+      if (mounted && path == _audioController.text.trim() && portText == _beefwebPortController.text.trim()) {
         setState(() => _probeSnapshot = snap);
       }
     } catch (_) {
@@ -279,9 +250,7 @@ class _SettingsExternalToolsPanelState
   }
 
   Future<void> _openBeefwebDownload() async {
-    final opened = await _resolveUrlOpener().openExternalUrl(
-      Uri.parse(FoobarBeefwebConfig.officialDownloadUrl),
-    );
+    final opened = await _resolveUrlOpener().openExternalUrl(Uri.parse(FoobarBeefwebConfig.officialDownloadUrl));
     if (!opened && mounted) {
       showKonataToast(context, '无法打开官方组件页，请重试', isError: true);
     }
@@ -317,14 +286,8 @@ class _SettingsExternalToolsPanelState
                 ),
                 trailing: KonataSegmentedCapsule<ExternalPlayerKind>(
                   options: const [
-                    KonataSegmentOption(
-                      value: ExternalPlayerKind.mpv,
-                      label: 'MPV',
-                    ),
-                    KonataSegmentOption(
-                      value: ExternalPlayerKind.potplayer,
-                      label: 'PotPlayer',
-                    ),
+                    KonataSegmentOption(value: ExternalPlayerKind.mpv, label: 'MPV'),
+                    KonataSegmentOption(value: ExternalPlayerKind.potplayer, label: 'PotPlayer'),
                   ],
                   selected: _preferredVideoKind,
                   onChanged: (next) {
@@ -342,22 +305,18 @@ class _SettingsExternalToolsPanelState
                 controlHeight: _rowControlHeight,
                 onChanged: (_) => _scheduleSave(),
                 onSubmitted: (_) => unawaited(_persistNow()),
-                onBrowse: () =>
-                    unawaited(_browseExeFor(_mpvController, '选择 MPV 可执行文件')),
+                onBrowse: () => unawaited(_browseExeFor(_mpvController, '选择 MPV 可执行文件')),
               ),
               const SizedBox(height: 16),
               _ExternalPathFieldRow(
                 controller: _potController,
                 label: 'PotPlayer 可执行文件路径',
-                hintText:
-                    r'C:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe',
+                hintText: r'C:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe',
                 icon: Icons.ondemand_video_rounded,
                 controlHeight: _rowControlHeight,
                 onChanged: (_) => _scheduleSave(),
                 onSubmitted: (_) => unawaited(_persistNow()),
-                onBrowse: () => unawaited(
-                  _browseExeFor(_potController, '选择 PotPlayer 可执行文件'),
-                ),
+                onBrowse: () => unawaited(_browseExeFor(_potController, '选择 PotPlayer 可执行文件')),
               ),
             ],
           ),
@@ -374,15 +333,10 @@ class _SettingsExternalToolsPanelState
                 stackedTrailingAlignment: Alignment.centerLeft,
                 leading: const _CardHeaderBlock(
                   title: '外部音频播放器',
-                  subtitle:
-                      '可指定 foobar2000 等外部程序播放 CD 音轨；配合 foo_beefweb 组件即可支持 WebDAV 分轨展开、继承进度与跨轨回写',
+                  subtitle: '可指定 foobar2000 等外部程序播放 CD 音轨；配合 foo_beefweb 组件即可支持 WebDAV 分轨展开、继承进度与跨轨回写',
                 ),
                 trailing: showFoobarSection
-                    ? _FoobarStatusPill(
-                        badge: status.badge,
-                        label: status.badgeLabel,
-                        isLoading: _probing,
-                      )
+                    ? _FoobarStatusPill(badge: status.badge, label: status.badgeLabel, isLoading: _probing)
                     : const SizedBox.shrink(),
               ),
               const SizedBox(height: 16),
@@ -397,9 +351,7 @@ class _SettingsExternalToolsPanelState
                   _scheduleSave(probeAudio: true);
                 },
                 onSubmitted: (_) => unawaited(_persistNow()),
-                onBrowse: () => unawaited(
-                  _browseExeFor(_audioController, '选择外部音频播放器可执行文件'),
-                ),
+                onBrowse: () => unawaited(_browseExeFor(_audioController, '选择外部音频播放器可执行文件')),
               ),
               if (showFoobarSection) ...[
                 Padding(
@@ -427,11 +379,7 @@ class _SettingsExternalToolsPanelState
                       const SizedBox(height: 3),
                       Text(
                         status.detailText,
-                        style: TextStyle(
-                          color: p.textMuted,
-                          fontSize: KonataTheme.fontSizeCaption,
-                          height: 1.4,
-                        ),
+                        style: TextStyle(color: p.textMuted, fontSize: KonataTheme.fontSizeCaption, height: 1.4),
                       ),
                     ],
                   ),
@@ -443,9 +391,7 @@ class _SettingsExternalToolsPanelState
                       SizedBox(
                         width: 112,
                         child: KonataSoftTextField(
-                          key: const ValueKey(
-                            'settings_foobar_beefweb_port_field',
-                          ),
+                          key: const ValueKey('settings_foobar_beefweb_port_field'),
                           controller: _beefwebPortController,
                           hintText: FoobarBeefwebConfig.defaultPort.toString(),
                           prefixIcon: Icons.lan_outlined,
@@ -461,9 +407,7 @@ class _SettingsExternalToolsPanelState
                         ),
                       ),
                       KonataPillButton.secondary(
-                        key: const ValueKey(
-                          'settings_foobar_beefweb_retest_button',
-                        ),
+                        key: const ValueKey('settings_foobar_beefweb_retest_button'),
                         label: _probing ? '检测中…' : '检测连接',
                         icon: Icons.sync_rounded,
                         compact: true,
@@ -471,9 +415,7 @@ class _SettingsExternalToolsPanelState
                         onPressed: _probing ? null : _probeBeefweb,
                       ),
                       KonataPillButton.secondary(
-                        key: const ValueKey(
-                          'settings_foobar_beefweb_download_button',
-                        ),
+                        key: const ValueKey('settings_foobar_beefweb_download_button'),
                         label: '前往官方组件页下载',
                         icon: Icons.open_in_browser_rounded,
                         compact: true,
@@ -520,36 +462,20 @@ class _CardHeaderBlock extends StatelessWidget {
       children: [
         Text(
           title,
-          style: TextStyle(
-            color: p.textPrimary,
-            fontSize: KonataTheme.fontSizeTitleSm,
-            fontWeight: FontWeight.w600,
-          ),
+          style: TextStyle(color: p.textPrimary, fontSize: KonataTheme.fontSizeTitleSm, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 4),
         Text(
           subtitle,
-          style: TextStyle(
-            color: p.textSecondary,
-            fontSize: KonataTheme.fontSizeBodyXs,
-            height: 1.4,
-          ),
+          style: TextStyle(color: p.textSecondary, fontSize: KonataTheme.fontSizeBodyXs, height: 1.4),
         ),
       ],
     );
   }
 }
 
-({
-  FoobarComponentState state,
-  KonataBadgeColors badge,
-  String badgeLabel,
-  String detailText,
-})
-_resolveFoobarStatusVisual(
-  KonataPalette p,
-  FoobarComponentStatusSnapshot? snap,
-) {
+({FoobarComponentState state, KonataBadgeColors badge, String badgeLabel, String detailText})
+_resolveFoobarStatusVisual(KonataPalette p, FoobarComponentStatusSnapshot? snap) {
   final state = snap?.state ?? FoobarComponentState.unconfigured;
   final port = snap?.port ?? FoobarBeefwebConfig.defaultPort;
   return switch (state) {
@@ -587,11 +513,7 @@ _resolveFoobarStatusVisual(
 }
 
 class _FoobarStatusPill extends StatelessWidget {
-  const _FoobarStatusPill({
-    required this.badge,
-    required this.label,
-    required this.isLoading,
-  });
+  const _FoobarStatusPill({required this.badge, required this.label, required this.isLoading});
 
   final KonataBadgeColors badge;
   final String label;
@@ -661,11 +583,7 @@ class _ExternalPathFieldRow extends StatelessWidget {
       children: [
         Text(
           label,
-          style: TextStyle(
-            color: p.textSecondary,
-            fontSize: KonataTheme.fontSizeBodyXs,
-            fontWeight: FontWeight.w500,
-          ),
+          style: TextStyle(color: p.textSecondary, fontSize: KonataTheme.fontSizeBodyXs, fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 6),
         Row(
@@ -682,11 +600,7 @@ class _ExternalPathFieldRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            KonataPillButton.secondary(
-              label: '浏览',
-              height: controlHeight,
-              onPressed: onBrowse,
-            ),
+            KonataPillButton.secondary(label: '浏览', height: controlHeight, onPressed: onBrowse),
           ],
         ),
       ],

@@ -63,12 +63,9 @@ final class FeatureScanViewerDependencies {
 }
 
 /// 扫图画廊业务包核心依赖注入 Provider（必须由宿主壳在顶层 `ProviderScope` 中覆写）。
-final featureScanViewerDependenciesProvider =
-    Provider<FeatureScanViewerDependencies>((ref) {
-      throw UnimplementedError(
-        'featureScanViewerDependenciesProvider 必须由宿主启动壳覆盖注入',
-      );
-    });
+final featureScanViewerDependenciesProvider = Provider<FeatureScanViewerDependencies>((ref) {
+  throw UnimplementedError('featureScanViewerDependenciesProvider 必须由宿主启动壳覆盖注入');
+});
 
 /// 扫图三级按源并发微缩图调度器 Provider（随容器释放自动中止在途流）。
 final scanThumbnailSchedulerProvider = Provider<ScanThumbnailScheduler>((ref) {

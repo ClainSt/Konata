@@ -2,11 +2,7 @@ import 'package:engine_scraping/engine_scraping.dart' hide TitleNormalizer;
 import 'package:engine_scraping/src/parsing/title_normalizer.dart';
 import 'package:test/test.dart';
 
-Map<String, Object?> _asset(
-  String id,
-  String relativePath, {
-  int size = 500 * 1024 * 1024,
-}) => {
+Map<String, Object?> _asset(String id, String relativePath, {int size = 500 * 1024 * 1024}) => {
   'id': id,
   'relative_path': relativePath,
   'name': relativePath.split('/').last,
@@ -18,24 +14,12 @@ void main() {
     test('folds width, multiplication signs, Roman numerals, katakana, and traditional Chinese', () {
       expect(TitleNormalizer.foldForMatching('SPY×FAMILY'), TitleNormalizer.foldForMatching('Spy x Family'));
       expect(TitleNormalizer.foldForMatching('SPY✕FAMILY'), TitleNormalizer.foldForMatching('SPY✖FAMILY'));
-      expect(
-        DirectoryAnalyzer.normalize('ＳＰＹ×ＦＡＭＩＬＹ'),
-        DirectoryAnalyzer.normalize('Spy x Family'),
-      );
+      expect(DirectoryAnalyzer.normalize('ＳＰＹ×ＦＡＭＩＬＹ'), DirectoryAnalyzer.normalize('Spy x Family'));
 
       expect(TitleNormalizer.foldForMatching('魔法少女奈葉Ⅴ'), TitleNormalizer.foldForMatching('魔法少女奈叶V'));
-      expect(
-        DirectoryAnalyzer.normalize('サクラ大戦Ⅳ'),
-        DirectoryAnalyzer.normalize('さくら大戦IV'),
-      );
-      expect(
-        DirectoryAnalyzer.normalize('ドラえもん 劇場版'),
-        DirectoryAnalyzer.normalize('どらえもん 剧场版'),
-      );
-      expect(
-        DirectoryAnalyzer.normalize('ヴァイオレット・エヴァーガーデン'),
-        DirectoryAnalyzer.normalize('ゔぁいおれっと・えゔぁーがーでん'),
-      );
+      expect(DirectoryAnalyzer.normalize('サクラ大戦Ⅳ'), DirectoryAnalyzer.normalize('さくら大戦IV'));
+      expect(DirectoryAnalyzer.normalize('ドラえもん 劇場版'), DirectoryAnalyzer.normalize('どらえもん 剧场版'));
+      expect(DirectoryAnalyzer.normalize('ヴァイオレット・エヴァーガーデン'), DirectoryAnalyzer.normalize('ゔぁいおれっと・えゔぁーがーでん'));
 
       const pairs = [
         ('進擊の巨人', '进击の巨人'),
@@ -46,10 +30,7 @@ void main() {
       ];
       for (final (trad, simp) in pairs) {
         expect(TitleNormalizer.toSimplified(trad), simp);
-        expect(
-          DirectoryAnalyzer.normalize(trad),
-          DirectoryAnalyzer.normalize(simp),
-        );
+        expect(DirectoryAnalyzer.normalize(trad), DirectoryAnalyzer.normalize(simp));
       }
     });
 
@@ -58,10 +39,7 @@ void main() {
         PersonalFilenameParser.normalizeIdentity('進擊の巨人'),
         isNot(equals(PersonalFilenameParser.normalizeIdentity('进击の巨人'))),
       );
-      expect(
-        PersonalFilenameParser.normalizeIdentity('Mob Psycho 100 (2016) {tmdb-67075}'),
-        'mobpsycho100',
-      );
+      expect(PersonalFilenameParser.normalizeIdentity('Mob Psycho 100 (2016) {tmdb-67075}'), 'mobpsycho100');
     });
   });
 
@@ -79,11 +57,7 @@ void main() {
         ('[Sub][Work_Title][NCED][01][1080p].mkv', 'NCED'),
       ];
       for (final (name, expectedType) in samples) {
-        expect(
-          CloudMediaFileClassifier.classifyAsset('', name, 'video', videoCount: 20),
-          'extra',
-          reason: name,
-        );
+        expect(CloudMediaFileClassifier.classifyAsset('', name, 'video', videoCount: 20), 'extra', reason: name);
         expect(
           CloudMediaAssetPresentation.extraType({'name': name, 'relative_path': name}),
           expectedType,
@@ -92,16 +66,28 @@ void main() {
       }
 
       // 目录已包含正片剧集时（即便缺失 1..3 话），绝不将 `[SP][01..03]` 提升为正片。
-      final inv = DirectoryAnalyzer.analyze(
-        'SD_Gundam_Sangokuden',
-        [
-          (path: '[Koeisub][SD_Gundam_Sangokuden_Brave_Battle_Warriors][04][BDrip][X264_FLAC][11111111].mkv', size: 400 * 1024 * 1024),
-          (path: '[Koeisub][SD_Gundam_Sangokuden_Brave_Battle_Warriors][05][BDrip][X264_FLAC][22222222].mkv', size: 400 * 1024 * 1024),
-          (path: '[Koeisub][SD_Gundam_Sangokuden_Brave_Battle_Warriors][SP][01][BDrip][X264_FLAC][D62003DA].mkv', size: 400 * 1024 * 1024),
-          (path: '[Koeisub][SD_Gundam_Sangokuden_Brave_Battle_Warriors][SP][02][BDrip][X264_FLAC][AABB1122].mkv', size: 400 * 1024 * 1024),
-          (path: '[Koeisub][SD_Gundam_Sangokuden_Brave_Battle_Warriors][SP][03][BDrip][X264_FLAC][CCDD3344].mkv', size: 400 * 1024 * 1024),
-        ],
-      );
+      final inv = DirectoryAnalyzer.analyze('SD_Gundam_Sangokuden', [
+        (
+          path: '[Koeisub][SD_Gundam_Sangokuden_Brave_Battle_Warriors][04][BDrip][X264_FLAC][11111111].mkv',
+          size: 400 * 1024 * 1024,
+        ),
+        (
+          path: '[Koeisub][SD_Gundam_Sangokuden_Brave_Battle_Warriors][05][BDrip][X264_FLAC][22222222].mkv',
+          size: 400 * 1024 * 1024,
+        ),
+        (
+          path: '[Koeisub][SD_Gundam_Sangokuden_Brave_Battle_Warriors][SP][01][BDrip][X264_FLAC][D62003DA].mkv',
+          size: 400 * 1024 * 1024,
+        ),
+        (
+          path: '[Koeisub][SD_Gundam_Sangokuden_Brave_Battle_Warriors][SP][02][BDrip][X264_FLAC][AABB1122].mkv',
+          size: 400 * 1024 * 1024,
+        ),
+        (
+          path: '[Koeisub][SD_Gundam_Sangokuden_Brave_Battle_Warriors][SP][03][BDrip][X264_FLAC][CCDD3344].mkv',
+          size: 400 * 1024 * 1024,
+        ),
+      ]);
       expect(inv.main.map((e) => e.episode).toList(), [4, 5]);
       expect(inv.extras, hasLength(3));
 
@@ -115,14 +101,8 @@ void main() {
       ]);
       expect(split, hasLength(2));
       final tvCluster = split.singleWhere((c) => c.inventory.shape == WorkShape.series);
-      expect(
-        tvCluster.assignments.where((a) => a.category == 'main').map((a) => a.episode).toList(),
-        [1, 4],
-      );
-      expect(
-        tvCluster.assignments.where((a) => a.category == 'extra').map((a) => a.assetId).toSet(),
-        {'sp1', 'sp2'},
-      );
+      expect(tvCluster.assignments.where((a) => a.category == 'main').map((a) => a.episode).toList(), [1, 4]);
+      expect(tvCluster.assignments.where((a) => a.category == 'extra').map((a) => a.assetId).toSet(), {'sp1', 'sp2'});
     });
 
     test('classifies bundled [13(OAD)], [11(OAD)], [13 (OVA)], [13(SP)], [13(Special)] as extra', () {
@@ -134,16 +114,8 @@ void main() {
         ('[VCB-Studio] Sample Series [13(Special)][Ma10p_1080p].mkv', 'SP'),
       ];
       for (final (name, expectedType) in bundledSamples) {
-        expect(
-          CloudMediaFileClassifier.classifyAsset('', name, 'video', videoCount: 13),
-          'extra',
-          reason: name,
-        );
-        expect(
-          CloudMediaFileClassifier.isStrongSupplementary('', name),
-          isTrue,
-          reason: name,
-        );
+        expect(CloudMediaFileClassifier.classifyAsset('', name, 'video', videoCount: 13), 'extra', reason: name);
+        expect(CloudMediaFileClassifier.isStrongSupplementary('', name), isTrue, reason: name);
         expect(
           CloudMediaAssetPresentation.extraType({'name': name, 'relative_path': name}),
           expectedType,
@@ -151,20 +123,14 @@ void main() {
         );
       }
 
-      final invS1 = DirectoryAnalyzer.analyze(
-        '新妹魔王的契约者',
-        [
-          for (var i = 1; i <= 12; i++)
-            (
-              path: '[VCB-Studio] Shinmai Maou no Testament [${i.toString().padLeft(2, '0')}][Ma10p_1080p].mkv',
-              size: 400 * 1024 * 1024,
-            ),
+      final invS1 = DirectoryAnalyzer.analyze('新妹魔王的契约者', [
+        for (var i = 1; i <= 12; i++)
           (
-            path: '[VCB-Studio] Shinmai Maou no Testament [13(OAD)][Ma10p_1080p].mkv',
-            size: 450 * 1024 * 1024,
+            path: '[VCB-Studio] Shinmai Maou no Testament [${i.toString().padLeft(2, '0')}][Ma10p_1080p].mkv',
+            size: 400 * 1024 * 1024,
           ),
-        ],
-      );
+        (path: '[VCB-Studio] Shinmai Maou no Testament [13(OAD)][Ma10p_1080p].mkv', size: 450 * 1024 * 1024),
+      ]);
       expect(invS1.main, hasLength(12));
       expect(invS1.extras, ['[VCB-Studio] Shinmai Maou no Testament [13(OAD)][Ma10p_1080p].mkv']);
     });
@@ -172,8 +138,7 @@ void main() {
 
   group('Problem 8 & 12: MV, MenuEX, and Japanese BD contextual extras', () {
     test('classifies MV tags, Music/ & MV/ dirs as MV and MenuEX as MENU', () {
-      const mvPath =
-          'Music/[220601] Ubugoe/BDRip/Ubugoe [MV][BDRip 1920x804 HEVC-10bit AAC].mkv';
+      const mvPath = 'Music/[220601] Ubugoe/BDRip/Ubugoe [MV][BDRip 1920x804 HEVC-10bit AAC].mkv';
       expect(
         CloudMediaFileClassifier.classifyAsset(
           'Music/[220601] Ubugoe/BDRip',
@@ -203,13 +168,7 @@ void main() {
         }),
         'MV',
       );
-      expect(
-        CloudMediaAssetPresentation.extraType({
-          'name': 'Theme.mkv',
-          'relative_path': 'MV/Theme.mkv',
-        }),
-        'MV',
-      );
+      expect(CloudMediaAssetPresentation.extraType({'name': 'Theme.mkv', 'relative_path': 'MV/Theme.mkv'}), 'MV');
       expect(
         CloudMediaAssetPresentation.extraType({
           'name': '[VCB-Studio] Accel World [MenuEX1][1080p].mkv',
@@ -233,71 +192,62 @@ void main() {
       expect(split, isEmpty);
     });
 
-    test('keeps Japanese BD stage greetings, cast talk, guides, prologue, gathering, eyecatch, and documents as extras', () {
-      const gundam00Extras = [
-        '[AI-Raws] 劇場版 機動戦士ガンダム00 PROLOGUE TO THE MOVIE (BD HEVC 1920x1080 FLAC).mkv',
-        "[AI-Raws] 劇場版 機動戦士ガンダム00 Supporter's Gathering 2010 (BD HEVC 1920x1080 FLAC).mkv",
-        '[AI-Raws] 劇場版 機動戦士ガンダム00 TVシリーズガイド (BD HEVC 1920x1080 FLAC).mkv',
-        '[AI-Raws] 劇場版 機動戦士ガンダム00 キャストトークショー (BD HEVC 1920x1080 FLAC).mkv',
-        '[AI-Raws] 劇場版 機動戦士ガンダム00 初日舞台挨拶 (BD HEVC 1920x1080 FLAC).mkv',
-        '[AI-Raws] 劇場版 機動戦士ガンダム00 オーディオコメンタリー (BD HEVC 1920x1080 FLAC).mkv',
-      ];
-      for (final file in gundam00Extras) {
-        expect(
-          CloudMediaFileClassifier.classifyAsset('', file, 'video', videoCount: 7),
-          'extra',
-          reason: file,
-        );
-      }
+    test(
+      'keeps Japanese BD stage greetings, cast talk, guides, prologue, gathering, eyecatch, and documents as extras',
+      () {
+        const gundam00Extras = [
+          '[AI-Raws] 劇場版 機動戦士ガンダム00 PROLOGUE TO THE MOVIE (BD HEVC 1920x1080 FLAC).mkv',
+          "[AI-Raws] 劇場版 機動戦士ガンダム00 Supporter's Gathering 2010 (BD HEVC 1920x1080 FLAC).mkv",
+          '[AI-Raws] 劇場版 機動戦士ガンダム00 TVシリーズガイド (BD HEVC 1920x1080 FLAC).mkv',
+          '[AI-Raws] 劇場版 機動戦士ガンダム00 キャストトークショー (BD HEVC 1920x1080 FLAC).mkv',
+          '[AI-Raws] 劇場版 機動戦士ガンダム00 初日舞台挨拶 (BD HEVC 1920x1080 FLAC).mkv',
+          '[AI-Raws] 劇場版 機動戦士ガンダム00 オーディオコメンタリー (BD HEVC 1920x1080 FLAC).mkv',
+        ];
+        for (final file in gundam00Extras) {
+          expect(CloudMediaFileClassifier.classifyAsset('', file, 'video', videoCount: 7), 'extra', reason: file);
+        }
 
-      final gundam00Split = MultiWorkSplitter.split(
-        '机动战士高达00 先驱者的觉醒 (2010)',
-        [
+        final gundam00Split = MultiWorkSplitter.split('机动战士高达00 先驱者的觉醒 (2010)', [
           _asset('movie', '[AI-Raws] 劇場版 機動戦士ガンダム00 -A wakening of the Trailblazer- (BD HEVC 1920x1080 FLAC).mkv'),
-          for (var i = 0; i < gundam00Extras.length; i++)
-            _asset('ex$i', gundam00Extras[i], size: 400 * 1024 * 1024),
-        ],
-      );
-      expect(gundam00Split, isEmpty);
+          for (var i = 0; i < gundam00Extras.length; i++) _asset('ex$i', gundam00Extras[i], size: 400 * 1024 * 1024),
+        ]);
+        expect(gundam00Split, isEmpty);
 
-      // G-Reco: 舞台挨拶, アイキャッチ集, and Movies/ドキュメント#01 must not become ep 36..38 or separate films.
-      final grecoInv = DirectoryAnalyzer.analyze(
-        '高达 G之复国运动',
-        [
+        // G-Reco: 舞台挨拶, アイキャッチ集, and Movies/ドキュメント#01 must not become ep 36..38 or separate films.
+        final grecoInv = DirectoryAnalyzer.analyze('高达 G之复国运动', [
           for (var i = 1; i <= 26; i++)
             (path: '[Group] G-Reco - ${i.toString().padLeft(2, '0')} [1080p].mkv', size: 400 * 1024 * 1024),
           (path: '[Group] 特別先行版 劇場舞台挨拶 Part1 [1080p].mkv', size: 300 * 1024 * 1024),
           (path: '[Group] アイキャッチ集 [1080p].mkv', size: 100 * 1024 * 1024),
           (path: 'Movies/[Group] ドキュメント#01 富野由悠季から君へ [1080p].mkv', size: 350 * 1024 * 1024),
-        ],
-      );
-      expect(grecoInv.main, hasLength(26));
-      expect(grecoInv.extras, hasLength(3));
+        ]);
+        expect(grecoInv.main, hasLength(26));
+        expect(grecoInv.extras, hasLength(3));
 
-      final grecoSplit = MultiWorkSplitter.split('高达 G之复国运动', [
-        _asset('m1', 'Movies/[Group] G-Reco Movie I [1080p].mkv'),
-        _asset('m2', 'Movies/[Group] G-Reco Movie II [1080p].mkv'),
-        _asset('doc1', 'Movies/[Group] ドキュメント#01 富野由悠季から君へ [1080p].mkv'),
-        _asset('stage', '[Group] 特別先行版 劇場舞台挨拶 Part1 [1080p].mkv'),
-        _asset('eye', '[Group] アイキャッチ集 [1080p].mkv'),
-      ]);
-      expect(grecoSplit, hasLength(2));
-      final extraIds = grecoSplit.expand((c) => c.assignments).where((a) => a.category == 'extra').map((a) => a.assetId).toSet();
-      expect(extraIds, {'doc1', 'stage', 'eye'});
-    });
+        final grecoSplit = MultiWorkSplitter.split('高达 G之复国运动', [
+          _asset('m1', 'Movies/[Group] G-Reco Movie I [1080p].mkv'),
+          _asset('m2', 'Movies/[Group] G-Reco Movie II [1080p].mkv'),
+          _asset('doc1', 'Movies/[Group] ドキュメント#01 富野由悠季から君へ [1080p].mkv'),
+          _asset('stage', '[Group] 特別先行版 劇場舞台挨拶 Part1 [1080p].mkv'),
+          _asset('eye', '[Group] アイキャッチ集 [1080p].mkv'),
+        ]);
+        expect(grecoSplit, hasLength(2));
+        final extraIds = grecoSplit
+            .expand((c) => c.assignments)
+            .where((a) => a.category == 'extra')
+            .map((a) => a.assetId)
+            .toSet();
+        expect(extraIds, {'doc1', 'stage', 'eye'});
+      },
+    );
   });
 
   group('Problem 9 & 10: Episode extraction priority & decimal/sequel protection', () {
     test('extracts explicit dash episode over Roman numerals and decimal audio specs', () {
       for (var ep = 1; ep <= 4; ep++) {
-        final name =
-            'Yu Yu Hakusho Eizou Hakusho II - 0$ep Yusuke (BDRip 720x480p x265 HEVC FLACx3 2.0x3).mkv';
+        final name = 'Yu Yu Hakusho Eizou Hakusho II - 0$ep Yusuke (BDRip 720x480p x265 HEVC FLACx3 2.0x3).mkv';
         expect(CloudMediaFileClassifier.episodeNumberFromName(name), ep, reason: name);
-        expect(
-          CloudMediaFileClassifier.episodeNumberFromNameInDirectory('幽游白书', name),
-          ep,
-          reason: name,
-        );
+        expect(CloudMediaFileClassifier.episodeNumberFromNameInDirectory('幽游白书', name), ep, reason: name);
       }
     });
 
@@ -311,10 +261,7 @@ void main() {
 
       expect(CloudMediaFileClassifier.episodeNumberFromName(menu25), isNull);
       expect(CloudMediaFileClassifier.classifyAsset('', menu25, 'video'), 'extra');
-      expect(
-        CloudMediaAssetPresentation.extraType({'name': menu25, 'relative_path': menu25}),
-        'MENU',
-      );
+      expect(CloudMediaAssetPresentation.extraType({'name': menu25, 'relative_path': menu25}), 'MENU');
 
       expect(CloudMediaFileClassifier.episodeNumberFromName(mirai01), 1);
     });
@@ -333,24 +280,15 @@ void main() {
         ),
         isNull,
       );
-      expect(
-        CloudMediaFileClassifier.episodeNumberFromName('Blade Runner 2049 (2017) [1080p].mkv'),
-        isNull,
-      );
+      expect(CloudMediaFileClassifier.episodeNumberFromName('Blade Runner 2049 (2017) [1080p].mkv'), isNull);
     });
   });
 
   group('MultiWorkSplitter structural clustering upgrades', () {
     test('Problem 12 Beginning G: merges unbracketed scene 1080p/720p variants without splitting', () {
       final split = MultiWorkSplitter.split('模型战士高达 起始G', [
-        _asset(
-          'v1080',
-          'Mokei Senshi Gunpla Builders Beginning G OVA 2010 1080p BluRay x264 10bit FLAC-Shiniori.mkv',
-        ),
-        _asset(
-          'v720',
-          'Mokei Senshi Gunpla Builders Beginning G OVA 2010 720p BluRay x264 10bit AAC-Shiniori.mp4',
-        ),
+        _asset('v1080', 'Mokei Senshi Gunpla Builders Beginning G OVA 2010 1080p BluRay x264 10bit FLAC-Shiniori.mkv'),
+        _asset('v720', 'Mokei Senshi Gunpla Builders Beginning G OVA 2010 720p BluRay x264 10bit AAC-Shiniori.mp4'),
       ]);
       expect(split, isEmpty);
 
@@ -373,24 +311,17 @@ void main() {
       final clusters = MultiWorkSplitter.split('秀逗魔导士 OVA', assets);
       expect(clusters, hasLength(2));
 
-      final special = clusters.singleWhere(
-        (c) => c.assignments.any((a) => a.assetId == 's1'),
-      );
+      final special = clusters.singleWhere((c) => c.assignments.any((a) => a.assetId == 's1'));
       expect(special.assignments.map((a) => a.episode).toList(), [1, 2, 3]);
 
-      final excellent = clusters.singleWhere(
-        (c) => c.assignments.any((a) => a.assetId == 'e1'),
-      );
+      final excellent = clusters.singleWhere((c) => c.assignments.any((a) => a.assetId == 'e1'));
       expect(excellent.assignments.map((a) => a.episode).toList(), [1, 2, 3]);
     });
 
     test('Problem 9 Yu Yu Hakusho: keeps 112-ep main TV pure and detaches named OVA subseries', () {
       final assets = <Map<String, Object?>>[
         for (var i = 1; i <= 112; i++)
-          _asset(
-            'tv$i',
-            'Yu Yu Hakusho - ${i.toString().padLeft(3, '0')} Title (BDRip 720x480p x265 HEVC FLAC).mkv',
-          ),
+          _asset('tv$i', 'Yu Yu Hakusho - ${i.toString().padLeft(3, '0')} Title (BDRip 720x480p x265 HEVC FLAC).mkv'),
         _asset('a1', 'Yu Yu Hakusho Eizou Hakusho Ankoku Bujutsukai No Shou - 01 (BDRip 720x480p).mkv'),
         _asset('a2', 'Yu Yu Hakusho Eizou Hakusho Ankoku Bujutsukai No Shou - 02 (BDRip 720x480p).mkv'),
         _asset('ii1', 'Yu Yu Hakusho Eizou Hakusho II - 01 Yusuke (BDRip 720x480p x265 HEVC FLACx3 2.0x3).mkv'),
@@ -442,10 +373,7 @@ void main() {
           for (final a in c.assignments) a.assetId: c,
       };
       expect(byAsset['ex1']!.slug, byAsset['ex2']!.slug);
-      expect(
-        byAsset['ex1']!.assignments.where((a) => a.category == 'main').map((a) => a.episode).toList(),
-        [1, 2],
-      );
+      expect(byAsset['ex1']!.assignments.where((a) => a.category == 'main').map((a) => a.episode).toList(), [1, 2]);
       expect(byAsset['mex1']!.slug, byAsset['ex1']!.slug);
       expect(byAsset['mex2']!.slug, byAsset['ex1']!.slug);
 
@@ -505,7 +433,11 @@ void main() {
         _asset('alt2', '[ReinForce] Tantei Opera Milky Holmes Alternative - 02 (BDRip 1920x1080 x264 FLAC).mkv'),
         _asset('cv', 'Extra/CV.mkv', size: 20 * 1024 * 1024),
         _asset('pv', 'Extra/PV.mkv', size: 20 * 1024 * 1024),
-        _asset('ed', 'Extra/[ReinForce] Tantei Opera Milky Holmes Alternative - ED (BDRip 1920x1080 x264 FLAC).mkv', size: 30 * 1024 * 1024),
+        _asset(
+          'ed',
+          'Extra/[ReinForce] Tantei Opera Milky Holmes Alternative - ED (BDRip 1920x1080 x264 FLAC).mkv',
+          size: 30 * 1024 * 1024,
+        ),
       ]);
       expect(altClusters, hasLength(2));
       expect(altClusters[0].inventory.titleHints.join(' '), contains('ONE'));

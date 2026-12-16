@@ -32,9 +32,7 @@ class WindowsMpvProfileDelegate implements MpvPlatformProfileDelegate {
   }
 
   @override
-  Map<Object?, Object?> normalizeLegacyPreferenceMap(
-    Map<Object?, Object?> raw,
-  ) {
+  Map<Object?, Object?> normalizeLegacyPreferenceMap(Map<Object?, Object?> raw) {
     final normalized = Map<Object?, Object?>.from(raw);
     if (normalized['defaultVideoEngine'] == 'externalPlayer') {
       normalized['defaultVideoEngine'] = 'desktopRelay';
@@ -42,22 +40,17 @@ class WindowsMpvProfileDelegate implements MpvPlatformProfileDelegate {
     if (normalized['defaultAudioEngine'] == 'externalPlayer') {
       normalized['defaultAudioEngine'] = 'desktopRelay';
     }
-    if (!normalized.containsKey('preferredRelayKindKey') &&
-        normalized.containsKey('preferredExternalVideoKind')) {
-      normalized['preferredRelayKindKey'] =
-          normalized['preferredExternalVideoKind'];
+    if (!normalized.containsKey('preferredRelayKindKey') && normalized.containsKey('preferredExternalVideoKind')) {
+      normalized['preferredRelayKindKey'] = normalized['preferredExternalVideoKind'];
     }
-    if (!normalized.containsKey('bitstreamPassthrough') &&
-        normalized.containsKey('hdmiSpdifPassthrough')) {
+    if (!normalized.containsKey('bitstreamPassthrough') && normalized.containsKey('hdmiSpdifPassthrough')) {
       normalized['bitstreamPassthrough'] = normalized['hdmiSpdifPassthrough'];
     }
-    if (!normalized.containsKey('exclusiveAudioOutput') &&
-        normalized.containsKey('wasapiExclusive')) {
+    if (!normalized.containsKey('exclusiveAudioOutput') && normalized.containsKey('wasapiExclusive')) {
       normalized['exclusiveAudioOutput'] = normalized['wasapiExclusive'];
     }
     if (!normalized.containsKey('outputPipelineMode')) {
-      final legacyMode =
-          normalized['desktopOutputMode'] ?? normalized['windowsRenderBackend'];
+      final legacyMode = normalized['desktopOutputMode'] ?? normalized['windowsRenderBackend'];
       if (legacyMode != null) {
         normalized['outputPipelineMode'] = legacyMode;
       }
@@ -100,9 +93,7 @@ class WindowsMpvProfileDelegate implements MpvPlatformProfileDelegate {
       setter.setOption(client, 'gpu-api', 'd3d11');
       setter.setOption(client, 'target-colorspace-hint', 'auto');
     }
-    final useFp16Fbo =
-        useGpuNext ||
-        config.outputPipelineMode == VideoOutputPipelineMode.layeredFp16;
+    final useFp16Fbo = useGpuNext || config.outputPipelineMode == VideoOutputPipelineMode.layeredFp16;
     setter.setOption(client, 'fbo-format', useFp16Fbo ? 'rgba16hf' : 'rgb10_a2');
   }
 
@@ -142,11 +133,7 @@ class WindowsMpvProfileDelegate implements MpvPlatformProfileDelegate {
     PlaybackQualityConfig config, {
     void Function(String message)? onNotice,
   }) {
-    final exclusiveOk = setter.setBool(
-      client,
-      'audio-exclusive',
-      config.exclusiveAudioOutput,
-    );
+    final exclusiveOk = setter.setBool(client, 'audio-exclusive', config.exclusiveAudioOutput);
     if (config.exclusiveAudioOutput && exclusiveOk) {
       setter.setInt(client, 'audio-samplerate', 0);
       setter.setString(client, 'audio-format', 'no');

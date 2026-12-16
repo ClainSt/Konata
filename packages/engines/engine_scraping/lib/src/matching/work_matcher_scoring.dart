@@ -7,27 +7,15 @@ import 'directory_grouper.dart';
 class WorkMatcherScoring {
   const WorkMatcherScoring._();
 
-  static final RegExp _stripSymbols = RegExp(
-    r'[\s\-_—–:：;；/／.()（）\[\]【】{}!?！？・·,，、～〜~「」『』《》☆★♪"\x27’‘]+',
-  );
+  static final RegExp _stripSymbols = RegExp(r'[\s\-_—–:：;；/／.()（）\[\]【】{}!?！？・·,，、～〜~「」『』《》☆★♪"\x27’‘]+');
   static final RegExp _subtitleSplit = RegExp(r'^(.+?)\s*[:：\-–—/]\s*(.+)$');
-  static final RegExp _sequelTailNum = RegExp(
-    r'(?:^|\s)(2|3|4|5|II|III|IV|V)\s*$',
-    caseSensitive: false,
-  );
+  static final RegExp _sequelTailNum = RegExp(r'(?:^|\s)(2|3|4|5|II|III|IV|V)\s*$', caseSensitive: false);
 
   /// 计算单个 TMDB 候选与本地目录提示的综合得分与完整信号明细。
-  static ({double score, List<String> reasons}) scoreCandidate(
-    GroupedWorkFolder folder,
-    TmdbWorkDetail candidate,
-  ) {
+  static ({double score, List<String> reasons}) scoreCandidate(GroupedWorkFolder folder, TmdbWorkDetail candidate) {
     var score = 0.0;
     final reasons = <String>[];
-    final remoteNames = [
-      candidate.title,
-      ?candidate.originalTitle,
-      ...candidate.aliases,
-    ];
+    final remoteNames = [candidate.title, ?candidate.originalTitle, ...candidate.aliases];
 
     if (folder.explicitTmdbId != null) {
       if (folder.explicitTmdbId == candidate.tmdbId) {
@@ -85,9 +73,7 @@ class WorkMatcherScoring {
           reasons.add('season_name_match');
         }
         final seasonYear = _parseYear(matchedSeason.airDate);
-        if (folder.year != null &&
-            seasonYear != null &&
-            (folder.year! - seasonYear).abs() <= 1) {
+        if (folder.year != null && seasonYear != null && (folder.year! - seasonYear).abs() <= 1) {
           score += 12.0;
           reasons.add('season_year_match');
           seasonYearMatched = true;
@@ -137,10 +123,7 @@ class WorkMatcherScoring {
     return (score: score, reasons: reasons);
   }
 
-  static double _bestTitleSimilarity(
-    String localTitle,
-    List<String> remoteNames,
-  ) {
+  static double _bestTitleSimilarity(String localTitle, List<String> remoteNames) {
     final localKey = normalizeKey(localTitle);
     if (localKey.isEmpty) return 0.0;
     var best = 0.0;
@@ -154,10 +137,7 @@ class WorkMatcherScoring {
     return best;
   }
 
-  static double _bestRomajiSimilarity(
-    String localTitle,
-    List<String> remoteNames,
-  ) {
+  static double _bestRomajiSimilarity(String localTitle, List<String> remoteNames) {
     var best = 0.0;
     for (final raw in remoteNames) {
       if (raw.trim().isEmpty) continue;
@@ -167,17 +147,9 @@ class WorkMatcherScoring {
     return best;
   }
 
-  static bool _isPartialLatinPrefixOnly(
-    String localTitle,
-    String candidateTitle,
-    double titleSim,
-  ) {
+  static bool _isPartialLatinPrefixOnly(String localTitle, String candidateTitle, double titleSim) {
     if (titleSim >= 0.65) return false;
-    final words = localTitle
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((w) => RegExp(r'^[A-Za-z0-9]+$').hasMatch(w))
-        .toList();
+    final words = localTitle.trim().split(RegExp(r'\s+')).where((w) => RegExp(r'^[A-Za-z0-9]+$').hasMatch(w)).toList();
     if (words.length < 3) return false;
     final candWords = candidateTitle.trim().split(RegExp(r'\s+'));
     if (candWords.length < 2) return false;
@@ -185,10 +157,7 @@ class WorkMatcherScoring {
         words.last.toLowerCase() != candWords.last.toLowerCase();
   }
 
-  static bool _hasSubtitleConflict(
-    String localTitle,
-    List<String> remoteNames,
-  ) {
+  static bool _hasSubtitleConflict(String localTitle, List<String> remoteNames) {
     final lMatch = _subtitleSplit.firstMatch(localTitle.trim());
     if (lMatch == null) return false;
     final lMain = normalizeKey(lMatch.group(1)!);
@@ -207,10 +176,7 @@ class WorkMatcherScoring {
     return false;
   }
 
-  static bool _isMissingSequelNumber(
-    GroupedWorkFolder folder,
-    List<String> remoteNames,
-  ) {
+  static bool _isMissingSequelNumber(GroupedWorkFolder folder, List<String> remoteNames) {
     final hintSeason = folder.seasonHint;
     final tailMatch = _sequelTailNum.firstMatch(folder.cleanTitle.trim());
     final targetNum = hintSeason ?? _romanOrDigit(tailMatch?.group(1));
@@ -225,10 +191,7 @@ class WorkMatcherScoring {
     return !hasNumberInRemote;
   }
 
-  static TmdbSeasonSummary? _findSeason(
-    List<TmdbSeasonSummary> seasons,
-    int seasonNumber,
-  ) {
+  static TmdbSeasonSummary? _findSeason(List<TmdbSeasonSummary> seasons, int seasonNumber) {
     for (final s in seasons) {
       if (s.seasonNumber == seasonNumber) return s;
     }

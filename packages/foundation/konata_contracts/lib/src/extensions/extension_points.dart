@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import '../ports/read_query_ports.dart';
-import '../sources/source_gateway_ports.dart';
+import '../ports/source_gateway_ports.dart';
 import '../value_objects/domain_enums.dart';
 import '../value_objects/ids.dart';
 
@@ -81,8 +81,7 @@ final class NavSectionContribution {
   final bool supportsSearch;
 
   /// 判断当前运行平台是否支持挂载该导航分区。
-  bool isSupportedOn(KonataPlatform platform) =>
-      supportedPlatforms.contains(platform);
+  bool isSupportedOn(KonataPlatform platform) => supportedPlatforms.contains(platform);
 }
 
 /// 显示与存储设置分区的稳定标识。
@@ -127,8 +126,7 @@ final class SettingsSectionContribution {
   final Set<KonataPlatform> supportedPlatforms;
 
   /// 判断当前运行平台是否应显示该设置分区。
-  bool isSupportedOn(KonataPlatform platform) =>
-      supportedPlatforms.contains(platform);
+  bool isSupportedOn(KonataPlatform platform) => supportedPlatforms.contains(platform);
 }
 
 /// 详情标签的内容类型，由标签注册方声明。
@@ -183,8 +181,7 @@ final class DetailTabContribution {
   final FutureOr<bool> Function(WorkId workId)? isVisibleForWork;
 
   /// 判断当前平台是否支持该标签页。
-  bool isSupportedOn(KonataPlatform platform) =>
-      supportedPlatforms.contains(platform);
+  bool isSupportedOn(KonataPlatform platform) => supportedPlatforms.contains(platform);
 }
 
 /// 详情页动作按钮摆放区域枚举。
@@ -235,8 +232,7 @@ final class DetailActionContribution {
   final FutureOr<bool> Function(WorkId workId)? isEnabledForWork;
 
   /// 判断当前平台是否支持该动作。
-  bool isSupportedOn(KonataPlatform platform) =>
-      supportedPlatforms.contains(platform);
+  bool isSupportedOn(KonataPlatform platform) => supportedPlatforms.contains(platform);
 }
 
 /// 扩展点 5：全屏播放器侧栏面板贡献声明（如字幕控制、选集抽屉、发烧音频、歌词校准）。
@@ -312,17 +308,12 @@ final class TrackerProgressPayload {
 /// 第三方追番平台单次同步执行结果。
 final class TrackerSyncResult {
   /// 创建同步成功结果。
-  const TrackerSyncResult.succeeded({this.remoteSummary})
-    : success = true,
-      retryable = false,
-      errorMessage = null;
+  const TrackerSyncResult.succeeded({this.remoteSummary}) : success = true, retryable = false, errorMessage = null;
 
   /// 创建同步失败结果。
-  const TrackerSyncResult.failed({
-    required this.errorMessage,
-    this.retryable = true,
-  }) : success = false,
-       remoteSummary = null;
+  const TrackerSyncResult.failed({required this.errorMessage, this.retryable = true})
+    : success = false,
+      remoteSummary = null;
 
   /// 是否同步成功。
   final bool success;
@@ -355,11 +346,7 @@ abstract interface class ProgressTrackerProvider {
 /// 扩展点 6：外部数据与能力提供者声明（元数据源 / 歌词源 / 第三方追番进度提供者）。
 sealed class DataProviderContribution {
   /// 构造数据提供者贡献基类。
-  const DataProviderContribution({
-    required this.id,
-    required this.displayName,
-    required this.priority,
-  });
+  const DataProviderContribution({required this.id, required this.displayName, required this.priority});
 
   /// 提供者唯一标识。
   final String id;
@@ -400,8 +387,7 @@ final class LyricSourceProviderContribution extends DataProviderContribution {
 }
 
 /// 第三方追番平台进度同步提供者贡献声明。
-final class ProgressTrackerProviderContribution
-    extends DataProviderContribution {
+final class ProgressTrackerProviderContribution extends DataProviderContribution {
   /// 创建第三方追番平台提供者贡献。
   const ProgressTrackerProviderContribution({
     required super.id,
@@ -525,16 +511,10 @@ abstract interface class SyncSliceContributor<TPlan> {
   Future<SyncSlicePayload> exportSlice({required String localDeviceId});
 
   /// 纯函数计算本地载荷与远端载荷的差异合并计划（严禁产生任何 I/O 副作用）。
-  SyncMergePlan<TPlan> planMerge({
-    required SyncSlicePayload local,
-    required SyncSlicePayload remote,
-  });
+  SyncMergePlan<TPlan> planMerge({required SyncSlicePayload local, required SyncSlicePayload remote});
 
   /// 同步执行 [plan]，仅使用宿主事务句柄，失败须同步抛出；禁止异步或外部写入。
-  SyncApplyCompletion applyMergePlan(
-    SyncTransactionContext tx,
-    SyncMergePlan<TPlan> plan,
-  );
+  SyncApplyCompletion applyMergePlan(SyncTransactionContext tx, SyncMergePlan<TPlan> plan);
 }
 
 /// 旧备份偏好字段所属协议区段。
@@ -580,11 +560,7 @@ final class LegacyPreferenceMigrationContribution {
 
 /// 按无凭据虚拟地址协议注册可拔插的只读云盘驱动。
 final class CloudDriveProviderContribution {
-  const CloudDriveProviderContribution({
-    required this.scheme,
-    required this.displayName,
-    required this.create,
-  });
+  const CloudDriveProviderContribution({required this.scheme, required this.displayName, required this.create});
 
   /// 仅用于同步的无凭据虚拟地址协议。
   final String scheme;
@@ -606,8 +582,7 @@ final class FeatureManifest {
     this.playerSidePanels = const <PlayerSidePanelContribution>[],
     this.dataProviders = const <DataProviderContribution>[],
     this.syncSlices = const <SyncSliceContributor<Object?>>[],
-    this.legacyPreferenceMigrations =
-        const <LegacyPreferenceMigrationContribution>[],
+    this.legacyPreferenceMigrations = const <LegacyPreferenceMigrationContribution>[],
     this.cloudDriveProviders = const <CloudDriveProviderContribution>[],
     this.wrapRuntime,
   });
@@ -652,6 +627,5 @@ final class FeatureManifest {
   final Object Function(Object child)? wrapRuntime;
 
   /// 判断模块是否在当前平台启用。
-  bool isSupportedOn(KonataPlatform platform) =>
-      supportedPlatforms.contains(platform);
+  bool isSupportedOn(KonataPlatform platform) => supportedPlatforms.contains(platform);
 }

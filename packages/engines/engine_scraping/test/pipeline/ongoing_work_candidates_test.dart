@@ -15,12 +15,7 @@ void main() {
     final (:bundle, :repository) = openTestScrapeDatabase();
     final library = bundle.library;
     library.mediaSources.upsert(
-      const MediaSourceRecord(
-        id: source,
-        label: '测试',
-        kind: MediaSourceKind.local,
-        location: 'D:/测试',
-      ),
+      const MediaSourceRecord(id: source, label: '测试', kind: MediaSourceKind.local, location: 'D:/测试'),
     );
     void seed(
       String id,
@@ -167,12 +162,7 @@ void main() {
     for (var i = 0; i < 14; i++) {
       final work = WorkId('movie-$i');
       bundle.library.works.upsert(
-        WorkRecord(
-          id: work,
-          title: work.value,
-          tmdbMediaType: TmdbMediaType.movie,
-          year: now.year,
-        ),
+        WorkRecord(id: work, title: work.value, tmdbMediaType: TmdbMediaType.movie, year: now.year),
       );
     }
     void play(int index, int owner, {bool deleted = false}) {
@@ -193,10 +183,7 @@ void main() {
     }
     play(40, 2);
     play(-1, 3, deleted: true);
-    expect(await repository.selectOngoingWorkIds(now: now), [
-      'movie-0',
-      'movie-1',
-    ]);
+    expect(await repository.selectOngoingWorkIds(now: now), ['movie-0', 'movie-1']);
     for (var i = 0; i < 14; i++) {
       play(i, i);
     }

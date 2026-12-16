@@ -15,16 +15,9 @@ void main() {
     const src = SourceId.trusted('s');
     const group = SeriesGroupId.trusted('series');
     library.mediaSources.upsert(
-      const MediaSourceRecord(
-        id: src,
-        kind: MediaSourceKind.local,
-        label: '测试',
-        location: 'D:/测试',
-      ),
+      const MediaSourceRecord(id: src, kind: MediaSourceKind.local, label: '测试', location: 'D:/测试'),
     );
-    library.seriesGroups.upsert(
-      const SeriesGroupRecord(id: group, title: '长篇'),
-    );
+    library.seriesGroups.upsert(const SeriesGroupRecord(id: group, title: '长篇'));
     const seasons = 10;
     const total = 120;
     library.engine.runTransaction((tx) {
@@ -136,27 +129,15 @@ void main() {
         isCancelled: () => false,
       ))!;
       if (i > 0) samples.add(timer.elapsedMicroseconds);
-      expect(
-        bundle.seriesMembers.map((w) => w.logoNegativeMask),
-        List.generate(10, (n) => n + 1),
-      );
+      expect(bundle.seriesMembers.map((w) => w.logoNegativeMask), List.generate(10, (n) => n + 1));
       expect(bundle.episodes, hasLength(126));
-      expect(
-        bundle.episodes.take(total).map((ep) => ep.id),
-        List.generate(total, (j) => 's1-e${j + 1}'),
-      );
+      expect(bundle.episodes.take(total).map((ep) => ep.id), List.generate(total, (j) => 's1-e${j + 1}'));
       expect(bundle.latestPlayback?.id, 'r1-120');
       expect(bundle.playbackByEpisodeId, hasLength(126));
       expect(bundle.playbackByEpisodeId['s2-e0']?.id, 'r2-0');
       expect(bundle.playbackByEpisodeId.containsKey('s3-e0'), isFalse);
-      expect(bundle.variantsByEpisodeId['s10-e0']!.map((v) => v.id), [
-        's10-e0-v1',
-        's10-e0-v2',
-      ]);
-      expect(bundle.variantsByEpisodeId['s10-e0']!.last.externalSubtitles, [
-        's10-e0-v2.ass',
-        's10-e0-v2.srt',
-      ]);
+      expect(bundle.variantsByEpisodeId['s10-e0']!.map((v) => v.id), ['s10-e0-v1', 's10-e0-v2']);
+      expect(bundle.variantsByEpisodeId['s10-e0']!.last.externalSubtitles, ['s10-e0-v2.ass', 's10-e0-v2.srt']);
       expect(bundle.cdVariants, hasLength(10));
       expect(bundle.cdVariants.first.workId, 's1');
       expect(bundle.editableSupplementaryItems, hasLength(40));

@@ -1,7 +1,6 @@
 import 'package:konata_contracts/konata_contracts.dart';
 
-export 'package:konata_contracts/konata_contracts.dart'
-    show AssetKind, SupplementaryAssetScope;
+export 'package:konata_contracts/konata_contracts.dart' show AssetKind, SupplementaryAssetScope;
 
 /// 物理文件与多版本规格领域实体。
 class MediaVariant {

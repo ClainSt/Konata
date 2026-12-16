@@ -21,22 +21,14 @@ abstract final class _GlassMenuGeometry {
   static const double anchorGap = 8;
   static const double desktopRowHeight = 36;
   static double widthFor(double labelWidth, bool hasIcon) =>
-      labelWidth +
-      2 * (outerPadding + rowPadding) +
-      (hasIcon ? iconSize + iconGap : 0);
+      labelWidth + 2 * (outerPadding + rowPadding) + (hasIcon ? iconSize + iconGap : 0);
 }
 
 /// 全站统一毛玻璃弹出菜单项描述。
 @immutable
 class KonataGlassMenuItem<T> {
   /// 创建毛玻璃菜单项。
-  const KonataGlassMenuItem({
-    this.key,
-    required this.value,
-    required this.label,
-    this.icon,
-    this.isDanger = false,
-  });
+  const KonataGlassMenuItem({this.key, required this.value, required this.label, this.icon, this.isDanger = false});
 
   /// 可选测试与组件定位键。
   final Key? key;
@@ -62,14 +54,8 @@ Future<T?> showKonataGlassMenu<T>({
 }) async {
   if (items.isEmpty) return null;
   final renderBox = anchorContext.findRenderObject();
-  final overlayBox = Overlay.maybeOf(
-    anchorContext,
-    rootOverlay: true,
-  )?.context.findRenderObject();
-  if (renderBox is! RenderBox ||
-      !renderBox.hasSize ||
-      overlayBox is! RenderBox ||
-      !overlayBox.hasSize) {
+  final overlayBox = Overlay.maybeOf(anchorContext, rootOverlay: true)?.context.findRenderObject();
+  if (renderBox is! RenderBox || !renderBox.hasSize || overlayBox is! RenderBox || !overlayBox.hasSize) {
     return null;
   }
   final topLeft = renderBox.localToGlobal(Offset.zero, ancestor: overlayBox);
@@ -79,22 +65,14 @@ Future<T?> showKonataGlassMenu<T>({
     RawDialogRoute<T>(
       barrierDismissible: true,
       barrierColor: Colors.transparent,
-      transitionDuration: KonataOverlayStyle.reduced(anchorContext)
-          ? Duration.zero
-          : KonataOverlayStyle.enterDuration,
+      transitionDuration: KonataOverlayStyle.reduced(anchorContext) ? Duration.zero : KonataOverlayStyle.enterDuration,
       pageBuilder: (routeCtx, _, _) => KonataModalRouteScope(
-        child: _KonataGlassMenuOverlay<T>(
-          anchorRect: anchorRect,
-          items: items,
-          minWidth: minWidth,
-        ),
+        child: _KonataGlassMenuOverlay<T>(anchorRect: anchorRect, items: items, minWidth: minWidth),
       ),
       transitionBuilder: (ctx, animation, _, child) {
         if (KonataOverlayStyle.reduced(ctx)) return child;
         return FadeTransition(
-          opacity: animation.drive(
-            CurveTween(curve: KonataOverlayStyle.enterCurve),
-          ),
+          opacity: animation.drive(CurveTween(curve: KonataOverlayStyle.enterCurve)),
           child: child,
         );
       },
@@ -103,32 +81,19 @@ Future<T?> showKonataGlassMenu<T>({
 }
 
 class _KonataGlassMenuOverlay<T> extends StatefulWidget {
-  const _KonataGlassMenuOverlay({
-    required this.anchorRect,
-    required this.items,
-    required this.minWidth,
-  });
+  const _KonataGlassMenuOverlay({required this.anchorRect, required this.items, required this.minWidth});
 
   final Rect anchorRect;
   final List<KonataGlassMenuItem<T>> items;
   final double minWidth;
 
   @override
-  State<_KonataGlassMenuOverlay<T>> createState() =>
-      _KonataGlassMenuOverlayState<T>();
+  State<_KonataGlassMenuOverlay<T>> createState() => _KonataGlassMenuOverlayState<T>();
 }
 
-class _KonataGlassMenuOverlayState<T>
-    extends State<_KonataGlassMenuOverlay<T>> {
+class _KonataGlassMenuOverlayState<T> extends State<_KonataGlassMenuOverlay<T>> {
   int? _hoveredIndex;
-  ({
-    TextStyle style,
-    TextScaler scaler,
-    TextDirection direction,
-    Locale? locale,
-    double maxWidth,
-    double minRowHeight,
-  })?
+  ({TextStyle style, TextScaler scaler, TextDirection direction, Locale? locale, double maxWidth, double minRowHeight})?
   _measured;
   double _menuWidth = 0;
   List<double> _rowHeights = const [];
@@ -136,10 +101,7 @@ class _KonataGlassMenuOverlayState<T>
 
   void _measure(BuildContext context, double maxWidth, double minRowHeight) {
     final inputs = (
-      style: KonataTheme.bodyLabelStyle(
-        context.palette,
-        fontSize: KonataTheme.fontSizeBodySm,
-      ).copyWith(inherit: false),
+      style: KonataTheme.bodyLabelStyle(context.palette, fontSize: KonataTheme.fontSizeBodySm).copyWith(inherit: false),
       scaler: MediaQuery.textScalerOf(context),
       direction: Directionality.of(context),
       locale: Localizations.maybeLocaleOf(context),
@@ -163,10 +125,7 @@ class _KonataGlassMenuOverlayState<T>
     for (var i = 0; i < painters.length; i++) {
       preferredWidth = math.max(
         preferredWidth,
-        _GlassMenuGeometry.widthFor(
-          painters[i].width,
-          widget.items[i].icon != null,
-        ).ceilToDouble(),
+        _GlassMenuGeometry.widthFor(painters[i].width, widget.items[i].icon != null).ceilToDouble(),
       );
     }
     _menuWidth = math.min(preferredWidth, maxWidth);
@@ -175,26 +134,14 @@ class _KonataGlassMenuOverlayState<T>
         (() {
           final painter = painters[i];
           final hasIcon = widget.items[i].icon != null;
-          final textWidth = math.max(
-            0.0,
-            _menuWidth - _GlassMenuGeometry.widthFor(0, hasIcon),
-          );
+          final textWidth = math.max(0.0, _menuWidth - _GlassMenuGeometry.widthFor(0, hasIcon));
           painter.layout(maxWidth: textWidth);
-          final height = math.max(
-            painter.height,
-            hasIcon ? _GlassMenuGeometry.iconSize : 0.0,
-          );
+          final height = math.max(painter.height, hasIcon ? _GlassMenuGeometry.iconSize : 0.0);
           painter.dispose();
-          return math.max(
-            minRowHeight,
-            height.ceilToDouble() + 2 * _GlassMenuGeometry.rowVerticalPadding,
-          );
+          return math.max(minRowHeight, height.ceilToDouble() + 2 * _GlassMenuGeometry.rowVerticalPadding);
         })(),
     ];
-    _estimatedHeight = _rowHeights.fold(
-      2 * _GlassMenuGeometry.outerPadding,
-      (a, b) => a + b,
-    );
+    _estimatedHeight = _rowHeights.fold(2 * _GlassMenuGeometry.outerPadding, (a, b) => a + b);
   }
 
   @override
@@ -212,44 +159,24 @@ class _KonataGlassMenuOverlayState<T>
     final itemHeight = KonataAdaptiveTokens.isAndroid
         ? KonataAdaptiveTokens.touchTarget
         : _GlassMenuGeometry.desktopRowHeight;
-    final maxWidth = math.max(
-      0.0,
-      viewport.width - safe.horizontal - 2 * _GlassMenuGeometry.screenMargin,
-    );
+    final maxWidth = math.max(0.0, viewport.width - safe.horizontal - 2 * _GlassMenuGeometry.screenMargin);
     _measure(context, maxWidth, itemHeight);
     final menuWidth = _menuWidth;
     final estimatedHeight = _estimatedHeight;
     final minLeft = safe.left + _GlassMenuGeometry.screenMargin;
-    final maxLeft = math.max(
-      minLeft,
-      viewport.width - safe.right - menuWidth - _GlassMenuGeometry.screenMargin,
-    );
-    final preferredLeft = (widget.anchorRect.right - menuWidth).clamp(
-      minLeft,
-      maxLeft,
-    );
+    final maxLeft = math.max(minLeft, viewport.width - safe.right - menuWidth - _GlassMenuGeometry.screenMargin);
+    final preferredLeft = (widget.anchorRect.right - menuWidth).clamp(minLeft, maxLeft);
 
     // 优先在锚点上下完整容纳菜单；空间不足时只缩短滚动视口。
     const gap = _GlassMenuGeometry.anchorGap;
-    final minTop = math.min(
-      viewport.height,
-      safe.top + _GlassMenuGeometry.screenMargin,
-    );
-    final maxBottom = math.max(
-      minTop,
-      viewport.height - safe.bottom - _GlassMenuGeometry.screenMargin,
-    );
+    final minTop = math.min(viewport.height, safe.top + _GlassMenuGeometry.screenMargin);
+    final maxBottom = math.max(minTop, viewport.height - safe.bottom - _GlassMenuGeometry.screenMargin);
     final aboveBottom = (widget.anchorRect.top - gap).clamp(minTop, maxBottom);
     final belowTop = (widget.anchorRect.bottom + gap).clamp(minTop, maxBottom);
     final spaceAbove = aboveBottom - minTop;
     final spaceBelow = maxBottom - belowTop;
-    final openDown =
-        spaceBelow >= estimatedHeight ||
-        (spaceAbove < estimatedHeight && spaceBelow >= spaceAbove);
-    final menuHeight = math.min(
-      estimatedHeight,
-      openDown ? spaceBelow : spaceAbove,
-    );
+    final openDown = spaceBelow >= estimatedHeight || (spaceAbove < estimatedHeight && spaceBelow >= spaceAbove);
+    final menuHeight = math.min(estimatedHeight, openDown ? spaceBelow : spaceAbove);
     final top = openDown ? belowTop : aboveBottom - menuHeight;
 
     const radius = KonataOverlayStyle.menuCorners;
@@ -257,10 +184,7 @@ class _KonataGlassMenuOverlayState<T>
     return Stack(
       children: [
         Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTap: () => Navigator.of(context).pop(),
-          ),
+          child: GestureDetector(behavior: HitTestBehavior.translucent, onTap: () => Navigator.of(context).pop()),
         ),
         Positioned(
           left: preferredLeft,
@@ -273,10 +197,7 @@ class _KonataGlassMenuOverlayState<T>
             child: Material(
               color: Colors.transparent,
               child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: radius,
-                  boxShadow: KonataOverlayStyle.shadows(p),
-                ),
+                decoration: BoxDecoration(borderRadius: radius, boxShadow: KonataOverlayStyle.shadows(p)),
                 child: KonataGlassPanel(
                   corners: radius,
                   insetContentForBorder: false,

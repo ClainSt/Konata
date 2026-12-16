@@ -22,12 +22,8 @@ class LyricSearchQuery {
     caseSensitive: false,
   );
   static final RegExp _quotedTitleRegex = RegExp(r'[「『]([^「」『』]{2,})[」』]');
-  static final RegExp _waveSubtitleRegex = RegExp(
-    r'\s*[～~─—－-]\s*[^～~─—]+?[～~─—－-]\s*$',
-  );
-  static final RegExp _trailingParenRegex = RegExp(
-    r'\s*[\(（\[【][^()（）\[\]【】]+[\)）\]】]\s*$',
-  );
+  static final RegExp _waveSubtitleRegex = RegExp(r'\s*[～~─—－-]\s*[^～~─—]+?[～~─—－-]\s*$');
+  static final RegExp _trailingParenRegex = RegExp(r'\s*[\(（\[【][^()（）\[\]【】]+[\)）\]】]\s*$');
 
   /// 去除音轨序号与扩展名后的检索曲名。
   final String title;
@@ -63,14 +59,12 @@ class LyricSearchQuery {
 
   /// 自动匹配只接受完整标题与明确提供的别名，搜索用缩写仅用于查找。
   late final Set<String> _identityTitleKeys = {
-    for (final value in [title, ...extraTitleAliases])
-      WorkMatcherScoring.normalizeKey(value),
+    for (final value in [title, ...extraTitleAliases]) WorkMatcherScoring.normalizeKey(value),
   }..remove('');
 
   /// 自动匹配可接受的完整专辑名及 Bangumi 明确提供的所属音乐条目名。
   late final Set<String> _identityAlbumKeys = {
-    for (final value in [album, ...extraAlbumAliases])
-      WorkMatcherScoring.normalizeKey(value),
+    for (final value in [album, ...extraAlbumAliases]) WorkMatcherScoring.normalizeKey(value),
   }..remove('');
 
   /// 判断来源标题是否匹配本曲目的完整标题或明确别名。
@@ -82,8 +76,7 @@ class LyricSearchQuery {
       _identityAlbumKeys.contains(WorkMatcherScoring.normalizeKey(candidate));
 
   /// 关键词搜索使用的首选关键词（保留原始假名与汉字，不做规范化）。
-  String get keyword =>
-      artist.trim().isEmpty ? title : '$title ${artist.trim()}';
+  String get keyword => artist.trim().isEmpty ? title : '$title ${artist.trim()}';
 
   /// 扩展后的标题别名列表（最多 6 个）：原标题、去版本后缀、`「」『』` 内核心曲名、去波浪副标题、去尾部括号译名。
   List<String> get titleAliases {
@@ -198,12 +191,8 @@ abstract final class LyricTextSimilarity {
     r'^(.*?)\s*[\(（]\s*(?:cv|ｃｖ)\s*[.:：．]?\s*(.+?)\s*[\)）]\s*$',
     caseSensitive: false,
   );
-  static final RegExp _parenNotePattern = RegExp(
-    r'^(.+?)\s*[\(（]([^()（）]+)[\)）]\s*$',
-  );
-  static final RegExp _waveSubtitlePattern = RegExp(
-    r'\s*[～~─—－-]\s*[^～~─—]+?[～~─—－-]\s*$',
-  );
+  static final RegExp _parenNotePattern = RegExp(r'^(.+?)\s*[\(（]([^()（）]+)[\)）]\s*$');
+  static final RegExp _waveSubtitlePattern = RegExp(r'\s*[～~─—－-]\s*[^～~─—]+?[～~─—－-]\s*$');
   static final RegExp _quotedPattern = RegExp(r'[「『]([^「」『』]{2,})[」』]');
 
   // 括注完整匹配版本说明时才排除；真实歌手名含 Live 等字样不受影响。
@@ -219,17 +208,14 @@ abstract final class LyricTextSimilarity {
   static final RegExp _eastAsianName = RegExp(
     r'^[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]+(?:[ \u3000・·-][\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]+)*$',
   );
-  static final RegExp _latinName = RegExp(
-    r"^[A-Za-zÀ-ÖØ-öø-ÿĀ-ſ]+(?:[ '\u2019-][A-Za-zÀ-ÖØ-öø-ÿĀ-ſ]+)+$",
-  );
+  static final RegExp _latinName = RegExp(r"^[A-Za-zÀ-ÖØ-öø-ÿĀ-ſ]+(?:[ '\u2019-][A-Za-zÀ-ÖØ-öø-ÿĀ-ſ]+)+$");
 
   /// 比较完整演唱者名单；任一方未知时返回空，仅本地字段明确并列的原名和转写互为别名。
   static bool? compareArtistIdentity(String local, String remote) {
     final localArtists = splitArtists(local);
     final remoteArtists = splitArtists(remote);
     if (localArtists.isEmpty || remoteArtists.isEmpty) return null;
-    if (localArtists.length == remoteArtists.length &&
-        localArtists.containsAll(remoteArtists)) {
+    if (localArtists.length == remoteArtists.length && localArtists.containsAll(remoteArtists)) {
       return true;
     }
 
@@ -378,8 +364,7 @@ abstract final class LyricTextSimilarity {
       // 谨慎处理中点分隔符（仅当两侧各至少 2 字符时作为附加别名，防止拆坏单名）。
       if (trimmed.contains('・')) {
         final dotParts = trimmed.split('・').map((e) => e.trim()).toList();
-        if (dotParts.length >= 2 &&
-            dotParts.every((p) => p.runes.length >= 2)) {
+        if (dotParts.length >= 2 && dotParts.every((p) => p.runes.length >= 2)) {
           for (final dp in dotParts) {
             addNormalized(dp);
           }
@@ -391,11 +376,7 @@ abstract final class LyricTextSimilarity {
   }
 
   /// 标准化键两两相似度：全等 1.0 / 较短方满足最小长度且被包含取 0.9 / 编辑距离与 Dice 最大值。
-  static double _pairSimilarity(
-    String a,
-    String b, {
-    required int containMinLen,
-  }) {
+  static double _pairSimilarity(String a, String b, {required int containMinLen}) {
     if (a.isEmpty || b.isEmpty) return 0.0;
     if (a == b) return 1.0;
     final aShorter = a.length <= b.length;

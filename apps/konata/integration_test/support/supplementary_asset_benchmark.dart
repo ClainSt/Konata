@@ -27,20 +27,14 @@ Future<void> sampleSupplementaryAssets({
                 f.assetKind == AssetKind.scanGallery &&
                 f.fileSize > 0 &&
                 f.fileSize <= 8 * 1024 * 1024 &&
-                RegExp(
-                  r'\.(jpe?g|png|webp)$',
-                  caseSensitive: false,
-                ).hasMatch(f.fileName),
+                RegExp(r'\.(jpe?g|png|webp)$', caseSensitive: false).hasMatch(f.fileName),
           )
           .toList()
         ..sort((a, b) => a.relativePath.compareTo(b.relativePath));
   final audio =
       files
           .where(
-            (f) =>
-                f.assetKind == AssetKind.cdAlbum &&
-                f.fileSize > 0 &&
-                f.fileName.toLowerCase().endsWith('.flac'),
+            (f) => f.assetKind == AssetKind.cdAlbum && f.fileSize > 0 && f.fileName.toLowerCase().endsWith('.flac'),
           )
           .toList()
         ..sort((a, b) => a.relativePath.compareTo(b.relativePath));
@@ -60,12 +54,7 @@ Future<void> sampleSupplementaryAssets({
   }
 
   void unavailable(String asset, int count) {
-    final row = <String, Object>{
-      'source': name,
-      'media': 'asset_unavailable',
-      'asset': asset,
-      'available': count,
-    };
+    final row = <String, Object>{'source': name, 'media': 'asset_unavailable', 'asset': asset, 'available': count};
     samples.add(row);
     debugPrint('REAL_ASSET_UNAVAILABLE: $row');
   }
@@ -82,11 +71,7 @@ Future<void> sampleSupplementaryAssets({
       assetKind: AssetKind.scanGallery,
     );
     Future<Uint8List> thumbnail() async {
-      final task = thumbnails.schedule(
-        workId: variant.workId,
-        variant: variant,
-        source: source,
-      );
+      final task = thumbnails.schedule(workId: variant.workId, variant: variant, source: source);
       try {
         return await task.future.timeout(const Duration(seconds: 45));
       } finally {

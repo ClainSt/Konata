@@ -9,8 +9,7 @@ import '../state/work_detail_controller.dart';
 import 'detail_artwork_view.dart';
 
 class _SeriesMemberRowState {
-  _SeriesMemberRowState({required this.work, required String label})
-    : labelCtrl = TextEditingController(text: label);
+  _SeriesMemberRowState({required this.work, required String label}) : labelCtrl = TextEditingController(text: label);
 
   final Work work;
   final TextEditingController labelCtrl;
@@ -52,15 +51,7 @@ class SeriesManageDialog extends StatefulWidget {
 }
 
 class _SeriesManageDialogState extends State<SeriesManageDialog> {
-  static const List<String> _presets = <String>[
-    '第一季',
-    '第二季',
-    '第三季',
-    '第四季',
-    '剧场版',
-    'OVA',
-    '特别篇',
-  ];
+  static const List<String> _presets = <String>['第一季', '第二季', '第三季', '第四季', '剧场版', 'OVA', '特别篇'];
 
   final TextEditingController _seriesTitleCtrl = TextEditingController();
   final TextEditingController _addSearchCtrl = TextEditingController();
@@ -75,8 +66,7 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
   @override
   void initState() {
     super.initState();
-    _seriesTitleCtrl.text =
-        widget.initialSeries?.title.trim().isNotEmpty == true
+    _seriesTitleCtrl.text = widget.initialSeries?.title.trim().isNotEmpty == true
         ? widget.initialSeries!.title
         : widget.anchorWork.title;
 
@@ -136,9 +126,7 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
   void _addMemberWork(Work work) {
     if (_members.any((m) => m.work.id == work.id)) return;
     final nextOrder = _members.length + 1;
-    final defaultLabel = work.seriesLabel?.trim().isNotEmpty == true
-        ? work.seriesLabel!.trim()
-        : '第 $nextOrder 季';
+    final defaultLabel = work.seriesLabel?.trim().isNotEmpty == true ? work.seriesLabel!.trim() : '第 $nextOrder 季';
     setState(() {
       _members.add(_SeriesMemberRowState(work: work, label: defaultLabel));
     });
@@ -178,9 +166,7 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
             SeriesMemberEdit(
               workId: _members[i].work.id,
               order: i + 1,
-              label: _members[i].labelCtrl.text.trim().isNotEmpty
-                  ? _members[i].labelCtrl.text.trim()
-                  : '第 ${i + 1} 季',
+              label: _members[i].labelCtrl.text.trim().isNotEmpty ? _members[i].labelCtrl.text.trim() : '第 ${i + 1} 季',
             ),
         ],
       );
@@ -195,25 +181,13 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
     }
   }
 
-  Widget _buildMemberCard(
-    BuildContext context,
-    _SeriesMemberRowState row,
-    int index,
-    String poster,
-  ) {
+  Widget _buildMemberCard(BuildContext context, _SeriesMemberRowState row, int index, String poster) {
     final p = context.palette;
-    final textScale =
-        MediaQuery.textScalerOf(context).scale(KonataTheme.fontSizeBody) /
-        KonataTheme.fontSizeBody;
-    final buttonExtent = KonataAdaptiveTokens.isAndroid
-        ? KonataAdaptiveTokens.touchTarget
-        : 30.0;
+    final textScale = MediaQuery.textScalerOf(context).scale(KonataTheme.fontSizeBody) / KonataTheme.fontSizeBody;
+    final buttonExtent = KonataAdaptiveTokens.isAndroid ? KonataAdaptiveTokens.touchTarget : 30.0;
     final buttonCount = _members.length > 1 ? 3 : 2;
     final buttonWidth = buttonExtent * buttonCount + 4 * (buttonCount - 1);
-    final labelWidth = (KonataTheme.fontSizeBody * 4 * textScale + 24).clamp(
-      132.0,
-      220.0,
-    );
+    final labelWidth = (KonataTheme.fontSizeBody * 4 * textScale + 24).clamp(132.0, 220.0);
     final controlsWidth = labelWidth + 8 + buttonWidth;
     final title = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -239,30 +213,15 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                row.work.title,
-                style: KonataTheme.cardTitleStyle(
-                  p,
-                  fontSize: KonataTheme.fontSizeBodySm,
-                ),
-              ),
+              Text(row.work.title, style: KonataTheme.cardTitleStyle(p, fontSize: KonataTheme.fontSizeBodySm)),
               if (row.work.year != null)
-                Text(
-                  '${row.work.year}',
-                  style: KonataTheme.captionStyle(
-                    p,
-                  ).copyWith(color: p.textMuted),
-                ),
+                Text('${row.work.year}', style: KonataTheme.captionStyle(p).copyWith(color: p.textMuted)),
             ],
           ),
         ),
       ],
     );
-    final label = KonataSoftTextField(
-      controller: row.labelCtrl,
-      dense: true,
-      hintText: '展示标签',
-    );
+    final label = KonataSoftTextField(controller: row.labelCtrl, dense: true, hintText: '展示标签');
     final buttons = Wrap(
       spacing: 4,
       runSpacing: 4,
@@ -281,9 +240,7 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
           color: p.textSecondary,
           size: 18,
           fixedSize: buttonExtent,
-          onTap: index < _members.length - 1 && !_saving
-              ? () => _moveMember(index, 1)
-              : null,
+          onTap: index < _members.length - 1 && !_saving ? () => _moveMember(index, 1) : null,
         ),
         if (_members.length > 1)
           KonataCapsuleIconButton(
@@ -321,8 +278,7 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
                         Align(alignment: Alignment.centerRight, child: buttons),
                       ],
                     );
-              if (constraints.maxWidth >=
-                  controlsWidth + 54 + 180 * textScale) {
+              if (constraints.maxWidth >= controlsWidth + 54 + 180 * textScale) {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
@@ -351,10 +307,7 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
                       : () => setState(() {
                           row.labelCtrl.text = preset;
                         }),
-                  child: KonataSpecBadge(
-                    label: preset,
-                    highlighted: row.labelCtrl.text.trim() == preset,
-                  ),
+                  child: KonataSpecBadge(label: preset, highlighted: row.labelCtrl.text.trim() == preset),
                 ),
             ],
           ),
@@ -366,17 +319,14 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final textScale =
-        MediaQuery.textScalerOf(context).scale(KonataTheme.fontSizeBody) /
-        KonataTheme.fontSizeBody;
+    final textScale = MediaQuery.textScalerOf(context).scale(KonataTheme.fontSizeBody) / KonataTheme.fontSizeBody;
     final existingIds = _members.map((e) => e.work.id).toSet();
     final q = _searchQuery.trim().toLowerCase();
     final addCandidates = _allWorks
         .where((w) {
           if (existingIds.contains(w.id)) return false;
           if (q.isEmpty) return false;
-          return w.title.toLowerCase().contains(q) ||
-              (w.originalTitle?.toLowerCase().contains(q) ?? false);
+          return w.title.toLowerCase().contains(q) || (w.originalTitle?.toLowerCase().contains(q) ?? false);
         })
         .take(6)
         .toList(growable: false);
@@ -402,19 +352,11 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          KonataSoftTextField(
-            controller: _seriesTitleCtrl,
-            label: '系列显示总标题',
-            hintText: '例如：青春猪头少年系列',
-          ),
+          KonataSoftTextField(controller: _seriesTitleCtrl, label: '系列显示总标题', hintText: '例如：青春猪头少年系列'),
           const SizedBox(height: 12),
           Text(
             '系列内成员顺序与分季标签（${_members.length} 部）',
-            style: KonataTheme.bodyLabelStyle(
-              p,
-              color: p.textSecondary,
-              fontSize: KonataTheme.fontSizeCaption,
-            ),
+            style: KonataTheme.bodyLabelStyle(p, color: p.textSecondary, fontSize: KonataTheme.fontSizeCaption),
           ),
           const SizedBox(height: 8),
           Expanded(
@@ -424,9 +366,7 @@ class _SeriesManageDialogState extends State<SeriesManageDialog> {
                 controller: ctrl,
                 itemCount: _members.length,
                 findItemIndexCallback: (key) {
-                  final index = _members.indexWhere(
-                    (row) => ValueKey(row.work.id) == key,
-                  );
+                  final index = _members.indexWhere((row) => ValueKey(row.work.id) == key);
                   return index < 0 ? null : index;
                 },
                 separatorBuilder: (_, _) => const SizedBox(height: 8),

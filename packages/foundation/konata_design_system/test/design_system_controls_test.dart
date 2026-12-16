@@ -3,10 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart'
-    show OffsetLayer, PaintingContext, RenderBox, RenderParagraph;
-import 'package:flutter/services.dart'
-    show ByteData, FontLoader, LogicalKeyboardKey;
+import 'package:flutter/rendering.dart' show OffsetLayer, PaintingContext, RenderBox, RenderParagraph;
+import 'package:flutter/services.dart' show ByteData, FontLoader, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
@@ -46,16 +44,10 @@ void main() {
         final original = tester.element(find.byKey(const ValueKey('motion-a')));
         await tester.pumpWidget(app(1));
         final b = find.byKey(const ValueKey('motion-b'));
-        expect(
-          tester.getTopLeft(b).dx,
-          closeTo(KonataTheme.tabIncomingSlide, 0.1),
-        );
+        expect(tester.getTopLeft(b).dx, closeTo(KonataTheme.tabIncomingSlide, 0.1));
         await tester.pump(const Duration(milliseconds: 40));
         final mid = tester.getTopLeft(b).dx;
-        expect(
-          mid,
-          allOf(greaterThan(0), lessThan(KonataTheme.tabIncomingSlide)),
-        );
+        expect(mid, allOf(greaterThan(0), lessThan(KonataTheme.tabIncomingSlide)));
         await tester.pumpWidget(app(2));
         await tester.pump(const Duration(milliseconds: 30));
         await tester.pumpWidget(app(0));
@@ -86,10 +78,7 @@ void main() {
             ),
             KonataSmoothSectionSwitcher(
               switchKey: selected,
-              child: SizedBox(
-                height: selected == 0 ? 60 : 90,
-                child: Text('面板$selected'),
-              ),
+              child: SizedBox(height: selected == 0 ? 60 : 90, child: Text('面板$selected')),
             ),
           ],
         ),
@@ -102,17 +91,11 @@ void main() {
       matching: find.byType(AnimatedPositioned),
     );
     expect(tester.widget<AnimatedPositioned>(thumb).duration, Duration.zero);
-    final panel = find.descendant(
-      of: find.byType(KonataSmoothSectionSwitcher),
-      matching: find.byType(FadeTransition),
-    );
+    final panel = find.descendant(of: find.byType(KonataSmoothSectionSwitcher), matching: find.byType(FadeTransition));
     expect(tester.widget<FadeTransition>(panel).opacity.value, 1);
     expect(tester.getSize(panel).height, 90);
     expect(
-      find.descendant(
-        of: find.byType(KonataSmoothSectionSwitcher),
-        matching: find.byType(AnimatedSize),
-      ),
+      find.descendant(of: find.byType(KonataSmoothSectionSwitcher), matching: find.byType(AnimatedSize)),
       findsNothing,
     );
     await tester.pumpAndSettle();
@@ -152,10 +135,7 @@ void main() {
     expect(find.text('二'), findsOneWidget);
     expect(find.text('一'), findsNothing);
     final scale = tester.widget<AnimatedScale>(
-      find.descendant(
-        of: find.byType(KonataCapsuleIconButton),
-        matching: find.byType(AnimatedScale),
-      ),
+      find.descendant(of: find.byType(KonataCapsuleIconButton), matching: find.byType(AnimatedScale)),
     );
     expect(scale.duration, Duration.zero);
     expect(scale.scale, 1.0);
@@ -175,11 +155,8 @@ void main() {
       return _wrapApp(
         AdaptiveCardGrid(
           itemCount: ids.length,
-          findChildIndexCallback: reuse
-              ? (key) => key is ValueKey<String> ? positions[key.value] : null
-              : null,
-          itemBuilder: (_, index, _) =>
-              SizedBox(key: ValueKey(ids[index]), child: Text(ids[index])),
+          findChildIndexCallback: reuse ? (key) => key is ValueKey<String> ? positions[key.value] : null : null,
+          itemBuilder: (_, index, _) => SizedBox(key: ValueKey(ids[index]), child: Text(ids[index])),
         ),
       );
     }
@@ -188,9 +165,7 @@ void main() {
     await tester.pumpWidget(grid(initial, reuse: false));
     final old = {for (final id in initial) id: element(id)};
     await tester.pumpWidget(grid(reversed, reuse: false));
-    final baseline = initial
-        .where((id) => identical(old[id], element(id)))
-        .length;
+    final baseline = initial.where((id) => identical(old[id], element(id))).length;
     expect(baseline, 0);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(grid(initial, reuse: true));
@@ -241,10 +216,7 @@ void main() {
             );
             await tester.pumpAndSettle();
             final capsule = find.byKey(key);
-            final slide = find.descendant(
-              of: capsule,
-              matching: find.byType(AnimatedPositioned),
-            );
+            final slide = find.descendant(of: capsule, matching: find.byType(AnimatedPositioned));
             final track = find.descendant(
               of: capsule,
               matching: find.byWidgetPredicate(
@@ -261,10 +233,7 @@ void main() {
               await tester.pumpAndSettle();
               final rect = tester.getRect(slide);
               expect(rect.top - trackRect.top, greaterThan(0));
-              expect(
-                trackRect.bottom - rect.bottom,
-                closeTo(rect.top - trackRect.top, 0.1),
-              );
+              expect(trackRect.bottom - rect.bottom, closeTo(rect.top - trackRect.top, 0.1));
               expect(rect.left, greaterThan(trackRect.left));
               expect(rect.right, lessThan(trackRect.right));
               expect(tester.getRect(track), trackRect);
@@ -278,10 +247,7 @@ void main() {
                 ),
               );
               expect(thumb, findsOneWidget);
-              expect(
-                tester.getCenter(find.text(label)).dx,
-                closeTo(rect.center.dx, 0.5),
-              );
+              expect(tester.getCenter(find.text(label)).dx, closeTo(rect.center.dx, 0.5));
               expect(tester.takeException(), isNull);
             }
           }
@@ -321,10 +287,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getSize(capsule), initialSize);
       expect(tester.getCenter(find.text('亚克力')), initialCenter);
-      final thumb = find.descendant(
-        of: capsule,
-        matching: find.byType(AnimatedPositioned),
-      );
+      final thumb = find.descendant(of: capsule, matching: find.byType(AnimatedPositioned));
       for (final label in ['亚克力', '云母', '云母变体', '亚克力']) {
         await tester.tap(find.text(label));
         await tester.pumpAndSettle();
@@ -350,11 +313,7 @@ void main() {
               child: Wrap(
                 children: [
                   KonataPillButton.ghost(label: long, onPressed: () {}),
-                  KonataPillButton.secondary(
-                    label: long,
-                    icon: Icons.folder_open,
-                    onPressed: () {},
-                  ),
+                  KonataPillButton.secondary(label: long, icon: Icons.folder_open, onPressed: () {}),
                 ],
               ),
             ),
@@ -364,10 +323,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       for (final element in find.byType(KonataPillButton).evaluate()) {
-        expect(
-          (element.findRenderObject()! as RenderBox).size.width,
-          lessThanOrEqualTo(width),
-        );
+        expect((element.findRenderObject()! as RenderBox).size.width, lessThanOrEqualTo(width));
       }
     }
   });
@@ -392,17 +348,11 @@ void main() {
                   ),
                   const SizedBox(
                     width: 32,
-                    child: EllipsisTextWithTooltip(
-                      text: '超长标题用于小窗提示回归',
-                      style: TextStyle(fontSize: 14),
-                    ),
+                    child: EllipsisTextWithTooltip(text: '超长标题用于小窗提示回归', style: TextStyle(fontSize: 14)),
                   ),
                   KonataTooltip(
                     message: '关闭小窗',
-                    child: GestureDetector(
-                      onTap: () => taps++,
-                      child: const Text('关闭'),
-                    ),
+                    child: GestureDetector(onTap: () => taps++, child: const Text('关闭')),
                   ),
                 ],
               ),
@@ -421,9 +371,7 @@ void main() {
   });
 
   testWidgets('路由内部仍保留原生 Tooltip', (tester) async {
-    await tester.pumpWidget(
-      _wrapApp(const KonataTooltip(message: '正常提示', child: Text('按钮'))),
-    );
+    await tester.pumpWidget(_wrapApp(const KonataTooltip(message: '正常提示', child: Text('按钮'))));
     expect(find.byTooltip('正常提示'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -463,18 +411,10 @@ void main() {
     test('亮/暗双主题 ProgressIndicatorTheme 与调色盘完全对齐', () {
       for (final isDark in const <bool>[false, true]) {
         final expectedPal = isDark ? KonataPalette.dark : KonataPalette.light;
-        final theme = isDark
-            ? KonataTheme.darkTheme()
-            : KonataTheme.lightTheme();
+        final theme = isDark ? KonataTheme.darkTheme() : KonataTheme.lightTheme();
         expect(theme.progressIndicatorTheme.color, expectedPal.progressFill);
-        expect(
-          theme.progressIndicatorTheme.linearTrackColor,
-          expectedPal.progressTrack,
-        );
-        expect(
-          theme.progressIndicatorTheme.stopIndicatorColor,
-          Colors.transparent,
-        );
+        expect(theme.progressIndicatorTheme.linearTrackColor, expectedPal.progressTrack);
+        expect(theme.progressIndicatorTheme.stopIndicatorColor, Colors.transparent);
         expect(theme.progressIndicatorTheme.stopIndicatorRadius, 0);
       }
     });
@@ -528,35 +468,18 @@ void main() {
     }
 
     Semantics categorySemantics(WidgetTester tester, String id) =>
-        tester.widget<Semantics>(
-          find.byWidgetPredicate(
-            (w) => w is Semantics && w.child == tester.widget(row(id)),
-          ),
-        );
+        tester.widget<Semantics>(find.byWidgetPredicate((w) => w is Semantics && w.child == tester.widget(row(id))));
 
     BoxDecoration selectionShell(WidgetTester tester, String id) {
       final semantics = categorySemantics(tester, id);
       return tester
-              .widget<DecoratedBox>(
-                find.byWidgetPredicate(
-                  (w) => w is DecoratedBox && w.child == semantics,
-                ),
-              )
+              .widget<DecoratedBox>(find.byWidgetPredicate((w) => w is DecoratedBox && w.child == semantics))
               .decoration
           as BoxDecoration;
     }
 
     BoxDecoration inputShell(WidgetTester tester, String id) =>
-        tester
-                .widget<DecoratedBox>(
-                  find
-                      .descendant(
-                        of: row(id),
-                        matching: find.byType(DecoratedBox),
-                      )
-                      .first,
-                )
-                .decoration
+        tester.widget<DecoratedBox>(find.descendant(of: row(id), matching: find.byType(DecoratedBox)).first).decoration
             as BoxDecoration;
 
     testWidgets('手机设置从刮削与网络返回，根列表没有残留选中外壳', (tester) async {
@@ -632,10 +555,7 @@ void main() {
           icon: Icons.palette_outlined,
           title: '外观',
           summary: '深色模式',
-          panel: (_) => const KonataSurfaceCard(
-            key: ValueKey('settings_test_card'),
-            child: Text('面板_外观'),
-          ),
+          panel: (_) => const KonataSurfaceCard(key: ValueKey('settings_test_card'), child: Text('面板_外观')),
         ),
         AdaptiveSettingsCategory<String>(
           value: 'external',
@@ -696,30 +616,18 @@ void main() {
       expect(find.text('深色模式'), findsNothing);
       expect(find.text('外观'), findsOneWidget);
       expect(
-        tester
-            .widgetList<Semantics>(find.byType(Semantics))
-            .any((widget) => widget.properties.hint == '深色模式'),
+        tester.widgetList<Semantics>(find.byType(Semantics)).any((widget) => widget.properties.hint == '深色模式'),
         isTrue,
       );
 
-      await tester.tap(
-        find.byKey(const ValueKey('settings_category_appearance')),
-      );
+      await tester.tap(find.byKey(const ValueKey('settings_category_appearance')));
       await tester.pumpAndSettle();
       expect(detailVisible, isTrue);
       expect(find.text('面板_外观'), findsOneWidget);
-      final card = tester.getRect(
-        find.byKey(const ValueKey('settings_test_card')),
-      );
+      final card = tester.getRect(find.byKey(const ValueKey('settings_test_card')));
       expect(card.left, closeTo(390 - card.right, 0.1));
-      expect(
-        card.left,
-        greaterThanOrEqualTo(KonataAdaptiveTokens.horizontalInset),
-      );
-      expect(
-        find.byKey(const ValueKey('settings_detail_back')),
-        findsOneWidget,
-      );
+      expect(card.left, greaterThanOrEqualTo(KonataAdaptiveTokens.horizontalInset));
+      expect(find.byKey(const ValueKey('settings_detail_back')), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('settings_detail_back')));
       await tester.pumpAndSettle();
@@ -768,11 +676,7 @@ void main() {
                       ],
                       onChanged: (_) => changes++,
                     ),
-                    KonataSwitch(
-                      key: const ValueKey('touch_switch'),
-                      value: false,
-                      onChanged: (_) => changes++,
-                    ),
+                    KonataSwitch(key: const ValueKey('touch_switch'), value: false, onChanged: (_) => changes++),
                   ],
                 ),
               ),
@@ -782,27 +686,16 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(
-        tester.getSize(find.byKey(const ValueKey('touch_button'))).height,
-        greaterThanOrEqualTo(48),
-      );
-      expect(
-        tester.getSize(find.byKey(const ValueKey('touch_dropdown'))).height,
-        greaterThanOrEqualTo(48),
-      );
-      expect(
-        tester.getSize(find.byKey(const ValueKey('touch_switch'))).height,
-        greaterThanOrEqualTo(48),
-      );
+      expect(tester.getSize(find.byKey(const ValueKey('touch_button'))).height, greaterThanOrEqualTo(48));
+      expect(tester.getSize(find.byKey(const ValueKey('touch_dropdown'))).height, greaterThanOrEqualTo(48));
+      expect(tester.getSize(find.byKey(const ValueKey('touch_switch'))).height, greaterThanOrEqualTo(48));
       await tester.tap(find.text('测试按钮'));
       await tester.tap(find.text('不使用代理'));
       await tester.tap(find.byKey(const ValueKey('touch_switch')));
       expect(changes, 3);
     });
 
-    testWidgets('KonataDraggableScrollbar 左键拖拽滚动与 KonataDropdown 长列表点选', (
-      tester,
-    ) async {
+    testWidgets('KonataDraggableScrollbar 左键拖拽滚动与 KonataDropdown 长列表点选', (tester) async {
       final controller = ScrollController();
       addTearDown(controller.dispose);
 
@@ -820,10 +713,7 @@ void main() {
                   itemCount: 40,
                   itemBuilder: (_, index) => SizedBox(
                     height: 44,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text('列表条目 $index'),
-                    ),
+                    child: Align(alignment: Alignment.centerLeft, child: Text('列表条目 $index')),
                   ),
                 ),
               ),
@@ -850,11 +740,7 @@ void main() {
       String? selected = 'opt_0';
       final options = List<KonataDropdownOption<String>>.generate(
         26,
-        (i) => KonataDropdownOption<String>(
-          value: 'opt_$i',
-          label: '选项 $i',
-          subtitle: '子目录_$i',
-        ),
+        (i) => KonataDropdownOption<String>(value: 'opt_$i', label: '选项 $i', subtitle: '子目录_$i'),
       );
 
       await tester.pumpWidget(
@@ -879,9 +765,7 @@ void main() {
 
       final ddBox = tester.getRect(find.byType(KonataDraggableScrollbar).last);
       final ddDrag = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await ddDrag.addPointer(
-        location: Offset(ddBox.right - 4.75, ddBox.top + 18),
-      );
+      await ddDrag.addPointer(location: Offset(ddBox.right - 4.75, ddBox.top + 18));
       await tester.pump();
       await ddDrag.down(Offset(ddBox.right - 4.75, ddBox.top + 18));
       await tester.pump(const Duration(milliseconds: 50));
@@ -915,10 +799,7 @@ void main() {
                     onPressed: () async {
                       selected = await showKonataGlassMenu<int>(
                         anchorContext: anchorCtx,
-                        items: [
-                          for (var i = 0; i < 20; i++)
-                            KonataGlassMenuItem(value: i, label: '动作 $i'),
-                        ],
+                        items: [for (var i = 0; i < 20; i++) KonataGlassMenuItem(value: i, label: '动作 $i')],
                       );
                     },
                   ),
@@ -953,13 +834,8 @@ void main() {
 
     testWidgets('KonataGlassMenu 浅色主题逐帧划过严格单行高亮零残影', (tester) async {
       Color? tileBg(Finder textFinder) {
-        final tile = find.ancestor(
-          of: textFinder,
-          matching: find.byType(KonataPopoverOptionTile),
-        );
-        final container = tester.widget<Container>(
-          find.descendant(of: tile, matching: find.byType(Container)).first,
-        );
+        final tile = find.ancestor(of: textFinder, matching: find.byType(KonataPopoverOptionTile));
+        final container = tester.widget<Container>(find.descendant(of: tile, matching: find.byType(Container)).first);
         final deco = container.decoration;
         return deco is BoxDecoration ? deco.color : null;
       }
@@ -993,24 +869,17 @@ void main() {
       final lightHover = KonataPlaybackTokens.hoverFill(KonataPalette.light);
       final pointer = TestPointer(20, PointerDeviceKind.mouse);
       for (final active in const <String>['菜单项甲', '菜单项乙', '菜单项丙']) {
-        await tester.sendEventToBinding(
-          pointer.hover(tester.getCenter(find.text(active))),
-        );
+        await tester.sendEventToBinding(pointer.hover(tester.getCenter(find.text(active))));
         await tester.pump();
         for (final label in const <String>['菜单项甲', '菜单项乙', '菜单项丙']) {
-          expect(
-            tileBg(find.text(label)),
-            equals(label == active ? lightHover : Colors.transparent),
-          );
+          expect(tileBg(find.text(label)), equals(label == active ? lightHover : Colors.transparent));
         }
       }
       await tester.tap(find.text('菜单项甲'));
       await tester.pumpAndSettle();
     });
 
-    testWidgets('KonataDraggableDialog 1px 即刻拖拽、越界钳制、双击归位与输入隔离', (
-      tester,
-    ) async {
+    testWidgets('KonataDraggableDialog 1px 即刻拖拽、越界钳制、双击归位与输入隔离', (tester) async {
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -1034,17 +903,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      Offset dialogOrigin() => tester.getTopLeft(
-        find.descendant(
-          of: find.byType(KonataDraggableDialog),
-          matching: find.byType(ClipRRect),
-        ),
-      );
+      Offset dialogOrigin() =>
+          tester.getTopLeft(find.descendant(of: find.byType(KonataDraggableDialog), matching: find.byType(ClipRRect)));
 
       final centerOrigin = dialogOrigin();
-      final g1 = await tester.startGesture(
-        tester.getCenter(find.text('可拖拽弹窗')),
-      );
+      final g1 = await tester.startGesture(tester.getCenter(find.text('可拖拽弹窗')));
       await g1.moveBy(const Offset(30, 16));
       await tester.pump();
       await g1.up();
@@ -1070,9 +933,7 @@ void main() {
       expect(closed, isTrue);
     });
 
-    testWidgets('KonataToastScope 居中弹出关闭与 KonataWindowResizeScope 实时缩放模糊挂起', (
-      tester,
-    ) async {
+    testWidgets('KonataToastScope 居中弹出关闭与 KonataWindowResizeScope 实时缩放模糊挂起', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
@@ -1097,22 +958,12 @@ void main() {
                         child: const Column(
                           mainAxisSize: MainAxisSize.min,
                           children: <Widget>[
-                            KonataSpecBadge(
-                              label: 'HEVC · 10bit',
-                              highlighted: true,
-                            ),
+                            KonataSpecBadge(label: 'HEVC · 10bit', highlighted: true),
                             EpisodeCategoryBadge(isSpecial: false),
                             KonataOsdStrokedText('帧率 23.976'),
-                            SizedBox(
-                              width: 48,
-                              height: 48,
-                              child: KonataCdDiscPlaceholder(),
-                            ),
+                            SizedBox(width: 48, height: 48, child: KonataCdDiscPlaceholder()),
                             BangumiScoreWordmarkBadge(score: 8.6),
-                            EllipsisTextWithTooltip(
-                              text: '超长作品标题测试',
-                              style: TextStyle(fontSize: 13),
-                            ),
+                            EllipsisTextWithTooltip(text: '超长作品标题测试', style: TextStyle(fontSize: 13)),
                           ],
                         ),
                       ),
@@ -1128,27 +979,15 @@ void main() {
       await tester.pumpAndSettle();
 
       final adaptiveFilterFinder = find
-          .descendant(
-            of: find.byType(KonataAdaptiveBackdropBlur),
-            matching: find.byType(BackdropFilter),
-          )
+          .descendant(of: find.byType(KonataAdaptiveBackdropBlur), matching: find.byType(BackdropFilter))
           .first;
-      expect(
-        tester.widget<BackdropFilter>(adaptiveFilterFinder).enabled,
-        isTrue,
-      );
+      expect(tester.widget<BackdropFilter>(adaptiveFilterFinder).enabled, isTrue);
       resizing.value = true;
       await tester.pump();
-      expect(
-        tester.widget<BackdropFilter>(adaptiveFilterFinder).enabled,
-        isFalse,
-      );
+      expect(tester.widget<BackdropFilter>(adaptiveFilterFinder).enabled, isFalse);
       resizing.value = false;
       await tester.pump();
-      expect(
-        tester.widget<BackdropFilter>(adaptiveFilterFinder).enabled,
-        isTrue,
-      );
+      expect(tester.widget<BackdropFilter>(adaptiveFilterFinder).enabled, isTrue);
 
       toastCtrl.show('网络异常测试', isError: true);
       await tester.pump();
@@ -1168,13 +1007,10 @@ void main() {
 
 Future<void>? _dropdownGeometryFont;
 
-Finder _geometryMenu() => find.descendant(
-  of: find.byType(CompositedTransformFollower),
-  matching: find.byType(KonataGlassPanel),
-);
+Finder _geometryMenu() =>
+    find.descendant(of: find.byType(CompositedTransformFollower), matching: find.byType(KonataGlassPanel));
 
-Finder _geometryMenuText(String text) =>
-    find.descendant(of: _geometryMenu(), matching: find.text(text));
+Finder _geometryMenuText(String text) => find.descendant(of: _geometryMenu(), matching: find.text(text));
 
 RenderParagraph _geometryParagraph(WidgetTester tester, String label) =>
     tester.renderObject<RenderParagraph>(_geometryMenuText(label));
@@ -1182,14 +1018,9 @@ RenderParagraph _geometryParagraph(WidgetTester tester, String label) =>
 void _expectDropdownFullLabel(WidgetTester tester, String label) {
   final p = _geometryParagraph(tester, label);
   expect(p.didExceedMaxLines, isFalse, reason: label);
-  final tail = p.getBoxesForSelection(
-    TextSelection(baseOffset: label.length - 1, extentOffset: label.length),
-  );
+  final tail = p.getBoxesForSelection(TextSelection(baseOffset: label.length - 1, extentOffset: label.length));
   expect(tail, isNotEmpty, reason: '$label 末字必须实际绘制');
-  final list = find.descendant(
-    of: _geometryMenu(),
-    matching: find.byType(ListView),
-  );
+  final list = find.descendant(of: _geometryMenu(), matching: find.byType(ListView));
   final clip = tester.getRect(_geometryMenu()).intersect(tester.getRect(list));
   for (final box in tail) {
     final a = p.localToGlobal(box.toRect().topLeft);
@@ -1216,11 +1047,8 @@ void _registerDropdownGeometryRegression() {
         addTearDown(tester.view.reset);
         await tester.runAsync(
           () => _dropdownGeometryFont ??= () async {
-            final font = File(
-              '../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf',
-            );
-            final loader = FontLoader(KonataTheme.uiFontFamily)
-              ..addFont(font.readAsBytes().then(ByteData.sublistView));
+            final font = File('../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf');
+            final loader = FontLoader(KonataTheme.uiFontFamily)..addFont(font.readAsBytes().then(ByteData.sublistView));
             await loader.load();
           }(),
         );
@@ -1260,10 +1088,7 @@ void _registerDropdownGeometryRegression() {
           await tester.tap(trigger);
           await tester.pumpAndSettle();
           expect(tester.getSize(_geometryMenu()).width, width);
-          expect(
-            tester.getTopLeft(_geometryMenu()).dx,
-            closeTo(tester.getTopLeft(trigger).dx, 0.5),
-          );
+          expect(tester.getTopLeft(_geometryMenu()).dx, closeTo(tester.getTopLeft(trigger).dx, 0.5));
           expect(tester.takeException(), isNull);
         }
 
@@ -1271,24 +1096,12 @@ void _registerDropdownGeometryRegression() {
         final before = _geometryParagraph(tester, label);
         final textX = before.localToGlobal(Offset.zero).dx;
         final firstMaxWidth = before.constraints.maxWidth;
-        final mark = find.descendant(
-          of: _geometryMenu(),
-          matching: find.byIcon(Icons.check_rounded),
-        );
+        final mark = find.descendant(of: _geometryMenu(), matching: find.byIcon(Icons.check_rounded));
         expect(mark, findsOneWidget);
-        expect(
-          tester.getTopLeft(mark).dx,
-          greaterThanOrEqualTo(textX + before.size.width - 0.5),
-        );
+        expect(tester.getTopLeft(mark).dx, greaterThanOrEqualTo(textX + before.size.width - 0.5));
         _expectDropdownFullLabel(tester, label);
         _expectDropdownFullLabel(tester, alternate);
-        expect(
-          before.constraints.maxWidth,
-          closeTo(
-            _geometryParagraph(tester, alternate).constraints.maxWidth,
-            0.5,
-          ),
-        );
+        expect(before.constraints.maxWidth, closeTo(_geometryParagraph(tester, alternate).constraints.maxWidth, 0.5));
         await tester.tap(_geometryMenuText(alternate));
         await tester.pumpAndSettle();
         expect(_geometryMenu(), findsNothing);
@@ -1318,33 +1131,22 @@ void _registerDropdownGeometryRegression() {
           Stack(
             children: [
               Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => outsideTaps++,
-                ),
+                child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => outsideTaps++),
               ),
               Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Focus(
-                      focusNode: previous,
-                      child: const SizedBox(height: 12, width: 24),
-                    ),
+                    Focus(focusNode: previous, child: const SizedBox(height: 12, width: 24)),
                     SizedBox(
                       width: 180,
                       child: KonataDropdown<int>(
                         value: 0,
-                        options: const [
-                          KonataDropdownOption(value: 0, label: '原选项'),
-                        ],
+                        options: const [KonataDropdownOption(value: 0, label: '原选项')],
                         onChanged: selections.add,
                       ),
                     ),
-                    Focus(
-                      focusNode: next,
-                      child: const SizedBox(height: 12, width: 24),
-                    ),
+                    Focus(focusNode: next, child: const SizedBox(height: 12, width: 24)),
                   ],
                 ),
               ),
@@ -1401,10 +1203,7 @@ void _registerDropdownGeometryRegression() {
           Stack(
             children: [
               Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => backgroundTaps++,
-                ),
+                child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => backgroundTaps++),
               ),
               Positioned(
                 left: 67,
@@ -1415,10 +1214,7 @@ void _registerDropdownGeometryRegression() {
                     return KonataDropdown<int>(
                       value: current,
                       menuWidth: 240,
-                      options: [
-                        for (var i = 0; i < 12; i++)
-                          KonataDropdownOption(value: i, label: '第$i项'),
-                      ],
+                      options: [for (var i = 0; i < 12; i++) KonataDropdownOption(value: i, label: '第$i项')],
                       onChanged: (value) {
                         picked.add(value);
                         setState(() => current = value);
@@ -1442,39 +1238,23 @@ void _registerDropdownGeometryRegression() {
       expect(bounds.width, closeTo(300 - 37 - 41 - 24, 0.5));
       expect(tester.getSize(trigger).width, 140);
       expect(tester.takeException(), isNull);
-      final scrollable = find.descendant(
-        of: _geometryMenu(),
-        matching: find.byType(Scrollable),
-      );
+      final scrollable = find.descendant(of: _geometryMenu(), matching: find.byType(Scrollable));
       final last = _geometryMenuText('第11项');
-      await tester.scrollUntilVisible(
-        last,
-        38,
-        maxScrolls: 40,
-        scrollable: scrollable,
-      );
+      await tester.scrollUntilVisible(last, 38, maxScrolls: 40, scrollable: scrollable);
       await Scrollable.ensureVisible(tester.element(last), alignment: 0.5);
       await tester.pumpAndSettle();
       final position = tester.state<ScrollableState>(scrollable).position;
-      final list = find.descendant(
-        of: _geometryMenu(),
-        matching: find.byType(ListView),
-      );
+      final list = find.descendant(of: _geometryMenu(), matching: find.byType(ListView));
       final listBounds = tester.getRect(list);
       expect(position.viewportDimension, closeTo(listBounds.height, 0.5));
       expect(position.pixels, greaterThan(position.minScrollExtent));
       expect(position.maxScrollExtent - position.pixels, lessThan(48));
-      final row = find.ancestor(
-        of: last,
-        matching: find.byType(KonataPopoverOptionTile),
-      );
+      final row = find.ancestor(of: last, matching: find.byType(KonataPopoverOptionTile));
       final rowBounds = tester.getRect(row);
       expect(rowBounds.height, greaterThanOrEqualTo(48));
       final paragraph = _geometryParagraph(tester, '第11项');
       expect(paragraph.didExceedMaxLines, isFalse);
-      final glyphs = paragraph.getBoxesForSelection(
-        const TextSelection(baseOffset: 0, extentOffset: 4),
-      );
+      final glyphs = paragraph.getBoxesForSelection(const TextSelection(baseOffset: 0, extentOffset: 4));
       expect(glyphs, isNotEmpty);
       var ink = Rect.fromPoints(
         paragraph.localToGlobal(glyphs.first.toRect().topLeft),
@@ -1488,10 +1268,7 @@ void _registerDropdownGeometryRegression() {
           ),
         );
       }
-      final target = bounds
-          .intersect(listBounds)
-          .intersect(rowBounds)
-          .intersect(ink);
+      final target = bounds.intersect(listBounds).intersect(rowBounds).intersect(ink);
       expect(target.width, greaterThanOrEqualTo(ink.width - 0.5));
       expect(target.height, greaterThanOrEqualTo(ink.height * 0.9));
       expect(target.height, greaterThan(16));
@@ -1561,12 +1338,8 @@ void _registerCjkPillInkContract() {
 
     await tester.runAsync(
       () => _dropdownGeometryFont ??= () async {
-        final font = File(
-          '../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf',
-        );
-        await (FontLoader(
-          KonataTheme.uiFontFamily,
-        )..addFont(font.readAsBytes().then(ByteData.sublistView))).load();
+        final font = File('../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf');
+        await (FontLoader(KonataTheme.uiFontFamily)..addFont(font.readAsBytes().then(ByteData.sublistView))).load();
       }(),
     );
 
@@ -1611,21 +1384,12 @@ void _registerCjkPillInkContract() {
                       ],
                       onChanged: _noopStringSelected,
                     ),
-                    const KonataSpecBadge(
-                      key: ValueKey('capsule-spec-1080p'),
-                      label: '1080p',
-                    ),
-                    const EpisodeCategoryBadge(
-                      key: ValueKey('capsule-badge-正片'),
-                      isSpecial: false,
-                    ),
+                    const KonataSpecBadge(key: ValueKey('capsule-spec-1080p'), label: '1080p'),
+                    const EpisodeCategoryBadge(key: ValueKey('capsule-badge-正片'), isSpecial: false),
                     const SizedBox(
                       width: 360,
                       child: KonataSecondaryFilterBar<String>(
-                        items: [
-                          (value: 's1', label: '第 1 季'),
-                          (value: 'sp', label: 'SPECIAL SAMPLER DISC (1)'),
-                        ],
+                        items: [(value: 's1', label: '第 1 季'), (value: 'sp', label: 'SPECIAL SAMPLER DISC (1)')],
                         selected: 's1',
                         onSelected: _noopStringSelected,
                       ),
@@ -1638,16 +1402,7 @@ void _registerCjkPillInkContract() {
         );
         await tester.pumpAndSettle();
 
-        final textTargets = [
-          '关闭',
-          '测试连通',
-          'API 连接测试',
-          '选集',
-          '1080p',
-          '正片',
-          '第 1 季',
-          'SPECIAL SAMPLER DISC (1)',
-        ];
+        final textTargets = ['关闭', '测试连通', 'API 连接测试', '选集', '1080p', '正片', '第 1 季', 'SPECIAL SAMPLER DISC (1)'];
         for (final label in textTargets) {
           final finder = find.text(label);
           expect(finder, findsOneWidget, reason: 'missing $label @ dpr=$dpr');
@@ -1663,11 +1418,7 @@ void _registerCjkPillInkContract() {
                 '$label @ dpr=$dpr: inkCenter=${ink.inkCenterY.toStringAsFixed(2)}, '
                 'boxMid=${boxMid.toStringAsFixed(2)}',
           );
-          expect(
-            ink.minInkY,
-            greaterThanOrEqualTo(0.0),
-            reason: '$label @ dpr=$dpr top clipped (${ink.minInkY})',
-          );
+          expect(ink.minInkY, greaterThanOrEqualTo(0.0), reason: '$label @ dpr=$dpr top clipped (${ink.minInkY})');
           if (label != '第 1 季' && label != 'SPECIAL SAMPLER DISC (1)') {
             expect(
               ink.maxInkY,
@@ -1678,17 +1429,12 @@ void _registerCjkPillInkContract() {
         }
 
         if (dpr == 1.0) {
-          final primaryRect = tester.getRect(
-            find.byKey(const ValueKey('capsule-primary-关闭')),
-          );
+          final primaryRect = tester.getRect(find.byKey(const ValueKey('capsule-primary-关闭')));
           await tester.tapAt(primaryRect.center);
           await tester.pump();
           expect(pillClicks, 1);
           final node = tester.getSemantics(find.text('关闭'));
-          expect(
-            node.getSemanticsData().hasAction(ui.SemanticsAction.tap),
-            isTrue,
-          );
+          expect(node.getSemanticsData().hasAction(ui.SemanticsAction.tap), isTrue);
         }
       }
     } finally {

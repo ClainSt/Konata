@@ -61,8 +61,7 @@ final _languageByCode = {
     for (final code in codes.split(' ')) code: (label, native, codes),
 };
 
-String _normalizeLanguage(String language) =>
-    language.trim().toLowerCase().replaceAll('_', '-');
+String _normalizeLanguage(String language) => language.trim().toLowerCase().replaceAll('_', '-');
 
 (String, String, String)? _languageMapping(String code) =>
     _languageByCode[code] ?? _languageByCode[code.split('-').first];
@@ -83,28 +82,21 @@ class VideoTrackRowData {
     required this.onSelect,
   });
 
-  factory VideoTrackRowData.subtitle(
-    SubtitleChoice choice,
-    int index,
-    VoidCallback onSelect,
-  ) => VideoTrackRowData._from(
-    identity: _identity(choice.mpvTrackId, choice.externalPath, index),
-    rawTitle: choice.title,
-    language: choice.language,
-    semantic: choice.semanticInfo,
-    format: choice.sourceFormatBadge,
-    codec: choice.codec,
-    defaultTrack: choice.isDefault,
-    forced: choice.isForced,
-    selected: choice.selected,
-    onSelect: onSelect,
-  );
+  factory VideoTrackRowData.subtitle(SubtitleChoice choice, int index, VoidCallback onSelect) =>
+      VideoTrackRowData._from(
+        identity: _identity(choice.mpvTrackId, choice.externalPath, index),
+        rawTitle: choice.title,
+        language: choice.language,
+        semantic: choice.semanticInfo,
+        format: choice.sourceFormatBadge,
+        codec: choice.codec,
+        defaultTrack: choice.isDefault,
+        forced: choice.isForced,
+        selected: choice.selected,
+        onSelect: onSelect,
+      );
 
-  factory VideoTrackRowData.audio(
-    AudioTrackChoice choice,
-    int index,
-    VoidCallback onSelect,
-  ) => VideoTrackRowData._from(
+  factory VideoTrackRowData.audio(AudioTrackChoice choice, int index, VoidCallback onSelect) => VideoTrackRowData._from(
     identity: _identity(choice.mpvTrackId, choice.externalPath, index),
     rawTitle: choice.title,
     language: choice.language,
@@ -272,25 +264,14 @@ class _VideoTrackSelectorState extends State<VideoTrackSelector> {
     final language = many ? _languageFilter : null;
     final tokens = query.split(RegExp(r'\s+')).where((s) => s.isNotEmpty);
     final rows = widget.tracks
-        .where(
-          (row) =>
-              (language == null || row.languageKey == language) &&
-              tokens.every(row.searchText.contains),
-        )
+        .where((row) => (language == null || row.languageKey == language) && tokens.every(row.searchText.contains))
         .toList(growable: false);
     final selected = widget.tracks.where((row) => row.selected).firstOrNull;
-    final visibleRows = _expanded || !many
-        ? rows
-        : <VideoTrackRowData>[?selected];
-    final anchorIndex = _anchorIdentity == null
-        ? -1
-        : visibleRows.indexWhere((row) => row.identity == _anchorIdentity);
+    final visibleRows = _expanded || !many ? rows : <VideoTrackRowData>[?selected];
+    final anchorIndex = _anchorIdentity == null ? -1 : visibleRows.indexWhere((row) => row.identity == _anchorIdentity);
     // 键盘挤压时把操作放到搜索同一行，结果仍有独立的可滚动触控区。
     final compactSearch =
-        many &&
-        _expanded &&
-        constraints.maxHeight <
-            150 * (MediaQuery.textScalerOf(context).scale(12) / 12);
+        many && _expanded && constraints.maxHeight < 150 * (MediaQuery.textScalerOf(context).scale(12) / 12);
     final filtered = query.isNotEmpty || language != null;
 
     Widget action({
@@ -299,13 +280,7 @@ class _VideoTrackSelectorState extends State<VideoTrackSelector> {
       required String label,
       required VoidCallback onTap,
       bool selected = false,
-    }) => _TrackToolbarButton(
-      key: ValueKey(key),
-      icon: icon,
-      label: label,
-      selected: selected,
-      onTap: onTap,
-    );
+    }) => _TrackToolbarButton(key: ValueKey(key), icon: icon, label: label, selected: selected, onTap: onTap);
 
     List<Widget> actions() => [
       if (many && selected != null)
@@ -324,26 +299,17 @@ class _VideoTrackSelectorState extends State<VideoTrackSelector> {
           onTap: widget.onDisable!,
         ),
       if (widget.onAddExternal != null)
-        action(
-          key: 'video_track_add_external',
-          icon: Icons.add_rounded,
-          label: '添加外挂字幕',
-          onTap: widget.onAddExternal!,
-        ),
+        action(key: 'video_track_add_external', icon: Icons.add_rounded, label: '添加外挂字幕', onTap: widget.onAddExternal!),
     ];
 
     Widget count({bool inline = false}) => Text(
-      filtered
-          ? '找到 ${rows.length} 条轨道'
-          : '${widget.label} · ${widget.tracks.length} 条',
+      filtered ? '找到 ${rows.length} 条轨道' : '${widget.label} · ${widget.tracks.length} 条',
       maxLines: inline ? 1 : null,
       overflow: inline ? TextOverflow.ellipsis : null,
       style: TextStyle(fontSize: 12, color: palette.textSecondary),
     );
 
-    final available = {
-      for (final row in widget.tracks) row.languageKey: row.languageLabel,
-    };
+    final available = {for (final row in widget.tracks) row.languageKey: row.languageLabel};
     final quickKeys = {
       for (final preference in widget.preferredLanguages)
         if (_languageKey(_normalizeLanguage(preference)) case final key
@@ -392,10 +358,7 @@ class _VideoTrackSelectorState extends State<VideoTrackSelector> {
               if (compactSearch) ...[
                 if (filtered)
                   Flexible(
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 6),
-                      child: count(inline: true),
-                    ),
+                    child: Padding(padding: const EdgeInsets.only(left: 6), child: count(inline: true)),
                   ),
                 ...actions(),
               ],
@@ -449,35 +412,25 @@ class _VideoTrackSelectorState extends State<VideoTrackSelector> {
                 if (anchorIndex > 0)
                   SliverList.builder(
                     itemCount: anchorIndex,
-                    itemBuilder: (_, index) =>
-                        trackRow(visibleRows[anchorIndex - index - 1]),
+                    itemBuilder: (_, index) => trackRow(visibleRows[anchorIndex - index - 1]),
                   ),
                 SliverList.builder(
                   key: _trackCenter,
-                  itemCount:
-                      visibleRows.length - (anchorIndex < 0 ? 0 : anchorIndex),
-                  itemBuilder: (_, index) => trackRow(
-                    visibleRows[index + (anchorIndex < 0 ? 0 : anchorIndex)],
-                  ),
+                  itemCount: visibleRows.length - (anchorIndex < 0 ? 0 : anchorIndex),
+                  itemBuilder: (_, index) => trackRow(visibleRows[index + (anchorIndex < 0 ? 0 : anchorIndex)]),
                 ),
                 if (visibleRows.isEmpty && _expanded)
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text(
-                        filtered ? '没有匹配的轨道' : '暂无可用轨道',
-                        style: TextStyle(color: palette.textMuted),
-                      ),
+                      child: Text(filtered ? '没有匹配的轨道' : '暂无可用轨道', style: TextStyle(color: palette.textMuted)),
                     ),
                   ),
                 if (widget.settings.isNotEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.only(top: 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: widget.settings,
-                      ),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: widget.settings),
                     ),
                   ),
               ],
@@ -576,11 +529,7 @@ class _CompactTrackRowState extends State<_CompactTrackRow> {
     return Semantics(
       button: true,
       selected: widget.selected,
-      label: [
-        widget.title,
-        widget.detail,
-        widget.format,
-      ].where((s) => s.isNotEmpty).join(' · '),
+      label: [widget.title, widget.detail, widget.format].where((s) => s.isNotEmpty).join(' · '),
       child: FocusableActionDetector(
         mouseCursor: SystemMouseCursors.click,
         onShowFocusHighlight: (value) => setState(() => _focused = value),
@@ -594,11 +543,7 @@ class _CompactTrackRowState extends State<_CompactTrackRow> {
           ),
         },
         child: KonataTooltip(
-          message: [
-            widget.title,
-            widget.detail,
-            widget.format,
-          ].where((s) => s.isNotEmpty).join(' · '),
+          message: [widget.title, widget.detail, widget.format].where((s) => s.isNotEmpty).join(' · '),
           excludeFromSemantics: true,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
@@ -616,17 +561,12 @@ class _CompactTrackRowState extends State<_CompactTrackRow> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 44),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 4,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Icon(
-                        widget.selected
-                            ? Icons.radio_button_checked_rounded
-                            : Icons.radio_button_unchecked_rounded,
+                        widget.selected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
                         size: 16,
                         color: widget.selected ? p.textPrimary : p.textMuted,
                       ),
@@ -637,19 +577,12 @@ class _CompactTrackRowState extends State<_CompactTrackRow> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(widget.title, style: titleStyle),
-                            if (widget.detail.isNotEmpty ||
-                                widget.format.isNotEmpty)
+                            if (widget.detail.isNotEmpty || widget.format.isNotEmpty)
                               Text(
-                                [
-                                  widget.format,
-                                  widget.detail,
-                                ].where((s) => s.isNotEmpty).join(' · '),
+                                [widget.format, widget.detail].where((s) => s.isNotEmpty).join(' · '),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: p.textSecondary,
-                                ),
+                                style: TextStyle(fontSize: 11.5, color: p.textSecondary),
                               ),
                           ],
                         ),

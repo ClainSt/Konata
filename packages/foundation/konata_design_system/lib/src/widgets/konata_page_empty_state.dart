@@ -37,9 +37,7 @@ class KonataPageEmptyState extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         // 按可见空间定位提示锚点，不让按钮数和说明行数改变标题高度。
-        final top = constraints.hasBoundedHeight
-            ? math.max(16.0, (constraints.maxHeight - bottom - 220) / 2)
-            : 24.0;
+        final top = constraints.hasBoundedHeight ? math.max(16.0, (constraints.maxHeight - bottom - 220) / 2) : 24.0;
         final content = Padding(
           padding: EdgeInsets.fromLTRB(24, top, 24, bottom),
           child: Center(
@@ -53,28 +51,17 @@ class KonataPageEmptyState extends StatelessWidget {
                   Text(
                     title,
                     textAlign: TextAlign.center,
-                    style: KonataTheme.cardTitleStyle(
-                      p,
-                      fontSize: KonataTypography.of(context).categoryTitle,
-                    ),
+                    style: KonataTheme.cardTitleStyle(p, fontSize: KonataTypography.of(context).categoryTitle),
                   ),
                   const SizedBox(height: 8),
                   Text(
                     description,
                     textAlign: TextAlign.center,
-                    style: KonataTheme.captionStyle(
-                      p,
-                      fontSize: KonataTypography.of(context).bodySmall,
-                    ),
+                    style: KonataTheme.captionStyle(p, fontSize: KonataTypography.of(context).bodySmall),
                   ),
                   if (actions.isNotEmpty) ...[
                     const SizedBox(height: 18),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      alignment: WrapAlignment.center,
-                      children: actions,
-                    ),
+                    Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: actions),
                   ],
                 ],
               ),
@@ -82,9 +69,7 @@ class KonataPageEmptyState extends StatelessWidget {
           ),
         );
         // 已处于外层滚动容器时不创建第二层滚动。
-        return constraints.hasBoundedHeight
-            ? SingleChildScrollView(child: content)
-            : content;
+        return constraints.hasBoundedHeight ? SingleChildScrollView(child: content) : content;
       },
     );
   }

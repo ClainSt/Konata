@@ -29,9 +29,7 @@ void main() {
   Future<void> add(String id, String path) async {
     await touch(path);
     await repo.upsertWork(Work(id: id, title: id));
-    await repo.upsertEpisode(
-      Episode(id: 'ep-$id', workId: id, seasonNumber: 1, episodeNumber: 1),
-    );
+    await repo.upsertEpisode(Episode(id: 'ep-$id', workId: id, seasonNumber: 1, episodeNumber: 1));
     await repo.upsertMediaVariant(
       MediaVariant(
         id: 'v-$id',
@@ -53,29 +51,16 @@ void main() {
     visited = [];
     beforeFetch = null;
     beforeList = null;
-    source = MediaSource(
-      id: 's',
-      kind: MediaSourceKind.local,
-      label: '测试盘',
-      location: root.path,
-    );
+    source = MediaSource(id: 's', kind: MediaSourceKind.local, label: '测试盘', location: root.path);
     await repo.upsertMediaSource(source);
     final client = KonataHttpClient(
-      config: const KonataNetworkConfig(
-        credential: 'fixture',
-        tmdbBackupApiBase: '',
-        bangumiBackupApiBase: '',
-      ),
+      config: const KonataNetworkConfig(credential: 'fixture', tmdbBackupApiBase: '', bangumiBackupApiBase: ''),
       scheduler: PriorityHttpScheduler(maxRetries: 0),
       httpClient: MockClient((request) async {
         requests.add(request.url.path);
         await beforeFetch?.call();
         if (request.url.path.endsWith('/movie/73')) {
-          return jsonResponse({
-            'id': 73,
-            'title': '作品',
-            'poster_path': '/73.jpg',
-          });
+          return jsonResponse({'id': 73, 'title': '作品', 'poster_path': '/73.jpg'});
         }
         return http.Response('', 404);
       }),
@@ -96,21 +81,12 @@ void main() {
     test('被忽略路径不参与刮削或失联清理，局部扫描 $partial', () async {
       await add('protected', '合辑/一部作品/正片.mkv');
       await repo.addIgnoredFolder('s', '合辑');
-      final result = await pipeline.scanAndScrapeSource(
-        source,
-        scanRootsOverride: partial ? ['合辑'] : null,
-      );
+      final result = await pipeline.scanAndScrapeSource(source, scanRootsOverride: partial ? ['合辑'] : null);
       expect(result.phase, ScrapePhase.completed);
       expect(requests, isEmpty);
       expect(await repo.findWorkById('protected'), isNotNull);
-      expect(
-        (await repo.getVariantsByWork('protected')).single.id,
-        'v-protected',
-      );
-      expect(
-        (await repo.getEpisodesByWork('protected')).single.id,
-        'ep-protected',
-      );
+      expect((await repo.getVariantsByWork('protected')).single.id, 'v-protected');
+      expect((await repo.getEpisodesByWork('protected')).single.id, 'ep-protected');
     });
   }
 
@@ -138,9 +114,7 @@ void main() {
     await touch('$folder/SP2/其他.mkv');
     await repo.addIgnoredFolder('s', r'电影 {tmdbmovie-73}\SP\');
     await pipeline.scanAndScrapeSource(source);
-    final paths = (await repo.getVariantsBySource(
-      's',
-    )).map((e) => e.relativePath);
+    final paths = (await repo.getVariantsBySource('s')).map((e) => e.relativePath);
     expect(paths, contains('$folder/作品.mkv'));
     expect(paths, contains('$folder/SP2/其他.mkv'));
     expect(paths, isNot(contains('$folder/SP/番外.mkv')));
@@ -173,10 +147,7 @@ void main() {
     await repo.addIgnoredFolder('s', 'A/02.mkv');
     final result = await pipeline.syncSingleWorkDirectory('w');
     expect(result.changed, isTrue);
-    expect(
-      (await repo.getVariantsByWork('w')).map((e) => e.relativePath),
-      unorderedEquals(['A/01.mkv', 'A/03.mkv']),
-    );
+    expect((await repo.getVariantsByWork('w')).map((e) => e.relativePath), unorderedEquals(['A/01.mkv', 'A/03.mkv']));
   });
 
   test('详情返回前新加入忽略的作品不写回', () async {
@@ -205,13 +176,7 @@ void main() {
     await add('new', '当前/01.mkv');
     for (final id in ['old', 'new']) {
       await repo.upsertWork(
-        Work(
-          id: id,
-          title: id,
-          tmdbId: 73,
-          tmdbMediaType: TmdbMediaType.movie,
-          scrapeStatus: ScrapeStatus.matched,
-        ),
+        Work(id: id, title: id, tmdbId: 73, tmdbMediaType: TmdbMediaType.movie, scrapeStatus: ScrapeStatus.matched),
       );
     }
     await repo.addIgnoredFolder('s', '封存');
@@ -237,13 +202,7 @@ void main() {
     await add('new', '新作品/01.mkv');
     for (final id in ['old', 'new']) {
       await repo.upsertWork(
-        Work(
-          id: id,
-          title: id,
-          tmdbId: 73,
-          tmdbMediaType: TmdbMediaType.movie,
-          scrapeStatus: ScrapeStatus.matched,
-        ),
+        Work(id: id, title: id, tmdbId: 73, tmdbMediaType: TmdbMediaType.movie, scrapeStatus: ScrapeStatus.matched),
       );
     }
     await repo.addIgnoredFolder('s', '分类/老作品');
@@ -260,10 +219,7 @@ void main() {
 
   test('同数目的路径被替换仍以最新规则为准', () async {
     await repo.addIgnoredFolder('s', '第一部');
-    final previous = IgnoredSourcePaths(
-      source,
-      await repo.getIgnoredFolders('s'),
-    );
+    final previous = IgnoredSourcePaths(source, await repo.getIgnoredFolders('s'));
     await repo.runInTransaction(() async {
       await repo.removeIgnoredFolder('s', '第一部');
       await repo.addIgnoredFolder('s', '第二部');
@@ -281,10 +237,9 @@ void main() {
       (MediaSourceKind.smb, 'smb://fixture.invalid/share', true),
       (MediaSourceKind.webdav, 'https://fixture.invalid/dav', false),
     ]) {
-      final rule = IgnoredSourcePaths(
-        MediaSource(id: 's', kind: kind, location: location, label: '示例'),
-        ['//ABC/Show/'],
-      );
+      final rule = IgnoredSourcePaths(MediaSource(id: 's', kind: kind, location: location, label: '示例'), [
+        '//ABC/Show/',
+      ]);
       expect(rule.contains(r'ABC\Show\1.mkv'), isTrue);
       expect(rule.contains('abc/Show/1.mkv'), fold);
       expect(rule.contains('ABC/Show2/1.mkv'), isFalse);
@@ -295,21 +250,15 @@ void main() {
     await add('keep', 'A/02.mkv');
     repo.deleteWorkRelations('gone', ignoreFolderOnRescan: true);
     await pipeline.scanAndScrapeSource(source);
-    expect((await repo.getVariantsBySource('s')).map((e) => e.relativePath), [
-      'A/02.mkv',
-    ]);
+    expect((await repo.getVariantsBySource('s')).map((e) => e.relativePath), ['A/02.mkv']);
     await repo.removeIgnoredFolder('s', 'A/01.mkv');
     await pipeline.scanAndScrapeSource(source);
-    expect(
-      (await repo.getVariantsBySource('s')).map((e) => e.relativePath),
-      unorderedEquals(['A/02.mkv', 'A/01.mkv']),
-    );
+    expect((await repo.getVariantsBySource('s')).map((e) => e.relativePath), unorderedEquals(['A/02.mkv', 'A/01.mkv']));
   });
 }
 
 final class _Probe implements MediaSourceGateway {
-  _Probe(String root, this.visited, this.onList)
-    : _local = TestLocalSourceGateway(rootPath: root);
+  _Probe(String root, this.visited, this.onList) : _local = TestLocalSourceGateway(rootPath: root);
   final List<String> visited;
   final Future<void> Function()? onList;
   final TestLocalSourceGateway _local;
@@ -321,10 +270,8 @@ final class _Probe implements MediaSourceGateway {
   }
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) => _local.readTextFile(relativePath, maxBytes: maxBytes);
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) =>
+      _local.readTextFile(relativePath, maxBytes: maxBytes);
   @override
   Future<String?> testConnection() => _local.testConnection();
   @override

@@ -145,28 +145,22 @@ final class FeaturePlayerVideoDependencies {
 }
 
 /// 外部业务注入的视频播放模块全局依赖提供器（未覆写时在读取阶段明确报错）。
-final featurePlayerVideoDependenciesProvider =
-    Provider<FeaturePlayerVideoDependencies>((ref) {
-      throw UnimplementedError(
-        'featurePlayerVideoDependenciesProvider 必须由应用启动组装根覆盖注入',
-      );
-    });
+final featurePlayerVideoDependenciesProvider = Provider<FeaturePlayerVideoDependencies>((ref) {
+  throw UnimplementedError('featurePlayerVideoDependenciesProvider 必须由应用启动组装根覆盖注入');
+});
 
 /// 视频播放自治偏好设置仓储提供器。
-final videoPlaybackPreferencesStoreProvider =
-    Provider<VideoPlaybackPreferencesStore>((ref) {
-      final deps = ref.watch(featurePlayerVideoDependenciesProvider);
-      return VideoPlaybackPreferencesStore(
-        deps.scopedPrefs,
-        eventBus: deps.domainEventBus,
-        sourceDeviceId: deps.sourceDeviceId,
-      );
-    });
+final videoPlaybackPreferencesStoreProvider = Provider<VideoPlaybackPreferencesStore>((ref) {
+  final deps = ref.watch(featurePlayerVideoDependenciesProvider);
+  return VideoPlaybackPreferencesStore(
+    deps.scopedPrefs,
+    eventBus: deps.domainEventBus,
+    sourceDeviceId: deps.sourceDeviceId,
+  );
+});
 
 /// 着色器目录异步扫描与导入服务提供器。
-final videoShaderDiscoveryServiceProvider = Provider<ShaderDiscoveryService>((
-  ref,
-) {
+final videoShaderDiscoveryServiceProvider = Provider<ShaderDiscoveryService>((ref) {
   final deps = ref.watch(featurePlayerVideoDependenciesProvider);
   final prefsStore = ref.watch(videoPlaybackPreferencesStoreProvider);
   final service = ShaderDiscoveryService(
@@ -232,30 +226,28 @@ VideoPlaybackController _createVideoPlaybackController(Ref ref) {
 }
 
 /// 跨路由常驻活跃视频会话总管（脱离路由局部 `autoDispose`，支撑跨页 16:9 悬浮视频小窗零重建解码）。
-final activeVideoSessionManagerProvider = Provider<ActiveVideoSessionManager>((
-  ref,
-) {
+final activeVideoSessionManagerProvider = Provider<ActiveVideoSessionManager>((ref) {
   ref.watch(featurePlayerVideoDependenciesProvider);
   ref.watch(videoPlaybackPreferencesStoreProvider);
   ref.watch(videoShaderDiscoveryServiceProvider);
   ref.watch(videoPipRecoveryStoreProvider);
-  final manager = ActiveVideoSessionManager(
-    controllerFactory: () => _createVideoPlaybackController(ref),
-  );
+  final manager = ActiveVideoSessionManager(controllerFactory: () => _createVideoPlaybackController(ref));
   ref.onDispose(manager.dispose);
   return manager;
 });
 
 /// 内置全屏视频播放核心状态控制器按需族提供器（与请求键绑定，关闭舞台自动销毁）。
-final videoPlaybackControllerProvider = Provider.autoDispose
-    .family<VideoPlaybackController, VideoLaunchRequest>((ref, request) {
-      ref.watch(featurePlayerVideoDependenciesProvider);
-      ref.watch(videoPlaybackPreferencesStoreProvider);
-      ref.watch(videoShaderDiscoveryServiceProvider);
-      ref.watch(videoPipRecoveryStoreProvider);
+final videoPlaybackControllerProvider = Provider.autoDispose.family<VideoPlaybackController, VideoLaunchRequest>((
+  ref,
+  request,
+) {
+  ref.watch(featurePlayerVideoDependenciesProvider);
+  ref.watch(videoPlaybackPreferencesStoreProvider);
+  ref.watch(videoShaderDiscoveryServiceProvider);
+  ref.watch(videoPipRecoveryStoreProvider);
 
-      final controller = _createVideoPlaybackController(ref);
-      unawaited(controller.initialize(request));
-      ref.onDispose(controller.dispose);
-      return controller;
-    });
+  final controller = _createVideoPlaybackController(ref);
+  unawaited(controller.initialize(request));
+  ref.onDispose(controller.dispose);
+  return controller;
+});

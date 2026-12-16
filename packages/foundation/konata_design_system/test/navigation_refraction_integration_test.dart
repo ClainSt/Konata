@@ -7,11 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
 void main() {
-  for (final size in [
-    const Size(390, 780),
-    const Size(844, 390),
-    const Size(1024, 700),
-  ]) {
+  for (final size in [const Size(390, 780), const Size(844, 390), const Size(1024, 700)]) {
     testWidgets('实验导航保留布局、原滤镜回退与页面交互：$size', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -19,11 +15,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      expect(
-        ui.ImageFilter.isShaderFilterSupported,
-        isFalse,
-        reason: '此项仅验证不支持运行时着色器的回退',
-      );
+      expect(ui.ImageFilter.isShaderFilterSupported, isFalse, reason: '此项仅验证不支持运行时着色器的回退');
       final pageKey = GlobalKey();
       final backdropKey = BackdropKey();
       var selected = 0;
@@ -37,9 +29,7 @@ void main() {
             builder: (context, setState) {
               change = setState;
               return MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(highContrast: highContrast),
+                data: MediaQuery.of(context).copyWith(highContrast: highContrast),
                 child: BackdropGroup(
                   backdropKey: backdropKey,
                   child: KonataAdaptiveShell(
@@ -54,8 +44,7 @@ void main() {
                       const SizedBox(),
                     ],
                     selectedIndex: selected,
-                    onSelectedIndexChanged: (index) =>
-                        setState(() => selected = index),
+                    onSelectedIndexChanged: (index) => setState(() => selected = index),
                     onToggleTheme: () {},
                     navigationRefractionEnabled: enabled,
                   ),
@@ -73,27 +62,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getRect(nav), before);
       final phone = size.shortestSide < 600;
-      expect(
-        tester.widget<CapsuleNavigation>(nav).navigationRefraction,
-        isTrue,
-      );
+      expect(tester.widget<CapsuleNavigation>(nav).navigationRefraction, isTrue);
       final body = find.byType(KonataNavigationRefractionScope);
       expect(body, findsOneWidget);
       final pageElement = pageKey.currentContext;
       final navState = tester.state(nav);
-      final blur = find.descendant(
-        of: nav,
-        matching: find.byType(KonataAdaptiveBackdropBlur),
-      );
+      final blur = find.descendant(of: nav, matching: find.byType(KonataAdaptiveBackdropBlur));
       expect(blur, findsOneWidget);
       final filter = tester.widget<KonataAdaptiveBackdropBlur>(blur);
       expect(filter.navigationRefraction, isTrue);
       expect(filter.navigationFallbackBlur, phone);
       expect(
         tester.layers.whereType<BackdropFilterLayer>().any(
-          (layer) =>
-              layer.backdropKey == backdropKey &&
-              layer.filter == KonataTheme.blurFilterCapsule,
+          (layer) => layer.backdropKey == backdropKey && layer.filter == KonataTheme.blurFilterCapsule,
         ),
         phone,
         reason: '手机保留原分组模糊；平板低频背景不增加额外模糊',

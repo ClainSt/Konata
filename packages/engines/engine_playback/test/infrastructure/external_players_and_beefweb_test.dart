@@ -33,22 +33,17 @@ class _LocalPlayer implements Process {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _InMemoryWebDavGateway
-    implements MediaSourceGateway, ByteRangeReadableGateway {
+class _InMemoryWebDavGateway implements MediaSourceGateway, ByteRangeReadableGateway {
   _InMemoryWebDavGateway(this.files);
 
   final Map<String, Uint8List> files;
   bool closed = false;
 
   @override
-  Future<List<RemoteEntry>> listDirectory(String relativePath) async =>
-      const [];
+  Future<List<RemoteEntry>> listDirectory(String relativePath) async => const [];
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) async {
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) async {
     final norm = relativePath.replaceAll('\\', '/');
     final data = files[norm];
     if (data == null) {
@@ -66,22 +61,14 @@ class _InMemoryWebDavGateway
   }
 
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async {
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async {
     final data = files[relativePath.replaceAll('\\', '/')];
     if (data == null) {
       throw const PathNotFoundException('', OSError('404'), '文件不存在');
     }
     final safeStart = start.clamp(0, data.length);
-    final safeEnd = endInclusive != null
-        ? (endInclusive + 1).clamp(safeStart, data.length)
-        : data.length;
-    return Stream<List<int>>.value(
-      Uint8List.sublistView(data, safeStart, safeEnd),
-    );
+    final safeEnd = endInclusive != null ? (endInclusive + 1).clamp(safeStart, data.length) : data.length;
+    return Stream<List<int>>.value(Uint8List.sublistView(data, safeStart, safeEnd));
   }
 
   @override
@@ -97,40 +84,26 @@ class _ChunkedGateway extends _InMemoryWebDavGateway {
   int reads = 0;
 
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async {
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async {
     reads++;
     return chunks;
   }
 }
 
-class _StrictCloudGateway extends _InMemoryWebDavGateway
-    implements CloudDriveGateway {
+class _StrictCloudGateway extends _InMemoryWebDavGateway implements CloudDriveGateway {
   _StrictCloudGateway(super.files);
 
   @override
-  Future<({int? length, String? validator})> probeFileMetadata(
-    String relativePath,
-  ) async => (length: await probeFileLength(relativePath), validator: null);
+  Future<({int? length, String? validator})> probeFileMetadata(String relativePath) async =>
+      (length: await probeFileLength(relativePath), validator: null);
 
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async {
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async {
     final length = files[relativePath]!.length;
     if (start >= length || (endInclusive != null && endInclusive >= length)) {
       throw const UpstreamRangeMismatchException('range past EOF');
     }
-    return super.openByteRange(
-      relativePath,
-      start: start,
-      endInclusive: endInclusive,
-    );
+    return super.openByteRange(relativePath, start: start, endInclusive: endInclusive);
   }
 
   @override
@@ -140,11 +113,7 @@ class _StrictCloudGateway extends _InMemoryWebDavGateway
     int? endInclusive,
     String? expectedStrongValidator,
   }) async => ValidatedByteRangeStream(
-    stream: await openByteRange(
-      relativePath,
-      start: start,
-      endInclusive: endInclusive,
-    ),
+    stream: await openByteRange(relativePath, start: start, endInclusive: endInclusive),
     start: start,
     endInclusive: endInclusive,
     totalLength: files[relativePath]!.length,
@@ -192,9 +161,7 @@ class _FakePotWindowProbe implements PotPlayerWindowProbe {
   int _index = 0;
 
   @override
-  Future<({int positionSeconds, int durationSeconds})?> queryProgress({
-    required int processId,
-  }) async {
+  Future<({int positionSeconds, int durationSeconds})?> queryProgress({required int processId}) async {
     if (_index >= samples.length) {
       return samples.last;
     }
@@ -208,8 +175,7 @@ class _FakeBeefwebServer {
   String get baseUrl => 'http://127.0.0.1:${_server.port}';
   int get port => _server.port;
 
-  final List<({String id, String title, List<Map<String, Object>> items})>
-  playlists = [
+  final List<({String id, String title, List<Map<String, Object>> items})> playlists = [
     (
       id: 'p_default',
       title: 'Default Playlist',
@@ -246,8 +212,7 @@ class _FakeBeefwebServer {
 
     if (req.method == 'GET' && path == '/api/player') {
       final pl = playlists.where((e) => e.id == activePlaylistId).firstOrNull;
-      final itemCols =
-          (pl != null && activeIndex >= 0 && activeIndex < pl.items.length)
+      final itemCols = (pl != null && activeIndex >= 0 && activeIndex < pl.items.length)
           ? pl.items[activeIndex]['columns']
           : <String>['', '0', '1', ''];
       resp.write(
@@ -296,12 +261,7 @@ class _FakeBeefwebServer {
         jsonEncode({
           'playlists': [
             for (var i = 0; i < playlists.length; i++)
-              {
-                'id': playlists[i].id,
-                'index': i,
-                'title': playlists[i].title,
-                'itemCount': playlists[i].items.length,
-              },
+              {'id': playlists[i].id, 'index': i, 'title': playlists[i].title, 'itemCount': playlists[i].items.length},
           ],
         }),
       );
@@ -320,9 +280,7 @@ class _FakeBeefwebServer {
       return;
     }
 
-    final addMatch = RegExp(
-      r'^/api/playlists/([^/]+)/items/add$',
-    ).firstMatch(path);
+    final addMatch = RegExp(r'^/api/playlists/([^/]+)/items/add$').firstMatch(path);
     if (req.method == 'POST' && addMatch != null) {
       final plId = Uri.decodeComponent(addMatch.group(1)!);
       final raw = await utf8.decoder.bind(req).join();
@@ -362,9 +320,7 @@ class _FakeBeefwebServer {
       return;
     }
 
-    final playMatch = RegExp(
-      r'^/api/player/play/([^/]+)/(\d+)$',
-    ).firstMatch(path);
+    final playMatch = RegExp(r'^/api/player/play/([^/]+)/(\d+)$').firstMatch(path);
     if (req.method == 'POST' && playMatch != null) {
       activePlaylistId = Uri.decodeComponent(playMatch.group(1)!);
       activeIndex = int.parse(playMatch.group(2)!);
@@ -381,18 +337,11 @@ class _FakeBeefwebServer {
 
 void main() {
   test('Windows 播放器发现采用实际安装目录和 PATH', () async {
-    final root = await Directory.systemTemp.createTemp(
-      'konata-player-location-',
-    );
+    final root = await Directory.systemTemp.createTemp('konata-player-location-');
     addTearDown(() => root.delete(recursive: true));
     final pot = File('${root.path}\\DAUM\\PotPlayer\\PotPlayerMini64.exe');
     await pot.create(recursive: true);
-    expect(
-      discoverWindowsExternalPlayer({
-        'ProgramFiles': root.path,
-      })?.executablePath,
-      pot.path,
-    );
+    expect(discoverWindowsExternalPlayer({'ProgramFiles': root.path})?.executablePath, pot.path);
     final mpv = File('${root.path}\\mpv.exe');
     await mpv.create();
     final discovered = discoverWindowsExternalPlayer({
@@ -428,58 +377,50 @@ void main() {
         return _LocalPlayer();
       },
     );
-    Future<LaunchPlaybackResult> relay(List<String> paths) =>
-        IOOverrides.runZoned(
-          () => launcher.launchAudioAlbum(
-            player: const ExternalPlayerConfig(
-              id: 'music',
-              name: '模拟播放器',
-              kind: ExternalPlayerKind.audioPlayer,
-              executablePath: 'player.exe',
-            ),
-            request: ExternalAudioAlbumRelayRequest(
-              work: work,
-              source: source,
-              parsedCueSheet: CueSheet(
-                tracks: [
-                  for (final (i, path) in paths.indexed)
-                    CueTrack(
-                      trackNumber: i + 1,
-                      title: '曲目$i',
-                      fileName: path,
-                      startSeconds: i * 60.0,
-                    ),
-                ],
-              ),
-              tracks: [
-                for (final (i, path) in paths.indexed)
-                  ExternalAudioTrackDescriptor(
-                    recordId: 'r$i',
-                    episodeId: EpisodeId('t$i'),
-                    variant: MediaVariantRecord(
-                      id: VariantId('v$i'),
-                      workId: work.id,
-                      sourceId: source.id,
-                      relativePath: path,
-                      fileName: 'album.flac',
-                      fileSize: 2048,
-                      assetKind: AssetKind.cdAlbum,
-                    ),
-                    title: '曲目$i',
-                    trackNumber: i + 1,
-                    isCueSubtrack: true,
-                  ),
-              ],
-            ),
+    Future<LaunchPlaybackResult> relay(List<String> paths) => IOOverrides.runZoned(
+      () => launcher.launchAudioAlbum(
+        player: const ExternalPlayerConfig(
+          id: 'music',
+          name: '模拟播放器',
+          kind: ExternalPlayerKind.audioPlayer,
+          executablePath: 'player.exe',
+        ),
+        request: ExternalAudioAlbumRelayRequest(
+          work: work,
+          source: source,
+          parsedCueSheet: CueSheet(
+            tracks: [
+              for (final (i, path) in paths.indexed)
+                CueTrack(trackNumber: i + 1, title: '曲目$i', fileName: path, startSeconds: i * 60.0),
+            ],
           ),
-          createFile: (path) {
-            final relative = path
-                .substring(source.location.length + 1)
-                .replaceAll('\\', '/');
-            checked.add(relative);
-            return _AudioFile(!missing || relative != 'CD/B/album.flac');
-          },
-        );
+          tracks: [
+            for (final (i, path) in paths.indexed)
+              ExternalAudioTrackDescriptor(
+                recordId: 'r$i',
+                episodeId: EpisodeId('t$i'),
+                variant: MediaVariantRecord(
+                  id: VariantId('v$i'),
+                  workId: work.id,
+                  sourceId: source.id,
+                  relativePath: path,
+                  fileName: 'album.flac',
+                  fileSize: 2048,
+                  assetKind: AssetKind.cdAlbum,
+                ),
+                title: '曲目$i',
+                trackNumber: i + 1,
+                isCueSubtrack: true,
+              ),
+          ],
+        ),
+      ),
+      createFile: (path) {
+        final relative = path.substring(source.location.length + 1).replaceAll('\\', '/');
+        checked.add(relative);
+        return _AudioFile(!missing || relative != 'CD/B/album.flac');
+      },
+    );
     const first = 'CD/A/album.flac';
     const second = 'CD/B/album.flac';
     const paths = [first, first, second, first];
@@ -488,10 +429,11 @@ void main() {
     expect(launches.single, ['album.cue']);
     final manifest = manifests.single.replaceAll('\\', '/');
     final root = source.location.replaceAll('\\', '/');
-    expect(
-      RegExp(r'FILE "([^"]+)" WAVE').allMatches(manifest).map((m) => m[1]),
-      ['$root/$first', '$root/$second', '$root/$first'],
-    );
+    expect(RegExp(r'FILE "([^"]+)" WAVE').allMatches(manifest).map((m) => m[1]), [
+      '$root/$first',
+      '$root/$second',
+      '$root/$first',
+    ]);
     expect(RegExp('TRACK [0-9]+ AUDIO').allMatches(manifest), hasLength(4));
     missing = true;
     expect((await relay(paths)).launched, isFalse);
@@ -520,11 +462,7 @@ void main() {
     }
 
     final gateway = _ChunkedGateway(chunks());
-    final bytes = await AudioAssetExtractor.readBoundedBytes(
-      gateway,
-      'track',
-      maxBytes: 8,
-    );
+    final bytes = await AudioAssetExtractor.readBoundedBytes(gateway, 'track', maxBytes: 8);
     buffer.fillRange(0, buffer.length, 0);
     expect(bytes, [10, 11, 12, 13, 13, 13, 14, 15]);
     expect(overRead, isFalse);
@@ -534,10 +472,7 @@ void main() {
 
   test('范围读取对空输入、零上限和中途异常不发布部分内容', () async {
     final empty = _ChunkedGateway(const Stream.empty());
-    expect(
-      await AudioAssetExtractor.readBoundedBytes(empty, 'empty', maxBytes: 0),
-      isNull,
-    );
+    expect(await AudioAssetExtractor.readBoundedBytes(empty, 'empty', maxBytes: 0), isNull);
     expect(empty.reads, 0);
     expect(await AudioAssetExtractor.readBoundedBytes(empty, 'empty'), isNull);
     Stream<List<int>> broken() async* {
@@ -545,44 +480,15 @@ void main() {
       throw StateError('中途中断');
     }
 
-    expect(
-      await AudioAssetExtractor.readBoundedBytes(
-        _ChunkedGateway(broken()),
-        'track',
-      ),
-      isNull,
-    );
+    expect(await AudioAssetExtractor.readBoundedBytes(_ChunkedGateway(broken()), 'track'), isNull);
   });
 
   test('严格云盘范围读取不越过短文件 EOF', () async {
     final data = Uint8List.fromList([1, 2, 3, 4, 5]);
     final gateway = _StrictCloudGateway({'cover.webp': data});
-    expect(
-      await AudioAssetExtractor.readBoundedBytes(
-        gateway,
-        'cover.webp',
-        maxBytes: 1024,
-      ),
-      data,
-    );
-    expect(
-      await AudioAssetExtractor.readBoundedRange(
-        gateway,
-        'cover.webp',
-        start: 3,
-        maxBytes: 1024,
-      ),
-      [4, 5],
-    );
-    expect(
-      await AudioAssetExtractor.readBoundedRange(
-        gateway,
-        'cover.webp',
-        start: 5,
-        maxBytes: 1024,
-      ),
-      isNull,
-    );
+    expect(await AudioAssetExtractor.readBoundedBytes(gateway, 'cover.webp', maxBytes: 1024), data);
+    expect(await AudioAssetExtractor.readBoundedRange(gateway, 'cover.webp', start: 3, maxBytes: 1024), [4, 5]);
+    expect(await AudioAssetExtractor.readBoundedRange(gateway, 'cover.webp', start: 5, maxBytes: 1024), isNull);
   });
   group('MPV IPC / PotPlayer Win32 参数构造与防抖追踪', () {
     test('MPV 启动参数前置选项剥离冗余引号，并过滤瞬态归零', () async {
@@ -594,21 +500,13 @@ void main() {
         subtitlePaths: const [r'C:\subs\01.ass'],
         argumentsTemplate: '--fs "{url}"',
       );
-      expect(
-        args,
-        contains('--input-ipc-server=${r'\\.\pipe\konata_mpv_test'}'),
-      );
+      expect(args, contains('--input-ipc-server=${r'\\.\pipe\konata_mpv_test'}'));
       expect(args, contains('--start=+868'));
       expect(args, contains('--sub-files=${r'C:\subs\01.ass'}'));
       expect(args, contains('--fs'));
       expect(args.last, equals('http://127.0.0.1:49152/stream/1/ep01.mkv'));
 
-      final fakeMpv = _FakeMpvPipeClient(const [
-        (0.0, 1440.0),
-        (870.0, 1440.0),
-        (878.0, 1440.0),
-        (0.0, 1440.0),
-      ]);
+      final fakeMpv = _FakeMpvPipeClient(const [(0.0, 1440.0), (870.0, 1440.0), (878.0, 1440.0), (0.0, 1440.0)]);
       final exitCompleter = Completer<int>();
       final saved = <(int, int, bool)>[];
       final future = MpvIpcTracker.trackProcess(
@@ -664,10 +562,7 @@ void main() {
 
   group('DesktopExternalPlayerStore 与 FoobarBeefwebTracker 协议验证', () {
     test('SqliteDesktopExternalPlayerStore 自动过滤历史看图器记录并支持 CRUD', () async {
-      final engine = KonataSqliteEngine.openInMemory(
-        databaseName: 'ext_test',
-        migrations: const [],
-      );
+      final engine = KonataSqliteEngine.openInMemory(databaseName: 'ext_test', migrations: const []);
       addTearDown(engine.close);
       final store = SqliteDesktopExternalPlayerStore(engine);
 
@@ -740,10 +635,7 @@ void main() {
       final progressEvents = <({String recordId, int pos, bool isFinal})>[];
       var cancelled = false;
       final attached = await FoobarBeefwebTracker.attachAlbumAndTrack(
-        playlistLoadItems: const [
-          'http://127.0.0.1:49152/01.flac',
-          'http://127.0.0.1:49152/02.flac',
-        ],
+        playlistLoadItems: const ['http://127.0.0.1:49152/01.flac', 'http://127.0.0.1:49152/02.flac'],
         tracks: tracks,
         initialTrackIndex: 1,
         startSeconds: 45,
@@ -751,14 +643,9 @@ void main() {
         pollInterval: const Duration(milliseconds: 25),
         persistInterval: const Duration(milliseconds: 10),
         isCancelled: () => cancelled,
-        onTrackProgress:
-            (track, pos, dur, {required isCompleted, required isFinal}) async {
-              progressEvents.add((
-                recordId: track.recordId,
-                pos: pos,
-                isFinal: isFinal,
-              ));
-            },
+        onTrackProgress: (track, pos, dur, {required isCompleted, required isFinal}) async {
+          progressEvents.add((recordId: track.recordId, pos: pos, isFinal: isFinal));
+        },
       );
 
       expect(attached.attachedToBeefweb, isTrue);
@@ -769,18 +656,13 @@ void main() {
       server.activePosition = 88.0;
       await Future<void>.delayed(const Duration(milliseconds: 60));
 
-      final stopped = await FoobarBeefwebTracker.stopKonataSessionIfActive(
-        baseUrlOverride: server.baseUrl,
-      );
+      final stopped = await FoobarBeefwebTracker.stopKonataSessionIfActive(baseUrlOverride: server.baseUrl);
       expect(stopped, isTrue);
       expect(server.stopCallCount, equals(1));
 
       cancelled = true;
       await attached.trackingDone;
-      expect(
-        progressEvents.any((e) => e.recordId == 'cd::track_2' && e.pos == 88),
-        isTrue,
-      );
+      expect(progressEvents.any((e) => e.recordId == 'cd::track_2' && e.pos == 88), isTrue);
     });
   });
 

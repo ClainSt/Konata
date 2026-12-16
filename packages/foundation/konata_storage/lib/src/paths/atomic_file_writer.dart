@@ -27,20 +27,14 @@ abstract final class AtomicFileWriter {
       if (canPublish?.call() == false) {
         throw const FileSystemException('已取消文件发布');
       }
-      if (FileSystemEntity.typeSync(partFile.path, followLinks: false) !=
-          FileSystemEntityType.file) {
+      if (FileSystemEntity.typeSync(partFile.path, followLinks: false) != FileSystemEntityType.file) {
         throw FileSystemException('临时文件不存在或类型不符', partFile.path);
       }
-      if (expectedLength != null &&
-          File(partFile.path).lengthSync() != expectedLength) {
+      if (expectedLength != null && File(partFile.path).lengthSync() != expectedLength) {
         throw FileSystemException('临时文件长度与预期不符', partFile.path);
       }
-      final targetType = FileSystemEntity.typeSync(
-        targetFile.path,
-        followLinks: false,
-      );
-      if (targetType != FileSystemEntityType.notFound &&
-          targetType != FileSystemEntityType.file) {
+      final targetType = FileSystemEntity.typeSync(targetFile.path, followLinks: false);
+      if (targetType != FileSystemEntityType.notFound && targetType != FileSystemEntityType.file) {
         throw FileSystemException('目标路径不是普通文件', targetFile.path);
       }
     }
@@ -50,9 +44,7 @@ abstract final class AtomicFileWriter {
 
     for (var attempt = 0; attempt < retryDelaysMs.length; attempt++) {
       if (retryDelaysMs[attempt] > 0) {
-        await Future<void>.delayed(
-          Duration(milliseconds: retryDelaysMs[attempt]),
-        );
+        await Future<void>.delayed(Duration(milliseconds: retryDelaysMs[attempt]));
       }
 
       verify();
@@ -63,15 +55,11 @@ abstract final class AtomicFileWriter {
         lastError = err;
         // 仅文件系统明确拒绝覆盖时才移动旧文件。共享冲突、磁盘异常和临时文件消失只重试。
         final code = err.osError?.errorCode;
-        final existsError = Platform.isWindows
-            ? code == 80 || code == 183
-            : code == 17;
+        final existsError = Platform.isWindows ? code == 80 || code == 183 : code == 17;
         if (!existsError || !targetFile.existsSync()) continue;
         verify();
         // 目标文件已存在时使用备份挪位、原子发布与清理备份流程，失败自动回滚。
-        final backupFile = File(
-          '${targetFile.path}.bak.${DateTime.now().microsecondsSinceEpoch}_$attempt',
-        );
+        final backupFile = File('${targetFile.path}.bak.${DateTime.now().microsecondsSinceEpoch}_$attempt');
         var movedOldToBackup = false;
         try {
           await targetFile.rename(backupFile.path);
@@ -86,17 +74,11 @@ abstract final class AtomicFileWriter {
         } on FileSystemException catch (swapErr) {
           lastError = swapErr;
         } finally {
-          if (movedOldToBackup &&
-              !targetFile.existsSync() &&
-              backupFile.existsSync()) {
+          if (movedOldToBackup && !targetFile.existsSync() && backupFile.existsSync()) {
             try {
               await backupFile.rename(targetFile.path);
             } on FileSystemException catch (error) {
-              developer.log(
-                '回滚旧目标文件失败',
-                name: 'konata.atomic_file_writer',
-                error: error,
-              );
+              developer.log('回滚旧目标文件失败', name: 'konata.atomic_file_writer', error: error);
             }
           }
         }
@@ -104,9 +86,7 @@ abstract final class AtomicFileWriter {
     }
 
     // 仅在发布重试耗尽时逐块核对内容，正常写入不额外读取文件。
-    if (expectedLength != null &&
-        expectedLength > 0 &&
-        targetFile.existsSync()) {
+    if (expectedLength != null && expectedLength > 0 && targetFile.existsSync()) {
       verify();
       final part = File(partFile.path);
       final before = targetFile.statSync();

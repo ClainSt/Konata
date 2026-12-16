@@ -21,11 +21,7 @@ Widget _host({
     builder: (context) => MediaQuery(
       data: MediaQuery.of(context).copyWith(disableAnimations: reduce),
       child: Center(
-        child: CapsuleNavigation(
-          vertical: vertical,
-          selectedIndex: index,
-          onSelected: onSelected,
-        ),
+        child: CapsuleNavigation(vertical: vertical, selectedIndex: index, onSelected: onSelected),
       ),
     ),
   ),
@@ -35,24 +31,12 @@ void main() {
   for (final vertical in [false, true]) {
     testWidgets('选中图形定格，失选立即复位，快速切换无残留：$vertical', (tester) async {
       Future<void> show(int index, {bool reduce = false, bool light = false}) =>
-          tester.pumpWidget(
-            _host(
-              index: index,
-              vertical: vertical,
-              reduce: reduce,
-              light: light,
-              onSelected: (_) {},
-            ),
-          );
+          tester.pumpWidget(_host(index: index, vertical: vertical, reduce: reduce, light: light, onSelected: (_) {}));
       const ids = ['library', 'sources', 'history', 'settings'];
       Finder art(String id) => find.byKey(ValueKey('nav_glyph_art_$id'));
       double progress(String id) {
-        final builder = find
-            .ancestor(of: art(id), matching: find.byType(AnimatedBuilder))
-            .first;
-        return (tester.widget<AnimatedBuilder>(builder).animation
-                as Animation<double>)
-            .value;
+        final builder = find.ancestor(of: art(id), matching: find.byType(AnimatedBuilder)).first;
+        return (tester.widget<AnimatedBuilder>(builder).animation as Animation<double>).value;
       }
 
       Future<List<int>> shape(String id) async {
@@ -63,12 +47,8 @@ void main() {
           painter.paint(Canvas(recorder), const Size(128, 128));
           final picture = recorder.endRecording();
           final image = await picture.toImage(128, 128);
-          final bytes = (await image.toByteData(
-            format: ui.ImageByteFormat.rawRgba,
-          ))!;
-          final mask = [
-            for (var i = 0; i < bytes.lengthInBytes; i += 4) bytes.getUint32(i),
-          ];
+          final bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+          final mask = [for (var i = 0; i < bytes.lengthInBytes; i += 4) bytes.getUint32(i)];
           image.dispose();
           picture.dispose();
           return mask;
@@ -125,9 +105,8 @@ void main() {
 
   testWidgets('角色左眼眨动与星星飞出只执行一次，装饰星不常驻', (tester) async {
     final art = find.byKey(const ValueKey('nav_glyph_art_settings'));
-    Future<void> show(int index, {bool reduce = false}) => tester.pumpWidget(
-      _host(index: index, vertical: false, reduce: reduce, onSelected: (_) {}),
-    );
+    Future<void> show(int index, {bool reduce = false}) =>
+        tester.pumpWidget(_host(index: index, vertical: false, reduce: reduce, onSelected: (_) {}));
     Future<List<int>> pixels() async {
       final painter = tester.widget<CustomPaint>(art).foregroundPainter!;
       return (await tester.runAsync(() async {
@@ -135,9 +114,7 @@ void main() {
         painter.paint(Canvas(recorder), const Size(128, 128));
         final picture = recorder.endRecording();
         final image = await picture.toImage(128, 128);
-        final data = (await image.toByteData(
-          format: ui.ImageByteFormat.rawRgba,
-        ))!;
+        final data = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
         int alpha(int x, int y) => data.getUint8((y * 128 + x) * 4 + 3);
         final result = [
           alpha(69, 74),
@@ -159,55 +136,32 @@ void main() {
     await show(0);
     await tester.pumpAndSettle();
     final asset = await tester.runAsync(() async {
-      final bytes = await rootBundle.load(
-        'packages/konata_design_system/assets/konata_navigation_mark.png',
-      );
-      final codec = await ui.instantiateImageCodec(
-        bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
-      );
+      final bytes = await rootBundle.load('packages/konata_design_system/assets/konata_navigation_mark.png');
+      final codec = await ui.instantiateImageCodec(bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes));
       final image = (await codec.getNextFrame()).image;
-      final data = (await image.toByteData(
-        format: ui.ImageByteFormat.rawRgba,
-      ))!;
-      final rgba = [
-        for (var i = 0; i < data.lengthInBytes; i++) data.getUint8(i),
-      ];
+      final data = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      final rgba = [for (var i = 0; i < data.lengthInBytes; i++) data.getUint8(i)];
       image.dispose();
       codec.dispose();
       return rgba;
     });
     int alpha(int x, int y) => asset![(y * 128 + x) * 4 + 3];
     int red(int x, int y) => asset![(y * 128 + x) * 4];
-    for (final star in const [
-      Offset(17, 21),
-      Offset(107, 15),
-      Offset(114, 26),
-    ]) {
+    for (final star in const [Offset(17, 21), Offset(107, 15), Offset(114, 26)]) {
       expect(alpha(star.dx.toInt(), star.dy.toInt()), 0);
     }
     for (var y = 8; y <= 33; y++) {
       for (var x = 0; x < 128; x++) {
         if (x <= 27 || x >= 97) {
-          expect(
-            alpha(x, y) == 0 || red(x, y) <= 65,
-            isTrue,
-            reason: '外围星点残留 $x,$y',
-          );
+          expect(alpha(x, y) == 0 || red(x, y) <= 65, isTrue, reason: '外围星点残留 $x,$y');
         }
       }
     }
-    for (final detail in const [
-      Offset(64, 25),
-      Offset(77, 91),
-      Offset(83, 31),
-    ]) {
+    for (final detail in const [Offset(64, 25), Offset(77, 91), Offset(83, 31)]) {
       expect(alpha(detail.dx.toInt(), detail.dy.toInt()), greaterThan(180));
     }
     expect(red(83, 31), greaterThan(180), reason: '头发内部原有星形保持');
-    expect(
-      find.descendant(of: art, matching: find.byType(ClipPath)),
-      findsNothing,
-    );
+    expect(find.descendant(of: art, matching: find.byType(ClipPath)), findsNothing);
     expect(await pixels(), everyElement(0));
     await show(3);
     await tester.pump(const Duration(milliseconds: 400));
@@ -226,11 +180,7 @@ void main() {
     expect(held[2], 0, reason: '飞星消失，左眼保持闭合');
     expect(held[3], greaterThan(200));
     expect(held[4], greaterThan(200));
-    expect(
-      held.sublist(5),
-      everyElement(greaterThan(220)),
-      reason: '原眼右侧残点完全被面部填色覆盖',
-    );
+    expect(held.sublist(5), everyElement(greaterThan(220)), reason: '原眼右侧残点完全被面部填色覆盖');
     expect(tester.binding.transientCallbackCount, 0);
     await show(0);
     expect(await pixels(), everyElement(0));
@@ -242,9 +192,8 @@ void main() {
   });
 
   testWidgets('飞星在图标边界内先上升后下落且峰值足够大', (tester) async {
-    Future<void> show(int index) => tester.pumpWidget(
-      _host(index: index, vertical: false, reduce: false, onSelected: (_) {}),
-    );
+    Future<void> show(int index) =>
+        tester.pumpWidget(_host(index: index, vertical: false, reduce: false, onSelected: (_) {}));
     Future<Rect> starBounds() async {
       final art = find.byKey(const ValueKey('nav_glyph_art_settings'));
       final painter = tester.widget<CustomPaint>(art).foregroundPainter!;
@@ -253,9 +202,7 @@ void main() {
         painter.paint(Canvas(recorder), const Size(128, 128));
         final picture = recorder.endRecording();
         final image = await picture.toImage(128, 128);
-        final data = (await image.toByteData(
-          format: ui.ImageByteFormat.rawRgba,
-        ))!;
+        final data = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
         var left = 128, top = 128, right = 0, bottom = 0;
         for (var y = 0; y < 128; y++) {
           for (var x = 88; x < 128; x++) {
@@ -268,12 +215,7 @@ void main() {
         }
         image.dispose();
         picture.dispose();
-        return Rect.fromLTRB(
-          left.toDouble(),
-          top.toDouble(),
-          right + 1.0,
-          bottom + 1.0,
-        );
+        return Rect.fromLTRB(left.toDouble(), top.toDouble(), right + 1.0, bottom + 1.0);
       }))!;
     }
 
@@ -308,37 +250,24 @@ void main() {
       await tester.pumpWidget(
         RepaintBoundary(
           key: boundaryKey,
-          child: _host(
-            index: 3,
-            vertical: false,
-            reduce: true,
-            onSelected: (_) {},
-            light: light,
-          ),
+          child: _host(index: 3, vertical: false, reduce: true, onSelected: (_) {}, light: light),
         ),
       );
       await tester.pumpAndSettle();
       final art = find.byKey(const ValueKey('nav_glyph_art_settings'));
       await tester.runAsync(
         () => precacheImage(
-          const AssetImage(
-            'assets/konata_navigation_mark.png',
-            package: 'konata_design_system',
-          ),
+          const AssetImage('assets/konata_navigation_mark.png', package: 'konata_design_system'),
           tester.element(art),
         ),
       );
       await tester.pumpAndSettle();
       final bounds = tester.getRect(art);
       final origin = tester.getTopLeft(find.byKey(boundaryKey));
-      final boundary = tester.renderObject<RenderRepaintBoundary>(
-        find.byKey(boundaryKey),
-      );
+      final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(boundaryKey));
       final colors = await tester.runAsync(() async {
         final image = await boundary.toImage(pixelRatio: 4);
-        final bytes = (await image.toByteData(
-          format: ui.ImageByteFormat.rawRgba,
-        ))!;
+        final bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
         int gray(double x, double y) {
           final px = ((bounds.left - origin.dx + bounds.width * x) * 4).round();
           final py = ((bounds.top - origin.dy + bounds.height * y) * 4).round();
@@ -357,36 +286,18 @@ void main() {
   });
 
   testWidgets('胶片横向卷入，原版三盒定格并复位', (tester) async {
-    Future<void> show(int index, {bool light = false}) => tester.pumpWidget(
-      _host(
-        index: index,
-        vertical: false,
-        reduce: false,
-        onSelected: (_) {},
-        light: light,
-      ),
-    );
-    Future<List<int>> samples(
-      String id,
-      List<Offset> points, {
-      bool alpha = false,
-    }) async {
-      final painter = tester
-          .widget<CustomPaint>(find.byKey(ValueKey('nav_glyph_art_$id')))
-          .painter!;
+    Future<void> show(int index, {bool light = false}) =>
+        tester.pumpWidget(_host(index: index, vertical: false, reduce: false, onSelected: (_) {}, light: light));
+    Future<List<int>> samples(String id, List<Offset> points, {bool alpha = false}) async {
+      final painter = tester.widget<CustomPaint>(find.byKey(ValueKey('nav_glyph_art_$id'))).painter!;
       return (await tester.runAsync(() async {
         final recorder = ui.PictureRecorder();
         painter.paint(Canvas(recorder), const Size(240, 240));
         final picture = recorder.endRecording();
         final image = await picture.toImage(240, 240);
-        final data = (await image.toByteData(
-          format: ui.ImageByteFormat.rawRgba,
-        ))!;
+        final data = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
         final result = [
-          for (final point in points)
-            data.getUint8(
-              (point.dy.toInt() * 240 + point.dx.toInt()) * 4 + (alpha ? 3 : 0),
-            ),
+          for (final point in points) data.getUint8((point.dy.toInt() * 240 + point.dx.toInt()) * 4 + (alpha ? 3 : 0)),
         ];
         image.dispose();
         picture.dispose();
@@ -394,20 +305,8 @@ void main() {
       }))!;
     }
 
-    const film = [
-      Offset(120, 120),
-      Offset(60, 35),
-      Offset(180, 35),
-      Offset(60, 177),
-      Offset(180, 177),
-    ];
-    const boxes = [
-      Offset(45, 130),
-      Offset(113, 130),
-      Offset(170, 90),
-      Offset(198, 190),
-      Offset(65, 180),
-    ];
+    const film = [Offset(120, 120), Offset(60, 35), Offset(180, 35), Offset(60, 177), Offset(180, 177)];
+    const boxes = [Offset(45, 130), Offset(113, 130), Offset(170, 90), Offset(198, 190), Offset(65, 180)];
     for (final light in [false, true]) {
       await show(1, light: light);
       await tester.pumpAndSettle();
@@ -446,9 +345,8 @@ void main() {
   });
 
   testWidgets('播放记录分针走满一圈，时针从三点走到四点', (tester) async {
-    Future<void> show(int index, {bool reduce = false}) => tester.pumpWidget(
-      _host(index: index, vertical: false, reduce: reduce, onSelected: (_) {}),
-    );
+    Future<void> show(int index, {bool reduce = false}) =>
+        tester.pumpWidget(_host(index: index, vertical: false, reduce: reduce, onSelected: (_) {}));
     final art = find.byKey(const ValueKey('nav_glyph_art_history'));
     Future<List<int>> pixels() async {
       final painter = tester.widget<CustomPaint>(art).painter!;
@@ -457,9 +355,7 @@ void main() {
         painter.paint(Canvas(recorder), const Size(240, 240));
         final picture = recorder.endRecording();
         final image = await picture.toImage(240, 240);
-        final data = (await image.toByteData(
-          format: ui.ImageByteFormat.rawRgba,
-        ))!;
+        final data = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
         image.dispose();
         picture.dispose();
         int alpha(int x, int y) => data.getUint8((y * 240 + x) * 4 + 3);
@@ -512,14 +408,8 @@ void main() {
 
   for (final vertical in [false, true]) {
     testWidgets('四个主导航使用独立图形动效且触控槽稳定：$vertical', (tester) async {
-      Future<void> show(int index, {bool reduce = false}) => tester.pumpWidget(
-        _host(
-          index: index,
-          vertical: vertical,
-          reduce: reduce,
-          onSelected: (_) {},
-        ),
-      );
+      Future<void> show(int index, {bool reduce = false}) =>
+          tester.pumpWidget(_host(index: index, vertical: vertical, reduce: reduce, onSelected: (_) {}));
       await show(3);
       await tester.pumpAndSettle();
       final ids = ['library', 'sources', 'history', 'settings'];
@@ -529,31 +419,18 @@ void main() {
         await show(i);
         await tester.pump(const Duration(milliseconds: 300));
         expect(art, findsOneWidget);
-        expect(
-          tester.getSize(art).width,
-          greaterThanOrEqualTo(vertical ? 34 : 30),
-        );
+        expect(tester.getSize(art).width, greaterThanOrEqualTo(vertical ? 34 : 30));
         final moving = tester.widget<CustomPaint>(art);
         final painter = moving.painter ?? moving.foregroundPainter!;
         await tester.pump(const Duration(milliseconds: 100));
         final changed = tester.widget<CustomPaint>(art);
-        expect(
-          (changed.painter ?? changed.foregroundPainter!).shouldRepaint(
-            painter,
-          ),
-          isTrue,
-        );
+        expect((changed.painter ?? changed.foregroundPainter!).shouldRepaint(painter), isTrue);
         await tester.pumpAndSettle();
         final idle = tester.widget<CustomPaint>(art);
         final idlePainter = idle.painter ?? idle.foregroundPainter!;
         await tester.pump(const Duration(milliseconds: 100));
         final later = tester.widget<CustomPaint>(art);
-        expect(
-          (later.painter ?? later.foregroundPainter!).shouldRepaint(
-            idlePainter,
-          ),
-          isFalse,
-        );
+        expect((later.painter ?? later.foregroundPainter!).shouldRepaint(idlePainter), isFalse);
         expect([for (final id in ids) tester.getRect(_target(id))], slots);
         expect(tester.binding.transientCallbackCount, 0);
       }
@@ -562,29 +439,18 @@ void main() {
       await show(1, reduce: true);
       await tester.pumpAndSettle();
       expect(tester.binding.transientCallbackCount, 0);
-      expect(
-        tester.getCenter(_selection),
-        tester.getCenter(_target('sources')),
-      );
+      expect(tester.getCenter(_selection), tester.getCenter(_target('sources')));
       expect(tester.takeException(), isNull);
     });
   }
 
   for (final vertical in [false, true]) {
     testWidgets('导航选中背景只改变绘制位置而不更新布局槽：$vertical', (tester) async {
-      Future<void> show(int next) => tester.pumpWidget(
-        _host(
-          index: next,
-          vertical: vertical,
-          reduce: false,
-          onSelected: (_) {},
-        ),
-      );
+      Future<void> show(int next) =>
+          tester.pumpWidget(_host(index: next, vertical: vertical, reduce: false, onSelected: (_) {}));
       await show(0);
       await tester.pumpAndSettle();
-      final slot = find
-          .ancestor(of: _selection, matching: find.byType(Positioned))
-          .first;
+      final slot = find.ancestor(of: _selection, matching: find.byType(Positioned)).first;
       final start = tester.getCenter(_selection);
       final target = tester.getCenter(_target('settings'));
       final before = tester.widget<Positioned>(slot);
@@ -592,10 +458,7 @@ void main() {
       for (var i = 0; i < 15; i++) {
         await tester.pump(const Duration(milliseconds: 8));
         final now = tester.widget<Positioned>(slot);
-        expect(
-          [now.left, now.top, now.width, now.height],
-          [before.left, before.top, before.width, before.height],
-        );
+        expect([now.left, now.top, now.width, now.height], [before.left, before.top, before.width, before.height]);
       }
       expect(tester.getCenter(_selection), isNot(start));
       expect(tester.getCenter(_selection), isNot(target));
@@ -611,12 +474,7 @@ void main() {
       var index = 0;
       Future<void> show(int next, {bool reduce = false}) async {
         await tester.pumpWidget(
-          _host(
-            index: next,
-            vertical: vertical,
-            reduce: reduce,
-            onSelected: (value) => index = value,
-          ),
+          _host(index: next, vertical: vertical, reduce: reduce, onSelected: (value) => index = value),
         );
       }
 
@@ -625,10 +483,7 @@ void main() {
       final initial = tester.getCenter(_selection);
       final end = tester.getCenter(_target('settings'));
       final original = tester.getRect(_target('history'));
-      expect(
-        tester.getSize(_target('library')).shortestSide,
-        greaterThanOrEqualTo(48),
-      );
+      expect(tester.getSize(_target('library')).shortestSide, greaterThanOrEqualTo(48));
       await tester.tap(_target('settings'));
       expect(index, 3);
       await show(index);
@@ -647,10 +502,7 @@ void main() {
       await show(3, reduce: true);
       expect(tester.getCenter(_selection), end);
       await show(1, reduce: true);
-      expect(
-        tester.getCenter(_selection),
-        tester.getCenter(_target('sources')),
-      );
+      expect(tester.getCenter(_selection), tester.getCenter(_target('sources')));
       await tester.pumpAndSettle();
       expect(tester.binding.transientCallbackCount, 0);
       expect(tester.takeException(), isNull);
@@ -659,19 +511,9 @@ void main() {
 
   testWidgets('设置导航使用原画黑白资源，亮暗主题保留相同资源', (tester) async {
     for (final light in [false, true]) {
-      await tester.pumpWidget(
-        _host(
-          index: 3,
-          vertical: false,
-          reduce: true,
-          onSelected: (_) {},
-          light: light,
-        ),
-      );
+      await tester.pumpWidget(_host(index: 3, vertical: false, reduce: true, onSelected: (_) {}, light: light));
       await tester.pumpAndSettle();
-      final images = tester.widgetList<Image>(
-        find.descendant(of: _target('settings'), matching: find.byType(Image)),
-      );
+      final images = tester.widgetList<Image>(find.descendant(of: _target('settings'), matching: find.byType(Image)));
       expect(images, hasLength(light ? 1 : 2));
       for (final image in images) {
         expect(image.image, isA<AssetImage>());

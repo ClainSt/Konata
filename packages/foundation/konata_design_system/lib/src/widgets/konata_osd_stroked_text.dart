@@ -62,9 +62,7 @@ class KonataOsdStrokedText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final features = useTabularNumbers
-        ? KonataPlaybackTokens.tabularNumbers
-        : null;
+    final features = useTabularNumbers ? KonataPlaybackTokens.tabularNumbers : null;
     final strokeStyle = TextStyle(
       fontSize: fontSize,
       fontWeight: fontWeight,

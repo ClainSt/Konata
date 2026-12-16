@@ -36,8 +36,7 @@ class KonataHttpClient implements KonataHttpClientPort {
   }) : _scheduler = scheduler ?? PriorityHttpScheduler(),
        _injectedClient = httpClient,
        _cooldown = cooldownRegistry ?? DomainCooldownRegistry(),
-       maxTransientTransportRetries =
-           maxTransientTransportRetries ?? (httpClient == null ? 1 : 0),
+       maxTransientTransportRetries = maxTransientTransportRetries ?? (httpClient == null ? 1 : 0),
        _now = nowProvider ?? DateTime.now;
 
   // 共用调度器时，各客户端与不同配置下的请求也要分开。
@@ -88,25 +87,16 @@ class KonataHttpClient implements KonataHttpClientPort {
       config.fanartBackupImageBase,
     ])
       if (Uri.tryParse(base.trim()) case final uri?
-          when uri.scheme == 'https' &&
-              uri.host.isNotEmpty &&
-              uri.userInfo.isEmpty)
+          when uri.scheme == 'https' && uri.host.isNotEmpty && uri.userInfo.isEmpty)
         uri.origin,
   };
 
-  static final _plainProxy = RegExp(
-    r'^PROXY ([a-zA-Z0-9.-]+:[0-9]+)$',
-    caseSensitive: false,
-  );
+  static final _plainProxy = RegExp(r'^PROXY ([a-zA-Z0-9.-]+:[0-9]+)$', caseSensitive: false);
 
-  static const List<String> _dohJsonEndpoints = <String>[
-    'https://223.5.5.5/resolve',
-    'https://1.1.1.1/dns-query',
-  ];
-  final Map<String, ({String directive, DateTime expiresAt})>
-  _androidProxyCache = <String, ({String directive, DateTime expiresAt})>{};
-  final Map<String, ({InternetAddress address, DateTime expiresAt})>
-  _dohResolvedCache =
+  static const List<String> _dohJsonEndpoints = <String>['https://223.5.5.5/resolve', 'https://1.1.1.1/dns-query'];
+  final Map<String, ({String directive, DateTime expiresAt})> _androidProxyCache =
+      <String, ({String directive, DateTime expiresAt})>{};
+  final Map<String, ({InternetAddress address, DateTime expiresAt})> _dohResolvedCache =
       <String, ({InternetAddress address, DateTime expiresAt})>{};
 
   @override
@@ -154,13 +144,7 @@ class KonataHttpClient implements KonataHttpClientPort {
     String? dedupeKey,
     String? bucketKey,
   }) {
-    return getWithFallback(
-      uri,
-      headers: headers,
-      priority: priority,
-      dedupeKey: dedupeKey,
-      bucketKey: bucketKey,
-    );
+    return getWithFallback(uri, headers: headers, priority: priority, dedupeKey: dedupeKey, bucketKey: bucketKey);
   }
 
   @override
@@ -259,18 +243,9 @@ class KonataHttpClient implements KonataHttpClientPort {
     } catch (error, stack) {
       return Future.error(error, stack);
     }
-    final sharedKey =
-        dedupeKey == null || priority != RequestPriority.background
+    final sharedKey = dedupeKey == null || priority != RequestPriority.background
         ? null
-        : _requestKey(
-            dedupeKey,
-            verb,
-            primaryUri,
-            backupUri,
-            requestHeaders,
-            payload,
-            timeoutOverride,
-          );
+        : _requestKey(dedupeKey, verb, primaryUri, backupUri, requestHeaders, payload, timeoutOverride);
     Future<KonataHttpResponse> execute() async {
       final response = await _executeWithFallback(
         scope: scope,
@@ -304,9 +279,7 @@ class KonataHttpClient implements KonataHttpClientPort {
     }
     return _scheduler.schedule<KonataHttpResponse>(
       priority,
-      attempts == null
-          ? execute
-          : () => runZoned(execute, zoneValues: {RequestAttempts: attempts}),
+      attempts == null ? execute : () => runZoned(execute, zoneValues: {RequestAttempts: attempts}),
       dedupeKey: sharedKey,
       bucketKey: bucketKey,
       retryOnRateLimit: retryOnRateLimit,
@@ -358,8 +331,7 @@ class KonataHttpClient implements KonataHttpClientPort {
     _requireCurrent(scope);
     final effectiveBackup = _usableBackup(primaryUri, backupUri);
     final effectiveBackupTimeout = timeoutOverride ?? backupTimeout;
-    final effectivePrimaryTimeout =
-        (timeoutOverride != null && timeoutOverride < primaryTimeout)
+    final effectivePrimaryTimeout = (timeoutOverride != null && timeoutOverride < primaryTimeout)
         ? timeoutOverride
         : primaryTimeout;
     if (effectiveBackup == null) {
@@ -470,8 +442,7 @@ class KonataHttpClient implements KonataHttpClientPort {
         );
       } catch (error) {
         _requireCurrent(scope);
-        if (attempt >= maxTransientTransportRetries ||
-            !_isTransientTransportReset(error)) {
+        if (attempt >= maxTransientTransportRetries || !_isTransientTransportReset(error)) {
           rethrow;
         }
         attempt++;
@@ -483,9 +454,7 @@ class KonataHttpClient implements KonataHttpClientPort {
   }
 
   bool _isTransientTransportReset(Object error) {
-    if (error is RateLimitedHttpException ||
-        error is TimeoutException ||
-        error is http.RequestAbortedException) {
+    if (error is RateLimitedHttpException || error is TimeoutException || error is http.RequestAbortedException) {
       return false;
     }
     return error is HandshakeException ||
@@ -504,21 +473,16 @@ class KonataHttpClient implements KonataHttpClientPort {
     Object? body,
   }) async {
     _requireCurrent(scope);
-    if (_injectedClient == null &&
-        Platform.isAndroid &&
-        _config.proxyMode == ProxyMode.system) {
+    if (_injectedClient == null && Platform.isAndroid && _config.proxyMode == ProxyMode.system) {
       await _warmAndroidSystemProxy(uri, scope);
     }
 
     final upperMethod = method.toUpperCase();
-    final hasBodyVerb =
-        upperMethod == 'POST' || upperMethod == 'PUT' || upperMethod == 'PATCH';
+    final hasBodyVerb = upperMethod == 'POST' || upperMethod == 'PUT' || upperMethod == 'PATCH';
     final finalHeaders = <String, String>{
       'Accept': 'application/json',
       if (hasBodyVerb) 'Content-Type': 'application/json',
-      'User-Agent': Platform.isAndroid
-          ? 'Konata/2.0 (Android)'
-          : 'Konata/2.0 (Windows)',
+      'User-Agent': Platform.isAndroid ? 'Konata/2.0 (Android)' : 'Konata/2.0 (Windows)',
       ...headers,
     };
 
@@ -527,11 +491,7 @@ class KonataHttpClient implements KonataHttpClientPort {
       final client = _getClient(uri);
       // 每次尝试独立取消，主站超时不能连带中止备用站或同池的其他请求。
       final abort = Completer<void>();
-      final request = http.AbortableRequest(
-        upperMethod,
-        uri,
-        abortTrigger: abort.future,
-      )..headers.addAll(finalHeaders);
+      final request = http.AbortableRequest(upperMethod, uri, abortTrigger: abort.future)..headers.addAll(finalHeaders);
       if (upperMethod != 'GET' && body != null) {
         if (body is String) {
           request.body = body;
@@ -559,8 +519,7 @@ class KonataHttpClient implements KonataHttpClientPort {
 
     http.Response response;
     try {
-      response =
-          await (RequestAttempts.current?.measure(dispatch) ?? dispatch());
+      response = await (RequestAttempts.current?.measure(dispatch) ?? dispatch());
     } catch (error) {
       _requireCurrent(scope);
       if (_injectedClient == null &&
@@ -570,9 +529,7 @@ class KonataHttpClient implements KonataHttpClientPort {
         final resolved = await _resolveHostViaDoh(uri.host, scope);
         if (resolved != null) {
           try {
-            response =
-                await (RequestAttempts.current?.measure(dispatch) ??
-                    dispatch());
+            response = await (RequestAttempts.current?.measure(dispatch) ?? dispatch());
           } catch (retryError) {
             throw _sanitizeThrownError(retryError);
           }
@@ -590,21 +547,14 @@ class KonataHttpClient implements KonataHttpClientPort {
     }
     if (response.statusCode == 429) {
       final retrySec = int.tryParse(response.headers['retry-after'] ?? '') ?? 1;
-      final bodyText = response.body.length > 512
-          ? response.body.substring(0, 512)
-          : response.body;
-      final relayError = (response.headers['x-konata-relay-error'] ?? '')
-          .trim()
-          .toLowerCase();
-      final contentType = (response.headers['content-type'] ?? '')
-          .trim()
-          .toLowerCase();
+      final bodyText = response.body.length > 512 ? response.body.substring(0, 512) : response.body;
+      final relayError = (response.headers['x-konata-relay-error'] ?? '').trim().toLowerCase();
+      final contentType = (response.headers['content-type'] ?? '').trim().toLowerCase();
       final isQuota =
           relayError != 'rate_limited' &&
           (bodyText.contains('1027') ||
               bodyText.toLowerCase().contains('quota_exceeded') ||
-              (uri.path.contains('/fanart/') &&
-                  !contentType.contains('application/json')));
+              (uri.path.contains('/fanart/') && !contentType.contains('application/json')));
       throw RateLimitedHttpException(
         Duration(seconds: retrySec.clamp(1, 30)),
         'HTTP 429',
@@ -620,9 +570,7 @@ class KonataHttpClient implements KonataHttpClientPort {
     if (error is http.ClientException) {
       final safeMsg = NetworkErrorSanitizer.redactSecrets(error.message);
       final rawUri = error.uri?.toString();
-      final safeUri = rawUri == null
-          ? null
-          : Uri.tryParse(NetworkErrorSanitizer.redactSecrets(rawUri));
+      final safeUri = rawUri == null ? null : Uri.tryParse(NetworkErrorSanitizer.redactSecrets(rawUri));
       // 请求取消是显式生命周期信号，脱敏时保留类型而非转成普通传输异常。
       if (error is http.RequestAbortedException) {
         return http.RequestAbortedException(safeUri);
@@ -634,8 +582,7 @@ class KonataHttpClient implements KonataHttpClientPort {
 
   bool _isDnsLookupError(Object error) {
     final text = error.toString().toLowerCase();
-    return text.contains('failed host lookup') ||
-        text.contains('no address associated with hostname');
+    return text.contains('failed host lookup') || text.contains('no address associated with hostname');
   }
 
   Uri? _usableBackup(Uri primary, Uri? backup) {
@@ -646,8 +593,7 @@ class KonataHttpClient implements KonataHttpClientPort {
   }
 
   bool _isFallbackTriggerError(Object error) {
-    if (error is RateLimitedHttpException ||
-        error is http.RequestAbortedException) {
+    if (error is RateLimitedHttpException || error is http.RequestAbortedException) {
       return false;
     }
     return error is TimeoutException ||
@@ -660,13 +606,9 @@ class KonataHttpClient implements KonataHttpClientPort {
 
   /// 探测 TMDB 接口（官方优先，受阻自动回退备用地址）。
   Future<ConnectivityReport> testTmdbApiConnectivity() {
-    final primaryBase = Uri.parse(
-      '${KonataNetworkConfig.defaultApiBase}/configuration',
-    );
+    final primaryBase = Uri.parse('${KonataNetworkConfig.defaultApiBase}/configuration');
     final backupRaw = _config.normalizedTmdbBackupApiBase;
-    final backupBase = backupRaw.isNotEmpty
-        ? Uri.tryParse('$backupRaw/configuration')
-        : null;
+    final backupBase = backupRaw.isNotEmpty ? Uri.tryParse('$backupRaw/configuration') : null;
 
     final queryParams = <String, String>{};
     final headers = <String, String>{};
@@ -681,12 +623,7 @@ class KonataHttpClient implements KonataHttpClientPort {
 
     Uri decorate(Uri uri) => queryParams.isEmpty
         ? uri
-        : uri.replace(
-            queryParameters: <String, String>{
-              ...uri.queryParameters,
-              ...queryParams,
-            },
-          );
+        : uri.replace(queryParameters: <String, String>{...uri.queryParameters, ...queryParams});
 
     return _probeEndpointPair(
       primaryUri: decorate(primaryBase),
@@ -735,23 +672,12 @@ class KonataHttpClient implements KonataHttpClientPort {
 
     if (_config.hasCustomFanartApiKey) {
       headers['api-key'] = _config.effectiveFanartApiKey;
-      final primary = Uri.parse(
-        '${KonataNetworkConfig.defaultFanartApiBase}$probePath',
-      );
+      final primary = Uri.parse('${KonataNetworkConfig.defaultFanartApiBase}$probePath');
       final rawBackup = _config.normalizedFanartDirectBackupApiBase;
       final backup = rawBackup.isNotEmpty
-          ? Uri.tryParse(
-              rawBackup.endsWith('/v3')
-                  ? '$rawBackup$probePath'
-                  : '$rawBackup/v3$probePath',
-            )
+          ? Uri.tryParse(rawBackup.endsWith('/v3') ? '$rawBackup$probePath' : '$rawBackup/v3$probePath')
           : null;
-      return _probeEndpointPair(
-        primaryUri: primary,
-        backupUri: backup,
-        headers: headers,
-        checkAuthErrors: true,
-      );
+      return _probeEndpointPair(primaryUri: primary, backupUri: backup, headers: headers, checkAuthErrors: true);
     }
 
     final relayBase = _config.normalizedFanartBackupApiBase;
@@ -790,9 +716,7 @@ class KonataHttpClient implements KonataHttpClientPort {
         return ConnectivityReport(
           reachable: true,
           latencyMs: sw.elapsedMilliseconds,
-          resolvedAddress: NetworkErrorSanitizer.redactSecrets(
-            relayUri.toString(),
-          ),
+          resolvedAddress: NetworkErrorSanitizer.redactSecrets(relayUri.toString()),
           statusSummary: '无状态中继连通成功 (${sw.elapsedMilliseconds}ms)',
         );
       }
@@ -847,9 +771,7 @@ class KonataHttpClient implements KonataHttpClientPort {
     Map<String, String> headers = const <String, String>{},
   }) => _probeEndpointPair(
     primaryUri: Uri.parse('$primaryBase$probePath'),
-    backupUri: backupBase.isNotEmpty
-        ? Uri.tryParse('$backupBase$probePath')
-        : null,
+    backupUri: backupBase.isNotEmpty ? Uri.tryParse('$backupBase$probePath') : null,
     headers: headers,
   );
 
@@ -863,9 +785,7 @@ class KonataHttpClient implements KonataHttpClientPort {
     bool checkAuthErrors = false,
   }) async {
     final scope = _scope;
-    final safePrimaryAddr = NetworkErrorSanitizer.redactSecrets(
-      primaryUri.toString(),
-    );
+    final safePrimaryAddr = NetworkErrorSanitizer.redactSecrets(primaryUri.toString());
     final usableBackup = _usableBackup(primaryUri, backupUri);
     final sw = Stopwatch()..start();
     try {
@@ -887,8 +807,7 @@ class KonataHttpClient implements KonataHttpClientPort {
           statusSummary: '官方直连成功 (${sw.elapsedMilliseconds}ms)',
         );
       }
-      if (checkAuthErrors &&
-          (resp.statusCode == 401 || resp.statusCode == 403)) {
+      if (checkAuthErrors && (resp.statusCode == 401 || resp.statusCode == 403)) {
         _cooldown.clearHost(primaryUri.host);
         return ConnectivityReport(
           reachable: false,
@@ -909,12 +828,7 @@ class KonataHttpClient implements KonataHttpClientPort {
       }
     } catch (error, stackTrace) {
       // 官方网络错误或超时，继续探测备用地址。
-      _logRecoverable(
-        'probe_primary_failed',
-        '官方主链路探测失败，尝试备用链路',
-        error,
-        stackTrace,
-      );
+      _logRecoverable('probe_primary_failed', '官方主链路探测失败，尝试备用链路', error, stackTrace);
     } finally {
       sw.stop();
     }
@@ -936,9 +850,7 @@ class KonataHttpClient implements KonataHttpClientPort {
       );
     }
 
-    final safeBackupAddr = NetworkErrorSanitizer.redactSecrets(
-      usableBackup.toString(),
-    );
+    final safeBackupAddr = NetworkErrorSanitizer.redactSecrets(usableBackup.toString());
     final backupSw = Stopwatch()..start();
     try {
       final bResp = await _sendSingle(
@@ -955,12 +867,10 @@ class KonataHttpClient implements KonataHttpClientPort {
           latencyMs: backupSw.elapsedMilliseconds,
           usedBackup: true,
           resolvedAddress: safeBackupAddr,
-          statusSummary:
-              '官方不可达，已自动回退备用地址连通 (${backupSw.elapsedMilliseconds}ms)',
+          statusSummary: '官方不可达，已自动回退备用地址连通 (${backupSw.elapsedMilliseconds}ms)',
         );
       }
-      if (checkAuthErrors &&
-          (bResp.statusCode == 401 || bResp.statusCode == 403)) {
+      if (checkAuthErrors && (bResp.statusCode == 401 || bResp.statusCode == 403)) {
         return ConnectivityReport(
           reachable: false,
           latencyMs: backupSw.elapsedMilliseconds,
@@ -1004,19 +914,11 @@ class KonataHttpClient implements KonataHttpClientPort {
       final directive = await resolver(uri);
       if (scope != _scope) return;
       if (directive != null && directive.trim().isNotEmpty) {
-        _androidProxyCache[key] = (
-          directive: directive.trim(),
-          expiresAt: now.add(const Duration(seconds: 30)),
-        );
+        _androidProxyCache[key] = (directive: directive.trim(), expiresAt: now.add(const Duration(seconds: 30)));
       }
     } catch (error, stackTrace) {
       // 单元测试或后台无宿主绑定环境回退至环境变量探测。
-      _logRecoverable(
-        'android_proxy_warn',
-        '系统代理查询失败，回退环境变量',
-        error,
-        stackTrace,
-      );
+      _logRecoverable('android_proxy_warn', '系统代理查询失败，回退环境变量', error, stackTrace);
     }
   }
 
@@ -1069,26 +971,17 @@ class KonataHttpClient implements KonataHttpClientPort {
       for (final endpoint in _dohJsonEndpoints) {
         _requireCurrent(scope);
         try {
-          final queryUri = Uri.parse(endpoint).replace(
-            queryParameters: <String, String>{'name': normalized, 'type': 'A'},
-          );
-          final req = await dohClient
-              .getUrl(queryUri)
-              .timeout(const Duration(milliseconds: 2200));
+          final queryUri = Uri.parse(
+            endpoint,
+          ).replace(queryParameters: <String, String>{'name': normalized, 'type': 'A'});
+          final req = await dohClient.getUrl(queryUri).timeout(const Duration(milliseconds: 2200));
           req.headers.set('Accept', 'application/dns-json');
-          final resp = await req.close().timeout(
-            const Duration(milliseconds: 2200),
-          );
+          final resp = await req.close().timeout(const Duration(milliseconds: 2200));
           if (resp.statusCode != 200) {
-            await resp.drain<void>().timeout(
-              const Duration(milliseconds: 2000),
-            );
+            await resp.drain<void>().timeout(const Duration(milliseconds: 2000));
             continue;
           }
-          final payload = await utf8.decoder
-              .bind(resp)
-              .join()
-              .timeout(const Duration(milliseconds: 2000));
+          final payload = await utf8.decoder.bind(resp).join().timeout(const Duration(milliseconds: 2000));
           final decoded = jsonDecode(payload);
           if (decoded is! Map) continue;
           final answers = decoded['Answer'];
@@ -1099,21 +992,13 @@ class KonataHttpClient implements KonataHttpClientPort {
             final addr = InternetAddress.tryParse(data);
             if (addr != null) {
               if (scope != _scope) return null;
-              _dohResolvedCache[normalized] = (
-                address: addr,
-                expiresAt: _now().add(const Duration(minutes: 10)),
-              );
+              _dohResolvedCache[normalized] = (address: addr, expiresAt: _now().add(const Duration(minutes: 10)));
               return addr;
             }
           }
         } catch (error, stackTrace) {
           // 单个公共 DoH 节点不可达时继续尝试备选节点。
-          _logRecoverable(
-            'doh_node_failed',
-            '公共 DoH 节点解析失败',
-            error,
-            stackTrace,
-          );
+          _logRecoverable('doh_node_failed', '公共 DoH 节点解析失败', error, stackTrace);
         }
       }
     } finally {
@@ -1131,16 +1016,10 @@ class KonataHttpClient implements KonataHttpClientPort {
     }
     if (uri.scheme == 'https' &&
         _metadataOrigins.contains(uri.origin) &&
-        (endpoint == null ||
-            endpoint.scheme == 'http' ||
-            endpoint.scheme == 'https')) {
+        (endpoint == null || endpoint.scheme == 'http' || endpoint.scheme == 'https')) {
       // 仅接管单一无认证的代理地址，保留系统提供的多路线或认证指令。
-      final match = endpoint == null
-          ? _plainProxy.firstMatch(_effectiveProxyDirectiveForUri(uri))
-          : null;
-      final proxy =
-          endpoint ??
-          (match == null ? null : Uri.tryParse('http://${match[1]}'));
+      final match = endpoint == null ? _plainProxy.firstMatch(_effectiveProxyDirectiveForUri(uri)) : null;
+      final proxy = endpoint ?? (match == null ? null : Uri.tryParse('http://${match[1]}'));
       if (proxy != null && proxy.port > 0 && proxy.port <= 65535) {
         final cached = _metadataClients[uri.origin];
         if (cached != null && cached.proxy == proxy) return cached.client;
@@ -1163,9 +1042,8 @@ class KonataHttpClient implements KonataHttpClientPort {
       return IOClient(ioClient);
     }
     // 目标站点由连接工厂建立代理隧道，跨站重定向重新按系统配置选择线路。
-    ioClient.findProxy = (url) => origin != null && url.origin == origin
-        ? 'DIRECT'
-        : _effectiveProxyDirectiveForUri(url);
+    ioClient.findProxy = (url) =>
+        origin != null && url.origin == origin ? 'DIRECT' : _effectiveProxyDirectiveForUri(url);
     ioClient.connectionFactory = (Uri url, String? proxyHost, int? proxyPort) {
       if (proxy != null && url.origin == origin) {
         return startMetadataTunnel(url, proxy, backupTimeout);
@@ -1181,23 +1059,16 @@ class KonataHttpClient implements KonataHttpClientPort {
       final port = url.hasPort ? url.port : defaultPort;
       final dohAddress = _lookupCachedDohAddress(url.host);
       if (dohAddress != null) {
-        final socketFuture =
-            Socket.connect(
-              dohAddress,
-              port,
-              timeout: primaryTimeout,
-            ).then<Socket>((rawSocket) async {
-              if (!isHttps) return rawSocket;
-              try {
-                return await SecureSocket.secure(rawSocket, host: url.host);
-              } catch (_) {
-                rawSocket.destroy();
-                rethrow;
-              }
-            });
-        return Future<ConnectionTask<Socket>>.value(
-          ConnectionTask.fromSocket(socketFuture, () {}),
-        );
+        final socketFuture = Socket.connect(dohAddress, port, timeout: primaryTimeout).then<Socket>((rawSocket) async {
+          if (!isHttps) return rawSocket;
+          try {
+            return await SecureSocket.secure(rawSocket, host: url.host);
+          } catch (_) {
+            rawSocket.destroy();
+            rethrow;
+          }
+        });
+        return Future<ConnectionTask<Socket>>.value(ConnectionTask.fromSocket(socketFuture, () {}));
       }
       if (isHttps) {
         return SecureSocket.startConnect(url.host, port);
@@ -1207,12 +1078,7 @@ class KonataHttpClient implements KonataHttpClientPort {
     return IOClient(ioClient);
   }
 
-  void _logRecoverable(
-    String code,
-    String message,
-    Object error,
-    StackTrace stackTrace,
-  ) {
+  void _logRecoverable(String code, String message, Object error, StackTrace stackTrace) {
     final logger = _diagnosticLog;
     if (logger != null) {
       logger.logEvent(
@@ -1226,12 +1092,7 @@ class KonataHttpClient implements KonataHttpClientPort {
       );
       return;
     }
-    developer.log(
-      message,
-      name: 'konata.http_client',
-      error: error,
-      stackTrace: stackTrace,
-    );
+    developer.log(message, name: 'konata.http_client', error: error, stackTrace: stackTrace);
   }
 
   @override

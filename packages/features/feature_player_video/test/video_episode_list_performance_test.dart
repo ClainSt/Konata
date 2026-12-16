@@ -14,24 +14,13 @@ void main() {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final harness = await VideoTestHarness.create();
-    addTearDown(harness.dispose);
-    final seeded = await harness.seedSampleAnime();
-    harness.databases.library.mediaVariants.upsert(
-      _file(seeded.ep1, seeded.v1.sourceId, 'extra'),
-    );
+    final (:harness, :seeded) = await seedVideoTest();
+    harness.databases.library.mediaVariants.upsert(_file(seeded.ep1, seeded.v1.sourceId, 'extra'));
     final controller = harness.createController(enablePeriodicTimers: false);
-    addTearDown(controller.dispose);
-    await controller.initialize(
-      VideoLaunchRequest(workId: seeded.work.id, episodeId: seeded.ep1.id),
-    );
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id, episodeId: seeded.ep1.id));
     await tester.pumpWidget(
       wrapVideoTestApp(
-        child: VideoSideSheet(
-          controller: controller,
-          initialTab: VideoSideSheetTab.episodes,
-          onClose: () {},
-        ),
+        child: VideoSideSheet(controller: controller, initialTab: VideoSideSheetTab.episodes, onClose: () {}),
       ),
     );
     await tester.pumpAndSettle();
@@ -40,21 +29,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.state.currentEpisode.id, seeded.ep2.id);
     expect(find.text('当前分集版本切换'), findsNothing);
-    final actions = find.byWidgetPredicate(
-      (w) => w is KonataCapsuleIconButton && w.tooltip == '标记完播',
-    );
+    final actions = find.byWidgetPredicate((w) => w is KonataCapsuleIconButton && w.tooltip == '标记完播');
     for (final completed in [true, false]) {
       expect(actions, findsNWidgets(2));
       await tester.tap(actions.first);
       await tester.pumpAndSettle();
       expect(controller.state.currentEpisode.id, seeded.ep2.id);
       expect(controller.state.isCompletedCurrentEpisode, isFalse);
-      expect(
-        harness.databases.userState.playbackRecords
-            .findLatestByEpisode(seeded.ep1.id)
-            ?.isCompleted,
-        completed,
-      );
+      expect(harness.databases.userState.playbackRecords.findLatestByEpisode(seeded.ep1.id)?.isCompleted, completed);
       expect(find.text('已看完'), completed ? findsOneWidget : findsNothing);
     }
     await tester.pumpWidget(const SizedBox.shrink());
@@ -67,10 +49,7 @@ void main() {
       final db = UserStateDatabase.openInMemory();
       addTearDown(db.close);
       const work = WorkRecord(id: WorkId.trusted('current'), title: '当前作品');
-      final episodes = List.generate(
-        total,
-        (i) => _episode(work.id, total - i),
-      );
+      final episodes = List.generate(total, (i) => _episode(work.id, total - i));
       final records = db.playbackRecords;
       db.engine.runTransaction((tx) {
         for (var i = 0; i < total; i += 2) {
@@ -110,22 +89,14 @@ void main() {
         final updated = VideoBundleLoader.refreshHistory(bundle, records);
         if (i > 0) samples.add(timer.elapsedMicroseconds);
         expect(updated.latestPlayback?.id, 'single');
-        expect(updated.playbackByEpisodeId.keys, [
-          for (var j = 0; j < total; j += 2) episodes[j].id.value,
-        ]);
-        expect(
-          updated.playbackByEpisodeId.values.last.positionSeconds,
-          total - 1,
-        );
+        expect(updated.playbackByEpisodeId.keys, [for (var j = 0; j < total; j += 2) episodes[j].id.value]);
+        expect(updated.playbackByEpisodeId.values.last.positionSeconds, total - 1);
         expect(updated.playbackByEpisodeId.clear, throwsUnsupportedError);
       }
       stdout.writeln('播放器刷新 $total 集断点耗时（微秒）$samples');
       records.softDelete('r-0', deletedAtMs: total + 1);
       final updated = VideoBundleLoader.refreshHistory(bundle, records);
-      expect(
-        updated.playbackByEpisodeId.containsKey(episodes.first.id.value),
-        isFalse,
-      );
+      expect(updated.playbackByEpisodeId.containsKey(episodes.first.id.value), isFalse);
       expect(updated.playbackByEpisodeId.length, total ~/ 2 - 1);
     });
 
@@ -133,30 +104,20 @@ void main() {
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final harness = await VideoTestHarness.create();
-      addTearDown(harness.dispose);
-      final seeded = await harness.seedSampleAnime();
+      final (:harness, :seeded) = await seedVideoTest();
       final db = harness.databases.library;
       db.engine.runTransaction((tx) {
         for (var n = 3; n <= total; n++) {
           final episode = _episode(seeded.work.id, n);
           db.episodes.upsertInTx(tx, episode);
-          db.mediaVariants.upsertInTx(
-            tx,
-            _file(episode, seeded.v1.sourceId, 'a'),
-          );
+          db.mediaVariants.upsertInTx(tx, _file(episode, seeded.v1.sourceId, 'a'));
         }
       });
       final controller = harness.createController(enablePeriodicTimers: false);
-      addTearDown(controller.dispose);
       await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
       await tester.pumpWidget(
         wrapVideoTestApp(
-          child: VideoSideSheet(
-            controller: controller,
-            initialTab: VideoSideSheetTab.episodes,
-            onClose: () {},
-          ),
+          child: VideoSideSheet(controller: controller, initialTab: VideoSideSheetTab.episodes, onClose: () {}),
         ),
       );
       await tester.pumpAndSettle();
@@ -172,10 +133,7 @@ void main() {
         if (round > 0) times.add(watch.elapsedMicroseconds);
       }
       stdout.writeln('$total 集选集侧栏重建（微秒）$times');
-      final list = find.descendant(
-        of: find.byType(VideoSideSheet),
-        matching: find.byType(ListView),
-      );
+      final list = find.descendant(of: find.byType(VideoSideSheet), matching: find.byType(ListView));
       final scroll = tester.widget<ListView>(list).controller!;
       for (var i = 0; i < 5; i++) {
         scroll.jumpTo(scroll.position.maxScrollExtent);
@@ -198,10 +156,7 @@ void main() {
     final episodes = [for (var n = 1; n <= 1000; n++) _episode(work.id, n)];
     final variants = [
       _file(episodes.first, source, 'cd', kind: AssetKind.cdAlbum),
-      for (final ep in episodes.skip(500).toList().reversed) ...[
-        _file(ep, source, 'b'),
-        _file(ep, source, 'a'),
-      ],
+      for (final ep in episodes.skip(500).toList().reversed) ...[_file(ep, source, 'b'), _file(ep, source, 'a')],
     ];
     final bundle = VideoWorkBundle(
       work: work,
@@ -239,18 +194,14 @@ EpisodeRecord _episode(WorkId work, int n) => EpisodeRecord(
   title: '章节-$n-终',
 );
 
-MediaVariantRecord _file(
-  EpisodeRecord episode,
-  SourceId source,
-  String version, {
-  AssetKind kind = AssetKind.video,
-}) => MediaVariantRecord(
-  id: VariantId.trusted('${episode.id.value}-$version'),
-  workId: episode.workId,
-  episodeId: episode.id,
-  sourceId: source,
-  relativePath: '${episode.id.value}-$version.mkv',
-  fileName: '${episode.id.value}-$version.mkv',
-  assetKind: kind,
-  fileSize: 1024,
-);
+MediaVariantRecord _file(EpisodeRecord episode, SourceId source, String version, {AssetKind kind = AssetKind.video}) =>
+    MediaVariantRecord(
+      id: VariantId.trusted('${episode.id.value}-$version'),
+      workId: episode.workId,
+      episodeId: episode.id,
+      sourceId: source,
+      relativePath: '${episode.id.value}-$version.mkv',
+      fileName: '${episode.id.value}-$version.mkv',
+      assetKind: kind,
+      fileSize: 1024,
+    );

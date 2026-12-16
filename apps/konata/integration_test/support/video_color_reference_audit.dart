@@ -76,17 +76,8 @@ Future<Map<String, Object?>> auditVideoColorReferences({
         updatedAtMs: 1,
       ),
     );
-    unawaited(
-      navigator.openVideoPlayer(
-        workId: workId,
-        episodeId: episodeId,
-        variantId: variantId,
-      ),
-    );
-    await until(
-      () => manager.controller?.state.hasFirstFrame == true,
-      '$name 首帧未就绪',
-    );
+    unawaited(navigator.openVideoPlayer(workId: workId, episodeId: episodeId, variantId: variantId));
+    await until(() => manager.controller?.state.hasFirstFrame == true, '$name 首帧未就绪');
     final video = manager.controller!;
     final client = bootstrap.playbackEngine.activeNativeClient!;
     await video.setPlaying(false);
@@ -111,9 +102,7 @@ Future<Map<String, Object?>> auditVideoColorReferences({
       expect(pixelFormat, contains('10'));
       expect(hwdec, anyOf(isNull, '', 'no', 'none'));
     }
-    final screenshot = await video.captureScreenshot(
-      mode: ScreenshotCaptureMode.pureVideo,
-    );
+    final screenshot = await video.captureScreenshot(mode: ScreenshotCaptureMode.pureVideo);
     expect(screenshot?.file, isNotNull, reason: '$name 原画截图失败');
     final difference = await _compareReference(reference, screenshot!.file!);
     final result = {
@@ -132,10 +121,7 @@ Future<Map<String, Object?>> auditVideoColorReferences({
     await until(() => !manager.hasActiveSession, '$name 会话未关闭');
     expect(client.isDisposed, isTrue);
   }
-  return {
-    'video_color_reference': evidence,
-    'video_geometry_hlg': geometryEvidence,
-  };
+  return {'video_color_reference': evidence, 'video_geometry_hlg': geometryEvidence};
 }
 
 /// 核对非方形像素、容器旋转和分数帧率；HLG 只验证真实数字链。
@@ -146,9 +132,7 @@ Future<Map<String, Object?>> _auditGeometryAndHlg(
   Future<void> Function(bool Function(), String) until,
 ) async {
   await until(
-    () =>
-        client.getPropertyInt64('video-params/w') != null &&
-        client.getPropertyDouble('container-fps') != null,
+    () => client.getPropertyInt64('video-params/w') != null && client.getPropertyDouble('container-fps') != null,
     '$name 解码参数尚未就绪',
   );
   final width = client.getPropertyInt64('video-params/w');
@@ -196,15 +180,11 @@ Future<Map<String, Object?>> _auditGeometryAndHlg(
       expect(hwFormat ?? pixelFormat, contains('10'));
       expect(fps, closeTo(24, 0.002));
       await until(
-        () =>
-            video.state.renderBackend == 'd3d11_fp16' ||
-            video.state.renderBackend == 'dcomp_fp16',
+        () => video.state.renderBackend == 'd3d11_fp16' || video.state.renderBackend == 'dcomp_fp16',
         'HLG 源未取得真实 FP16 渲染后端',
       );
   }
-  final screenshot = await video.captureScreenshot(
-    mode: ScreenshotCaptureMode.pureVideo,
-  );
+  final screenshot = await video.captureScreenshot(mode: ScreenshotCaptureMode.pureVideo);
   expect(screenshot?.file, isNotNull, reason: '$name 未取得原画');
   final (shotWidth, shotHeight, _) = await _readRgba(screenshot!.file!);
   geometry['screenshot_size'] = [shotWidth, shotHeight];
@@ -218,14 +198,8 @@ Future<(int, int, Uint8List)> _readRgba(File file) async {
   try {
     final image = (await codec.getNextFrame()).image;
     try {
-      final bytes = (await image.toByteData(
-        format: ui.ImageByteFormat.rawRgba,
-      ))!;
-      return (
-        image.width,
-        image.height,
-        bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
-      );
+      final bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      return (image.width, image.height, bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes));
     } finally {
       image.dispose();
     }
@@ -246,10 +220,7 @@ Future<Map<String, num>> _compareReference(File reference, File actual) async {
       final offset = (y * width + x) * 4;
       final neighbors = [-12, 12, -width * 12, width * 12];
       if (neighbors.any(
-        (delta) => [0, 1, 2].any(
-          (c) =>
-              (expected[offset + c] - expected[offset + delta + c]).abs() > 2,
-        ),
+        (delta) => [0, 1, 2].any((c) => (expected[offset + c] - expected[offset + delta + c]).abs() > 2),
       )) {
         continue;
       }

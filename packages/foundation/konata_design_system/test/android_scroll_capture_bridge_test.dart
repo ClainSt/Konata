@@ -17,8 +17,7 @@ void main() {
     final scroll = ScrollController(initialScrollOffset: 180);
     addTearDown(scroll.dispose);
     const channel = MethodChannel('konata/scroll_capture');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final updates = <Map<Object?, Object?>>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'updateScrollTarget') {
@@ -32,22 +31,17 @@ void main() {
       final result = Completer<ByteData?>();
       await messenger.handlePlatformMessage(
         channel.name,
-        const StandardMethodCodec().encodeMethodCall(
-          MethodCall(method, arguments),
-        ),
+        const StandardMethodCodec().encodeMethodCall(MethodCall(method, arguments)),
         result.complete,
       );
       final response = await result.future;
-      return response == null
-          ? null
-          : const StandardMethodCodec().decodeEnvelope(response);
+      return response == null ? null : const StandardMethodCodec().decodeEnvelope(response);
     }
 
     await tester.pumpWidget(
       MaterialApp(
         navigatorKey: navigator,
-        builder: (_, child) =>
-            AndroidScrollCaptureScope(navigatorKey: navigator, child: child!),
+        builder: (_, child) => AndroidScrollCaptureScope(navigatorKey: navigator, child: child!),
         home: const Scaffold(body: Center(child: Text('首页'))),
       ),
     );
@@ -57,10 +51,7 @@ void main() {
       navigator.currentState!.push<void>(
         MaterialPageRoute(
           builder: (_) => Scaffold(
-            body: SingleChildScrollView(
-              controller: scroll,
-              child: const SizedBox(height: 2400, width: 390),
-            ),
+            body: SingleChildScrollView(controller: scroll, child: const SizedBox(height: 2400, width: 390)),
           ),
         ),
       ),
@@ -71,10 +62,7 @@ void main() {
     expect(updates.last['hasTarget'], isTrue);
     final target = await call('queryScrollTarget') as Map<Object?, Object?>;
     expect(target['ready'], isTrue);
-    expect(
-      (target['bottomPx'] as int) - (target['topPx'] as int),
-      greaterThan(120),
-    );
+    expect((target['bottomPx'] as int) - (target['topPx'] as int), greaterThan(120));
     expect((await call('beginCapture') as Map)['ready'], isTrue);
 
     final capture = call('scrollToCaptureArea', {'requestedTopPx': 300});

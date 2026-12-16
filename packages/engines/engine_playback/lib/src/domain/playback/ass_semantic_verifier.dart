@@ -3,11 +3,7 @@ import 'ass_uue_font_decoder.dart';
 /// 云端字幕字体子集化服务的规范化 Origin（严格绑定 `scheme + host + port`）。
 class CloudSubsetOrigin {
   /// 从规范化字段构建 Origin。
-  const CloudSubsetOrigin({
-    required this.scheme,
-    required this.host,
-    required this.port,
-  });
+  const CloudSubsetOrigin({required this.scheme, required this.host, required this.port});
 
   /// 从任意 HTTP/HTTPS 请求地址解析严格规范化的 `(scheme, host, port)` Origin。
   factory CloudSubsetOrigin.fromUri(Uri uri) {
@@ -19,14 +15,8 @@ class CloudSubsetOrigin {
     if (normalizedHost.isEmpty) {
       throw const FormatException('云端子集化服务地址缺少有效主机名');
     }
-    final resolvedPort = uri.hasPort
-        ? uri.port
-        : (normalizedScheme == 'https' ? 443 : 80);
-    return CloudSubsetOrigin(
-      scheme: normalizedScheme,
-      host: normalizedHost,
-      port: resolvedPort,
-    );
+    final resolvedPort = uri.hasPort ? uri.port : (normalizedScheme == 'https' ? 443 : 80);
+    return CloudSubsetOrigin(scheme: normalizedScheme, host: normalizedHost, port: resolvedPort);
   }
 
   /// 协议名（仅允许 `http` 或 `https`）。
@@ -43,10 +33,7 @@ class CloudSubsetOrigin {
 
   @override
   bool operator ==(Object other) {
-    return other is CloudSubsetOrigin &&
-        other.scheme == scheme &&
-        other.host == host &&
-        other.port == port;
+    return other is CloudSubsetOrigin && other.scheme == scheme && other.host == host && other.port == port;
   }
 
   @override
@@ -121,15 +108,9 @@ class AssSemanticVerifier {
   static final RegExp _fnTagRegex = RegExp(r'\\fn[^\\}]*');
 
   /// 对原始 ASS 与云端返回的子集化 ASS 执行逐事件同构与零退化核验。
-  static AssSemanticVerificationResult verify({
-    required String originalAss,
-    required String subsettedAss,
-  }) {
+  static AssSemanticVerificationResult verify({required String originalAss, required String subsettedAss}) {
     if (subsettedAss.trim().isEmpty) {
-      return const AssSemanticVerificationResult(
-        isValid: false,
-        failureReason: '云端返回空字幕响应',
-      );
+      return const AssSemanticVerificationResult(isValid: false, failureReason: '云端返回空字幕响应');
     }
 
     final origEvents = _parseDialogues(originalAss);
@@ -137,8 +118,7 @@ class AssSemanticVerifier {
     if (origEvents.length != nextEvents.length) {
       return AssSemanticVerificationResult(
         isValid: false,
-        failureReason:
-            '对白事件数量不一致（原始 ${origEvents.length} 条，返回 ${nextEvents.length} 条）',
+        failureReason: '对白事件数量不一致（原始 ${origEvents.length} 条，返回 ${nextEvents.length} 条）',
       );
     }
 
@@ -154,28 +134,16 @@ class AssSemanticVerifier {
           a.marginR != b.marginR ||
           a.marginV != b.marginV ||
           a.effect != b.effect) {
-        return AssSemanticVerificationResult(
-          isValid: false,
-          failureReason: '第 ${i + 1} 条对白的时间轴、图层或元数据字段被篡改',
-        );
+        return AssSemanticVerificationResult(isValid: false, failureReason: '第 ${i + 1} 条对白的时间轴、图层或元数据字段被篡改');
       }
       if (a.plainText != b.plainText) {
-        return AssSemanticVerificationResult(
-          isValid: false,
-          failureReason: '第 ${i + 1} 条对白纯文本内容发生变动或字形退化',
-        );
+        return AssSemanticVerificationResult(isValid: false, failureReason: '第 ${i + 1} 条对白纯文本内容发生变动或字形退化');
       }
       if (a.nonFontTagSignature != b.nonFontTagSignature) {
-        return AssSemanticVerificationResult(
-          isValid: false,
-          failureReason: '第 ${i + 1} 条对白的非字体覆写标签语义遭到改写',
-        );
+        return AssSemanticVerificationResult(isValid: false, failureReason: '第 ${i + 1} 条对白的非字体覆写标签语义遭到改写');
       }
       if (!a.plainText.contains('\uFFFD') && b.plainText.contains('\uFFFD')) {
-        return AssSemanticVerificationResult(
-          isValid: false,
-          failureReason: '第 ${i + 1} 条对白引入了非法 Unicode 替换符',
-        );
+        return AssSemanticVerificationResult(isValid: false, failureReason: '第 ${i + 1} 条对白引入了非法 Unicode 替换符');
       }
     }
 
@@ -184,17 +152,11 @@ class AssSemanticVerifier {
     try {
       embeddedFonts = AssUueFontDecoder.extractEmbeddedFonts(subsettedAss);
     } on FormatException catch (e) {
-      return AssSemanticVerificationResult(
-        isValid: false,
-        failureReason: '内嵌字体 UUEncode 解码失败: ${e.message}',
-      );
+      return AssSemanticVerificationResult(isValid: false, failureReason: '内嵌字体 UUEncode 解码失败: ${e.message}');
     }
     for (final font in embeddedFonts) {
       if (!AssUueFontDecoder.isValidFontMagic(font.bytes)) {
-        return AssSemanticVerificationResult(
-          isValid: false,
-          failureReason: '内嵌字体 ${font.fontName} 未通过 SFNT 合法字体魔数检验',
-        );
+        return AssSemanticVerificationResult(isValid: false, failureReason: '内嵌字体 ${font.fontName} 未通过 SFNT 合法字体魔数检验');
       }
     }
 

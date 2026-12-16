@@ -54,14 +54,12 @@ class KonataKeepAliveTabSwitcher extends StatefulWidget {
   final DateTime Function()? clock;
 
   @override
-  State<KonataKeepAliveTabSwitcher> createState() =>
-      _KonataKeepAliveTabSwitcherState();
+  State<KonataKeepAliveTabSwitcher> createState() => _KonataKeepAliveTabSwitcherState();
 }
 
 class _KonataKeepAliveTabSwitcherState extends State<KonataKeepAliveTabSwitcher>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  static const AlwaysStoppedAnimation<Offset> _kZeroOffsetAnimation =
-      AlwaysStoppedAnimation<Offset>(Offset.zero);
+  static const AlwaysStoppedAnimation<Offset> _kZeroOffsetAnimation = AlwaysStoppedAnimation<Offset>(Offset.zero);
 
   late final AnimationController _animCtrl;
   late final CurvedAnimation _curved;
@@ -85,15 +83,8 @@ class _KonataKeepAliveTabSwitcherState extends State<KonataKeepAliveTabSwitcher>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _initChildrenCache();
-    _animCtrl = AnimationController(
-      vsync: this,
-      duration: widget.duration,
-      value: 1.0,
-    );
-    _curved = CurvedAnimation(
-      parent: _animCtrl,
-      curve: KonataTheme.navigationCurve,
-    );
+    _animCtrl = AnimationController(vsync: this, duration: widget.duration, value: 1.0);
+    _curved = CurvedAnimation(parent: _animCtrl, curve: KonataTheme.navigationCurve);
     _incomingOpacity = CurvedAnimation(
       parent: _animCtrl,
       curve: const Interval(0.12, 1.0, curve: KonataTheme.navigationCurve),
@@ -102,25 +93,18 @@ class _KonataKeepAliveTabSwitcherState extends State<KonataKeepAliveTabSwitcher>
       parent: _animCtrl,
       curve: const Interval(0.0, 0.52, curve: KonataTheme.interactionCurve),
     );
-    _outgoingOpacity = Tween<double>(
-      begin: 1.0,
-      end: 0.0,
-    ).animate(_outgoingOpacityCurve);
+    _outgoingOpacity = Tween<double>(begin: 1.0, end: 0.0).animate(_outgoingOpacityCurve);
     _incomingSlide = _buildIncomingSlide(_direction);
     _outgoingSlide = _buildOutgoingSlide(_direction);
     _animCtrl.addStatusListener(_handleAnimationStatus);
   }
 
   // 使用逻辑像素而非按固定参考屏宽换算，不同尺寸视口的动效距离相同。
-  Animation<Offset> _buildIncomingSlide(double direction) => Tween<Offset>(
-    begin: Offset(direction * widget.incomingSlidePixels, 0),
-    end: Offset.zero,
-  ).animate(_curved);
+  Animation<Offset> _buildIncomingSlide(double direction) =>
+      Tween<Offset>(begin: Offset(direction * widget.incomingSlidePixels, 0), end: Offset.zero).animate(_curved);
 
-  Animation<Offset> _buildOutgoingSlide(double direction) => Tween<Offset>(
-    begin: Offset.zero,
-    end: Offset(-direction * widget.outgoingSlidePixels, 0),
-  ).animate(_curved);
+  Animation<Offset> _buildOutgoingSlide(double direction) =>
+      Tween<Offset>(begin: Offset.zero, end: Offset(-direction * widget.outgoingSlidePixels, 0)).animate(_curved);
 
   void _handleAnimationStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed && _animating) {
@@ -138,15 +122,9 @@ class _KonataKeepAliveTabSwitcherState extends State<KonataKeepAliveTabSwitcher>
   }
 
   void _initChildrenCache() {
-    _mountedFlags = List<bool>.generate(
-      widget.children.length,
-      (i) => i == widget.activeIndex,
-    );
+    _mountedFlags = List<bool>.generate(widget.children.length, (i) => i == widget.activeIndex);
     _lastDeactivatedAt = List<DateTime?>.filled(widget.children.length, null);
-    _wrappedChildren = [
-      for (var i = 0; i < widget.children.length; i++)
-        RepaintBoundary(child: widget.children[i]),
-    ];
+    _wrappedChildren = [for (var i = 0; i < widget.children.length; i++) RepaintBoundary(child: widget.children[i])];
   }
 
   bool _evictIdleOffstageTabs(DateTime now, {int? excludeIndex}) {
@@ -154,10 +132,7 @@ class _KonataKeepAliveTabSwitcherState extends State<KonataKeepAliveTabSwitcher>
     if (ttl == null) return false;
     var evictedAny = false;
     for (var i = 0; i < _mountedFlags.length; i++) {
-      if (!_mountedFlags[i] ||
-          i == widget.activeIndex ||
-          i == excludeIndex ||
-          widget.pinnedIndices.contains(i)) {
+      if (!_mountedFlags[i] || i == widget.activeIndex || i == excludeIndex || widget.pinnedIndices.contains(i)) {
         continue;
       }
       final deactivatedAt = _lastDeactivatedAt[i];
@@ -173,13 +148,8 @@ class _KonataKeepAliveTabSwitcherState extends State<KonataKeepAliveTabSwitcher>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!mounted) return;
-    if (state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.paused ||
-        state == AppLifecycleState.resumed) {
-      final changed = _evictIdleOffstageTabs(
-        _now(),
-        excludeIndex: _outgoingIndex,
-      );
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused || state == AppLifecycleState.resumed) {
+      final changed = _evictIdleOffstageTabs(_now(), excludeIndex: _outgoingIndex);
       if (changed) {
         setState(() {});
       }
@@ -209,16 +179,12 @@ class _KonataKeepAliveTabSwitcherState extends State<KonataKeepAliveTabSwitcher>
         _lastDeactivatedAt[i] = prevDeactivated[i];
       }
     } else if (!identical(oldWidget.children, widget.children)) {
-      _wrappedChildren = [
-        for (var i = 0; i < widget.children.length; i++)
-          RepaintBoundary(child: widget.children[i]),
-      ];
+      _wrappedChildren = [for (var i = 0; i < widget.children.length; i++) RepaintBoundary(child: widget.children[i])];
     }
 
     if (oldWidget.activeIndex != widget.activeIndex) {
       final now = _now();
-      if (oldWidget.activeIndex >= 0 &&
-          oldWidget.activeIndex < _lastDeactivatedAt.length) {
+      if (oldWidget.activeIndex >= 0 && oldWidget.activeIndex < _lastDeactivatedAt.length) {
         _lastDeactivatedAt[oldWidget.activeIndex] = now;
       }
       _mountedFlags[widget.activeIndex] = true;
@@ -234,9 +200,7 @@ class _KonataKeepAliveTabSwitcherState extends State<KonataKeepAliveTabSwitcher>
         _evictIdleOffstageTabs(now);
       } else {
         // 快速切页不重新点亮全屏遮罩，沿用正在衰减的透明度。
-        _scrimStartAlpha = _animating
-            ? _scrimStartAlpha * (1 - _curved.value)
-            : KonataTheme.tabScrimOpacity;
+        _scrimStartAlpha = _animating ? _scrimStartAlpha * (1 - _curved.value) : KonataTheme.tabScrimOpacity;
         _animating = true;
         _outgoingIndex = oldWidget.activeIndex;
         _animCtrl.duration = widget.duration;
@@ -270,11 +234,7 @@ class _KonataKeepAliveTabSwitcherState extends State<KonataKeepAliveTabSwitcher>
           Positioned.fill(
             child: IgnorePointer(
               child: CustomPaint(
-                painter: _ScrimFadePainter(
-                  animation: _curved,
-                  color: scrimColor,
-                  startAlpha: _scrimStartAlpha,
-                ),
+                painter: _ScrimFadePainter(animation: _curved, color: scrimColor, startAlpha: _scrimStartAlpha),
               ),
             ),
           ),
@@ -311,10 +271,7 @@ class _KonataKeepAliveTabSwitcherState extends State<KonataKeepAliveTabSwitcher>
       }
       content = FadeTransition(
         opacity: opacityAnim,
-        child: _LogicalSlideTransition(
-          position: slideAnim,
-          child: _wrappedChildren[index],
-        ),
+        child: _LogicalSlideTransition(position: slideAnim, child: _wrappedChildren[index]),
       );
     }
     return Offstage(
@@ -333,27 +290,20 @@ class _KonataKeepAliveTabSwitcherState extends State<KonataKeepAliveTabSwitcher>
 
 /// 位移仅作用于合成包装层，业务子树与布局不参与逐帧更新。
 class _LogicalSlideTransition extends AnimatedWidget {
-  const _LogicalSlideTransition({
-    required Animation<Offset> position,
-    required this.child,
-  }) : super(listenable: position);
+  const _LogicalSlideTransition({required Animation<Offset> position, required this.child})
+    : super(listenable: position);
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Transform.translate(
-    offset: (listenable as Animation<Offset>).value,
-    child: child,
-  );
+  Widget build(BuildContext context) =>
+      Transform.translate(offset: (listenable as Animation<Offset>).value, child: child);
 }
 
 /// 实底画布轻量淡入绘制器：以单次矩形混色替代全屏离屏透明度层。
 class _ScrimFadePainter extends CustomPainter {
-  _ScrimFadePainter({
-    required this.animation,
-    required this.color,
-    required this.startAlpha,
-  }) : super(repaint: animation);
+  _ScrimFadePainter({required this.animation, required this.color, required this.startAlpha})
+    : super(repaint: animation);
 
   final Animation<double> animation;
   final Color color;
@@ -363,16 +313,11 @@ class _ScrimFadePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final alpha = ((1.0 - animation.value) * startAlpha).clamp(0.0, 1.0);
     if (alpha <= 0.001) return;
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = color.withValues(alpha: alpha),
-    );
+    canvas.drawRect(Offset.zero & size, Paint()..color = color.withValues(alpha: alpha));
   }
 
   @override
   bool shouldRepaint(_ScrimFadePainter oldDelegate) {
-    return oldDelegate.color != color ||
-        oldDelegate.animation != animation ||
-        oldDelegate.startAlpha != startAlpha;
+    return oldDelegate.color != color || oldDelegate.animation != animation || oldDelegate.startAlpha != startAlpha;
   }
 }

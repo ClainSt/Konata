@@ -17,18 +17,10 @@ import 'directory_grouper.dart';
 abstract final class SeasonZeroMainMatcher {
   static final RegExp _bracketPattern = RegExp(r'\[[^\]]*\]|\([^)]*\)|【[^】]*】');
   static final RegExp _extPattern = RegExp(r'\.[^.]+$');
-  static final RegExp _tokenSplit = RegExp(
-    r'[\s._\-!?！？:：()\[\]【】/\\+~～・·,，。、「」『』]+',
-  );
+  static final RegExp _tokenSplit = RegExp(r'[\s._\-!?！？:：()\[\]【】/\\+~～・·,，。、「」『』]+');
   static final RegExp _cjkRun = RegExp(r'[\u4e00-\u9fff\u3040-\u30ff]+');
-  static final RegExp _altOnePattern = RegExp(
-    r'\balternative[\s._\-]*(?:one|0*1)(?![0-9a-z])',
-    caseSensitive: false,
-  );
-  static final RegExp _altTwoPattern = RegExp(
-    r'\balternative[\s._\-]*(?:two|0*2)(?![0-9a-z])',
-    caseSensitive: false,
-  );
+  static final RegExp _altOnePattern = RegExp(r'\balternative[\s._\-]*(?:one|0*1)(?![0-9a-z])', caseSensitive: false);
+  static final RegExp _altTwoPattern = RegExp(r'\balternative[\s._\-]*(?:two|0*2)(?![0-9a-z])', caseSensitive: false);
   static final RegExp _ovaNumPattern = RegExp(
     r'(?<![a-z0-9])(?:ova|oad|sp|ex)[\s._\-]*0*(\d{1,2})(?![0-9])',
     caseSensitive: false,
@@ -81,9 +73,7 @@ abstract final class SeasonZeroMainMatcher {
     required List<TmdbEpisodeDetail> seasonZeroEpisodes,
     List<BangumiEpisodeEntry> bangumiEpisodes = const [],
   }) {
-    if (work.matchedSeason != 0 ||
-        mainVariants.isEmpty ||
-        seasonZeroEpisodes.isEmpty) {
+    if (work.matchedSeason != 0 || mainVariants.isEmpty || seasonZeroEpisodes.isEmpty) {
       return const {};
     }
 
@@ -99,9 +89,7 @@ abstract final class SeasonZeroMainMatcher {
     });
     final bgmByEp = BangumiEpisodeEntry.indexByNumber(bgmMain);
 
-    final s0ByEp = <int, TmdbEpisodeDetail>{
-      for (final s0 in seasonZeroEpisodes) s0.episodeNumber: s0,
-    };
+    final s0ByEp = <int, TmdbEpisodeDetail>{for (final s0 in seasonZeroEpisodes) s0.episodeNumber: s0};
     final s0CountByYear = <int, int>{};
     final s0Dates = <int, DateTime?>{};
     final s0TokensByEp = <int, Set<String>>{};
@@ -137,16 +125,7 @@ abstract final class SeasonZeroMainMatcher {
         ? (seasonZeroEpisodes.length * 0.6).ceil()
         : seasonZeroEpisodes.length + 1;
 
-    final buckets =
-        <
-          String,
-          ({
-            int? localEp,
-            int? rawFileEp,
-            String cleanStem,
-            List<MediaVariant> variants,
-          })
-        >{};
+    final buckets = <String, ({int? localEp, int? rawFileEp, String cleanStem, List<MediaVariant> variants})>{};
     for (final v in mainVariants) {
       final preSlot = folder.slotAssignmentsByPath[v.relativePath];
       final parsed = BdripParser.parseFileName(
@@ -164,12 +143,7 @@ abstract final class SeasonZeroMainMatcher {
           : (normStem.isNotEmpty ? 'stem:$normStem' : 'path:${v.relativePath}');
       final bucket = buckets.putIfAbsent(
         bucketKey,
-        () => (
-          localEp: localEp,
-          rawFileEp: rawFileEp,
-          cleanStem: cleanStem,
-          variants: <MediaVariant>[],
-        ),
+        () => (localEp: localEp, rawFileEp: rawFileEp, cleanStem: cleanStem, variants: <MediaVariant>[]),
       );
       bucket.variants.add(v);
     }
@@ -178,35 +152,27 @@ abstract final class SeasonZeroMainMatcher {
         final ea = a.localEp ?? 999999;
         final eb = b.localEp ?? 999999;
         if (ea != eb) return ea.compareTo(eb);
-        return a.variants.first.relativePath.compareTo(
-          b.variants.first.relativePath,
-        );
+        return a.variants.first.relativePath.compareTo(b.variants.first.relativePath);
       });
 
     final singleMain = orderedBuckets.length == 1;
     final mixedSeasonZero = seasonZeroEpisodes.length > orderedBuckets.length;
     final claimed = <int>{};
     final result = <String, TmdbEpisodeDetail>{};
-    final matchedByBucketIndex =
-        <int, ({TmdbEpisodeDetail ep, double score})>{};
+    final matchedByBucketIndex = <int, ({TmdbEpisodeDetail ep, double score})>{};
 
     // 阶段 1：逐集语义打分（严格要求混排 Season 0 具备正向语义证据，并维持多集单调递增序）。
     int? highestNumberedS0Claimed;
     for (var idx = 0; idx < orderedBuckets.length; idx++) {
       final bucket = orderedBuckets[idx];
       final localEp = bucket.localEp;
-      final bgmEp = singleMain && bgmMain.length == 1
-          ? bgmMain.single
-          : (localEp != null ? bgmByEp[localEp] : null);
+      final bgmEp = singleMain && bgmMain.length == 1 ? bgmMain.single : (localEp != null ? bgmByEp[localEp] : null);
       final bgmDate = _parseAirDate(bgmEp?.airDate);
       final targetYear = bgmDate?.year ?? work.year ?? folder.year;
 
       final cleanFileStem = bucket.cleanStem;
       final localTexts = <String>[
-        for (final item in bucket.variants) ...[
-          _cleanFileStem(item.fileName),
-          item.fileName,
-        ],
+        for (final item in bucket.variants) ...[_cleanFileStem(item.fileName), item.fileName],
         if (singleMain) ...[
           work.title,
           if (work.originalTitle != null) work.originalTitle!,
@@ -220,9 +186,7 @@ abstract final class SeasonZeroMainMatcher {
       final wantsAltOne = _altOnePattern.hasMatch(combinedLocal);
       final wantsAltTwo = _altTwoPattern.hasMatch(combinedLocal);
       final localOvaNum = _extractOvaOrdinal(cleanFileStem);
-      final localTokens = <String>{
-        for (final text in localTexts) ..._extractTokens(text),
-      };
+      final localTokens = <String>{for (final text in localTexts) ..._extractTokens(text)};
       final combinedLocalNorm = DirectoryAnalyzer.normalize(combinedLocal);
 
       TmdbEpisodeDetail? best;
@@ -297,9 +261,7 @@ abstract final class SeasonZeroMainMatcher {
 
         // 4. 专属词干重叠与假名罗马音相似度。
         final s0Tokens = s0TokensByEp[s0.episodeNumber] ?? const <String>{};
-        final distinctiveS0 = s0Tokens
-            .where((t) => (tokenDocFreq[t] ?? 0) < commonThreshold)
-            .toSet();
+        final distinctiveS0 = s0Tokens.where((t) => (tokenDocFreq[t] ?? 0) < commonThreshold).toSet();
         if (distinctiveS0.isNotEmpty) {
           var hits = 0;
           for (final tok in distinctiveS0) {
@@ -318,14 +280,10 @@ abstract final class SeasonZeroMainMatcher {
         if (s0Norm.length >= 2) {
           for (final lt in localTexts) {
             final ln = DirectoryAnalyzer.normalize(lt);
-            if (ln.length >= 4 &&
-                (ln.contains(s0Norm) || s0Norm.contains(ln))) {
+            if (ln.length >= 4 && (ln.contains(s0Norm) || s0Norm.contains(ln))) {
               if (bestPhonetic < 0.85) bestPhonetic = 0.85;
             }
-            final sim = TitleNormalizer.matchingRomajiKanaSimilarity(
-              lt,
-              s0Title,
-            );
+            final sim = TitleNormalizer.matchingRomajiKanaSimilarity(lt, s0Title);
             if (sim > bestPhonetic) bestPhonetic = sim;
           }
         }
@@ -337,19 +295,14 @@ abstract final class SeasonZeroMainMatcher {
         // 且本地名称未出现该前缀时，禁止仅靠年份或序号巧合误吸。
         final s0Prefix = s0SeriesPrefix[s0.episodeNumber];
         final isForeignMiniCluster =
-            s0Prefix != null &&
-            repeatedPrefixClusters.contains(s0Prefix) &&
-            !combinedLocalNorm.contains(s0Prefix);
+            s0Prefix != null && repeatedPrefixClusters.contains(s0Prefix) && !combinedLocalNorm.contains(s0Prefix);
         if (isForeignMiniCluster && semanticScore < 30) {
           continue;
         }
 
         // 6. 多集 OVA 在年份兼容时的局部序号温和加权（仅作为平分或有语义佐证时的辅助，不可独立成绑）。
         if (!singleMain && localEp != null && s0.episodeNumber == localEp) {
-          final yearFar =
-              targetYear != null &&
-              s0Date != null &&
-              (s0Date.year - targetYear).abs() >= 2;
+          final yearFar = targetYear != null && s0Date != null && (s0Date.year - targetYear).abs() >= 2;
           if (!yearFar) {
             auxScore += 14;
           }
@@ -371,16 +324,11 @@ abstract final class SeasonZeroMainMatcher {
       if (mixedSeasonZero && bestSemantic <= 0) continue;
 
       final minAccept = singleMain ? 30.0 : (mixedSeasonZero ? 22.0 : 14.0);
-      final clearMargin =
-          secondScore == double.negativeInfinity ||
-          bestScore - secondScore >= 6.0 ||
-          bestScore >= 55.0;
+      final clearMargin = secondScore == double.negativeInfinity || bestScore - secondScore >= 6.0 || bestScore >= 55.0;
       if (bestScore >= minAccept && clearMargin) {
         claimed.add(best.episodeNumber);
         matchedByBucketIndex[idx] = (ep: best, score: bestScore);
-        if (localEp != null &&
-            (highestNumberedS0Claimed == null ||
-                best.episodeNumber > highestNumberedS0Claimed)) {
+        if (localEp != null && (highestNumberedS0Claimed == null || best.episodeNumber > highestNumberedS0Claimed)) {
           highestNumberedS0Claimed = best.episodeNumber;
         }
         for (final item in bucket.variants) {
@@ -427,15 +375,7 @@ abstract final class SeasonZeroMainMatcher {
   }
 
   static bool _areConsecutiveNumberedBuckets(
-    List<
-      ({
-        int? localEp,
-        int? rawFileEp,
-        String cleanStem,
-        List<MediaVariant> variants,
-      })
-    >
-    buckets,
+    List<({int? localEp, int? rawFileEp, String cleanStem, List<MediaVariant> variants})> buckets,
   ) {
     if (buckets.length < 2) return false;
     int? prev;
@@ -449,17 +389,8 @@ abstract final class SeasonZeroMainMatcher {
   }
 
   static void _propagateContiguousBlockFromAnchors({
-    required List<
-      ({
-        int? localEp,
-        int? rawFileEp,
-        String cleanStem,
-        List<MediaVariant> variants,
-      })
-    >
-    orderedBuckets,
-    required Map<int, ({TmdbEpisodeDetail ep, double score})>
-    matchedByBucketIndex,
+    required List<({int? localEp, int? rawFileEp, String cleanStem, List<MediaVariant> variants})> orderedBuckets,
+    required Map<int, ({TmdbEpisodeDetail ep, double score})> matchedByBucketIndex,
     required Map<int, TmdbEpisodeDetail> s0ByEp,
     required Map<int, DateTime?> s0Dates,
     required Map<int, String> s0SeriesPrefix,
@@ -506,15 +437,11 @@ abstract final class SeasonZeroMainMatcher {
 
       // 严禁跨入与锚点不同的高频迷你短片族（如 EX1=S0E3 时，S0E4 属 `小加速世界` 族必须拒绝）。
       final candPrefix = s0SeriesPrefix[targetS0Num];
-      if (candPrefix != null &&
-          repeatedPrefixClusters.contains(candPrefix) &&
-          candPrefix != anchorPrefix) {
+      if (candPrefix != null && repeatedPrefixClusters.contains(candPrefix) && candPrefix != anchorPrefix) {
         return;
       }
       final candDate = s0Dates[targetS0Num];
-      if (anchorYear != null &&
-          candDate != null &&
-          (candDate.year - anchorYear).abs() > 1) {
+      if (anchorYear != null && candDate != null && (candDate.year - anchorYear).abs() > 1) {
         return;
       }
       proposed[i] = candidate;
@@ -531,15 +458,7 @@ abstract final class SeasonZeroMainMatcher {
   }
 
   static void _tryAlignByRawFileContiguousBlock({
-    required List<
-      ({
-        int? localEp,
-        int? rawFileEp,
-        String cleanStem,
-        List<MediaVariant> variants,
-      })
-    >
-    orderedBuckets,
+    required List<({int? localEp, int? rawFileEp, String cleanStem, List<MediaVariant> variants})> orderedBuckets,
     required Map<int, TmdbEpisodeDetail> s0ByEp,
     required Map<int, DateTime?> s0Dates,
     required Map<int, String> s0SeriesPrefix,
@@ -566,9 +485,7 @@ abstract final class SeasonZeroMainMatcher {
       if (rawEps[i] != rawEps[i - 1] + 1) return;
     }
 
-    final combinedWorkNorm = DirectoryAnalyzer.normalize(
-      '${work.title} ${folder.cleanTitle}',
-    );
+    final combinedWorkNorm = DirectoryAnalyzer.normalize('${work.title} ${folder.cleanTitle}');
     var exactYearHits = 0;
     final proposed = <int, TmdbEpisodeDetail>{};
     for (var i = 0; i < orderedBuckets.length; i++) {
@@ -577,9 +494,7 @@ abstract final class SeasonZeroMainMatcher {
       final candidate = s0ByEp[raw];
       if (candidate == null) return;
       final candPrefix = s0SeriesPrefix[raw];
-      if (candPrefix != null &&
-          repeatedPrefixClusters.contains(candPrefix) &&
-          !combinedWorkNorm.contains(candPrefix)) {
+      if (candPrefix != null && repeatedPrefixClusters.contains(candPrefix) && !combinedWorkNorm.contains(candPrefix)) {
         return;
       }
       final candDate = s0Dates[raw];
@@ -604,10 +519,7 @@ abstract final class SeasonZeroMainMatcher {
 
   /// 提取分集标题去除尾部集号后的规范前缀，用于识别高频迷你短片族（如 `小加速世界 1..8` -> `小加速世界`）。
   static String _extractRepeatedPrefixKey(String title) {
-    final stripped = title
-        .trim()
-        .replaceFirst(_trailingIndexPattern, '')
-        .trim();
+    final stripped = title.trim().replaceFirst(_trailingIndexPattern, '').trim();
     return DirectoryAnalyzer.normalize(stripped);
   }
 

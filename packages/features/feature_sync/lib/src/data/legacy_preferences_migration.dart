@@ -20,17 +20,14 @@ abstract final class LegacyPreferencesMigration {
     List<LegacyPreferenceMigrationContribution> contributions = const [],
   }) {
     final namespaces = <String>{};
-    final claimed = {
-      for (final section in LegacyPreferenceSection.values) section: <String>{},
-    };
+    final claimed = {for (final section in LegacyPreferenceSection.values) section: <String>{}};
     for (final item in contributions) {
       if (item.schemaVersion < 1 ||
           !const PrefsSyncSlice.unbound().isNamespaceAllowed(item.namespace) ||
           !namespaces.add(item.namespace) ||
           item.keys.isEmpty ||
           item.keys.any((key) => key.trim().isEmpty) ||
-          (item.section == LegacyPreferenceSection.flat &&
-              item.keys.contains(_playbackKey))) {
+          (item.section == LegacyPreferenceSection.flat && item.keys.contains(_playbackKey))) {
         failLegacyBackup('旧偏好迁移声明冲突或不合法：${item.namespace}');
       }
       claimed[item.section]!.addAll(item.keys);
@@ -60,25 +57,17 @@ abstract final class LegacyPreferencesMigration {
           if (section.containsKey(key)) key: section[key],
       };
       if (owned.isEmpty) continue;
-      final previous = localPrefs
-          .where((entry) => entry.namespace == item.namespace)
-          .firstOrNull;
+      final previous = localPrefs.where((entry) => entry.namespace == item.namespace).firstOrNull;
       final Map<String, Object?>? merged;
       try {
-        merged = item.migrate(
-          owned,
-          previous?.payload,
-          previous?.schemaVersion,
-        );
+        merged = item.migrate(owned, previous?.payload, previous?.schemaVersion);
       } on FormatException catch (error) {
         failLegacyBackup(error.message.toString());
       }
       if (merged == null) continue;
       // 仅校验贡献可以返回空值，但不能将设备专属配置写入便携归档。
       if (item.syncPolicy != SyncPolicy.portable ||
-          SyncSanitizer.canonicalJsonEncode(
-                PrefsSyncSlice.sanitizePayloadMap(merged),
-              ) !=
+          SyncSanitizer.canonicalJsonEncode(PrefsSyncSlice.sanitizePayloadMap(merged)) !=
               SyncSanitizer.canonicalJsonEncode(merged)) {
         failLegacyBackup('目标偏好含不可移植字段，无法安全合并 ${item.namespace}');
       }

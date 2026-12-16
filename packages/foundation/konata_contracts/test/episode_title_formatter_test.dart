@@ -18,10 +18,7 @@ void main() {
       final loader = _MemoryAssetLoader(<String, Uint8List>{
         'assets/data/sample.bin.gz': Uint8List.fromList(<int>[1, 2, 3]),
       });
-      expect(
-        await loader.loadBytes('assets/data/sample.bin.gz'),
-        equals(Uint8List.fromList(<int>[1, 2, 3])),
-      );
+      expect(await loader.loadBytes('assets/data/sample.bin.gz'), equals(Uint8List.fromList(<int>[1, 2, 3])));
       expect(await loader.loadBytes('assets/data/missing.bin.gz'), isNull);
     });
   });
@@ -37,19 +34,9 @@ void main() {
         episodeNumberEnd: 2,
         title: '序章 / 启程',
       );
+      expect(EpisodeTitleFormatter.formatCardTitle(episode: rangeEp, mainEpisodeCount: 12), '01-02 · 序章 / 启程');
       expect(
-        EpisodeTitleFormatter.formatCardTitle(
-          episode: rangeEp,
-          mainEpisodeCount: 12,
-        ),
-        '01-02 · 序章 / 启程',
-      );
-      expect(
-        EpisodeTitleFormatter.formatCardTitle(
-          episode: rangeEp,
-          mainEpisodeCount: 12,
-          showSeasonPrefix: true,
-        ),
+        EpisodeTitleFormatter.formatCardTitle(episode: rangeEp, mainEpisodeCount: 12, showSeasonPrefix: true),
         'S1E01-02 · 序章 / 启程',
       );
       expect(
@@ -61,14 +48,8 @@ void main() {
         ),
         '葬送的芙莉莲 - 01-02 · 序章 / 启程',
       );
-      expect(
-        EpisodeTitleFormatter.isGenericEpisodePlaceholder('第 01 话'),
-        isTrue,
-      );
-      expect(
-        EpisodeTitleFormatter.isGenericEpisodePlaceholder('冒险的终点'),
-        isFalse,
-      );
+      expect(EpisodeTitleFormatter.isGenericEpisodePlaceholder('第 01 话'), isTrue);
+      expect(EpisodeTitleFormatter.isGenericEpisodePlaceholder('冒险的终点'), isFalse);
     });
 
     test('历史快照中已格式化的集号及合并区间不重复拼接', () {

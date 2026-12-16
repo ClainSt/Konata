@@ -16,11 +16,7 @@ class MediaSourceGatewayFactory implements MediaSourceGatewayFactoryPort {
     this.currentSource,
     this.documentTreeGatewayBuilder,
     this.cloudDriveProviders = const [],
-  }) : _credentialStore =
-           credentialStore ??
-           SourceCredentialStore(
-             storage: secureStorage ?? InMemorySecureStorage(),
-           );
+  }) : _credentialStore = credentialStore ?? SourceCredentialStore(storage: secureStorage ?? InMemorySecureStorage());
 
   final SourceCredentialStore _credentialStore;
 
@@ -31,8 +27,7 @@ class MediaSourceGatewayFactory implements MediaSourceGatewayFactoryPort {
   final WebDavConnectionPool? webDavPool;
 
   /// 系统授权目录由宿主实现，纯 Dart 网关不引入 Android 或 Flutter 依赖。
-  final Future<MediaSourceGateway> Function(Uri tree)?
-  documentTreeGatewayBuilder;
+  final Future<MediaSourceGateway> Function(Uri tree)? documentTreeGatewayBuilder;
   final List<CloudDriveProviderContribution> cloudDriveProviders;
 
   /// 为指定 [source] 创建并初始化对应的 [MediaSourceGateway]。
@@ -49,10 +44,7 @@ class MediaSourceGatewayFactory implements MediaSourceGatewayFactoryPort {
       if (MediaSourceLocation.isDocumentTree(source.location)) {
         final builder = documentTreeGatewayBuilder;
         if (builder == null) {
-          throw const SourceAccessException(
-            SourceAccessProblemKind.permission,
-            '请在本机重新选择并授权本地目录',
-          );
+          throw const SourceAccessException(SourceAccessProblemKind.permission, '请在本机重新选择并授权本地目录');
         }
         return builder(Uri.parse(source.location));
       }
@@ -68,32 +60,20 @@ class MediaSourceGatewayFactory implements MediaSourceGatewayFactoryPort {
           }
         }
       }
-      throw const SourceAccessException(
-        SourceAccessProblemKind.authentication,
-        '云盘驱动未启用或待登录',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.authentication, '云盘驱动未启用或待登录');
     }
 
     final effectivePassword = clearPassword
         ? null
         : (passwordOverride != null && passwordOverride.isNotEmpty
               ? passwordOverride
-              : await _credentialStore.readForSource(
-                  source,
-                  currentSource: currentSource,
-                ));
+              : await _credentialStore.readForSource(source, currentSource: currentSource));
 
     if (!clearPassword &&
         (passwordOverride == null || passwordOverride.isEmpty) &&
         currentSource != null &&
-        !SourceCredentialStore.sameConnection(
-          source,
-          currentSource!(source.id),
-        )) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.authentication,
-        '媒体源连接信息已改变，请重新选择媒体源',
-      );
+        !SourceCredentialStore.sameConnection(source, currentSource!(source.id))) {
+      throw const SourceAccessException(SourceAccessProblemKind.authentication, '媒体源连接信息已改变，请重新选择媒体源');
     }
 
     switch (source.kind) {

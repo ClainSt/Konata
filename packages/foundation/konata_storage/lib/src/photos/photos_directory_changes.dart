@@ -4,8 +4,7 @@ part of 'photos_storage.dart';
 typedef _PhotoStamp = ({int size, DateTime modified, DateTime changed});
 
 _PhotoStamp _photoStamp(File file) {
-  if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
-      FileSystemEntityType.file) {
+  if (FileSystemEntity.typeSync(file.path, followLinks: false) != FileSystemEntityType.file) {
     throw FileSystemException('图片路径已变化', file.path);
   }
   final stat = file.statSync();
@@ -22,13 +21,11 @@ final class _PhotoTree {
     }
     directories.add(work);
     for (final entity in work.listSync(recursive: true, followLinks: false)) {
-      if (entity is Directory &&
-          PhotosStorage._isManagedDirectory(root, entity)) {
+      if (entity is Directory && PhotosStorage._isManagedDirectory(root, entity)) {
         directories.add(entity);
       } else if (entity is File) {
         final name = p.basename(entity.path).toLowerCase();
-        if (!forRemoval &&
-            (name.contains('.part.') || name.contains('.bak.'))) {
+        if (!forRemoval && (name.contains('.part.') || name.contains('.bak.'))) {
           throw FileSystemException('作品图片存在正在发布的文件或备份', entity.path);
         }
         files[entity.path] = _photoStamp(entity);
@@ -65,11 +62,7 @@ final class _PhotoTree {
 }
 
 /// 仅传递目录和文件快照，驱逐回调依赖图像绑定，必须留在调用方。
-Future<void> _removeWorkDirectory(
-  Directory root,
-  Directory dir,
-  PhotoEvictCallback? evict,
-) async {
+Future<void> _removeWorkDirectory(Directory root, Directory dir, PhotoEvictCallback? evict) async {
   final tree = await Isolate.run(() => _PhotoTree(root, dir, forRemoval: true));
   if (evict != null) {
     for (final path in tree.files.keys) {
@@ -78,13 +71,9 @@ Future<void> _removeWorkDirectory(
   }
   await Isolate.run(() {
     tree.verify();
-    final categories = {
-      for (final sub in PhotoSubfolder.values)
-        p.join(tree.work.path, sub.dirName),
-    };
+    final categories = {for (final sub in PhotoSubfolder.values) p.join(tree.work.path, sub.dirName)};
     for (final path in tree.files.keys) {
-      if (categories.contains(p.dirname(path)) &&
-          _photoRole(path) == _PhotoRole.cache) {
+      if (categories.contains(p.dirname(path)) && _photoRole(path) == _PhotoRole.cache) {
         File(path).deleteSync();
       }
     }
@@ -93,18 +82,12 @@ Future<void> _removeWorkDirectory(
 }
 
 /// 目录冲突时先核对同名文件，绝不直接覆盖目标或递归清空来源。
-Future<void> _mergePhotoDirectories(
-  Directory root,
-  Directory src,
-  Directory dst,
-) => Isolate.run(() async {
+Future<void> _mergePhotoDirectories(Directory root, Directory src, Directory dst) => Isolate.run(() async {
   if (!PhotosStorage._isManagedDirectory(root, src) ||
       !PhotosStorage._isManagedDirectory(root, dst, allowMissing: true)) {
     throw FileSystemException('作品图片合并目录无效', dst.path);
   }
-  if (p.equals(src.path, dst.path) ||
-      (dst.existsSync() &&
-          FileSystemEntity.identicalSync(src.path, dst.path))) {
+  if (p.equals(src.path, dst.path) || (dst.existsSync() && FileSystemEntity.identicalSync(src.path, dst.path))) {
     return;
   }
   final tree = _PhotoTree(root, src);
@@ -113,11 +96,7 @@ Future<void> _mergePhotoDirectories(
       src.renameSync(dst.path);
       return;
     } on FileSystemException catch (error) {
-      developer.log(
-        '图片目录重命名失败，尝试逐文件转移',
-        name: 'konata.photos_storage',
-        error: error,
-      );
+      developer.log('图片目录重命名失败，尝试逐文件转移', name: 'konata.photos_storage', error: error);
     }
   }
   final identicalFiles = <String, _PhotoStamp>{};
@@ -125,12 +104,7 @@ Future<void> _mergePhotoDirectories(
   final checked = <String>{};
   // 同一轮不等待外部事件时，同一个父目录只需确认一次归属。
   bool managed(Directory folder, {bool allowMissing = false}) =>
-      !checked.add(folder.path) ||
-      PhotosStorage._isManagedDirectory(
-        root,
-        folder,
-        allowMissing: allowMissing,
-      );
+      !checked.add(folder.path) || PhotosStorage._isManagedDirectory(root, folder, allowMissing: allowMissing);
   for (final entry in tree.files.entries) {
     final relative = p.relative(entry.key, from: src.path);
     final target = File(p.join(dst.path, relative));
@@ -138,14 +112,12 @@ Future<void> _mergePhotoDirectories(
       throw FileSystemException('合并目标子目录不受管理', target.parent.path);
     }
     transfers[entry.key] = target;
-    if (FileSystemEntity.typeSync(target.path, followLinks: false) ==
-        FileSystemEntityType.notFound) {
+    if (FileSystemEntity.typeSync(target.path, followLinks: false) == FileSystemEntityType.notFound) {
       continue;
     }
     final other = _photoStamp(target);
     if (other.size != entry.value.size ||
-        await sha256.bind(File(entry.key).openRead()).single !=
-            await sha256.bind(target.openRead()).single) {
+        await sha256.bind(File(entry.key).openRead()).single != await sha256.bind(target.openRead()).single) {
       throw FileSystemException('存在同名但内容不同的图片文件，已保留两份原件', target.path);
     }
     checked.clear();
@@ -168,8 +140,7 @@ Future<void> _mergePhotoDirectories(
     }
     if (duplicate != null && _photoStamp(target) == duplicate) {
       source.deleteSync();
-    } else if (FileSystemEntity.typeSync(target.path, followLinks: false) ==
-        FileSystemEntityType.notFound) {
+    } else if (FileSystemEntity.typeSync(target.path, followLinks: false) == FileSystemEntityType.notFound) {
       if (!target.parent.existsSync()) {
         target.parent.createSync(recursive: true);
       }

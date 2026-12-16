@@ -6,11 +6,8 @@ import 'package:konata_storage/konata_storage.dart';
 /// 同步设备标识与增量水位仓储（基于 `user_state.db` 的 `sync_meta` 表，严禁存放敏感凭据）。
 final class SyncDeviceStore {
   /// 创建同步元信息仓储。
-  SyncDeviceStore(
-    this._syncMetaDao, {
-    this._random,
-    int Function()? nowMs,
-  }) : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
+  SyncDeviceStore(this._syncMetaDao, {this._random, int Function()? nowMs})
+    : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   /// 元信息键：本机持久设备标识。
   static const String metaKeyDeviceId = 'device_id';
@@ -25,8 +22,7 @@ final class SyncDeviceStore {
   static const String metaKeyLocalBackupLastAtMs = 'local_backup_last_at_ms';
 
   /// 元信息键：本地备份最近恢复摘要。
-  static const String metaKeyLocalBackupLastSummary =
-      'local_backup_last_summary';
+  static const String metaKeyLocalBackupLastSummary = 'local_backup_last_summary';
 
   static const String _remoteShaPrefix = 'webdav_remote_sha256::';
   static const String _localShaPrefix = 'webdav_local_sha256::';
@@ -77,11 +73,7 @@ final class SyncDeviceStore {
   }
 
   /// 记录远端设备某切片最近成功合并时的 `SHA-256`。
-  void writeRemoteSliceSha256(
-    String sliceId,
-    String remoteDeviceId,
-    String sha256,
-  ) {
+  void writeRemoteSliceSha256(String sliceId, String remoteDeviceId, String sha256) {
     writeMeta('$_remoteShaPrefix$sliceId::$remoteDeviceId', sha256);
   }
 

@@ -17,10 +17,8 @@ void main() {
           'Show/EP02.mkv': Uint8List(4096),
         }),
       );
-      final ep1File = File(p.join(harness.tempRoot.path, 'ep01.mkv'))
-        ..writeAsBytesSync(Uint8List(128));
-      final ep2File = File(p.join(harness.tempRoot.path, 'ep02.mkv'))
-        ..writeAsBytesSync(Uint8List(128));
+      final ep1File = File(p.join(harness.tempRoot.path, 'ep01.mkv'))..writeAsBytesSync(Uint8List(128));
+      final ep2File = File(p.join(harness.tempRoot.path, 'ep02.mkv'))..writeAsBytesSync(Uint8List(128));
 
       var activeSessions = 0;
       var maxObservedConcurrency = 0;
@@ -76,16 +74,10 @@ void main() {
   group('MainEpisodeFrameBackfillService 仅限正片抽帧且严格免疫特典', () {
     test('旧缓存同名外部图片不被删除，仍可清理受管旧缓存', () async {
       final h = await DetailTestHarness.create();
-      final external = File(p.join(h.tempRoot.path, 'video_frame_auto.png'))
-        ..writeAsStringSync('外部图片');
-      final ownedDir = await h.photosStorage.resolveSubfolderDirectory(
-        'safe',
-        PhotoSubfolder.backdrops,
-        title: '测试',
-      );
+      final external = File(p.join(h.tempRoot.path, 'video_frame_auto.png'))..writeAsStringSync('外部图片');
+      final ownedDir = await h.photosStorage.resolveSubfolderDirectory('safe', PhotoSubfolder.backdrops, title: '测试');
       ownedDir.createSync(recursive: true);
-      final owned = File(p.join(ownedDir.path, 'video_frame_auto.png'))
-        ..writeAsStringSync('旧缓存');
+      final owned = File(p.join(ownedDir.path, 'video_frame_auto.png'))..writeAsStringSync('旧缓存');
       final service = MainEpisodeFrameBackfillService(
         repository: h.repository,
         photosStorage: h.photosStorage,
@@ -105,12 +97,7 @@ void main() {
         );
         await h.repository.upsertWork(work);
         expect(
-          await service.backfillMissingMainVisuals(
-            work: work,
-            episodes: [],
-            variants: [],
-            sourcesById: {},
-          ),
+          await service.backfillMissingMainVisuals(work: work, episodes: [], variants: [], sourcesById: {}),
           isTrue,
         );
         expect((await h.repository.findWorkById('safe'))?.backdropPath, isNull);
@@ -120,26 +107,14 @@ void main() {
     });
     test('对正片自动抽帧落盘 thumbnails/ 并更新数据库，绝不触发特典抽帧', () async {
       final harness = await DetailTestHarness.create();
-      final mediaDir = Directory(p.join(harness.tempRoot.path, 'media'))
-        ..createSync(recursive: true);
-      final mainFile = File(p.join(mediaDir.path, '01.mkv'))
-        ..writeAsBytesSync(Uint8List(256));
-      final extraFile = File(p.join(mediaDir.path, 'NCOP01.mkv'))
-        ..writeAsBytesSync(Uint8List(256));
+      final mediaDir = Directory(p.join(harness.tempRoot.path, 'media'))..createSync(recursive: true);
+      final mainFile = File(p.join(mediaDir.path, '01.mkv'))..writeAsBytesSync(Uint8List(256));
+      final extraFile = File(p.join(mediaDir.path, 'NCOP01.mkv'))..writeAsBytesSync(Uint8List(256));
 
       await harness.repository.upsertMediaSource(
-        MediaSource(
-          id: 'src_1',
-          kind: MediaSourceKind.local,
-          label: '本地源',
-          location: mediaDir.path,
-        ),
+        MediaSource(id: 'src_1', kind: MediaSourceKind.local, label: '本地源', location: mediaDir.path),
       );
-      const work = Work(
-        id: 'w_frame_test',
-        title: '测试动画',
-        scrapeStatus: ScrapeStatus.matched,
-      );
+      const work = Work(id: 'w_frame_test', title: '测试动画', scrapeStatus: ScrapeStatus.matched);
       await harness.repository.upsertWork(work);
 
       const mainEp = Episode(
@@ -183,14 +158,8 @@ void main() {
       await harness.repository.upsertMediaVariant(mainVar);
       await harness.repository.upsertMediaVariant(extraVar);
 
-      expect(
-        MainEpisodeFrameBackfillService.needsAutoMainEpisodeStill(mainEp),
-        isTrue,
-      );
-      expect(
-        MainEpisodeFrameBackfillService.needsAutoMainEpisodeStill(extraEp),
-        isFalse,
-      );
+      expect(MainEpisodeFrameBackfillService.needsAutoMainEpisodeStill(mainEp), isTrue);
+      expect(MainEpisodeFrameBackfillService.needsAutoMainEpisodeStill(extraEp), isFalse);
 
       final createdClients = <FakeSoftwareFrameMpvClient>[];
       final extractor = MainEpisodeFrameExtractor(
@@ -220,39 +189,21 @@ void main() {
         episodes: const <Episode>[mainEp, extraEp],
         variants: const <MediaVariant>[mainVar, extraVar],
         sourcesById: <String, MediaSource>{
-          'src_1': MediaSource(
-            id: 'src_1',
-            kind: MediaSourceKind.local,
-            label: '本地源',
-            location: mediaDir.path,
-          ),
+          'src_1': MediaSource(id: 'src_1', kind: MediaSourceKind.local, label: '本地源', location: mediaDir.path),
         },
       );
 
-      final loadedTargets = <String>[
-        for (final client in createdClients) ...client.loadedTargets,
-      ];
+      final loadedTargets = <String>[for (final client in createdClients) ...client.loadedTargets];
       expect(changed, isTrue);
       expect(loadedTargets, <String>[mainFile.path]);
       expect(loadedTargets, isNot(contains(extraFile.path)));
 
-      final persistedEpisodes = await harness.repository.getEpisodesByWork(
-        'w_frame_test',
-      );
-      final persistedMain = persistedEpisodes.firstWhere(
-        (e) => e.id == 'ep_main_1',
-      );
-      final persistedExtra = persistedEpisodes.firstWhere(
-        (e) => e.id == 'ep_extra_1',
-      );
+      final persistedEpisodes = await harness.repository.getEpisodesByWork('w_frame_test');
+      final persistedMain = persistedEpisodes.firstWhere((e) => e.id == 'ep_main_1');
+      final persistedExtra = persistedEpisodes.firstWhere((e) => e.id == 'ep_extra_1');
 
       expect(persistedMain.stillPath, isNotNull);
-      expect(
-        MainEpisodeFrameBackfillService.isAutoExtractedEpisodeStillPath(
-          persistedMain.stillPath,
-        ),
-        isTrue,
-      );
+      expect(MainEpisodeFrameBackfillService.isAutoExtractedEpisodeStillPath(persistedMain.stillPath), isTrue);
       expect(File(persistedMain.stillPath!).existsSync(), isTrue);
       expect(persistedExtra.stillPath, isNull);
     });

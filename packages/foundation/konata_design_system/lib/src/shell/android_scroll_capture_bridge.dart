@@ -12,34 +12,22 @@ import '../tokens/konata_theme.dart';
 /// 声明顶部/底部悬浮遮挡（如浮窗胶囊导航与迷你播控条），用于收窄长截屏采样窗口以免切片重复出现浮层。
 class ScrollCaptureExclusionInsets extends InheritedWidget {
   /// 创建长截屏悬浮避让作用域。
-  const ScrollCaptureExclusionInsets({
-    super.key,
-    required this.bottomInset,
-    required super.child,
-  });
+  const ScrollCaptureExclusionInsets({super.key, required this.bottomInset, required super.child});
 
   /// 当前视图底部悬浮避让高度（逻辑像素）。
   final double bottomInset;
 
   /// 读取最近的避让值（默认 0，无订阅副作用，可在帧末回调内安全调用）。
   static double bottomOf(BuildContext context) {
-    return context
-            .getInheritedWidgetOfExactType<ScrollCaptureExclusionInsets>()
-            ?.bottomInset ??
-        0.0;
+    return context.getInheritedWidgetOfExactType<ScrollCaptureExclusionInsets>()?.bottomInset ?? 0.0;
   }
 
   @override
-  bool updateShouldNotify(ScrollCaptureExclusionInsets oldWidget) =>
-      oldWidget.bottomInset != bottomInset;
+  bool updateShouldNotify(ScrollCaptureExclusionInsets oldWidget) => oldWidget.bottomInset != bottomInset;
 }
 
 class _CandidateScrollable {
-  const _CandidateScrollable({
-    required this.state,
-    required this.visibleRect,
-    required this.area,
-  });
+  const _CandidateScrollable({required this.state, required this.visibleRect, required this.area});
 
   final ScrollableState state;
   final Rect visibleRect;
@@ -52,11 +40,7 @@ class _CandidateScrollable {
 /// 当系统发起长截屏切片请求时，精确驱动滚动偏移并在渲染帧落盘后回传实际消费区间。
 class AndroidScrollCaptureScope extends StatefulWidget {
   /// 创建 Android 长截屏桥接包裹容器。
-  const AndroidScrollCaptureScope({
-    super.key,
-    required this.navigatorKey,
-    required this.child,
-  });
+  const AndroidScrollCaptureScope({super.key, required this.navigatorKey, required this.child});
 
   /// 根导航键，用于精准定位当前最顶层路由内容。
   final GlobalKey<NavigatorState> navigatorKey;
@@ -65,12 +49,10 @@ class AndroidScrollCaptureScope extends StatefulWidget {
   final Widget child;
 
   @override
-  State<AndroidScrollCaptureScope> createState() =>
-      _AndroidScrollCaptureScopeState();
+  State<AndroidScrollCaptureScope> createState() => _AndroidScrollCaptureScopeState();
 }
 
-class _AndroidScrollCaptureScopeState extends State<AndroidScrollCaptureScope>
-    with WidgetsBindingObserver {
+class _AndroidScrollCaptureScopeState extends State<AndroidScrollCaptureScope> with WidgetsBindingObserver {
   static const MethodChannel _channel = MethodChannel('konata/scroll_capture');
 
   Timer? _syncDebounceTimer;
@@ -96,8 +78,7 @@ class _AndroidScrollCaptureScopeState extends State<AndroidScrollCaptureScope>
   @override
   void didUpdateWidget(covariant AndroidScrollCaptureScope oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (KonataAdaptiveTokens.isAndroid &&
-        oldWidget.navigatorKey != widget.navigatorKey) {
+    if (KonataAdaptiveTokens.isAndroid && oldWidget.navigatorKey != widget.navigatorKey) {
       _scheduleSyncMetrics();
     }
   }
@@ -139,8 +120,7 @@ class _AndroidScrollCaptureScopeState extends State<AndroidScrollCaptureScope>
         return _beginCapture();
       case 'scrollToCaptureArea':
         final args = call.arguments as Map<Object?, Object?>?;
-        final requestedTopPx =
-            (args?['requestedTopPx'] as num?)?.toDouble() ?? 0.0;
+        final requestedTopPx = (args?['requestedTopPx'] as num?)?.toDouble() ?? 0.0;
         return _scrollToCaptureArea(requestedTopPx);
       case 'endCapture':
         return _endCapture();
@@ -199,11 +179,7 @@ class _AndroidScrollCaptureScopeState extends State<AndroidScrollCaptureScope>
             'bottomPx': physicalRect.bottom.round(),
           })
           .catchError((Object error) {
-            developer.log(
-              '更新系统滚动长截屏目标区域忽略',
-              name: 'konata.scroll_capture',
-              error: error,
-            );
+            developer.log('更新系统滚动长截屏目标区域忽略', name: 'konata.scroll_capture', error: error);
           }),
     );
   }
@@ -229,9 +205,7 @@ class _AndroidScrollCaptureScopeState extends State<AndroidScrollCaptureScope>
     };
   }
 
-  Future<Map<String, Object>> _scrollToCaptureArea(
-    double requestedTopPx,
-  ) async {
+  Future<Map<String, Object>> _scrollToCaptureArea(double requestedTopPx) async {
     final state = _capturedScrollable;
     if (state == null || !state.mounted || _capturedLogicalRect.isEmpty) {
       return const <String, Object>{'ok': false};
@@ -243,9 +217,7 @@ class _AndroidScrollCaptureScopeState extends State<AndroidScrollCaptureScope>
 
     final dpr = _capturedDpr;
     final desiredLogical = _capturedInitialPixels + requestedTopPx / dpr;
-    final targetLogical = desiredLogical
-        .clamp(pos.minScrollExtent, pos.maxScrollExtent)
-        .toDouble();
+    final targetLogical = desiredLogical.clamp(pos.minScrollExtent, pos.maxScrollExtent).toDouble();
 
     if ((pos.pixels - targetLogical).abs() > 0.25) {
       pos.jumpTo(targetLogical);
@@ -276,9 +248,7 @@ class _AndroidScrollCaptureScopeState extends State<AndroidScrollCaptureScope>
     _capturedScrollable = null;
     if (state != null && state.mounted && state.position.hasPixels) {
       final pos = state.position;
-      final restored = initial
-          .clamp(pos.minScrollExtent, pos.maxScrollExtent)
-          .toDouble();
+      final restored = initial.clamp(pos.minScrollExtent, pos.maxScrollExtent).toDouble();
       if ((pos.pixels - restored).abs() > 0.25) {
         pos.jumpTo(restored);
       }
@@ -289,8 +259,7 @@ class _AndroidScrollCaptureScopeState extends State<AndroidScrollCaptureScope>
   }
 
   _CandidateScrollable? _findPrimaryVerticalScrollable() {
-    final rootElement =
-        (widget.navigatorKey.currentContext ?? context) as Element?;
+    final rootElement = (widget.navigatorKey.currentContext ?? context) as Element?;
     if (rootElement == null || !rootElement.mounted) return null;
 
     final screenSize = MediaQuery.sizeOf(context);
@@ -319,29 +288,15 @@ class _AndroidScrollCaptureScopeState extends State<AndroidScrollCaptureScope>
         final axis = axisDirectionToAxis(scrollable.axisDirection);
         if (axis == Axis.vertical && scrollable.mounted) {
           final pos = scrollable.position;
-          if (pos.hasPixels &&
-              pos.hasContentDimensions &&
-              pos.maxScrollExtent > pos.minScrollExtent + 1.0) {
+          if (pos.hasPixels && pos.hasContentDimensions && pos.maxScrollExtent > pos.minScrollExtent + 1.0) {
             final renderObj = element.findRenderObject();
-            if (renderObj is RenderBox &&
-                renderObj.attached &&
-                renderObj.hasSize) {
+            if (renderObj is RenderBox && renderObj.attached && renderObj.hasSize) {
               final size = renderObj.size;
               if (size.width >= 100 && size.height >= 120) {
                 final topLeft = renderObj.localToGlobal(Offset.zero);
-                final bottomExclusion = ScrollCaptureExclusionInsets.bottomOf(
-                  element,
-                );
-                final rawRect = Rect.fromLTWH(
-                  topLeft.dx,
-                  topLeft.dy,
-                  size.width,
-                  size.height,
-                );
-                final maxBottom = math.max(
-                  screenRect.top,
-                  screenRect.bottom - bottomExclusion,
-                );
+                final bottomExclusion = ScrollCaptureExclusionInsets.bottomOf(element);
+                final rawRect = Rect.fromLTWH(topLeft.dx, topLeft.dy, size.width, size.height);
+                final maxBottom = math.max(screenRect.top, screenRect.bottom - bottomExclusion);
                 final clippedRect = Rect.fromLTRB(
                   math.max(rawRect.left, screenRect.left),
                   math.max(rawRect.top, screenRect.top),
@@ -351,11 +306,7 @@ class _AndroidScrollCaptureScopeState extends State<AndroidScrollCaptureScope>
                 if (clippedRect.width >= 100 && clippedRect.height >= 120) {
                   final area = clippedRect.width * clippedRect.height;
                   if (best == null || area > best!.area) {
-                    best = _CandidateScrollable(
-                      state: scrollable,
-                      visibleRect: clippedRect,
-                      area: area,
-                    );
+                    best = _CandidateScrollable(state: scrollable, visibleRect: clippedRect, area: area);
                   }
                 }
               }

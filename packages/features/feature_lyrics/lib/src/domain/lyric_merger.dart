@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:engine_playback/engine_playback.dart' show CueLyricAlignmentHelper;
 import 'package:engine_scraping/engine_scraping.dart';
 
 import 'lyric_candidate.dart';
@@ -35,11 +36,7 @@ class SameSourceMergeResult {
 /// 跨源原文序列对齐结果。
 class CrossSourceAlignment {
   /// 创建跨源对齐结果。
-  const CrossSourceAlignment({
-    required this.matchRatio,
-    required this.medianShiftSeconds,
-    required this.matchedPairs,
-  });
+  const CrossSourceAlignment({required this.matchRatio, required this.medianShiftSeconds, required this.matchedPairs});
 
   /// 原文按行对齐比例（`0.0 ~ 1.0`）。
   final double matchRatio;
@@ -76,15 +73,6 @@ class CrossSourceEnrichment {
 
 /// 歌词动态规划对齐与跨源字段合并器。
 abstract final class LyricMerger {
-  /// 精确时间配对优先阈值（秒）。
-  static const double tightMatchToleranceSeconds = 0.15;
-
-  /// 动态规划单调配对最大允许时间差（秒），超出禁止强行错配。
-  static const double maxDpMatchGapSeconds = 1.20;
-
-  /// 动态规划跳过单行的惩罚代价（秒）。
-  static const double dpSkipPenaltySeconds = 0.85;
-
   /// 跨源交叉验证所需的最低原文行对齐比例。
   static const double crossVerifyMinMatchRatio = 0.90;
 
@@ -119,17 +107,12 @@ abstract final class LyricMerger {
     }
 
     // 保留原清洗结果中附带的逐字/和声行，主轴用于对齐译文和罗马音。
-    final rawCleanedEntries = LyricCleaner.parseTimedEntries(
-      cleanedMain.cleanedLrc,
-    );
+    final rawCleanedEntries = LyricCleaner.parseTimedEntries(cleanedMain.cleanedLrc);
     final mainRows = <TimedLyricEntry>[];
     final extraBySlot = <int, List<TimedLyricEntry>>{};
     for (final entry in rawCleanedEntries) {
-      final isAux =
-          entry.rawBody.startsWith('bg:') || entry.rawBody.startsWith('roma:');
-      if (!isAux &&
-          (mainRows.isEmpty ||
-              (entry.timeSeconds - mainRows.last.timeSeconds).abs() > 0.05)) {
+      final isAux = entry.rawBody.startsWith('bg:') || entry.rawBody.startsWith('roma:');
+      if (!isAux && (mainRows.isEmpty || (entry.timeSeconds - mainRows.last.timeSeconds).abs() > 0.05)) {
         mainRows.add(entry);
       } else if (mainRows.isNotEmpty) {
         final slot = mainRows.length - 1;
@@ -142,11 +125,7 @@ abstract final class LyricMerger {
       primaryLrc: translationLrc,
       fallbackLrc: fallbackTranslationLrc,
     );
-    final romaMap = _alignPrimaryWithFallbackTrack(
-      mainRows,
-      primaryLrc: romajiLrc,
-      fallbackLrc: fallbackRomajiLrc,
-    );
+    final romaMap = _alignPrimaryWithFallbackTrack(mainRows, primaryLrc: romajiLrc, fallbackLrc: fallbackRomajiLrc);
 
     final buf = StringBuffer();
     var hasTranslation = false;
@@ -211,111 +190,13 @@ abstract final class LyricMerger {
     );
   }
 
-  /// 两阶段加带跳过动态规划单调时间轴配对：返回主行索引到对齐副行文本的映射。
-  ///
-  /// 先锁定时间差小于等于 0.15 秒的最近邻锚点配对，再对剩余区间求全局最小时间差单调对齐（单对上限 1.20 秒）。
-  static Map<int, String> alignTrackWithDp(
-    List<TimedLyricEntry> mainRows,
-    List<TimedLyricEntry> auxRows, {
-    double timeShiftSeconds = 0.0,
-  }) {
-    if (mainRows.isEmpty || auxRows.isEmpty) return const {};
-    final shiftedAux = timeShiftSeconds == 0.0
-        ? auxRows
-        : [
-            for (final e in auxRows)
-              TimedLyricEntry(
-                timeSeconds: math.max(0.0, e.timeSeconds + timeShiftSeconds),
-                text: e.text,
-                rawBody: e.rawBody,
-              ),
-          ];
-
-    final n = mainRows.length;
-    final m = shiftedAux.length;
-    // 防御极端超长输入导致二维表过大，超过 400 行时退化为滑动窗口双指针。
-    if (n * m > 160000) {
-      return _alignGreedyWindow(mainRows, shiftedAux);
-    }
-
-    // 使用扁平浮点数组与回溯动作表（0 表示匹配，1 表示跳过主行，2 表示跳过副行）降低对象分配压力。
-    final stride = m + 1;
-    final dp = List<double>.filled((n + 1) * stride, 0.0);
-    final action = List<int>.filled((n + 1) * stride, 0);
-
-    for (var i = 1; i <= n; i++) {
-      dp[i * stride] = i * dpSkipPenaltySeconds;
-      action[i * stride] = 1;
-    }
-    for (var j = 1; j <= m; j++) {
-      dp[j] = j * dpSkipPenaltySeconds;
-      action[j] = 2;
-    }
-
-    for (var i = 1; i <= n; i++) {
-      final tMain = mainRows[i - 1].timeSeconds;
-      final rowOffset = i * stride;
-      final prevRowOffset = (i - 1) * stride;
-      for (var j = 1; j <= m; j++) {
-        final skipMain = dp[prevRowOffset + j] + dpSkipPenaltySeconds;
-        final skipAux = dp[rowOffset + j - 1] + dpSkipPenaltySeconds;
-        var best = skipMain;
-        var bestAct = 1;
-        if (skipAux < best) {
-          best = skipAux;
-          bestAct = 2;
-        }
-        final dt = (tMain - shiftedAux[j - 1].timeSeconds).abs();
-        if (dt <= maxDpMatchGapSeconds) {
-          // 精确容差内额外折减代价，确保 0.15 秒内的精确对齐始终优先于远距离配对。
-          final matchCost = dt <= tightMatchToleranceSeconds ? dt * 0.25 : dt;
-          final cand = dp[prevRowOffset + j - 1] + matchCost;
-          if (cand <= best) {
-            best = cand;
-            bestAct = 0;
-          }
-        }
-        dp[rowOffset + j] = best;
-        action[rowOffset + j] = bestAct;
-      }
-    }
-
-    final result = <int, String>{};
-    var i = n;
-    var j = m;
-    while (i > 0 && j > 0) {
-      final act = action[i * stride + j];
-      if (act == 0) {
-        result[i - 1] = shiftedAux[j - 1].text;
-        i--;
-        j--;
-      } else if (act == 1) {
-        i--;
-      } else {
-        j--;
-      }
-    }
-    return result;
-  }
-
   /// 对两份同步歌词原文行执行稀疏倒排与耐心排序精确最长公共子序列对齐，返回对齐比例与时间差中位数。
-  static CrossSourceAlignment crossSourceAlign(
-    List<TimedLyricEntry> primaryRows,
-    List<TimedLyricEntry> otherRows,
-  ) {
+  static CrossSourceAlignment crossSourceAlign(List<TimedLyricEntry> primaryRows, List<TimedLyricEntry> otherRows) {
     if (primaryRows.isEmpty || otherRows.isEmpty) {
-      return const CrossSourceAlignment(
-        matchRatio: 0.0,
-        medianShiftSeconds: 0.0,
-        matchedPairs: 0,
-      );
+      return const CrossSourceAlignment(matchRatio: 0.0, medianShiftSeconds: 0.0, matchedPairs: 0);
     }
     if (primaryRows.length * otherRows.length > 160000) {
-      return const CrossSourceAlignment(
-        matchRatio: 0.0,
-        medianShiftSeconds: 0.0,
-        matchedPairs: 0,
-      );
+      return const CrossSourceAlignment(matchRatio: 0.0, medianShiftSeconds: 0.0, matchedPairs: 0);
     }
     final trackA = _PreparedLyricTrack.fromRows(0, primaryRows);
     final trackB = _PreparedLyricTrack.fromRows(1, otherRows);
@@ -341,20 +222,13 @@ abstract final class LyricMerger {
   }
 
   /// 基于预计算行签名与稀疏倒排索引执行精确最长公共子序列对齐。
-  static CrossSourceAlignment _alignPreparedTracks(
-    _PreparedLyricTrack trackA,
-    _PreparedLyricTrack trackB,
-  ) {
+  static CrossSourceAlignment _alignPreparedTracks(_PreparedLyricTrack trackA, _PreparedLyricTrack trackB) {
     final primaryRows = trackA.primaryRows;
     final otherRows = trackB.primaryRows;
     final n = primaryRows.length;
     final m = otherRows.length;
     if (n == 0 || m == 0 || n * m > 160000) {
-      return const CrossSourceAlignment(
-        matchRatio: 0.0,
-        medianShiftSeconds: 0.0,
-        matchedPairs: 0,
-      );
+      return const CrossSourceAlignment(matchRatio: 0.0, medianShiftSeconds: 0.0, matchedPairs: 0);
     }
 
     final sigA = trackA.signatures;
@@ -437,27 +311,18 @@ abstract final class LyricMerger {
 
     final denom = math.min(n, m);
     if (denom == 0 || tailsNode.isEmpty) {
-      return const CrossSourceAlignment(
-        matchRatio: 0.0,
-        medianShiftSeconds: 0.0,
-        matchedPairs: 0,
-      );
+      return const CrossSourceAlignment(matchRatio: 0.0, medianShiftSeconds: 0.0, matchedPairs: 0);
     }
 
     final deltas = <double>[];
     var cur = tailsNode.last;
     while (cur != -1) {
-      deltas.add(
-        primaryRows[nodeI[cur]].timeSeconds -
-            otherRows[nodeJ[cur]].timeSeconds,
-      );
+      deltas.add(primaryRows[nodeI[cur]].timeSeconds - otherRows[nodeJ[cur]].timeSeconds);
       cur = nodePrev[cur];
     }
     deltas.sort();
     final mid = deltas.length >> 1;
-    final medianShift = deltas.length.isOdd
-        ? deltas[mid]
-        : (deltas[mid - 1] + deltas[mid]) / 2.0;
+    final medianShift = deltas.length.isOdd ? deltas[mid] : (deltas[mid - 1] + deltas[mid]) / 2.0;
 
     return CrossSourceAlignment(
       matchRatio: deltas.length / denom,
@@ -527,8 +392,7 @@ abstract final class LyricMerger {
 
   /// 从已合并的增强 LRC 中提取同时间戳译文行。
   static List<TimedLyricEntry> extractTranslationRows(String lrcContent) {
-    final entries = LyricCleaner.parseTimedEntries(lrcContent)
-      ..sort((a, b) => a.timeSeconds.compareTo(b.timeSeconds));
+    final entries = LyricCleaner.parseTimedEntries(lrcContent)..sort((a, b) => a.timeSeconds.compareTo(b.timeSeconds));
     final out = <TimedLyricEntry>[];
     double? slotTime;
     String? slotPrimary;
@@ -543,9 +407,7 @@ abstract final class LyricMerger {
       }
       final filtered = _filterSecondaryText(entry.text, slotPrimary ?? '');
       if (filtered != null) {
-        out.add(
-          TimedLyricEntry(timeSeconds: entry.timeSeconds, text: filtered),
-        );
+        out.add(TimedLyricEntry(timeSeconds: entry.timeSeconds, text: filtered));
       }
     }
     return out;
@@ -553,8 +415,7 @@ abstract final class LyricMerger {
 
   /// 从已合并的增强 LRC 中提取 `roma:` 罗马音行。
   static List<TimedLyricEntry> extractRomajiRows(String lrcContent) {
-    final entries = LyricCleaner.parseTimedEntries(lrcContent)
-      ..sort((a, b) => a.timeSeconds.compareTo(b.timeSeconds));
+    final entries = LyricCleaner.parseTimedEntries(lrcContent)..sort((a, b) => a.timeSeconds.compareTo(b.timeSeconds));
     final out = <TimedLyricEntry>[];
     for (final entry in entries) {
       if (!entry.rawBody.startsWith('roma:')) continue;
@@ -577,13 +438,13 @@ abstract final class LyricMerger {
       return const <int, String>{};
     }
     if (primaryEntries.isEmpty) {
-      return alignTrackWithDp(mainRows, fallbackEntries);
+      return CueLyricAlignmentHelper.alignTrackWithDp(mainRows, fallbackEntries);
     }
-    final primaryMap = alignTrackWithDp(mainRows, primaryEntries);
+    final primaryMap = CueLyricAlignmentHelper.alignTrackWithDp(mainRows, primaryEntries);
     if (fallbackEntries.isEmpty) {
       return primaryMap;
     }
-    final fallbackMap = alignTrackWithDp(mainRows, fallbackEntries);
+    final fallbackMap = CueLyricAlignmentHelper.alignTrackWithDp(mainRows, fallbackEntries);
     if (fallbackMap.isEmpty) return primaryMap;
     final merged = <int, String>{...primaryMap};
     for (final entry in fallbackMap.entries) {
@@ -596,8 +457,7 @@ abstract final class LyricMerger {
     String baseLrc,
     List<TimedLyricEntry> baseMainRows,
   ) {
-    final allEntries = LyricCleaner.parseTimedEntries(baseLrc)
-      ..sort((a, b) => a.timeSeconds.compareTo(b.timeSeconds));
+    final allEntries = LyricCleaner.parseTimedEntries(baseLrc)..sort((a, b) => a.timeSeconds.compareTo(b.timeSeconds));
     final transSlots = <int>{};
     final romaSlots = <int>{};
     final sawLeadInSlot = <int>{};
@@ -627,8 +487,7 @@ abstract final class LyricMerger {
     return (transSlots: transSlots, romaSlots: romaSlots);
   }
 
-  static ({String lrcContent, bool addedTranslation, bool addedRomaji})
-  _attachBorrowedTracks({
+  static ({String lrcContent, bool addedTranslation, bool addedRomaji}) _attachBorrowedTracks({
     required String baseLrc,
     required List<TimedLyricEntry> baseMainRows,
     required Set<int> existingTransSlots,
@@ -639,25 +498,13 @@ abstract final class LyricMerger {
   }) {
     final transMap = translationRows.isEmpty
         ? const <int, String>{}
-        : alignTrackWithDp(
-            baseMainRows,
-            translationRows,
-            timeShiftSeconds: timeShiftSeconds,
-          );
+        : CueLyricAlignmentHelper.alignTrackWithDp(baseMainRows, translationRows, timeShiftSeconds: timeShiftSeconds);
     final romaMap = romajiRows.isEmpty
         ? const <int, String>{}
-        : alignTrackWithDp(
-            baseMainRows,
-            romajiRows,
-            timeShiftSeconds: timeShiftSeconds,
-          );
+        : CueLyricAlignmentHelper.alignTrackWithDp(baseMainRows, romajiRows, timeShiftSeconds: timeShiftSeconds);
 
     if (transMap.isEmpty && romaMap.isEmpty) {
-      return (
-        lrcContent: baseLrc,
-        addedTranslation: false,
-        addedRomaji: false,
-      );
+      return (lrcContent: baseLrc, addedTranslation: false, addedRomaji: false);
     }
 
     // 将原有增强 LRC 中的行按主槽位分组，保持原有逐字标签、译文、和声行丝毫不损。
@@ -684,9 +531,7 @@ abstract final class LyricMerger {
       var wroteLead = false;
       for (final e in bucket) {
         buf.writeln('[$tag]${e.effectiveBody}');
-        if (!wroteLead &&
-            !e.rawBody.startsWith('bg:') &&
-            !e.rawBody.startsWith('roma:')) {
+        if (!wroteLead && !e.rawBody.startsWith('bg:') && !e.rawBody.startsWith('roma:')) {
           wroteLead = true;
           if (!existingTransSlots.contains(i)) {
             final borrowedT = _filterSecondaryText(transMap[i], main.text);
@@ -706,28 +551,19 @@ abstract final class LyricMerger {
       }
     }
 
-    return (
-      lrcContent: buf.toString().trimRight(),
-      addedTranslation: addedTrans,
-      addedRomaji: addedRoma,
-    );
+    return (lrcContent: buf.toString().trimRight(), addedTranslation: addedTrans, addedRomaji: addedRoma);
   }
 
   static List<TimedLyricEntry> _extractAuxTrackEntries(String rawLrc) {
     if (rawLrc.trim().isEmpty) return const [];
-    final entries = LyricCleaner.parseTimedEntries(rawLrc)
-      ..sort((a, b) => a.timeSeconds.compareTo(b.timeSeconds));
+    final entries = LyricCleaner.parseTimedEntries(rawLrc)..sort((a, b) => a.timeSeconds.compareTo(b.timeSeconds));
     final out = <TimedLyricEntry>[];
     for (final e in entries) {
       final text = e.text.trim();
       if (text.isEmpty) continue;
       if (LyricCleaner.isContributorOrNoiseLine(text)) continue;
       if (LyricCleaner.isPlaceholderLine(text)) continue;
-      if (LyricCleaner.isCreditLine(
-        text,
-        timeSeconds: e.timeSeconds,
-        isLeadingSection: out.isEmpty,
-      )) {
+      if (LyricCleaner.isCreditLine(text, timeSeconds: e.timeSeconds, isLeadingSection: out.isEmpty)) {
         continue;
       }
       out.add(TimedLyricEntry(timeSeconds: e.timeSeconds, text: text));
@@ -741,41 +577,14 @@ abstract final class LyricMerger {
     if (trimmed.isEmpty) return null;
     if (LyricCleaner.isContributorOrNoiseLine(trimmed)) return null;
     final normCand = trimmed.replaceAll(_whitespaceRegex, ' ').toLowerCase();
-    final normPrim = primary
-        .trim()
-        .replaceAll(_whitespaceRegex, ' ')
-        .toLowerCase();
+    final normPrim = primary.trim().replaceAll(_whitespaceRegex, ' ').toLowerCase();
     if (normCand == normPrim) return null;
     return trimmed;
   }
 
-  static bool _isLikelyOriginalOverChineseTranslation(
-    String candidate,
-    String currentPrimary,
-  ) {
+  static bool _isLikelyOriginalOverChineseTranslation(String candidate, String currentPrimary) {
     final candHasKana = _kanaRegex.hasMatch(candidate);
     final primHasKana = _kanaRegex.hasMatch(currentPrimary);
     return candHasKana && !primHasKana && _cjkHanRegex.hasMatch(currentPrimary);
-  }
-
-  static Map<int, String> _alignGreedyWindow(
-    List<TimedLyricEntry> mainRows,
-    List<TimedLyricEntry> auxRows,
-  ) {
-    final result = <int, String>{};
-    var j = 0;
-    for (var i = 0; i < mainRows.length && j < auxRows.length; i++) {
-      final t = mainRows[i].timeSeconds;
-      while (j + 1 < auxRows.length &&
-          (auxRows[j + 1].timeSeconds - t).abs() <=
-              (auxRows[j].timeSeconds - t).abs()) {
-        j++;
-      }
-      if ((auxRows[j].timeSeconds - t).abs() <= maxDpMatchGapSeconds) {
-        result[i] = auxRows[j].text;
-        j++;
-      }
-    }
-    return result;
   }
 }

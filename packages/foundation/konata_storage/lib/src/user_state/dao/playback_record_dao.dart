@@ -107,54 +107,13 @@ final class PlaybackRecordDao {
 
   /// 在事务内写入播放记录。
   void upsertInTx(SqliteTransaction tx, PlaybackRecordEntity record) {
-    tx.execute(_upsertSql, _parameters(record), _tables);
+    tx.execute(PlaybackRecordsSchema.upsertSql, _parameters(record), _tables);
   }
 
   /// 在已有事务内按顺序写入播放历史，相同主键沿用单条写入的覆盖规则。
-  void upsertBatchInTx(
-    SqliteTransaction tx,
-    Iterable<PlaybackRecordEntity> records,
-  ) {
-    tx.executeBatch(_upsertSql, records.map(_parameters), _tables);
+  void upsertBatchInTx(SqliteTransaction tx, Iterable<PlaybackRecordEntity> records) {
+    tx.executeBatch(PlaybackRecordsSchema.upsertSql, records.map(_parameters), _tables);
   }
-
-  static const _upsertSql =
-      '''
-INSERT INTO ${PlaybackRecordsSchema.table} (
-  ${PlaybackRecordsSchema.colId},
-  ${PlaybackRecordsSchema.colCanonicalKey},
-  ${PlaybackRecordsSchema.colWorkId},
-  ${PlaybackRecordsSchema.colEpisodeId},
-  ${PlaybackRecordsSchema.colVariantId},
-  ${PlaybackRecordsSchema.colSeasonNumber},
-  ${PlaybackRecordsSchema.colEpisodeNumber},
-  ${PlaybackRecordsSchema.colEpisodeTitle},
-  ${PlaybackRecordsSchema.colSourceKind},
-  ${PlaybackRecordsSchema.colPlayedAtMs},
-  ${PlaybackRecordsSchema.colPositionSeconds},
-  ${PlaybackRecordsSchema.colDurationSeconds},
-  ${PlaybackRecordsSchema.colIsCompleted},
-  ${PlaybackRecordsSchema.colUpdatedAtMs},
-  ${PlaybackRecordsSchema.colSourceDeviceId},
-  ${PlaybackRecordsSchema.colDeletedAtMs}
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(${PlaybackRecordsSchema.colId}) DO UPDATE SET
-  ${PlaybackRecordsSchema.colCanonicalKey} = excluded.${PlaybackRecordsSchema.colCanonicalKey},
-  ${PlaybackRecordsSchema.colWorkId} = excluded.${PlaybackRecordsSchema.colWorkId},
-  ${PlaybackRecordsSchema.colEpisodeId} = excluded.${PlaybackRecordsSchema.colEpisodeId},
-  ${PlaybackRecordsSchema.colVariantId} = excluded.${PlaybackRecordsSchema.colVariantId},
-  ${PlaybackRecordsSchema.colSeasonNumber} = excluded.${PlaybackRecordsSchema.colSeasonNumber},
-  ${PlaybackRecordsSchema.colEpisodeNumber} = excluded.${PlaybackRecordsSchema.colEpisodeNumber},
-  ${PlaybackRecordsSchema.colEpisodeTitle} = excluded.${PlaybackRecordsSchema.colEpisodeTitle},
-  ${PlaybackRecordsSchema.colSourceKind} = excluded.${PlaybackRecordsSchema.colSourceKind},
-  ${PlaybackRecordsSchema.colPlayedAtMs} = excluded.${PlaybackRecordsSchema.colPlayedAtMs},
-  ${PlaybackRecordsSchema.colPositionSeconds} = excluded.${PlaybackRecordsSchema.colPositionSeconds},
-  ${PlaybackRecordsSchema.colDurationSeconds} = excluded.${PlaybackRecordsSchema.colDurationSeconds},
-  ${PlaybackRecordsSchema.colIsCompleted} = excluded.${PlaybackRecordsSchema.colIsCompleted},
-  ${PlaybackRecordsSchema.colUpdatedAtMs} = excluded.${PlaybackRecordsSchema.colUpdatedAtMs},
-  ${PlaybackRecordsSchema.colSourceDeviceId} = excluded.${PlaybackRecordsSchema.colSourceDeviceId},
-  ${PlaybackRecordsSchema.colDeletedAtMs} = excluded.${PlaybackRecordsSchema.colDeletedAtMs};
-''';
 
   static List<Object?> _parameters(PlaybackRecordEntity record) => <Object?>[
     record.id,
@@ -183,9 +142,7 @@ ON CONFLICT(${PlaybackRecordsSchema.colId}) DO UPDATE SET
     required String sourceDeviceId,
   }) {
     var updatedCount = 0;
-    for (final batch in SqlIdBatch.split(
-      recordIds.where((id) => id.isNotEmpty),
-    )) {
+    for (final batch in SqlIdBatch.split(recordIds.where((id) => id.isNotEmpty))) {
       tx.execute(
         '''
 UPDATE ${PlaybackRecordsSchema.table}
@@ -200,12 +157,7 @@ SET ${PlaybackRecordsSchema.colIsCompleted} = ?,
 WHERE ${PlaybackRecordsSchema.colId} IN (${batch.placeholders})
   AND ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL;
 ''',
-        <Object?>[
-          SqliteRowCodec.encodeBool(true),
-          updatedAtMs,
-          sourceDeviceId,
-          ...batch.values,
-        ],
+        <Object?>[SqliteRowCodec.encodeBool(true), updatedAtMs, sourceDeviceId, ...batch.values],
       );
       updatedCount += tx.rawDatabase.updatedRows;
     }
@@ -227,11 +179,7 @@ WHERE ${PlaybackRecordsSchema.colId} IN (${batch.placeholders})
   }
 
   /// 在写入事务中为新记录选择主键，不得覆盖其他作品、剧集的记录或删除标记。
-  String availableRecordId(
-    String preferredId, {
-    required WorkId workId,
-    required EpisodeId episodeId,
-  }) {
+  String availableRecordId(String preferredId, {required WorkId workId, required EpisodeId episodeId}) {
     const table = PlaybackRecordsSchema.table;
     const id = PlaybackRecordsSchema.colId;
     const work = PlaybackRecordsSchema.colWorkId;
@@ -239,13 +187,8 @@ WHERE ${PlaybackRecordsSchema.colId} IN (${batch.placeholders})
     var candidate = preferredId;
     var suffix = 0;
     while (true) {
-      final rows = _engine.selectRepeated(
-        'SELECT $work, $episode FROM $table WHERE $id = ?;',
-        [candidate],
-      );
-      if (rows.isEmpty ||
-          (rows.first[work] == workId.value &&
-              rows.first[episode] == episodeId.value)) {
+      final rows = _engine.selectRepeated('SELECT $work, $episode FROM $table WHERE $id = ?;', [candidate]);
+      if (rows.isEmpty || (rows.first[work] == workId.value && rows.first[episode] == episodeId.value)) {
         return candidate;
       }
       candidate = '$preferredId~${++suffix}';
@@ -253,13 +196,8 @@ WHERE ${PlaybackRecordsSchema.colId} IN (${batch.placeholders})
   }
 
   /// 查询指定剧集最近一次有效播放记录。跨库同步的音轨可限定作品，防止串用主键。
-  PlaybackRecordEntity? findLatestByEpisode(
-    EpisodeId episodeId, {
-    WorkId? workId,
-  }) {
-    final owner = workId == null
-        ? ''
-        : ' AND ${PlaybackRecordsSchema.colWorkId} = ?';
+  PlaybackRecordEntity? findLatestByEpisode(EpisodeId episodeId, {WorkId? workId}) {
+    final owner = workId == null ? '' : ' AND ${PlaybackRecordsSchema.colWorkId} = ?';
     final rs = _engine.select(
       'SELECT * FROM ${PlaybackRecordsSchema.table} '
       'WHERE ${PlaybackRecordsSchema.colEpisodeId} = ?$owner '
@@ -272,16 +210,9 @@ WHERE ${PlaybackRecordsSchema.colId} IN (${batch.placeholders})
   }
 
   /// 回写和追番限定作品归属，读取迁移前的断点时可跨作品查找。
-  Map<EpisodeId, PlaybackRecordEntity> findLatestByEpisodes(
-    Iterable<EpisodeId> ids, {
-    WorkId? workId,
-  }) {
+  Map<EpisodeId, PlaybackRecordEntity> findLatestByEpisodes(Iterable<EpisodeId> ids, {WorkId? workId}) {
     final result = <EpisodeId, PlaybackRecordEntity>{};
-    for (final row in _latestEpisodeRows(
-      ids,
-      completionOnly: false,
-      workId: workId,
-    )) {
+    for (final row in _latestEpisodeRows(ids, completionOnly: false, workId: workId)) {
       final record = _mapRow(row);
       result[record.episodeId] = record;
     }
@@ -289,15 +220,8 @@ WHERE ${PlaybackRecordsSchema.colId} IN (${batch.placeholders})
   }
 
   /// 仅取最新有效记录已完播的剧集，避免追番统计解码整行断点。
-  Set<EpisodeId> completedEpisodeIds(
-    Iterable<EpisodeId> ids, {
-    WorkId? workId,
-  }) => {
-    for (final row in _latestEpisodeRows(
-      ids,
-      completionOnly: true,
-      workId: workId,
-    ))
+  Set<EpisodeId> completedEpisodeIds(Iterable<EpisodeId> ids, {WorkId? workId}) => {
+    for (final row in _latestEpisodeRows(ids, completionOnly: true, workId: workId))
       if (SqliteRowCodec.decodeBool(row[PlaybackRecordsSchema.colIsCompleted]))
         EpisodeId.trusted(row[PlaybackRecordsSchema.colEpisodeId] as String),
   };
@@ -309,12 +233,8 @@ WHERE ${PlaybackRecordsSchema.colId} IN (${batch.placeholders})
   }) sync* {
     const table = PlaybackRecordsSchema.table;
     const episode = PlaybackRecordsSchema.colEpisodeId;
-    final owner = workId == null
-        ? ''
-        : ' AND h.${PlaybackRecordsSchema.colWorkId} = ?';
-    final columns = completionOnly
-        ? 'p.$episode, p.${PlaybackRecordsSchema.colIsCompleted}'
-        : 'p.*';
+    final owner = workId == null ? '' : ' AND h.${PlaybackRecordsSchema.colWorkId} = ?';
+    final columns = completionOnly ? 'p.$episode, p.${PlaybackRecordsSchema.colIsCompleted}' : 'p.*';
     // 每个候选只沿剧集索引取一行，并列时间与单集查询使用相同的排序。
     for (final batch in SqlIdBatch.split(ids.map((id) => id.value))) {
       final values = List.filled(batch.values.length, '(?)').join(',');
@@ -330,27 +250,18 @@ WHERE ${PlaybackRecordsSchema.colId} IN (${batch.placeholders})
   }
 
   /// 按最近播放时间倒序查询播放历史时间轴。
-  List<PlaybackRecordEntity> listRecent({
-    int limit = 100,
-    bool includeDeleted = false,
-  }) {
-    return _queryRecent(
-      _engine.select,
-      limit: limit,
-      includeDeleted: includeDeleted,
-    );
+  List<PlaybackRecordEntity> listRecent({int limit = 100, bool includeDeleted = false}) {
+    return _queryRecent(_engine.select, limit: limit, includeDeleted: includeDeleted);
   }
 
   /// 首次订阅及播放记录表变更时发送通知，由调用方按当前窗口读取。
-  Stream<void> watchChanges() =>
-      _engine.watchQuery<void>(tables: _tables, query: (_) {});
+  Stream<void> watchChanges() => _engine.watchQuery<void>(tables: _tables, query: (_) {});
 
   /// 响应式监听最近播放记录时间轴变化。
   Stream<List<PlaybackRecordEntity>> watchRecent({int limit = 100}) {
     return _engine.watchQuery<List<PlaybackRecordEntity>>(
       tables: _tables,
-      query: (db) =>
-          _queryRecent(db.select, limit: limit, includeDeleted: false),
+      query: (db) => _queryRecent(db.select, limit: limit, includeDeleted: false),
     );
   }
 
@@ -382,11 +293,7 @@ WHERE ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL;
   }
 
   /// 按选择时的主键批量软删除，保留其他设备已提交的墓碑且只在提交后通知一次。
-  int softDeleteActiveIds(
-    Set<String> recordIds, {
-    required int deletedAtMs,
-    String sourceDeviceId = '',
-  }) {
+  int softDeleteActiveIds(Set<String> recordIds, {required int deletedAtMs, String sourceDeviceId = ''}) {
     if (recordIds.isEmpty) return 0;
     return _engine.runTransaction((tx) {
       var count = 0;
@@ -410,11 +317,7 @@ WHERE ${PlaybackRecordsSchema.colId} IN (${batch.placeholders})
   }
 
   /// 软删除指定播放记录并保留同步墓碑。
-  void softDelete(
-    String id, {
-    required int deletedAtMs,
-    String sourceDeviceId = '',
-  }) {
+  void softDelete(String id, {required int deletedAtMs, String sourceDeviceId = ''}) {
     _engine.runTransaction((tx) {
       tx.execute(
         '''
@@ -435,9 +338,7 @@ WHERE ${PlaybackRecordsSchema.colId} = ?;
     required int limit,
     required bool includeDeleted,
   }) {
-    final whereClause = includeDeleted
-        ? ''
-        : 'WHERE ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL ';
+    final whereClause = includeDeleted ? '' : 'WHERE ${PlaybackRecordsSchema.colDeletedAtMs} IS NULL ';
     final rs = selectFn(
       'SELECT * FROM ${PlaybackRecordsSchema.table} '
       '${whereClause}ORDER BY ${PlaybackRecordsSchema.colPlayedAtMs} DESC LIMIT ?;',
@@ -451,12 +352,8 @@ WHERE ${PlaybackRecordsSchema.colId} = ?;
       id: row[PlaybackRecordsSchema.colId] as String,
       canonicalKey: row[PlaybackRecordsSchema.colCanonicalKey] as String?,
       workId: WorkId.trusted(row[PlaybackRecordsSchema.colWorkId] as String),
-      episodeId: EpisodeId.trusted(
-        row[PlaybackRecordsSchema.colEpisodeId] as String,
-      ),
-      variantId: VariantId.trusted(
-        row[PlaybackRecordsSchema.colVariantId] as String,
-      ),
+      episodeId: EpisodeId.trusted(row[PlaybackRecordsSchema.colEpisodeId] as String),
+      variantId: VariantId.trusted(row[PlaybackRecordsSchema.colVariantId] as String),
       seasonNumber: row[PlaybackRecordsSchema.colSeasonNumber] as int? ?? 1,
       episodeNumber: row[PlaybackRecordsSchema.colEpisodeNumber] as int?,
       episodeTitle: row[PlaybackRecordsSchema.colEpisodeTitle] as String? ?? '',
@@ -466,16 +363,11 @@ WHERE ${PlaybackRecordsSchema.colId} = ?;
         MediaSourceKind.local,
       ),
       playedAtMs: row[PlaybackRecordsSchema.colPlayedAtMs] as int? ?? 0,
-      positionSeconds:
-          row[PlaybackRecordsSchema.colPositionSeconds] as int? ?? 0,
-      durationSeconds:
-          row[PlaybackRecordsSchema.colDurationSeconds] as int? ?? 0,
-      isCompleted: SqliteRowCodec.decodeBool(
-        row[PlaybackRecordsSchema.colIsCompleted],
-      ),
+      positionSeconds: row[PlaybackRecordsSchema.colPositionSeconds] as int? ?? 0,
+      durationSeconds: row[PlaybackRecordsSchema.colDurationSeconds] as int? ?? 0,
+      isCompleted: SqliteRowCodec.decodeBool(row[PlaybackRecordsSchema.colIsCompleted]),
       updatedAtMs: row[PlaybackRecordsSchema.colUpdatedAtMs] as int? ?? 0,
-      sourceDeviceId:
-          row[PlaybackRecordsSchema.colSourceDeviceId] as String? ?? '',
+      sourceDeviceId: row[PlaybackRecordsSchema.colSourceDeviceId] as String? ?? '',
       deletedAtMs: row[PlaybackRecordsSchema.colDeletedAtMs] as int?,
     );
   }

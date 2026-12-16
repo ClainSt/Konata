@@ -17,10 +17,7 @@ void main() {
     addTearDown(db.close);
     final vault = _PreloadFaultVault();
     final prefs = ScopedPrefsStore(db.userState);
-    final repo = SettingsNetworkRepository(
-      scopedPrefs: prefs,
-      secureStorage: vault,
-    );
+    final repo = SettingsNetworkRepository(scopedPrefs: prefs, secureStorage: vault);
     const saved = KonataNetworkConfig(
       credential: 'fixture-tmdb',
       fanartClientKey: 'fixture-healthy',
@@ -45,10 +42,7 @@ void main() {
     expect(result.proxyUrl, saved.proxyUrl);
     expect(result.tmdbBackupApiBase, saved.tmdbBackupApiBase);
     expect(client.config, same(result));
-    expect(
-      vault.values[SettingsNetworkRepository.tmdbCredentialKey],
-      saved.credential,
-    );
+    expect(vault.values[SettingsNetworkRepository.tmdbCredentialKey], saved.credential);
     final report = await log.buildTextReport();
     expect(report, contains('STARTUP_NETWORK_CREDENTIAL_READ_FAILED'));
     expect(report, isNot(contains('fixture-sensitive-exception')));
@@ -73,8 +67,7 @@ void main() {
     final first = boot.dispose();
     final second = boot.dispose();
     final results = await Future.wait([
-      for (final future in [first, second])
-        future.then<Object?>((_) => null, onError: (Object error) => error),
+      for (final future in [first, second]) future.then<Object?>((_) => null, onError: (Object error) => error),
     ]);
     expect(results, [same(surface.failure), same(surface.failure)]);
     expect(surface.disposeCount, 1);

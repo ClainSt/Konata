@@ -1,3 +1,5 @@
+import '../../engine/sql_upsert.dart';
+
 /// `tracker_sync_queue` 表结构与列名常量（通用多平台第三方追番进度离线队列）。
 ///
 /// 原生携带 [colTrackerId] 列，一套表结构同时支持 Bangumi、MyAnimeList、AniList、Simkl 等平台。
@@ -38,8 +40,27 @@ abstract final class TrackerSyncQueueSchema {
   /// 下次允许重试的 UTC 毫秒时间戳。
   static const String colNextRetryAtMs = 'next_retry_at_ms';
 
+  /// 写入时按键列和数据列的声明顺序绑定参数，冲突时只更新数据列。
+  static final upsertSql = buildUpsertSql(
+    table,
+    keys: const [colQueueKey],
+    fields: const [
+      colTrackerId,
+      colExternalSubjectId,
+      colSeasonNumber,
+      colEpisodeNumber,
+      colTargetStatus,
+      colPayloadJson,
+      colEnqueuedAtMs,
+      colRetryCount,
+      colLastError,
+      colNextRetryAtMs,
+    ],
+  );
+
   /// 建表 DDL 语句。
-  static const String createTableSql = '''
+  static const String createTableSql =
+      '''
 CREATE TABLE IF NOT EXISTS $table (
   $colQueueKey TEXT NOT NULL PRIMARY KEY,
   $colTrackerId TEXT NOT NULL,

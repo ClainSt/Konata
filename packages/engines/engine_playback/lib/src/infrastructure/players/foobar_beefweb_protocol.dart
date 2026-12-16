@@ -48,55 +48,21 @@ HttpClient _createDirectClient() {
     ..findProxy = (_) => 'DIRECT';
 }
 
-Future<bool> _hasInstalledBeefwebDll({
-  required String executablePath,
-  String? appDataDirOverride,
-}) async {
+Future<bool> _hasInstalledBeefwebDll({required String executablePath, String? appDataDirOverride}) async {
   final exeDir = p.dirname(executablePath);
   final candidates = <String>[
-    p.join(
-      exeDir,
-      'profile',
-      'user-components-x64',
-      'foo_beefweb',
-      'foo_beefweb.dll',
-    ),
-    p.join(
-      exeDir,
-      'profile',
-      'user-components',
-      'foo_beefweb',
-      'foo_beefweb.dll',
-    ),
+    p.join(exeDir, 'profile', 'user-components-x64', 'foo_beefweb', 'foo_beefweb.dll'),
+    p.join(exeDir, 'profile', 'user-components', 'foo_beefweb', 'foo_beefweb.dll'),
     p.join(exeDir, 'user-components-x64', 'foo_beefweb', 'foo_beefweb.dll'),
     p.join(exeDir, 'user-components', 'foo_beefweb', 'foo_beefweb.dll'),
   ];
 
-  final appData =
-      appDataDirOverride ?? Platform.environment['APPDATA']?.trim() ?? '';
+  final appData = appDataDirOverride ?? Platform.environment['APPDATA']?.trim() ?? '';
   if (appData.isNotEmpty) {
     candidates.addAll(<String>[
-      p.join(
-        appData,
-        'foobar2000-v2',
-        'user-components-x64',
-        'foo_beefweb',
-        'foo_beefweb.dll',
-      ),
-      p.join(
-        appData,
-        'foobar2000-v2',
-        'user-components',
-        'foo_beefweb',
-        'foo_beefweb.dll',
-      ),
-      p.join(
-        appData,
-        'foobar2000',
-        'user-components',
-        'foo_beefweb',
-        'foo_beefweb.dll',
-      ),
+      p.join(appData, 'foobar2000-v2', 'user-components-x64', 'foo_beefweb', 'foo_beefweb.dll'),
+      p.join(appData, 'foobar2000-v2', 'user-components', 'foo_beefweb', 'foo_beefweb.dll'),
+      p.join(appData, 'foobar2000', 'user-components', 'foo_beefweb', 'foo_beefweb.dll'),
     ]);
   }
 
@@ -106,11 +72,7 @@ Future<bool> _hasInstalledBeefwebDll({
         return true;
       }
     } catch (error) {
-      developer.log(
-        '只读检查组件文件状态忽略',
-        name: 'konata.foobar_beefweb_tracker',
-        error: error,
-      );
+      developer.log('只读检查组件文件状态忽略', name: 'konata.foobar_beefweb_tracker', error: error);
     }
   }
   return false;
@@ -146,14 +108,9 @@ Future<bool> _finishWithoutBeefweb({
   if (!processExited && processExitFuture != null) {
     try {
       await processExitFuture;
-      exitedFastFinal =
-          DateTime.now().difference(launchedAt) < const Duration(seconds: 4);
+      exitedFastFinal = DateTime.now().difference(launchedAt) < const Duration(seconds: 4);
     } catch (error) {
-      developer.log(
-        '等待无组件外部音频进程结束异常已记录',
-        name: 'konata.foobar_beefweb_tracker',
-        error: error,
-      );
+      developer.log('等待无组件外部音频进程结束异常已记录', name: 'konata.foobar_beefweb_tracker', error: error);
     }
   }
   if (exitedFastFinal && keepRemoteSessionAlive) {
@@ -216,9 +173,7 @@ bool _belongsToKonataSession({
   required String playlistId,
   required Set<String> expectedItemSet,
 }) {
-  if (playlistId.isNotEmpty &&
-      playlistId != 'active' &&
-      snap.playlistId == playlistId) {
+  if (playlistId.isNotEmpty && playlistId != 'active' && snap.playlistId == playlistId) {
     return true;
   }
   if (snap.path.trim().isEmpty) return false;
@@ -235,12 +190,7 @@ bool _belongsToKonataSession({
   return false;
 }
 
-({
-  ExternalAudioTrackDescriptor track,
-  int relativePosition,
-  int relativeDuration,
-})
-_mapSnapshotToTrackProgress({
+({ExternalAudioTrackDescriptor track, int relativePosition, int relativeDuration}) _mapSnapshotToTrackProgress({
   required _BeefwebPlayerSnapshot snap,
   required List<ExternalAudioTrackDescriptor> tracks,
   required ExternalAudioTrackDescriptor fallbackCurrent,
@@ -261,21 +211,11 @@ _mapSnapshotToTrackProgress({
       }
     }
     final cueStart = matched.cueStartSeconds ?? 0.0;
-    final cueEnd =
-        matched.cueEndSeconds ??
-        (snap.durationSeconds > cueStart ? snap.durationSeconds : null);
-    final dur = cueEnd != null && cueEnd > cueStart
-        ? (cueEnd - cueStart).round()
-        : matched.resolvedDurationSeconds;
+    final cueEnd = matched.cueEndSeconds ?? (snap.durationSeconds > cueStart ? snap.durationSeconds : null);
+    final dur = cueEnd != null && cueEnd > cueStart ? (cueEnd - cueStart).round() : matched.resolvedDurationSeconds;
     final rawRel = (rawPos - cueStart).round();
-    final clampedPos = dur > 0
-        ? rawRel.clamp(0, dur)
-        : (rawRel < 0 ? 0 : rawRel);
-    return (
-      track: matched,
-      relativePosition: clampedPos,
-      relativeDuration: dur,
-    );
+    final clampedPos = dur > 0 ? rawRel.clamp(0, dur) : (rawRel < 0 ? 0 : rawRel);
+    return (track: matched, relativePosition: clampedPos, relativeDuration: dur);
   }
 
   ExternalAudioTrackDescriptor? matched;
@@ -303,16 +243,10 @@ _mapSnapshotToTrackProgress({
   }
   matched ??= fallbackCurrent;
 
-  final dur = snap.durationSeconds > 0
-      ? snap.durationSeconds.round()
-      : matched.resolvedDurationSeconds;
+  final dur = snap.durationSeconds > 0 ? snap.durationSeconds.round() : matched.resolvedDurationSeconds;
   final rawPos = snap.positionSeconds >= 0 ? snap.positionSeconds.round() : 0;
   final clampedPos = dur > 0 ? rawPos.clamp(0, dur) : rawPos;
-  return (
-    track: matched,
-    relativePosition: clampedPos,
-    relativeDuration: dur,
-  );
+  return (track: matched, relativePosition: clampedPos, relativeDuration: dur);
 }
 
 String _normalizeComparable(String input) {
@@ -320,11 +254,7 @@ String _normalizeComparable(String input) {
   try {
     s = Uri.decodeFull(s);
   } catch (error) {
-    developer.log(
-      '解码路径比较字符串忽略',
-      name: 'konata.foobar_beefweb_tracker',
-      error: error,
-    );
+    developer.log('解码路径比较字符串忽略', name: 'konata.foobar_beefweb_tracker', error: error);
   }
   return s.replaceAll('\\', '/').toLowerCase();
 }
@@ -347,27 +277,18 @@ MediaVariantRecord _placeholderVariant(String pathOrUrl) {
 }
 
 abstract final class _BeefwebProtocol {
-  static const String _columnsQuery =
-      '%25path%25,%25subsong%25,%25tracknumber%25,%25title%25';
+  static const String _columnsQuery = '%25path%25,%25subsong%25,%25tracknumber%25,%25title%25';
 
-  static Future<_BeefwebPlayerSnapshot?> queryPlayerState(
-    HttpClient client,
-    String baseUrl,
-  ) async {
+  static Future<_BeefwebPlayerSnapshot?> queryPlayerState(HttpClient client, String baseUrl) async {
     try {
       final uri = Uri.parse('$baseUrl/api/player?columns=$_columnsQuery');
-      final req = await client
-          .getUrl(uri)
-          .timeout(const Duration(milliseconds: 700));
+      final req = await client.getUrl(uri).timeout(const Duration(milliseconds: 700));
       final resp = await req.close().timeout(const Duration(milliseconds: 700));
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         await resp.drain<void>();
         return null;
       }
-      final raw = await resp
-          .transform(utf8.decoder)
-          .join()
-          .timeout(const Duration(milliseconds: 700));
+      final raw = await resp.transform(utf8.decoder).join().timeout(const Duration(milliseconds: 700));
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return null;
       final player = decoded['player'];
@@ -431,77 +352,49 @@ abstract final class _BeefwebProtocol {
         title: titleStr,
       );
     } catch (error) {
-      developer.log(
-        '查询 Beefweb 播放状态忽略',
-        name: 'konata.foobar_beefweb_tracker',
-        error: error,
-      );
+      developer.log('查询 Beefweb 播放状态忽略', name: 'konata.foobar_beefweb_tracker', error: error);
       return null;
     }
   }
 
-  static Future<String?> findPlaylistIdByTitle(
-    HttpClient client,
-    String baseUrl,
-    String targetTitle,
-  ) async {
+  static Future<String?> findPlaylistIdByTitle(HttpClient client, String baseUrl, String targetTitle) async {
     try {
       final uri = Uri.parse('$baseUrl/api/playlists');
-      final req = await client
-          .getUrl(uri)
-          .timeout(const Duration(milliseconds: 800));
+      final req = await client.getUrl(uri).timeout(const Duration(milliseconds: 800));
       final resp = await req.close().timeout(const Duration(milliseconds: 800));
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         await resp.drain<void>();
         return null;
       }
-      final raw = await resp
-          .transform(utf8.decoder)
-          .join()
-          .timeout(const Duration(milliseconds: 800));
+      final raw = await resp.transform(utf8.decoder).join().timeout(const Duration(milliseconds: 800));
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return null;
       final playlists = decoded['playlists'];
       if (playlists is! List) return null;
       for (final p in playlists) {
-        if (p is Map &&
-            p['title']?.toString().trim().toLowerCase() ==
-                targetTitle.trim().toLowerCase()) {
+        if (p is Map && p['title']?.toString().trim().toLowerCase() == targetTitle.trim().toLowerCase()) {
           final id = p['id']?.toString() ?? '';
           if (id.isNotEmpty) return id;
         }
       }
     } catch (error) {
-      developer.log(
-        '查询 Beefweb 播放列表忽略',
-        name: 'konata.foobar_beefweb_tracker',
-        error: error,
-      );
+      developer.log('查询 Beefweb 播放列表忽略', name: 'konata.foobar_beefweb_tracker', error: error);
     }
     return null;
   }
 
-  static Future<String> ensureDedicatedPlaylist(
-    HttpClient client,
-    String baseUrl,
-    String title,
-  ) async {
+  static Future<String> ensureDedicatedPlaylist(HttpClient client, String baseUrl, String title) async {
     final existing = await findPlaylistIdByTitle(client, baseUrl, title);
     if (existing != null && existing.isNotEmpty) {
       return existing;
     }
     try {
       final uri = Uri.parse('$baseUrl/api/playlists/add');
-      final req = await client
-          .postUrl(uri)
-          .timeout(const Duration(milliseconds: 900));
+      final req = await client.postUrl(uri).timeout(const Duration(milliseconds: 900));
       req.headers.contentType = ContentType.json;
       req.write(jsonEncode(<String, Object>{'title': title}));
       final resp = await req.close().timeout(const Duration(milliseconds: 900));
-      final raw = await resp
-          .transform(utf8.decoder)
-          .join()
-          .timeout(const Duration(milliseconds: 900));
+      final raw = await resp.transform(utf8.decoder).join().timeout(const Duration(milliseconds: 900));
       if (raw.trim().isNotEmpty) {
         final decoded = jsonDecode(raw);
         if (decoded is Map && decoded['id'] != null) {
@@ -510,11 +403,7 @@ abstract final class _BeefwebProtocol {
         }
       }
     } catch (error) {
-      developer.log(
-        '创建专属 Beefweb 播放列表异常已记录',
-        name: 'konata.foobar_beefweb_tracker',
-        error: error,
-      );
+      developer.log('创建专属 Beefweb 播放列表异常已记录', name: 'konata.foobar_beefweb_tracker', error: error);
     }
     return await findPlaylistIdByTitle(client, baseUrl, title) ?? 'active';
   }
@@ -528,26 +417,13 @@ abstract final class _BeefwebProtocol {
     try {
       final safeId = Uri.encodeComponent(playlistId);
       final uri = Uri.parse('$baseUrl/api/playlists/$safeId/items/add');
-      final req = await client
-          .postUrl(uri)
-          .timeout(const Duration(seconds: 4));
+      final req = await client.postUrl(uri).timeout(const Duration(seconds: 4));
       req.headers.contentType = ContentType.json;
-      req.write(
-        jsonEncode(<String, Object>{
-          'items': items,
-          'replace': true,
-          'play': false,
-          'async': false,
-        }),
-      );
+      req.write(jsonEncode(<String, Object>{'items': items, 'replace': true, 'play': false, 'async': false}));
       final resp = await req.close().timeout(const Duration(seconds: 6));
       await resp.drain<void>().timeout(const Duration(seconds: 2));
     } catch (error) {
-      developer.log(
-        '装填 Beefweb 播放列表条目异常已记录',
-        name: 'konata.foobar_beefweb_tracker',
-        error: error,
-      );
+      developer.log('装填 Beefweb 播放列表条目异常已记录', name: 'konata.foobar_beefweb_tracker', error: error);
     }
   }
 
@@ -559,21 +435,14 @@ abstract final class _BeefwebProtocol {
   }) async {
     try {
       final safeId = Uri.encodeComponent(playlistId);
-      final uri = Uri.parse(
-        '$baseUrl/api/playlists/$safeId/items/0:$maxCount?columns=$_columnsQuery',
-      );
-      final req = await client
-          .getUrl(uri)
-          .timeout(const Duration(seconds: 2));
+      final uri = Uri.parse('$baseUrl/api/playlists/$safeId/items/0:$maxCount?columns=$_columnsQuery');
+      final req = await client.getUrl(uri).timeout(const Duration(seconds: 2));
       final resp = await req.close().timeout(const Duration(seconds: 2));
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         await resp.drain<void>();
         return const <_BeefwebPlaylistItem>[];
       }
-      final raw = await resp
-          .transform(utf8.decoder)
-          .join()
-          .timeout(const Duration(seconds: 2));
+      final raw = await resp.transform(utf8.decoder).join().timeout(const Duration(seconds: 2));
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return const <_BeefwebPlaylistItem>[];
       final playlistItems = decoded['playlistItems'];
@@ -597,22 +466,12 @@ abstract final class _BeefwebProtocol {
           if (cols.length > 3 && cols[3] != null) titleStr = cols[3].toString();
         }
         out.add(
-          _BeefwebPlaylistItem(
-            index: i,
-            path: pathStr,
-            subsongText: subStr,
-            trackNumberText: trkStr,
-            title: titleStr,
-          ),
+          _BeefwebPlaylistItem(index: i, path: pathStr, subsongText: subStr, trackNumberText: trkStr, title: titleStr),
         );
       }
       return out;
     } catch (error) {
-      developer.log(
-        '读取 Beefweb 播放列表已展开条目忽略',
-        name: 'konata.foobar_beefweb_tracker',
-        error: error,
-      );
+      developer.log('读取 Beefweb 播放列表已展开条目忽略', name: 'konata.foobar_beefweb_tracker', error: error);
       return const <_BeefwebPlaylistItem>[];
     }
   }
@@ -626,57 +485,35 @@ abstract final class _BeefwebProtocol {
     try {
       final safeId = Uri.encodeComponent(playlistId);
       final uri = Uri.parse('$baseUrl/api/player/play/$safeId/$index');
-      final req = await client
-          .postUrl(uri)
-          .timeout(const Duration(milliseconds: 900));
+      final req = await client.postUrl(uri).timeout(const Duration(milliseconds: 900));
       final resp = await req.close().timeout(const Duration(milliseconds: 900));
       await resp.drain<void>().timeout(const Duration(milliseconds: 900));
     } catch (error) {
-      developer.log(
-        '触发 Beefweb 指定条目播放异常已记录',
-        name: 'konata.foobar_beefweb_tracker',
-        error: error,
-      );
+      developer.log('触发 Beefweb 指定条目播放异常已记录', name: 'konata.foobar_beefweb_tracker', error: error);
     }
   }
 
-  static Future<void> postSeek(
-    HttpClient client,
-    String baseUrl,
-    int positionSeconds,
-  ) async {
+  static Future<void> postSeek(HttpClient client, String baseUrl, int positionSeconds) async {
     try {
       final uri = Uri.parse('$baseUrl/api/player');
-      final req = await client
-          .postUrl(uri)
-          .timeout(const Duration(milliseconds: 800));
+      final req = await client.postUrl(uri).timeout(const Duration(milliseconds: 800));
       req.headers.contentType = ContentType.json;
       req.write(jsonEncode(<String, Object>{'position': positionSeconds}));
       final resp = await req.close().timeout(const Duration(milliseconds: 800));
       await resp.drain<void>().timeout(const Duration(milliseconds: 800));
     } catch (error) {
-      developer.log(
-        '提交 Beefweb 进度定位异常已记录',
-        name: 'konata.foobar_beefweb_tracker',
-        error: error,
-      );
+      developer.log('提交 Beefweb 进度定位异常已记录', name: 'konata.foobar_beefweb_tracker', error: error);
     }
   }
 
   static Future<void> postStop(HttpClient client, String baseUrl) async {
     try {
       final uri = Uri.parse('$baseUrl/api/player/stop');
-      final req = await client
-          .postUrl(uri)
-          .timeout(const Duration(milliseconds: 700));
+      final req = await client.postUrl(uri).timeout(const Duration(milliseconds: 700));
       final resp = await req.close().timeout(const Duration(milliseconds: 700));
       await resp.drain<void>().timeout(const Duration(milliseconds: 700));
     } catch (error) {
-      developer.log(
-        '提交 Beefweb 停止指令异常已记录',
-        name: 'konata.foobar_beefweb_tracker',
-        error: error,
-      );
+      developer.log('提交 Beefweb 停止指令异常已记录', name: 'konata.foobar_beefweb_tracker', error: error);
     }
   }
 }

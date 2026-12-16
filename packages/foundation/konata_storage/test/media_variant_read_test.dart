@@ -15,12 +15,7 @@ void main() {
     addTearDown(db.close);
     variants = db.mediaVariants;
     db.mediaSources.upsert(
-      const MediaSourceRecord(
-        id: source,
-        kind: MediaSourceKind.local,
-        label: '测试',
-        location: 'D:/测试',
-      ),
+      const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '测试', location: 'D:/测试'),
     );
     for (final work in [own, other]) {
       db.works.upsert(WorkRecord(id: work, title: work.value));
@@ -54,24 +49,17 @@ void main() {
     const series = SeriesGroupId.trusted('series');
     db.seriesGroups.upsert(const SeriesGroupRecord(id: series, title: '系列'));
     for (final work in [own, other]) {
-      db.works.upsert(
-        WorkRecord(id: work, title: work.value, seriesId: series, tmdbId: 1),
-      );
+      db.works.upsert(WorkRecord(id: work, title: work.value, seriesId: series, tmdbId: 1));
     }
     bool visible() => variants.hasVisibleScansForWork(own);
-    expect(
-      variants.hasVisibleScansForWork(const WorkId.trusted('missing')),
-      isFalse,
-    );
+    expect(variants.hasVisibleScansForWork(const WorkId.trusted('missing')), isFalse);
     add('v', 'v.mkv', AssetKind.video, scope: shared);
     add('p', 'p.jpg', AssetKind.scanGallery, work: other);
     expect(visible(), isFalse);
     add('p', 'p.jpg', AssetKind.scanGallery, work: other, scope: shared);
     expect(visible(), isFalse);
-    void update(String column, Object? value) => db.engine.execute(
-      'UPDATE works SET $column = ? WHERE id = ?',
-      [value, other.value],
-    );
+    void update(String column, Object? value) =>
+        db.engine.execute('UPDATE works SET $column = ? WHERE id = ?', [value, other.value]);
     update('tmdb_media_type', '未知类型');
     expect(visible(), isFalse);
     update('tmdb_media_type', TmdbMediaType.movie.name);
@@ -112,37 +100,17 @@ void main() {
     add('image', 'book.jpg', AssetKind.scanGallery);
     add('gone', 'old.flac', AssetKind.cdAlbum, deleted: true);
     add('other', 'other.flac', AssetKind.cdAlbum, work: other);
-    db.engine.execute('UPDATE media_variants SET asset_kind = ? WHERE id = ?', [
-      'unknown',
-      'old',
-    ]);
+    db.engine.execute('UPDATE media_variants SET asset_kind = ? WHERE id = ?', ['unknown', 'old']);
     for (final deleted in [false, true]) {
       final all = variants.listByWork(own, includeDeleted: deleted);
       expect(all, hasLength(deleted ? 7 : 6));
       for (final kind in AssetKind.values) {
-        final filtered = variants.listByWork(
-          own,
-          assetKind: kind,
-          includeDeleted: deleted,
-        );
-        expect(
-          filtered.map((v) => v.id),
-          all.where((v) => v.assetKind == kind).map((v) => v.id),
-        );
+        final filtered = variants.listByWork(own, assetKind: kind, includeDeleted: deleted);
+        expect(filtered.map((v) => v.id), all.where((v) => v.assetKind == kind).map((v) => v.id));
       }
     }
-    expect(
-      variants
-          .listByWork(own, assetKind: AssetKind.video)
-          .map((v) => v.id.value),
-      ['a', 'b', 'old'],
-    );
-    expect(
-      variants
-          .listByWork(own, assetKind: AssetKind.cdAlbum)
-          .map((v) => v.id.value),
-      ['cue', 'cd'],
-    );
+    expect(variants.listByWork(own, assetKind: AssetKind.video).map((v) => v.id.value), ['a', 'b', 'old']);
+    expect(variants.listByWork(own, assetKind: AssetKind.cdAlbum).map((v) => v.id.value), ['cue', 'cd']);
     final watched = await variants.watchByWork(own).first;
     expect(watched, hasLength(6));
     expect(watched.map((v) => v.assetKind).toSet(), AssetKind.values.toSet());
@@ -151,9 +119,7 @@ void main() {
   test('数据库列序变化后仍按列名读取完整版本和字幕，查询不复用旧数据', () {
     const ep = EpisodeId.trusted('episode');
     const id = VariantId.trusted('full');
-    db.episodes.upsert(
-      const EpisodeRecord(id: ep, workId: own, seasonNumber: 1),
-    );
+    db.episodes.upsert(const EpisodeRecord(id: ep, workId: own, seasonNumber: 1));
     variants.upsert(
       const MediaVariantRecord(
         id: id,
@@ -187,9 +153,7 @@ void main() {
         .map((r) => r['name'] as String)
         .toList()
         .reversed;
-    db.engine.execute(
-      'CREATE TEMP VIEW media_variants AS SELECT ${columns.join(',')} FROM main.media_variants',
-    );
+    db.engine.execute('CREATE TEMP VIEW media_variants AS SELECT ${columns.join(',')} FROM main.media_variants');
     for (final item in [
       variants.listByWork(own).single,
       variants.findByIds([id])[id]!,
@@ -226,49 +190,24 @@ void main() {
     db.engine.execute('DROP VIEW temp.media_variants');
     variants.softDelete(id, deletedAtMs: 201);
     expect(variants.listByWork(own), isEmpty);
-    expect(
-      variants.listByWork(own, includeDeleted: true).single.deletedAtMs,
-      201,
-    );
+    expect(variants.listByWork(own, includeDeleted: true).single.deletedAtMs, 201);
   });
 
   test('三种扫图查询跨批去重，独享授权不扩展查询范围', () {
-    final ids = [
-      own,
-      for (var i = 1; i < 500; i++) WorkId('missing-$i'),
-      other,
-      own,
-      other,
-    ];
+    final ids = [own, for (var i = 1; i < 500; i++) WorkId('missing-$i'), other, own, other];
     add('local', 'a.jpg', AssetKind.scanGallery);
     add('video', 'b.mkv', AssetKind.video, scope: shared);
     add('album', 'c.cue', AssetKind.cdAlbum, work: other, scope: shared);
-    add(
-      'deleted',
-      'd.jpg',
-      AssetKind.scanGallery,
-      work: other,
-      scope: shared,
-      deleted: true,
-    );
+    add('deleted', 'd.jpg', AssetKind.scanGallery, work: other, scope: shared, deleted: true);
     add('private', 'e.jpg', AssetKind.scanGallery, work: other);
-    db.engine.execute(
-      'UPDATE media_variants SET asset_scope = ? WHERE id = ?',
-      ['unknown', 'private'],
-    );
+    db.engine.execute('UPDATE media_variants SET asset_scope = ? WHERE id = ?', ['unknown', 'private']);
     for (final members in [<WorkId>[], ids]) {
       expect(variants.hasScansForWorks(members), isFalse);
       expect(variants.scanPathsForWorks(members), isEmpty);
       expect(variants.scansByWork(members), isEmpty);
     }
-    expect(
-      variants.hasScansForWorks([other], includeExclusiveFor: own),
-      isFalse,
-    );
-    expect(
-      variants.hasScansForWorks([other], includeExclusiveFor: other),
-      isTrue,
-    );
+    expect(variants.hasScansForWorks([other], includeExclusiveFor: own), isFalse);
+    expect(variants.hasScansForWorks([other], includeExclusiveFor: other), isTrue);
     add('second', 'f.jpg', AssetKind.scanGallery, work: other, scope: shared);
     add('first', 'f.jpg', AssetKind.scanGallery, work: other, scope: shared);
     expect(variants.hasScansForWorks(ids), isTrue);

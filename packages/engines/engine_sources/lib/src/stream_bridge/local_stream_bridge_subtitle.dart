@@ -5,8 +5,7 @@ final class _SubtitleTransfers {
   static const _limit = 6;
   int _active = 0;
   final _waiting = Queue<Completer<void>>();
-  final _inflight =
-      <(String, String, String, String), Future<MaterializedSubtitleRecord?>>{};
+  final _inflight = <(String, String, String, String), Future<MaterializedSubtitleRecord?>>{};
 
   Future<MaterializedSubtitleRecord?> schedule(
     (String, String, String, String) key,
@@ -18,9 +17,7 @@ final class _SubtitleTransfers {
     }),
   );
 
-  Future<MaterializedSubtitleRecord?> _run(
-    Future<MaterializedSubtitleRecord?> Function() task,
-  ) async {
+  Future<MaterializedSubtitleRecord?> _run(Future<MaterializedSubtitleRecord?> Function() task) async {
     if (_active >= _limit) {
       final ready = Completer<void>();
       _waiting.add(ready);
@@ -45,10 +42,7 @@ final class _SubtitleTransfers {
 
 extension _LocalStreamBridgeSubtitleImpl on LocalStreamBridge {
   static String _subtitlePathBucket(String sourceId, String canonicalRelPath) {
-    return sha1
-        .convert(utf8.encode('$sourceId\x00$canonicalRelPath'))
-        .toString()
-        .substring(0, 16);
+    return sha1.convert(utf8.encode('$sourceId\x00$canonicalRelPath')).toString().substring(0, 16);
   }
 
   static String _subtitleVersionBucket(String validator) {
@@ -58,14 +52,9 @@ extension _LocalStreamBridgeSubtitleImpl on LocalStreamBridge {
   }
 
   Future<Directory> _ensureWorkSubtitleStageDir(String workId) async {
-    final dirHash = sha1
-        .convert(utf8.encode(workId))
-        .toString()
-        .substring(0, 12);
+    final dirHash = sha1.convert(utf8.encode(workId)).toString().substring(0, 12);
     final tempRoot = await _storageRoot.ensureTempDirPath();
-    final targetDir = Directory(
-      p.join(tempRoot, StoragePathNames.subtitleStageSubdir, dirHash),
-    );
+    final targetDir = Directory(p.join(tempRoot, StoragePathNames.subtitleStageSubdir, dirHash));
     if (!targetDir.existsSync()) {
       await targetDir.create(recursive: true);
     }
@@ -96,34 +85,19 @@ extension _LocalStreamBridgeSubtitleImpl on LocalStreamBridge {
   }) async {
     if (subtitleRelativePaths.isEmpty) return const <String>[];
     final targetDir = await _ensureWorkSubtitleStageDir(workId);
-    final resolvedSourceId = (sourceId == null || sourceId.isEmpty)
-        ? workId
-        : sourceId;
+    final resolvedSourceId = (sourceId == null || sourceId.isEmpty) ? workId : sourceId;
     final hits = <String>[];
     for (final relPath in subtitleRelativePaths) {
-      final canonical = LocalStreamBridge.canonicalizeSubtitleRelativePath(
-        relPath,
-      );
+      final canonical = LocalStreamBridge.canonicalizeSubtitleRelativePath(relPath);
       final baseName = p.posix.basename(canonical);
       if (!SubtitleMatcher.isSubtitleFile(baseName)) continue;
 
-      final pathBucketDir = Directory(
-        p.join(
-          targetDir.path,
-          _subtitlePathBucket(resolvedSourceId, canonical),
-        ),
-      );
+      final pathBucketDir = Directory(p.join(targetDir.path, _subtitlePathBucket(resolvedSourceId, canonical)));
       if (!pathBucketDir.existsSync()) continue;
 
       final explicitValidator = validatorsByPath?[relPath]?.trim();
       if (explicitValidator != null && explicitValidator.isNotEmpty) {
-        final destFile = File(
-          p.join(
-            pathBucketDir.path,
-            _subtitleVersionBucket(explicitValidator),
-            baseName,
-          ),
-        );
+        final destFile = File(p.join(pathBucketDir.path, _subtitleVersionBucket(explicitValidator), baseName));
         if (await _isValidCachedSubtitleFile(destFile)) {
           hits.add(destFile.path);
         }
@@ -150,8 +124,7 @@ extension _LocalStreamBridgeSubtitleImpl on LocalStreamBridge {
     return hits;
   }
 
-  Future<List<MaterializedSubtitleRecord>>
-  _materializeRemoteSubtitleRecordsImpl({
+  Future<List<MaterializedSubtitleRecord>> _materializeRemoteSubtitleRecordsImpl({
     required ByteRangeReadableGateway gateway,
     required String workId,
     required List<String> subtitleRelativePaths,
@@ -162,9 +135,7 @@ extension _LocalStreamBridgeSubtitleImpl on LocalStreamBridge {
       return const <MaterializedSubtitleRecord>[];
     }
     final targetDir = await _ensureWorkSubtitleStageDir(workId);
-    final resolvedSourceId = (sourceId == null || sourceId.isEmpty)
-        ? workId
-        : sourceId;
+    final resolvedSourceId = (sourceId == null || sourceId.isEmpty) ? workId : sourceId;
 
     final results = await Future.wait(
       subtitleRelativePaths.map((relPath) {
@@ -181,9 +152,7 @@ extension _LocalStreamBridgeSubtitleImpl on LocalStreamBridge {
         );
       }),
     );
-    return results.whereType<MaterializedSubtitleRecord>().toList(
-      growable: false,
-    );
+    return results.whereType<MaterializedSubtitleRecord>().toList(growable: false);
   }
 
   Future<MaterializedSubtitleRecord?> _loadSubtitleFile({
@@ -193,9 +162,7 @@ extension _LocalStreamBridgeSubtitleImpl on LocalStreamBridge {
     required ByteRangeReadableGateway gateway,
     required String resolvedSourceId,
   }) async {
-    final canonical = LocalStreamBridge.canonicalizeSubtitleRelativePath(
-      relPath,
-    );
+    final canonical = LocalStreamBridge.canonicalizeSubtitleRelativePath(relPath);
     final baseName = p.posix.basename(canonical);
     if (!SubtitleMatcher.isSubtitleFile(baseName)) return null;
     int? probedLen;
@@ -208,22 +175,15 @@ extension _LocalStreamBridgeSubtitleImpl on LocalStreamBridge {
       } else {
         probedLen = await gateway.probeFileLength(relPath);
       }
-      if (probedLen != null &&
-          probedLen > StreamBridgeConfig.maxSubtitleMaterializeBytes) {
+      if (probedLen != null && probedLen > StreamBridgeConfig.maxSubtitleMaterializeBytes) {
         return null;
       }
     } on Object catch (error) {
-      developer.log(
-        '探测字幕元信息失败，继续直接拉取',
-        name: 'konata.local_stream_bridge',
-        error: error,
-      );
+      developer.log('探测字幕元信息失败，继续直接拉取', name: 'konata.local_stream_bridge', error: error);
     }
 
     // 单文件探测比预读目录更新。仅有长度时不能认定同大小字幕内容相同。
-    final effectiveValidator = (probedValidator?.isNotEmpty ?? false)
-        ? probedValidator!
-        : explicitValidator;
+    final effectiveValidator = (probedValidator?.isNotEmpty ?? false) ? probedValidator! : explicitValidator;
     final cacheKey = LocalStreamBridge.buildSubtitleCacheKey(
       sourceId: resolvedSourceId,
       relativePath: canonical,
@@ -231,19 +191,14 @@ extension _LocalStreamBridgeSubtitleImpl on LocalStreamBridge {
     );
     final pathBucket = _subtitlePathBucket(resolvedSourceId, canonical);
     final versionBucket = _subtitleVersionBucket(effectiveValidator);
-    final versionDir = Directory(
-      p.join(targetDir.path, pathBucket, versionBucket),
-    );
+    final versionDir = Directory(p.join(targetDir.path, pathBucket, versionBucket));
     final destFile = File(p.join(versionDir.path, baseName));
 
     // 命中同键且字节完整的已落盘缓存直接计算校验和返回，零重复下载。
     if (effectiveValidator.isNotEmpty && destFile.existsSync()) {
       final existingLen = await destFile.length();
-      final lenMatches =
-          probedLen == null || probedLen <= 0 || existingLen == probedLen;
-      if (existingLen > 0 &&
-          existingLen <= StreamBridgeConfig.maxSubtitleMaterializeBytes &&
-          lenMatches) {
+      final lenMatches = probedLen == null || probedLen <= 0 || existingLen == probedLen;
+      if (existingLen > 0 && existingLen <= StreamBridgeConfig.maxSubtitleMaterializeBytes && lenMatches) {
         final digest = await _computeFileSha1(destFile);
         return MaterializedSubtitleRecord(
           relativePath: relPath,
@@ -257,9 +212,7 @@ extension _LocalStreamBridgeSubtitleImpl on LocalStreamBridge {
     }
 
     await versionDir.create(recursive: true);
-    final partFile = File(
-      p.join(versionDir.path, '.part.${_newSessionToken()}'),
-    );
+    final partFile = File(p.join(versionDir.path, '.part.${_newSessionToken()}'));
     final digestSink = _SingleDigestSink();
     final sha1Input = sha1.startChunkedConversion(digestSink);
     var writtenBytes = 0;
@@ -277,22 +230,16 @@ extension _LocalStreamBridgeSubtitleImpl on LocalStreamBridge {
       try {
         final Stream<List<int>> stream;
         if (gateway is ValidatedByteRangeGateway) {
-          final validated = await gateway.openValidatedByteRange(
-            relPath,
-            start: 0,
-          );
+          final validated = await gateway.openValidatedByteRange(relPath, start: 0);
           streamValidator = validated.strongValidator?.trim();
           stream = validated.stream;
         } else {
           stream = await gateway.openByteRange(relPath, start: 0);
         }
-        await for (final chunk in stream.timeout(
-          StreamBridgeConfig.socketIdleTimeout,
-        )) {
+        await for (final chunk in stream.timeout(StreamBridgeConfig.socketIdleTimeout)) {
           if (chunk.isEmpty) continue;
           writtenBytes += chunk.length;
-          if (failed ||
-              writtenBytes > StreamBridgeConfig.maxSubtitleMaterializeBytes) {
+          if (failed || writtenBytes > StreamBridgeConfig.maxSubtitleMaterializeBytes) {
             failed = true;
             break;
           }
@@ -336,13 +283,7 @@ extension _LocalStreamBridgeSubtitleImpl on LocalStreamBridge {
         relativePath: canonical,
         validator: finalValidator,
       );
-      final upgradedDir = Directory(
-        p.join(
-          targetDir.path,
-          pathBucket,
-          _subtitleVersionBucket(finalValidator),
-        ),
-      );
+      final upgradedDir = Directory(p.join(targetDir.path, pathBucket, _subtitleVersionBucket(finalValidator)));
       finalDestFile = File(p.join(upgradedDir.path, baseName));
     }
 
@@ -350,11 +291,7 @@ extension _LocalStreamBridgeSubtitleImpl on LocalStreamBridge {
       if (finalValidator != effectiveValidator) {
         await finalDestFile.parent.create(recursive: true);
       }
-      await AtomicFileWriter.replaceFile(
-        partFile,
-        finalDestFile,
-        expectedLength: writtenBytes,
-      );
+      await AtomicFileWriter.replaceFile(partFile, finalDestFile, expectedLength: writtenBytes);
     } on Object {
       if (partFile.existsSync()) {
         await partFile.delete().catchError((_) => partFile);

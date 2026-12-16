@@ -31,9 +31,7 @@ void main() {
       1,
     );
 
-    LyricDisplayController createController({
-      List<LyricCandidateSource> sources = const [],
-    }) {
+    LyricDisplayController createController({List<LyricCandidateSource> sources = const []}) {
       final bundle = KonataDatabaseBundle.openInMemory();
       addTearDown(bundle.close);
       final ctrl = LyricDisplayController(
@@ -41,9 +39,7 @@ void main() {
           cacheRepository: StorageLyricCacheRepository.fromBundle(bundle),
           sourcesFactory: () async => sources,
         ),
-        preferencesStore: LyricsPreferencesStore(
-          ScopedPrefsStore(bundle.userState),
-        ),
+        preferencesStore: LyricsPreferencesStore(ScopedPrefsStore(bundle.userState)),
       );
       addTearDown(ctrl.dispose);
       return ctrl;
@@ -59,18 +55,12 @@ void main() {
       ]);
 
       expect(ctrl.state.activeSourceId, 'last');
-      expect(
-        ctrl.state.lrcDocument?.lines.first.primaryText,
-        startsWith('last'),
-      );
+      expect(ctrl.state.lrcDocument?.lines.first.primaryText, startsWith('last'));
       expect(results, [true, true]);
       await ctrl.resolveForTrack(query);
       expect(ctrl.state.isUserEdited, isTrue);
       expect(ctrl.state.activeSourceId, 'last');
-      expect(
-        ctrl.state.lrcDocument?.lines.first.primaryText,
-        startsWith('last'),
-      );
+      expect(ctrl.state.lrcDocument?.lines.first.primaryText, startsWith('last'));
     });
 
     test('手选尚未完成时恢复自动匹配，重播后仍保持解锁', () async {
@@ -95,11 +85,7 @@ void main() {
       final selecting = ctrl.selectCandidate(candidate('manual'));
       final resetting = ctrl.resetToAutoMatch();
       await ctrl.resolveForTrack(
-        const LyricTrackQuery(
-          trackKey: 'other',
-          title: '另一首歌',
-          embeddedLrcText: kSampleJapaneseLrc,
-        ),
+        const LyricTrackQuery(trackKey: 'other', title: '另一首歌', embeddedLrcText: kSampleJapaneseLrc),
       );
       await selecting;
       await resetting;
@@ -141,9 +127,7 @@ void main() {
       await ctrl.selectCandidate(candidate('first'));
       final resetting = ctrl.resetToAutoMatch();
       await entered.future.timeout(const Duration(seconds: 2));
-      final selected = await ctrl
-          .selectCandidate(candidate('last'))
-          .timeout(const Duration(seconds: 2));
+      final selected = await ctrl.selectCandidate(candidate('last')).timeout(const Duration(seconds: 2));
       release.complete(candidate('auto').candidate);
       await resetting;
       expect(selected, isTrue);
@@ -188,24 +172,14 @@ void main() {
             ),
           ],
         ),
-        preferencesStore: LyricsPreferencesStore(
-          ScopedPrefsStore(bundle.userState),
-        ),
+        preferencesStore: LyricsPreferencesStore(ScopedPrefsStore(bundle.userState)),
       );
       addTearDown(ctrl.dispose);
       final before = ctrl.resolveForTrack(
-        const LyricTrackQuery(
-          trackKey: 'manual-first',
-          title: '光の海',
-          artist: 'Singer',
-          durationSeconds: 210.0,
-        ),
+        const LyricTrackQuery(trackKey: 'manual-first', title: '光の海', artist: 'Singer', durationSeconds: 210.0),
       );
       await entered.future.timeout(const Duration(seconds: 2));
-      expect(
-        await ctrl.selectCandidate(const ScoredLyricCandidate(manual, 1)),
-        isTrue,
-      );
+      expect(await ctrl.selectCandidate(const ScoredLyricCandidate(manual, 1)), isTrue);
       release.complete();
       await before;
       expect(ctrl.state.activeSourceId, 'manual');
@@ -217,13 +191,9 @@ void main() {
     test('渐进升级仅在跨越歌词行边界后平滑落位，绝不打断正在唱的一行', () async {
       final bundle = KonataDatabaseBundle.openInMemory();
       addTearDown(bundle.close);
-      final prefsStore = LyricsPreferencesStore(
-        ScopedPrefsStore(bundle.userState),
-      );
+      final prefsStore = LyricsPreferencesStore(ScopedPrefsStore(bundle.userState));
       final cacheRepo = StorageLyricCacheRepository.fromBundle(bundle);
-      final positionNotifier = ValueNotifier<Duration>(
-        const Duration(seconds: 12),
-      );
+      final positionNotifier = ValueNotifier<Duration>(const Duration(seconds: 12));
       final playingNotifier = ValueNotifier<bool>(true);
       addTearDown(positionNotifier.dispose);
       addTearDown(playingNotifier.dispose);
@@ -325,10 +295,7 @@ void main() {
       final sub = bus.stream.listen(events.add);
       addTearDown(sub.cancel);
 
-      final prefsStore = LyricsPreferencesStore(
-        ScopedPrefsStore(bundle.userState),
-        eventBus: bus,
-      );
+      final prefsStore = LyricsPreferencesStore(ScopedPrefsStore(bundle.userState), eventBus: bus);
       final cacheRepo = StorageLyricCacheRepository.fromBundle(bundle);
       final pos = ValueNotifier<Duration>(Duration.zero);
       final playing = ValueNotifier<bool>(true);
@@ -337,10 +304,7 @@ void main() {
 
       double? requestedSeek;
       final controller = LyricDisplayController(
-        resolver: LyricsResolver(
-          cacheRepository: cacheRepo,
-          sourcesFactory: () async => const [],
-        ),
+        resolver: LyricsResolver(cacheRepository: cacheRepo, sourcesFactory: () async => const []),
         preferencesStore: prefsStore,
         positionListenable: pos,
         isPlayingListenable: playing,
@@ -375,10 +339,7 @@ void main() {
 
       // 切到蓝牙路由（AirPods）后蓝牙全局延迟立即生效叠加。
       controller.updateAudioRoute(deviceName: 'AirPods Pro');
-      expect(
-        controller.state.offsetSnapshot.activeRouteKind,
-        LyricAudioRouteKind.bluetooth,
-      );
+      expect(controller.state.offsetSnapshot.activeRouteKind, LyricAudioRouteKind.bluetooth);
       expect(controller.state.offsetSnapshot.totalOffsetMillis, 500);
 
       // 一键应用至整张专辑后单曲清零、专辑承接 +300ms，总偏移保持不变。
@@ -389,10 +350,7 @@ void main() {
 
       // 切回有线输出后总偏移随路由回到 +300ms。
       controller.updateAudioRoute(deviceName: 'USB DAC');
-      expect(
-        controller.state.offsetSnapshot.activeRouteKind,
-        LyricAudioRouteKind.wired,
-      );
+      expect(controller.state.offsetSnapshot.activeRouteKind, LyricAudioRouteKind.wired);
       expect(controller.state.offsetSnapshot.totalOffsetMillis, 300);
 
       // 验证只有低频配置写入向事件总线发布 PrefsSliceChangedEvent。
@@ -452,34 +410,18 @@ void main() {
         localDeviceId: 'dev_container',
       );
 
-      final container = ProviderContainer(
-        overrides: [featureLyricsDependenciesProvider.overrideWithValue(deps)],
-      );
+      final container = ProviderContainer(overrides: [featureLyricsDependenciesProvider.overrideWithValue(deps)]);
       addTearDown(container.dispose);
 
       // 校验静态清单结构与运行期清单包含 syncSlice。
       expect(featureLyricsManifest.id, 'feature_lyrics');
-      expect(
-        featureLyricsManifest.playerSidePanels.single.id,
-        'lyrics_control',
-      );
-      expect(featureLyricsManifest.playerSidePanels.single.supportedModes, {
-        PlayerMediaMode.audio,
-      });
-      expect(
-        featureLyricsManifest.settingsSections.single.id,
-        'lyrics_sources',
-      );
+      expect(featureLyricsManifest.playerSidePanels.single.id, 'lyrics_control');
+      expect(featureLyricsManifest.playerSidePanels.single.supportedModes, {PlayerMediaMode.audio});
+      expect(featureLyricsManifest.settingsSections.single.id, 'lyrics_sources');
       expect(featureLyricsManifest.dataProviders.length, 4);
 
-      final runtimeManifest = createFeatureLyricsManifest(
-        databases: bundle,
-        httpClient: fakeHttp,
-      );
-      expect(
-        runtimeManifest.syncSlices.single.sliceId,
-        'lyric_overrides_slice',
-      );
+      final runtimeManifest = createFeatureLyricsManifest(databases: bundle, httpClient: fakeHttp);
+      expect(runtimeManifest.syncSlices.single.sliceId, 'lyric_overrides_slice');
 
       // 1. 默认情况下 QQ 源处于关闭状态，即使启用自动解析与手动检索也不请求 QQ 接口。
       final port = container.read(lyricDisplayPortProvider);
@@ -499,9 +441,7 @@ void main() {
       expect(qqRequested, isFalse);
 
       // 2. 开启 QQ 免责声明确认与开关后，后续检索立即并发纳入 QQ 音乐来源。
-      container
-          .read(lyricsPreferencesStoreProvider)
-          .acceptQqDisclaimerAndEnable();
+      container.read(lyricsPreferencesStoreProvider).acceptQqDisclaimerAndEnable();
       await ctrl.searchCandidatesManual(title: 'QQ专用曲', artist: 'Tester');
       expect(qqRequested, isTrue);
 

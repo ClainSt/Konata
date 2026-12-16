@@ -65,10 +65,7 @@ class EpisodeNumberExtractor {
   );
 
   // 6. 第05話 / 第十二集 / 第11.5话 / 巻ノ一
-  static final RegExp _l6CjkFractional = RegExp(
-    r'第\s*(\d{1,3})\.(5)\s*[話话集回]',
-    caseSensitive: false,
-  );
+  static final RegExp _l6CjkFractional = RegExp(r'第\s*(\d{1,3})\.(5)\s*[話话集回]', caseSensitive: false);
   static final RegExp _l7CjkEpisode = RegExp(
     r'第\s*([0-9一二三四五六七八九十百零〇]{1,5})\s*[話话集回](?:\s*[-~&]\s*([0-9一二三四五六七八九十百零〇]{1,5})\s*[話话集回]?)?|巻\s*[ノの之]\s*([0-9一二三四五六七八九十百零〇]{1,3})(?=\s|[「『]|$)',
   );
@@ -80,9 +77,7 @@ class EpisodeNumberExtractor {
   );
 
   // 9a. 括号内区间集 [01-04] / (003&004) / [01+02]
-  static final RegExp _l9BracketRange = RegExp(
-    r'[\[\(【]\s*(\d{2,4})\s*[-~&+]\s*(\d{2,4})(?:v\d+)?\s*[\]\)】]',
-  );
+  static final RegExp _l9BracketRange = RegExp(r'[\[\(【]\s*(\d{2,4})\s*[-~&+]\s*(\d{2,4})(?:v\d+)?\s*[\]\)】]');
 
   // 9b. 裸区间集 01-04 / 01+02（排在独立 [01] / " - 01" 之后）
   static final RegExp _l9BareRange = RegExp(
@@ -100,12 +95,8 @@ class EpisodeNumberExtractor {
   );
 
   // 12. 独立括号集号 [01] / (05) / 【05】 与 [01 Subtitle]
-  static final RegExp _l12BracketIsolated = RegExp(
-    r'[\[\(【]\s*(\d{1,4})\s*[\]\)】]',
-  );
-  static final RegExp _l12bBracketLeadingEp = RegExp(
-    r'[\[\(【]\s*(0\d|[1-9]\d?)[_\s]+[^\d\]\)】][^\]\)】]{1,40}[\]\)】]',
-  );
+  static final RegExp _l12BracketIsolated = RegExp(r'[\[\(【]\s*(\d{1,4})\s*[\]\)】]');
+  static final RegExp _l12bBracketLeadingEp = RegExp(r'[\[\(【]\s*(0\d|[1-9]\d?)[_\s]+[^\d\]\)】][^\]\)】]{1,40}[\]\)】]');
 
   // 13. 横杠/下划线分隔集号: " - 01" / "_01_" / " - 1 - Subtitle"
   static final RegExp _l13DashSeparator = RegExp(
@@ -127,9 +118,7 @@ class EpisodeNumberExtractor {
   );
 
   // 16. CJK 无空格尾随集号（如 "大人的防具店1"、"某番12"）
-  static final RegExp _l16CjkTrailing = RegExp(
-    r'[\u4e00-\u9fa5\u3040-\u30ff](\d{1,2})(?:v\d+)?\s*$',
-  );
+  static final RegExp _l16CjkTrailing = RegExp(r'[\u4e00-\u9fa5\u3040-\u30ff](\d{1,2})(?:v\d+)?\s*$');
 
   /// 在剥离技术噪音后的清洗文件名中按 15 级优先链提取集号。
   static ExtractedEpisodeMatch extract(String rawStem) {
@@ -205,9 +194,7 @@ class EpisodeNumberExtractor {
       if (eStart != null && _isPlausibleEpisode(eStart)) {
         return ExtractedEpisodeMatch(
           episodeNumber: eStart,
-          episodeEnd: (eEnd != null && eEnd > eStart && eEnd - eStart <= 24)
-              ? eEnd
-              : null,
+          episodeEnd: (eEnd != null && eEnd > eStart && eEnd - eStart <= 24) ? eEnd : null,
           remainingText: _cutMatch(rawStem, m5.start, m5.end),
         );
       }
@@ -234,9 +221,7 @@ class EpisodeNumberExtractor {
       if (eStart != null && _isPlausibleEpisode(eStart)) {
         return ExtractedEpisodeMatch(
           episodeNumber: eStart,
-          episodeEnd: (eEnd != null && eEnd > eStart && eEnd - eStart <= 24)
-              ? eEnd
-              : null,
+          episodeEnd: (eEnd != null && eEnd > eStart && eEnd - eStart <= 24) ? eEnd : null,
           remainingText: _cutMatch(rawStem, m7.start, m7.end),
         );
       }
@@ -246,10 +231,7 @@ class EpisodeNumberExtractor {
     for (final m8 in _l8BracketEndOrVer.allMatches(cleanedForScan)) {
       final e = int.tryParse(m8.group(1) ?? '');
       if (e != null && _isSafeStandaloneEpisode(e)) {
-        return ExtractedEpisodeMatch(
-          episodeNumber: e,
-          remainingText: _cutMatch(rawStem, m8.start, m8.end),
-        );
+        return ExtractedEpisodeMatch(episodeNumber: e, remainingText: _cutMatch(rawStem, m8.start, m8.end));
       }
     }
 
@@ -275,10 +257,7 @@ class EpisodeNumberExtractor {
     for (final m11 in _l11Hash.allMatches(cleanedForScan)) {
       final e = int.tryParse(m11.group(1) ?? '');
       if (e != null && _isSafeStandaloneEpisode(e)) {
-        return ExtractedEpisodeMatch(
-          episodeNumber: e,
-          remainingText: _cutMatch(rawStem, m11.start, m11.end),
-        );
+        return ExtractedEpisodeMatch(episodeNumber: e, remainingText: _cutMatch(rawStem, m11.start, m11.end));
       }
     }
 
@@ -286,10 +265,7 @@ class EpisodeNumberExtractor {
     for (final m12 in _l12BracketIsolated.allMatches(cleanedForScan)) {
       final e = int.tryParse(m12.group(1) ?? '');
       if (e != null && _isSafeExplicitEpisode(e)) {
-        return ExtractedEpisodeMatch(
-          episodeNumber: e,
-          remainingText: _cutMatch(rawStem, m12.start, m12.end),
-        );
+        return ExtractedEpisodeMatch(episodeNumber: e, remainingText: _cutMatch(rawStem, m12.start, m12.end));
       }
     }
 
@@ -298,10 +274,7 @@ class EpisodeNumberExtractor {
       final token = m12b.group(1) ?? '';
       final e = int.tryParse(token);
       if (e != null && (token.startsWith('0') || e <= 52) && _isSafeStandaloneEpisode(e)) {
-        return ExtractedEpisodeMatch(
-          episodeNumber: e,
-          remainingText: _cutMatch(rawStem, m12b.start, m12b.end),
-        );
+        return ExtractedEpisodeMatch(episodeNumber: e, remainingText: _cutMatch(rawStem, m12b.start, m12b.end));
       }
     }
 
@@ -309,10 +282,7 @@ class EpisodeNumberExtractor {
     for (final m13 in _l13DashSeparator.allMatches(cleanedForScan)) {
       final e = int.tryParse(m13.group(1) ?? m13.group(2) ?? '');
       if (e != null && _isSafeExplicitEpisode(e)) {
-        return ExtractedEpisodeMatch(
-          episodeNumber: e,
-          remainingText: _cutMatch(rawStem, m13.start, m13.end),
-        );
+        return ExtractedEpisodeMatch(episodeNumber: e, remainingText: _cutMatch(rawStem, m13.start, m13.end));
       }
     }
 
@@ -351,10 +321,7 @@ class EpisodeNumberExtractor {
       final rawNum = m14.group(1) ?? m14.group(2);
       final e = int.tryParse(rawNum ?? '');
       if (e != null && _isSafeStandaloneEpisode(e)) {
-        return ExtractedEpisodeMatch(
-          episodeNumber: e,
-          remainingText: _cutMatch(rawStem, m14.start, m14.end),
-        );
+        return ExtractedEpisodeMatch(episodeNumber: e, remainingText: _cutMatch(rawStem, m14.start, m14.end));
       }
     }
 
@@ -362,9 +329,17 @@ class EpisodeNumberExtractor {
     for (final m14b in _l14bMidSubtitleOrParen.allMatches(cleanedForScan)) {
       final token = m14b.group(1) ?? m14b.group(2) ?? '';
       final e = int.tryParse(token);
-      if (e != null && e >= 1 && e <= 399 && e != 100 && _isSafeStandaloneEpisode(e) && (token.startsWith('0') || e <= 52)) {
+      if (e != null &&
+          e >= 1 &&
+          e <= 399 &&
+          e != 100 &&
+          _isSafeStandaloneEpisode(e) &&
+          (token.startsWith('0') || e <= 52)) {
         final skipFirst = m14b.start < rawStem.length && '！!？?)）'.contains(rawStem[m14b.start]);
-        return ExtractedEpisodeMatch(episodeNumber: e, remainingText: _cutMatch(rawStem, skipFirst ? m14b.start + 1 : m14b.start, m14b.end));
+        return ExtractedEpisodeMatch(
+          episodeNumber: e,
+          remainingText: _cutMatch(rawStem, skipFirst ? m14b.start + 1 : m14b.start, m14b.end),
+        );
       }
     }
 
@@ -373,9 +348,17 @@ class EpisodeNumberExtractor {
     if (m15 != null) {
       final token = m15.group(1) ?? '';
       final e = int.tryParse(token);
-      if (e != null && e >= 1 && e <= 399 && e != 100 && _isSafeStandaloneEpisode(e) && (token.startsWith('0') || e <= 99)) {
+      if (e != null &&
+          e >= 1 &&
+          e <= 399 &&
+          e != 100 &&
+          _isSafeStandaloneEpisode(e) &&
+          (token.startsWith('0') || e <= 99)) {
         final skipFirst = m15.start < rawStem.length && '！!？?'.contains(rawStem[m15.start]);
-        return ExtractedEpisodeMatch(episodeNumber: e, remainingText: _cutMatch(rawStem, skipFirst ? m15.start + 1 : m15.start, m15.end));
+        return ExtractedEpisodeMatch(
+          episodeNumber: e,
+          remainingText: _cutMatch(rawStem, skipFirst ? m15.start + 1 : m15.start, m15.end),
+        );
       }
     }
 
@@ -384,10 +367,7 @@ class EpisodeNumberExtractor {
     if (m16 != null) {
       final e = int.tryParse(m16.group(1) ?? '');
       if (e != null && e >= 1 && e <= 26) {
-        return ExtractedEpisodeMatch(
-          episodeNumber: e,
-          remainingText: _cutMatch(rawStem, m16.start + 1, m16.end),
-        );
+        return ExtractedEpisodeMatch(episodeNumber: e, remainingText: _cutMatch(rawStem, m16.start + 1, m16.end));
       }
     }
 
@@ -406,9 +386,7 @@ class EpisodeNumberExtractor {
     final first = source[cutStart];
     if (cutEnd < source.length) {
       final next = source[cutEnd];
-      if ((first == '[' && next == ']') ||
-          (first == '(' && next == ')') ||
-          (first == '【' && next == '】')) {
+      if ((first == '[' && next == ']') || (first == '(' && next == ')') || (first == '【' && next == '】')) {
         cutEnd++;
       }
     }
@@ -418,12 +396,14 @@ class EpisodeNumberExtractor {
   static bool _isPlausibleEpisode(int value) => value >= 0 && value <= 1999;
 
   static bool _isSafeExplicitEpisode(int value) =>
-      value >= 0 && value <= 1999 &&
-      value != 1080 && value != 1440 && value != 2160 &&
-      (value < 1980 || value > 2039);
+      value >= 0 && value <= 1999 && value != 1080 && value != 1440 && value != 2160 && (value < 1980 || value > 2039);
 
   static bool _isSafeStandaloneEpisode(int value) =>
       _isSafeExplicitEpisode(value) &&
-      value != 240 && value != 360 && value != 480 &&
-      value != 540 && value != 576 && value != 720;
+      value != 240 &&
+      value != 360 &&
+      value != 480 &&
+      value != 540 &&
+      value != 576 &&
+      value != 720;
 }

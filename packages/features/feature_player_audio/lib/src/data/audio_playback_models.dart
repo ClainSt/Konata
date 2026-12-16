@@ -219,8 +219,7 @@ class AudioQueueItem {
   final String? embeddedLrcText;
 
   /// 当前曲目是否属于未解析展开的 `.cue` 清单头。
-  bool get isUnexpandedCueManifest =>
-      cueSheetPath != null && !isCueTrack && cueTrackIndex == null;
+  bool get isUnexpandedCueManifest => cueSheetPath != null && !isCueTrack && cueTrackIndex == null;
 
   /// 复制并按需替换局部属性。
   AudioQueueItem copyWith({
@@ -264,10 +263,7 @@ class AudioQueueItem {
   }
 
   /// 构造低频传递给歌词端口的曲目检索查询对象。
-  LyricTrackQuery toLyricTrackQuery({
-    double? resolvedDurationSeconds,
-    String? overrideEmbeddedLrcText,
-  }) {
+  LyricTrackQuery toLyricTrackQuery({double? resolvedDurationSeconds, String? overrideEmbeddedLrcText}) {
     return LyricTrackQuery(
       trackKey: itemId,
       title: title,
@@ -425,8 +421,7 @@ class AudioPlaybackSnapshot {
   /// 缩窗前预布局，或宿主恢复失败后保留恢复入口。
   final bool desktopMiniLayoutPending;
 
-  bool get layoutDesktopMiniWindow =>
-      isDesktopMiniWindow || desktopMiniLayoutPending;
+  bool get layoutDesktopMiniWindow => isDesktopMiniWindow || desktopMiniLayoutPending;
 
   /// 是否正在处理曲末自动切换动作。
   final bool audioTrackEndActionPending;
@@ -463,8 +458,7 @@ class AudioPlaybackSnapshot {
   /// 保留采样率的解码语义，仅在存在可信源位深回执时展示源位深，不推断设备输出。
   String get audioSpecDescription => [
     if (_codecLabel.isNotEmpty) '源编码：$_codecLabel',
-    if (_verifiedSourceBitDepthLabel.isNotEmpty)
-      '源位深：$_verifiedSourceBitDepthLabel',
+    if (_verifiedSourceBitDepthLabel.isNotEmpty) '源位深：$_verifiedSourceBitDepthLabel',
     if (_sampleRateLabel.isNotEmpty) '解码采样率：$_sampleRateLabel',
   ].join(' · ');
 
@@ -510,14 +504,10 @@ class AudioPlaybackSnapshot {
       playOrderPos: playOrderPos ?? this.playOrderPos,
       loopMode: loopMode ?? this.loopMode,
       cover: cover ?? this.cover,
-      coverVariantTag: clearCoverVariantTag
-          ? null
-          : (coverVariantTag ?? this.coverVariantTag),
+      coverVariantTag: clearCoverVariantTag ? null : (coverVariantTag ?? this.coverVariantTag),
       volume: volume ?? this.volume,
       isMuted: isMuted ?? this.isMuted,
-      errorMessage: clearErrorMessage
-          ? null
-          : (errorMessage ?? this.errorMessage),
+      errorMessage: clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
       sampleRateHz: sampleRateHz ?? this.sampleRateHz,
       bitDepth: bitDepth ?? this.bitDepth,
       verifiedSourceBitDepth: clearVerifiedSourceBitDepth
@@ -526,17 +516,13 @@ class AudioPlaybackSnapshot {
       channelCount: channelCount ?? this.channelCount,
       audioCodecName: audioCodecName ?? this.audioCodecName,
       bitrateKbps: bitrateKbps ?? this.bitrateKbps,
-      audiophileSafetyState:
-          audiophileSafetyState ?? this.audiophileSafetyState,
+      audiophileSafetyState: audiophileSafetyState ?? this.audiophileSafetyState,
       audiophilePlan: audiophilePlan ?? this.audiophilePlan,
-      availableAudioDevices:
-          availableAudioDevices ?? this.availableAudioDevices,
+      availableAudioDevices: availableAudioDevices ?? this.availableAudioDevices,
       expandedCuePaths: expandedCuePaths ?? this.expandedCuePaths,
       isDesktopMiniWindow: isDesktopMiniWindow ?? this.isDesktopMiniWindow,
-      desktopMiniLayoutPending:
-          desktopMiniLayoutPending ?? this.desktopMiniLayoutPending,
-      audioTrackEndActionPending:
-          audioTrackEndActionPending ?? this.audioTrackEndActionPending,
+      desktopMiniLayoutPending: desktopMiniLayoutPending ?? this.desktopMiniLayoutPending,
+      audioTrackEndActionPending: audioTrackEndActionPending ?? this.audioTrackEndActionPending,
     );
   }
 }

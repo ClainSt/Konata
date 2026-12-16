@@ -1,5 +1,6 @@
+import 'package:engine_sources/engine_sources.dart';
+
 import '../matching/directory_grouper.dart';
-import '../matching/supplementary_folder_rules.dart';
 import '../matching/supplementary_subclassifier.dart';
 import '../matching/work_matcher.dart';
 import '../models/episode.dart';
@@ -40,10 +41,7 @@ final RegExp _genericSeasonName = RegExp(
   caseSensitive: false,
 );
 
-final RegExp _remasterPattern = RegExp(
-  r'(?:HD\s*)?(?:重制版|重製版|Remaster(?:ed)?)|リマスター',
-  caseSensitive: false,
-);
+final RegExp _remasterPattern = RegExp(r'(?:HD\s*)?(?:重制版|重製版|Remaster(?:ed)?)|リマスター', caseSensitive: false);
 
 bool _hasCjk(String s) => _reHot41.hasMatch(s);
 
@@ -63,10 +61,7 @@ final RegExp _reHot11 = RegExp(r'\s+');
 
 final RegExp _reHot24 = RegExp(r'\balternative\b', caseSensitive: false);
 
-final RegExp _reHot25 = RegExp(
-  r'\balternative\s+(?:one|two)\b',
-  caseSensitive: false,
-);
+final RegExp _reHot25 = RegExp(r'\balternative\s+(?:one|two)\b', caseSensitive: false);
 
 final RegExp _reHot29 = RegExp(r'[^a-z0-9\u3040-\u9fff]+');
 

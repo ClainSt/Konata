@@ -6,8 +6,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 Map<String, Object?> _identityEncode(Map<String, Object?> value) => value;
-Map<String, Object?> _identityDecode(Map<String, Object?> value, int version) =>
-    value;
+Map<String, Object?> _identityDecode(Map<String, Object?> value, int version) => value;
 
 const _appearance = TypedPrefsSlice<Map<String, Object?>>(
   namespace: 'appearance',
@@ -26,23 +25,18 @@ const _local = TypedPrefsSlice<Map<String, Object?>>(
   decode: _identityDecode,
 );
 
-KonataBackupService _backup(KonataDatabaseBundle db, {required int now}) =>
-    KonataBackupService(
-      databases: db,
-      scopedPrefs: ScopedPrefsStore(db.userState),
-      deviceStore: SyncDeviceStore(db.userState.syncMeta, nowMs: () => now),
-      nowMs: () => now,
-    );
+KonataBackupService _backup(KonataDatabaseBundle db, {required int now}) => KonataBackupService(
+  databases: db,
+  scopedPrefs: ScopedPrefsStore(db.userState),
+  deviceStore: SyncDeviceStore(db.userState.syncMeta, nowMs: () => now),
+  nowMs: () => now,
+);
 
 void main() {
   test('黄金源实生成 v1/v2 JSON/gzip 归档明确拒绝，双模式均不修改目标磁盘库', () async {
-    final root = await Directory.systemTemp.createTemp(
-      'konata-legacy-rejection-',
-    );
+    final root = await Directory.systemTemp.createTemp('konata-legacy-rejection-');
     addTearDown(() => root.delete(recursive: true));
-    final db = await KonataDatabaseBundle.openFromStorageRoot(
-      PortableStorageRootService(overrideRootPath: root.path),
-    );
+    final db = await KonataDatabaseBundle.openFromStorageRoot(PortableStorageRootService(overrideRootPath: root.path));
     try {
       final prefs = ScopedPrefsStore(db.userState);
       prefs.write(_local, {'baseUrl': 'https://local.example.invalid'});
@@ -51,26 +45,14 @@ void main() {
       final service = _backup(db, now: 1700000001000);
       for (final version in [1, 2]) {
         for (final ext in ['json', 'konata']) {
-          final file = File(
-            'test/fixtures/legacy_backup/legacy-golden-v$version.$ext',
-          );
+          final file = File('test/fixtures/legacy_backup/legacy-golden-v$version.$ext');
           final bytes = await KonataBackupService.readArchiveFile(file.path);
           for (final mode in KonataRestoreMode.values) {
             final rejected = throwsA(
-              isA<FormatException>().having(
-                (e) => e.message,
-                'message',
-                contains('旧版 Konata v1/v2 备份'),
-              ),
+              isA<FormatException>().having((e) => e.message, 'message', contains('旧版 Konata v1/v2 备份')),
             );
-            await expectLater(
-              service.previewRestore(bytes, mode: mode),
-              rejected,
-            );
-            await expectLater(
-              service.restoreFromArchiveBytes(bytes, mode: mode),
-              rejected,
-            );
+            await expectLater(service.previewRestore(bytes, mode: mode), rejected);
+            await expectLater(service.restoreFromArchiveBytes(bytes, mode: mode), rejected);
           }
         }
       }
@@ -83,16 +65,10 @@ void main() {
   });
 
   test('实际磁盘备份恢复到独立新库、关闭重开保留作品关系及观看进度', () async {
-    final root = await Directory.systemTemp.createTemp(
-      'konata-backup-roundtrip-',
-    );
+    final root = await Directory.systemTemp.createTemp('konata-backup-roundtrip-');
     addTearDown(() => root.delete(recursive: true));
-    final sourceRoot = PortableStorageRootService(
-      overrideRootPath: '${root.path}/source',
-    );
-    final targetRoot = PortableStorageRootService(
-      overrideRootPath: '${root.path}/target',
-    );
+    final sourceRoot = PortableStorageRootService(overrideRootPath: '${root.path}/source');
+    final targetRoot = PortableStorageRootService(overrideRootPath: '${root.path}/target');
     const source = SourceId.trusted('disk-src');
     const work = WorkId.trusted('disk-work');
     const ep = EpisodeId.trusted('disk-episode');
@@ -109,9 +85,7 @@ void main() {
           location: 'https://fixture.example.invalid/dav',
         ),
       );
-      a.library.seriesGroups.upsert(
-        const SeriesGroupRecord(id: series, title: '隔离系列'),
-      );
+      a.library.seriesGroups.upsert(const SeriesGroupRecord(id: series, title: '隔离系列'));
       a.library.works.upsert(
         const WorkRecord(
           id: work,
@@ -124,14 +98,7 @@ void main() {
           updatedAtMs: 1000,
         ),
       );
-      a.library.episodes.upsert(
-        const EpisodeRecord(
-          id: ep,
-          workId: work,
-          seasonNumber: 1,
-          episodeNumber: 1,
-        ),
-      );
+      a.library.episodes.upsert(const EpisodeRecord(id: ep, workId: work, seasonNumber: 1, episodeNumber: 1));
       a.library.mediaVariants.upsert(
         const MediaVariantRecord(
           id: variant,
@@ -164,14 +131,8 @@ void main() {
       );
       final prefs = ScopedPrefsStore(a.userState);
       prefs.write(_appearance, {'themeMode': 'dark'});
-      prefs.write(_local, {
-        'baseUrl': 'https://source-only.example.invalid',
-        'password': 'fixture-secret',
-      });
-      await archiveFile.writeAsBytes(
-        await _backup(a, now: 3000).exportArchiveBytes(),
-        flush: true,
-      );
+      prefs.write(_local, {'baseUrl': 'https://source-only.example.invalid', 'password': 'fixture-secret'});
+      await archiveFile.writeAsBytes(await _backup(a, now: 3000).exportArchiveBytes(), flush: true);
     } finally {
       await a.close();
     }
@@ -183,10 +144,7 @@ void main() {
       final bytes = await KonataBackupService.readArchiveFile(archiveFile.path);
       final archive = await service.decodeAndVerifyArchiveBytes(bytes);
       expect(archive.schemaVersion, 3);
-      expect(
-        archive.slices['prefs_slice']!.data.toString(),
-        isNot(contains('fixture-secret')),
-      );
+      expect(archive.slices['prefs_slice']!.data.toString(), isNot(contains('fixture-secret')));
       final preview = await service.previewRestore(bytes);
       expect(preview.totalInserts, greaterThan(0));
       expect(b.library.works.listVisible(), isEmpty);
@@ -207,19 +165,14 @@ void main() {
       final restoredVariant = reopened.library.mediaVariants.findById(variant);
       expect(restoredVariant?.episodeId, ep);
       expect(restoredVariant?.sourceId, source);
-      final history = reopened.userState.playbackRecords
-          .listAllWithTombstones()
-          .single;
+      final history = reopened.userState.playbackRecords.listAllWithTombstones().single;
       expect(history.workId, work);
       expect(history.episodeId, ep);
       expect(history.variantId, variant);
       expect(history.positionSeconds, 42);
       final prefs = ScopedPrefsStore(reopened.userState);
       expect(prefs.read(_appearance)['themeMode'], 'dark');
-      expect(
-        prefs.read(_local)['baseUrl'],
-        'https://target-only.example.invalid',
-      );
+      expect(prefs.read(_local)['baseUrl'], 'https://target-only.example.invalid');
     } finally {
       await reopened.close();
     }

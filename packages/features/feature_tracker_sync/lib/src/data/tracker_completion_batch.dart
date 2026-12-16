@@ -14,10 +14,7 @@ final class TrackerCompletion {
   final WorkRecord work;
   final EpisodeRecord episode;
 
-  static TrackerCompletion? capture(
-    KonataDatabaseBundle db,
-    EpisodeCompletionChangedEvent event,
-  ) {
+  static TrackerCompletion? capture(KonataDatabaseBundle db, EpisodeCompletionChangedEvent event) {
     final work = db.library.works.findById(event.workId);
     final ep = db.library.episodes.findById(event.episodeId);
     if (work == null ||
@@ -25,11 +22,7 @@ final class TrackerCompletion {
         ep == null ||
         ep.isDeleted ||
         ep.workId != work.id ||
-        BangumiEpisodeAligner.resolveMainEpisodeNumberForPush(
-              work: work,
-              episode: ep,
-            ) ==
-            null) {
+        BangumiEpisodeAligner.resolveMainEpisodeNumberForPush(work: work, episode: ep) == null) {
       return null;
     }
     return TrackerCompletion._(event, work, ep);
@@ -61,9 +54,7 @@ List<(TrackerSyncQueueItem, int?)> prepareTrackerCompletions({
   required bool Function(String) isPaused,
   required String? Function(String) authError,
 }) {
-  final works = databases.library.works.findByIds(
-    events.map((c) => c.work.id).toSet(),
-  );
+  final works = databases.library.works.findByIds(events.map((c) => c.work.id).toSet());
   final progress = <WorkId, _WorkProgress>{};
   final items = <(TrackerSyncQueueItem, int?)>[];
   for (final entry in events) {
@@ -72,37 +63,24 @@ List<(TrackerSyncQueueItem, int?)> prepareTrackerCompletions({
     final state = progress.putIfAbsent(work.id, () {
       final main = {
         for (final ep in databases.library.episodes.listByWork(work.id))
-          if (!ep.isDeleted &&
-              ep.category == EpisodeCategory.main &&
-              ep.seasonNumber > 0)
-            ep.id: ep,
+          if (!ep.isDeleted && ep.category == EpisodeCategory.main && ep.seasonNumber > 0) ep.id: ep,
       };
-      final done = databases.userState.playbackRecords.completedEpisodeIds(
-        main.keys,
-        workId: work.id,
-      );
+      final done = databases.userState.playbackRecords.completedEpisodeIds(main.keys, workId: work.id);
       return _WorkProgress(main, done);
     });
     final event = entry.event;
     if (!entry.matches(work, state.main[event.episodeId])) continue;
     // 当前事件可能早于落盘，其他集只依据持久化结果，避免重试旧事件时误升整部收藏状态。
     final completedCount =
-        state.completed.length -
-        (state.completed.contains(event.episodeId) ? 1 : 0) +
-        (event.completed ? 1 : 0);
+        state.completed.length - (state.completed.contains(event.episodeId) ? 1 : 0) + (event.completed ? 1 : 0);
     final episode = entry.episode;
-    final number = BangumiEpisodeAligner.resolveMainEpisodeNumberForPush(
-      work: work,
-      episode: episode,
-    )!;
+    final number = BangumiEpisodeAligner.resolveMainEpisodeNumberForPush(work: work, episode: episode)!;
     final end = episode.episodeNumberEnd;
     final done = entry.event.completed;
     for (final provider in providers) {
       final id = provider.trackerId;
       final subject = resolveSubject(id, work);
-      if (subject == null ||
-          subject.isEmpty ||
-          resolveSubject(id, entry.work) != subject) {
+      if (subject == null || subject.isEmpty || resolveSubject(id, entry.work) != subject) {
         continue;
       }
       final paused = isPaused(id);
@@ -114,9 +92,7 @@ List<(TrackerSyncQueueItem, int?)> prepareTrackerCompletions({
         externalSubjectId: subject,
         seasonNumber: episode.seasonNumber,
         episodeNumber: number,
-        targetStatus: done
-            ? BangumiEpisodeWatchStatus.watched.apiValue
-            : BangumiEpisodeWatchStatus.unwatched.apiValue,
+        targetStatus: done ? BangumiEpisodeWatchStatus.watched.apiValue : BangumiEpisodeWatchStatus.unwatched.apiValue,
         payloadJson: jsonEncode({
           'workId': work.id.value,
           'workTitle': work.title,
@@ -130,10 +106,7 @@ List<(TrackerSyncQueueItem, int?)> prepareTrackerCompletions({
         nextRetryAtMs: paused ? pausedAtMs : 0,
         lastError: paused ? authError(id) : null,
       );
-      items.add((
-        item,
-        bangumi && (end == null || end >= number) ? end ?? number : null,
-      ));
+      items.add((item, bangumi && (end == null || end >= number) ? end ?? number : null));
     }
   }
   return items;

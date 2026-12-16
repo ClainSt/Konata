@@ -16,8 +16,7 @@ import '../data/bangumi_tracker_provider.dart';
 import '../data/tracker_completion_batch.dart';
 
 /// 多追番平台外部条目编号解析回调。
-typedef TrackerSubjectResolver =
-    String? Function(String trackerId, WorkRecord work);
+typedef TrackerSubjectResolver = String? Function(String trackerId, WorkRecord work);
 
 /// 多平台追番进度同步协调器（状态层严格保持零 Riverpod）。
 ///
@@ -36,17 +35,14 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     required this._client,
     BangumiTrackerProvider? bangumiProvider,
     this._authorizationFlow,
-    List<ProgressTrackerProvider> additionalProviders =
-        const <ProgressTrackerProvider>[],
+    List<ProgressTrackerProvider> additionalProviders = const <ProgressTrackerProvider>[],
     TrackerSubjectResolver? subjectResolver,
     this._autoFlushOnEvent = true,
     this._autoFlushInterval,
     DateTime Function()? clock,
   }) : _subjectResolver = subjectResolver ?? defaultSubjectResolver,
        _clock = clock ?? DateTime.now {
-    final primary =
-        bangumiProvider ??
-        BangumiTrackerProvider(configStore: _configStore, client: _client);
+    final primary = bangumiProvider ?? BangumiTrackerProvider(configStore: _configStore, client: _client);
     _providers[primary.trackerId] = primary;
     for (final provider in additionalProviders) {
       _providers[provider.trackerId] = provider;
@@ -56,20 +52,16 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     final persistedAuth = _configStore.readAuthState();
     if (persistedAuth.authInvalid) {
       _authInvalidByTracker[BangumiTrackerProvider.trackerKey] = true;
-      _authMessageByTracker[BangumiTrackerProvider.trackerKey] =
-          persistedAuth.authError ?? 'Bangumi PAT 已失效，请重新绑定';
+      _authMessageByTracker[BangumiTrackerProvider.trackerKey] = persistedAuth.authError ?? 'Bangumi PAT 已失效，请重新绑定';
     }
 
-    _pendingBangumiItems = _databases.userState.trackerSyncQueue
-        .listDueForTracker(
-          BangumiTrackerProvider.trackerKey,
-          nowMs: nonRetryableNextRetryAtMs,
-          limit: -1,
-        );
-
-    _eventSub = _domainEventBus.on<EpisodeCompletionChangedEvent>().listen(
-      _onEpisodeCompletionEvent,
+    _pendingBangumiItems = _databases.userState.trackerSyncQueue.listDueForTracker(
+      BangumiTrackerProvider.trackerKey,
+      nowMs: nonRetryableNextRetryAtMs,
+      limit: -1,
     );
+
+    _eventSub = _domainEventBus.on<EpisodeCompletionChangedEvent>().listen(_onEpisodeCompletionEvent);
     _configSub = _configStore.watchConfig().listen(_onConfigUpdated);
     _queueSub = _databases.userState.trackerSyncQueue
         .watchForTracker(BangumiTrackerProvider.trackerKey)
@@ -90,9 +82,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   /// 默认外部条目编号解析规则。
   static String? defaultSubjectResolver(String trackerId, WorkRecord work) {
     if (trackerId == BangumiTrackerProvider.trackerKey) {
-      return work.bangumiId != null && work.bangumiId! > 0
-          ? work.bangumiId.toString()
-          : null;
+      return work.bangumiId != null && work.bangumiId! > 0 ? work.bangumiId.toString() : null;
     }
     return null;
   }
@@ -108,8 +98,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   final Duration? _autoFlushInterval;
   final DateTime Function() _clock;
 
-  final Map<String, ProgressTrackerProvider> _providers =
-      <String, ProgressTrackerProvider>{};
+  final Map<String, ProgressTrackerProvider> _providers = <String, ProgressTrackerProvider>{};
   final Map<String, bool> _authInvalidByTracker = <String, bool>{};
   final Map<String, String> _authMessageByTracker = <String, String>{};
 
@@ -133,8 +122,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   int _oauthLoginEpoch = 0;
   bool _isBusy = false;
   bool _disposed = false;
-  List<TrackerSyncQueueItem> _pendingBangumiItems =
-      const <TrackerSyncQueueItem>[];
+  List<TrackerSyncQueueItem> _pendingBangumiItems = const <TrackerSyncQueueItem>[];
   String? _statusMessage;
   BangumiLibrarySyncReport? _lastReport;
   BangumiSyncProgress? _progress;
@@ -151,13 +139,11 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   /// 当前是否有网络验证、队列冲刷或全库同步正在执行。
   bool get isBusy => _isBusy || _isOAuthAuthorizing;
 
-  bool get oauthAvailable =>
-      _authorizationFlow != null && _configStore.oauthSession != null;
+  bool get oauthAvailable => _authorizationFlow != null && _configStore.oauthSession != null;
   bool get hasOAuthSession => _hasOAuthSession;
 
   /// 开发验收模式只展示配置状态，不向界面暴露已保存密钥。
-  bool get localOAuthSetupRequired =>
-      _configStore.localOAuthClientId != null && !_hasLocalOAuthSecret;
+  bool get localOAuthSetupRequired => _configStore.localOAuthClientId != null && !_hasLocalOAuthSecret;
   bool get localOAuthConfigurable => _configStore.localOAuthClientId != null;
   bool _hasLocalOAuthSecret = false;
 
@@ -174,8 +160,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
 
   /// Bangumi 是否处于鉴权失效待重绑状态。
   bool get authInvalid =>
-      _localCredentialUnavailable ||
-      (_authInvalidByTracker[BangumiTrackerProvider.trackerKey] ?? false);
+      _localCredentialUnavailable || (_authInvalidByTracker[BangumiTrackerProvider.trackerKey] ?? false);
 
   /// 本机安全存储不可读，不等同于服务端拒绝鉴权。
   bool get localCredentialUnavailable => _localCredentialUnavailable;
@@ -198,22 +183,18 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   int get pendingCount => _pendingBangumiItems.length;
 
   /// 可继续重试的 Bangumi 队列条目数。
-  int get retryablePendingCount => _pendingBangumiItems
-      .where((item) => item.nextRetryAtMs < nonRetryableNextRetryAtMs)
-      .length;
+  int get retryablePendingCount =>
+      _pendingBangumiItems.where((item) => item.nextRetryAtMs < nonRetryableNextRetryAtMs).length;
 
   /// 因 401/403 或永久错误暂停的队列条目数。
-  int get pausedPendingCount => _pendingBangumiItems
-      .where((item) => item.nextRetryAtMs >= nonRetryableNextRetryAtMs)
-      .length;
+  int get pausedPendingCount =>
+      _pendingBangumiItems.where((item) => item.nextRetryAtMs >= nonRetryableNextRetryAtMs).length;
 
   /// 已注册的追番同步提供者只读映射。
-  Map<String, ProgressTrackerProvider> get providers =>
-      Map<String, ProgressTrackerProvider>.unmodifiable(_providers);
+  Map<String, ProgressTrackerProvider> get providers => Map<String, ProgressTrackerProvider>.unmodifiable(_providers);
 
   /// 指定追番平台是否处于鉴权失效暂停状态。
-  bool isTrackerAuthInvalid(String trackerId) =>
-      _authInvalidByTracker[trackerId] ?? false;
+  bool isTrackerAuthInvalid(String trackerId) => _authInvalidByTracker[trackerId] ?? false;
 
   /// 动态注册额外第三方追番平台提供者。
   void registerProvider(ProgressTrackerProvider provider) {
@@ -235,12 +216,11 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   Future<void> reload() async {
     _config = _configStore.readConfig();
     await _refreshTokenPresence();
-    _pendingBangumiItems = _databases.userState.trackerSyncQueue
-        .listDueForTracker(
-          BangumiTrackerProvider.trackerKey,
-          nowMs: nonRetryableNextRetryAtMs,
-          limit: -1,
-        );
+    _pendingBangumiItems = _databases.userState.trackerSyncQueue.listDueForTracker(
+      BangumiTrackerProvider.trackerKey,
+      nowMs: nonRetryableNextRetryAtMs,
+      limit: -1,
+    );
     _safeNotify();
   }
 
@@ -252,8 +232,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   }
 
   /// 绑定并验证新的 Bangumi PAT；验证成功后重置因鉴权暂停的队列条目。
-  Future<BangumiUserProfile> bindAndVerifyToken(String rawToken) =>
-      _enqueueSerial(() => _bindAndVerifyToken(rawToken));
+  Future<BangumiUserProfile> bindAndVerifyToken(String rawToken) => _enqueueSerial(() => _bindAndVerifyToken(rawToken));
 
   Future<BangumiUserProfile> _bindAndVerifyToken(String rawToken) async {
     if (await _configStore.oauthSession?.hasSession() == true) {
@@ -261,10 +240,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     }
     final token = rawToken.trim();
     if (token.isEmpty) {
-      throw const BangumiAuthException(
-        statusCode: 401,
-        message: '请输入 Bangumi PAT',
-      );
+      throw const BangumiAuthException(statusCode: 401, message: '请输入 Bangumi PAT');
     }
 
     _setBusy(true);
@@ -365,8 +341,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   });
 
   /// 确认已交换的网页授权，并在身份校验成功后恢复原账号的同步。
-  Future<BangumiUserProfile> confirmOAuthAuthorization() =>
-      _enqueueSerial(_confirmOAuthAuthorization);
+  Future<BangumiUserProfile> confirmOAuthAuthorization() => _enqueueSerial(_confirmOAuthAuthorization);
 
   Future<BangumiUserProfile> _confirmOAuthAuthorization() async {
     final session = _configStore.oauthSession;
@@ -378,16 +353,13 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     try {
       final legacy = await _configStore.readLegacyToken();
       var expectedId = _pendingQueueOwner() ?? _config.verifiedProfile?.id;
-      if (expectedId == -1 ||
-          (expectedId == null && legacy == null && _hasQueuedBangumiItems())) {
+      if (expectedId == -1 || (expectedId == null && legacy == null && _hasQueuedBangumiItems())) {
         throw const BangumiOAuthException('旧队列账号归属未确认，已暂停绑定以保护待同步记录');
       }
       if (legacy != null && expectedId == null) {
         expectedId = (await _client.verifyToken(legacy)).id;
       }
-      final profile = await session.confirmAuthorization(
-        expectedAccountId: expectedId,
-      );
+      final profile = await session.confirmAuthorization(expectedAccountId: expectedId);
       _rememberQueueAccount(profile.id);
       if (_config.verifiedProfile?.id != profile.id) _lastReport = null;
       _config = _config.copyWith(
@@ -429,10 +401,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
                 _config.verifiedProfile?.id ??
                 -1)
           : null;
-      _configStore.writeQueueAccountId(
-        owner,
-        updatedAtMs: _clock().toUtc().millisecondsSinceEpoch,
-      );
+      _configStore.writeQueueAccountId(owner, updatedAtMs: _clock().toUtc().millisecondsSinceEpoch);
       await _configStore.deleteToken();
       _tokenPresenceEpoch++;
       _hasToken = false;
@@ -440,10 +409,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
       _hasOAuthSession = false;
       _hasPendingOAuth = false;
       _lastReport = null;
-      _config = _config.copyWith(
-        clearVerifiedProfile: true,
-        clearLastFullSyncAt: true,
-      );
+      _config = _config.copyWith(clearVerifiedProfile: true, clearLastFullSyncAt: true);
       await _configStore.saveConfig(_config);
 
       final nowMs = _clock().toUtc().millisecondsSinceEpoch;
@@ -460,11 +426,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   ///
   /// 当 [includeBackoffScheduled] 为 `true`（如用户点击手动一键补推）时，
   /// 会立刻重发处于退避等待中的条目，但绝不会跳过 401/403 暂停标记。
-  Future<int> flushDueQueue({
-    String? trackerId,
-    bool includeBackoffScheduled = false,
-    DateTime? nowOverride,
-  }) {
+  Future<int> flushDueQueue({String? trackerId, bool includeBackoffScheduled = false, DateTime? nowOverride}) {
     return _enqueueSerial(
       () => _flushDueQueueInternal(
         trackerId: trackerId,
@@ -482,19 +444,14 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   /// 仅在展开选择器时读取一次可见作品，不包含未绑定的作品。
   List<({WorkId id, String title, int subject})> selectableWorks() => [
     for (final work in _databases.library.works.listVisible())
-      if ((work.bangumiId ?? 0) > 0)
-        (id: work.id, title: work.title, subject: work.bangumiId!),
+      if ((work.bangumiId ?? 0) > 0) (id: work.id, title: work.title, subject: work.bangumiId!),
   ];
 
   /// 指定作品与全库同步共用对齐规则，不冲刷其他作品队列，不改全库时间。
-  Future<BangumiLibrarySyncReport> syncSelectedWorks(
-    Map<WorkId, int> subjects,
-  ) {
+  Future<BangumiLibrarySyncReport> syncSelectedWorks(Map<WorkId, int> subjects) {
     if (subjects.isEmpty) throw ArgumentError('请先选择作品');
     final selected = Map<WorkId, int>.unmodifiable(subjects);
-    return _enqueueSerial(
-      () => _syncAllInternal(ignoreManualGuard: true, selected: selected),
-    );
+    return _enqueueSerial(() => _syncAllInternal(ignoreManualGuard: true, selected: selected));
   }
 
   /// 手动执行全库作品 Bangumi 双向追番对齐。
@@ -503,10 +460,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     bool ignoreManualGuard = false,
   }) {
     return _enqueueSerial(
-      () => _syncAllInternal(
-        ignoreManualGuard: ignoreManualGuard,
-        checkEveryEpisode: checkEveryEpisode,
-      ),
+      () => _syncAllInternal(ignoreManualGuard: ignoreManualGuard, checkEveryEpisode: checkEveryEpisode),
     );
   }
 
@@ -563,10 +517,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     final task = _enqueueSerial(() => _handleCompletionBatch(batch));
     _openCompletions = batch;
     unawaited(
-      task.whenComplete(() => _sealCompletions(batch)).catchError((
-        Object error,
-        StackTrace stack,
-      ) {
+      task.whenComplete(() => _sealCompletions(batch)).catchError((Object error, StackTrace stack) {
         if (_disposed) return;
         _diagnosticLog.logError(
           subsystem: DiagnosticSubsystem.tracker,
@@ -599,8 +550,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     _safeNotify();
   }
 
-  bool get _automaticSyncEnabled =>
-      !_disposed && _config.enabled && _config.autoSyncOnEpisodeComplete;
+  bool get _automaticSyncEnabled => !_disposed && _config.enabled && _config.autoSyncOnEpisodeComplete;
 
   // 默认只在最早一条记录到期时唤醒。显式提供轮询周期时仍兼顾其他平台。
   void _scheduleAutoFlush() {
@@ -621,9 +571,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
       if (earliest == nonRetryableNextRetryAtMs) return;
       // 安全存储暂不可用时不消耗队列重试次数，也不能反复立即调度。
       final remaining = earliest - _clock().millisecondsSinceEpoch;
-      final minimum = _localCredentialUnavailable
-          ? backoffDelaySeconds.first * 1000
-          : 1000;
+      final minimum = _localCredentialUnavailable ? backoffDelaySeconds.first * 1000 : 1000;
       delay ??= Duration(milliseconds: math.max(minimum, remaining));
     }
     _autoFlushTimer = Timer(delay, () => unawaited(_runAutoFlush()));
@@ -636,9 +584,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         // 排队期间可能已关闭同步，或已有手动补推完成。
         if (!_automaticSyncEnabled) return;
         await _flushDueQueueInternal(
-          trackerId: _autoFlushInterval == null
-              ? BangumiTrackerProvider.trackerKey
-              : null,
+          trackerId: _autoFlushInterval == null ? BangumiTrackerProvider.trackerKey : null,
           automatic: true,
         );
       });
@@ -665,8 +611,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
       final hasSecret = await _configStore.hasLocalOAuthSecret();
       final present = await _configStore.hasToken();
       final hasOAuth = await _configStore.oauthSession?.hasSession() ?? false;
-      final hasPending =
-          await _configStore.oauthSession?.hasPendingAuthorization() ?? false;
+      final hasPending = await _configStore.oauthSession?.hasPendingAuthorization() ?? false;
       if (_disposed || epoch != _tokenPresenceEpoch) return;
       _hasLocalOAuthSecret = hasSecret;
       _hasOAuthSession = hasOAuth;
@@ -688,11 +633,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     _safeNotify();
   }
 
-  void _recordLocalCredentialFailure(
-    BangumiLocalCredentialUnavailable error,
-    StackTrace stack,
-    int epoch,
-  ) {
+  void _recordLocalCredentialFailure(BangumiLocalCredentialUnavailable error, StackTrace stack, int epoch) {
     if (_disposed || epoch != _tokenPresenceEpoch) return;
     final firstFailure = !_localCredentialUnavailable;
     _hasToken = false;
@@ -714,10 +655,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     _safeNotify();
   }
 
-  Future<bool> _checkProviderConfigured(
-    ProgressTrackerProvider provider, {
-    required bool retainOfflineIntent,
-  }) async {
+  Future<bool> _checkProviderConfigured(ProgressTrackerProvider provider, {required bool retainOfflineIntent}) async {
     if (provider.trackerId != BangumiTrackerProvider.trackerKey) {
       return provider.isConfigured();
     }
@@ -762,12 +700,11 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     if (items.isEmpty) return;
     enqueueTrackerProgressBatch(_databases, items);
 
-    _pendingBangumiItems = _databases.userState.trackerSyncQueue
-        .listDueForTracker(
-          BangumiTrackerProvider.trackerKey,
-          nowMs: nonRetryableNextRetryAtMs,
-          limit: -1,
-        );
+    _pendingBangumiItems = _databases.userState.trackerSyncQueue.listDueForTracker(
+      BangumiTrackerProvider.trackerKey,
+      nowMs: nonRetryableNextRetryAtMs,
+      limit: -1,
+    );
     _safeNotify();
 
     if (_autoFlushOnEvent) {
@@ -786,9 +723,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   }) async {
     final nowMs = (nowOverride ?? _clock()).toUtc().millisecondsSinceEpoch;
     bool canContinue() => automatic ? _automaticSyncEnabled : !_disposed;
-    final targetTrackers = trackerId != null
-        ? <String>[trackerId]
-        : _providers.keys.toList();
+    final targetTrackers = trackerId != null ? <String>[trackerId] : _providers.keys.toList();
 
     var succeededCount = 0;
     for (final id in targetTrackers) {
@@ -800,17 +735,13 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
 
       if (isTrackerAuthInvalid(id)) {
         if (id == BangumiTrackerProvider.trackerKey) {
-          _statusMessage =
-              _authMessageByTracker[id] ?? 'Bangumi PAT 已失效，请先重新绑定后再补推';
+          _statusMessage = _authMessageByTracker[id] ?? 'Bangumi PAT 已失效，请先重新绑定后再补推';
           _safeNotify();
         }
         continue;
       }
 
-      if (!await _checkProviderConfigured(
-        provider,
-        retainOfflineIntent: false,
-      )) {
+      if (!await _checkProviderConfigured(provider, retainOfflineIntent: false)) {
         continue;
       }
 
@@ -828,8 +759,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
       for (final item in candidates) {
         if (item.nextRetryAtMs >= nonRetryableNextRetryAtMs) continue;
         final decoded = decodeQueueMetadata(item.payloadJson);
-        if (provider is BangumiTrackerProvider &&
-            (decoded == null || !validBangumiProgress(item, decoded))) {
+        if (provider is BangumiTrackerProvider && (decoded == null || !validBangumiProgress(item, decoded))) {
           batches.add([item]);
           continue;
         }
@@ -871,12 +801,8 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
                   canContinue: () =>
                       canContinue() &&
                       !_pendingCompletionEvents.any(
-                        (event) => batch.any(
-                          (item) =>
-                              payloads[item.queueKey]
-                                  ?.extraMetadata['workId'] ==
-                              event.workId.value,
-                        ),
+                        (event) =>
+                            batch.any((item) => payloads[item.queueKey]?.extraMetadata['workId'] == event.workId.value),
                       ),
                   resolveSubject: _subjectResolver,
                 )
@@ -891,16 +817,13 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
 
         if (_disposed) return succeededCount;
         final succeeded = <String>[];
-        final failed =
-            <String, ({int retryCount, int nextRetryAtMs, String lastError})>{};
+        final failed = <String, ({int retryCount, int nextRetryAtMs, String lastError})>{};
         var stopTracker = false;
         for (var index = 0; index < batch.length; index++) {
           final item = batch[index];
           final result = results[index];
           if (result == null ||
-              (snapshotRevision !=
-                      _databases.userState.engine.changeBus.revision &&
-                  !queue.isCurrent(item))) {
+              (snapshotRevision != _databases.userState.engine.changeBus.revision && !queue.isCurrent(item))) {
             continue;
           }
           if (result.success) {
@@ -918,11 +841,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
             _authInvalidByTracker[id] = true;
             _authMessageByTracker[id] = safeError;
             if (id == BangumiTrackerProvider.trackerKey) {
-              _configStore.writeAuthState(
-                authInvalid: true,
-                authError: safeError,
-                updatedAtMs: nowMs,
-              );
+              _configStore.writeAuthState(authInvalid: true, authError: safeError, updatedAtMs: nowMs);
             }
             failed[item.queueKey] = (
               retryCount: nextRetryCount,
@@ -936,23 +855,16 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
               message: '检测到鉴权失效，已暂停追番队列自动重试',
               severity: DiagnosticSeverity.warn,
               source: 'TrackerSyncCoordinator',
-              context: <String, Object?>{
-                'trackerId': id,
-                'queueKey': item.queueKey,
-              },
+              context: <String, Object?>{'trackerId': id, 'queueKey': item.queueKey},
             );
             stopTracker = true;
             break;
           }
 
-          final delayIndex = math.min(
-            item.retryCount,
-            backoffDelaySeconds.length - 1,
-          );
+          final delayIndex = math.min(item.retryCount, backoffDelaySeconds.length - 1);
           failed[item.queueKey] = (
             retryCount: nextRetryCount,
-            nextRetryAtMs:
-                !result.retryable || nextRetryCount >= maxRetryAttempts
+            nextRetryAtMs: !result.retryable || nextRetryCount >= maxRetryAttempts
                 ? nonRetryableNextRetryAtMs
                 : nowMs + backoffDelaySeconds[delayIndex] * 1000,
             lastError: safeError,
@@ -965,14 +877,12 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
       }
     }
     if (_disposed) return succeededCount;
-    _pendingBangumiItems = _databases.userState.trackerSyncQueue
-        .listDueForTracker(
-          BangumiTrackerProvider.trackerKey,
-          nowMs: nonRetryableNextRetryAtMs,
-          limit: -1,
-        );
-    if (succeededCount > 0 &&
-        _authInvalidByTracker[BangumiTrackerProvider.trackerKey] != true) {
+    _pendingBangumiItems = _databases.userState.trackerSyncQueue.listDueForTracker(
+      BangumiTrackerProvider.trackerKey,
+      nowMs: nonRetryableNextRetryAtMs,
+      limit: -1,
+    );
+    if (succeededCount > 0 && _authInvalidByTracker[BangumiTrackerProvider.trackerKey] != true) {
       _statusMessage = '已成功补推 $succeededCount 条追番进度';
     }
     _safeNotify();
@@ -1003,28 +913,16 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   }) async {
     final work = _databases.library.works.findById(workId);
     if (work == null || work.isDeleted) {
-      return BangumiWorkSyncResult(
-        workId: workId,
-        workTitle: workId.value,
-        skippedReason: '作品不存在或已删除',
-      );
+      return BangumiWorkSyncResult(workId: workId, workTitle: workId.value, skippedReason: '作品不存在或已删除');
     }
 
     final subjectId = work.bangumiId;
     if (subjectId == null || subjectId <= 0) {
-      return BangumiWorkSyncResult(
-        workId: work.id,
-        workTitle: work.title,
-        skippedReason: '未绑定 Bangumi 条目编号',
-      );
+      return BangumiWorkSyncResult(workId: work.id, workTitle: work.title, skippedReason: '未绑定 Bangumi 条目编号');
     }
 
     if (expectedSubject != null && expectedSubject != subjectId) {
-      return BangumiWorkSyncResult(
-        workId: work.id,
-        workTitle: work.title,
-        skippedReason: '作品绑定已变更',
-      );
+      return BangumiWorkSyncResult(workId: work.id, workTitle: work.title, skippedReason: '作品绑定已变更');
     }
 
     if (authInvalid) {
@@ -1058,52 +956,30 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
       final library = _databases.library;
       var episodes = library.episodes.listByWork(work.id);
       var episodeRevision = library.engine.changeBus.revision;
-      if (!episodes.any(
-        (e) =>
-            !e.isDeleted &&
-            e.category == EpisodeCategory.main &&
-            e.seasonNumber > 0,
-      )) {
+      if (!episodes.any((e) => !e.isDeleted && e.category == EpisodeCategory.main && e.seasonNumber > 0)) {
         return BangumiWorkSyncResult(
           workId: work.id,
           workTitle: work.title,
           subjectId: subjectId,
-          skippedReason:
-              episodes.any(
-                (e) =>
-                    !e.isDeleted &&
-                    e.category == EpisodeCategory.main &&
-                    e.seasonNumber == 0,
-              )
+          skippedReason: episodes.any((e) => !e.isDeleted && e.category == EpisodeCategory.main && e.seasonNumber == 0)
               ? '仅第 0 季正片'
               : '没有正片',
         );
       }
       final user = _databases.userState;
       final mainIds = _mainEpisodeNumbers(episodes).keys.toSet();
-      final completedIds = user.playbackRecords.completedEpisodeIds(
-        mainIds,
-        workId: work.id,
-      );
+      final completedIds = user.playbackRecords.completedEpisodeIds(mainIds, workId: work.id);
       var progressRevision = user.engine.changeBus.revision;
       final cancellations =
-          pendingUnwatched ??
-          _pendingUnwatchedBySubject()[subjectId.toString()] ??
-          const <TrackerSyncQueueItem>[];
+          pendingUnwatched ?? _pendingUnwatchedBySubject()[subjectId.toString()] ?? const <TrackerSyncQueueItem>[];
       var progressChanged = false;
       bool hasNewProgress() {
-        if (_pendingCompletionEvents.any(
-          (event) =>
-              event.workId == work.id && mainIds.contains(event.episodeId),
-        )) {
+        if (_pendingCompletionEvents.any((event) => event.workId == work.id && mainIds.contains(event.episodeId))) {
           return true;
         }
         if (progressRevision == user.engine.changeBus.revision) return false;
         progressRevision = user.engine.changeBus.revision;
-        return !setEquals(
-          completedIds,
-          user.playbackRecords.completedEpisodeIds(mainIds, workId: work.id),
-        );
+        return !setEquals(completedIds, user.playbackRecords.completedEpisodeIds(mainIds, workId: work.id));
       }
 
       BangumiWorkSyncResult stopped() => BangumiWorkSyncResult(
@@ -1130,10 +1006,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         final revision = library.engine.changeBus.revision;
         if (revision == episodeRevision) return true;
         final updated = library.episodes.listByWork(work.id);
-        if (!mapEquals(
-          _mainEpisodeNumbers(episodes),
-          _mainEpisodeNumbers(updated),
-        )) {
+        if (!mapEquals(_mainEpisodeNumbers(episodes), _mainEpisodeNumbers(updated))) {
           return false;
         }
         episodes = updated;
@@ -1150,27 +1023,15 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
       if (allowEmptyMatch && indexed && cached == null) {
         if (!bindingIntact()) return stopped();
         if (completedIds.isEmpty) {
-          return BangumiWorkSyncResult(
-            workId: work.id,
-            workTitle: work.title,
-            subjectId: subjectId,
-            noProgress: true,
-          );
+          return BangumiWorkSyncResult(workId: work.id, workTitle: work.title, subjectId: subjectId, noProgress: true);
         }
       }
-      final remoteEpisodes = await _client.fetchSubjectEpisodes(
-        token: token,
-        subjectId: subjectId,
-        type: 0,
-      );
+      final remoteEpisodes = await _client.fetchSubjectEpisodes(token: token, subjectId: subjectId, type: 0);
       if (authInvalid || _disposed) return stopped();
       final needsCheck =
           !indexed ||
           (cached == null &&
-              (remoteEpisodes.any(
-                    (ep) => ep.status == BangumiEpisodeWatchStatus.watched,
-                  ) ||
-                  completedIds.isNotEmpty));
+              (remoteEpisodes.any((ep) => ep.status == BangumiEpisodeWatchStatus.watched) || completedIds.isNotEmpty));
       final existingCollection = needsCheck
           ? await _client.fetchUserSubjectCollection(
               token: token,
@@ -1179,11 +1040,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
             )
           : cached;
       if (authInvalid || _disposed || !bindingIntact()) return stopped();
-      final excluded = pendingBangumiCancellations(
-        work,
-        episodes,
-        cancellations,
-      );
+      final excluded = pendingBangumiCancellations(work, episodes, cancellations);
 
       final plan = BangumiEpisodeAligner.buildPlan(
         pendingCancellations: excluded,
@@ -1226,11 +1083,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
 
       var collectionUpdated = false;
       // 特典、未绑定季和远端缺号均不代表当前番组有观看进度。
-      final localCompletedAfter =
-          plan.matchedLocalEpisodes
-              .where((ep) => completedIds.contains(ep.id))
-              .length +
-          pulled;
+      final localCompletedAfter = plan.matchedLocalEpisodes.where((ep) => completedIds.contains(ep.id)).length + pulled;
       final hasAnyCompleted = localCompletedAfter > 0;
       final shouldMarkCollect =
           _config.autoMarkCollectionCompleted &&
@@ -1238,17 +1091,14 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
           plan.allLocalCompletedAfterPull &&
           plan.allRemoteCompletedAfterPush;
 
-      if (shouldMarkCollect &&
-          existingCollection != BangumiCollectionType.collect) {
+      if (shouldMarkCollect && existingCollection != BangumiCollectionType.collect) {
         await _client.upsertUserSubjectCollection(
           token: token,
           subjectId: subjectId,
           type: BangumiCollectionType.collect,
         );
         collectionUpdated = true;
-      } else if (hasAnyCompleted &&
-          (existingCollection == null ||
-              existingCollection == BangumiCollectionType.wish)) {
+      } else if (hasAnyCompleted && (existingCollection == null || existingCollection == BangumiCollectionType.wish)) {
         await _client.upsertUserSubjectCollection(
           token: token,
           subjectId: subjectId,
@@ -1283,11 +1133,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
       final safeMsg = _sanitizeError(error.message, extraSecret: token);
       _authInvalidByTracker[BangumiTrackerProvider.trackerKey] = true;
       _authMessageByTracker[BangumiTrackerProvider.trackerKey] = safeMsg;
-      _configStore.writeAuthState(
-        authInvalid: true,
-        authError: safeMsg,
-        updatedAtMs: nowMs,
-      );
+      _configStore.writeAuthState(authInvalid: true, authError: safeMsg, updatedAtMs: nowMs);
       _statusMessage = safeMsg;
       _safeNotify();
       return BangumiWorkSyncResult(
@@ -1378,9 +1224,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
       }
 
       final visible = _databases.library.works.listVisible();
-      final works = selected == null
-          ? visible
-          : visible.where((w) => selected.containsKey(w.id)).toList();
+      final works = selected == null ? visible : visible.where((w) => selected.containsKey(w.id)).toList();
       final failedSubjects = <WorkId, int>{};
       final skipCounts = <String, int>{};
       void skip(String reason, [int count = 1]) {
@@ -1417,10 +1261,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         (groups[id] ??= []).add(work);
       }
       // 未补推成功的条目必须继续逐集核对，不能仅根据收藏清单判定。
-      final pendingSubjects = {
-        for (final item in pendingBangumiItems)
-          int.tryParse(item.externalSubjectId),
-      };
+      final pendingSubjects = {for (final item in pendingBangumiItems) int.tryParse(item.externalSubjectId)};
       final jobs = groups.values.iterator;
       final active = <WorkId, String>{};
       final username = _config.verifiedProfile?.username;
@@ -1428,8 +1269,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
       final indexWatch = Stopwatch();
       var collectionPages = 0;
       var unresolvedSubjects = 0;
-      var readingIndex =
-          groups.length >= 20 && username != null && username.isNotEmpty;
+      var readingIndex = groups.length >= 20 && username != null && username.isNotEmpty;
       void publish() {
         if (_disposed) return;
         _progress = BangumiSyncProgress(
@@ -1441,17 +1281,14 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
           failed: failedWorks,
           pushed: pushedEpisodes,
           pulled: pulledEpisodes,
-          active: readingIndex
-              ? [indexLabel]
-              : List.unmodifiable(active.values),
+          active: readingIndex ? [indexLabel] : List.unmodifiable(active.values),
         );
         _safeNotify();
       }
 
       // 同一批次复用本机凭据，网页会话仍通过凭据仓按需续期。
       late final pat = _configStore.readToken();
-      Future<String?> readToken() =>
-          _configStore.oauthSession == null ? pat : _configStore.readToken();
+      Future<String?> readToken() => _configStore.oauthSession == null ? pat : _configStore.readToken();
       Future<Map<int, BangumiCollectionType?>> loadIndex() async {
         if (!readingIndex || username == null) return {};
         try {
@@ -1477,10 +1314,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
 
       late final index = loadIndex();
       Future<void> worker() async {
-        while (!hitAuthInvalid &&
-            !authInvalid &&
-            !_disposed &&
-            jobs.moveNext()) {
+        while (!hitAuthInvalid && !authInvalid && !_disposed && jobs.moveNext()) {
           final group = jobs.current;
           for (final work in group) {
             if (hitAuthInvalid || authInvalid || _disposed) return;
@@ -1488,12 +1322,8 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
             final res = await _syncWorkInternal(
               work.id,
               expectedSubject: work.bangumiId,
-              pendingUnwatched:
-                  cancellations[work.bangumiId.toString()] ?? const [],
-              allowEmptyMatch:
-                  selected == null &&
-                  !checkEveryEpisode &&
-                  !pendingSubjects.contains(work.bangumiId),
+              pendingUnwatched: cancellations[work.bangumiId.toString()] ?? const [],
+              allowEmptyMatch: selected == null && !checkEveryEpisode && !pendingSubjects.contains(work.bangumiId),
               batchToken: readToken,
               batchCollections: () => index,
             );
@@ -1519,27 +1349,17 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         }
       }
 
-      final workers = [
-        for (var i = 0; i < math.min(4, groups.length); i++) worker(),
-      ];
+      final workers = [for (var i = 0; i < math.min(4, groups.length); i++) worker()];
       publish();
-      progressTimer = Timer.periodic(
-        const Duration(milliseconds: 300),
-        (_) => publish(),
-      );
+      progressTimer = Timer.periodic(const Duration(milliseconds: 300), (_) => publish());
       await Future.wait(workers);
       progressTimer.cancel();
       publish();
       if (authInvalid) hitAuthInvalid = true;
 
       final finishedAt = _clock();
-      if (selected == null &&
-          !hitAuthInvalid &&
-          !_disposed &&
-          (failedWorks == 0 || syncedWorks > 0)) {
-        _config = _config.copyWith(
-          lastFullSyncAtMs: finishedAt.toUtc().millisecondsSinceEpoch,
-        );
+      if (selected == null && !hitAuthInvalid && !_disposed && (failedWorks == 0 || syncedWorks > 0)) {
+        _config = _config.copyWith(lastFullSyncAtMs: finishedAt.toUtc().millisecondsSinceEpoch);
         await _configStore.saveConfig(_config);
       }
 
@@ -1555,9 +1375,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         failedWorks: failedWorks,
         authInvalid: hitAuthInvalid,
         errorMessages: errors,
-        collectionDuration: indexWatch.elapsedTicks > 0
-            ? indexWatch.elapsed
-            : null,
+        collectionDuration: indexWatch.elapsedTicks > 0 ? indexWatch.elapsed : null,
         collectionPages: collectionPages,
         unresolvedSubjects: unresolvedSubjects,
         failedSubjects: Map.unmodifiable(failedSubjects),
@@ -1576,13 +1394,9 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     }
   }
 
-  static Map<EpisodeId, (int, int?, int?)> _mainEpisodeNumbers(
-    List<EpisodeRecord> episodes,
-  ) => {
+  static Map<EpisodeId, (int, int?, int?)> _mainEpisodeNumbers(List<EpisodeRecord> episodes) => {
     for (final ep in episodes)
-      if (!ep.isDeleted &&
-          ep.seasonNumber > 0 &&
-          ep.category == EpisodeCategory.main)
+      if (!ep.isDeleted && ep.seasonNumber > 0 && ep.category == EpisodeCategory.main)
         ep.id: (ep.seasonNumber, ep.episodeNumber, ep.episodeNumberEnd),
   };
 
@@ -1596,25 +1410,18 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
     final firstByEpisode = <EpisodeId, VariantId>{};
     for (final variant in variants) {
       final id = variant.episodeId;
-      if (id != null &&
-          !variant.isDeleted &&
-          variant.assetKind == AssetKind.video) {
+      if (id != null && !variant.isDeleted && variant.assetKind == AssetKind.video) {
         firstByEpisode[id] ??= variant.id;
       }
     }
-    final epById = <EpisodeId, EpisodeRecord>{
-      for (final ep in episodes) ep.id: ep,
-    };
+    final epById = <EpisodeId, EpisodeRecord>{for (final ep in episodes) ep.id: ep};
     final nowMs = _clock().toUtc().millisecondsSinceEpoch;
 
     // 网络请求期间可能又有进度写入，在回写事务内读取当前断点并统一通知。
     final records = _databases.userState.playbackRecords;
     var written = 0;
     _databases.userState.engine.runTransaction((tx) {
-      final latest = records.findLatestByEpisodes(
-        pulledEpisodeIds,
-        workId: work.id,
-      );
+      final latest = records.findLatestByEpisodes(pulledEpisodeIds, workId: work.id);
       for (final epId in pulledEpisodeIds) {
         final ep = epById[epId];
         if (ep == null) {
@@ -1622,15 +1429,12 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
         }
         final existing = latest[epId];
         // 整部看过仅补空白记录。手动撤销或回到起点也可能留下零秒的未完播记录。
-        if (existing != null &&
-            (existing.isCompleted || inferred.contains(epId))) {
+        if (existing != null && (existing.isCompleted || inferred.contains(epId))) {
           continue;
         }
         written++;
         final variantId =
-            existing?.variantId ??
-            firstByEpisode[epId] ??
-            VariantId.trusted('tracker_sync_${work.id.value}');
+            existing?.variantId ?? firstByEpisode[epId] ?? VariantId.trusted('tracker_sync_${work.id.value}');
 
         // 从远端回写本地完成状态时直接更新播放记录表，避免再次触发出站推送循环。
         records.upsertInTx(
@@ -1665,11 +1469,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   }
 
   bool _hasQueuedBangumiItems() => _databases.userState.trackerSyncQueue
-      .listDueForTracker(
-        BangumiTrackerProvider.trackerKey,
-        nowMs: nonRetryableNextRetryAtMs,
-        limit: 1,
-      )
+      .listDueForTracker(BangumiTrackerProvider.trackerKey, nowMs: nonRetryableNextRetryAtMs, limit: 1)
       .isNotEmpty;
 
   int? _pendingQueueOwner() {
@@ -1678,10 +1478,7 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   }
 
   void _rememberQueueAccount(int id) {
-    _configStore.writeQueueAccountId(
-      id,
-      updatedAtMs: _clock().toUtc().millisecondsSinceEpoch,
-    );
+    _configStore.writeQueueAccountId(id, updatedAtMs: _clock().toUtc().millisecondsSinceEpoch);
   }
 
   void _rearmPausedBangumiItems() {
@@ -1689,20 +1486,16 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
       BangumiTrackerProvider.trackerKey,
       pausedAtMs: nonRetryableNextRetryAtMs,
     );
-    _pendingBangumiItems = _databases.userState.trackerSyncQueue
-        .listDueForTracker(
-          BangumiTrackerProvider.trackerKey,
-          nowMs: nonRetryableNextRetryAtMs,
-          limit: -1,
-        );
+    _pendingBangumiItems = _databases.userState.trackerSyncQueue.listDueForTracker(
+      BangumiTrackerProvider.trackerKey,
+      nowMs: nonRetryableNextRetryAtMs,
+      limit: -1,
+    );
     _scheduleAutoFlush();
   }
 
   static bool _looksLikeAuthFailure(String msg) {
-    return msg.contains('鉴权失效') ||
-        msg.contains('401') ||
-        msg.contains('403') ||
-        msg.contains('PAT');
+    return msg.contains('鉴权失效') || msg.contains('401') || msg.contains('403') || msg.contains('PAT');
   }
 
   String _sanitizeError(String raw, {String? extraSecret}) {

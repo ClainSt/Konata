@@ -1,7 +1,6 @@
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:flutter/widgets.dart';
-import 'package:konata_contracts/konata_contracts.dart'
-    show EpisodeTitleFormatter;
+import 'package:konata_contracts/konata_contracts.dart' show EpisodeTitleFormatter;
 import 'package:konata_design_system/konata_design_system.dart';
 
 import '../data/media_display_formatter.dart';
@@ -145,8 +144,7 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
               label: '使用外部播放器',
               icon: Icons.open_in_new_rounded,
             ),
-          if (widget.onMarkWatched != null &&
-              widget.playback?.isCompleted != true)
+          if (widget.onMarkWatched != null && widget.playback?.isCompleted != true)
             const KonataGlassMenuItem(
               key: ValueKey('episode_menu_mark_watched'),
               value: 'watched',
@@ -199,17 +197,11 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
       showSeasonPrefix: widget.showSeasonPrefix,
     );
     final isDiscMenu = MediaDisplayFormatter.isDiscMenu(ep, widget.variants);
-    final primaryVariant = widget.variants.isNotEmpty
-        ? widget.variants.first
-        : null;
-    final progress = MediaDisplayFormatter.computeProgressFraction(
-      widget.playback,
-    );
+    final primaryVariant = widget.variants.isNotEmpty ? widget.variants.first : null;
+    final progress = MediaDisplayFormatter.computeProgressFraction(widget.playback);
     final hasWatched = widget.playback?.isCompleted ?? false;
     final position = widget.playback?.positionSeconds ?? 0;
-    final borderColor = _hovered
-        ? KonataPlaybackTokens.activeGlassBorder(p)
-        : KonataPlaybackTokens.glassBorder(p);
+    final borderColor = _hovered ? KonataPlaybackTokens.activeGlassBorder(p) : KonataPlaybackTokens.glassBorder(p);
 
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.15,
@@ -220,12 +212,8 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
-          onSecondaryTapUp: KonataAdaptiveTokens.isWindows
-              ? (_) => _showEpisodeMenu(context)
-              : null,
-          onLongPress: KonataAdaptiveTokens.isAndroid
-              ? () => _showEpisodeMenu(context)
-              : null,
+          onSecondaryTapUp: KonataAdaptiveTokens.isWindows ? (_) => _showEpisodeMenu(context) : null,
+          onLongPress: KonataAdaptiveTokens.isAndroid ? () => _showEpisodeMenu(context) : null,
           child: SizedBox(
             width: widget.cardWidth,
             child: Column(
@@ -233,10 +221,7 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 AnimatedContainer(
-                  duration: KonataTheme.motionDuration(
-                    context,
-                    KonataTheme.motionFast,
-                  ),
+                  duration: KonataTheme.motionDuration(context, KonataTheme.motionFast),
                   curve: Curves.easeOutCubic,
                   decoration: BoxDecoration(
                     borderRadius: KonataTheme.borderRadiusCard,
@@ -257,14 +242,8 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
                         fit: StackFit.expand,
                         children: [
                           _buildThumbnail(p),
-                          if (_hovered)
-                            const IgnorePointer(
-                              child: ColoredBox(
-                                color: KonataTheme.scrimBlackLight,
-                              ),
-                            ),
-                          if (widget.variants.length > 1 ||
-                              ep.category == EpisodeCategory.extra)
+                          if (_hovered) const IgnorePointer(child: ColoredBox(color: KonataTheme.scrimBlackLight)),
+                          if (widget.variants.length > 1 || ep.category == EpisodeCategory.extra)
                             Positioned(
                               top: 6,
                               left: 6,
@@ -276,8 +255,7 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
                                     : widget.variants.length > 1
                                     ? '${widget.variants.length} 版本'
                                     : '特典',
-                                accentColor:
-                                    !isDiscMenu && widget.variants.length > 1
+                                accentColor: !isDiscMenu && widget.variants.length > 1
                                     ? p.accent
                                     : KonataTheme.specVideoPurple,
                               ),
@@ -288,40 +266,26 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
                               right: 6,
                               child: Container(
                                 key: const ValueKey('episode_playback_badge'),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2.5,
-                                ),
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
                                 decoration: BoxDecoration(
-                                  color: hasWatched
-                                      ? p.success.withValues(alpha: 0.90)
-                                      : KonataTheme.scrimBlackDense,
+                                  color: hasWatched ? p.success.withValues(alpha: 0.90) : KonataTheme.scrimBlackDense,
                                   borderRadius: KonataTheme.borderRadiusChip,
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     if (hasWatched) ...[
-                                      const Icon(
-                                        Icons.check_rounded,
-                                        size: 11,
-                                        color: KonataTheme.pureWhite,
-                                      ),
+                                      const Icon(Icons.check_rounded, size: 11, color: KonataTheme.pureWhite),
                                       const SizedBox(width: 3),
                                     ],
                                     Text(
-                                      hasWatched
-                                          ? '已看'
-                                          : MediaDisplayFormatter.formatDurationSeconds(
-                                              position,
-                                            ),
+                                      hasWatched ? '已看' : MediaDisplayFormatter.formatDurationSeconds(position),
                                       style: const TextStyle(
                                         color: KonataTheme.pureWhite,
                                         fontSize: KonataTheme.fontSizeBadge,
                                         fontWeight: FontWeight.w600,
                                         height: 1.2,
-                                        leadingDistribution:
-                                            TextLeadingDistribution.even,
+                                        leadingDistribution: TextLeadingDistribution.even,
                                       ),
                                     ),
                                   ],
@@ -336,16 +300,10 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   color: KonataTheme.scrimBlackDense,
-                                  border: Border.all(
-                                    color: KonataTheme.overlayWhiteBorderStrong,
-                                  ),
+                                  border: Border.all(color: KonataTheme.overlayWhiteBorderStrong),
                                 ),
                                 alignment: Alignment.center,
-                                child: const Icon(
-                                  Icons.play_arrow_rounded,
-                                  size: 22,
-                                  color: KonataTheme.pureWhite,
-                                ),
+                                child: const Icon(Icons.play_arrow_rounded, size: 22, color: KonataTheme.pureWhite),
                               ),
                             ),
                           if (progress > 0)
@@ -355,9 +313,7 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
                               bottom: 0,
                               height: 3,
                               child: Container(
-                                key: const ValueKey(
-                                  'episode_playback_progress',
-                                ),
+                                key: const ValueKey('episode_playback_progress'),
                                 color: KonataTheme.scrimBlackStrong,
                                 alignment: Alignment.centerLeft,
                                 child: FractionallySizedBox(
@@ -365,16 +321,12 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
                                   heightFactor: 1,
                                   child: DecoratedBox(
                                     decoration: BoxDecoration(
-                                      color: hasWatched
-                                          ? p.success
-                                          : KonataTheme.pureWhite,
+                                      color: hasWatched ? p.success : KonataTheme.pureWhite,
                                       boxShadow: [
                                         BoxShadow(
-                                          color:
-                                              (hasWatched
-                                                      ? p.success
-                                                      : KonataTheme.pureWhite)
-                                                  .withValues(alpha: 0.45),
+                                          color: (hasWatched ? p.success : KonataTheme.pureWhite).withValues(
+                                            alpha: 0.45,
+                                          ),
                                           blurRadius: 6,
                                         ),
                                       ],
@@ -398,34 +350,24 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
                   style: KonataTheme.detailTextStyle(
                     palette: p,
                     color: (widget.onDarkBackdrop || p.isDark)
-                        ? (_hovered
-                              ? KonataTheme.pureWhite
-                              : KonataTheme.overlayWhiteTextStrong)
+                        ? (_hovered ? KonataTheme.pureWhite : KonataTheme.overlayWhiteTextStrong)
                         : p.textPrimary,
-                    fontSize: widget.compactMeta
-                        ? KonataTheme.fontSizeBodySm
-                        : KonataTheme.fontSizeBodyMd,
+                    fontSize: widget.compactMeta ? KonataTheme.fontSizeBodySm : KonataTheme.fontSizeBodyMd,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 if (widget.showOriginalFileName && primaryVariant != null) ...[
                   SizedBox(height: widget.compactMeta ? 2 : 3),
                   EllipsisTextWithTooltip(
-                    text: MediaDisplayFormatter.formatWrappableFileName(
-                      primaryVariant.fileName,
-                    ),
+                    text: MediaDisplayFormatter.formatWrappableFileName(primaryVariant.fileName),
                     maxLines: widget.compactMeta ? 2 : 3,
                     maxWidth: widget.resolvedMaxTextWidth,
                     textScaler: widget.textScaler,
                     deferTooltipToHover: widget.deferTooltipToHover,
                     style: KonataTheme.detailTextStyle(
                       palette: p,
-                      color: (widget.onDarkBackdrop || p.isDark)
-                          ? KonataTheme.overlayWhiteTextSub
-                          : p.textSecondary,
-                      fontSize: widget.compactMeta
-                          ? KonataTheme.fontSizeCaptionSm
-                          : KonataTheme.fontSizeCaption,
+                      color: (widget.onDarkBackdrop || p.isDark) ? KonataTheme.overlayWhiteTextSub : p.textSecondary,
+                      fontSize: widget.compactMeta ? KonataTheme.fontSizeCaptionSm : KonataTheme.fontSizeCaption,
                       fontWeight: FontWeight.w400,
                       height: 1.25,
                     ),
@@ -479,11 +421,7 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
       final owner = widget.workPosterOwnerId ?? widget.episode.workId;
       return KonataCoverAlignmentBuilder(
         url: poster,
-        loader: detailArtworkLoader(
-          widget.imageLoader,
-          owner: owner,
-          imageSize: TmdbImageSize.w342,
-        ),
+        loader: detailArtworkLoader(widget.imageLoader, owner: owner, imageSize: TmdbImageSize.w342),
         owner: owner,
         isPosterFallback: true,
         targetAspectRatio: 16 / 9,
@@ -501,9 +439,7 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
               alignment: align,
               errorBuilder: (_, _, _) => _neutralPlaceholder(p),
             ),
-            ColoredBox(
-              color: KonataTheme.cinemaObsidian.withValues(alpha: 0.28),
-            ),
+            ColoredBox(color: KonataTheme.cinemaObsidian.withValues(alpha: 0.28)),
           ],
         ),
       );
@@ -514,17 +450,9 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
   Widget _neutralPlaceholder(KonataPalette p) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: (widget.onDarkBackdrop || p.isDark)
-            ? KonataTheme.cinemaObsidian.withValues(alpha: 0.72)
-            : p.softFill,
+        color: (widget.onDarkBackdrop || p.isDark) ? KonataTheme.cinemaObsidian.withValues(alpha: 0.72) : p.softFill,
       ),
-      child: Center(
-        child: Icon(
-          Icons.movie_outlined,
-          size: 26,
-          color: p.textMuted.withValues(alpha: 0.55),
-        ),
-      ),
+      child: Center(child: Icon(Icons.movie_outlined, size: 26, color: p.textMuted.withValues(alpha: 0.55))),
     );
   }
 }
@@ -542,10 +470,7 @@ class _CardMiniBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: KonataTheme.scrimBlackDense,
         borderRadius: KonataTheme.borderRadiusChip,
-        border: Border.all(
-          color: accentColor.withValues(alpha: 0.65),
-          width: 0.8,
-        ),
+        border: Border.all(color: accentColor.withValues(alpha: 0.65), width: 0.8),
       ),
       child: Text(
         label,

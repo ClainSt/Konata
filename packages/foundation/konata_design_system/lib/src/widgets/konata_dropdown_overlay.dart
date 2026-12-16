@@ -38,12 +38,10 @@ class _FrostedDropdownOverlay<T> extends StatefulWidget {
   final ValueChanged<T> onSelect;
 
   @override
-  State<_FrostedDropdownOverlay<T>> createState() =>
-      _FrostedDropdownOverlayState<T>();
+  State<_FrostedDropdownOverlay<T>> createState() => _FrostedDropdownOverlayState<T>();
 }
 
-class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
-    with SingleTickerProviderStateMixin {
+class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>> with SingleTickerProviderStateMixin {
   late final AnimationController _animCtrl;
   late final Animation<double> _fadeAnim;
   late final Animation<double> _scaleAnim;
@@ -57,18 +55,10 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
   @override
   void initState() {
     super.initState();
-    _animCtrl = AnimationController(
-      vsync: this,
-      duration: KonataOverlayStyle.enterDuration,
-    );
-    final curve = _animCtrl.drive(
-      CurveTween(curve: KonataOverlayStyle.enterCurve),
-    );
+    _animCtrl = AnimationController(vsync: this, duration: KonataOverlayStyle.enterDuration);
+    final curve = _animCtrl.drive(CurveTween(curve: KonataOverlayStyle.enterCurve));
     _fadeAnim = curve;
-    _scaleAnim = Tween<double>(
-      begin: KonataOverlayStyle.initialScale,
-      end: 1,
-    ).animate(curve);
+    _scaleAnim = Tween<double>(begin: KonataOverlayStyle.initialScale, end: 1).animate(curve);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       // 复开时也接收菜单按键；只有搜索下拉请求文本输入焦点。
@@ -109,9 +99,7 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
     final lowerQ = _query.trim().toLowerCase();
     final filtered = lowerQ.isEmpty
         ? widget.options
-        : widget.options
-              .where((o) => o.matchesQuery(lowerQ))
-              .toList(growable: false);
+        : widget.options.where((o) => o.matchesQuery(lowerQ)).toList(growable: false);
 
     // 高不透明防文字穿透毛玻璃背景，确保列表与底层文字永不互相叠加干扰
     final panelBg = KonataPlaybackTokens.popoverSurface(p);
@@ -123,8 +111,7 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
     );
     final verticalPadding = widget.searchable || widget.multiSelect
         ? 6.0
-        : ((widget.maxHeight - standardRowHeight - panelVerticalBorder) / 2)
-              .clamp(2.0, 6.0);
+        : ((widget.maxHeight - standardRowHeight - panelVerticalBorder) / 2).clamp(2.0, 6.0);
 
     Widget buildOptionsList(Set<T>? selectedSet) {
       return MouseRegion(
@@ -175,8 +162,7 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
       );
     }
 
-    final listContent =
-        widget.multiSelect && widget.selectedValuesListenable != null
+    final listContent = widget.multiSelect && widget.selectedValuesListenable != null
         ? ValueListenableBuilder<Set<T>>(
             valueListenable: widget.selectedValuesListenable!,
             builder: (_, selectedSet, _) => buildOptionsList(selectedSet),
@@ -184,48 +170,30 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
         : buildOptionsList(null);
 
     return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): widget.onDismiss,
-      },
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): widget.onDismiss},
       child: Focus(
         focusNode: _menuFocus,
         child: Stack(
           children: [
             Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onTap: widget.onDismiss,
-              ),
+              child: GestureDetector(behavior: HitTestBehavior.translucent, onTap: widget.onDismiss),
             ),
             CompositedTransformFollower(
               link: widget.link,
               targetAnchor: widget.centerAligned
-                  ? (widget.openUpward
-                        ? Alignment.topCenter
-                        : Alignment.bottomCenter)
-                  : (widget.openUpward
-                        ? Alignment.topLeft
-                        : Alignment.bottomLeft),
+                  ? (widget.openUpward ? Alignment.topCenter : Alignment.bottomCenter)
+                  : (widget.openUpward ? Alignment.topLeft : Alignment.bottomLeft),
               followerAnchor: widget.centerAligned
-                  ? (widget.openUpward
-                        ? Alignment.bottomCenter
-                        : Alignment.topCenter)
-                  : (widget.openUpward
-                        ? Alignment.bottomLeft
-                        : Alignment.topLeft),
-              offset: Offset(
-                widget.horizontalShift,
-                widget.openUpward ? -6 : 6,
-              ),
+                  ? (widget.openUpward ? Alignment.bottomCenter : Alignment.topCenter)
+                  : (widget.openUpward ? Alignment.bottomLeft : Alignment.topLeft),
+              offset: Offset(widget.horizontalShift, widget.openUpward ? -6 : 6),
               child: Material(
                 color: Colors.transparent,
                 child: FadeTransition(
                   opacity: _fadeAnim,
                   child: ScaleTransition(
                     scale: _scaleAnim,
-                    alignment: widget.openUpward
-                        ? Alignment.bottomCenter
-                        : Alignment.topCenter,
+                    alignment: widget.openUpward ? Alignment.bottomCenter : Alignment.topCenter,
                     child: KonataGlassPanel(
                       corners: KonataOverlayStyle.menuCorners,
                       backdropFilter: KonataTheme.blurFilterCapsule,
@@ -243,41 +211,22 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
                               child: TextField(
                                 controller: _searchCtrl,
                                 focusNode: _searchFocus,
-                                style: TextStyle(
-                                  color: p.textPrimary,
-                                  fontSize: KonataTheme.fontSizeBodyXs,
-                                ),
+                                style: TextStyle(color: p.textPrimary, fontSize: KonataTheme.fontSizeBodyXs),
                                 decoration: InputDecoration(
                                   isDense: true,
-                                  prefixIcon: Icon(
-                                    Icons.search_rounded,
-                                    size: 16,
-                                    color: p.textMuted,
-                                  ),
-                                  prefixIconConstraints: const BoxConstraints(
-                                    minWidth: 32,
-                                    minHeight: 30,
-                                  ),
+                                  prefixIcon: Icon(Icons.search_rounded, size: 16, color: p.textMuted),
+                                  prefixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 30),
                                   suffixIcon: _query.isNotEmpty
                                       ? IconButton(
-                                          icon: const Icon(
-                                            Icons.close_rounded,
-                                            size: 14,
-                                          ),
+                                          icon: const Icon(Icons.close_rounded, size: 14),
                                           color: p.textSecondary,
                                           padding: EdgeInsets.zero,
                                           constraints: BoxConstraints.tightFor(
-                                            width:
-                                                defaultTargetPlatform ==
-                                                    TargetPlatform.android
-                                                ? KonataAdaptiveTokens
-                                                      .touchTarget
+                                            width: defaultTargetPlatform == TargetPlatform.android
+                                                ? KonataAdaptiveTokens.touchTarget
                                                 : 28,
-                                            height:
-                                                defaultTargetPlatform ==
-                                                    TargetPlatform.android
-                                                ? KonataAdaptiveTokens
-                                                      .touchTarget
+                                            height: defaultTargetPlatform == TargetPlatform.android
+                                                ? KonataAdaptiveTokens.touchTarget
                                                 : 28,
                                           ),
                                           onPressed: () {
@@ -294,26 +243,18 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
                                       : null,
                                   filled: true,
                                   fillColor: p.softFill,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 8,
-                                  ),
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                                   border: OutlineInputBorder(
-                                    borderRadius:
-                                        KonataTheme.borderRadiusControl,
+                                    borderRadius: KonataTheme.borderRadiusControl,
                                     borderSide: BorderSide(color: p.hairline),
                                   ),
                                   enabledBorder: OutlineInputBorder(
-                                    borderRadius:
-                                        KonataTheme.borderRadiusControl,
+                                    borderRadius: KonataTheme.borderRadiusControl,
                                     borderSide: BorderSide(color: p.hairline),
                                   ),
                                   focusedBorder: OutlineInputBorder(
-                                    borderRadius:
-                                        KonataTheme.borderRadiusControl,
-                                    borderSide: BorderSide(
-                                      color: p.accent.withValues(alpha: 0.65),
-                                    ),
+                                    borderRadius: KonataTheme.borderRadiusControl,
+                                    borderSide: BorderSide(color: p.accent.withValues(alpha: 0.65)),
                                   ),
                                 ),
                                 onChanged: (v) {
@@ -331,17 +272,11 @@ class _FrostedDropdownOverlayState<T> extends State<_FrostedDropdownOverlay<T>>
                           ],
                           if (filtered.isEmpty)
                             Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 18,
-                              ),
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
                               child: Center(
                                 child: Text(
                                   widget.emptyText,
-                                  style: TextStyle(
-                                    color: p.textMuted,
-                                    fontSize: KonataTheme.fontSizeBodyXs,
-                                  ),
+                                  style: TextStyle(color: p.textMuted, fontSize: KonataTheme.fontSizeBodyXs),
                                 ),
                               ),
                             )
@@ -403,9 +338,7 @@ class _DropdownOptionTile extends StatelessWidget {
               children: [
                 if (multiSelect) ...[
                   Icon(
-                    selected
-                        ? Icons.check_box_rounded
-                        : Icons.check_box_outline_blank_rounded,
+                    selected ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
                     size: 16,
                     color: selected ? p.accent : p.textMuted,
                   ),
@@ -429,9 +362,7 @@ class _DropdownOptionTile extends StatelessWidget {
               children: [
                 if (multiSelect) ...[
                   Icon(
-                    selected
-                        ? Icons.check_box_rounded
-                        : Icons.check_box_outline_blank_rounded,
+                    selected ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
                     size: 16,
                     color: selected ? p.accent : p.textMuted,
                   ),
@@ -450,9 +381,7 @@ class _DropdownOptionTile extends StatelessWidget {
                         style: TextStyle(
                           color: selected ? p.accent : p.textPrimary,
                           fontSize: KonataTheme.fontSizeBodyXs,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w500,
+                          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                         ),
                       ),
                       if (subtitle != null && subtitle!.trim().isNotEmpty)
@@ -460,10 +389,7 @@ class _DropdownOptionTile extends StatelessWidget {
                           padding: const EdgeInsets.only(top: 1.5),
                           child: EllipsisTextWithTooltip(
                             text: subtitle!,
-                            style: TextStyle(
-                              color: p.textMuted,
-                              fontSize: KonataTheme.fontSizeCaptionXs,
-                            ),
+                            style: TextStyle(color: p.textMuted, fontSize: KonataTheme.fontSizeCaptionXs),
                           ),
                         ),
                     ],
@@ -475,11 +401,7 @@ class _DropdownOptionTile extends StatelessWidget {
                     child: selected
                         ? Align(
                             alignment: AlignmentDirectional.centerEnd,
-                            child: Icon(
-                              Icons.check_rounded,
-                              size: 15,
-                              color: p.accent,
-                            ),
+                            child: Icon(Icons.check_rounded, size: 15, color: p.accent),
                           )
                         : null,
                   ),

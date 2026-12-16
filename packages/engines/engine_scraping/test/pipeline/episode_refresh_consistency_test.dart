@@ -23,23 +23,12 @@ const _episode = TmdbEpisodeDetail(
 
 Future<LibraryRepository> _setup() async {
   final repo = openTestScrapeDatabase().repository;
-  await repo.upsertMediaSource(
-    const MediaSource(
-      id: 's',
-      label: '模拟',
-      kind: MediaSourceKind.local,
-      location: 'D:/模拟',
-    ),
-  );
+  await repo.upsertMediaSource(const MediaSource(id: 's', label: '模拟', kind: MediaSourceKind.local, location: 'D:/模拟'));
   await repo.upsertWork(_work);
   return repo;
 }
 
-GroupedWorkFolder _folder({
-  int size = 111,
-  String cloud = 'remote',
-  String suffix = '01',
-}) {
+GroupedWorkFolder _folder({int size = 111, String cloud = 'remote', String suffix = '01'}) {
   final file = '作品 - $suffix.mkv';
   return DirectoryGrouper.groupFiles(
     sourceId: 's',
@@ -69,20 +58,11 @@ Future<void> _rescan(
   bangumiEpisodes: bangumi,
 );
 
-Future<List<String>> _syncTimes(
-  LibraryRepository repo,
-  Work work,
-  int rounds, {
-  String suffix = '01',
-}) async {
+Future<List<String>> _syncTimes(LibraryRepository repo, Work work, int rounds, {String suffix = '01'}) async {
   final paths = <String>[];
   for (var i = 0; i < rounds; i++) {
     final client = KonataHttpClient(
-      config: const KonataNetworkConfig(
-        credential: 'fixture',
-        tmdbBackupApiBase: '',
-        bangumiBackupApiBase: '',
-      ),
+      config: const KonataNetworkConfig(credential: 'fixture', tmdbBackupApiBase: '', bangumiBackupApiBase: ''),
       scheduler: PriorityHttpScheduler(maxRetries: 0),
       httpClient: MockClient((request) async {
         final path = request.url.path;
@@ -100,13 +80,7 @@ Future<List<String>> _syncTimes(
           return jsonResponse({
             'season_number': 1,
             'episodes': [
-              for (var n = 1; n <= 3; n++)
-                {
-                  'id': 400 + n,
-                  'season_number': 1,
-                  'episode_number': n,
-                  'name': '正式第$n话',
-                },
+              for (var n = 1; n <= 3; n++) {'id': 400 + n, 'season_number': 1, 'episode_number': n, 'name': '正式第$n话'},
             ],
           });
         }
@@ -114,14 +88,7 @@ Future<List<String>> _syncTimes(
           return jsonResponse({
             'total': 3,
             'data': [
-              for (var n = 1; n <= 3; n++)
-                {
-                  'id': 300 + n,
-                  'ep': n,
-                  'sort': n,
-                  'type': 0,
-                  'name_cn': '正式第$n话',
-                },
+              for (var n = 1; n <= 3; n++) {'id': 300 + n, 'ep': n, 'sort': n, 'type': 0, 'name_cn': '正式第$n话'},
             ],
           });
         }
@@ -133,10 +100,7 @@ Future<List<String>> _syncTimes(
       final worker = WorkDirectorySyncService(
         repository: repo,
         tmdbService: tmdb,
-        candidateFetcher: ScrapeCandidateFetcher(
-          tmdb,
-          bangumiService: BangumiService(httpClient: client),
-        ),
+        candidateFetcher: ScrapeCandidateFetcher(tmdb, bangumiService: BangumiService(httpClient: client)),
         persister: ScrapeWorkPersister(repo),
         gatewayBuilder: (_) async => throw StateError('本测试只读取模拟文件清单'),
         computeWorker: const ScrapeComputeWorker(useIsolate: false),
@@ -186,26 +150,16 @@ void main() {
         ),
       );
       if (foreign) {
-        await expectLater(
-          _rescan(repo, episodes: const [_episode]),
-          throwsA(isA<ScrapeWorkConflict>()),
-        );
+        await expectLater(_rescan(repo, episodes: const [_episode]), throwsA(isA<ScrapeWorkConflict>()));
         expect(await repo.getVariantsByWork('w'), isEmpty);
       } else {
         await _rescan(repo, episodes: const [_episode]);
-        final added = (await repo.getVariantsByWork(
-          'w',
-        )).singleWhere((v) => v.id != 'original');
+        final added = (await repo.getVariantsByWork('w')).singleWhere((v) => v.id != 'original');
         expect(added.episodeId, isNot(id));
         await _rescan(repo, episodes: const [_episode]);
-        expect(
-          (await repo.findVariantById(added.id))!.episodeId,
-          added.episodeId,
-        );
+        expect((await repo.findVariantById(added.id))!.episodeId, added.episodeId);
       }
-      final old = (await repo.getEpisodesByWork(
-        owner,
-      )).singleWhere((ep) => ep.id == id);
+      final old = (await repo.getEpisodesByWork(owner)).singleWhere((ep) => ep.id == id);
       expect(old.title, '保留分集');
       expect(old.episodeNumber, range ? 1 : 9);
       expect(old.episodeNumberEnd, range ? 3 : null);
@@ -216,12 +170,7 @@ void main() {
       final repo = await _setup();
       await repo.upsertWork(const Work(id: 'other', title: '独立作品'));
       await repo.upsertMediaSource(
-        const MediaSource(
-          id: 'alt',
-          label: '另一个来源',
-          kind: MediaSourceKind.local,
-          location: 'D:/另一个模拟源',
-        ),
+        const MediaSource(id: 'alt', label: '另一个来源', kind: MediaSourceKind.local, location: 'D:/另一个模拟源'),
       );
       final id = ScrapeWorkPersister.deterministicId('s::作品/作品 - 01.mkv');
       await repo.upsertMediaVariant(
@@ -234,10 +183,7 @@ void main() {
           fileSize: 456,
         ),
       );
-      await expectLater(
-        _rescan(repo, episodes: const [_episode]),
-        throwsA(isA<ScrapeWorkConflict>()),
-      );
+      await expectLater(_rescan(repo, episodes: const [_episode]), throwsA(isA<ScrapeWorkConflict>()));
       expect(await repo.getVariantsByWork('w'), isEmpty);
       expect(await repo.getEpisodesByWork('w'), isEmpty);
       expect((await repo.findVariantById(id))!.fileName, '已占用.mkv');
@@ -253,12 +199,9 @@ void main() {
         _ => const Work(id: 'w', title: '作品', bangumiId: 111),
       };
       await repo.upsertWork(next);
-      await ScrapeWorkPersister(repo).syncEpisodesAndVariants(
-        work: next,
-        previousWork: _work,
-        folder: _folder(),
-        tmdbEpisodes: const [],
-      );
+      await ScrapeWorkPersister(
+        repo,
+      ).syncEpisodesAndVariants(work: next, previousWork: _work, folder: _folder(), tmdbEpisodes: const []);
       final row = (await repo.getEpisodesByWork('w')).single;
       expect(row.title, isNot(_episode.title));
       expect(row.stillPath, isNull);
@@ -272,12 +215,7 @@ void main() {
       suffix: '01-02',
       episodes: const [
         _episode,
-        TmdbEpisodeDetail(
-          seasonNumber: 1,
-          episodeNumber: 2,
-          title: '不同的旅程',
-          overview: '第二集的故事',
-        ),
+        TmdbEpisodeDetail(seasonNumber: 1, episodeNumber: 2, title: '不同的旅程', overview: '第二集的故事'),
       ],
     );
     final first = (await repo.getEpisodesByWork('w')).single;
@@ -298,12 +236,7 @@ void main() {
       suffix: '01-02',
       episodes: const [
         _episode,
-        TmdbEpisodeDetail(
-          seasonNumber: 1,
-          episodeNumber: 2,
-          title: '不同的旅程',
-          overview: '第二集的故事',
-        ),
+        TmdbEpisodeDetail(seasonNumber: 1, episodeNumber: 2, title: '不同的旅程', overview: '第二集的故事'),
       ],
     );
     expect(await _syncTimes(repo, _work, 3, suffix: '01-02'), isEmpty);
@@ -313,42 +246,18 @@ void main() {
     final repo = await _setup();
     await _rescan(repo);
     await repo.upsertEpisode(
-      const Episode(
-        id: 'other',
-        workId: 'w',
-        seasonNumber: 2,
-        episodeNumber: 1,
-        title: '第二季开篇',
-      ),
+      const Episode(id: 'other', workId: 'w', seasonNumber: 2, episodeNumber: 1, title: '第二季开篇'),
     );
     final calls = await _syncTimes(repo, _work, 1);
     expect(calls.any((p) => p.endsWith('/season/1')), isTrue);
-    expect(
-      (await repo.getEpisodesByWork(
-        'w',
-      )).singleWhere((e) => e.seasonNumber == 1).title,
-      '正式第1话',
-    );
+    expect((await repo.getEpisodesByWork('w')).singleWhere((e) => e.seasonNumber == 1).title, '正式第1话');
   });
   test('内容含本季编号时不使用别的文件来源同路径的记录', () async {
     final repo = await _setup();
     await repo.upsertMediaSource(
-      const MediaSource(
-        id: 'alt',
-        label: '模拟2',
-        kind: MediaSourceKind.local,
-        location: 'D:/模拟2',
-      ),
+      const MediaSource(id: 'alt', label: '模拟2', kind: MediaSourceKind.local, location: 'D:/模拟2'),
     );
-    await repo.upsertEpisode(
-      const Episode(
-        id: 'ep',
-        workId: 'w',
-        seasonNumber: 1,
-        episodeNumber: 1,
-        title: '本季开篇',
-      ),
-    );
+    await repo.upsertEpisode(const Episode(id: 'ep', workId: 'w', seasonNumber: 1, episodeNumber: 1, title: '本季开篇'));
     await repo.upsertMediaVariant(
       const MediaVariant(
         id: 'alt-video',
@@ -370,13 +279,7 @@ void main() {
     await _rescan(
       repo,
       episodes: const [
-        TmdbEpisodeDetail(
-          seasonNumber: 1,
-          episodeNumber: 1,
-          title: '修订集名',
-          overview: '修订介绍',
-          stillPath: '/update.jpg',
-        ),
+        TmdbEpisodeDetail(seasonNumber: 1, episodeNumber: 1, title: '修订集名', overview: '修订介绍', stillPath: '/update.jpg'),
       ],
     );
     final ep = (await repo.getEpisodesByWork('w')).single;
@@ -387,30 +290,15 @@ void main() {
   for (final bgm in [true, false]) {
     test('资料完整的分集连续增量同步不重复拉取详情和分集 $bgm', () async {
       final repo = await _setup();
-      final work = bgm
-          ? const Work(
-              id: 'w',
-              title: '作品',
-              bangumiId: 100,
-              scrapeStatus: ScrapeStatus.matched,
-            )
-          : _work;
+      final work = bgm ? const Work(id: 'w', title: '作品', bangumiId: 100, scrapeStatus: ScrapeStatus.matched) : _work;
       await repo.upsertWork(work);
       await _rescan(repo, episodes: const [_episode]);
       final paths = await _syncTimes(repo, work, 7);
       expect(paths, isEmpty);
       expect((await repo.getEpisodesByWork('w')).single.title, _episode.title);
       final added = await _syncTimes(repo, work, 1, suffix: '02');
-      expect(
-        added.any((item) => item.endsWith(bgm ? '/episodes' : '/season/1')),
-        isTrue,
-      );
-      expect(
-        (await repo.getEpisodesByWork(
-          'w',
-        )).singleWhere((ep) => ep.episodeNumber == 2).title,
-        '正式第2话',
-      );
+      expect(added.any((item) => item.endsWith(bgm ? '/episodes' : '/season/1')), isTrue);
+      expect((await repo.getEpisodesByWork('w')).singleWhere((ep) => ep.episodeNumber == 2).title, '正式第2话');
     });
   }
   test('新增一集若远端未补齐，已有集名不退回占位名称', () async {
@@ -429,20 +317,10 @@ void main() {
           ),
       ],
     ).single;
-    await ScrapeWorkPersister(repo).syncEpisodesAndVariants(
-      work: _work,
-      folder: folder,
-      tmdbEpisodes: const [],
-    );
+    await ScrapeWorkPersister(repo).syncEpisodesAndVariants(work: _work, folder: folder, tmdbEpisodes: const []);
     final eps = await repo.getEpisodesByWork('w');
-    expect(
-      eps.singleWhere((ep) => ep.episodeNumber == 1).title,
-      _episode.title,
-    );
-    expect(
-      eps.singleWhere((ep) => ep.episodeNumber == 2).title,
-      isNot(_episode.title),
-    );
+    expect(eps.singleWhere((ep) => ep.episodeNumber == 1).title, _episode.title);
+    expect(eps.singleWhere((ep) => ep.episodeNumber == 2).title, isNot(_episode.title));
   });
   for (final mode in ['原文件', '替换大小', '替换标识']) {
     test('重新扫描不丢失同一文件的编码，其他文件不继承 $mode', () async {
@@ -463,11 +341,7 @@ void main() {
           releaseGroup: '字幕组',
         ),
       );
-      await _rescan(
-        repo,
-        size: mode == '替换大小' ? 112 : 111,
-        cloud: mode == '替换标识' ? 'other' : 'remote',
-      );
+      await _rescan(repo, size: mode == '替换大小' ? 112 : 111, cloud: mode == '替换标识' ? 'other' : 'remote');
       final item = (await repo.getVariantsByWork('w')).single;
       expect(item.videoCodec, mode == '原文件' ? 'HEVC' : isNull);
       expect(item.bitDepth, mode == '原文件' ? '10bit' : isNull);

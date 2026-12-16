@@ -7,12 +7,11 @@ import '../widgets/konata_tooltip.dart';
 
 /// 主导航选中表面与交互状态在所有布局中共享。
 abstract final class KonataNavigationVisuals {
-  static BoxDecoration selection(KonataPalette p, double height) =>
-      BoxDecoration(
-        color: p.textPrimary.withValues(alpha: p.isDark ? .13 : .09),
-        border: Border.all(color: p.textPrimary.withValues(alpha: .08)),
-        borderRadius: BorderRadius.circular(height / 2),
-      );
+  static BoxDecoration selection(KonataPalette p, double height) => BoxDecoration(
+    color: p.textPrimary.withValues(alpha: p.isDark ? .13 : .09),
+    border: Border.all(color: p.textPrimary.withValues(alpha: .08)),
+    borderRadius: BorderRadius.circular(height / 2),
+  );
 }
 
 /// 导航目标负责稳定热区、键盘激活、语义及指针反馈。
@@ -84,14 +83,8 @@ class _KonataNavigationTargetState extends State<KonataNavigationTarget> {
                   color: !widget.selected && (_hovered || _focused)
                       ? p.textPrimary.withValues(alpha: .07)
                       : Colors.transparent,
-                  border: Border.all(
-                    color: _focused
-                        ? p.textPrimary.withValues(alpha: .5)
-                        : Colors.transparent,
-                  ),
-                  borderRadius: BorderRadius.circular(
-                    widget.size.shortestSide / 2,
-                  ),
+                  border: Border.all(color: _focused ? p.textPrimary.withValues(alpha: .5) : Colors.transparent),
+                  borderRadius: BorderRadius.circular(widget.size.shortestSide / 2),
                 ),
                 child: Center(
                   child: AnimatedScale(

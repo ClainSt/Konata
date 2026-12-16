@@ -54,9 +54,7 @@ final class _InMemoryWebDavServer {
     requestUris.add(request.url);
     if (redirectMethod == method &&
         redirectResourceTo != null &&
-        (method == 'MKCOL' ||
-            path.contains('konata-probe-') ||
-            path.endsWith('/manifest.json'))) {
+        (method == 'MKCOL' || path.contains('konata-probe-') || path.endsWith('/manifest.json'))) {
       return http.StreamedResponse(
         Stream<List<int>>.value(const <int>[]),
         307,
@@ -64,19 +62,12 @@ final class _InMemoryWebDavServer {
       );
     }
     final redirect = redirectManifestTo;
-    if (method == 'GET' &&
-        path.endsWith('/manifest.json') &&
-        redirect != null) {
-      return http.StreamedResponse(
-        Stream<List<int>>.value(const <int>[]),
-        307,
-        headers: {'location': redirect},
-      );
+    if (method == 'GET' && path.endsWith('/manifest.json') && redirect != null) {
+      return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 307, headers: {'location': redirect});
     }
 
     if (requireDigestAuth && !_isAuthorized(request)) {
-      const challenge =
-          'Digest realm="konata-sync", qop="auth", nonce="konata-nonce-01", opaque="konata-opaque"';
+      const challenge = 'Digest realm="konata-sync", qop="auth", nonce="konata-nonce-01", opaque="konata-opaque"';
       return http.StreamedResponse(
         Stream<List<int>>.value(const <int>[]),
         401,
@@ -86,25 +77,16 @@ final class _InMemoryWebDavServer {
 
     if (method == 'MKCOL') {
       final created = !denyDirectoryCreation && createdDirs.add(path);
-      return http.StreamedResponse(
-        Stream<List<int>>.value(const <int>[]),
-        created ? 201 : 405,
-      );
+      return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), created ? 201 : 405);
     }
     if (method == 'PROPFIND') {
-      return http.StreamedResponse(
-        Stream<List<int>>.value(const <int>[]),
-        createdDirs.contains(path) ? 207 : 404,
-      );
+      return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), createdDirs.contains(path) ? 207 : 404);
     }
 
     if (method == 'GET') {
       final data = files[path];
       if (data == null) {
-        return http.StreamedResponse(
-          Stream<List<int>>.value(const <int>[]),
-          404,
-        );
+        return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 404);
       }
       return http.StreamedResponse(
         Stream<List<int>>.value(data),
@@ -118,60 +100,38 @@ final class _InMemoryWebDavServer {
       final current = files[path];
       final ifMatch = request.headers['if-match'];
       if (ifMatch != null && (current == null || etag(current) != ifMatch)) {
-        return http.StreamedResponse(
-          Stream<List<int>>.value(const <int>[]),
-          412,
-        );
+        return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 412);
       }
       if (rejectProbeDelete && path.contains('konata-probe-')) {
-        return http.StreamedResponse(
-          Stream<List<int>>.value(const <int>[]),
-          403,
-        );
+        return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 403);
       }
       files.remove(path);
       return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 204);
     }
     if (method == 'PUT') {
       if (denyWrites || (denyShardWrites && path.endsWith('.json.gz'))) {
-        return http.StreamedResponse(
-          Stream<List<int>>.value(const <int>[]),
-          405,
-        );
+        return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 405);
       }
       final bytes = await request.finalize().toBytes();
       if (path.endsWith('/manifest.json') && forcedManifestConflicts > 0) {
         forcedManifestConflicts--;
         conflicts++;
-        return http.StreamedResponse(
-          Stream<List<int>>.value(const <int>[]),
-          412,
-        );
+        return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 412);
       }
       final barrier = manifestBarrier;
-      if (path.endsWith('/manifest.json') &&
-          barrier != null &&
-          waitingManifestPuts < 2) {
+      if (path.endsWith('/manifest.json') && barrier != null && waitingManifestPuts < 2) {
         waitingManifestPuts++;
         if (waitingManifestPuts == 2) barrier.complete();
         await barrier.future.timeout(const Duration(seconds: 5));
       }
       final old = files[path];
-      if (rejectExistingShardsWith405 &&
-          old != null &&
-          path.endsWith('.json.gz')) {
-        return http.StreamedResponse(
-          Stream<List<int>>.value(const <int>[]),
-          405,
-        );
+      if (rejectExistingShardsWith405 && old != null && path.endsWith('.json.gz')) {
+        return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 405);
       }
       final ifMatch = request.headers['if-match'];
       final ifNoneMatch = request.headers['if-none-match'];
       if (rejectConditionalOverwrite && ifMatch != null) {
-        return http.StreamedResponse(
-          Stream<List<int>>.value(const <int>[]),
-          501,
-        );
+        return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 501);
       }
       if (path.contains('konata-probe-') &&
           ifNoneMatch == '*' &&
@@ -188,10 +148,7 @@ final class _InMemoryWebDavServer {
             throw http.ClientException('模拟首次创建响应丢失');
           case 'conflict':
             files[path] = Uint8List.fromList([1, 2, 3]);
-            return http.StreamedResponse(
-              Stream<List<int>>.value(const <int>[]),
-              412,
-            );
+            return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 412);
         }
       }
       final createConflict = ifNoneMatch == '*' && old != null;
@@ -204,10 +161,7 @@ final class _InMemoryWebDavServer {
               !(ignoreShardConditionalCreate && path.endsWith('.json.gz')))) {
         // 仅统计正式清单的并发冲突；探测的预期拒绝不是发布冲突。
         if (path.endsWith('/manifest.json')) conflicts++;
-        return http.StreamedResponse(
-          Stream<List<int>>.value(const <int>[]),
-          412,
-        );
+        return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 412);
       }
       files[path] = Uint8List.fromList(bytes);
       return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 201);
@@ -218,9 +172,7 @@ final class _InMemoryWebDavServer {
 
   bool _isAuthorized(http.BaseRequest request) {
     final auth = request.headers[HttpHeaders.authorizationHeader] ?? '';
-    if (auth.startsWith('Digest ') &&
-        auth.contains('username="$expectedUsername"') &&
-        auth.contains('response=')) {
+    if (auth.startsWith('Digest ') && auth.contains('username="$expectedUsername"') && auth.contains('response=')) {
       return true;
     }
     return false;
@@ -240,8 +192,7 @@ final class _FakeWebDavClient extends http.BaseClient {
   final _InMemoryWebDavServer _server;
 
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) =>
-      _server.handle(request);
+  Future<http.StreamedResponse> send(http.BaseRequest request) => _server.handle(request);
 }
 
 final class _WriteFaultVault implements SecureStoragePort {
@@ -278,8 +229,7 @@ final class _WriteFaultVault implements SecureStoragePort {
   }
 
   @override
-  Future<Map<String, String>> readAllWithPrefix(String prefix) =>
-      delegate.readAllWithPrefix(prefix);
+  Future<Map<String, String>> readAllWithPrefix(String prefix) => delegate.readAllWithPrefix(prefix);
 }
 
 void main() {
@@ -294,10 +244,7 @@ void main() {
         incoming.headers.forEach((name, values) {
           request.headers[name] = values.join(', ');
         });
-        request.bodyBytes = await incoming.fold<List<int>>(
-          <int>[],
-          (bytes, chunk) => bytes..addAll(chunk),
-        );
+        request.bodyBytes = await incoming.fold<List<int>>(<int>[], (bytes, chunk) => bytes..addAll(chunk));
         final result = await backend.handle(request);
         final bytes = await result.stream.toBytes();
         incoming.response.statusCode = result.statusCode;
@@ -315,22 +262,15 @@ void main() {
     await parent.create(recursive: true);
     final root = await parent.createTemp('isolated-');
     addTearDown(() => root.delete(recursive: true));
-    final pathsA = PortableStorageRootService(
-      overrideRootPath: '${root.path}/a',
-    );
-    final pathsB = PortableStorageRootService(
-      overrideRootPath: '${root.path}/b',
-    );
+    final pathsA = PortableStorageRootService(overrideRootPath: '${root.path}/a');
+    final pathsB = PortableStorageRootService(overrideRootPath: '${root.path}/b');
     var a = await KonataDatabaseBundle.openFromStorageRoot(pathsA);
     addTearDown(() => a.close());
     var b = await KonataDatabaseBundle.openFromStorageRoot(pathsB);
     addTearDown(() => b.close());
     final pool = WebDavConnectionPool();
     addTearDown(pool.dispose);
-    final transport = WebDavSyncTransport(
-      connectionPool: pool,
-      requestTimeout: const Duration(seconds: 5),
-    );
+    final transport = WebDavSyncTransport(connectionPool: pool, requestTimeout: const Duration(seconds: 5));
     final config = WebDavSyncConfig(
       enabled: true,
       baseUrl: 'http://127.0.0.1:${listener.port}/dav',
@@ -342,15 +282,8 @@ void main() {
     const sourceA = SourceId.trusted('disk-a');
     const sourceB = SourceId.trusted('disk-b');
     const address = 'https://fixture.invalid/dav';
-    for (final (db, source, device) in [
-      (a, sourceA, 'device_a'),
-      (b, sourceB, 'device_b'),
-    ]) {
-      db.userState.syncMeta.put(
-        SyncDeviceStore.metaKeyDeviceId,
-        device,
-        updatedAtMs: 1,
-      );
+    for (final (db, source, device) in [(a, sourceA, 'device_a'), (b, sourceB, 'device_b')]) {
+      db.userState.syncMeta.put(SyncDeviceStore.metaKeyDeviceId, device, updatedAtMs: 1);
       db.library.mediaSources.upsert(
         MediaSourceRecord(
           id: source,
@@ -362,14 +295,7 @@ void main() {
       );
     }
 
-    void put(
-      KonataDatabaseBundle db,
-      SourceId source,
-      String id,
-      String path, {
-      int timestamp = 2000,
-      int? deleted,
-    }) {
+    void put(KonataDatabaseBundle db, SourceId source, String id, String path, {int timestamp = 2000, int? deleted}) {
       db.library.ignoredFolders.upsert(
         IgnoredFolderRecord(
           id: id,
@@ -385,48 +311,28 @@ void main() {
 
     put(a, sourceA, 'disk-a::SP', 'SP');
     put(a, sourceA, 'legacy-a::SP', 'SP', timestamp: 1800);
-    put(
-      a,
-      sourceA,
-      'legacy-deleted-a::SP',
-      'SP',
-      timestamp: 3000,
-      deleted: 3000,
-    );
+    put(a, sourceA, 'legacy-deleted-a::SP', 'SP', timestamp: 3000, deleted: 3000);
     put(a, sourceA, 'disk-a::sp', 'sp');
     put(a, sourceA, 'disk-a::SP2', 'SP2');
     put(b, sourceB, 'disk-b::SP', 'SP', timestamp: 1900);
     put(b, sourceB, 'legacy-b::SP', 'SP', timestamp: 1700);
-    put(
-      b,
-      sourceB,
-      'legacy-deleted-b::SP',
-      'SP',
-      timestamp: 1500,
-      deleted: 1500,
+    put(b, sourceB, 'legacy-deleted-b::SP', 'SP', timestamp: 1500, deleted: 1500);
+
+    WebDavSyncCoordinator coordinator(KonataDatabaseBundle db) => WebDavSyncCoordinator(
+      databases: db,
+      scopedPrefs: ScopedPrefsStore(db.userState),
+      deviceStore: SyncDeviceStore(db.userState.syncMeta),
+      transport: transport,
+      nowMs: () => 9000,
     );
 
-    WebDavSyncCoordinator coordinator(KonataDatabaseBundle db) =>
-        WebDavSyncCoordinator(
-          databases: db,
-          scopedPrefs: ScopedPrefsStore(db.userState),
-          deviceStore: SyncDeviceStore(db.userState.syncMeta),
-          transport: transport,
-          nowMs: () => 9000,
-        );
+    Set<String> active(KonataDatabaseBundle db, SourceId source) =>
+        db.library.ignoredFolders.listBySource(source).map((row) => row.relativePath).toSet();
 
-    Set<String> active(KonataDatabaseBundle db, SourceId source) => db
-        .library
-        .ignoredFolders
-        .listBySource(source)
-        .map((row) => row.relativePath)
-        .toSet();
-
-    List<IgnoredFolderRecord> allSp(KonataDatabaseBundle db, SourceId source) =>
-        db.library.ignoredFolders
-            .listBySource(source, includeDeleted: true)
-            .where((row) => row.relativePath == 'SP')
-            .toList();
+    List<IgnoredFolderRecord> allSp(KonataDatabaseBundle db, SourceId source) => db.library.ignoredFolders
+        .listBySource(source, includeDeleted: true)
+        .where((row) => row.relativePath == 'SP')
+        .toList();
 
     await coordinator(a).testConnection(config);
     expect(backend.files, isEmpty);
@@ -435,10 +341,7 @@ void main() {
     final receive = await coordinator(b).syncNow(config);
     expect(receive.downloadedShards, 1);
     expect(active(b, sourceB), {'SP', 'sp', 'SP2'});
-    expect(
-      b.library.mediaSources.listAll().where((row) => row.location == address),
-      hasLength(1),
-    );
+    expect(b.library.mediaSources.listAll().where((row) => row.location == address), hasLength(1));
 
     // 走实际生产仓储入口取消忽略，随后经真实HTTP同步传播到另一份磁盘库。
     await StorageScrapeRepository(
@@ -448,34 +351,16 @@ void main() {
     ).removeIgnoredFolder(sourceB.value, 'SP');
     expect(active(b, sourceB), {'sp', 'SP2'});
     expect(allSp(b, sourceB).every((row) => row.deletedAtMs != null), isTrue);
-    expect(
-      allSp(
-        b,
-        sourceB,
-      ).singleWhere((row) => row.id == 'legacy-deleted-b::SP').deletedAtMs,
-      1500,
-    );
-    expect(
-      allSp(b, sourceB).where((row) => row.deletedAtMs == 6000),
-      hasLength(2),
-    );
+    expect(allSp(b, sourceB).singleWhere((row) => row.id == 'legacy-deleted-b::SP').deletedAtMs, 1500);
+    expect(allSp(b, sourceB).where((row) => row.deletedAtMs == 6000), hasLength(2));
     final publish = await coordinator(b).syncNow(config);
     expect(publish.uploadedShards, 1);
     final remoteDelete = await coordinator(a).syncNow(config);
     expect(remoteDelete.downloadedShards, 1);
     expect(active(a, sourceA), {'sp', 'SP2'});
     expect(allSp(a, sourceA).every((row) => row.deletedAtMs != null), isTrue);
-    expect(
-      allSp(a, sourceA).where((row) => row.deletedAtMs == 6000).length,
-      greaterThanOrEqualTo(2),
-    );
-    expect(
-      allSp(
-        a,
-        sourceA,
-      ).singleWhere((row) => row.id == 'legacy-deleted-a::SP').deletedAtMs,
-      3000,
-    );
+    expect(allSp(a, sourceA).where((row) => row.deletedAtMs == 6000).length, greaterThanOrEqualTo(2));
+    expect(allSp(a, sourceA).singleWhere((row) => row.id == 'legacy-deleted-a::SP').deletedAtMs, 3000);
 
     await a.close();
     await b.close();
@@ -486,10 +371,7 @@ void main() {
       expect(allSp(db, source).every((row) => row.deletedAtMs != null), isTrue);
       for (final engine in [db.library.engine, db.userState.engine]) {
         expect(engine.select('PRAGMA journal_mode;').single.columnAt(0), 'wal');
-        expect(
-          engine.select('PRAGMA integrity_check;').single.columnAt(0),
-          'ok',
-        );
+        expect(engine.select('PRAGMA integrity_check;').single.columnAt(0), 'ok');
         expect(engine.select('PRAGMA foreign_key_check;'), isEmpty);
       }
       expect(db.isCacheOpen, isFalse);
@@ -523,10 +405,7 @@ void main() {
       db = KonataDatabaseBundle.openInMemory();
       prefs = ScopedPrefsStore(db.userState);
       secureStorage = InMemorySecureStorage();
-      repo = WebDavSyncConfigRepository(
-        scopedPrefs: prefs,
-        secureStorage: secureStorage,
-      );
+      repo = WebDavSyncConfigRepository(scopedPrefs: prefs, secureStorage: secureStorage);
     });
 
     tearDown(() async {
@@ -536,10 +415,7 @@ void main() {
     for (final afterMutation in [false, true]) {
       test('安全存储写入异常不提交新地址或替换已生效凭据：$afterMutation', () async {
         final vault = _WriteFaultVault();
-        final repository = WebDavSyncConfigRepository(
-          scopedPrefs: prefs,
-          secureStorage: vault,
-        );
+        final repository = WebDavSyncConfigRepository(scopedPrefs: prefs, secureStorage: vault);
         const original = WebDavSyncConfig(
           enabled: true,
           baseUrl: 'https://dav.example.com/old',
@@ -562,28 +438,19 @@ void main() {
             isA<WebDavConfigSaveException>().having(
               (e) => e.toString(),
               '脱敏提示',
-              allOf(
-                contains('保存失败'),
-                isNot(contains('fixture-native-write-detail')),
-              ),
+              allOf(contains('保存失败'), isNot(contains('fixture-native-write-detail'))),
             ),
           ),
         );
         expect(db.userState.scopedPrefs.findByNamespace('sync_webdav'), before);
-        final reopened = WebDavSyncConfigRepository(
-          scopedPrefs: prefs,
-          secureStorage: vault,
-        );
+        final reopened = WebDavSyncConfigRepository(scopedPrefs: prefs, secureStorage: vault);
         final loaded = await reopened.load();
         expect(loaded.baseUrl, original.baseUrl);
         expect(loaded.username, original.username);
         expect(loaded.password, original.password);
-        expect(
-          (await vault.readAllWithPrefix(
-            WebDavSyncConfigRepository.passwordSecretKey,
-          )).values,
-          ['old-fixture-secret'],
-        );
+        expect((await vault.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey)).values, [
+          'old-fixture-secret',
+        ]);
       });
     }
 
@@ -596,21 +463,14 @@ void main() {
       );
       await repo.save(original);
       final before = db.userState.scopedPrefs.findByNamespace('sync_webdav');
-      final secrets = await secureStorage.readAllWithPrefix(
-        WebDavSyncConfigRepository.passwordSecretKey,
-      );
+      final secrets = await secureStorage.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey);
       db.userState.engine.runTransaction((tx) {
         tx.execute(
           "CREATE TRIGGER fail_webdav_prefs BEFORE UPDATE ON scoped_prefs WHEN NEW.namespace = 'sync_webdav' BEGIN SELECT RAISE(ABORT, 'fixture-db-commit-error'); END;",
         );
       });
       await expectLater(
-        repo.save(
-          original.copyWith(
-            baseUrl: 'https://other.example.com/new',
-            password: 'new-fixture-secret',
-          ),
-        ),
+        repo.save(original.copyWith(baseUrl: 'https://other.example.com/new', password: 'new-fixture-secret')),
         throwsA(
           isA<WebDavConfigSaveException>().having(
             (e) => e.toString(),
@@ -620,12 +480,7 @@ void main() {
         ),
       );
       expect(db.userState.scopedPrefs.findByNamespace('sync_webdav'), before);
-      expect(
-        await secureStorage.readAllWithPrefix(
-          WebDavSyncConfigRepository.passwordSecretKey,
-        ),
-        secrets,
-      );
+      expect(await secureStorage.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey), secrets);
       expect((await repo.load()).password, original.password);
       expect((await repo.load()).baseUrl, original.baseUrl);
     });
@@ -661,23 +516,15 @@ void main() {
       expect(payload['autoSyncOnStartup'], isNull);
       expect(await secureStorage.read(oldKey), isNull);
       final active = payload['credentialKey'] as String;
-      expect(await secureStorage.readAllWithPrefix(oldKey), {
-        active: 'legacy-fixture-secret',
-      });
+      expect(await secureStorage.readAllWithPrefix(oldKey), {active: 'legacy-fixture-secret'});
       expect((await repo.load()).password, old.password);
       await secureStorage.delete(active);
-      await expectLater(
-        repo.load(),
-        throwsA(isA<WebDavCredentialReadException>()),
-      );
+      await expectLater(repo.load(), throwsA(isA<WebDavCredentialReadException>()));
     });
 
     test('发布后旧密码清理失败可在重新读取时恢复，不返回混合配置', () async {
       final vault = _WriteFaultVault();
-      final repository = WebDavSyncConfigRepository(
-        scopedPrefs: prefs,
-        secureStorage: vault,
-      );
+      final repository = WebDavSyncConfigRepository(scopedPrefs: prefs, secureStorage: vault);
       const old = WebDavSyncConfig(
         enabled: true,
         baseUrl: 'https://dav.example.com/old',
@@ -685,74 +532,40 @@ void main() {
       );
       await repository.save(old);
       final original = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
-      final oldKey =
-          (jsonDecode(original.payloadJson) as Map)['credentialKey'] as String;
+      final oldKey = (jsonDecode(original.payloadJson) as Map)['credentialKey'] as String;
       vault.failDelete = true;
       await expectLater(
-        repository.save(
-          old.copyWith(
-            baseUrl: 'https://other.example.com/new',
-            password: 'new-fixture-secret',
-          ),
-        ),
-        throwsA(
-          isA<WebDavConfigSaveException>().having(
-            (e) => e.requiresReload,
-            '需重新读取',
-            true,
-          ),
-        ),
+        repository.save(old.copyWith(baseUrl: 'https://other.example.com/new', password: 'new-fixture-secret')),
+        throwsA(isA<WebDavConfigSaveException>().having((e) => e.requiresReload, '需重新读取', true)),
       );
-      final committed = db.userState.scopedPrefs.findByNamespace(
-        'sync_webdav',
-      )!;
+      final committed = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
       final payload = jsonDecode(committed.payloadJson) as Map;
       final newKey = payload['credentialKey'] as String;
       expect(payload['retiredKey'], oldKey);
       expect(newKey, isNot(oldKey));
       expect(await vault.read(newKey), 'new-fixture-secret');
-      final reopened = WebDavSyncConfigRepository(
-        scopedPrefs: prefs,
-        secureStorage: vault,
-      );
-      await expectLater(
-        reopened.load(),
-        throwsA(isA<WebDavConfigSaveException>()),
-      );
+      final reopened = WebDavSyncConfigRepository(scopedPrefs: prefs, secureStorage: vault);
+      await expectLater(reopened.load(), throwsA(isA<WebDavConfigSaveException>()));
       vault.failDelete = false;
       final loaded = await reopened.load();
       expect(loaded.baseUrl, 'https://other.example.com/new');
       expect(loaded.password, 'new-fixture-secret');
-      expect(
-        await vault.readAllWithPrefix(
-          WebDavSyncConfigRepository.passwordSecretKey,
-        ),
-        {newKey: 'new-fixture-secret'},
-      );
+      expect(await vault.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey), {
+        newKey: 'new-fixture-secret',
+      });
       await reopened.save(loaded.copyWith(password: ''));
       expect((await reopened.load()).password, '');
-      expect(
-        await vault.readAllWithPrefix(
-          WebDavSyncConfigRepository.passwordSecretKey,
-        ),
-        isEmpty,
-      );
+      expect(await vault.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey), isEmpty);
     });
 
     test('多仓储并行保存和读取按提交顺序，密码不变时复用生效槽', () async {
-      final other = WebDavSyncConfigRepository(
-        scopedPrefs: prefs,
-        secureStorage: secureStorage,
-      );
+      final other = WebDavSyncConfigRepository(scopedPrefs: prefs, secureStorage: secureStorage);
       const first = WebDavSyncConfig(
         enabled: true,
         baseUrl: 'https://dav.example.com/a',
         password: 'first-fixture-secret',
       );
-      final second = first.copyWith(
-        baseUrl: 'https://dav.example.com/b',
-        password: 'second-fixture-secret',
-      );
+      final second = first.copyWith(baseUrl: 'https://dav.example.com/b', password: 'second-fixture-secret');
       final saveFirst = repo.save(first);
       final readFirst = other.load();
       final saveSecond = other.save(second);
@@ -765,17 +578,10 @@ void main() {
       expect(a.password, first.password);
       expect(b.baseUrl, second.baseUrl);
       expect(b.password, second.password);
-      final secrets = await secureStorage.readAllWithPrefix(
-        WebDavSyncConfigRepository.passwordSecretKey,
-      );
+      final secrets = await secureStorage.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey);
       expect(secrets.values, ['second-fixture-secret']);
       await repo.save(second.copyWith(autoSyncOnStartup: true));
-      expect(
-        await secureStorage.readAllWithPrefix(
-          WebDavSyncConfigRepository.passwordSecretKey,
-        ),
-        secrets,
-      );
+      expect(await secureStorage.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey), secrets);
     });
 
     test('损坏配置不可退回默认值或被普通保存覆盖', () async {
@@ -789,45 +595,23 @@ void main() {
       db.userState.scopedPrefs.upsert(row);
       await expectLater(repo.load(), throwsA(isA<FormatException>()));
       await expectLater(
-        repo.save(
-          const WebDavSyncConfig(
-            baseUrl: 'https://fixture.invalid/dav',
-            password: 'new-fixture-secret',
-          ),
-        ),
+        repo.save(const WebDavSyncConfig(baseUrl: 'https://fixture.invalid/dav', password: 'new-fixture-secret')),
         throwsA(isA<FormatException>()),
       );
       expect(db.userState.scopedPrefs.findByNamespace('sync_webdav'), row);
-      expect(
-        await secureStorage.readAllWithPrefix(
-          WebDavSyncConfigRepository.passwordSecretKey,
-        ),
-        isEmpty,
-      );
+      expect(await secureStorage.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey), isEmpty);
     });
 
     test('已退役且不可读的凭据不阻断健康生效配置恢复', () async {
       final vault = _WriteFaultVault();
-      final repository = WebDavSyncConfigRepository(
-        scopedPrefs: prefs,
-        secureStorage: vault,
-      );
-      const first = WebDavSyncConfig(
-        baseUrl: 'https://fixture.invalid/old',
-        password: 'old-fixture-secret',
-      );
+      final repository = WebDavSyncConfigRepository(scopedPrefs: prefs, secureStorage: vault);
+      const first = WebDavSyncConfig(baseUrl: 'https://fixture.invalid/old', password: 'old-fixture-secret');
       await repository.save(first);
       final row = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
-      final oldKey =
-          (jsonDecode(row.payloadJson) as Map)['credentialKey'] as String;
+      final oldKey = (jsonDecode(row.payloadJson) as Map)['credentialKey'] as String;
       vault.failDelete = true;
       await expectLater(
-        repository.save(
-          first.copyWith(
-            baseUrl: 'https://fixture.invalid/new',
-            password: 'new-fixture-secret',
-          ),
-        ),
+        repository.save(first.copyWith(baseUrl: 'https://fixture.invalid/new', password: 'new-fixture-secret')),
         throwsA(isA<WebDavConfigSaveException>()),
       );
       vault.failDelete = false;
@@ -840,10 +624,7 @@ void main() {
 
     test('显式恢复不可读生效密码保留原配置，失败或健康凭据时禁止覆盖', () async {
       final vault = _WriteFaultVault();
-      final repository = WebDavSyncConfigRepository(
-        scopedPrefs: prefs,
-        secureStorage: vault,
-      );
+      final repository = WebDavSyncConfigRepository(scopedPrefs: prefs, secureStorage: vault);
       const original = WebDavSyncConfig(
         enabled: true,
         baseUrl: 'https://fixture.invalid/dav',
@@ -854,21 +635,14 @@ void main() {
       );
       await repository.save(original);
       final row = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
-      final oldKey =
-          (jsonDecode(row.payloadJson) as Map)['credentialKey'] as String;
-      await expectLater(
-        repository.recoverPassword('wrong', clearPassword: false),
-        throwsA(isA<FormatException>()),
-      );
+      final oldKey = (jsonDecode(row.payloadJson) as Map)['credentialKey'] as String;
+      await expectLater(repository.recoverPassword('wrong', clearPassword: false), throwsA(isA<FormatException>()));
       vault.unreadable.add(oldKey);
       await expectLater(
         repository.save(original.copyWith(password: '')),
         throwsA(isA<WebDavCredentialReadException>()),
       );
-      await expectLater(
-        repository.recoverPassword('', clearPassword: false),
-        throwsA(isA<FormatException>()),
-      );
+      await expectLater(repository.recoverPassword('', clearPassword: false), throwsA(isA<FormatException>()));
       vault.failWrite = true;
       await expectLater(
         repository.recoverPassword('fresh', clearPassword: false),
@@ -887,8 +661,7 @@ void main() {
       expect(restored.password, 'fresh');
       expect(await vault.delegate.read(oldKey), isNull);
       final next = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
-      final nextKey =
-          (jsonDecode(next.payloadJson) as Map)['credentialKey'] as String;
+      final nextKey = (jsonDecode(next.payloadJson) as Map)['credentialKey'] as String;
       vault.unreadable.add(nextKey);
       await repository.recoverPassword('', clearPassword: true);
       final cleared = await repository.load();
@@ -909,20 +682,13 @@ void main() {
         final second = UserStateDatabase.openFile(path);
         addTearDown(second.close);
         final vault = _WriteFaultVault();
-        final repository = WebDavSyncConfigRepository(
-          scopedPrefs: ScopedPrefsStore(first),
-          secureStorage: vault,
-        );
-        const original = WebDavSyncConfig(
-          baseUrl: 'https://fixture.invalid/original',
-          password: 'old-secret',
-        );
+        final repository = WebDavSyncConfigRepository(scopedPrefs: ScopedPrefsStore(first), secureStorage: vault);
+        const original = WebDavSyncConfig(baseUrl: 'https://fixture.invalid/original', password: 'old-secret');
         await repository.save(original);
         final row = first.scopedPrefs.findByNamespace('sync_webdav')!;
         final payload = jsonDecode(row.payloadJson) as Map<String, dynamic>;
         final oldKey = payload['credentialKey'] as String;
-        const winnerKey =
-            '${WebDavSyncConfigRepository.passwordSecretKey}_v2_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+        const winnerKey = '${WebDavSyncConfigRepository.passwordSecretKey}_v2_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
         final config = payload['config'] as Map<String, dynamic>;
         config['baseUrl'] = 'https://fixture.invalid/winner';
         payload['credentialKey'] = winnerKey;
@@ -946,27 +712,13 @@ void main() {
         await expectLater(
           recovery
               ? repository.recoverPassword('loser-secret', clearPassword: false)
-              : repository.save(
-                  original.copyWith(
-                    baseUrl: 'https://fixture.invalid/loser',
-                    password: 'loser-secret',
-                  ),
-                ),
-          throwsA(
-            isA<WebDavConfigSaveException>().having(
-              (error) => error.requiresReload,
-              '要求重读',
-              isTrue,
-            ),
-          ),
+              : repository.save(original.copyWith(baseUrl: 'https://fixture.invalid/loser', password: 'loser-secret')),
+          throwsA(isA<WebDavConfigSaveException>().having((error) => error.requiresReload, '要求重读', isTrue)),
         );
         expect(first.scopedPrefs.findByNamespace('sync_webdav'), winner);
-        expect(
-          await vault.delegate.readAllWithPrefix(
-            WebDavSyncConfigRepository.passwordSecretKey,
-          ),
-          {winnerKey: 'winner-secret'},
-        );
+        expect(await vault.delegate.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey), {
+          winnerKey: 'winner-secret',
+        });
         final loaded = await repository.load();
         expect(loaded.baseUrl, 'https://fixture.invalid/winner');
         expect(loaded.password, 'winner-secret');
@@ -984,16 +736,8 @@ void main() {
       final second = UserStateDatabase.openFile(path);
       addTearDown(second.close);
       final vault = _WriteFaultVault();
-      final repository = WebDavSyncConfigRepository(
-        scopedPrefs: ScopedPrefsStore(first),
-        secureStorage: vault,
-      );
-      await repository.save(
-        const WebDavSyncConfig(
-          baseUrl: 'https://fixture.invalid/old',
-          password: 'fixture-secret',
-        ),
-      );
+      final repository = WebDavSyncConfigRepository(scopedPrefs: ScopedPrefsStore(first), secureStorage: vault);
+      await repository.save(const WebDavSyncConfig(baseUrl: 'https://fixture.invalid/old', password: 'fixture-secret'));
       final row = first.scopedPrefs.findByNamespace('sync_webdav')!;
       final payload = jsonDecode(row.payloadJson) as Map<String, dynamic>;
       final config = payload['config'] as Map<String, dynamic>;
@@ -1012,13 +756,7 @@ void main() {
       };
       await expectLater(
         repository.load(),
-        throwsA(
-          isA<WebDavConfigSaveException>().having(
-            (error) => error.requiresReload,
-            '要求重读',
-            isTrue,
-          ),
-        ),
+        throwsA(isA<WebDavConfigSaveException>().having((error) => error.requiresReload, '要求重读', isTrue)),
       );
       expect((await repository.load()).baseUrl, 'https://fixture.invalid/new');
       expect((await repository.load()).password, 'fixture-secret');
@@ -1026,21 +764,11 @@ void main() {
 
     test('恢复确认绑定原不可读版本，其他实例变更后不得覆盖新凭据', () async {
       final vault = _WriteFaultVault();
-      final repository = WebDavSyncConfigRepository(
-        scopedPrefs: prefs,
-        secureStorage: vault,
-      );
-      const original = WebDavSyncConfig(
-        baseUrl: 'https://fixture.invalid/old',
-        password: 'old-secret',
-      );
+      final repository = WebDavSyncConfigRepository(scopedPrefs: prefs, secureStorage: vault);
+      const original = WebDavSyncConfig(baseUrl: 'https://fixture.invalid/old', password: 'old-secret');
       final originalSnapshot = await repository.save(original);
-      final originalRow = db.userState.scopedPrefs.findByNamespace(
-        'sync_webdav',
-      )!;
-      final originalKey =
-          (jsonDecode(originalRow.payloadJson) as Map)['credentialKey']
-              as String;
+      final originalRow = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
+      final originalKey = (jsonDecode(originalRow.payloadJson) as Map)['credentialKey'] as String;
       vault.unreadable.add(originalKey);
       WebDavConfigRevision? failedRevision;
       try {
@@ -1050,40 +778,17 @@ void main() {
       }
       expect(failedRevision, isNotNull);
       vault.unreadable.clear();
-      await repository.save(
-        original.copyWith(
-          baseUrl: 'https://fixture.invalid/new',
-          password: 'new-secret',
-        ),
-      );
+      await repository.save(original.copyWith(baseUrl: 'https://fixture.invalid/new', password: 'new-secret'));
       final newRow = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
-      final newKey =
-          (jsonDecode(newRow.payloadJson) as Map)['credentialKey'] as String;
+      final newKey = (jsonDecode(newRow.payloadJson) as Map)['credentialKey'] as String;
       vault.unreadable.add(newKey);
-      final secrets = await vault.delegate.readAllWithPrefix(
-        WebDavSyncConfigRepository.passwordSecretKey,
-      );
+      final secrets = await vault.delegate.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey);
       await expectLater(
-        repository.recoverPassword(
-          'stale-confirmation',
-          clearPassword: false,
-          expectedRevision: failedRevision,
-        ),
-        throwsA(
-          isA<WebDavConfigSaveException>().having(
-            (error) => error.requiresReload,
-            '要求重读',
-            isTrue,
-          ),
-        ),
+        repository.recoverPassword('stale-confirmation', clearPassword: false, expectedRevision: failedRevision),
+        throwsA(isA<WebDavConfigSaveException>().having((error) => error.requiresReload, '要求重读', isTrue)),
       );
       expect(db.userState.scopedPrefs.findByNamespace('sync_webdav'), newRow);
-      expect(
-        await vault.delegate.readAllWithPrefix(
-          WebDavSyncConfigRepository.passwordSecretKey,
-        ),
-        secrets,
-      );
+      expect(await vault.delegate.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey), secrets);
       // 已加载的表单遇到损坏配置也必须进入重新读取状态。
       db.userState.scopedPrefs.upsert(
         ScopedPrefRecord(
@@ -1096,49 +801,27 @@ void main() {
       );
       await expectLater(
         repository.save(original, expectedRevision: originalSnapshot.revision),
-        throwsA(
-          isA<WebDavConfigSaveException>().having(
-            (error) => error.requiresReload,
-            '要求重读',
-            isTrue,
-          ),
-        ),
+        throwsA(isA<WebDavConfigSaveException>().having((error) => error.requiresReload, '要求重读', isTrue)),
       );
-      expect(
-        await vault.delegate.readAllWithPrefix(
-          WebDavSyncConfigRepository.passwordSecretKey,
-        ),
-        secrets,
-      );
+      expect(await vault.delegate.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey), secrets);
     });
 
     test('发布后的旧槽清理期间发生新提交，不把新地址当作本次保存结果', () async {
       final vault = _WriteFaultVault();
-      final repository = WebDavSyncConfigRepository(
-        scopedPrefs: prefs,
-        secureStorage: vault,
-      );
-      const original = WebDavSyncConfig(
-        baseUrl: 'https://fixture.invalid/old',
-        password: 'old-secret',
-      );
+      final repository = WebDavSyncConfigRepository(scopedPrefs: prefs, secureStorage: vault);
+      const original = WebDavSyncConfig(baseUrl: 'https://fixture.invalid/old', password: 'old-secret');
       await repository.save(original);
       final oldRow = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
-      final oldKey =
-          (jsonDecode(oldRow.payloadJson) as Map)['credentialKey'] as String;
+      final oldKey = (jsonDecode(oldRow.payloadJson) as Map)['credentialKey'] as String;
       vault.afterWrite = (key) async {
         vault.afterWrite = null;
         vault.beforeRead = (readKey) async {
           if (readKey != oldKey) return;
           vault.beforeRead = null;
-          final committed = db.userState.scopedPrefs.findByNamespace(
-            'sync_webdav',
-          )!;
-          final payload =
-              jsonDecode(committed.payloadJson) as Map<String, dynamic>;
+          final committed = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
+          final payload = jsonDecode(committed.payloadJson) as Map<String, dynamic>;
           expect(payload['credentialKey'], key);
-          (payload['config'] as Map)['baseUrl'] =
-              'https://fixture.invalid/winner';
+          (payload['config'] as Map)['baseUrl'] = 'https://fixture.invalid/winner';
           db.userState.scopedPrefs.upsert(
             ScopedPrefRecord(
               namespace: committed.namespace,
@@ -1152,30 +835,16 @@ void main() {
         };
       };
       await expectLater(
-        repository.save(
-          original.copyWith(
-            baseUrl: 'https://fixture.invalid/next',
-            password: 'next-secret',
-          ),
-        ),
-        throwsA(
-          isA<WebDavConfigSaveException>().having(
-            (error) => error.requiresReload,
-            '要求重读',
-            isTrue,
-          ),
-        ),
+        repository.save(original.copyWith(baseUrl: 'https://fixture.invalid/next', password: 'next-secret')),
+        throwsA(isA<WebDavConfigSaveException>().having((error) => error.requiresReload, '要求重读', isTrue)),
       );
       final active = await repository.load();
       expect(active.baseUrl, 'https://fixture.invalid/winner');
       expect(active.password, 'next-secret');
       expect(await vault.delegate.read(oldKey), isNull);
-      expect(
-        (await vault.delegate.readAllWithPrefix(
-          WebDavSyncConfigRepository.passwordSecretKey,
-        )).values,
-        ['next-secret'],
-      );
+      expect((await vault.delegate.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey)).values, [
+        'next-secret',
+      ]);
     });
 
     test('非法地址及路径保存前拒绝，不改动原偏好或安全凭据', () async {
@@ -1189,15 +858,9 @@ void main() {
       await repo.save(original);
       final before = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
       for (final input in [
-        original.copyWith(
-          baseUrl: 'https://alice:fixture-secret@dav.example.com/root',
-        ),
-        original.copyWith(
-          baseUrl: 'https://dav.example.com/root?token=fixture-secret',
-        ),
-        original.copyWith(
-          baseUrl: 'https://dav.example.com/root#fixture-secret',
-        ),
+        original.copyWith(baseUrl: 'https://alice:fixture-secret@dav.example.com/root'),
+        original.copyWith(baseUrl: 'https://dav.example.com/root?token=fixture-secret'),
+        original.copyWith(baseUrl: 'https://dav.example.com/root#fixture-secret'),
         original.copyWith(remoteDir: 'backup/../media'),
         original.copyWith(remoteDir: 'backup/%2e%2e'),
         original.copyWith(baseUrl: ''),
@@ -1205,100 +868,68 @@ void main() {
         await expectLater(
           repo.save(input.copyWith(password: 'new-secret')),
           throwsA(
-            isA<FormatException>().having(
-              (e) => e.message.toString(),
-              'message',
-              isNot(contains('fixture-secret')),
-            ),
+            isA<FormatException>().having((e) => e.message.toString(), 'message', isNot(contains('fixture-secret'))),
           ),
         );
         final after = db.userState.scopedPrefs.findByNamespace('sync_webdav')!;
         expect(after.payloadJson, before.payloadJson);
         expect(after.updatedAtMs, before.updatedAtMs);
-        expect(
-          (await secureStorage.readAllWithPrefix(
-            WebDavSyncConfigRepository.passwordSecretKey,
-          )).values,
-          ['original-secret'],
-        );
+        expect((await secureStorage.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey)).values, [
+          'original-secret',
+        ]);
       }
       await repo.save(const WebDavSyncConfig());
       expect((await repo.load()).baseUrl, isEmpty);
-      expect(
-        await secureStorage.readAllWithPrefix(
-          WebDavSyncConfigRepository.passwordSecretKey,
-        ),
-        isEmpty,
-      );
+      expect(await secureStorage.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey), isEmpty);
     });
 
-    test(
-      '将非敏感配置存 ScopedPrefsStore(sync_webdav)，密码严格隔离存 SecureStoragePort',
-      () async {
-        const input = WebDavSyncConfig(
-          enabled: true,
-          baseUrl: 'https://dav.example.com/root',
-          remoteDir: '/konata-cloud/',
-          username: 'alice',
-          password: 'super-secret-webdav-password',
-          autoSyncOnStartup: true,
-          autoSyncOnPlaybackStop: true,
-          autoSyncIntervalMinutes: 15,
-          selectedSliceIds: <String>{'prefs_slice', 'playback_history_slice'},
-        );
+    test('将非敏感配置存 ScopedPrefsStore(sync_webdav)，密码严格隔离存 SecureStoragePort', () async {
+      const input = WebDavSyncConfig(
+        enabled: true,
+        baseUrl: 'https://dav.example.com/root',
+        remoteDir: '/konata-cloud/',
+        username: 'alice',
+        password: 'super-secret-webdav-password',
+        autoSyncOnStartup: true,
+        autoSyncOnPlaybackStop: true,
+        autoSyncIntervalMinutes: 15,
+        selectedSliceIds: <String>{'prefs_slice', 'playback_history_slice'},
+      );
 
-        await repo.save(input, sourceDeviceId: 'dev-win');
+      await repo.save(input, sourceDeviceId: 'dev-win');
 
-        final rawRow = db.userState.scopedPrefs.findByNamespace('sync_webdav');
-        expect(rawRow, isNotNull);
-        expect(rawRow!.syncPolicy, SyncPolicy.deviceLocal);
-        expect(rawRow.payloadJson, contains('https://dav.example.com/root'));
-        expect(rawRow.payloadJson, contains('konata-cloud'));
-        expect(
-          rawRow.payloadJson,
-          isNot(contains('super-secret-webdav-password')),
-        );
+      final rawRow = db.userState.scopedPrefs.findByNamespace('sync_webdav');
+      expect(rawRow, isNotNull);
+      expect(rawRow!.syncPolicy, SyncPolicy.deviceLocal);
+      expect(rawRow.payloadJson, contains('https://dav.example.com/root'));
+      expect(rawRow.payloadJson, contains('konata-cloud'));
+      expect(rawRow.payloadJson, isNot(contains('super-secret-webdav-password')));
 
-        final payload = jsonDecode(rawRow.payloadJson) as Map;
-        final key = payload['credentialKey'] as String;
-        expect(rawRow.schemaVersion, 2);
-        expect(payload['enabled'], isNull);
-        expect(
-          key,
-          startsWith('${WebDavSyncConfigRepository.passwordSecretKey}_v2_'),
-        );
-        final secrets = await secureStorage.readAllWithPrefix(
-          WebDavSyncConfigRepository.passwordSecretKey,
-        );
-        expect(secrets, {key: 'super-secret-webdav-password'});
+      final payload = jsonDecode(rawRow.payloadJson) as Map;
+      final key = payload['credentialKey'] as String;
+      expect(rawRow.schemaVersion, 2);
+      expect(payload['enabled'], isNull);
+      expect(key, startsWith('${WebDavSyncConfigRepository.passwordSecretKey}_v2_'));
+      final secrets = await secureStorage.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey);
+      expect(secrets, {key: 'super-secret-webdav-password'});
 
-        final loaded = await repo.load();
-        expect(loaded.enabled, isTrue);
-        expect(loaded.baseUrl, 'https://dav.example.com/root');
-        expect(loaded.remoteDir, 'konata-cloud');
-        expect(loaded.username, 'alice');
-        expect(loaded.password, 'super-secret-webdav-password');
-        expect(loaded.autoSyncOnStartup, isTrue);
-        expect(loaded.autoSyncOnPlaybackStop, isTrue);
-        expect(loaded.autoSyncIntervalMinutes, 15);
-        expect(
-          loaded.selectedSliceIds,
-          equals(<String>{'prefs_slice', 'playback_history_slice'}),
-        );
+      final loaded = await repo.load();
+      expect(loaded.enabled, isTrue);
+      expect(loaded.baseUrl, 'https://dav.example.com/root');
+      expect(loaded.remoteDir, 'konata-cloud');
+      expect(loaded.username, 'alice');
+      expect(loaded.password, 'super-secret-webdav-password');
+      expect(loaded.autoSyncOnStartup, isTrue);
+      expect(loaded.autoSyncOnPlaybackStop, isTrue);
+      expect(loaded.autoSyncIntervalMinutes, 15);
+      expect(loaded.selectedSliceIds, equals(<String>{'prefs_slice', 'playback_history_slice'}));
 
-        // 确保 PrefsSyncSlice 绝不会将 sync_webdav 暴露至同步导出数据中。
-        final prefsSlice = PrefsSyncSlice(
-          userStateDb: db.userState,
-          scopedPrefs: prefs,
-        );
-        final exported = await prefsSlice.exportSlice(localDeviceId: 'dev-win');
-        expect(jsonEncode(exported.toJson()), isNot(contains('sync_webdav')));
-        expect(
-          jsonEncode(exported.toJson()),
-          isNot(contains('super-secret-webdav-password')),
-        );
-      },
-    );
+      // 确保 PrefsSyncSlice 绝不会将 sync_webdav 暴露至同步导出数据中。
+      final prefsSlice = PrefsSyncSlice(userStateDb: db.userState, scopedPrefs: prefs);
+      final exported = await prefsSlice.exportSlice(localDeviceId: 'dev-win');
+      expect(jsonEncode(exported.toJson()), isNot(contains('sync_webdav')));
+      expect(jsonEncode(exported.toJson()), isNot(contains('super-secret-webdav-password')));
+    });
   });
 
   group('WebDavSyncTransport & WebDavSyncCoordinator 多设备分片同步与 SHA-256 跳过', () {
@@ -1337,24 +968,14 @@ void main() {
       dbB = KonataDatabaseBundle.openInMemory();
       prefsA = ScopedPrefsStore(dbA.userState);
       prefsB = ScopedPrefsStore(dbB.userState);
-      dbA.userState.syncMeta.put(
-        SyncDeviceStore.metaKeyDeviceId,
-        'device_a',
-        updatedAtMs: 1,
-      );
-      dbB.userState.syncMeta.put(
-        SyncDeviceStore.metaKeyDeviceId,
-        'device_b',
-        updatedAtMs: 1,
-      );
+      dbA.userState.syncMeta.put(SyncDeviceStore.metaKeyDeviceId, 'device_a', updatedAtMs: 1);
+      dbB.userState.syncMeta.put(SyncDeviceStore.metaKeyDeviceId, 'device_b', updatedAtMs: 1);
       storeA = SyncDeviceStore(dbA.userState.syncMeta, nowMs: () => 5000);
       storeB = SyncDeviceStore(dbB.userState.syncMeta, nowMs: () => 6000);
       eventBusA = InMemoryDomainEventBus();
       eventBusB = InMemoryDomainEventBus();
 
-      final transport = WebDavSyncTransport(
-        clientFactory: (_) => server.createClient(),
-      );
+      final transport = WebDavSyncTransport(clientFactory: (_) => server.createClient());
       coordinatorA = WebDavSyncCoordinator(
         databases: dbA,
         scopedPrefs: prefsA,
@@ -1381,9 +1002,7 @@ void main() {
     });
 
     test('远端清单的空白、编码和格式错误分别报告，不发起写入', () async {
-      final transport = WebDavSyncTransport(
-        clientFactory: (_) => server.createClient(),
-      );
+      final transport = WebDavSyncTransport(clientFactory: (_) => server.createClient());
       const path = '/dav/konata-sync/manifest.json';
       for (final (blob, message) in [
         (utf8.encode('\ufeff\u3000\n'), '远端 manifest.json 内容为空，已终止同步'),
@@ -1394,29 +1013,16 @@ void main() {
         server.files[path] = blob;
         await expectLater(
           transport.fetchManifest(webDavConfig),
-          throwsA(
-            isA<WebDavSyncException>().having(
-              (e) => e.message,
-              '错误说明',
-              message,
-            ),
-          ),
+          throwsA(isA<WebDavSyncException>().having((e) => e.message, '错误说明', message)),
         );
       }
-      server.files[path] = utf8.encode(
-        '\ufeff${jsonEncode(const WebDavSyncManifest().toJson())}',
-      );
-      expect(
-        (await transport.fetchManifest(webDavConfig)).manifest.slices,
-        isEmpty,
-      );
+      server.files[path] = utf8.encode('\ufeff${jsonEncode(const WebDavSyncManifest().toJson())}');
+      expect((await transport.fetchManifest(webDavConfig)).manifest.slices, isEmpty);
       expect(server.countRequests('PUT'), 0);
     });
 
     test('分片及清单分块编码保持字节顺序，质询重试后可重新下载', () async {
-      final transport = WebDavSyncTransport(
-        clientFactory: (_) => server.createClient(),
-      );
+      final transport = WebDavSyncTransport(clientFactory: (_) => server.createClient());
       final payload = SyncSlicePayload(
         sliceId: PrefsSyncSlice.id,
         schemaVersion: 1,
@@ -1447,43 +1053,23 @@ void main() {
         shardPath: path,
         sha256: hash,
       );
-      await transport.uploadSliceShard(
-        config: webDavConfig,
-        watermark: watermark,
-        payload: payload,
-      );
-      final expected = utf8.encode(
-        jsonEncode({...payload.toJson(), 'sha256': hash}),
-      );
-      expect(
-        server.files['/dav/konata-sync/$path'],
-        orderedEquals(gzip.encode(expected)),
-      );
+      await transport.uploadSliceShard(config: webDavConfig, watermark: watermark, payload: payload);
+      final expected = utf8.encode(jsonEncode({...payload.toJson(), 'sha256': hash}));
+      expect(server.files['/dav/konata-sync/$path'], orderedEquals(gzip.encode(expected)));
       expect(server.countRequests('PUT', pathContains: path), 2);
       final manifest = const WebDavSyncManifest().withEntry(watermark);
       await transport.uploadManifest(
         webDavConfig,
         manifest,
-        expected: const WebDavManifestSnapshot(
-          WebDavSyncManifest(),
-          exists: false,
-        ),
+        expected: const WebDavManifestSnapshot(WebDavSyncManifest(), exists: false),
       );
-      expect(
-        server.files['/dav/konata-sync/manifest.json'],
-        orderedEquals(utf8.encode(jsonEncode(manifest.toJson()))),
-      );
-      final downloaded = await transport.downloadSliceShard(
-        webDavConfig,
-        watermark,
-      );
+      expect(server.files['/dav/konata-sync/manifest.json'], orderedEquals(utf8.encode(jsonEncode(manifest.toJson()))));
+      final downloaded = await transport.downloadSliceShard(webDavConfig, watermark);
       expect(downloaded.payload.toJson(), payload.toJson());
     });
 
     test('清单超过实际字节上限时不发送请求', () async {
-      final transport = WebDavSyncTransport(
-        clientFactory: (_) => server.createClient(),
-      );
+      final transport = WebDavSyncTransport(clientFactory: (_) => server.createClient());
       final watermark = WebDavSliceWatermark(
         sliceId: PrefsSyncSlice.id,
         deviceId: 'device_a',
@@ -1498,18 +1084,9 @@ void main() {
         transport.uploadManifest(
           webDavConfig,
           const WebDavSyncManifest().withEntry(watermark),
-          expected: const WebDavManifestSnapshot(
-            WebDavSyncManifest(),
-            exists: false,
-          ),
+          expected: const WebDavManifestSnapshot(WebDavSyncManifest(), exists: false),
         ),
-        throwsA(
-          isA<WebDavSyncException>().having(
-            (e) => e.message,
-            '错误说明',
-            '同步清单超过 4 MiB 安全上限',
-          ),
-        ),
+        throwsA(isA<WebDavSyncException>().having((e) => e.message, '错误说明', '同步清单超过 4 MiB 安全上限')),
       );
       expect(server.requestLog, isEmpty);
     });
@@ -1520,20 +1097,12 @@ void main() {
       expect(server.countRequests('PUT', pathContains: 'konata-probe-'), 6);
       expect(server.countRequests('GET', pathContains: 'konata-probe-'), 3);
       expect(server.countRequests('DELETE', pathContains: 'konata-probe-'), 2);
-      expect(
-        server.countRequests('PUT', pathContains: '/slices/konata-probe-'),
-        2,
-      );
-      expect(
-        server.countRequests('DELETE', pathContains: '/slices/konata-probe-'),
-        1,
-      );
+      expect(server.countRequests('PUT', pathContains: '/slices/konata-probe-'), 2);
+      expect(server.countRequests('DELETE', pathContains: '/slices/konata-probe-'), 1);
       server.denyWrites = true;
       await expectLater(
         coordinatorA.testConnection(webDavConfig),
-        throwsA(
-          isA<WebDavSyncException>().having((e) => e.statusCode, 'status', 405),
-        ),
+        throwsA(isA<WebDavSyncException>().having((e) => e.statusCode, 'status', 405)),
       );
       expect(server.files, isEmpty);
     });
@@ -1546,13 +1115,7 @@ void main() {
           server.requestLog.clear();
           await expectLater(
             coordinatorA.testConnection(webDavConfig),
-            throwsA(
-              isA<WebDavSyncException>().having(
-                (e) => e.statusCode,
-                'status',
-                isNull,
-              ),
-            ),
+            throwsA(isA<WebDavSyncException>().having((e) => e.statusCode, 'status', isNull)),
           );
           expect(server.files, isEmpty);
           expect(
@@ -1565,15 +1128,9 @@ void main() {
       for (final mode in ['foreign', 'conflict']) {
         server.initialProbeFailure = mode;
         server.requestLog.clear();
-        await expectLater(
-          coordinatorA.testConnection(webDavConfig),
-          throwsA(isA<WebDavSyncException>()),
-        );
+        await expectLater(coordinatorA.testConnection(webDavConfig), throwsA(isA<WebDavSyncException>()));
         expect(server.files.values.single, [1, 2, 3]);
-        expect(
-          server.countRequests('DELETE', pathContains: 'konata-probe-'),
-          0,
-        );
+        expect(server.countRequests('DELETE', pathContains: 'konata-probe-'), 0);
         server.files.clear();
       }
     });
@@ -1608,32 +1165,15 @@ void main() {
     });
 
     test('强实体标记拒绝空白、控制字符及组合标记', () {
-      for (final tag in [
-        null,
-        'W/"weak"',
-        '"a b"',
-        '"a\t"',
-        '"a"\n',
-        '"a","b"',
-        '"a\u0000"',
-        '"中文"',
-      ]) {
+      for (final tag in [null, 'W/"weak"', '"a b"', '"a\t"', '"a"\n', '"a","b"', '"a\u0000"', '"中文"']) {
         expect(
-          () => WebDavManifestSnapshot(
-            const WebDavSyncManifest(),
-            exists: true,
-            etag: tag,
-          ).requireWritable(),
+          () => WebDavManifestSnapshot(const WebDavSyncManifest(), exists: true, etag: tag).requireWritable(),
           throwsA(isA<WebDavSyncException>()),
         );
       }
       for (final tag in ['""', '"a-1:~"', '"\u0080\u00ff"']) {
         expect(
-          () => WebDavManifestSnapshot(
-            const WebDavSyncManifest(),
-            exists: true,
-            etag: tag,
-          ).requireWritable(),
+          () => WebDavManifestSnapshot(const WebDavSyncManifest(), exists: true, etag: tag).requireWritable(),
           returnsNormally,
         );
       }
@@ -1643,10 +1183,7 @@ void main() {
       server.rejectExistingShardsWith405 = true;
       await coordinatorA.testConnection(webDavConfig);
       expect(server.files, isEmpty);
-      expect(
-        server.countRequests('PUT', pathContains: '/slices/konata-probe-'),
-        2,
-      );
+      expect(server.countRequests('PUT', pathContains: '/slices/konata-probe-'), 2);
     });
 
     test('条件创建被忽略或冲突后内容被篡改时拒绝连接', () async {
@@ -1654,10 +1191,7 @@ void main() {
         server.ignoreConditionalCreate = mode == 'root';
         server.ignoreShardConditionalCreate = mode == 'shard';
         server.mutateOnConditionalCreateConflict = mode == 'mutate';
-        await expectLater(
-          coordinatorA.testConnection(webDavConfig),
-          throwsA(isA<WebDavSyncException>()),
-        );
+        await expectLater(coordinatorA.testConnection(webDavConfig), throwsA(isA<WebDavSyncException>()));
         expect(server.files, isEmpty);
         expect(server.countRequests('PUT', pathContains: 'manifest.json'), 0);
       }
@@ -1670,17 +1204,11 @@ void main() {
         server.mutateOnConditionalCreateConflict = mode == 'mutate';
         server.rejectConditionalOverwrite = mode == 'overwrite';
         server.requestLog.clear();
-        await expectLater(
-          coordinatorA.syncNow(webDavConfig),
-          throwsA(isA<WebDavSyncException>()),
-        );
+        await expectLater(coordinatorA.syncNow(webDavConfig), throwsA(isA<WebDavSyncException>()));
         expect(server.files, isEmpty);
         expect(server.countRequests('PUT', pathContains: 'manifest.json'), 0);
         expect(server.countRequests('PUT', pathContains: 'device_a_'), 0);
-        expect(
-          storeA.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs),
-          isNull,
-        );
+        expect(storeA.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNull);
         expect(storeA.readLocalSliceSha256('prefs_slice'), isNull);
       }
     });
@@ -1691,10 +1219,7 @@ void main() {
       prefsA.write(appearanceSlice, {'themeMode': 'dark'});
       server.ignoreShardConditionalCreate = true;
       server.requestLog.clear();
-      await expectLater(
-        coordinatorA.syncNow(webDavConfig),
-        throwsA(isA<WebDavSyncException>()),
-      );
+      await expectLater(coordinatorA.syncNow(webDavConfig), throwsA(isA<WebDavSyncException>()));
       expect(server.files, previous);
       expect(server.countRequests('PUT', pathContains: 'manifest.json'), 0);
       expect(server.countRequests('PUT', pathContains: 'device_a_'), 0);
@@ -1704,17 +1229,12 @@ void main() {
       prefsA.write(appearanceSlice, {'themeMode': 'dark'});
       await coordinatorA.syncNow(webDavConfig);
       server.requestLog.clear();
-      prefsA.write(appearanceSlice, {
-        'themeMode': 'light',
-      }, sourceDeviceId: 'device_a');
+      prefsA.write(appearanceSlice, {'themeMode': 'light'}, sourceDeviceId: 'device_a');
       final result = await coordinatorA.syncNow(webDavConfig);
       expect(result.uploadedShards, 1);
       expect(server.requestLog.length, 14);
       expect(server.countRequests('PUT', pathContains: 'manifest.json'), 1);
-      expect(
-        server.requestLog.where((r) => r.contains('konata-probe-')).length,
-        11,
-      );
+      expect(server.requestLog.where((r) => r.contains('konata-probe-')).length, 11);
       expect(server.countRequests('MKCOL'), 0);
     });
 
@@ -1724,10 +1244,7 @@ void main() {
       expect(server.countRequests('PUT', pathContains: 'konata-probe-'), 6);
       expect(server.countRequests('GET', pathContains: 'konata-probe-'), 3);
       expect(server.countRequests('DELETE', pathContains: 'konata-probe-'), 2);
-      expect(
-        server.files.keys.where((path) => path.contains('konata-probe-')),
-        isEmpty,
-      );
+      expect(server.files.keys.where((path) => path.contains('konata-probe-')), isEmpty);
       server.requestLog.clear();
       final unchanged = await coordinatorA.syncNow(webDavConfig);
       expect(unchanged.uploadedShards, 0);
@@ -1756,9 +1273,7 @@ void main() {
       server.denyShardWrites = true;
       await expectLater(
         coordinatorA.testConnection(webDavConfig),
-        throwsA(
-          isA<WebDavSyncException>().having((e) => e.statusCode, 'status', 405),
-        ),
+        throwsA(isA<WebDavSyncException>().having((e) => e.statusCode, 'status', 405)),
       );
       expect(server.files, isEmpty);
       expect(server.countRequests('PUT', pathContains: 'manifest.json'), 0);
@@ -1768,9 +1283,7 @@ void main() {
       server.rejectConditionalOverwrite = true;
       await expectLater(
         coordinatorA.testConnection(webDavConfig),
-        throwsA(
-          isA<WebDavSyncException>().having((e) => e.statusCode, 'status', 501),
-        ),
+        throwsA(isA<WebDavSyncException>().having((e) => e.statusCode, 'status', 501)),
       );
       expect(server.files, isEmpty);
       expect(server.countRequests('PUT', pathContains: 'manifest.json'), 0);
@@ -1794,9 +1307,7 @@ void main() {
       server.rejectProbeDelete = true;
       await expectLater(
         coordinatorA.testConnection(webDavConfig),
-        throwsA(
-          isA<WebDavSyncException>().having((e) => e.statusCode, 'status', 403),
-        ),
+        throwsA(isA<WebDavSyncException>().having((e) => e.statusCode, 'status', 403)),
       );
     });
 
@@ -1814,9 +1325,7 @@ void main() {
       final puts = server.countRequests('PUT');
       await expectLater(
         coordinatorA.testConnection(webDavConfig),
-        throwsA(
-          isA<WebDavSyncException>().having((e) => e.statusCode, 'status', 405),
-        ),
+        throwsA(isA<WebDavSyncException>().having((e) => e.statusCode, 'status', 405)),
       );
       expect(server.countRequests('PUT'), puts);
       expect(server.files, isEmpty);
@@ -1825,9 +1334,7 @@ void main() {
     test('扩展切片第二条SQL失败时双库回滚，不发布水位或完成事件，重试成功', () async {
       final extensionA = _TransactionFaultSlice(dbA);
       final extensionB = _TransactionFaultSlice(dbB);
-      final transport = WebDavSyncTransport(
-        clientFactory: (_) => server.createClient(),
-      );
+      final transport = WebDavSyncTransport(clientFactory: (_) => server.createClient());
       final a = WebDavSyncCoordinator(
         databases: dbA,
         scopedPrefs: prefsA,
@@ -1843,12 +1350,8 @@ void main() {
         extraSlices: [extensionB],
         eventBus: eventBusB,
       );
-      prefsA.write(appearanceSlice, {
-        'themeMode': 'dark',
-      }, sourceDeviceId: 'device_a');
-      dbA.library.works.upsert(
-        const WorkRecord(id: WorkId.trusted('rollback-work'), title: '远端作品'),
-      );
+      prefsA.write(appearanceSlice, {'themeMode': 'dark'}, sourceDeviceId: 'device_a');
+      dbA.library.works.upsert(const WorkRecord(id: WorkId.trusted('rollback-work'), title: '远端作品'));
       extensionA.seed();
       await a.syncNow(webDavConfig);
       final events = <DomainEvent>[];
@@ -1862,17 +1365,12 @@ void main() {
       server.requestLog.clear();
       await expectLater(
         b.syncNow(webDavConfig),
-        throwsA(
-          predicate<Object>((e) => e.toString().contains('audit second write')),
-        ),
+        throwsA(predicate<Object>((e) => e.toString().contains('audit second write'))),
       );
       await Future<void>.delayed(Duration.zero);
       expect(dbB.library.works.listVisible(), isEmpty);
       expect(prefsB.read(appearanceSlice), isEmpty);
-      expect(
-        dbB.userState.lyricUserOverrides.listAll(includeDeleted: true),
-        isEmpty,
-      );
+      expect(dbB.userState.lyricUserOverrides.listAll(includeDeleted: true), isEmpty);
       for (final slice in a.registeredSlices) {
         expect(storeB.readRemoteSliceSha256(slice.sliceId, 'device_a'), isNull);
         expect(storeB.readLocalSliceSha256(slice.sliceId), isNull);
@@ -1880,9 +1378,7 @@ void main() {
       expect(storeB.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNull);
       expect(events.whereType<SyncCompletedEvent>(), isEmpty);
       expect(server.countRequests('PUT'), 0);
-      dbB.userState.engine.runTransaction(
-        (tx) => tx.execute('DROP TRIGGER audit_fail_second;'),
-      );
+      dbB.userState.engine.runTransaction((tx) => tx.execute('DROP TRIGGER audit_fail_second;'));
       final outcome = await b.syncNow(webDavConfig);
       await Future<void>.delayed(Duration.zero);
       expect(outcome.downloadedShards, 4);
@@ -1892,12 +1388,8 @@ void main() {
       expect(events.whereType<SyncCompletedEvent>(), hasLength(1));
     });
     test('WebDAV 首次提交失败时用户库和合并水位必须回滚', () async {
-      prefsA.write(appearanceSlice, {
-        'themeMode': 'dark',
-      }, sourceDeviceId: 'device_a');
-      dbA.library.works.upsert(
-        const WorkRecord(id: WorkId.trusted('commit-fixture'), title: '隔离作品'),
-      );
+      prefsA.write(appearanceSlice, {'themeMode': 'dark'}, sourceDeviceId: 'device_a');
+      dbA.library.works.upsert(const WorkRecord(id: WorkId.trusted('commit-fixture'), title: '隔离作品'));
       await coordinatorA.syncNow(webDavConfig);
       final events = <DomainEvent>[];
       final sub = eventBusB.stream.listen(events.add);
@@ -1911,12 +1403,7 @@ void main() {
       server.requestLog.clear();
       await expectLater(
         coordinatorB.syncNow(webDavConfig),
-        throwsA(
-          predicate<Object>(
-            (error) =>
-                error.toString().contains('FOREIGN KEY constraint failed'),
-          ),
-        ),
+        throwsA(predicate<Object>((error) => error.toString().contains('FOREIGN KEY constraint failed'))),
       );
       await Future<void>.delayed(Duration.zero);
       expect(dbB.library.works.listVisible(), isEmpty);
@@ -1936,12 +1423,8 @@ void main() {
     });
 
     test('合并水位失败整轮回滚，文件库恢复后跳过已合并远端分片', () async {
-      prefsA.write(appearanceSlice, {
-        'themeMode': 'dark',
-      }, sourceDeviceId: 'device_a');
-      dbA.library.works.upsert(
-        const WorkRecord(id: WorkId.trusted('durable-fixture'), title: '恢复作品'),
-      );
+      prefsA.write(appearanceSlice, {'themeMode': 'dark'}, sourceDeviceId: 'device_a');
+      dbA.library.works.upsert(const WorkRecord(id: WorkId.trusted('durable-fixture'), title: '恢复作品'));
       await coordinatorA.syncNow(webDavConfig);
       final parent = Directory('.dart_tool/durable_webdav_fixture').absolute;
       parent.createSync(recursive: true);
@@ -1952,24 +1435,17 @@ void main() {
         await target.close();
         root.deleteSync(recursive: true);
       });
-      target.userState.syncMeta.put(
-        SyncDeviceStore.metaKeyDeviceId,
-        'device_durable_b',
-        updatedAtMs: 1,
-      );
+      target.userState.syncMeta.put(SyncDeviceStore.metaKeyDeviceId, 'device_durable_b', updatedAtMs: 1);
       final events = <DomainEvent>[];
       final sub = eventBusB.stream.listen(events.add);
       addTearDown(sub.cancel);
 
-      SyncDeviceStore store() =>
-          SyncDeviceStore(target.userState.syncMeta, nowMs: () => 6000);
+      SyncDeviceStore store() => SyncDeviceStore(target.userState.syncMeta, nowMs: () => 6000);
       WebDavSyncCoordinator coordinator() => WebDavSyncCoordinator(
         databases: target,
         scopedPrefs: ScopedPrefsStore(target.userState),
         deviceStore: store(),
-        transport: WebDavSyncTransport(
-          clientFactory: (_) => server.createClient(),
-        ),
+        transport: WebDavSyncTransport(clientFactory: (_) => server.createClient()),
         nowMs: () => 6000,
         eventBus: eventBusB,
       );
@@ -1982,19 +1458,12 @@ void main() {
       server.requestLog.clear();
       await expectLater(
         coordinator().syncNow(webDavConfig),
-        throwsA(
-          predicate<Object>(
-            (e) => e.toString().contains('fixture watermark failure'),
-          ),
-        ),
+        throwsA(predicate<Object>((e) => e.toString().contains('fixture watermark failure'))),
       );
       expect(target.library.works.listVisible(), isEmpty);
       expect(ScopedPrefsStore(target.userState).read(appearanceSlice), isEmpty);
       for (final slice in coordinatorA.registeredSlices) {
-        expect(
-          store().readRemoteSliceSha256(slice.sliceId, 'device_a'),
-          isNull,
-        );
+        expect(store().readRemoteSliceSha256(slice.sliceId, 'device_a'), isNull);
       }
       expect(server.countRequests('PUT'), 0);
       target.userState.engine.execute('DROP TRIGGER fail_watermark;');
@@ -2010,30 +1479,18 @@ void main() {
       await target.close();
       target = await KonataDatabaseBundle.openFromStorageRoot(paths);
       expect(target.library.works.listVisible().single.title, '恢复作品');
-      expect(
-        ScopedPrefsStore(target.userState).read(appearanceSlice)['themeMode'],
-        'dark',
-      );
+      expect(ScopedPrefsStore(target.userState).read(appearanceSlice)['themeMode'], 'dark');
       for (final slice in coordinatorA.registeredSlices) {
-        expect(
-          store().readRemoteSliceSha256(slice.sliceId, 'device_a'),
-          isNotNull,
-        );
+        expect(store().readRemoteSliceSha256(slice.sliceId, 'device_a'), isNotNull);
       }
       expect(store().readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNull);
-      expect(
-        target.library.engine.select('SELECT * FROM konata_pair_decision;'),
-        isEmpty,
-      );
+      expect(target.library.engine.select('SELECT * FROM konata_pair_decision;'), isEmpty);
       server.requestLog.clear();
       final outcome = await coordinator().syncNow(webDavConfig);
       expect(outcome.downloadedShards, 0);
       expect(
         server.requestLog.where(
-          (entry) =>
-              entry.startsWith('GET ') &&
-              entry.endsWith('.json.gz') &&
-              !entry.contains('konata-probe-'),
+          (entry) => entry.startsWith('GET ') && entry.endsWith('.json.gz') && !entry.contains('konata-probe-'),
         ),
         isEmpty,
       );
@@ -2065,173 +1522,121 @@ void main() {
       }
     });
 
-    test(
-      '支持 Digest 质询重放、规范目录 manifest.json + slices/*.json.gz 写入与双向合流',
-      () async {
-        // 设备 A 写入作品、本地自定义封面（应归零为 null）与观看历史，并配置 WebDAV。
-        prefsA.write(appearanceSlice, <String, Object?>{'themeMode': 'dark'});
-        final workId = WorkId('w-a');
-        final epId = EpisodeId('ep-a-1');
-        dbA.library.works.upsert(
-          WorkRecord(
-            id: workId,
-            tmdbId: 31910,
-            tmdbMediaType: TmdbMediaType.tv,
-            matchedSeason: 1,
-            title: '轻音少女',
-            posterRef: const ArtworkRef.localCustom(
-              localPath: 'photos/device_a_secret_cover.png',
-              locked: true,
-            ),
-            logoRef: const ArtworkRef.remote(
-              source: ArtworkSource.fanart,
-              uri: 'https://assets.fanart.tv/k_on_logo.png',
-            ),
-            isManualLocked: true,
-            updatedAtMs: 4000,
-            sourceDeviceId: 'device_a',
-          ),
-        );
-        dbA.library.episodes.upsert(
-          EpisodeRecord(
-            id: epId,
-            workId: workId,
-            seasonNumber: 1,
-            episodeNumber: 1,
-            title: '废部！',
-            updatedAtMs: 4000,
-          ),
-        );
-        dbA.userState.playbackRecords.upsert(
-          PlaybackRecordEntity(
-            id: '${workId.value}::${epId.value}',
-            canonicalKey: 'tmdb:tv:31910:s1::s1::e1',
-            workId: workId,
-            episodeId: epId,
-            variantId: VariantId('var-a-1'),
-            seasonNumber: 1,
-            episodeNumber: 1,
-            episodeTitle: '废部！',
-            sourceKind: MediaSourceKind.local,
-            playedAtMs: 4500,
-            positionSeconds: 820,
-            durationSeconds: 1440,
-            isCompleted: false,
-            updatedAtMs: 4500,
-            sourceDeviceId: 'device_a',
-          ),
-        );
+    test('支持 Digest 质询重放、规范目录 manifest.json + slices/*.json.gz 写入与双向合流', () async {
+      // 设备 A 写入作品、本地自定义封面（应归零为 null）与观看历史，并配置 WebDAV。
+      prefsA.write(appearanceSlice, <String, Object?>{'themeMode': 'dark'});
+      final workId = WorkId('w-a');
+      final epId = EpisodeId('ep-a-1');
+      dbA.library.works.upsert(
+        WorkRecord(
+          id: workId,
+          tmdbId: 31910,
+          tmdbMediaType: TmdbMediaType.tv,
+          matchedSeason: 1,
+          title: '轻音少女',
+          posterRef: const ArtworkRef.localCustom(localPath: 'photos/device_a_secret_cover.png', locked: true),
+          logoRef: const ArtworkRef.remote(source: ArtworkSource.fanart, uri: 'https://assets.fanart.tv/k_on_logo.png'),
+          isManualLocked: true,
+          updatedAtMs: 4000,
+          sourceDeviceId: 'device_a',
+        ),
+      );
+      dbA.library.episodes.upsert(
+        EpisodeRecord(id: epId, workId: workId, seasonNumber: 1, episodeNumber: 1, title: '废部！', updatedAtMs: 4000),
+      );
+      dbA.userState.playbackRecords.upsert(
+        PlaybackRecordEntity(
+          id: '${workId.value}::${epId.value}',
+          canonicalKey: 'tmdb:tv:31910:s1::s1::e1',
+          workId: workId,
+          episodeId: epId,
+          variantId: VariantId('var-a-1'),
+          seasonNumber: 1,
+          episodeNumber: 1,
+          episodeTitle: '废部！',
+          sourceKind: MediaSourceKind.local,
+          playedAtMs: 4500,
+          positionSeconds: 820,
+          durationSeconds: 1440,
+          isCompleted: false,
+          updatedAtMs: 4500,
+          sourceDeviceId: 'device_a',
+        ),
+      );
 
-        final outcomeA = await coordinatorA.syncNow(webDavConfig);
-        expect(outcomeA.uploadedShards, 3);
-        expect(outcomeA.downloadedShards, 0);
+      final outcomeA = await coordinatorA.syncNow(webDavConfig);
+      expect(outcomeA.uploadedShards, 3);
+      expect(outcomeA.downloadedShards, 0);
 
-        // 检验远端目录路径、文件清单及严格零凭据/零本地自定义路径泄露。
-        expect(
-          server.files.containsKey('/dav/konata-sync/manifest.json'),
-          isTrue,
-        );
-        expect(
-          server.files.keys.any(
-            (path) =>
-                path.startsWith(
-                  '/dav/konata-sync/slices/prefs_slice_device_a_',
-                ) &&
-                path.endsWith('.json.gz'),
-          ),
-          isTrue,
-        );
-        expect(
-          server.files.keys.any(
-            (path) =>
-                path.startsWith(
-                  '/dav/konata-sync/slices/playback_history_slice_device_a_',
-                ) &&
-                path.endsWith('.json.gz'),
-          ),
-          isTrue,
-        );
-        expect(
-          server.files.keys.any(
-            (path) =>
-                path.startsWith(
-                  '/dav/konata-sync/slices/library_catalog_slice_device_a_',
-                ) &&
-                path.endsWith('.json.gz'),
-          ),
-          isTrue,
-        );
+      // 检验远端目录路径、文件清单及严格零凭据/零本地自定义路径泄露。
+      expect(server.files.containsKey('/dav/konata-sync/manifest.json'), isTrue);
+      expect(
+        server.files.keys.any(
+          (path) => path.startsWith('/dav/konata-sync/slices/prefs_slice_device_a_') && path.endsWith('.json.gz'),
+        ),
+        isTrue,
+      );
+      expect(
+        server.files.keys.any(
+          (path) =>
+              path.startsWith('/dav/konata-sync/slices/playback_history_slice_device_a_') && path.endsWith('.json.gz'),
+        ),
+        isTrue,
+      );
+      expect(
+        server.files.keys.any(
+          (path) =>
+              path.startsWith('/dav/konata-sync/slices/library_catalog_slice_device_a_') && path.endsWith('.json.gz'),
+        ),
+        isTrue,
+      );
 
-        for (final entry in server.files.entries) {
-          final content = entry.key.endsWith('.gz')
-              ? utf8.decode(gzip.decode(entry.value))
-              : utf8.decode(entry.value);
-          expect(content, isNot(contains('app-secret-password')));
-          expect(content, isNot(contains('device_a_secret_cover.png')));
-        }
+      for (final entry in server.files.entries) {
+        final content = entry.key.endsWith('.gz') ? utf8.decode(gzip.decode(entry.value)) : utf8.decode(entry.value);
+        expect(content, isNot(contains('app-secret-password')));
+        expect(content, isNot(contains('device_a_secret_cover.png')));
+      }
 
-        // 设备 B 执行同步，监听 SyncCompletedEvent 并验证三切片均正确合流落盘。
-        final eventsB = <DomainEvent>[];
-        final subB = eventBusB.stream.listen(eventsB.add);
-        addTearDown(subB.cancel);
+      // 设备 B 执行同步，监听 SyncCompletedEvent 并验证三切片均正确合流落盘。
+      final eventsB = <DomainEvent>[];
+      final subB = eventBusB.stream.listen(eventsB.add);
+      addTearDown(subB.cancel);
 
-        final outcomeB = await coordinatorB.syncNow(webDavConfig);
-        await Future<void>.delayed(Duration.zero);
+      final outcomeB = await coordinatorB.syncNow(webDavConfig);
+      await Future<void>.delayed(Duration.zero);
 
-        expect(outcomeB.downloadedShards, 3);
-        expect(outcomeB.uploadedShards, 3);
-        expect(
-          outcomeB.updatedSliceIds,
-          equals(<String>{
-            'prefs_slice',
-            'playback_history_slice',
-            'library_catalog_slice',
-          }),
-        );
-        expect(prefsB.read(appearanceSlice)['themeMode'], 'dark');
-        final syncedWorkB = dbB.library.works.listVisible().single;
-        expect(syncedWorkB.title, '轻音少女');
-        expect(syncedWorkB.posterRef, isNull);
-        expect(
-          (syncedWorkB.logoRef! as RemoteArtworkRef).uri,
-          'https://assets.fanart.tv/k_on_logo.png',
-        );
-        expect(syncedWorkB.isManualLocked, isTrue);
-        expect(
-          dbB.userState.playbackRecords
-              .listAllWithTombstones()
-              .where((r) => !r.isDeleted)
-              .single
-              .positionSeconds,
-          820,
-        );
+      expect(outcomeB.downloadedShards, 3);
+      expect(outcomeB.uploadedShards, 3);
+      expect(
+        outcomeB.updatedSliceIds,
+        equals(<String>{'prefs_slice', 'playback_history_slice', 'library_catalog_slice'}),
+      );
+      expect(prefsB.read(appearanceSlice)['themeMode'], 'dark');
+      final syncedWorkB = dbB.library.works.listVisible().single;
+      expect(syncedWorkB.title, '轻音少女');
+      expect(syncedWorkB.posterRef, isNull);
+      expect((syncedWorkB.logoRef! as RemoteArtworkRef).uri, 'https://assets.fanart.tv/k_on_logo.png');
+      expect(syncedWorkB.isManualLocked, isTrue);
+      expect(
+        dbB.userState.playbackRecords.listAllWithTombstones().where((r) => !r.isDeleted).single.positionSeconds,
+        820,
+      );
 
-        final syncCompletedB = eventsB.whereType<SyncCompletedEvent>().single;
-        expect(syncCompletedB.channel, SyncChannelIds.webDav);
-      },
-    );
+      final syncCompletedB = eventsB.whereType<SyncCompletedEvent>().single;
+      expect(syncCompletedB.channel, SyncChannelIds.webDav);
+    });
 
     test('首次同步同时发布，412 重读后保留两个设备全部水位', () async {
       server.manifestBarrier = Completer<void>();
-      await Future.wait([
-        coordinatorA.syncNow(webDavConfig),
-        coordinatorB.syncNow(webDavConfig),
-      ]);
+      await Future.wait([coordinatorA.syncNow(webDavConfig), coordinatorB.syncNow(webDavConfig)]);
       final manifest = WebDavSyncManifest.fromJson(
-        jsonDecode(utf8.decode(server.files['/dav/konata-sync/manifest.json']!))
-            as Map<String, Object?>,
+        jsonDecode(utf8.decode(server.files['/dav/konata-sync/manifest.json']!)) as Map<String, Object?>,
       );
       expect(manifest.slices.length, 6);
-      expect(manifest.slices.values.map((wm) => wm.deviceId).toSet(), {
-        'device_a',
-        'device_b',
-      });
+      expect(manifest.slices.values.map((wm) => wm.deviceId).toSet(), {'device_a', 'device_b'});
       expect(server.conflicts, 1);
       for (final wm in manifest.slices.values) {
-        expect(
-          server.files.containsKey('/dav/konata-sync/${wm.shardPath}'),
-          isTrue,
-        );
+        expect(server.files.containsKey('/dav/konata-sync/${wm.shardPath}'), isTrue);
       }
       await coordinatorA.syncNow(webDavConfig);
       await coordinatorB.syncNow(webDavConfig);
@@ -2242,26 +1647,16 @@ void main() {
       await coordinatorB.syncNow(webDavConfig);
       await coordinatorA.syncNow(webDavConfig);
       final previous = Map<String, Uint8List>.of(server.files);
-      prefsA.write(appearanceSlice, {
-        'themeMode': 'dark',
-      }, sourceDeviceId: 'device_a');
-      prefsB.write(appearanceSlice, {
-        'themeMode': 'light',
-      }, sourceDeviceId: 'device_b');
+      prefsA.write(appearanceSlice, {'themeMode': 'dark'}, sourceDeviceId: 'device_a');
+      prefsB.write(appearanceSlice, {'themeMode': 'light'}, sourceDeviceId: 'device_b');
       server.manifestBarrier = Completer<void>();
-      await Future.wait([
-        coordinatorA.syncNow(webDavConfig),
-        coordinatorB.syncNow(webDavConfig),
-      ]);
+      await Future.wait([coordinatorA.syncNow(webDavConfig), coordinatorB.syncNow(webDavConfig)]);
       expect(server.conflicts, 1);
       final manifest = WebDavSyncManifest.fromJson(
-        jsonDecode(utf8.decode(server.files['/dav/konata-sync/manifest.json']!))
-            as Map<String, Object?>,
+        jsonDecode(utf8.decode(server.files['/dav/konata-sync/manifest.json']!)) as Map<String, Object?>,
       );
       expect(manifest.slices.length, 6);
-      for (final entry in previous.entries.where(
-        (e) => e.key.endsWith('.gz'),
-      )) {
+      for (final entry in previous.entries.where((e) => e.key.endsWith('.gz'))) {
         expect(server.files[entry.key], orderedEquals(entry.value));
       }
       expect(
@@ -2282,11 +1677,7 @@ void main() {
         encode: _identityEncode,
         decode: _identityDecode,
       );
-      const baseline = {
-        'showCdTab': true,
-        'showScanTab': true,
-        'density': 'normal',
-      };
+      const baseline = {'showCdTab': true, 'showScanTab': true, 'density': 'normal'};
       for (final db in [dbA, dbB]) {
         db.userState.scopedPrefs.upsert(
           ScopedPrefRecord(
@@ -2337,52 +1728,27 @@ void main() {
         sha256: hash,
       );
       final manifest = const WebDavSyncManifest().withEntry(watermark);
-      server.files['/dav/konata-sync/manifest.json'] = Uint8List.fromList(
-        utf8.encode(jsonEncode(manifest.toJson())),
-      );
+      server.files['/dav/konata-sync/manifest.json'] = Uint8List.fromList(utf8.encode(jsonEncode(manifest.toJson())));
       server.files['/dav/konata-sync/$path'] = Uint8List.fromList(
-        gzip.encode(
-          utf8.encode(jsonEncode({...legacy.toJson(), 'sha256': hash})),
-        ),
+        gzip.encode(utf8.encode(jsonEncode({...legacy.toJson(), 'sha256': hash}))),
       );
 
-      prefsA.write(detail, {
-        ...baseline,
-        'showCdTab': false,
-        'density': 'compact',
-      }, updatedAtMs: 200);
-      prefsB.write(detail, {
-        ...baseline,
-        'showScanTab': false,
-        'density': 'wide',
-      }, updatedAtMs: 200);
-      final config = webDavConfig.copyWith(
-        selectedSliceIds: {PrefsSyncSlice.id},
-      );
+      prefsA.write(detail, {...baseline, 'showCdTab': false, 'density': 'compact'}, updatedAtMs: 200);
+      prefsB.write(detail, {...baseline, 'showScanTab': false, 'density': 'wide'}, updatedAtMs: 200);
+      final config = webDavConfig.copyWith(selectedSliceIds: {PrefsSyncSlice.id});
       await coordinatorA.syncNow(config);
       await coordinatorB.syncNow(config);
       await coordinatorA.syncNow(config);
       final repeated = await coordinatorB.syncNow(config);
       expect(repeated.uploadedShards, 0);
       for (final prefs in [prefsA, prefsB]) {
-        expect(prefs.read(detail), {
-          'showCdTab': false,
-          'showScanTab': false,
-          'density': 'wide',
-        });
+        expect(prefs.read(detail), {'showCdTab': false, 'showScanTab': false, 'density': 'wide'});
       }
       final upgraded = WebDavSyncManifest.fromJson(
-        jsonDecode(utf8.decode(server.files['/dav/konata-sync/manifest.json']!))
-            as Map<String, Object?>,
+        jsonDecode(utf8.decode(server.files['/dav/konata-sync/manifest.json']!)) as Map<String, Object?>,
       );
-      expect(
-        upgraded.findEntry(PrefsSyncSlice.id, 'device_a')?.schemaVersion,
-        2,
-      );
-      expect(
-        upgraded.findEntry(PrefsSyncSlice.id, 'device_b')?.schemaVersion,
-        2,
-      );
+      expect(upgraded.findEntry(PrefsSyncSlice.id, 'device_a')?.schemaVersion, 2);
+      expect(upgraded.findEntry(PrefsSyncSlice.id, 'device_b')?.schemaVersion, 2);
       expect(upgraded.findEntry(PrefsSyncSlice.id, 'legacy')?.schemaVersion, 1);
     });
 
@@ -2391,13 +1757,8 @@ void main() {
       server.includeEtags = false;
       server.requestLog.clear();
       final previous = Map<String, Uint8List>.of(server.files);
-      prefsA.write(appearanceSlice, {
-        'themeMode': 'light',
-      }, sourceDeviceId: 'device_a');
-      await expectLater(
-        coordinatorA.syncNow(webDavConfig),
-        throwsA(isA<WebDavSyncException>()),
-      );
+      prefsA.write(appearanceSlice, {'themeMode': 'light'}, sourceDeviceId: 'device_a');
+      await expectLater(coordinatorA.syncNow(webDavConfig), throwsA(isA<WebDavSyncException>()));
       expect(server.countRequests('PUT'), 0);
       expect(server.files, previous);
     });
@@ -2406,19 +1767,10 @@ void main() {
       server.forcedManifestConflicts = 4;
       await expectLater(
         coordinatorA.syncNow(webDavConfig),
-        throwsA(
-          isA<WebDavSyncException>().having(
-            (e) => e.statusCode,
-            'statusCode',
-            412,
-          ),
-        ),
+        throwsA(isA<WebDavSyncException>().having((e) => e.statusCode, 'statusCode', 412)),
       );
       expect(server.conflicts, 4);
-      expect(
-        server.files.containsKey('/dav/konata-sync/manifest.json'),
-        isFalse,
-      );
+      expect(server.files.containsKey('/dav/konata-sync/manifest.json'), isFalse);
       expect(storeA.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNull);
       expect(storeA.readLocalSliceSha256('prefs_slice'), isNull);
       final shards = Map<String, Uint8List>.of(server.files);
@@ -2433,10 +1785,7 @@ void main() {
 
     test('拒绝重复创建分片的服务端仅复用完整同版本内容', () async {
       server.forcedManifestConflicts = 4;
-      await expectLater(
-        coordinatorA.syncNow(webDavConfig),
-        throwsA(isA<WebDavSyncException>()),
-      );
+      await expectLater(coordinatorA.syncNow(webDavConfig), throwsA(isA<WebDavSyncException>()));
       final shards = Map<String, Uint8List>.of(server.files);
       expect(shards, hasLength(3));
       server.rejectExistingShardsWith405 = true;
@@ -2446,23 +1795,15 @@ void main() {
       server.files[damagedPath] = Uint8List.fromList([1, 2, 3]);
       await expectLater(
         coordinatorA.syncNow(webDavConfig),
-        throwsA(
-          isA<WebDavSyncException>().having((e) => e.statusCode, 'status', 405),
-        ),
+        throwsA(isA<WebDavSyncException>().having((e) => e.statusCode, 'status', 405)),
       );
       expect(storeA.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNull);
-      expect(
-        server.files.containsKey('/dav/konata-sync/manifest.json'),
-        isFalse,
-      );
+      expect(server.files.containsKey('/dav/konata-sync/manifest.json'), isFalse);
 
       // 恢复测试夹具中的正确内容，复用时原分片字节不变。
       server.files[damagedPath] = shards[damagedPath]!;
       await coordinatorA.syncNow(webDavConfig);
-      expect(
-        storeA.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs),
-        isNotNull,
-      );
+      expect(storeA.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNotNull);
       for (final entry in shards.entries) {
         expect(server.files[entry.key], orderedEquals(entry.value));
       }
@@ -2473,9 +1814,7 @@ void main() {
       server.denyWrites = true;
       await expectLater(
         coordinatorA.syncNow(webDavConfig),
-        throwsA(
-          isA<WebDavSyncException>().having((e) => e.statusCode, 'status', 405),
-        ),
+        throwsA(isA<WebDavSyncException>().having((e) => e.statusCode, 'status', 405)),
       );
       expect(server.files, isEmpty);
       expect(storeA.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNull);
@@ -2484,35 +1823,20 @@ void main() {
 
     test('同设备标识的不同会话冲突时仅一个清单发布成功', () async {
       storeB.writeMeta(SyncDeviceStore.metaKeyDeviceId, 'device_a');
-      prefsA.write(appearanceSlice, {
-        'themeMode': 'dark',
-      }, sourceDeviceId: 'device_a');
-      prefsB.write(appearanceSlice, {
-        'themeMode': 'light',
-      }, sourceDeviceId: 'device_a');
+      prefsA.write(appearanceSlice, {'themeMode': 'dark'}, sourceDeviceId: 'device_a');
+      prefsB.write(appearanceSlice, {'themeMode': 'light'}, sourceDeviceId: 'device_a');
       server.manifestBarrier = Completer<void>();
       final results = await Future.wait([
-        coordinatorA
-            .syncNow(webDavConfig)
-            .then<Object>((v) => v, onError: (Object e) => e),
-        coordinatorB
-            .syncNow(webDavConfig)
-            .then<Object>((v) => v, onError: (Object e) => e),
+        coordinatorA.syncNow(webDavConfig).then<Object>((v) => v, onError: (Object e) => e),
+        coordinatorB.syncNow(webDavConfig).then<Object>((v) => v, onError: (Object e) => e),
       ]);
       expect(results.whereType<KonataSyncOutcome>(), hasLength(1));
-      expect(
-        results.whereType<WebDavSyncException>().single.message,
-        contains('同一设备'),
-      );
+      expect(results.whereType<WebDavSyncException>().single.message, contains('同一设备'));
       final manifest = WebDavSyncManifest.fromJson(
-        jsonDecode(utf8.decode(server.files['/dav/konata-sync/manifest.json']!))
-            as Map<String, Object?>,
+        jsonDecode(utf8.decode(server.files['/dav/konata-sync/manifest.json']!)) as Map<String, Object?>,
       );
       expect(manifest.slices.length, 3);
-      expect(
-        manifest.slices.values.every((wm) => wm.deviceId == 'device_a'),
-        isTrue,
-      );
+      expect(manifest.slices.values.every((wm) => wm.deviceId == 'device_a'), isTrue);
     });
 
     test('同源重定向不得将清单和探测写入或删除移至其他资源', () async {
@@ -2525,13 +1849,7 @@ void main() {
         server.requestUris.clear();
         await expectLater(
           coordinatorA.testConnection(webDavConfig),
-          throwsA(
-            isA<WebDavSyncException>().having(
-              (e) => e.message,
-              'message',
-              contains('重定向'),
-            ),
-          ),
+          throwsA(isA<WebDavSyncException>().having((e) => e.message, 'message', contains('重定向'))),
         );
         expect(server.requestUris.any((uri) => uri.path == mediaPath), isFalse);
         expect(server.files[mediaPath], original);
@@ -2543,36 +1861,24 @@ void main() {
       final invalid = [
         webDavConfig.copyWith(remoteDir: 'backup/../media'),
         webDavConfig.copyWith(baseUrl: 'https://dav.example.com/dav/../media'),
-        webDavConfig.copyWith(
-          baseUrl: 'https://dav.example.com/dav/%2e%2e/media',
-        ),
+        webDavConfig.copyWith(baseUrl: 'https://dav.example.com/dav/%2e%2e/media'),
         webDavConfig.copyWith(baseUrl: 'https://dav.example.com/dav/%ff'),
         webDavConfig.copyWith(remoteDir: 'backup/%2e%2e/media'),
         webDavConfig.copyWith(remoteDir: 'backup/%2fmedia'),
         webDavConfig.copyWith(baseUrl: 'https://dav.example.com/dav%2fmedia'),
         webDavConfig.copyWith(baseUrl: 'https://dav.example.com/dav%5cmedia'),
-        webDavConfig.copyWith(
-          baseUrl: 'https://user:secret@dav.example.com/dav',
-        ),
-        webDavConfig.copyWith(
-          baseUrl: 'https://dav.example.com/dav?token=secret',
-        ),
+        webDavConfig.copyWith(baseUrl: 'https://user:secret@dav.example.com/dav'),
+        webDavConfig.copyWith(baseUrl: 'https://dav.example.com/dav?token=secret'),
         webDavConfig.copyWith(baseUrl: 'https://dav.example.com/dav#fragment'),
       ];
       for (final config in invalid) {
         server.requestUris.clear();
-        await expectLater(
-          coordinatorA.testConnection(config),
-          throwsA(isA<WebDavSyncException>()),
-        );
+        await expectLater(coordinatorA.testConnection(config), throwsA(isA<WebDavSyncException>()));
         expect(server.requestUris, isEmpty);
         expect(server.files, isEmpty);
       }
       final uri = WebDavSyncTransport.resolveRelativeUri(
-        webDavConfig.copyWith(
-          baseUrl: 'https://dav.example.com/共享%20资料/',
-          remoteDir: '备份/同步 文件',
-        ),
+        webDavConfig.copyWith(baseUrl: 'https://dav.example.com/共享%20资料/', remoteDir: '备份/同步 文件'),
         'manifest.json',
       );
       expect(uri.pathSegments, ['共享 资料', '备份', '同步 文件', 'manifest.json']);
@@ -2589,21 +1895,11 @@ void main() {
         server.requestUris.clear();
         await expectLater(
           coordinatorA.syncNow(webDavConfig),
-          throwsA(
-            isA<WebDavSyncException>().having(
-              (e) => e.message,
-              'message',
-              contains('重定向'),
-            ),
-          ),
+          throwsA(isA<WebDavSyncException>().having((e) => e.message, 'message', contains('重定向'))),
         );
         expect(
           server.requestUris.every(
-            (u) =>
-                u.scheme == 'https' &&
-                u.host == 'dav.example.com' &&
-                u.port == 443 &&
-                u.userInfo.isEmpty,
+            (u) => u.scheme == 'https' && u.host == 'dav.example.com' && u.port == 443 && u.userInfo.isEmpty,
           ),
           isTrue,
         );
@@ -2632,21 +1928,13 @@ void main() {
             () => http.StreamedResponse(
               stream.stream,
               200,
-              contentLength: lengthKnown
-                  ? WebDavSyncTransport.maxManifestBytes + 1
-                  : null,
+              contentLength: lengthKnown ? WebDavSyncTransport.maxManifestBytes + 1 : null,
             ),
           ),
         );
         await expectLater(
           transport.fetchManifest(webDavConfig),
-          throwsA(
-            isA<WebDavSyncException>().having(
-              (e) => e.message,
-              'message',
-              contains('4 MiB'),
-            ),
-          ),
+          throwsA(isA<WebDavSyncException>().having((e) => e.message, 'message', contains('4 MiB'))),
         );
         expect(canceled, isTrue);
       }
@@ -2661,20 +1949,13 @@ void main() {
       );
       stream.add([123]);
       final transport = WebDavSyncTransport(
-        clientFactory: (_) =>
-            _AuditStreamClient(() => http.StreamedResponse(stream.stream, 200)),
+        clientFactory: (_) => _AuditStreamClient(() => http.StreamedResponse(stream.stream, 200)),
         requestTimeout: const Duration(milliseconds: 100),
       );
       try {
         await expectLater(
           transport.fetchManifest(webDavConfig),
-          throwsA(
-            isA<WebDavSyncException>().having(
-              (e) => e.message,
-              'message',
-              contains('超时'),
-            ),
-          ),
+          throwsA(isA<WebDavSyncException>().having((e) => e.message, 'message', contains('超时'))),
         );
         expect(canceled, isTrue);
       } finally {
@@ -2685,76 +1966,44 @@ void main() {
     test('分片压缩大小与流式解压上限拒绝，目标库和远端水位不变', () async {
       await coordinatorA.syncNow(webDavConfig);
       final manifest = WebDavSyncManifest.fromJson(
-        jsonDecode(utf8.decode(server.files['/dav/konata-sync/manifest.json']!))
-            as Map<String, Object?>,
+        jsonDecode(utf8.decode(server.files['/dav/konata-sync/manifest.json']!)) as Map<String, Object?>,
       );
       final entry = manifest.findEntry(PrefsSyncSlice.id, 'device_a')!;
       final path = '/dav/konata-sync/${entry.shardPath}';
       final encoded = _AuditByteSink();
       final compressor = gzip.encoder.startChunkedConversion(encoded);
       final block = Uint8List(1024 * 1024);
-      for (
-        var i = 0;
-        i <= WebDavSyncTransport.maxDecodedShardBytes ~/ block.length;
-        i++
-      ) {
+      for (var i = 0; i <= WebDavSyncTransport.maxDecodedShardBytes ~/ block.length; i++) {
         compressor.add(block);
       }
       compressor.close();
       final bomb = encoded.bytes.takeBytes();
       expect(bomb.length, lessThan(WebDavSyncTransport.maxShardBytes));
-      for (final payload in [
-        (Uint8List(WebDavSyncTransport.maxShardBytes + 1), '32 MiB'),
-        (bomb, '128 MiB'),
-      ]) {
+      for (final payload in [(Uint8List(WebDavSyncTransport.maxShardBytes + 1), '32 MiB'), (bomb, '128 MiB')]) {
         server.files[path] = payload.$1;
         server.requestLog.clear();
         await expectLater(
           coordinatorB.syncNow(webDavConfig),
-          throwsA(
-            isA<WebDavSyncException>().having(
-              (e) => e.message,
-              'message',
-              contains(payload.$2),
-            ),
-          ),
+          throwsA(isA<WebDavSyncException>().having((e) => e.message, 'message', contains(payload.$2))),
         );
         expect(server.countRequests('PUT'), 0);
-        expect(
-          storeB.readRemoteSliceSha256(PrefsSyncSlice.id, 'device_a'),
-          isNull,
-        );
-        expect(
-          storeB.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs),
-          isNull,
-        );
+        expect(storeB.readRemoteSliceSha256(PrefsSyncSlice.id, 'device_a'), isNull);
+        expect(storeB.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNull);
         expect(dbB.library.works.listVisible(), isEmpty);
         expect(prefsB.read(appearanceSlice), isEmpty);
       }
     });
     test('当前清单含未来切片版本时在下载及合并前拒绝，水位和两库保持不变', () async {
-      prefsA.write(appearanceSlice, {
-        'themeMode': 'dark',
-      }, sourceDeviceId: 'device_a');
-      dbA.library.works.upsert(
-        const WorkRecord(id: WorkId.trusted('remote-work'), title: '远端作品'),
-      );
+      prefsA.write(appearanceSlice, {'themeMode': 'dark'}, sourceDeviceId: 'device_a');
+      dbA.library.works.upsert(const WorkRecord(id: WorkId.trusted('remote-work'), title: '远端作品'));
       await coordinatorA.syncNow(webDavConfig);
       const manifestPath = '/dav/konata-sync/manifest.json';
       final original = WebDavSyncManifest.fromJson(
-        jsonDecode(utf8.decode(server.files[manifestPath]!))
-            as Map<String, Object?>,
+        jsonDecode(utf8.decode(server.files[manifestPath]!)) as Map<String, Object?>,
       );
       final originalEntry = original.findEntry(PrefsSyncSlice.id, 'device_a')!;
       final envelope =
-          jsonDecode(
-                utf8.decode(
-                  gzip.decode(
-                    server
-                        .files['/dav/konata-sync/${originalEntry.shardPath}']!,
-                  ),
-                ),
-              )
+          jsonDecode(utf8.decode(gzip.decode(server.files['/dav/konata-sync/${originalEntry.shardPath}']!)))
               as Map<String, Object?>;
       envelope['schemaVersion'] = 99;
       final hash = SyncSanitizer.computeSliceDataSha256(
@@ -2768,9 +2017,7 @@ void main() {
         deviceId: 'device_a',
         sha256: hash,
       );
-      server.files['/dav/konata-sync/$path'] = Uint8List.fromList(
-        gzip.encode(utf8.encode(jsonEncode(envelope))),
-      );
+      server.files['/dav/konata-sync/$path'] = Uint8List.fromList(gzip.encode(utf8.encode(jsonEncode(envelope))));
       final future = original.withEntry(
         WebDavSliceWatermark(
           sliceId: PrefsSyncSlice.id,
@@ -2783,16 +2030,10 @@ void main() {
           sha256: hash,
         ),
       );
-      final bytes = Uint8List.fromList(
-        utf8.encode(jsonEncode(future.toJson())),
-      );
+      final bytes = Uint8List.fromList(utf8.encode(jsonEncode(future.toJson())));
       server.files[manifestPath] = bytes;
-      dbB.library.works.upsert(
-        const WorkRecord(id: WorkId.trusted('keep-work'), title: '本机作品'),
-      );
-      prefsB.write(appearanceSlice, {
-        'themeMode': 'light',
-      }, sourceDeviceId: 'device_b');
+      dbB.library.works.upsert(const WorkRecord(id: WorkId.trusted('keep-work'), title: '本机作品'));
+      prefsB.write(appearanceSlice, {'themeMode': 'light'}, sourceDeviceId: 'device_b');
       for (final config in [
         webDavConfig,
         webDavConfig.copyWith(selectedSliceIds: {PrefsSyncSlice.id}),
@@ -2800,66 +2041,37 @@ void main() {
         server.requestLog.clear();
         await expectLater(
           coordinatorB.syncNow(config),
-          throwsA(
-            isA<WebDavSyncException>().having(
-              (e) => e.message,
-              'message',
-              contains('版本不兼容'),
-            ),
-          ),
+          throwsA(isA<WebDavSyncException>().having((e) => e.message, 'message', contains('版本不兼容'))),
         );
         expect(server.countRequests('GET', pathContains: '/slices/'), 0);
         expect(server.countRequests('PUT'), 0);
         expect(server.files[manifestPath], orderedEquals(bytes));
-        expect(
-          storeB.readRemoteSliceSha256(PrefsSyncSlice.id, 'device_a'),
-          isNull,
-        );
-        expect(
-          storeB.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs),
-          isNull,
-        );
+        expect(storeB.readRemoteSliceSha256(PrefsSyncSlice.id, 'device_a'), isNull);
+        expect(storeB.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNull);
         expect(dbB.library.works.listVisible().single.title, '本机作品');
         expect(prefsB.read(appearanceSlice)['themeMode'], 'light');
       }
       // 降级回同一设备身份也不能用旧结构覆盖自己的未来分片。
       server.requestLog.clear();
-      await expectLater(
-        coordinatorA.syncNow(webDavConfig),
-        throwsA(isA<WebDavSyncException>()),
-      );
+      await expectLater(coordinatorA.syncNow(webDavConfig), throwsA(isA<WebDavSyncException>()));
       expect(server.countRequests('PUT'), 0);
       expect(server.files[manifestPath], orderedEquals(bytes));
     });
 
     test('分片身份不一致即使主体哈希有效也拒绝合并', () async {
-      prefsA.write(appearanceSlice, {
-        'themeMode': 'dark',
-      }, sourceDeviceId: 'device_a');
+      prefsA.write(appearanceSlice, {'themeMode': 'dark'}, sourceDeviceId: 'device_a');
       await coordinatorA.syncNow(webDavConfig);
       final manifest = WebDavSyncManifest.fromJson(
-        jsonDecode(utf8.decode(server.files['/dav/konata-sync/manifest.json']!))
-            as Map<String, Object?>,
+        jsonDecode(utf8.decode(server.files['/dav/konata-sync/manifest.json']!)) as Map<String, Object?>,
       );
-      final path =
-          '/dav/konata-sync/${manifest.findEntry('prefs_slice', 'device_a')!.shardPath}';
-      final envelope =
-          jsonDecode(utf8.decode(gzip.decode(server.files[path]!)))
-              as Map<String, Object?>;
+      final path = '/dav/konata-sync/${manifest.findEntry('prefs_slice', 'device_a')!.shardPath}';
+      final envelope = jsonDecode(utf8.decode(gzip.decode(server.files[path]!))) as Map<String, Object?>;
       envelope['sourceDeviceId'] = 'different_device';
-      server.files[path] = Uint8List.fromList(
-        gzip.encode(utf8.encode(jsonEncode(envelope))),
-      );
+      server.files[path] = Uint8List.fromList(gzip.encode(utf8.encode(jsonEncode(envelope))));
       server.requestLog.clear();
       await expectLater(
         coordinatorB.syncNow(webDavConfig),
-        throwsA(
-          isA<WebDavSyncException>().having(
-            (e) => e.message,
-            'message',
-            contains('身份'),
-          ),
-        ),
+        throwsA(isA<WebDavSyncException>().having((e) => e.message, 'message', contains('身份'))),
       );
       expect(server.countRequests('PUT'), 0);
       expect(storeB.readRemoteSliceSha256('prefs_slice', 'device_a'), isNull);
@@ -2869,30 +2081,17 @@ void main() {
     test('清单路径越界时拒绝读取非分片资源', () async {
       await coordinatorA.syncNow(webDavConfig);
       const manifestPath = '/dav/konata-sync/manifest.json';
-      final manifest =
-          jsonDecode(utf8.decode(server.files[manifestPath]!))
-              as Map<String, Object?>;
+      final manifest = jsonDecode(utf8.decode(server.files[manifestPath]!)) as Map<String, Object?>;
       final slices = manifest['slices']! as Map<String, Object?>;
       final entry = slices['prefs_slice::device_a']! as Map<String, Object?>;
       entry['shardPath'] = '../private.json';
-      server.files[manifestPath] = Uint8List.fromList(
-        utf8.encode(jsonEncode(manifest)),
-      );
+      server.files[manifestPath] = Uint8List.fromList(utf8.encode(jsonEncode(manifest)));
       server.requestLog.clear();
       await expectLater(
         coordinatorB.syncNow(webDavConfig),
-        throwsA(
-          isA<WebDavSyncException>().having(
-            (e) => e.message,
-            'message',
-            contains('路径'),
-          ),
-        ),
+        throwsA(isA<WebDavSyncException>().having((e) => e.message, 'message', contains('路径'))),
       );
-      expect(
-        server.requestLog.where((e) => e.contains('private.json')),
-        isEmpty,
-      );
+      expect(server.requestLog.where((e) => e.contains('private.json')), isEmpty);
       expect(server.countRequests('PUT'), 0);
     });
 
@@ -2911,21 +2110,13 @@ void main() {
           incoming.headers.forEach((name, values) {
             request.headers[name] = values.join(', ');
           });
-          request.bodyBytes = await incoming.fold<List<int>>(
-            <int>[],
-            (bytes, chunk) => bytes..addAll(chunk),
-          );
+          request.bodyBytes = await incoming.fold<List<int>>(<int>[], (bytes, chunk) => bytes..addAll(chunk));
           final path = incoming.uri.path;
-          final manifestPut =
-              incoming.method == 'PUT' && path.endsWith('/manifest.json');
-          if (manifestPut &&
-              before &&
-              (request.headers['authorization'] ?? '').startsWith('Digest ')) {
+          final manifestPut = incoming.method == 'PUT' && path.endsWith('/manifest.json');
+          if (manifestPut && before && (request.headers['authorization'] ?? '').startsWith('Digest ')) {
             before = false;
             failures++;
-            final socket = await incoming.response.detachSocket(
-              writeHeaders: false,
-            );
+            final socket = await incoming.response.detachSocket(writeHeaders: false);
             socket.destroy();
             return;
           }
@@ -2934,26 +2125,15 @@ void main() {
           if (manifestPut && after && result.statusCode == 201) {
             after = false;
             failures++;
-            final socket = await incoming.response.detachSocket(
-              writeHeaders: false,
-            );
+            final socket = await incoming.response.detachSocket(writeHeaders: false);
             socket.destroy();
             return;
           }
-          if (incoming.method == 'GET' &&
-              path.contains('/slices/') &&
-              result.statusCode == 200 &&
-              truncate) {
+          if (incoming.method == 'GET' && path.contains('/slices/') && result.statusCode == 200 && truncate) {
             truncate = false;
             failures++;
-            final socket = await incoming.response.detachSocket(
-              writeHeaders: false,
-            );
-            socket.add(
-              ascii.encode(
-                'HTTP/1.1 200 OK\r\nContent-Length: ${bytes.length}\r\nConnection: close\r\n\r\n',
-              ),
-            );
+            final socket = await incoming.response.detachSocket(writeHeaders: false);
+            socket.add(ascii.encode('HTTP/1.1 200 OK\r\nContent-Length: ${bytes.length}\r\nConnection: close\r\n\r\n'));
             socket.add(bytes.sublist(0, bytes.length ~/ 2));
             await socket.flush();
             await socket.close();
@@ -2987,20 +2167,14 @@ void main() {
         databases: dbA,
         scopedPrefs: prefsA,
         deviceStore: storeA,
-        transport: WebDavSyncTransport(
-          connectionPool: poolA,
-          requestTimeout: const Duration(seconds: 5),
-        ),
+        transport: WebDavSyncTransport(connectionPool: poolA, requestTimeout: const Duration(seconds: 5)),
         nowMs: () => 5000,
       );
       final b = WebDavSyncCoordinator(
         databases: dbB,
         scopedPrefs: prefsB,
         deviceStore: storeB,
-        transport: WebDavSyncTransport(
-          connectionPool: poolB,
-          requestTimeout: const Duration(seconds: 5),
-        ),
+        transport: WebDavSyncTransport(connectionPool: poolB, requestTimeout: const Duration(seconds: 5)),
         nowMs: () => 6000,
       );
       await a.testConnection(config);
@@ -3008,16 +2182,8 @@ void main() {
       expect(backend.countRequests('PUT', pathContains: 'konata-probe-'), 6);
       expect(backend.countRequests('GET', pathContains: 'konata-probe-'), 3);
       expect(backend.countRequests('DELETE', pathContains: 'konata-probe-'), 2);
-      expect(
-        backend.countRequests('PUT', pathContains: '/slices/konata-probe-'),
-        2,
-      );
-      prefsA.write(
-        appearanceSlice,
-        {'themeMode': 'dark'},
-        updatedAtMs: 4000,
-        sourceDeviceId: 'device_a',
-      );
+      expect(backend.countRequests('PUT', pathContains: '/slices/konata-probe-'), 2);
+      prefsA.write(appearanceSlice, {'themeMode': 'dark'}, updatedAtMs: 4000, sourceDeviceId: 'device_a');
       const work = WorkId.trusted('loop-work');
       const ep = EpisodeId.trusted('loop-ep');
       const variant = VariantId.trusted('loop-video');
@@ -3040,14 +2206,7 @@ void main() {
           updatedAtMs: 4000,
         ),
       );
-      dbA.library.episodes.upsert(
-        const EpisodeRecord(
-          id: ep,
-          workId: work,
-          seasonNumber: 1,
-          episodeNumber: 1,
-        ),
-      );
+      dbA.library.episodes.upsert(const EpisodeRecord(id: ep, workId: work, seasonNumber: 1, episodeNumber: 1));
       dbA.library.mediaVariants.upsert(
         const MediaVariantRecord(
           id: variant,
@@ -3060,21 +2219,20 @@ void main() {
           mappingLocked: true,
         ),
       );
-      PlaybackRecordEntity record(int position, int time, String device) =>
-          PlaybackRecordEntity(
-            id: 'loop-work::loop-ep',
-            workId: work,
-            episodeId: ep,
-            variantId: variant,
-            seasonNumber: 1,
-            episodeNumber: 1,
-            sourceKind: MediaSourceKind.webdav,
-            positionSeconds: position,
-            durationSeconds: 1440,
-            playedAtMs: time,
-            updatedAtMs: time,
-            sourceDeviceId: device,
-          );
+      PlaybackRecordEntity record(int position, int time, String device) => PlaybackRecordEntity(
+        id: 'loop-work::loop-ep',
+        workId: work,
+        episodeId: ep,
+        variantId: variant,
+        seasonNumber: 1,
+        episodeNumber: 1,
+        sourceKind: MediaSourceKind.webdav,
+        positionSeconds: position,
+        durationSeconds: 1440,
+        playedAtMs: time,
+        updatedAtMs: time,
+        sourceDeviceId: device,
+      );
       dbA.userState.playbackRecords.upsert(record(820, 4500, 'device_a'));
       const manifestPath = '/dav/konata-sync/manifest.json';
       await expectLater(a.syncNow(config), throwsA(isA<WebDavSyncException>()));
@@ -3101,17 +2259,8 @@ void main() {
       expect(failures, 3);
       expect(storeB.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNull);
       expect(dbB.library.works.listVisible().single.id, work);
-      expect(
-        dbB.library.mediaVariants.findById(variant)?.mappingLocked,
-        isTrue,
-      );
-      expect(
-        dbB.userState.playbackRecords
-            .listAllWithTombstones()
-            .single
-            .positionSeconds,
-        820,
-      );
+      expect(dbB.library.mediaVariants.findById(variant)?.mappingLocked, isTrue);
+      expect(dbB.userState.playbackRecords.listAllWithTombstones().single.positionSeconds, 820);
       expect(prefsB.read(appearanceSlice)['themeMode'], 'dark');
       final committed = Uint8List.fromList(backend.files[manifestPath]!);
       backend.requestLog.clear();
@@ -3120,27 +2269,13 @@ void main() {
       expect(retry.downloadedShards, 0);
       expect(backend.countRequests('PUT'), 0);
       expect(backend.files[manifestPath], orderedEquals(committed));
-      expect(
-        storeB.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs),
-        isNotNull,
-      );
-      prefsB.write(
-        appearanceSlice,
-        {'themeMode': 'light'},
-        updatedAtMs: 5500,
-        sourceDeviceId: 'device_b',
-      );
+      expect(storeB.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNotNull);
+      prefsB.write(appearanceSlice, {'themeMode': 'light'}, updatedAtMs: 5500, sourceDeviceId: 'device_b');
       dbB.userState.playbackRecords.upsert(record(900, 5500, 'device_b'));
       await b.syncNow(config);
       await a.syncNow(config);
       expect(prefsA.read(appearanceSlice)['themeMode'], 'light');
-      expect(
-        dbA.userState.playbackRecords
-            .listAllWithTombstones()
-            .single
-            .positionSeconds,
-        900,
-      );
+      expect(dbA.userState.playbackRecords.listAllWithTombstones().single.positionSeconds, 900);
       await b.syncNow(config);
       backend.requestLog.clear();
       final steady = await b.syncNow(config);
@@ -3168,52 +2303,34 @@ void main() {
       expect(server.countRequests('PUT', pathContains: 'manifest.json'), 0);
 
       // 仅设备 A 修改偏好切片：设备 A 应只上传 prefs_slice（1 个 PUT），设备 B 只下载 prefs_slice（1 个 GET）。
-      prefsA.write(appearanceSlice, <String, Object?>{
-        'themeMode': 'light',
-      }, sourceDeviceId: 'device_a');
+      prefsA.write(appearanceSlice, <String, Object?>{'themeMode': 'light'}, sourceDeviceId: 'device_a');
       server.requestLog.clear();
       final pushA = await coordinatorA.syncNow(webDavConfig);
       expect(pushA.uploadedShards, 1);
       expect(pushA.skippedUnchangedUploads, 2);
-      expect(
-        server.countRequests('PUT', pathContains: 'prefs_slice_device_a'),
-        1,
-      );
-      expect(
-        server.countRequests('PUT', pathContains: 'playback_history_slice'),
-        0,
-      );
+      expect(server.countRequests('PUT', pathContains: 'prefs_slice_device_a'), 1);
+      expect(server.countRequests('PUT', pathContains: 'playback_history_slice'), 0);
 
       server.requestLog.clear();
       final pullB = await coordinatorB.syncNow(webDavConfig);
       expect(pullB.downloadedShards, 1);
       expect(pullB.skippedUnchangedDownloads, 2);
-      expect(
-        server.countRequests('GET', pathContains: 'prefs_slice_device_a'),
-        1,
-      );
-      expect(
-        server.countRequests('GET', pathContains: 'library_catalog_slice'),
-        0,
-      );
+      expect(server.countRequests('GET', pathContains: 'prefs_slice_device_a'), 1);
+      expect(server.countRequests('GET', pathContains: 'library_catalog_slice'), 0);
       expect(prefsB.read(appearanceSlice)['themeMode'], 'light');
     });
   });
 }
 
 Map<String, Object?> _identityEncode(Map<String, Object?> value) => value;
-Map<String, Object?> _identityDecode(
-  Map<String, Object?> json,
-  int schemaVersion,
-) => json;
+Map<String, Object?> _identityDecode(Map<String, Object?> json, int schemaVersion) => json;
 
 final class _AuditStreamClient extends http.BaseClient {
   _AuditStreamClient(this.response);
   final http.StreamedResponse Function() response;
 
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) async =>
-      response();
+  Future<http.StreamedResponse> send(http.BaseRequest request) async => response();
 }
 
 final class _AuditByteSink implements Sink<List<int>> {
@@ -3227,8 +2344,7 @@ final class _AuditByteSink implements Sink<List<int>> {
 }
 
 /// 使用真实事务句柄的扩展切片，测试宿主回滚及失败重试。
-final class _TransactionFaultSlice
-    implements SyncSliceContributor<List<String>> {
+final class _TransactionFaultSlice implements SyncSliceContributor<List<String>> {
   _TransactionFaultSlice(this.db);
   final KonataDatabaseBundle db;
   @override
@@ -3237,12 +2353,8 @@ final class _TransactionFaultSlice
   String get displayName => '事务故障夹具';
   @override
   int get schemaVersion => 1;
-  LyricUserOverrideRecord record(String key) => LyricUserOverrideRecord(
-    overrideKey: key,
-    scope: LyricOverrideScope.track,
-    trackKey: key,
-    updatedAtMs: 1000,
-  );
+  LyricUserOverrideRecord record(String key) =>
+      LyricUserOverrideRecord(overrideKey: key, scope: LyricOverrideScope.track, trackKey: key, updatedAtMs: 1000);
   void seed() {
     for (final key in ['track::first', 'track::second']) {
       db.userState.lyricUserOverrides.upsert(record(key));
@@ -3250,31 +2362,17 @@ final class _TransactionFaultSlice
   }
 
   @override
-  Future<SyncSlicePayload> exportSlice({required String localDeviceId}) async =>
-      SyncSlicePayload(
-        sliceId: sliceId,
-        schemaVersion: 1,
-        exportedAtMs: 1000,
-        sourceDeviceId: localDeviceId,
-        data: {
-          'keys':
-              db.userState.lyricUserOverrides
-                  .listAll()
-                  .map((r) => r.overrideKey)
-                  .toList()
-                ..sort(),
-        },
-      );
+  Future<SyncSlicePayload> exportSlice({required String localDeviceId}) async => SyncSlicePayload(
+    sliceId: sliceId,
+    schemaVersion: 1,
+    exportedAtMs: 1000,
+    sourceDeviceId: localDeviceId,
+    data: {'keys': db.userState.lyricUserOverrides.listAll().map((r) => r.overrideKey).toList()..sort()},
+  );
   @override
-  SyncMergePlan<List<String>> planMerge({
-    required SyncSlicePayload local,
-    required SyncSlicePayload remote,
-  }) {
+  SyncMergePlan<List<String>> planMerge({required SyncSlicePayload local, required SyncSlicePayload remote}) {
     final old = (local.data['keys']! as List).cast<String>().toSet();
-    final next = (remote.data['keys']! as List)
-        .cast<String>()
-        .where((k) => !old.contains(k))
-        .toList();
+    final next = (remote.data['keys']! as List).cast<String>().where((k) => !old.contains(k)).toList();
     return SyncMergePlan(
       sliceId: sliceId,
       insertCount: next.length,
@@ -3286,10 +2384,7 @@ final class _TransactionFaultSlice
   }
 
   @override
-  SyncApplyCompletion applyMergePlan(
-    SyncTransactionContext tx,
-    SyncMergePlan<List<String>> plan,
-  ) {
+  SyncApplyCompletion applyMergePlan(SyncTransactionContext tx, SyncMergePlan<List<String>> plan) {
     final handle = tx.rawHandleFor('user_state')! as SqliteTransaction;
     for (final key in plan.planData) {
       db.userState.lyricUserOverrides.upsertInTx(handle, record(key));

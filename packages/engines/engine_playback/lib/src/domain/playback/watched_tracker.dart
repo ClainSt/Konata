@@ -10,8 +10,7 @@ class WatchedSegment {
   final double endSeconds;
 
   /// 区间跨度（秒）。
-  double get durationSeconds =>
-      endSeconds > startSeconds ? endSeconds - startSeconds : 0.0;
+  double get durationSeconds => endSeconds > startSeconds ? endSeconds - startSeconds : 0.0;
 }
 
 /// 观看区间并集时间线，精确剔除重复拖拽与未观看跳段，用于完播率判定。
@@ -71,10 +70,7 @@ class WatchedTimeline {
   }
 
   /// 判断有效观看时长是否已达到完播阈值（默认 `>= 85%`）。
-  bool hasReachedCompletion(
-    double totalDurationSeconds, {
-    double completionThreshold = 0.85,
-  }) {
+  bool hasReachedCompletion(double totalDurationSeconds, {double completionThreshold = 0.85}) {
     return watchedRatio(totalDurationSeconds) >= completionThreshold;
   }
 
@@ -92,10 +88,8 @@ class WatchedTimeline {
 /// 3. 播放进入最后 1%（`>= duration * 0.99`）时触发结尾复位约定，避免下次续播停在黑屏最后一秒。
 class WatchedTracker {
   /// 创建观看追踪器，可注入单调毫秒时钟便于确定性单测。
-  WatchedTracker({
-    int Function()? monotonicClockMs,
-    this.completionThreshold = 0.85,
-  }) : _clockMs = monotonicClockMs ?? _defaultMonotonicClockMs;
+  WatchedTracker({int Function()? monotonicClockMs, this.completionThreshold = 0.85})
+    : _clockMs = monotonicClockMs ?? _defaultMonotonicClockMs;
 
   static final Stopwatch _sharedStopwatch = Stopwatch()..start();
 
@@ -133,9 +127,7 @@ class WatchedTracker {
     double speed = 1.0,
   }) {
     final nowMs = _clockMs();
-    if (!positionSeconds.isFinite ||
-        !durationSeconds.isFinite ||
-        durationSeconds <= 0) {
+    if (!positionSeconds.isFinite || !durationSeconds.isFinite || durationSeconds <= 0) {
       _resetAnchor(nowMs, positionSeconds);
       return;
     }
@@ -169,8 +161,7 @@ class WatchedTracker {
     final actualDelta = positionSeconds - prevPos;
     final tolerance = jitterToleranceSeconds * clampedSpeed + 0.05;
 
-    if (actualDelta >= -0.05 &&
-        (actualDelta - expectedDelta).abs() <= tolerance) {
+    if (actualDelta >= -0.05 && (actualDelta - expectedDelta).abs() <= tolerance) {
       final segStart = prevPos < positionSeconds ? prevPos : positionSeconds;
       timeline.addSegment(segStart, positionSeconds);
     }
@@ -184,10 +175,7 @@ class WatchedTracker {
 
   /// 是否已满足自动完播条件。
   bool isCompleted(double durationSeconds) {
-    return timeline.hasReachedCompletion(
-      durationSeconds,
-      completionThreshold: completionThreshold,
-    );
+    return timeline.hasReachedCompletion(durationSeconds, completionThreshold: completionThreshold);
   }
 
   /// 当前累计有效观看占比（`0.0 ~ 1.0`）。
@@ -197,10 +185,7 @@ class WatchedTracker {
 
   /// 计算应写入数据库的历史续播秒数：
   /// 若已播放进入最后 1%（或非常接近片尾），则归零以便下次从头观看。
-  int resolvePersistedPositionSeconds({
-    required double positionSeconds,
-    required double durationSeconds,
-  }) {
+  int resolvePersistedPositionSeconds({required double positionSeconds, required double durationSeconds}) {
     if (!positionSeconds.isFinite || positionSeconds <= 0) {
       return 0;
     }

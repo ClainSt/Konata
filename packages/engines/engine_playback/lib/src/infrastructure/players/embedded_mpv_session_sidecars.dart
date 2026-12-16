@@ -2,36 +2,26 @@ part of 'embedded_mpv_session.dart';
 
 /// `EmbeddedMpvSession` 外挂字幕/音轨发现、远程字库入池、流令牌租约登记与轨道选择扩展。
 extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
-  static bool _isTextSubtitlePath(String rawPath) =>
-      KonataMediaExtensions.isTextSubtitleFile(rawPath.split('?').first);
+  static bool _isTextSubtitlePath(String rawPath) => KonataMediaExtensions.isTextSubtitleFile(rawPath.split('?').first);
 
   /// 本地同级/父级 `Fonts/` 原位只读直挂极速检测（零解压、不阻塞首帧起播）。
   Future<String?> _resolveLocalInPlaceFontsDir(String localMediaAbsPath) async {
-    final inPlace = await _fontPoolManager.resolveInPlaceSiblingFontsDir(
-      localMediaAbsPath,
-    );
+    final inPlace = await _fontPoolManager.resolveInPlaceSiblingFontsDir(localMediaAbsPath);
     return inPlace?.directoryPath;
   }
 
   /// 后台异步解包本地同级/父级 `Fonts.zip` 入单级哈希池并热更新 `sub-fonts-dir`（与视频首帧并行）。
-  Future<void> _extractLocalFontZipInBackground(
-    String localMediaAbsPath, {
-    required int generation,
-  }) async {
+  Future<void> _extractLocalFontZipInBackground(String localMediaAbsPath, {required int generation}) async {
     final trimmed = localMediaAbsPath.trim();
     if (trimmed.isEmpty || !p.isAbsolute(trimmed)) return;
     try {
       final videoDir = Directory(p.dirname(trimmed));
       if (!videoDir.existsSync()) return;
-      final parents = <Directory>[
-        videoDir,
-        if (videoDir.parent.path != videoDir.path) videoDir.parent,
-      ];
+      final parents = <Directory>[videoDir, if (videoDir.parent.path != videoDir.path) videoDir.parent];
       const directZipNames = ['Fonts.zip', 'fonts.zip', 'Font.zip', 'font.zip'];
       final candidates = <File>[
         for (final parent in parents)
-          for (final zipName in directZipNames)
-            File(p.join(parent.path, zipName)),
+          for (final zipName in directZipNames) File(p.join(parent.path, zipName)),
       ];
       final existsList = <bool>[for (final f in candidates) f.existsSync()];
       if (_disposed || generation != _loadGeneration) return;
@@ -52,11 +42,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
           applySubFontsDir(ingested.directoryPath);
           return;
         } on Object catch (e) {
-          PlaybackLogHelper.record(
-            logStore,
-            'mpv-fonts',
-            '解析本地字体压缩包 ${p.basename(candidate.path)} 失败：$e',
-          );
+          PlaybackLogHelper.record(logStore, 'mpv-fonts', '解析本地字体压缩包 ${p.basename(candidate.path)} 失败：$e');
         }
       }
     } on Object catch (e) {
@@ -64,14 +50,11 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
     }
   }
 
-  Future<_PreparedVideoMedia> _prepareMediaAndSidecars(
-    EmbeddedVideoLoadRequest request,
-  ) async {
+  Future<_PreparedVideoMedia> _prepareMediaAndSidecars(EmbeddedVideoLoadRequest request) async {
     final source = request.source;
     final variant = request.variant;
 
-    if (source == null ||
-        MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
+    if (source == null || MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
       if (source == null) {
         return (
           mediaTarget: variant.relativePath,
@@ -81,48 +64,27 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
         );
       }
 
-      final mediaAbs = PlaybackSidecarHelpers.resolveLocalSafePath(
-        source.location,
-        variant.relativePath,
-      );
+      final mediaAbs = PlaybackSidecarHelpers.resolveLocalSafePath(source.location, variant.relativePath);
       final candidates = <String>[];
       try {
-        final parentRel = SubtitleAndAudioChoices.parentDirOf(
-          variant.relativePath,
-        );
-        final entries = await PlaybackSidecarHelpers.listLocalDirectory(
-          source.location,
-          parentRel,
-        );
+        final parentRel = SourcePathRules.parentDirOf(variant.relativePath);
+        final entries = await PlaybackSidecarHelpers.listLocalDirectory(source.location, parentRel);
         for (final entry in entries) {
           if (!entry.isDirectory) {
             candidates.add(entry.relativePath);
-          } else if (SubtitleAndAudioChoices.isSidecarSubdirName(entry.name)) {
+          } else if (SourcePathRules.isSidecarSubdirName(entry.name)) {
             try {
-              final subEntries =
-                  await PlaybackSidecarHelpers.listLocalDirectory(
-                    source.location,
-                    entry.relativePath,
-                  );
+              final subEntries = await PlaybackSidecarHelpers.listLocalDirectory(source.location, entry.relativePath);
               for (final sub in subEntries) {
                 if (!sub.isDirectory) candidates.add(sub.relativePath);
               }
             } on Object catch (e) {
-              PlaybackLogHelper.record(
-                logStore,
-                'mpv-sidecar',
-                '枚举本地附属子目录 ${entry.name} 忽略：$e',
-              );
+              PlaybackLogHelper.record(logStore, 'mpv-sidecar', '枚举本地附属子目录 ${entry.name} 忽略：$e');
             }
           }
         }
       } on Object catch (e) {
-        PlaybackLogHelper.record(
-          logStore,
-          'mpv-sidecar',
-          '枚举本地同级目录失败：$e',
-          isError: true,
-        );
+        PlaybackLogHelper.record(logStore, 'mpv-sidecar', '枚举本地同级目录失败：$e', isError: true);
       }
 
       // 刚通过 listDirectory 枚举出的本地同级文件天然存在，免去逐个串行 File.exists 磁盘往返；
@@ -130,21 +92,12 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
       final discoveredSet = candidates.toSet();
       final matchedSubPaths = _matchExternalSubtitlePaths(
         videoRelativePath: variant.relativePath,
-        allSubtitleRelativePaths: <String>{
-          ...candidates,
-          ...variant.externalSubtitles,
-        }.toList(),
+        allSubtitleRelativePaths: <String>{...candidates, ...variant.externalSubtitles}.toList(),
       );
       final absSubs = <String>[];
       final unverifiedSubs = <String>[];
-      for (final rel in <String>{
-        ...matchedSubPaths,
-        ...variant.externalSubtitles,
-      }) {
-        final abs = PlaybackSidecarHelpers.resolveLocalSafePath(
-          source.location,
-          rel,
-        );
+      for (final rel in <String>{...matchedSubPaths, ...variant.externalSubtitles}) {
+        final abs = PlaybackSidecarHelpers.resolveLocalSafePath(source.location, rel);
         if (discoveredSet.contains(rel)) {
           absSubs.add(abs);
         } else {
@@ -152,30 +105,21 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
         }
       }
       if (unverifiedSubs.isNotEmpty) {
-        final existResults = <bool>[
-          for (final abs in unverifiedSubs) File(abs).existsSync(),
-        ];
+        final existResults = <bool>[for (final abs in unverifiedSubs) File(abs).existsSync()];
         for (var i = 0; i < unverifiedSubs.length; i++) {
           if (existResults[i]) absSubs.add(unverifiedSubs[i]);
         }
       }
 
-      final matchedAudioRel =
-          SubtitleAndAudioChoices.findMatchingExternalAudioPaths(
-            videoRelativePath: variant.relativePath,
-            candidatePaths: candidates,
-          );
+      final matchedAudioRel = SubtitleAndAudioChoices.findMatchingExternalAudioPaths(
+        videoRelativePath: variant.relativePath,
+        candidatePaths: candidates,
+      );
       final absAudio = <String>[
-        for (final rel in matchedAudioRel)
-          PlaybackSidecarHelpers.resolveLocalSafePath(source.location, rel),
+        for (final rel in matchedAudioRel) PlaybackSidecarHelpers.resolveLocalSafePath(source.location, rel),
       ];
 
-      return (
-        mediaTarget: mediaAbs,
-        subtitlePaths: absSubs,
-        audioTargets: absAudio,
-        streamToken: null,
-      );
+      return (mediaTarget: mediaAbs, subtitlePaths: absSubs, audioTargets: absAudio, streamToken: null);
     }
 
     // WebDAV / SMB 远程流式透传：若上层已静默预热下一集会话则直接接管零建联，否则注册主媒体流秒速 loadfile。
@@ -183,10 +127,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
     final String mainTarget;
     final prewarmedToken = request.prewarmedStreamToken;
     final prewarmedTarget = request.prewarmedMediaTarget;
-    if (prewarmedToken != null &&
-        prewarmedToken.isNotEmpty &&
-        prewarmedTarget != null &&
-        prewarmedTarget.isNotEmpty) {
+    if (prewarmedToken != null && prewarmedToken.isNotEmpty && prewarmedTarget != null && prewarmedTarget.isNotEmpty) {
       mainToken = prewarmedToken;
       mainTarget = prewarmedTarget;
     } else {
@@ -202,9 +143,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
       final byteGw = mainGw as ByteRangeReadableGateway;
       try {
         if (mainGw is PlaybackConnectionWarmupGateway) {
-          await (mainGw as PlaybackConnectionWarmupGateway).warmupPlayback(
-            variant.relativePath,
-          );
+          await (mainGw as PlaybackConnectionWarmupGateway).warmupPlayback(variant.relativePath);
         }
         if (_disposed || _closingSilenced) throw StateError('播放准备已取消');
         final mainReg = await streamBridge.registerSession(
@@ -224,9 +163,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
     }
 
     try {
-      final parentRel = SubtitleAndAudioChoices.parentDirOf(
-        variant.relativePath,
-      );
+      final parentRel = SourcePathRules.parentDirOf(variant.relativePath);
       final cachedSnapshot = _lookupDirectorySnapshot(source, parentRel);
       final cachedSubs = await streamBridge.resolveExistingCachedSubtitles(
         workId: request.workId,
@@ -247,17 +184,13 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
   }
 
   // 分类只使用闭集常量，目录和异常原文不进入诊断接口。
-  static String _remoteSubtitleDirectoryFailureKind(Object error) =>
-      switch (error) {
-        FormatException() => '格式异常',
-        StateError() => '状态异常',
-        _ => '其他异常',
-      };
+  static String _remoteSubtitleDirectoryFailureKind(Object error) => switch (error) {
+    FormatException() => '格式异常',
+    StateError() => '状态异常',
+    _ => '其他异常',
+  };
 
-  Future<void> _discoverAndAttachRemoteSidecars(
-    EmbeddedVideoLoadRequest request, {
-    required int generation,
-  }) async {
+  Future<void> _discoverAndAttachRemoteSidecars(EmbeddedVideoLoadRequest request, {required int generation}) async {
     final source = request.source;
     final variant = request.variant;
     if (_disposed ||
@@ -284,15 +217,10 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
       String? remoteFontsDirRelPath;
 
       try {
-        final parentRel = SubtitleAndAudioChoices.parentDirOf(
-          variant.relativePath,
-        );
+        final parentRel = SourcePathRules.parentDirOf(variant.relativePath);
         var snapshot = _lookupDirectorySnapshot(source, parentRel);
         if (snapshot == null || snapshot.incompleteForSimplified) {
-          final previous =
-              snapshot != null && snapshot.unscannedSubdirs.isNotEmpty
-              ? snapshot
-              : null;
+          final previous = snapshot != null && snapshot.unscannedSubdirs.isNotEmpty ? snapshot : null;
           snapshot = await _sessionDirectoryCache.readDirectory(
             source: source,
             dirRelativePath: parentRel,
@@ -303,9 +231,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
               logStore,
               'mpv-sidecar',
               previous == null ? '扫描远程字幕子目录失败' : '续扫远程字幕子目录失败',
-              context: {
-                'failureKind': _remoteSubtitleDirectoryFailureKind(error),
-              },
+              context: {'failureKind': _remoteSubtitleDirectoryFailureKind(error)},
             ),
           );
         }
@@ -346,19 +272,15 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
         gateway: byteGw,
         workId: request.workId,
         sourceId: PlaybackSidecarHelpers.subtitleCacheScope(source),
-        subtitleRelativePaths: <String>{
-          ...matchedSubPaths,
-          ...variant.externalSubtitles,
-        }.toList(),
+        subtitleRelativePaths: <String>{...matchedSubPaths, ...variant.externalSubtitles}.toList(),
         validatorsByPath: validatorsByPath,
       );
       if (_disposed || generation != _loadGeneration) return;
 
-      final matchedAudioRel =
-          SubtitleAndAudioChoices.findMatchingExternalAudioPaths(
-            videoRelativePath: variant.relativePath,
-            candidatePaths: siblingPaths,
-          );
+      final matchedAudioRel = SubtitleAndAudioChoices.findMatchingExternalAudioPaths(
+        videoRelativePath: variant.relativePath,
+        candidatePaths: siblingPaths,
+      );
       final audioUrls = <String>[];
       for (final audioRel in matchedAudioRel) {
         if (_disposed || generation != _loadGeneration) {
@@ -382,12 +304,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
           stagedAudioTokens.add(reg.token);
           audioUrls.add(reg.url.toString());
         } on Object catch (e) {
-          PlaybackLogHelper.record(
-            logStore,
-            'mpv-sidecar',
-            '注册远程外挂音轨流失败（$audioRel）：$e',
-            isError: true,
-          );
+          PlaybackLogHelper.record(logStore, 'mpv-sidecar', '注册远程外挂音轨流失败（$audioRel）：$e', isError: true);
         }
       }
 
@@ -424,10 +341,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
           maxBytes: SubtitleFontPoolManager.maxTotalExtractBytes,
           generation: generation,
         );
-        if (zipBytes != null &&
-            zipBytes.length > 22 &&
-            !_disposed &&
-            generation == _loadGeneration) {
+        if (zipBytes != null && zipBytes.length > 22 && !_disposed && generation == _loadGeneration) {
           final resolved = await _fontPoolManager.ingestFontZipBytes(zipBytes);
           applySubFontsDir(resolved.directoryPath);
           return;
@@ -448,11 +362,9 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
           if (entry.isDirectory) continue;
           if (!AssUueFontDecoder.isSupportedFontFileName(entry.name)) continue;
           if (fontBytesByName.length >= 16) break;
-          final remaining =
-              SubtitleFontPoolManager.maxTotalExtractBytes - totalBytes;
+          final remaining = SubtitleFontPoolManager.maxTotalExtractBytes - totalBytes;
           if (remaining <= 0) break;
-          final singleCap =
-              remaining < SubtitleFontPoolManager.maxSingleFontBytes
+          final singleCap = remaining < SubtitleFontPoolManager.maxSingleFontBytes
               ? remaining
               : SubtitleFontPoolManager.maxSingleFontBytes;
           final bytes = await _downloadCappedBytes(
@@ -466,20 +378,12 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
             fontBytesByName[entry.name] = bytes;
           }
         }
-        if (fontBytesByName.isNotEmpty &&
-            !_disposed &&
-            generation == _loadGeneration) {
-          final resolved = await _fontPoolManager.ingestRemoteFontFiles(
-            fontBytesByName,
-          );
+        if (fontBytesByName.isNotEmpty && !_disposed && generation == _loadGeneration) {
+          final resolved = await _fontPoolManager.ingestRemoteFontFiles(fontBytesByName);
           applySubFontsDir(resolved.directoryPath);
         }
       } on Object catch (e) {
-        PlaybackLogHelper.record(
-          logStore,
-          'mpv-fonts',
-          '拉取远程 Fonts/ 字体目录失败：$e',
-        );
+        PlaybackLogHelper.record(logStore, 'mpv-fonts', '拉取远程 Fonts/ 字体目录失败：$e');
       }
     }
   }
@@ -551,9 +455,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
       }
       if (mountedNames.contains(base)) continue;
       if (SubtitleAndAudioChoices.extensionOf(sub) == '.sub') {
-        final stem = '${sub.substring(0, sub.length - 4)}.idx'
-            .replaceAll('\\', '/')
-            .toLowerCase();
+        final stem = '${sub.substring(0, sub.length - 4)}.idx'.replaceAll('\\', '/').toLowerCase();
         if (idxStems.contains(stem)) continue;
       }
       client.command(['sub-add', sub, 'cached']);
@@ -569,10 +471,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
 
     // 基于 CrossEpisodeTrackMemory 或默认日语偏好锁定音轨。
     final refreshedTracks = client.readTrackList();
-    final chosenAudio = _trackMemory.resolveAudioTrack(
-      refreshedTracks,
-      fallback: _trackPreferences,
-    );
+    final chosenAudio = _trackMemory.resolveAudioTrack(refreshedTracks, fallback: _trackPreferences);
     if (chosenAudio != null && !chosenAudio.selected) {
       client.setPropertyInt64('aid', chosenAudio.id);
     }
@@ -580,20 +479,11 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
     // 若上层已挂载单一串行内存字幕引擎，全部文本外挂字幕与字幕选轨统一交由其原子提交；
     // 否则按偏好安全选轨（用于无控制器的底层会话测试）。
     if (onMountExternalTextSubtitles != null && pendingTextSubs.isNotEmpty) {
-      unawaited(
-        onMountExternalTextSubtitles!(
-          pendingTextSubs,
-          _trackMemory,
-          _trackPreferences,
-        ),
-      );
+      unawaited(onMountExternalTextSubtitles!(pendingTextSubs, _trackMemory, _trackPreferences));
     } else if (_trackMemory.subtitleDisabled) {
       client.setPropertyString('sid', 'no');
     } else {
-      final chosenSub = _trackMemory.resolveSubtitleTrack(
-        refreshedTracks,
-        fallback: _trackPreferences,
-      );
+      final chosenSub = _trackMemory.resolveSubtitleTrack(refreshedTracks, fallback: _trackPreferences);
       if (chosenSub != null && !chosenSub.selected) {
         client.setPropertyInt64('sid', chosenSub.id);
       }
@@ -617,14 +507,10 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
     final client = _client;
     if (client == null || client.isDisposed || !client.isInitialized) return;
     final tracks = client.readTrackList();
-    final mountedSourcePaths =
-        mountedSubtitleSourcePathsReader?.call() ?? const <int, String>{};
-    final cloudSubsetTrackIds =
-        mountedCloudSubsetTrackIdsReader?.call() ?? const <int>{};
+    final mountedSourcePaths = mountedSubtitleSourcePathsReader?.call() ?? const <int, String>{};
+    final cloudSubsetTrackIds = mountedCloudSubsetTrackIdsReader?.call() ?? const <int>{};
     final rawSid = client.getPropertyString('sid')?.trim().toLowerCase();
-    final authoritativeSid = rawSid == 'no'
-        ? 0
-        : (rawSid != null ? int.tryParse(rawSid) : null);
+    final authoritativeSid = rawSid == 'no' ? 0 : (rawSid != null ? int.tryParse(rawSid) : null);
     final subs = SubtitleAndAudioChoices.mergeSubtitles(
       mpvTracks: tracks,
       discoveredExternalPaths: _pendingExternalSubtitles,
@@ -637,17 +523,10 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
       discoveredExternalAudioPaths: _pendingExternalAudioPaths,
     );
     final chapters = client.readChapterList(
-      totalDurationSeconds: _totalDurationSeconds > 0
-          ? _totalDurationSeconds
-          : null,
+      totalDurationSeconds: _totalDurationSeconds > 0 ? _totalDurationSeconds : null,
     );
     final devices = client.readAudioDeviceList();
-    onMediaMetadataUpdated?.call(
-      subtitles: subs,
-      audioTracks: audios,
-      chapters: chapters,
-      audioDevices: devices,
-    );
+    onMediaMetadataUpdated?.call(subtitles: subs, audioTracks: audios, chapters: chapters, audioDevices: devices);
   }
 
   /// 调整外挂或内封字幕延迟（暂停态自动执行零位移精确定位以立即刷新静态帧字幕）。
@@ -664,11 +543,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
   }
 
   /// 实时更新底层 `libmpv` 的 `sub-fonts-dir` 属性（供 `Fonts.zip`、ASS `[Fonts]` 与远程字库入池联动）。
-  void applySubFontsDir(
-    String dirPath, {
-    bool isCloudSubsetOverride = false,
-    bool reloadSubtitles = false,
-  }) {
+  void applySubFontsDir(String dirPath, {bool isCloudSubsetOverride = false, bool reloadSubtitles = false}) {
     final trimmed = dirPath.trim();
     if (trimmed.isEmpty) return;
     if (!isCloudSubsetOverride) {
@@ -677,9 +552,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
     final client = _client;
     if (_disposed || client == null || client.isDisposed) return;
     final changedDir = trimmed != _activeSubFontsDir;
-    final rawSid = reloadSubtitles
-        ? client.getPropertyString('sid')?.trim()
-        : null;
+    final rawSid = reloadSubtitles ? client.getPropertyString('sid')?.trim() : null;
     final activeSid = rawSid != null ? int.tryParse(rawSid) : null;
     if (reloadSubtitles && activeSid != null && activeSid > 0) {
       // 通过同步卸载再重绑当前 sid 刷新 libass 字体扫描，严禁对 memory:// 轨道发 sub-reload。
@@ -704,11 +577,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
   void restoreBaselineSubFontsDir({bool reloadSubtitles = false}) {
     final target = baselineSubFontsDir;
     if (target.isEmpty) return;
-    applySubFontsDir(
-      target,
-      isCloudSubsetOverride: false,
-      reloadSubtitles: reloadSubtitles,
-    );
+    applySubFontsDir(target, isCloudSubsetOverride: false, reloadSubtitles: reloadSubtitles);
   }
 
   /// 同步零延迟热更新字幕字号、底部边距与 ASS 样式覆写模式（拖动滑块时 60fps 即时生效，零解复用 Seek 与磁盘抖动）。
@@ -716,11 +585,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
     _lastQualityConfig = config;
     final client = _client;
     if (_disposed || client == null || client.isDisposed) return;
-    MpvQualityProfile.applyLiveSubtitleStyleUpdate(
-      client,
-      config: config,
-      logStore: logStore,
-    );
+    MpvQualityProfile.applyLiveSubtitleStyleUpdate(client, config: config, logStore: logStore);
     if (_subtitleHudLiftPercent > 0.0) {
       _applyCurrentSubtitleHudLift(client);
     }
@@ -780,17 +645,12 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
     _emitMediaMetadataSnapshot();
   }
 
-  SubtitleDirectorySnapshot? _lookupDirectorySnapshot(
-    MediaSourceView source,
-    String dirRelativePath,
-  ) => _sessionDirectoryCache.forPlayback(
-    source,
-    dirRelativePath,
-    subtitleDirectoryIndex?.lookupDirectorySnapshot(
-      source.id.value,
-      dirRelativePath,
-    ),
-  );
+  SubtitleDirectorySnapshot? _lookupDirectorySnapshot(MediaSourceView source, String dirRelativePath) =>
+      _sessionDirectoryCache.forPlayback(
+        source,
+        dirRelativePath,
+        subtitleDirectoryIndex?.lookupDirectorySnapshot(source.id.value, dirRelativePath),
+      );
 
   List<String> _matchExternalSubtitlePaths({
     required String videoRelativePath,
@@ -798,12 +658,9 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
   }) {
     final customMatcher = externalSubtitleMatcher;
     if (customMatcher != null) {
-      return customMatcher(
-        videoRelativePath: videoRelativePath,
-        allSubtitlePaths: allSubtitleRelativePaths,
-      );
+      return customMatcher(videoRelativePath: videoRelativePath, allSubtitlePaths: allSubtitleRelativePaths);
     }
-    return PlaybackSidecarHelpers.matchSubtitlesFallback(
+    return SubtitleMatcher.matchByFileName(
       videoRelativePath: videoRelativePath,
       allSubtitlePaths: allSubtitleRelativePaths,
     );

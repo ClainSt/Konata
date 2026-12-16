@@ -13,10 +13,7 @@ import 'package:konata_storage/konata_storage.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  for (final platform in [
-    KonataPlatform.windows,
-    KonataPlatform.androidPhone,
-  ]) {
+  for (final platform in [KonataPlatform.windows, KonataPlatform.androidPhone]) {
     test('宿主双端注册云盘驱动且只在访问时加载授权', () async {
       final root = Directory.systemTemp.createTempSync('konata_cloud_host_');
       addTearDown(() => root.deleteSync(recursive: true));
@@ -33,18 +30,11 @@ void main() {
         cloudDriveRequest: (method, uri, headers, body) async {
           requests++;
           if (uri.path == '/v1/shield/captcha/init') {
-            return KonataHttpResponse.text(
-              jsonEncode({
-                'captcha_token': 'fixture-captcha',
-                'expires_in': 60,
-              }),
-            );
+            return KonataHttpResponse.text(jsonEncode({'captcha_token': 'fixture-captcha', 'expires_in': 60}));
           }
           if (uri.path == '/v1/auth/verification') {
             signInClientIds.add(headers['X-Client-Id']);
-            return KonataHttpResponse.text(
-              jsonEncode({'verification_id': 'fixture-verification'}),
-            );
+            return KonataHttpResponse.text(jsonEncode({'verification_id': 'fixture-verification'}));
           }
           final response = uri.host == 'account.guangyapan.com'
               ? <String, Object?>{
@@ -58,12 +48,7 @@ void main() {
                   'data': {
                     'total': 1,
                     'list': [
-                      {
-                        'fileId': '9876543210987654321',
-                        'fileName': '01.mkv',
-                        'resType': 1,
-                        'fileSize': 100,
-                      },
+                      {'fileId': '9876543210987654321', 'fileName': '01.mkv', 'resType': 1, 'fileSize': 100},
                     ],
                   },
                 };
@@ -79,10 +64,7 @@ void main() {
         label: '测试云盘',
         location: 'guangyapan://account_fixture/123',
       );
-      await expectLater(
-        boot.gatewayFactory.create(source),
-        throwsA(isA<SourceAccessException>()),
-      );
+      await expectLater(boot.gatewayFactory.create(source), throwsA(isA<SourceAccessException>()));
       expect(requests, 0);
       await boot.cloudDriveSessions.authorize(
         'account_fixture',
@@ -100,35 +82,19 @@ void main() {
       expect(requests, 2);
       expect(files.single.remoteFileId, '9876543210987654321');
       expect(files.single.name, '01.mkv');
-      expect(
-        (await boot.cloudDriveSessions.credentials.read(
-          'account_fixture',
-        ))!.refreshToken,
-        'fixture-rotated',
-      );
-      expect(
-        await storage.read('cloud.guangyapan.v1.account_fixture'),
-        isNotNull,
-      );
+      expect((await boot.cloudDriveSessions.credentials.read('account_fixture'))!.refreshToken, 'fixture-rotated');
+      expect(await storage.read('cloud.guangyapan.v1.account_fixture'), isNotNull);
       await boot.cloudDriveSessions.signOut('account_fixture');
       expect(await storage.read('cloud.guangyapan.v1.account_fixture'), isNull);
-      await expectLater(
-        gateway.listDirectory(''),
-        throwsA(isA<SourceAccessException>()),
-      );
+      await expectLater(gateway.listDirectory(''), throwsA(isA<SourceAccessException>()));
       expect(requests, 2);
       final providers = ProviderContainer(
         overrides: boot.toProviderOverrides(
-          navigator: HostAppNavigator(
-            navigatorKey: GlobalKey<NavigatorState>(),
-            onSwitchNavSection: (_) {},
-          ),
+          navigator: HostAppNavigator(navigatorKey: GlobalKey<NavigatorState>(), onSwitchNavSection: (_) {}),
         ),
       );
       addTearDown(providers.dispose);
-      final createSignIn = providers
-          .read(featureSourcesDependenciesProvider)
-          .createCloudSignIn;
+      final createSignIn = providers.read(featureSourcesDependenciesProvider).createCloudSignIn;
       expect(createSignIn, isNotNull);
       final signIn = createSignIn!(null);
       addTearDown(signIn.cancel);

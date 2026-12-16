@@ -29,12 +29,7 @@ void main() {
     test('扫描时核对显式条目与分集归属 $mode', () async {
       final db = openTestScrapeDatabase();
       final repo = db.repository;
-      const source = MediaSource(
-        id: 's',
-        kind: MediaSourceKind.local,
-        label: '模拟',
-        location: 'D:/模拟',
-      );
+      const source = MediaSource(id: 's', kind: MediaSourceKind.local, label: '模拟', location: 'D:/模拟');
       await repo.upsertMediaSource(source);
       final invalid = ['失效条目', '自动匹配错误响应'].contains(mode);
       final protect = ['人工保护', '保护作品资料', '已有电影数据库绑定'].contains(mode);
@@ -71,13 +66,7 @@ void main() {
       if (foreign) await repo.upsertWork(other);
       if (!loose) {
         await repo.upsertEpisode(
-          Episode(
-            id: 'ep1',
-            workId: foreign ? 'other' : 'w',
-            seasonNumber: 1,
-            episodeNumber: 1,
-            title: '银色的早晨',
-          ),
+          Episode(id: 'ep1', workId: foreign ? 'other' : 'w', seasonNumber: 1, episodeNumber: 1, title: '银色的早晨'),
         );
       }
       await repo.upsertMediaVariant(
@@ -93,9 +82,7 @@ void main() {
         ),
       );
       if (broken) {
-        db.bundle.library.engine.execute(
-          "UPDATE episodes SET deleted_at_ms=1 WHERE id='ep1'",
-        );
+        db.bundle.library.engine.execute("UPDATE episodes SET deleted_at_ms=1 WHERE id='ep1'");
       }
       final gateway = ControlledScanGateway()..entered.complete('');
       gateway.again = (root) async => [
@@ -111,11 +98,7 @@ void main() {
       ];
       final calls = <String>[];
       final client = KonataHttpClient(
-        config: const KonataNetworkConfig(
-          credential: '',
-          bangumiBackupApiBase: '',
-          tmdbBackupApiBase: '',
-        ),
+        config: const KonataNetworkConfig(credential: '', bangumiBackupApiBase: '', tmdbBackupApiBase: ''),
         scheduler: PriorityHttpScheduler(maxRetries: 0),
         httpClient: MockClient((request) async {
           final path = request.url.path;

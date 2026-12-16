@@ -34,13 +34,7 @@ const _t = 1700000000000;
 EpisodeId _episode(int n) => EpisodeId.trusted('dual-ep-$n');
 VariantId _variant(int n) => VariantId.trusted('dual-variant-$n');
 String _historyId(int n) => '${_work.value}::${_episode(n).value}';
-void _history(
-  KonataDatabaseBundle db,
-  int n,
-  int position,
-  int ts,
-  String device,
-) {
+void _history(KonataDatabaseBundle db, int n, int position, int ts, String device) {
   db.userState.playbackRecords.upsert(
     PlaybackRecordEntity(
       id: _historyId(n),
@@ -60,14 +54,7 @@ void _history(
   );
 }
 
-void _lyric(
-  KonataDatabaseBundle db,
-  String key,
-  int offset,
-  int ts,
-  String device,
-  String text,
-) {
+void _lyric(KonataDatabaseBundle db, String key, int offset, int ts, String device, String text) {
   db.userState.lyricUserOverrides.upsert(
     LyricUserOverrideRecord(
       overrideKey: key,
@@ -98,25 +85,13 @@ void _check(KonataDatabaseBundle db, {required bool changed}) {
   expect(w.metadataLocked, isTrue);
   expect(db.library.episodes.listByWork(_work), hasLength(2));
   expect(db.library.mediaVariants.listByWork(_work), hasLength(2));
-  expect(
-    db.library.mediaVariants.findById(_variant(1))!.episodeId,
-    _episode(1),
-  );
+  expect(db.library.mediaVariants.findById(_variant(1))!.episodeId, _episode(1));
   final history = db.userState.playbackRecords.listAllWithTombstones();
   expect(history, hasLength(2));
-  expect(
-    history.singleWhere((r) => r.episodeId == _episode(1)).positionSeconds,
-    changed ? 76 : 42,
-  );
-  expect(
-    history.singleWhere((r) => r.episodeId == _episode(2)).deletedAtMs,
-    changed ? _t + 200 : null,
-  );
+  expect(history.singleWhere((r) => r.episodeId == _episode(1)).positionSeconds, changed ? 76 : 42);
+  expect(history.singleWhere((r) => r.episodeId == _episode(2)).deletedAtMs, changed ? _t + 200 : null);
   expect(db.library.works.listVisible(), hasLength(changed ? 2 : 1));
-  expect(
-    ScopedPrefsStore(db.userState).read(_appearance)['themeMode'],
-    changed ? 'light' : 'dark',
-  );
+  expect(ScopedPrefsStore(db.userState).read(_appearance)['themeMode'], changed ? 'light' : 'dark');
 }
 
 /// 实际网络、真实磁盘数据库；仅允许独立回环夹具。
@@ -128,10 +103,7 @@ Future<void> runDualWebDavScenario(String phase, String root) async {
   final device = phase == 'android' ? 'audit-android' : 'audit-windows';
   final prefs = ScopedPrefsStore(db.userState);
   final store = SyncDeviceStore(db.userState.syncMeta);
-  final repo = WebDavSyncConfigRepository(
-    scopedPrefs: prefs,
-    secureStorage: InMemorySecureStorage(),
-  );
+  final repo = WebDavSyncConfigRepository(scopedPrefs: prefs, secureStorage: InMemorySecureStorage());
   const config = WebDavSyncConfig(
     enabled: true,
     baseUrl: 'http://127.0.0.1:48764/dav',
@@ -183,9 +155,7 @@ Future<void> runDualWebDavScenario(String phase, String root) async {
           location: 'https://fixture.example.invalid/media',
         ),
       );
-      db.library.seriesGroups.upsert(
-        const SeriesGroupRecord(id: _series, title: '隔离系列', updatedAtMs: _t),
-      );
+      db.library.seriesGroups.upsert(const SeriesGroupRecord(id: _series, title: '隔离系列', updatedAtMs: _t));
       db.library.works.upsert(
         const WorkRecord(
           id: _work,
@@ -200,14 +170,7 @@ Future<void> runDualWebDavScenario(String phase, String root) async {
         ),
       );
       for (final n in [1, 2]) {
-        db.library.episodes.upsert(
-          EpisodeRecord(
-            id: _episode(n),
-            workId: _work,
-            seasonNumber: 1,
-            episodeNumber: n,
-          ),
-        );
+        db.library.episodes.upsert(EpisodeRecord(id: _episode(n), workId: _work, seasonNumber: 1, episodeNumber: n));
         db.library.mediaVariants.upsert(
           MediaVariantRecord(
             id: _variant(n),
@@ -236,38 +199,24 @@ Future<void> runDualWebDavScenario(String phase, String root) async {
       final activeConfig = await repo.load();
       await expectLater(
         coordinator.syncNow(activeConfig),
-        throwsA(
-          predicate<Object>((e) => e.toString().contains('audit second write')),
-        ),
+        throwsA(predicate<Object>((e) => e.toString().contains('audit second write'))),
       );
       expect(db.library.works.listVisible(), isEmpty);
       expect(db.userState.playbackRecords.listAllWithTombstones(), isEmpty);
-      expect(
-        db.userState.lyricUserOverrides.listAll(includeDeleted: true),
-        isEmpty,
-      );
+      expect(db.userState.lyricUserOverrides.listAll(includeDeleted: true), isEmpty);
       expect(prefs.read(_appearance), isEmpty);
       for (final slice in coordinator.registeredSlices) {
-        expect(
-          store.readRemoteSliceSha256(slice.sliceId, 'audit-windows'),
-          isNull,
-        );
+        expect(store.readRemoteSliceSha256(slice.sliceId, 'audit-windows'), isNull);
         expect(store.readLocalSliceSha256(slice.sliceId), isNull);
       }
       expect(store.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNull);
-      db.userState.engine.runTransaction(
-        (tx) => tx.execute('DROP TRIGGER audit_fail_second;'),
-      );
+      db.userState.engine.runTransaction((tx) => tx.execute('DROP TRIGGER audit_fail_second;'));
       rollbackVerified = true;
       await sync('Android接收');
       expect(rounds.last['downloaded'], 4);
       _check(db, changed: false);
       _history(db, 1, 76, _t + 200, device);
-      db.userState.playbackRecords.softDelete(
-        _historyId(2),
-        deletedAtMs: _t + 200,
-        sourceDeviceId: device,
-      );
+      db.userState.playbackRecords.softDelete(_historyId(2), deletedAtMs: _t + 200, sourceDeviceId: device);
       db.library.works.upsert(
         const WorkRecord(
           id: _second,
@@ -281,11 +230,7 @@ Future<void> runDualWebDavScenario(String phase, String root) async {
       );
       prefs.write(_appearance, {'themeMode': 'light'}, sourceDeviceId: device);
       _lyric(db, 'track::first', -240, _t + 200, device, '[00:01.00]手机校准');
-      db.userState.lyricUserOverrides.softDelete(
-        'track::second',
-        deletedAtMs: _t + 200,
-        sourceDeviceId: device,
-      );
+      db.userState.lyricUserOverrides.softDelete('track::second', deletedAtMs: _t + 200, sourceDeviceId: device);
       await sync('Android反向发布');
       expect(rounds.last['uploaded'], 4);
       _check(db, changed: true);
@@ -303,20 +248,14 @@ Future<void> runDualWebDavScenario(String phase, String root) async {
     }
     expect(prefs.read(_local)['marker'], device);
     expect((await repo.load()).password, 'fixture-sync-only');
-    expect(
-      db.userState.scopedPrefs.findByNamespace('sync_webdav')!.payloadJson,
-      isNot(contains('fixture-sync-only')),
-    );
+    expect(db.userState.scopedPrefs.findByNamespace('sync_webdav')!.payloadJson, isNot(contains('fixture-sync-only')));
   } finally {
     await db.close();
   }
   final reopened = await KonataDatabaseBundle.openFromStorageRoot(storage);
   try {
     _check(reopened, changed: phase != 'seed');
-    expect(
-      SyncDeviceStore(reopened.userState.syncMeta).getOrCreateDeviceId(),
-      device,
-    );
+    expect(SyncDeviceStore(reopened.userState.syncMeta).getOrCreateDeviceId(), device);
     expect(ScopedPrefsStore(reopened.userState).read(_local)['marker'], device);
   } finally {
     await reopened.close();

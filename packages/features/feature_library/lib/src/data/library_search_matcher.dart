@@ -47,17 +47,12 @@ abstract final class LibrarySearchMatcher {
       buffer.write(text.substring(copyFrom));
     }
     final folded = (buffer?.toString() ?? text).toLowerCase();
-    return mayNeedCollapse
-        ? folded.replaceAll(_whitespaceRe, ' ').trim()
-        : folded;
+    return mayNeedCollapse ? folded.replaceAll(_whitespaceRe, ' ').trim() : folded;
   }
 
   /// 对单部作品计算检索命中等级（数字越小优先级越高；未命中返回 null）。
-  static int? matchRank({
-    required Work work,
-    required List<String> releaseGroups,
-    required String rawQuery,
-  }) => _compile(rawQuery).rank(work, releaseGroups)?.index;
+  static int? matchRank({required Work work, required List<String> releaseGroups, required String rawQuery}) =>
+      _compile(rawQuery).rank(work, releaseGroups)?.index;
 
   /// 每轮检索只解析一次查询，避免每部作品重复运行正则与分词。
   static _CompiledQuery _compile(String rawQuery) {
@@ -74,10 +69,7 @@ abstract final class LibrarySearchMatcher {
     final group = _groupPrefixRe.firstMatch(query);
     return _CompiledQuery(
       group == null ? _QueryKind.general : _QueryKind.group,
-      terms: (group?.group(1) ?? query)
-          .split(_whitespaceRe)
-          .where((s) => s.isNotEmpty)
-          .toList(growable: false),
+      terms: (group?.group(1) ?? query).split(_whitespaceRe).where((s) => s.isNotEmpty).toList(growable: false),
     );
   }
 
@@ -121,19 +113,12 @@ final class LibrarySearchIndex<T> {
     required Work Function(T item) workOf,
     required List<String> Function(T item) releaseGroupsOf,
   }) : _items = List<T>.unmodifiable(items),
-       _entries = [
-         for (final item in items)
-           _SearchFields<T>(item, workOf(item), releaseGroupsOf(item)),
-       ];
+       _entries = [for (final item in items) _SearchFields<T>(item, workOf(item), releaseGroupsOf(item))];
 
   final List<T> _items;
   final List<_SearchFields<T>> _entries;
-  late final Map<int, List<T>> _tmdbIndex = _buildIdIndex(
-    (work) => work.tmdbId,
-  );
-  late final Map<int, List<T>> _bgmIndex = _buildIdIndex(
-    (work) => work.bangumiId,
-  );
+  late final Map<int, List<T>> _tmdbIndex = _buildIdIndex((work) => work.tmdbId);
+  late final Map<int, List<T>> _bgmIndex = _buildIdIndex((work) => work.bangumiId);
 
   Map<int, List<T>> _buildIdIndex(int? Function(Work) idOf) {
     final index = <int, List<T>>{};
@@ -170,9 +155,7 @@ final class LibrarySearchIndex<T> {
     final canRefine =
         previous != null &&
         previous.kind == query.kind &&
-        previous.terms.every(
-          (old) => query.terms.any((term) => term.contains(old)),
-        );
+        previous.terms.every((old) => query.terms.any((term) => term.contains(old)));
     final candidates = canRefine ? _lastCandidates! : _entries;
     final matched = <_SearchFields<T>>[];
     final buckets = List.generate(_MatchRank.values.length, (_) => <T>[]);
@@ -192,30 +175,18 @@ final class LibrarySearchIndex<T> {
 /// 作品和检索字段共用同一条目，按编号查询不触发标题与压制组文本折算。
 final class _SearchFields<T> {
   _SearchFields(this.item, this.work, List<String> releaseGroups)
-    : releaseGroups = releaseGroups.isEmpty
-          ? const []
-          : List<String>.unmodifiable(releaseGroups);
+    : releaseGroups = releaseGroups.isEmpty ? const [] : List<String>.unmodifiable(releaseGroups);
 
   final T item;
   final Work work;
   final List<String> releaseGroups;
   late final String title = LibrarySearchMatcher.normalizeForSearch(work.title);
-  late final String originalTitle = LibrarySearchMatcher.normalizeForSearch(
-    work.originalTitle ?? '',
-  );
+  late final String originalTitle = LibrarySearchMatcher.normalizeForSearch(work.originalTitle ?? '');
   late final String yearText = work.year?.toString() ?? '';
-  late final List<String> groups = [
-    for (final group in releaseGroups)
-      LibrarySearchMatcher.normalizeForSearch(group),
-  ];
+  late final List<String> groups = [for (final group in releaseGroups) LibrarySearchMatcher.normalizeForSearch(group)];
 }
 
-enum _MatchRank {
-  titlePrefix,
-  titleContains,
-  originalTitle,
-  releaseGroupOrYear,
-}
+enum _MatchRank { titlePrefix, titleContains, originalTitle, releaseGroupOrYear }
 
 enum _QueryKind { empty, tmdb, bgm, group, general }
 
@@ -234,36 +205,24 @@ final class _CompiledQuery {
     return false;
   }
 
-  _MatchRank? rank(
-    Work work,
-    List<String> releaseGroups, {
-    _SearchFields<Object?>? prepared,
-  }) {
+  _MatchRank? rank(Work work, List<String> releaseGroups, {_SearchFields<Object?>? prepared}) {
     switch (kind) {
       case _QueryKind.empty:
         return _MatchRank.titlePrefix;
       case _QueryKind.tmdb:
         return id != null && work.tmdbId == id ? _MatchRank.titlePrefix : null;
       case _QueryKind.bgm:
-        return id != null && work.bangumiId == id
-            ? _MatchRank.titlePrefix
-            : null;
+        return id != null && work.bangumiId == id ? _MatchRank.titlePrefix : null;
       case _QueryKind.group:
         if (terms.isEmpty) return _MatchRank.titlePrefix;
         final normalizedGroups =
-            prepared?.groups ??
-            [
-              for (final group in releaseGroups)
-                LibrarySearchMatcher.normalizeForSearch(group),
-            ];
+            prepared?.groups ?? [for (final group in releaseGroups) LibrarySearchMatcher.normalizeForSearch(group)];
         for (final term in terms) {
           if (!_groupContains(normalizedGroups, term)) return null;
         }
         return _MatchRank.titlePrefix;
       case _QueryKind.general:
-        final title =
-            prepared?.title ??
-            LibrarySearchMatcher.normalizeForSearch(work.title);
+        final title = prepared?.title ?? LibrarySearchMatcher.normalizeForSearch(work.title);
         // 只有标题未命中时才归一化原名、压制组与年份。
         String? originalTitle;
         String? yearText;
@@ -279,8 +238,7 @@ final class _CompiledQuery {
             continue;
           }
           originalTitle ??=
-              prepared?.originalTitle ??
-              LibrarySearchMatcher.normalizeForSearch(work.originalTitle ?? '');
+              prepared?.originalTitle ?? LibrarySearchMatcher.normalizeForSearch(work.originalTitle ?? '');
           if (originalTitle.contains(term)) {
             if (worstRank.index < _MatchRank.originalTitle.index) {
               worstRank = _MatchRank.originalTitle;
@@ -288,14 +246,9 @@ final class _CompiledQuery {
             continue;
           }
           groups ??=
-              prepared?.groups ??
-              [
-                for (final group in releaseGroups)
-                  LibrarySearchMatcher.normalizeForSearch(group),
-              ];
+              prepared?.groups ?? [for (final group in releaseGroups) LibrarySearchMatcher.normalizeForSearch(group)];
           yearText ??= prepared?.yearText ?? work.year?.toString() ?? '';
-          if (_groupContains(groups, term) ||
-              (yearText.isNotEmpty && yearText.contains(term))) {
+          if (_groupContains(groups, term) || (yearText.isNotEmpty && yearText.contains(term))) {
             worstRank = _MatchRank.releaseGroupOrYear;
             continue;
           }

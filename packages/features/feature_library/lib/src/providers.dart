@@ -57,38 +57,25 @@ final class FeatureLibraryDependencies {
   final KonataPlatform platform;
 
   /// 待复核的目录、来源标签和文件数只依赖这两张表。
-  Stream<Set<String>> get reviewPathChanges =>
-      databases.library.engine.changeBus.stream.where(
-        (tables) =>
-            tables.contains(MediaVariantsSchema.table) ||
-            tables.contains(MediaSourcesSchema.table),
-      );
+  Stream<Set<String>> get reviewPathChanges => databases.library.engine.changeBus.stream.where(
+    (tables) => tables.contains(MediaVariantsSchema.table) || tables.contains(MediaSourcesSchema.table),
+  );
 
   /// 仅在有待复核项时订阅，避免打开空队列时提前创建缓存库。
-  Stream<Set<String>> get reviewCandidateChanges => databases
-      .cache
-      .engine
-      .changeBus
-      .stream
-      .where((tables) => tables.contains(ScrapeCandidatesSchema.table));
+  Stream<Set<String>> get reviewCandidateChanges =>
+      databases.cache.engine.changeBus.stream.where((tables) => tables.contains(ScrapeCandidatesSchema.table));
 
   /// 宿主共享的图片加载能力。
   final ArtworkByteLoader? artworkLoader;
 }
 
 /// 媒体库依赖注入根 `Provider`（必须由宿主 `ProviderScope` 覆盖提供）。
-final featureLibraryDependenciesProvider = Provider<FeatureLibraryDependencies>(
-  (ref) {
-    throw UnimplementedError(
-      'featureLibraryDependenciesProvider 必须由宿主 ProviderScope 注入覆盖',
-    );
-  },
-);
+final featureLibraryDependenciesProvider = Provider<FeatureLibraryDependencies>((ref) {
+  throw UnimplementedError('featureLibraryDependenciesProvider 必须由宿主 ProviderScope 注入覆盖');
+});
 
 /// 由宿主连接至详情模块的作品管理弹窗端口。
-final workManageDialogPortProvider = Provider<WorkManageDialogPort?>(
-  (ref) => null,
-);
+final workManageDialogPortProvider = Provider<WorkManageDialogPort?>((ref) => null);
 
 /// 媒体库主海报墙与待复核队列状态控制器 `Provider`。
 final libraryControllerProvider = Provider<LibraryController>((ref) {
@@ -104,9 +91,7 @@ final libraryControllerProvider = Provider<LibraryController>((ref) {
 });
 
 /// 作品隐藏、软删除、合并与手工匹配纠偏控制器 `Provider`。
-final workManagementControllerProvider = Provider<WorkManagementController>((
-  ref,
-) {
+final workManagementControllerProvider = Provider<WorkManagementController>((ref) {
   final deps = ref.watch(featureLibraryDependenciesProvider);
   return WorkManagementController(
     databases: deps.databases,
@@ -124,9 +109,5 @@ final workManagementControllerProvider = Provider<WorkManagementController>((
 /// 优先命中 `ArtworkCacheStore` 或本机 `photos/` 缓存目录，未命中时回落受控 `TmdbService` 拉取并回写。
 final libraryArtworkLoaderProvider = Provider<LibraryArtworkLoader>((ref) {
   final deps = ref.watch(featureLibraryDependenciesProvider);
-  return deps.artworkLoader ??
-      createArtworkByteLoader(
-        httpClient: deps.httpClient,
-        artworkCache: deps.artworkCache,
-      );
+  return deps.artworkLoader ?? createArtworkByteLoader(httpClient: deps.httpClient, artworkCache: deps.artworkCache);
 });

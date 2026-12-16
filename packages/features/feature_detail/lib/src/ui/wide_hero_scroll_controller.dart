@@ -30,19 +30,16 @@ final class WideHeroScrollController extends ScrollController {
   }
 
   @override
-  ScrollPosition createScrollPosition(
-    ScrollPhysics physics,
-    ScrollContext context,
-    ScrollPosition? oldPosition,
-  ) => _WideHeroScrollPosition(
-    physics: physics,
-    context: context,
-    initialPixels: initialScrollOffset,
-    keepScrollOffset: keepScrollOffset,
-    oldPosition: oldPosition,
-    debugLabel: debugLabel,
-    onCorrection: _invalidateAfterCorrection,
-  );
+  ScrollPosition createScrollPosition(ScrollPhysics physics, ScrollContext context, ScrollPosition? oldPosition) =>
+      _WideHeroScrollPosition(
+        physics: physics,
+        context: context,
+        initialPixels: initialScrollOffset,
+        keepScrollOffset: keepScrollOffset,
+        oldPosition: oldPosition,
+        debugLabel: debugLabel,
+        onCorrection: _invalidateAfterCorrection,
+      );
 
   void _invalidateAfterCorrection(ScrollPosition source) {
     if (positions.length == 1 && identical(positions.single, source)) {

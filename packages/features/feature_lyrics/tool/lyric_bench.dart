@@ -68,11 +68,7 @@ class _FixtureReplayTransport implements LyricHttpTransport {
   final bool disableLrclibGet;
 
   @override
-  Future<http.Response> get(
-    Uri uri, {
-    Map<String, String> headers = const {},
-    required Duration timeout,
-  }) async {
+  Future<http.Response> get(Uri uri, {Map<String, String> headers = const {}, required Duration timeout}) async {
     final host = uri.host;
     final path = uri.path;
 
@@ -92,7 +88,9 @@ class _FixtureReplayTransport implements LyricHttpTransport {
         final fallback = fixture.raw['ncmSongs'];
         if (fallback is List) songs = fallback.cast<Object?>();
       }
-      return _jsonResponse({'result': {'songs': songs}});
+      return _jsonResponse({
+        'result': {'songs': songs},
+      });
     }
 
     if (host == 'music.163.com' && path.endsWith('/song/lyric')) {
@@ -163,7 +161,9 @@ class _FixtureReplayTransport implements LyricHttpTransport {
       return _jsonResponse({
         'req': {
           'code': 0,
-          'data': {'body': {'item_song': songs}},
+          'data': {
+            'body': {'item_song': songs},
+          },
         },
       });
     }
@@ -177,7 +177,9 @@ class _FixtureReplayTransport implements LyricHttpTransport {
           'req': {'code': 0, 'data': lyricsMap[mid]},
         });
       }
-      return _jsonResponse({'req': {'code': 0, 'data': const <String, Object?>{}}});
+      return _jsonResponse({
+        'req': {'code': 0, 'data': const <String, Object?>{}},
+      });
     }
 
     return http.Response('Not Found', 404);
@@ -207,29 +209,17 @@ class _EvalSummary {
 
   int get totalCases => positiveTotal + negativeTotal;
   double get hitRate => positiveTotal == 0 ? 0.0 : positiveHit / positiveTotal;
-  double get misselectRate =>
-      totalCases == 0 ? 0.0 : (wrongMatch + falsePositive) / totalCases;
-  double get translationRate =>
-      positiveTotal == 0 ? 0.0 : translated / positiveTotal;
+  double get misselectRate => totalCases == 0 ? 0.0 : (wrongMatch + falsePositive) / totalCases;
+  double get translationRate => positiveTotal == 0 ? 0.0 : translated / positiveTotal;
   double get wordRate => positiveTotal == 0 ? 0.0 : wordTimed / positiveTotal;
   double get romajiRate => positiveTotal == 0 ? 0.0 : romaji / positiveTotal;
-  double get badSecondaryRate => totalSecondaryLines == 0
-      ? 0.0
-      : badSecondaryLines / totalSecondaryLines;
+  double get badSecondaryRate => totalSecondaryLines == 0 ? 0.0 : badSecondaryLines / totalSecondaryLines;
 }
 
 /// 复刻基础匹配逻辑（无清洗占位过滤、无跨源合并、无多步降级、无非官方源、无精确时长接口），用于同集横向对比。
 Future<ScoredLyricCandidate?> _runBaselineMatcher(_BenchFixture f) async {
-  final q = LyricSearchQuery(
-    title: f.title,
-    artist: f.artist,
-    fileName: f.fileName,
-    durationSeconds: f.duration,
-  );
-  if (LyricVersionMatcher.isInstrumentalTrack(
-    title: q.title,
-    fileName: q.fileName,
-  )) {
+  final q = LyricSearchQuery(title: f.title, artist: f.artist, fileName: f.fileName, durationSeconds: f.duration);
+  if (LyricVersionMatcher.isInstrumentalTrack(title: q.title, fileName: q.fileName)) {
     return null;
   }
 
@@ -238,12 +228,9 @@ Future<ScoredLyricCandidate?> _runBaselineMatcher(_BenchFixture f) async {
 
   // 基础开放歌词源：仅关键词搜索，不做深度清洗。
   final lrcResp = await transport.get(
-    Uri.parse(LyricLookupConfig.lrclibSearchEndpoint).replace(
-      queryParameters: {
-        'track_name': q.title,
-        if (q.artist.trim().isNotEmpty) 'artist_name': q.artist.trim(),
-      },
-    ),
+    Uri.parse(
+      LyricLookupConfig.lrclibSearchEndpoint,
+    ).replace(queryParameters: {'track_name': q.title, if (q.artist.trim().isNotEmpty) 'artist_name': q.artist.trim()}),
     timeout: LyricLookupConfig.requestTimeout,
   );
   if (lrcResp.statusCode == 200) {
@@ -270,9 +257,9 @@ Future<ScoredLyricCandidate?> _runBaselineMatcher(_BenchFixture f) async {
 
   // 基础网易云检索：仅单次主关键词搜索，无清洗且无罗马音。
   final ncmResp = await transport.get(
-    Uri.parse(LyricLookupConfig.neteaseSearchEndpoint).replace(
-      queryParameters: {'s': q.keyword, 'type': '1', 'limit': '8', 'offset': '0'},
-    ),
+    Uri.parse(
+      LyricLookupConfig.neteaseSearchEndpoint,
+    ).replace(queryParameters: {'s': q.keyword, 'type': '1', 'limit': '8', 'offset': '0'}),
     timeout: LyricLookupConfig.requestTimeout,
   );
   if (ncmResp.statusCode == 200) {
@@ -310,9 +297,7 @@ Future<ScoredLyricCandidate?> _runBaselineMatcher(_BenchFixture f) async {
         final dur = (bestHit['duration'] as num?)?.toDouble();
         final durSec = dur != null && dur > 0 ? dur / 1000.0 : null;
         final lr = await transport.get(
-          Uri.parse(LyricLookupConfig.neteaseLyricEndpoint).replace(
-            queryParameters: {'id': id, 'lv': '1', 'tv': '1'},
-          ),
+          Uri.parse(LyricLookupConfig.neteaseLyricEndpoint).replace(queryParameters: {'id': id, 'lv': '1', 'tv': '1'}),
           timeout: LyricLookupConfig.requestTimeout,
         );
         if (lr.statusCode == 200) {
@@ -384,20 +369,9 @@ Future<ScoredLyricCandidate?> _runBaselineMatcher(_BenchFixture f) async {
 }
 
 /// 运行完整并行竞速引擎。
-Future<ScoredLyricCandidate?> _runRaceEngine(
-  _BenchFixture f, {
-  required bool enableQq,
-}) async {
-  final q = LyricSearchQuery(
-    title: f.title,
-    artist: f.artist,
-    fileName: f.fileName,
-    durationSeconds: f.duration,
-  );
-  if (LyricVersionMatcher.isInstrumentalTrack(
-    title: q.title,
-    fileName: q.fileName,
-  )) {
+Future<ScoredLyricCandidate?> _runRaceEngine(_BenchFixture f, {required bool enableQq}) async {
+  final q = LyricSearchQuery(title: f.title, artist: f.artist, fileName: f.fileName, durationSeconds: f.duration);
+  if (LyricVersionMatcher.isInstrumentalTrack(title: q.title, fileName: q.fileName)) {
     return null;
   }
 
@@ -405,10 +379,7 @@ Future<ScoredLyricCandidate?> _runRaceEngine(
   final sources = <LyricCandidateSource>[
     NeteaseAmllCandidateSource(
       netease: NeteaseLyricProvider(transport),
-      amll: AmllLyricProvider(
-        transport,
-        hedgeDelay: const Duration(milliseconds: 5),
-      ),
+      amll: AmllLyricProvider(transport, hedgeDelay: const Duration(milliseconds: 5)),
     ),
     if (enableQq) QqMusicCandidateSource(QqMusicLyricProvider(transport)),
     LrclibCandidateSource(LrclibLyricProvider(transport)),
@@ -436,22 +407,16 @@ bool _isCorrectMatch(_BenchFixture f, LyricCandidate c) {
   // 检查版本标签未发生严重错配。
   final qTags = LyricVersionMatcher.extractVersionTags(title: f.title);
   final cTags = LyricVersionMatcher.extractVersionTags(title: c.title);
-  if (qTags.contains(TrackVersionTag.tvSize) !=
-      cTags.contains(TrackVersionTag.tvSize)) {
+  if (qTags.contains(TrackVersionTag.tvSize) != cTags.contains(TrackVersionTag.tvSize)) {
     return false;
   }
-  if (qTags.contains(TrackVersionTag.live) !=
-      cTags.contains(TrackVersionTag.live)) {
+  if (qTags.contains(TrackVersionTag.live) != cTags.contains(TrackVersionTag.live)) {
     return false;
   }
   return true;
 }
 
-void _recordCase(
-  _EvalSummary summary,
-  _BenchFixture f,
-  ScoredLyricCandidate? result,
-) {
+void _recordCase(_EvalSummary summary, _BenchFixture f, ScoredLyricCandidate? result) {
   if (!f.expectMatch) {
     summary.negativeTotal++;
     if (result != null) {
@@ -471,9 +436,7 @@ void _recordCase(
   final cand = result.candidate;
   if (!_isCorrectMatch(f, cand)) {
     summary.wrongMatch++;
-    summary.issues.add(
-      '[误选] ${f.id}(${f.category}) ${f.title} -> ${cand.source.name}:${cand.title} / ${cand.artist}',
-    );
+    summary.issues.add('[误选] ${f.id}(${f.category}) ${f.title} -> ${cand.source.name}:${cand.title} / ${cand.artist}');
     return;
   }
 
@@ -493,10 +456,7 @@ void _recordCase(
       final trimmed = sec.trim();
       final isNoise = trimmed.isEmpty || trimmed == '//';
       final isSame = trimmed.toLowerCase() == line.primaryText.trim().toLowerCase();
-      final isInverted =
-          kana.hasMatch(trimmed) &&
-          !kana.hasMatch(line.primaryText) &&
-          han.hasMatch(line.primaryText);
+      final isInverted = kana.hasMatch(trimmed) && !kana.hasMatch(line.primaryText) && han.hasMatch(line.primaryText);
       if (isNoise || isSame || isInverted) {
         summary.badSecondaryLines++;
       }
@@ -558,8 +518,7 @@ Future<void> main(List<String> args) async {
   }
   final fixtures = [
     for (final item in rawList)
-      if (item is Map)
-        _BenchFixture.fromMap(item.cast<String, Object?>()),
+      if (item is Map) _BenchFixture.fromMap(item.cast<String, Object?>()),
   ];
 
   final baseline = _EvalSummary('基础匹配基线');

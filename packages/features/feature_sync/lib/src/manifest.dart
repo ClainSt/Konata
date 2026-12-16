@@ -55,11 +55,7 @@ FeatureManifest createFeatureSyncManifest({
     wrapRuntime: featureSyncManifest.wrapRuntime,
     settingsSections: featureSyncManifest.settingsSections,
     syncSlices: <SyncSliceContributor<Object?>>[
-      PrefsSyncSlice(
-        userStateDb: databases.userState,
-        scopedPrefs: scopedPrefs,
-        nowMs: nowMs,
-      ),
+      PrefsSyncSlice(userStateDb: databases.userState, scopedPrefs: scopedPrefs, nowMs: nowMs),
       PlaybackHistorySyncSlice(databases: databases, nowMs: nowMs),
       LibraryCatalogSyncSlice(libraryDb: databases.library, nowMs: nowMs),
     ],

@@ -51,40 +51,31 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   void didUpdateWidget(covariant SettingsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.initialSectionId != null &&
-        (widget.initialSectionId != oldWidget.initialSectionId ||
-            widget.deepLinkPulse != oldWidget.deepLinkPulse)) {
+        (widget.initialSectionId != oldWidget.initialSectionId || widget.deepLinkPulse != oldWidget.deepLinkPulse)) {
       _selectedId = widget.initialSectionId;
     }
   }
 
-  List<SettingsSectionContribution> _resolveVisibleSections(
-    FeatureSettingsDependencies deps,
-  ) {
+  List<SettingsSectionContribution> _resolveVisibleSections(FeatureSettingsDependencies deps) {
     final mergedById = <String, SettingsSectionContribution>{
-      for (final builtIn in featureSettingsManifest.settingsSections)
-        builtIn.id: builtIn,
+      for (final builtIn in featureSettingsManifest.settingsSections) builtIn.id: builtIn,
     };
     for (final external in deps.sections) {
       mergedById[external.id] = external;
     }
 
-    final visible =
-        mergedById.values
-            .where((section) => section.isSupportedOn(deps.currentPlatform))
-            .toList()
-          ..sort((a, b) {
-            final orderCmp = a.order.compareTo(b.order);
-            if (orderCmp != 0) {
-              return orderCmp;
-            }
-            return a.id.compareTo(b.id);
-          });
+    final visible = mergedById.values.where((section) => section.isSupportedOn(deps.currentPlatform)).toList()
+      ..sort((a, b) {
+        final orderCmp = a.order.compareTo(b.order);
+        if (orderCmp != 0) {
+          return orderCmp;
+        }
+        return a.id.compareTo(b.id);
+      });
     return visible;
   }
 
-  String _resolveEffectiveSelected(
-    List<SettingsSectionContribution> visibleSections,
-  ) {
+  String _resolveEffectiveSelected(List<SettingsSectionContribution> visibleSections) {
     final validIds = visibleSections.map((s) => s.id).toSet();
     final raw = _selectedId;
     if (raw != null) {
@@ -112,12 +103,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final directDeps = widget.dependencies;
-    final FeatureSettingsDependencies deps =
-        directDeps ?? ref.watch(featureSettingsDependenciesProvider);
+    final FeatureSettingsDependencies deps = directDeps ?? ref.watch(featureSettingsDependenciesProvider);
     final contributions = _resolveVisibleSections(deps);
-    final visibleSections = contributions
-        .where((section) => section.parentSectionId == null)
-        .toList(growable: false);
+    final visibleSections = contributions.where((section) => section.parentSectionId == null).toList(growable: false);
 
     if (visibleSections.isEmpty) {
       return const Column(
@@ -141,17 +129,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             panel: (ctx) {
               final panels = <Widget>[
                 for (final contribution in [
-                  ...contributions.where(
-                    (item) => item.parentSectionId == section.id,
-                  ),
+                  ...contributions.where((item) => item.parentSectionId == section.id),
                   section,
                 ])
                   if (contribution.viewBuilder(
                         ViewSlotContext(
                           platformContext: ctx,
-                          arguments: <String, Object?>{
-                            'sectionId': contribution.id,
-                          },
+                          arguments: <String, Object?>{'sectionId': contribution.id},
                         ),
                       )
                       case final Widget panel)
@@ -162,10 +146,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (var i = 0; i < panels.length; i++) ...[
-                    if (i > 0) const SizedBox(height: 16),
-                    panels[i],
-                  ],
+                  for (var i = 0; i < panels.length; i++) ...[if (i > 0) const SizedBox(height: 16), panels[i]],
                 ],
               );
             },
@@ -185,10 +166,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           });
         }
       },
-      onDetailVisibilityChanged:
-          widget.onDetailVisibilityChanged ??
-          deps.onDetailVisibilityChanged ??
-          (_) {},
+      onDetailVisibilityChanged: widget.onDetailVisibilityChanged ?? deps.onDetailVisibilityChanged ?? (_) {},
     );
   }
 }

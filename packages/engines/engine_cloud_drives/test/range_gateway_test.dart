@@ -18,9 +18,7 @@ final class _Protocol implements GuangYaProtocol {
   ];
   @override
   Future<RenewableLink> link(String fileId) async => RenewableLink(
-    Uri.https('cdn.example.invalid', '/fixture', {
-      'generation': (++links).toString(),
-    }),
+    Uri.https('cdn.example.invalid', '/fixture', {'generation': (++links).toString()}),
     headers: headers,
   );
   @override
@@ -55,12 +53,7 @@ final class _Response extends Stream<List<int>> implements HttpClientResponse {
     Function? onError,
     void Function()? onDone,
     bool? cancelOnError,
-  }) => body.listen(
-    onData,
-    onError: onError,
-    onDone: onDone,
-    cancelOnError: cancelOnError,
-  );
+  }) => body.listen(onData, onError: onError, onDone: onDone, cancelOnError: cancelOnError);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -126,15 +119,8 @@ _Response _partial({
   HttpHeaders.contentEncodingHeader: ?encoding,
 }, Stream.fromIterable(chunks));
 
-Future<ValidatedByteRangeStream> read(
-  GuangYaGateway gateway, {
-  String? validator,
-}) => gateway.openValidatedByteRange(
-  'sample.mkv',
-  start: _start,
-  endInclusive: _end,
-  expectedStrongValidator: validator,
-);
+Future<ValidatedByteRangeStream> read(GuangYaGateway gateway, {String? validator}) =>
+    gateway.openValidatedByteRange('sample.mkv', start: _start, endInclusive: _end, expectedStrongValidator: validator);
 
 Future<List<int>> bytes(ValidatedByteRangeStream result) async =>
     (await result.stream.toList()).expand((chunk) => chunk).toList();
@@ -143,25 +129,15 @@ void main() {
   test('启播直链预热不下载字节，首个范围请求复用同一条直链', () async {
     final protocol = _Protocol();
     final client = _Client((_) => _partial());
-    final gateway = GuangYaGateway(
-      protocol: protocol,
-      rootId: 'root',
-      createHttpClient: () => client,
-    );
+    final gateway = GuangYaGateway(protocol: protocol, rootId: 'root', createHttpClient: () => client);
     addTearDown(gateway.close);
-    await Future.wait([
-      gateway.warmupPlayback('sample.mkv'),
-      gateway.warmupPlayback('sample.mkv'),
-    ]);
+    await Future.wait([gateway.warmupPlayback('sample.mkv'), gateway.warmupPlayback('sample.mkv')]);
     expect(protocol.links, 1);
     expect(client.requests, isEmpty);
     expect(await bytes(await read(gateway)), [1, 2, 3, 4]);
     expect(protocol.links, 1);
     expect(client.requests.length, 1);
-    await expectLater(
-      gateway.warmupPlayback('../sample.mkv'),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(gateway.warmupPlayback('../sample.mkv'), throwsA(isA<SourceAccessException>()));
   });
 
   test('大文件精确偏移与过期换链后相同字节范围', () async {
@@ -175,11 +151,7 @@ void main() {
       }
       return _partial();
     });
-    final gateway = GuangYaGateway(
-      protocol: protocol,
-      rootId: 'root',
-      createHttpClient: () => client,
-    );
+    final gateway = GuangYaGateway(protocol: protocol, rootId: 'root', createHttpClient: () => client);
     addTearDown(gateway.close);
     final result = await read(gateway);
     expect(await bytes(result), [1, 2, 3, 4]);
@@ -194,16 +166,9 @@ void main() {
   test('直链重复拒绝时仅换链一次', () async {
     final protocol = _Protocol();
     final client = _Client((_) => _partial(status: 410, chunks: []));
-    final gateway = GuangYaGateway(
-      protocol: protocol,
-      rootId: 'root',
-      createHttpClient: () => client,
-    );
+    final gateway = GuangYaGateway(protocol: protocol, rootId: 'root', createHttpClient: () => client);
     addTearDown(gateway.close);
-    await expectLater(
-      read(gateway),
-      throwsA(isA<TerminalSourceAuthException>()),
-    );
+    await expectLater(read(gateway), throwsA(isA<TerminalSourceAuthException>()));
     expect(protocol.links, 2);
     expect(client.requests.length, 2);
   });
@@ -220,11 +185,7 @@ void main() {
       throwsA(
         isA<UpstreamRangeMismatchException>()
             .having((e) => e.message, 'status', contains('HTTP 200'))
-            .having(
-              (e) => e.toString(),
-              'safe',
-              isNot(contains('cdn.example.invalid')),
-            ),
+            .having((e) => e.toString(), 'safe', isNot(contains('cdn.example.invalid'))),
       ),
     );
   });
@@ -239,16 +200,9 @@ void main() {
     ]) {
       final protocol = _Protocol();
       final client = _Client((_) => response());
-      final gateway = GuangYaGateway(
-        protocol: protocol,
-        rootId: 'root',
-        createHttpClient: () => client,
-      );
+      final gateway = GuangYaGateway(protocol: protocol, rootId: 'root', createHttpClient: () => client);
       try {
-        await expectLater(
-          read(gateway),
-          throwsA(isA<UpstreamRangeMismatchException>()),
-        );
+        await expectLater(read(gateway), throwsA(isA<UpstreamRangeMismatchException>()));
         expect(client.requests.length, 1);
       } finally {
         await gateway.close();
@@ -260,20 +214,11 @@ void main() {
     for (final tag in ['"v2"', null, 'W/"v1"']) {
       final protocol = _Protocol();
       var calls = 0;
-      final client = _Client(
-        (_) => _partial(etag: ++calls == 1 ? '"v1"' : tag),
-      );
-      final gateway = GuangYaGateway(
-        protocol: protocol,
-        rootId: 'root',
-        createHttpClient: () => client,
-      );
+      final client = _Client((_) => _partial(etag: ++calls == 1 ? '"v1"' : tag));
+      final gateway = GuangYaGateway(protocol: protocol, rootId: 'root', createHttpClient: () => client);
       try {
         expect(await bytes(await read(gateway)), [1, 2, 3, 4]);
-        await expectLater(
-          read(gateway),
-          throwsA(isA<UpstreamRangeMismatchException>()),
-        );
+        await expectLater(read(gateway), throwsA(isA<UpstreamRangeMismatchException>()));
       } finally {
         await gateway.close();
       }
@@ -290,21 +235,12 @@ void main() {
       ],
     ]) {
       final client = _Client((_) => _partial(chunks: chunks));
-      final gateway = GuangYaGateway(
-        protocol: _Protocol(),
-        rootId: 'root',
-        createHttpClient: () => client,
-      );
+      final gateway = GuangYaGateway(protocol: _Protocol(), rootId: 'root', createHttpClient: () => client);
       try {
         final result = await read(gateway);
         await expectLater(
           bytes(result),
-          throwsA(
-            anyOf(
-              isA<SourceAccessException>(),
-              isA<UpstreamRangeMismatchException>(),
-            ),
-          ),
+          throwsA(anyOf(isA<SourceAccessException>(), isA<UpstreamRangeMismatchException>())),
         );
       } finally {
         await gateway.close();
@@ -315,11 +251,7 @@ void main() {
   test('不许可请求头在发出请求前被拒绝', () async {
     final protocol = _Protocol()..headers = {'Authorization': 'fixture'};
     final client = _Client((_) => _partial());
-    final gateway = GuangYaGateway(
-      protocol: protocol,
-      rootId: 'root',
-      createHttpClient: () => client,
-    );
+    final gateway = GuangYaGateway(protocol: protocol, rootId: 'root', createHttpClient: () => client);
     addTearDown(gateway.close);
     await expectLater(read(gateway), throwsA(isA<SourceAccessException>()));
     expect(client.requests, isEmpty);
@@ -327,19 +259,12 @@ void main() {
 
   test('同一文件大小变化时连续查询均拒绝旧会话', () async {
     final protocol = _Protocol();
-    final gateway = GuangYaGateway(
-      protocol: protocol,
-      rootId: 'root',
-      directoryCacheTtl: Duration.zero,
-    );
+    final gateway = GuangYaGateway(protocol: protocol, rootId: 'root', directoryCacheTtl: Duration.zero);
     addTearDown(gateway.close);
     await gateway.upstreamFor('sample.mkv');
     protocol.size++;
     for (var i = 0; i < 2; i++) {
-      await expectLater(
-        gateway.upstreamFor('sample.mkv'),
-        throwsA(isA<UpstreamRangeMismatchException>()),
-      );
+      await expectLater(gateway.upstreamFor('sample.mkv'), throwsA(isA<UpstreamRangeMismatchException>()));
     }
   });
 
@@ -349,10 +274,7 @@ void main() {
     final upstream = await gateway.upstreamFor('sample.mkv');
     await upstream.current();
     await gateway.close();
-    await expectLater(
-      upstream.current(),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(upstream.current(), throwsA(isA<SourceAccessException>()));
     await expectLater(upstream.renew(), throwsA(isA<SourceAccessException>()));
     expect(protocol.links, 1);
   });

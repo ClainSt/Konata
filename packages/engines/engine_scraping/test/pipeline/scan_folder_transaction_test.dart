@@ -9,27 +9,13 @@ import '../support/test_helpers.dart';
 
 void main() {
   for (final limited in [false, true]) {
-    for (final change in [
-      '正常',
-      '作品新建',
-      '切换媒体源',
-      '移除文件',
-      '锁定映射',
-      '移动归属',
-      '写分集失败',
-      '写文件失败',
-    ]) {
+    for (final change in ['正常', '作品新建', '切换媒体源', '移除文件', '锁定映射', '移动归属', '写分集失败', '写文件失败']) {
       test('批量匹配等待详情时$change，限流 $limited，不写入不完整的作品', () async {
         final db = openTestScrapeDatabase();
         final repo = db.repository;
         final dir = await Directory.systemTemp.createTemp('batch_test_');
         addTearDown(() => dir.delete(recursive: true));
-        final source = MediaSource(
-          id: 'src',
-          kind: MediaSourceKind.local,
-          label: '隔离盘',
-          location: dir.path,
-        );
+        final source = MediaSource(id: 'src', kind: MediaSourceKind.local, label: '隔离盘', location: dir.path);
         await repo.upsertMediaSource(source);
         const folder = '原作品 {tmdbmovie-73}';
         const path = '$folder/原作品.mkv';
@@ -68,11 +54,7 @@ void main() {
         }
         var reached = false;
         final client = KonataHttpClient(
-          config: const KonataNetworkConfig(
-            credential: 'fixture',
-            bangumiBackupApiBase: '',
-            tmdbBackupApiBase: '',
-          ),
+          config: const KonataNetworkConfig(credential: 'fixture', bangumiBackupApiBase: '', tmdbBackupApiBase: ''),
           scheduler: PriorityHttpScheduler(maxRetries: 0),
           httpClient: MockClient((req) async {
             if (!req.url.path.endsWith('/movie/73')) {
@@ -82,30 +64,17 @@ void main() {
               reached = true;
               switch (change) {
                 case '作品新建':
-                  await repo.upsertWork(
-                    initial.copyWith(title: '新建手动条目', metadataLocked: true),
-                  );
+                  await repo.upsertWork(initial.copyWith(title: '新建手动条目', metadataLocked: true));
                 case '切换媒体源':
                   await repo.upsertMediaSource(
-                    MediaSource(
-                      id: 'src',
-                      kind: MediaSourceKind.local,
-                      label: '变化',
-                      location: '${dir.path}/新的',
-                    ),
+                    MediaSource(id: 'src', kind: MediaSourceKind.local, label: '变化', location: '${dir.path}/新的'),
                   );
                 case '移除文件':
-                  db.bundle.library.engine.execute(
-                    "DELETE FROM media_variants WHERE id='v1'",
-                  );
+                  db.bundle.library.engine.execute("DELETE FROM media_variants WHERE id='v1'");
                 case '锁定映射':
-                  await repo.upsertMediaVariant(
-                    variant.copyWith(mappingLocked: true),
-                  );
+                  await repo.upsertMediaVariant(variant.copyWith(mappingLocked: true));
                 case '移动归属':
-                  await repo.upsertWork(
-                    const Work(id: 'other', title: '另一部', isManualLocked: true),
-                  );
+                  await repo.upsertWork(const Work(id: 'other', title: '另一部', isManualLocked: true));
                   await repo.upsertMediaVariant(
                     const MediaVariant(
                       id: 'v1',
@@ -128,19 +97,14 @@ void main() {
               }
             }
             if (limited) return http.Response('', 429);
-            return jsonResponse({
-              'id': 73,
-              'title': '新标题',
-              'poster_path': '/73.jpg',
-            });
+            return jsonResponse({'id': 73, 'title': '新标题', 'poster_path': '/73.jpg'});
           }),
         );
         addTearDown(client.close);
         final pipeline = ScrapePipeline(
           repository: repo,
           tmdbService: TmdbService(httpClient: client),
-          gatewayBuilder: (src) async =>
-              TestLocalSourceGateway(rootPath: src.location),
+          gatewayBuilder: (src) async => TestLocalSourceGateway(rootPath: src.location),
           computeWorker: const ScrapeComputeWorker(useIsolate: false),
         );
         final persisted = <String>[];
@@ -168,10 +132,7 @@ void main() {
             expect(current?.year, 2001);
             expect(current?.reviewReason, contains('频繁'));
             expect(current?.posterPath, '/pending.jpg');
-            expect(
-              (await repo.getScrapeCandidates(initial.id)).single.title,
-              '保留候选',
-            );
+            expect((await repo.getScrapeCandidates(initial.id)).single.title, '保留候选');
           } else {
             expect(current?.tmdbId, 73);
             expect(await repo.getScrapeCandidates(initial.id), isEmpty);
@@ -193,10 +154,7 @@ void main() {
             expect(active.single.episodeId, isNull);
           }
           if (change == '移动归属') {
-            expect(
-              (await repo.getVariantsByWork('other')).single.workLocked,
-              isTrue,
-            );
+            expect((await repo.getVariantsByWork('other')).single.workLocked, isTrue);
           }
           if (change.startsWith('写')) {
             expect(error.toString(), contains(change));

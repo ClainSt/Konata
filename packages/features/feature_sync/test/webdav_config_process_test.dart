@@ -49,11 +49,7 @@ void main() {
     final stderr = child.stderr.transform(utf8.decoder).join();
     try {
       final code = await child.exitCode.timeout(limit);
-      return (
-        code: code,
-        output: await stdout.timeout(limit),
-        errors: await stderr.timeout(limit),
-      );
+      return (code: code, output: await stdout.timeout(limit), errors: await stderr.timeout(limit));
     } finally {
       child.kill();
     }
@@ -62,8 +58,7 @@ void main() {
   Future<Map<String, dynamic>> inspect() async {
     final result = await run('inspect');
     expect(result.code, 0, reason: result.errors);
-    return jsonDecode(result.output.trim().split('\n').last)
-        as Map<String, dynamic>;
+    return jsonDecode(result.output.trim().split('\n').last) as Map<String, dynamic>;
   }
 
   test('真实独立进程竞争发布：旧进程恢复执行后拒绝覆盖胜出版本', () async {
@@ -72,13 +67,10 @@ void main() {
     final child = await start('pause');
     final ready = Completer<void>();
     final lines = <String>[];
-    final sub = child.stdout
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .listen((line) {
-          lines.add(line);
-          if (line == 'STAGED' && !ready.isCompleted) ready.complete();
-        });
+    final sub = child.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+      lines.add(line);
+      if (line == 'STAGED' && !ready.isCompleted) ready.complete();
+    });
     final stderr = child.stderr.transform(utf8.decoder).join();
     try {
       await ready.future.timeout(limit);
@@ -89,11 +81,7 @@ void main() {
       final result = await child.exitCode.timeout(limit);
       expect(result, 73, reason: await stderr.timeout(limit));
       expect(lines, contains('CONFLICT'));
-      expect(await inspect(), {
-        'address': 'https://fixture.invalid/winner',
-        'matches': true,
-        'slots': 1,
-      });
+      expect(await inspect(), {'address': 'https://fixture.invalid/winner', 'matches': true, 'slots': 1});
     } finally {
       child.kill();
       await sub.cancel();
@@ -104,8 +92,7 @@ void main() {
   test('登记暂存槽后异常退出，仅回收有归属的槽', () async {
     final seed = await run('journal-seed');
     expect(seed.code, 0, reason: seed.errors);
-    const unknown =
-        'konata_sync_webdav_password_secret_v2_ffffffffffffffffffffffffffffffff';
+    const unknown = 'konata_sync_webdav_password_secret_v2_ffffffffffffffffffffffffffffffff';
     final untracked = File('${root.path}/fixture-vault/$unknown');
     await untracked.writeAsString('fixture-untracked', flush: true);
     final crash = await run('journal-before-publish');
@@ -125,12 +112,9 @@ void main() {
     expect(seed.code, 0, reason: seed.errors);
     final child = await start('journal-pause');
     final ready = Completer<void>();
-    final sub = child.stdout
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .listen((line) {
-          if (line == 'STAGED' && !ready.isCompleted) ready.complete();
-        });
+    final sub = child.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+      if (line == 'STAGED' && !ready.isCompleted) ready.complete();
+    });
     final stderr = child.stderr.transform(utf8.decoder).join();
     try {
       await ready.future.timeout(limit);
@@ -141,11 +125,7 @@ void main() {
       expect(inspecting.code, 74, reason: inspecting.errors);
       child.stdin.writeln('resume');
       await child.stdin.flush();
-      expect(
-        await child.exitCode.timeout(limit),
-        0,
-        reason: await stderr.timeout(limit),
-      );
+      expect(await child.exitCode.timeout(limit), 0, reason: await stderr.timeout(limit));
       final result = await run('journal-inspect');
       expect(result.code, 0, reason: result.errors);
       expect(jsonDecode(result.output.trim().split('\n').last), {
@@ -179,11 +159,7 @@ void main() {
     final failure = await run('journal-inspect-fail-delete');
     expect(failure.code, 74, reason: failure.errors);
     final unchanged = await inspect();
-    expect(unchanged, {
-      'address': 'https://fixture.invalid/old',
-      'matches': true,
-      'slots': 2,
-    });
+    expect(unchanged, {'address': 'https://fixture.invalid/old', 'matches': true, 'slots': 2});
     final retry = await run('journal-inspect');
     expect(retry.code, 0, reason: retry.errors);
     expect(jsonDecode(retry.output.trim().split('\n').last), {
@@ -195,20 +171,14 @@ void main() {
 
   test('无效登记拒绝读写，不触碰健康凭据或无关槽', () async {
     expect((await run('journal-seed')).code, 0);
-    final unrelated = File(
-      '${root.path}/fixture-vault/fixture_unrelated_credential',
-    );
+    final unrelated = File('${root.path}/fixture-vault/fixture_unrelated_credential');
     await unrelated.writeAsString('fixture-unrelated', flush: true);
     expect((await run('journal-corrupt')).code, 0);
     for (final mode in ['journal-inspect', 'journal-winner']) {
       final blocked = await run(mode);
       expect(blocked.code, 74, reason: blocked.errors);
       expect(await unrelated.readAsString(), 'fixture-unrelated');
-      expect(await inspect(), {
-        'address': 'https://fixture.invalid/old',
-        'matches': true,
-        'slots': 1,
-      });
+      expect(await inspect(), {'address': 'https://fixture.invalid/old', 'matches': true, 'slots': 1});
     }
   }, timeout: const Timeout(Duration(minutes: 3)));
 
@@ -217,17 +187,11 @@ void main() {
       final seed = await run('seed');
       expect(seed.code, 0, reason: seed.errors);
       final crash = await run(mode);
-      expect(
-        crash.code,
-        mode == 'before-publish' ? 81 : 82,
-        reason: crash.errors,
-      );
+      expect(crash.code, mode == 'before-publish' ? 81 : 82, reason: crash.errors);
       final loaded = await inspect();
       expect(
         loaded['address'],
-        mode == 'before-publish'
-            ? 'https://fixture.invalid/old'
-            : 'https://fixture.invalid/candidate',
+        mode == 'before-publish' ? 'https://fixture.invalid/old' : 'https://fixture.invalid/candidate',
       );
       expect(loaded['matches'], isTrue);
       // 发布前被杀死的未引用槽暂时保留，不允许无归属证据的全局扫除；

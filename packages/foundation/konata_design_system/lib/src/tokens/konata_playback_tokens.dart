@@ -8,59 +8,46 @@ import 'konata_theme.dart';
 /// 严禁在播放页面或播控控件内部散落硬编码像素、模糊 sigma、时长或裸色值。
 abstract final class KonataPlaybackTokens {
   /// 根据当前主题调色盘解析明暗双套光学玻璃表面色（浅色陶瓷柔白 / 深色通透流光暗玻璃）。
-  static Color glassSurface(KonataPalette p) =>
-      p.isDark ? const Color(0x61121622) : p.surface;
+  static Color glassSurface(KonataPalette p) => p.isDark ? const Color(0x61121622) : p.surface;
 
   /// 根据当前主题解析弹出式菜单、选曲队列及浮层底色。
-  static Color popoverSurface(KonataPalette p) =>
-      p.isDark ? const Color(0xE8131620) : p.elevatedSurface;
+  static Color popoverSurface(KonataPalette p) => p.isDark ? const Color(0xE8131620) : p.elevatedSurface;
 
   /// 根据当前主题解析毛玻璃细微描边。
-  static Color glassBorder(KonataPalette p) =>
-      p.isDark ? const Color(0x3BFFFFFF) : p.hairline;
+  static Color glassBorder(KonataPalette p) => p.isDark ? const Color(0x3BFFFFFF) : p.hairline;
 
   /// 根据当前主题解析悬停或激活态毛玻璃描边。
-  static Color activeGlassBorder(KonataPalette p) =>
-      p.isDark ? const Color(0x4DFFFFFF) : p.hoverBorder;
+  static Color activeGlassBorder(KonataPalette p) => p.isDark ? const Color(0x4DFFFFFF) : p.hoverBorder;
 
   /// 根据当前主题解析播控进度条发光填充色（暗色为光学纯白，亮色为深石板墨色）。
   static Color capsuleProgressFillFor(KonataPalette p) => p.progressFill;
 
   /// 根据当前主题解析播控进度条微透明底轨色。
-  static Color capsuleProgressTrackFor(KonataPalette p) =>
-      p.isDark ? capsuleProgressTrack : p.progressTrack;
+  static Color capsuleProgressTrackFor(KonataPalette p) => p.isDark ? capsuleProgressTrack : p.progressTrack;
 
   /// 根据当前主题解析柔和半透明次级底衬色。
-  static Color softFill(KonataPalette p) =>
-      p.isDark ? const Color(0x24FFFFFF) : const Color(0x120F172A);
+  static Color softFill(KonataPalette p) => p.isDark ? const Color(0x24FFFFFF) : const Color(0x120F172A);
 
   /// 分段胶囊轨道控制白色透光层累积，保证原生光场上未选中文字对比度。
-  static Color segmentedTrackSurface(KonataPalette p) =>
-      p.isDark ? const Color(0x1CFFFFFF) : softFill(p);
+  static Color segmentedTrackSurface(KonataPalette p) => p.isDark ? const Color(0x1CFFFFFF) : softFill(p);
 
   /// 分段切换胶囊外轨描边色（深浅主题均保持清晰 1px 轮廓与质感层次）。
-  static Color segmentedTrackBorder(KonataPalette p) =>
-      p.isDark ? const Color(0x24FFFFFF) : const Color(0x1A0F172A);
+  static Color segmentedTrackBorder(KonataPalette p) => p.isDark ? const Color(0x24FFFFFF) : const Color(0x1A0F172A);
 
   /// 根据当前主题解析胶囊内部微交互高亮/激活背景色。
-  static Color activePillBg(KonataPalette p) =>
-      p.isDark ? const Color(0x38FFFFFF) : const Color(0x140F172A);
+  static Color activePillBg(KonataPalette p) => p.isDark ? const Color(0x38FFFFFF) : const Color(0x140F172A);
 
   /// 根据当前主题解析悬停柔和底色。
-  static Color hoverFill(KonataPalette p) =>
-      p.isDark ? const Color(0x14FFFFFF) : const Color(0x0D0F172A);
+  static Color hoverFill(KonataPalette p) => p.isDark ? const Color(0x14FFFFFF) : const Color(0x0D0F172A);
 
   /// 根据当前主题解析柔和环境投影色。
-  static Color shadowColor(KonataPalette p) =>
-      Colors.black.withValues(alpha: p.isDark ? 0.34 : 0.12);
+  static Color shadowColor(KonataPalette p) => Colors.black.withValues(alpha: p.isDark ? 0.34 : 0.12);
 
   /// 全屏流光音频页背景底色（随明暗切换：暗夜黑曜 / 画册暖白）。
-  static Color auroraCanvas(KonataPalette p) =>
-      p.isDark ? auroraCanvasDark : const Color(0xFFF6F5F1);
+  static Color auroraCanvas(KonataPalette p) => p.isDark ? auroraCanvasDark : const Color(0xFFF6F5F1);
 
   /// 详情页与音频页定向渐隐遮罩基色。
-  static Color detailScrimBase(KonataPalette p) =>
-      p.isDark ? cinemaPureBlack : const Color(0xFFF6F8FC);
+  static Color detailScrimBase(KonataPalette p) => p.isDark ? cinemaPureBlack : const Color(0xFFF6F8FC);
 
   /// 详情页「继续播放」主胶囊双主题毛玻璃填充色（浅色对齐「待复核」柔和 p.surface 磨砂）。
   static Color heroPlayButtonFill(
@@ -82,17 +69,10 @@ abstract final class KonataPlaybackTokens {
   }
 
   /// 详情页二级筛选胶囊背景色（浅色对齐「待复核」p.surface 柔和磨砂，深色烟熏暗透）。
-  static Color secondaryFilterPillBg(
-    KonataPalette p, {
-    required bool selected,
-    required bool hovered,
-  }) {
+  static Color secondaryFilterPillBg(KonataPalette p, {required bool selected, required bool hovered}) {
     if (p.isDark) {
       if (selected) {
-        return Color.alphaBlend(
-          p.accent.withValues(alpha: 0.28),
-          const Color(0xE014171E),
-        );
+        return Color.alphaBlend(p.accent.withValues(alpha: 0.28), const Color(0xE014171E));
       }
       return hovered ? const Color(0xE01E222B) : const Color(0xCC14171E);
     }
@@ -103,24 +83,15 @@ abstract final class KonataPlaybackTokens {
   }
 
   /// 详情页二级筛选胶囊描边色。
-  static Color secondaryFilterPillBorder(
-    KonataPalette p, {
-    required bool selected,
-  }) {
+  static Color secondaryFilterPillBorder(KonataPalette p, {required bool selected}) {
     if (selected) {
-      return p.isDark
-          ? p.accent.withValues(alpha: 0.55)
-          : p.accent.withValues(alpha: 0.48);
+      return p.isDark ? p.accent.withValues(alpha: 0.55) : p.accent.withValues(alpha: 0.48);
     }
     return glassBorder(p);
   }
 
   /// 详情页二级筛选胶囊文本色。
-  static Color secondaryFilterPillText(
-    KonataPalette p, {
-    required bool selected,
-    required bool hovered,
-  }) {
+  static Color secondaryFilterPillText(KonataPalette p, {required bool selected, required bool hovered}) {
     if (p.isDark) {
       if (selected) return p.accentBadge.fg;
       return hovered ? p.textPrimary : p.textSecondary;
@@ -199,10 +170,7 @@ abstract final class KonataPlaybackTokens {
   static const Color videoOverlayBadgeBorder = Color(0x40FFFFFF);
   static const Color videoOverlayBadgeFg = Color(0xFFF8FAFC);
   static const double specBadgeRadius = 999.0;
-  static const EdgeInsets specBadgePadding = EdgeInsets.symmetric(
-    horizontal: 9,
-    vertical: 3.5,
-  );
+  static const EdgeInsets specBadgePadding = EdgeInsets.symmetric(horizontal: 9, vertical: 3.5);
   static const double specBadgeFontSize = 11.0;
 
   /// 全端统一可拖拽音视频悬浮小窗几何、按视口尺寸连续缩放、贴边收折与手机底栏协同常量。
@@ -275,28 +243,24 @@ abstract final class KonataPlaybackTokens {
   static const Color floatingMiniChromeScrimMid = Color(0x1F000000);
 
   /// 悬浮小窗松手吸附临界阻尼物理弹簧参数（120Hz 跟手速度继承，落位立即停钟）。
-  static final SpringDescription floatingMiniSnapSpring =
-      SpringDescription.withDampingRatio(
-        mass: 1.0,
-        stiffness: 420.0,
-        ratio: 1.0,
-      );
+  static final SpringDescription floatingMiniSnapSpring = SpringDescription.withDampingRatio(
+    mass: 1.0,
+    stiffness: 420.0,
+    ratio: 1.0,
+  );
 
   /// 悬浮小窗与全屏播放舞台之间的视口/圆角形变临界阻尼物理弹簧参数。
-  static final SpringDescription stageMorphSpring =
-      SpringDescription.withDampingRatio(
-        mass: 1.0,
-        stiffness: 380.0,
-        ratio: 1.0,
-      );
+  static final SpringDescription stageMorphSpring = SpringDescription.withDampingRatio(
+    mass: 1.0,
+    stiffness: 380.0,
+    ratio: 1.0,
+  );
 
   /// 物理弹簧初始归一化速度钳位上限，防止极高速甩动产生过冲。
   static const double springNormalizedVelocityMax = 14.0;
 
   /// 反向收起弹簧兜底超时上限（防止慢帧或 Ticker 静默导致永远不回调并锁死悬浮小窗移交）。
-  static const Duration stageMorphCollapseFailsafeTimeout = Duration(
-    milliseconds: 650,
-  );
+  static const Duration stageMorphCollapseFailsafeTimeout = Duration(milliseconds: 650);
 
   /// 详情页后台目录自检与远程预热错峰延迟，避免与首帧渲染及窗口交互争抢主线程与磁盘。
   static const Duration detailBackgroundTaskDelay = Duration(milliseconds: 350);
@@ -315,21 +279,14 @@ abstract final class KonataPlaybackTokens {
 
   /// Windows 右方向键长按进入 2.0x 临时倍速判定阈值（260ms）。
   static const Duration arrowRightHoldDelay = Duration(milliseconds: 260);
-  static const Duration floatingMiniOverlayFadeDuration = Duration(
-    milliseconds: 140,
-  );
-  static const Duration floatingMiniOverlayAutoHideDuration = Duration(
-    seconds: 3,
-  );
+  static const Duration floatingMiniOverlayFadeDuration = Duration(milliseconds: 140);
+  static const Duration floatingMiniOverlayAutoHideDuration = Duration(seconds: 3);
   static const double miniBarHideBadgeBreakpoint = 720.0;
-  static const Duration audioCueSeekDebounceWindow = Duration(
-    milliseconds: 900,
-  );
+  static const Duration audioCueSeekDebounceWindow = Duration(milliseconds: 900);
 
   /// 内置视频右滑毛玻璃侧栏避让尺寸（底部保证停留在播控胶囊上方 14px 呼吸间距处）。
   static const double videoSideSheetWidth = 420.0;
-  static const double videoSideSheetBottomInset =
-      capsuleBottomOffset + capsuleHeight + 14.0;
+  static const double videoSideSheetBottomInset = capsuleBottomOffset + capsuleHeight + 14.0;
 
   /// 右下角智能跳过 OP/ED 胶囊固定位置（与 `AGENTS.md` / 阶段 3 规范对齐）。
   static const double skipPillBottomOffset = 88.0;
@@ -341,18 +298,14 @@ abstract final class KonataPlaybackTokens {
   static const Duration hudFadeDuration = Duration(milliseconds: 95);
   static const Duration pauseBadgeDisplayDuration = Duration(milliseconds: 800);
   static const Duration wheelVolumeOsdDuration = Duration(milliseconds: 1200);
-  static const Duration autoNextEpisodeToastDuration = Duration(
-    milliseconds: 3000,
-  );
+  static const Duration autoNextEpisodeToastDuration = Duration(milliseconds: 3000);
 
   /// 全屏音频与后台纯音频 GPU 径向流光着色场遮罩透明度（严格位于 0.4 ~ 0.6 红线区间）。
   static const double auroraScrimDarkAlpha = 0.40;
   static const double auroraScrimLightAlpha = 0.52;
 
   /// 全屏音频流光背景切歌有界色彩过渡时长（800 ms，到位立即停钟）。
-  static const Duration auroraColorTransitionDuration = Duration(
-    milliseconds: 800,
-  );
+  static const Duration auroraColorTransitionDuration = Duration(milliseconds: 800);
 
   /// 平板端双栏全屏音频左栏封面最大边长（位于 360 ~ 420dp 区间）。
   static const double tabletAlbumCoverMaxSize = 396.0;
@@ -364,9 +317,8 @@ abstract final class KonataPlaybackTokens {
   static const double detailActionCapsuleBorderWidth = 1.0;
 
   /// 解析详情页同行主操作胶囊的标准高度。
-  static double detailActionCapsuleHeight({required bool isTouch}) => isTouch
-      ? detailActionCapsuleTouchHeight
-      : detailActionCapsuleDesktopHeight;
+  static double detailActionCapsuleHeight({required bool isTouch}) =>
+      isTouch ? detailActionCapsuleTouchHeight : detailActionCapsuleDesktopHeight;
 
   /// 全局鼠标滚轮与键盘音量调节步进（0 ~ 100，精确 1% 整数步进）。
   static const double wheelVolumeStep = 1.0;
@@ -407,11 +359,7 @@ abstract final class KonataPlaybackTokens {
   /// 封面倒影遮罩四侧安全外扩边距（需大于 3×模糊半径，防止分数缩放比设备边缘漏出 1px 未遮罩亮线）。
   static const double albumReflectionMaskBleed = 12.0;
   static const double auroraBlurSigma = 88.0;
-  static const List<Color> albumReflectionMaskColors = [
-    Color(0x78FFFFFF),
-    Color(0x30FFFFFF),
-    Colors.transparent,
-  ];
+  static const List<Color> albumReflectionMaskColors = [Color(0x78FFFFFF), Color(0x30FFFFFF), Colors.transparent];
   static const double lyricActiveFontSize = 34.0;
   static const double lyricCompactActiveFontSize = 24.0;
   static const double lyricInactiveFontSize = 19.0;
@@ -455,33 +403,21 @@ abstract final class KonataPlaybackTokens {
   static const double microCoverRadius = 9.0;
   static const int microCoverDecodeWidth = 160;
   static const double microCoverFallbackIconSize = 18.0;
-  static const Duration lyricStyleTransitionDuration = Duration(
-    milliseconds: 160,
-  );
-  static const Duration queueRowTransitionDuration = Duration(
-    milliseconds: 140,
-  );
+  static const Duration lyricStyleTransitionDuration = Duration(milliseconds: 160);
+  static const Duration queueRowTransitionDuration = Duration(milliseconds: 140);
   static const Duration equalizerCycleDuration = Duration(milliseconds: 1150);
   static const Duration lyricUserScrollResetDelay = Duration(seconds: 3);
-  static const Duration lyricScrollIdleSettleDelay = Duration(
-    milliseconds: 140,
-  );
-  static const Duration lyricProgrammaticScrollSettleDelay = Duration(
-    milliseconds: 320,
-  );
+  static const Duration lyricScrollIdleSettleDelay = Duration(milliseconds: 140);
+  static const Duration lyricProgrammaticScrollSettleDelay = Duration(milliseconds: 320);
   static const double lyricScrubGuideHeight = 60.0;
   static const double lyricScrubCompactGuideHeight = 50.0;
   static const double lyricScrubTimeWidth = 46.0;
 
   /// Android 进入视频页等待自动旋转至横屏的最大有界宽限时长（超时或锁定竖屏/分屏时自动恢复全部 HUD）。
-  static const Duration portraitRotationFallbackTimeout = Duration(
-    milliseconds: 350,
-  );
+  static const Duration portraitRotationFallbackTimeout = Duration(milliseconds: 350);
 
   /// 音量滚轮或拖拽停止后浮层自动收起的空闲延时。
-  static const Duration volumeAdjustIdleAutoHideDelay = Duration(
-    milliseconds: 1500,
-  );
+  static const Duration volumeAdjustIdleAutoHideDelay = Duration(milliseconds: 1500);
 
   /// 音量滑块圆点交互缩放过渡时长。
   static const Duration volumeKnobMotionDuration = Duration(milliseconds: 100);
@@ -497,16 +433,9 @@ abstract final class KonataPlaybackTokens {
   static const Size desktopAlwaysOnTopAudioSize = Size(300, 300);
   static const Size desktopAlwaysOnTopAudioMinSize = Size(240, 240);
   static const Size desktopNormalWindowMinSize = Size(960, 620);
-  static const Rect desktopNormalWindowFallbackBounds = Rect.fromLTWH(
-    160,
-    120,
-    1360,
-    820,
-  );
+  static const Rect desktopNormalWindowFallbackBounds = Rect.fromLTWH(160, 120, 1360, 820);
   static const double desktopAlwaysOnTopMiniEdgeOffset = 28.0;
-  static const Duration desktopMiniChromeFadeDuration = Duration(
-    milliseconds: 180,
-  );
+  static const Duration desktopMiniChromeFadeDuration = Duration(milliseconds: 180);
   static const Color desktopMiniTopScrimStart = Color(0xCC000000);
   static const Color desktopMiniBottomScrimEnd = Color(0xE0000000);
   static const Color desktopMiniAudioScrimMid = Color(0x4D000000);
@@ -520,16 +449,12 @@ abstract final class KonataPlaybackTokens {
     final alpha = (p.isDark ? 0.34 : 0.11) * intensity.clamp(0.0, 1.0);
     return <Shadow>[
       Shadow(
-        color: (p.isDark ? Colors.white : Colors.black).withValues(
-          alpha: alpha,
-        ),
+        color: (p.isDark ? Colors.white : Colors.black).withValues(alpha: alpha),
         blurRadius: blurRadius,
       ),
     ];
   }
 
   /// 探针浮层与 HUD 等宽数字样式。
-  static const List<FontFeature> tabularNumbers = [
-    FontFeature.tabularFigures(),
-  ];
+  static const List<FontFeature> tabularNumbers = [FontFeature.tabularFigures()];
 }

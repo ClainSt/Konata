@@ -82,29 +82,15 @@ abstract final class MultiWorkSplitter {
   static const _minEpisodeMedianForGiantMovieBytes = 300 * 1024 * 1024;
   static const _giantMovieMedianMultiplier = 2.2;
   static const _maxGiantUnnumberedMovieCount = 4;
-  static final _movieToken = RegExp(
-    r'(?<![a-z0-9])(?:the[ ._-]+)?movie(?![a-z0-9])|劇場版|剧场版|映画',
-    caseSensitive: false,
-  );
-  static final _ovaToken = RegExp(
-    r'(?<![a-z0-9])(?:ova|oad)(?![a-z0-9])',
-    caseSensitive: false,
-  );
-  static final _movieSubdir = RegExp(
-    r'(?:^|/)(?:movies?|劇場版|剧场版|films?|theatrical)(?:/|$)',
-    caseSensitive: false,
-  );
-  static final _romanFeaturePart = RegExp(
-    r'^(.+?)\s+(I|II|III|IV|V|Ⅰ|Ⅱ|Ⅲ|Ⅳ)(?:\s*[:：\-–—]\s*|\.\s+|\s+)(.+)$',
-  );
+  static final _movieToken = RegExp(r'(?<![a-z0-9])(?:the[ ._-]+)?movie(?![a-z0-9])|劇場版|剧场版|映画', caseSensitive: false);
+  static final _ovaToken = RegExp(r'(?<![a-z0-9])(?:ova|oad)(?![a-z0-9])', caseSensitive: false);
+  static final _movieSubdir = RegExp(r'(?:^|/)(?:movies?|劇場版|剧场版|films?|theatrical)(?:/|$)', caseSensitive: false);
+  static final _romanFeaturePart = RegExp(r'^(.+?)\s+(I|II|III|IV|V|Ⅰ|Ⅱ|Ⅲ|Ⅳ)(?:\s*[:：\-–—]\s*|\.\s+|\s+)(.+)$');
   static final _exTagPattern = RegExp(
     r'(?:[\[(（【]\s*|(?<![a-z0-9]))(ex[ ._-]*\d{1,2})(?=\s*[\])）】]|(?![a-z0-9]))',
     caseSensitive: false,
   );
-  static final _hdRemasterPattern = RegExp(
-    r'\bhd\s*remaster(?:\s*\d{4})?\b|hd\s*重[制製]版',
-    caseSensitive: false,
-  );
+  static final _hdRemasterPattern = RegExp(r'\bhd\s*remaster(?:\s*\d{4})?\b|hd\s*重[制製]版', caseSensitive: false);
   static final _genericStandaloneStem = RegExp(
     r'^(?:ep(?:isode)?|part|vol(?:ume)?|'
     r'(?:the[\s._-]+)?movie(?:[\s._-]+(?:edition|ver(?:sion)?))?|'
@@ -113,22 +99,14 @@ abstract final class MultiWorkSplitter {
     caseSensitive: false,
   );
 
-  static bool isExplicitCollectionFolder(
-    String folder,
-    DirectoryInventory inventory,
-  ) {
+  static bool isExplicitCollectionFolder(String folder, DirectoryInventory inventory) {
     if (inventory.shape == WorkShape.anthology) return true;
     return _isExplicitCollectionName(folder);
   }
 
   /// 仅依据目录名判断是否显式声明多作合集（如 `A & B`、`TV+Movie`），不考虑目录内容形态。
   static bool _isExplicitCollectionName(String folder) {
-    final leaf = folder
-        .replaceAll('\\', '/')
-        .split('/')
-        .map((s) => s.trim())
-        .where((s) => s.isNotEmpty)
-        .lastOrNull;
+    final leaf = folder.replaceAll('\\', '/').split('/').map((s) => s.trim()).where((s) => s.isNotEmpty).lastOrNull;
     if (leaf == null || leaf.isEmpty) return false;
     if (_seasonJoiner.hasMatch(leaf) && !_explicitJoiner.hasMatch(leaf)) {
       return false;
@@ -138,8 +116,7 @@ abstract final class MultiWorkSplitter {
 
   static List<String> explicitCollectionSegments(String folder) {
     final normFolder = folder.replaceAll('\\', '/').replaceAll(_reHot1, '');
-    final leafRaw =
-        normFolder.split('/').where((s) => s.isNotEmpty).lastOrNull ?? '';
+    final leafRaw = normFolder.split('/').where((s) => s.isNotEmpty).lastOrNull ?? '';
     if (leafRaw.isEmpty) return const [];
     final leafClean = PersonalFilenameParser.withoutTmdbMarkers(
       leafRaw,
@@ -147,40 +124,25 @@ abstract final class MultiWorkSplitter {
     return _extractExplicitSegments(leafClean);
   }
 
-  static bool shouldAutoSplitUnboundFolder(
-    String folder,
-    DirectoryInventory inventory,
-    List<SubWorkCluster> preview,
-  ) {
+  static bool shouldAutoSplitUnboundFolder(String folder, DirectoryInventory inventory, List<SubWorkCluster> preview) {
     if (preview.length < 2) return false;
     if (isExplicitCollectionFolder(folder, inventory)) return true;
     if (preview.length == 2 &&
-        preview.every(
-          (c) =>
-              c.inventory.season == 0 &&
-              _reHot4.hasMatch('${c.virtualFolder} ${c.inventory.title}'),
-        )) {
+        preview.every((c) => c.inventory.season == 0 && _reHot4.hasMatch('${c.virtualFolder} ${c.inventory.title}'))) {
       return true;
     }
     final hasLongSeries = preview.any(
-      (c) =>
-          c.inventory.shape == WorkShape.series &&
-          c.inventory.episodeCount >= 12 &&
-          (c.inventory.season ?? 1) > 0,
+      (c) => c.inventory.shape == WorkShape.series && c.inventory.episodeCount >= 12 && (c.inventory.season ?? 1) > 0,
     );
     // 长篇连续剧附带的 OVA、特别篇、广播剧、迷你短篇都是该剧的特典，只有明确的剧场版才独立成作。
     final hasStandaloneSubwork = preview.any((c) => c.inventory.movieMarker);
     if (hasLongSeries && hasStandaloneSubwork) return true;
     final hasMovie = preview.any((c) => c.inventory.movieMarker);
-    final hasNonMovieSeries = preview.any(
-      (c) => !c.inventory.movieMarker && c.inventory.episodeCount >= 6,
-    );
+    final hasNonMovieSeries = preview.any((c) => !c.inventory.movieMarker && c.inventory.episodeCount >= 6);
     if (hasMovie && hasNonMovieSeries) return true;
     // 同目录合装多部独立剧场版（如 `剧场版 窈窕淑女` 内同时含 `zenpen`/`kouhen` 上下篇）：
     // 仅当全部拆出子簇均为独立单部剧场版且彼此标题不同（非同片多版本压制）时自动拆簇。
-    if (preview.every(
-      (c) => c.inventory.movieMarker && c.inventory.shape == WorkShape.feature,
-    )) {
+    if (preview.every((c) => c.inventory.movieMarker && c.inventory.shape == WorkShape.feature)) {
       final distinctTitles = preview
           .map((c) => DirectoryAnalyzer.normalize(c.inventory.title))
           .where((s) => s.isNotEmpty)
@@ -198,27 +160,14 @@ abstract final class MultiWorkSplitter {
     return false;
   }
 
-  static bool _hasParallelArcSeriesClusters(
-    String folder,
-    List<SubWorkCluster> preview,
-  ) {
-    final leaf = folder
-        .replaceAll('\\', '/')
-        .split('/')
-        .map((s) => s.trim())
-        .where((s) => s.isNotEmpty)
-        .lastOrNull;
-    if (leaf != null &&
-        _seasonJoiner.hasMatch(leaf) &&
-        !_explicitJoiner.hasMatch(leaf)) {
+  static bool _hasParallelArcSeriesClusters(String folder, List<SubWorkCluster> preview) {
+    final leaf = folder.replaceAll('\\', '/').split('/').map((s) => s.trim()).where((s) => s.isNotEmpty).lastOrNull;
+    if (leaf != null && _seasonJoiner.hasMatch(leaf) && !_explicitJoiner.hasMatch(leaf)) {
       return false;
     }
-    final arcSeries =
-        <({String titleNorm, String arcKey, Set<int> eps})>[];
+    final arcSeries = <({String titleNorm, String arcKey, Set<int> eps})>[];
     for (final c in preview) {
-      if (c.inventory.movieMarker ||
-          c.inventory.shape != WorkShape.series ||
-          c.inventory.episodeCount < 3) {
+      if (c.inventory.movieMarker || c.inventory.shape != WorkShape.series || c.inventory.episodeCount < 3) {
         continue;
       }
       final eps = c.inventory.episodes;
@@ -244,37 +193,25 @@ abstract final class MultiWorkSplitter {
   }
 
   static String? _extractClusterArcKey(SubWorkCluster cluster) {
-    for (final candidate in <String>[
-      cluster.virtualFolder,
-      cluster.inventory.title,
-      ...cluster.inventory.fileHints,
-    ]) {
+    for (final candidate in <String>[cluster.virtualFolder, cluster.inventory.title, ...cluster.inventory.fileHints]) {
       final key = _detectPartKey(candidate);
-      if (key != null &&
-          (key.startsWith('hen:') || key.startsWith('stage:'))) {
+      if (key != null && (key.startsWith('hen:') || key.startsWith('stage:'))) {
         return key;
       }
     }
     return null;
   }
 
-  static List<SubWorkCluster> split(
-    String folder,
-    List<Map<String, Object?>> assets,
-  ) {
+  static List<SubWorkCluster> split(String folder, List<Map<String, Object?>> assets) {
     final editable = assets.where((a) => a['manual_mapping'] != true).toList();
     if (editable.length < 2) return const [];
     return splitEntries(folder, [
       for (final a in editable)
         (
           relativePath: (a['relative_path'] ?? a['name'] ?? '').toString(),
-          name:
-              (a['name'] ??
-                      p.posix.basename((a['relative_path'] ?? '').toString()))
-                  .toString(),
+          name: (a['name'] ?? p.posix.basename((a['relative_path'] ?? '').toString())).toString(),
           size: (a['size'] as num?)?.toInt() ?? 0,
-          assetId: (a['id'] ?? a['relative_path'] ?? a['name'] ?? '')
-              .toString(),
+          assetId: (a['id'] ?? a['relative_path'] ?? a['name'] ?? '').toString(),
         ),
     ]);
   }
@@ -282,14 +219,12 @@ abstract final class MultiWorkSplitter {
   /// 使用强类型条目切分多作品合集（避免全库热路径上的动态 Map 分配）。
   static List<SubWorkCluster> splitEntries(
     String folder,
-    List<({String relativePath, String name, int size, String? assetId})>
-    editable,
+    List<({String relativePath, String name, int size, String? assetId})> editable,
   ) {
     if (editable.length < 2) return const [];
 
     final normFolder = folder.replaceAll('\\', '/').replaceAll(_reHot1, '');
-    final leafRaw =
-        normFolder.split('/').where((s) => s.isNotEmpty).lastOrNull ?? '';
+    final leafRaw = normFolder.split('/').where((s) => s.isNotEmpty).lastOrNull ?? '';
     final folderTmdbId = PersonalFilenameParser.tmdbId(leafRaw);
     final folderTmdbType = PersonalFilenameParser.tmdbType(leafRaw);
     final leafClean = PersonalFilenameParser.withoutTmdbMarkers(
@@ -327,9 +262,7 @@ abstract final class MultiWorkSplitter {
       final size = asset.size;
       final assetId = asset.assetId ?? rel;
 
-      final inSuppDir =
-          subDir.isNotEmpty &&
-          CloudMediaFileClassifier.isSupplementarySubdirectory(subDir);
+      final inSuppDir = subDir.isNotEmpty && CloudMediaFileClassifier.isSupplementarySubdirectory(subDir);
       if (inSuppDir) {
         pendingRecords.add((
           assetId: assetId,
@@ -346,25 +279,18 @@ abstract final class MultiWorkSplitter {
       }
 
       final withoutUploaderTail = name.replaceFirst(_reHot5, '');
-      final cleanName = CloudMediaFileClassifier.stripTechnicalNoise(
-        withoutUploaderTail,
-      );
+      final cleanName = CloudMediaFileClassifier.stripTechnicalNoise(withoutUploaderTail);
       final isUnconditionalSide =
           CloudMediaFileClassifier.isPreviewClean(cleanName) ||
           CloudMediaFileClassifier.isNoCreditClean(cleanName) ||
           CloudMediaFileClassifier.bundledExtraTag.hasMatch(cleanName) ||
           _pureSideToken.hasMatch(cleanName) ||
           CloudMediaFileClassifier.isOpEdExtraClean(cleanName) ||
-          (_hasBareSpTag(cleanName) &&
-              maxSize > 0 &&
-              size > 0 &&
-              size < maxSize ~/ 3);
+          (_hasBareSpTag(cleanName) && maxSize > 0 && size > 0 && size < maxSize ~/ 3);
       final isContextualSide =
           !isUnconditionalSide &&
           (CloudMediaFileClassifier.adjacentBracketExtra.hasMatch(cleanName) ||
-              CloudMediaFileClassifier.contextualJapanBdExtra.hasMatch(
-                cleanName,
-              ));
+              CloudMediaFileClassifier.contextualJapanBdExtra.hasMatch(cleanName));
       if (!isUnconditionalSide && !isContextualSide) {
         hasPrimaryNonExtra = true;
       }
@@ -395,8 +321,7 @@ abstract final class MultiWorkSplitter {
           })
         >[];
     for (final record in pendingRecords) {
-      if (record.isUnconditionalSide ||
-          (hasPrimaryNonExtra && record.isContextualSide)) {
+      if (record.isUnconditionalSide || (hasPrimaryNonExtra && record.isContextualSide)) {
         pendingExtras.add((
           assetId: record.assetId,
           size: record.size,
@@ -423,28 +348,19 @@ abstract final class MultiWorkSplitter {
 
     if (mainFiles.length < 2) return const [];
 
-    final refinedMain = _refineMainEntries(
-      mainFiles,
-      leafClean: leafClean,
-      folderTmdbId: folderTmdbId,
-    );
+    final refinedMain = _refineMainEntries(mainFiles, leafClean: leafClean, folderTmdbId: folderTmdbId);
 
     // 按 `(首个非特典子目录, 聚类签名)` 对候选正片文件分组。
     final buckets = <String, List<_FileEntry>>{};
     final hasMultipleKinds = refinedMain.map((e) => e.kind).toSet().length > 1;
-    final movieYears = refinedMain
-        .where((e) => e.kind == 'movie' && e.year != null)
-        .map((e) => e.year!)
-        .toSet();
+    final movieYears = refinedMain.where((e) => e.kind == 'movie' && e.year != null).map((e) => e.year!).toSet();
     final movieQuotes = refinedMain
         .where((e) => e.kind == 'movie' && e.quote != null)
         .map((e) => e.quote!.toLowerCase())
         .toSet();
 
     for (final entry in refinedMain) {
-      final topSub = entry.subDir.isEmpty
-          ? ''
-          : entry.subDir.split('/').first.trim();
+      final topSub = entry.subDir.isEmpty ? '' : entry.subDir.split('/').first.trim();
       String key;
       if (entry.isHashZeroOva) {
         key = '$topSub|ova-ep0|${entry.normStem}|#00';
@@ -455,16 +371,11 @@ abstract final class MultiWorkSplitter {
                 ? 'part:${entry.partIndex}'
                 : (movieQuotes.length >= 2 && entry.quote != null
                       ? entry.quote!.toLowerCase()
-                      : (movieYears.length >= 2 && entry.year != null
-                            ? '${entry.year}'
-                            : entry.normStem)));
+                      : (movieYears.length >= 2 && entry.year != null ? '${entry.year}' : entry.normStem)));
         key = '$topSub|movie|${entry.normStem}|$subId';
       } else if (entry.kind == 'ova') {
         final ovaArc =
-            entry.exKey ??
-            entry.quote?.toLowerCase() ??
-            entry.partKey ??
-            (entry.year != null ? '${entry.year}' : '');
+            entry.exKey ?? entry.quote?.toLowerCase() ?? entry.partKey ?? (entry.year != null ? '${entry.year}' : '');
         key = '$topSub|ova|${entry.normStem}|$ovaArc';
       } else if (folderTmdbId != null) {
         // 在显式声明 `{tmdb-N}` 的剧集目录内，保留全部常规 TV 季与光盘分卷于同一主聚类，
@@ -472,14 +383,9 @@ abstract final class MultiWorkSplitter {
         // 干净拆分出去作为独立逻辑作品。
         key = 'tmdb-main|series';
       } else {
-        final quoteKey = entry.episode == null && entry.quote != null
-            ? ':${entry.quote!.toLowerCase()}'
-            : '';
+        final quoteKey = entry.episode == null && entry.quote != null ? ':${entry.quote!.toLowerCase()}' : '';
         final arc =
-            entry.partKey ??
-            (hasMultipleKinds ? 'tv' : '') +
-                (entry.year != null ? ':${entry.year}' : '') +
-                quoteKey;
+            entry.partKey ?? (hasMultipleKinds ? 'tv' : '') + (entry.year != null ? ':${entry.year}' : '') + quoteKey;
         key = '$topSub|series|${entry.normStem}|$arc';
       }
       (buckets[key] ??= []).add(entry);
@@ -497,12 +403,9 @@ abstract final class MultiWorkSplitter {
           expandedBuckets.add([item]);
         }
       } else if (_isTwoVolumeAlternativeGroup(group)) {
-        final sorted = [...group]
-          ..sort((a, b) => (a.episode ?? 0).compareTo(b.episode ?? 0));
+        final sorted = [...group]..sort((a, b) => (a.episode ?? 0).compareTo(b.episode ?? 0));
         for (final item in sorted) {
-          expandedBuckets.add([
-            item.copyWith(kind: 'ova', ovaVolume: item.episode),
-          ]);
+          expandedBuckets.add([item.copyWith(kind: 'ova', ovaVolume: item.episode)]);
         }
       } else {
         expandedBuckets.add(group);
@@ -516,17 +419,10 @@ abstract final class MultiWorkSplitter {
         explicitSegments.isEmpty &&
         !_isExplicitCollectionName(normFolder) &&
         expandedBuckets.length >= 6 &&
-        expandedBuckets.every(
-          (g) =>
-              g.length == 1 &&
-              g.single.episode == null &&
-              g.single.kind != 'movie',
-        )) {
+        expandedBuckets.every((g) => g.length == 1 && g.single.episode == null && g.single.kind != 'movie')) {
       final sizedCount = expandedBuckets.where((g) => g.single.size > 0).length;
       final smallCount = expandedBuckets
-          .where(
-            (g) => g.single.size > 0 && g.single.size < _minQuotedFeatureBytes,
-          )
+          .where((g) => g.single.size > 0 && g.single.size < _minQuotedFeatureBytes)
           .length;
       if (sizedCount >= 6 && smallCount * 10 >= sizedCount * 7) {
         return const [];
@@ -541,9 +437,7 @@ abstract final class MultiWorkSplitter {
         g.first.isHashZeroOva ||
         g.first.ovaVolume != null ||
         g.first.exKey != null ||
-        g.any(
-          (e) => _ovaToken.hasMatch(e.name) || _movieToken.hasMatch(e.name),
-        );
+        g.any((e) => _ovaToken.hasMatch(e.name) || _movieToken.hasMatch(e.name));
 
     final clusterIsMainTv = <bool>[
       for (final g in expandedBuckets)
@@ -561,15 +455,10 @@ abstract final class MultiWorkSplitter {
 
     // 贪心配对目录名显式拆出的名称片段（兼容因附加 OVA 导致目录片段少于实际聚类的情况）。
     // 保障部分显式分段目录依然能对齐所属作品。
-    final assignedSegment = _pairExplicitSegments(
-      expandedBuckets,
-      explicitSegments,
-    );
+    final assignedSegment = _pairExplicitSegments(expandedBuckets, explicitSegments);
 
     // 将特典文件归属至词法相似度最高的目标正片聚类。
-    final clusterExtras = <int, List<_FileEntry>>{
-      for (var i = 0; i < expandedBuckets.length; i++) i: [],
-    };
+    final clusterExtras = <int, List<_FileEntry>>{for (var i = 0; i < expandedBuckets.length; i++) i: []};
     for (final rawExtra in pendingExtras) {
       final extra = _parseFileEntry(
         assetId: rawExtra.assetId,
@@ -585,25 +474,16 @@ abstract final class MultiWorkSplitter {
     }
 
     final twoPartIndices =
-        expandedBuckets.length == 2 &&
-        expandedBuckets.map((g) => g.first.partIndex).toSet().containsAll(
-          const {1, 2},
-        );
+        expandedBuckets.length == 2 && expandedBuckets.map((g) => g.first.partIndex).toSet().containsAll(const {1, 2});
     // 同目录内即使与 TV 正片混放，只要同一剧场版主干恰好拆出 `01`/`02`（或 `Movie.1`/`Movie.2`）
     // 两部共享完全相同剥离序号后主干名且无独立副标题的剧场版，按上下/前后篇成对标注；
     // 自带独立章节副标题的双部剧场版（如 `薄樱鬼 第一章 京都乱舞 / 第二章 士魂苍穹`）保持原副标题不覆盖。
     String stripMovieBaseStem(String cleanStem, int? partIndex) {
-      var base = cleanStem
-          .replaceAll(_reHot14, ' ')
-          .replaceAll(_reHot3, ' ')
-          .trim();
+      var base = cleanStem.replaceAll(_reHot14, ' ').replaceAll(_reHot3, ' ').trim();
       if (partIndex != null) {
         base = base
             .replaceFirst(
-              RegExp(
-                '(?:\\s+(?:part|chapter|film|vol(?:ume)?|act))?[\\s._-]*0?$partIndex\\s*\$',
-                caseSensitive: false,
-              ),
+              RegExp('(?:\\s+(?:part|chapter|film|vol(?:ume)?|act))?[\\s._-]*0?$partIndex\\s*\$', caseSensitive: false),
               '',
             )
             .trim();
@@ -616,10 +496,7 @@ abstract final class MultiWorkSplitter {
     final movieBaseStemsByBaseKey = <String, Set<String>>{};
     for (final g in expandedBuckets) {
       final rep = g.first;
-      if (rep.kind == 'movie' &&
-          rep.partKey == null &&
-          rep.quote == null &&
-          rep.partIndex != null) {
+      if (rep.kind == 'movie' && rep.partKey == null && rep.quote == null && rep.partIndex != null) {
         final baseStem = stripMovieBaseStem(rep.cleanStem, rep.partIndex);
         final baseKey = DirectoryAnalyzer.normalize(baseStem);
         if (baseKey.isEmpty) continue;
@@ -637,11 +514,7 @@ abstract final class MultiWorkSplitter {
           e.key,
     };
 
-    final mainSeriesFallbackHint = _mainSeriesFallbackHint(
-      expandedBuckets,
-      leafClean: leafClean,
-      stemInfo: stemInfo,
-    );
+    final mainSeriesFallbackHint = _mainSeriesFallbackHint(expandedBuckets, leafClean: leafClean, stemInfo: stemInfo);
 
     final clusters = <SubWorkCluster>[];
     for (var i = 0; i < expandedBuckets.length; i++) {
@@ -656,24 +529,16 @@ abstract final class MultiWorkSplitter {
       final explicitTitle = assignedSegment[i];
       final keepTmdb = folderTmdbId != null && clusterIsMainTv[i];
       final movieBaseKey = group.first.kind == 'movie'
-          ? DirectoryAnalyzer.normalize(
-              stripMovieBaseStem(group.first.cleanStem, group.first.partIndex),
-            )
+          ? DirectoryAnalyzer.normalize(stripMovieBaseStem(group.first.cleanStem, group.first.partIndex))
           : '';
       final isTwoPartCluster =
           (twoPartIndices &&
               expandedBuckets
-                      .map(
-                        (g) => DirectoryAnalyzer.normalize(
-                          stripMovieBaseStem(g.first.cleanStem, g.first.partIndex),
-                        ),
-                      )
+                      .map((g) => DirectoryAnalyzer.normalize(stripMovieBaseStem(g.first.cleanStem, g.first.partIndex)))
                       .toSet()
                       .length ==
                   1) ||
-          (group.first.kind == 'movie' &&
-              movieBaseKey.isNotEmpty &&
-              twoPartMovieBaseKeys.contains(movieBaseKey));
+          (group.first.kind == 'movie' && movieBaseKey.isNotEmpty && twoPartMovieBaseKeys.contains(movieBaseKey));
       final clusterInfo = _buildClusterMetadata(
         index: i,
         group: group,
@@ -684,9 +549,7 @@ abstract final class MultiWorkSplitter {
         twoPartPair: isTwoPartCluster,
         tmdbId: keepTmdb ? folderTmdbId : null,
         tmdbType: keepTmdb ? (folderTmdbType ?? 'tv') : null,
-        parentSeriesFileHint: (folderTmdbId != null && !keepTmdb)
-            ? mainSeriesFallbackHint
-            : null,
+        parentSeriesFileHint: (folderTmdbId != null && !keepTmdb) ? mainSeriesFallbackHint : null,
       );
       clusters.add(clusterInfo);
     }
@@ -706,36 +569,21 @@ abstract final class MultiWorkSplitter {
             e.episode != null &&
             e.normStem.length > '${e.episode}'.length &&
             e.normStem.endsWith('${e.episode}') &&
-            stems.contains(
-              e.normStem.substring(
-                0,
-                e.normStem.length - '${e.episode}'.length,
-              ),
-            ))
+            stems.contains(e.normStem.substring(0, e.normStem.length - '${e.episode}'.length)))
           e.copyWith(
-            normStem: e.normStem.substring(
-              0,
-              e.normStem.length - '${e.episode}'.length,
-            ),
-            cleanStem: e.cleanStem
-                .replaceFirst(RegExp('[\\s._-]*0*${e.episode}\\s*\$'), '')
-                .trim(),
+            normStem: e.normStem.substring(0, e.normStem.length - '${e.episode}'.length),
+            cleanStem: e.cleanStem.replaceFirst(RegExp('[\\s._-]*0*${e.episode}\\s*\$'), '').trim(),
           )
         else
           e,
     ];
   }
 
-  static List<_FileEntry> _normalizeDashEpisodeSubtitles(
-    List<_FileEntry> mainFiles,
-  ) {
+  static List<_FileEntry> _normalizeDashEpisodeSubtitles(List<_FileEntry> mainFiles) {
     final dashEpSub = _reHot6;
     final existingSeriesNorms = <String>{
       for (final e in mainFiles)
-        if (e.kind == 'series' &&
-            e.episode != null &&
-            !_genericStandaloneStem.hasMatch(e.cleanStem))
-          e.normStem,
+        if (e.kind == 'series' && e.episode != null && !_genericStandaloneStem.hasMatch(e.cleanStem)) e.normStem,
     };
     final epNumsByNormPrefix = <String, Set<int>>{};
     final parsed = <int, (String prefix, String normPrefix, int ep)>{};
@@ -758,14 +606,8 @@ abstract final class MultiWorkSplitter {
     return [
       for (var i = 0; i < mainFiles.length; i++)
         if (parsed[i] case final info?
-            when existingSeriesNorms.contains(info.$2) ||
-                (epNumsByNormPrefix[info.$2]?.length ?? 0) >= 2)
-          mainFiles[i].copyWith(
-            cleanStem: info.$1,
-            normStem: info.$2,
-            episode: info.$3,
-            hasEpisodeSubtitle: true,
-          )
+            when existingSeriesNorms.contains(info.$2) || (epNumsByNormPrefix[info.$2]?.length ?? 0) >= 2)
+          mainFiles[i].copyWith(cleanStem: info.$1, normStem: info.$2, episode: info.$3, hasEpisodeSubtitle: true)
         else
           mainFiles[i],
     ];
@@ -776,14 +618,8 @@ abstract final class MultiWorkSplitter {
     required String leafClean,
     required int? folderTmdbId,
   }) {
-    final mainFiles = _foldTrailingEpisodeIntoStem(
-      _normalizeDashEpisodeSubtitles(rawMainFiles),
-    );
-    final numberedSeries = mainFiles
-        .where(
-          (e) => e.kind == 'series' && e.episode != null && e.episode! >= 1,
-        )
-        .toList();
+    final mainFiles = _foldTrailingEpisodeIntoStem(_normalizeDashEpisodeSubtitles(rawMainFiles));
+    final numberedSeries = mainFiles.where((e) => e.kind == 'series' && e.episode != null && e.episode! >= 1).toList();
     final hasNumberedTv = numberedSeries.length >= 2;
 
     String? dominantSeriesNorm;
@@ -792,16 +628,11 @@ abstract final class MultiWorkSplitter {
       for (final e in numberedSeries) {
         counts.update(e.normStem, (n) => n + 1, ifAbsent: () => 1);
       }
-      dominantSeriesNorm = counts.entries
-          .reduce((a, b) => a.value >= b.value ? a : b)
-          .key;
+      dominantSeriesNorm = counts.entries.reduce((a, b) => a.value >= b.value ? a : b).key;
     }
 
-    final plainSiblingCount = numberedSeries
-        .where((e) => !e.hasEpisodeSubtitle)
-        .length;
-    final folderHasMovieMarker =
-        _multiKindFolder.hasMatch(leafClean) && _movieToken.hasMatch(leafClean);
+    final plainSiblingCount = numberedSeries.where((e) => !e.hasEpisodeSubtitle).length;
+    final folderHasMovieMarker = _multiKindFolder.hasMatch(leafClean) && _movieToken.hasMatch(leafClean);
 
     // 无多集编号正片时，同目录内出现 2~4 部同系列罗马数字分部电影（如
     // `BanG Dream! Episode of Roselia I: Promise` 与 `II: Song I am.`），
@@ -815,9 +646,7 @@ abstract final class MultiWorkSplitter {
             e.romanPartSubtitle != null &&
             (e.size <= 0 || e.size >= _minQuotedFeatureBytes)) {
           final rm = _romanFeaturePart.firstMatch(e.cleanStem);
-          final baseNorm = rm == null
-              ? ''
-              : DirectoryAnalyzer.normalize(rm.group(1)!);
+          final baseNorm = rm == null ? '' : DirectoryAnalyzer.normalize(rm.group(1)!);
           if (baseNorm.length >= 3) {
             (romanPartByBase[baseNorm] ??= <int>{}).add(e.romanPartIndex!);
           }
@@ -849,14 +678,11 @@ abstract final class MultiWorkSplitter {
                   e.normStem != dominantSeriesNorm &&
                   e.size >= _minGiantStandaloneMovieBytes &&
                   e.size >= medianEpSize * _giantMovieMedianMultiplier &&
-                  !CloudMediaFileClassifier.contextualJapanBdExtra.hasMatch(
-                    e.name,
-                  ) &&
+                  !CloudMediaFileClassifier.contextualJapanBdExtra.hasMatch(e.name) &&
                   !_pureSideToken.hasMatch(e.name))
                 e.rel,
           ];
-          if (candidates.isNotEmpty &&
-              candidates.length <= _maxGiantUnnumberedMovieCount) {
+          if (candidates.isNotEmpty && candidates.length <= _maxGiantUnnumberedMovieCount) {
             giantMoviePaths.addAll(candidates);
           }
         }
@@ -870,8 +696,7 @@ abstract final class MultiWorkSplitter {
       if (e.hashZeroSubtitle != null &&
           e.hashZeroSubtitle!.isNotEmpty &&
           hasNumberedTv &&
-          (plainSiblingCount >= (numberedSeries.length + 1) ~/ 2 ||
-              e.hasStrongOvaSubtitleTrait)) {
+          (plainSiblingCount >= (numberedSeries.length + 1) ~/ 2 || e.hasStrongOvaSubtitleTrait)) {
         final combinedStem = '${e.cleanStem} ${e.hashZeroSubtitle}'.trim();
         return e.copyWith(
           kind: 'ova',
@@ -891,17 +716,10 @@ abstract final class MultiWorkSplitter {
               (e.size <= 0 || e.size >= _minQuotedFeatureBytes) &&
               (() {
                 final rm = _romanFeaturePart.firstMatch(e.cleanStem);
-                return rm != null &&
-                    multiPartRomanBases.contains(
-                      DirectoryAnalyzer.normalize(rm.group(1)!),
-                    );
+                return rm != null && multiPartRomanBases.contains(DirectoryAnalyzer.normalize(rm.group(1)!));
               })();
           if (hasNumberedTv || isMultiPartRomanMovie) {
-            return e.copyWith(
-              kind: 'movie',
-              partIndex: e.romanPartIndex,
-              partKey: 'roman_${e.romanPartIndex}',
-            );
+            return e.copyWith(kind: 'movie', partIndex: e.romanPartIndex, partKey: 'roman_${e.romanPartIndex}');
           }
         }
         if (hasNumberedTv) {
@@ -919,20 +737,14 @@ abstract final class MultiWorkSplitter {
       return e;
     }).toList();
 
-    return _detachLongSeriesNamedOvaSubworks(
-      refined,
-      folderTmdbId: folderTmdbId,
-    );
+    return _detachLongSeriesNamedOvaSubworks(refined, folderTmdbId: folderTmdbId);
   }
 
   /// 从长篇连续 TV 主系列中拆出带专属副标题的衍生 OVA 子系列与独立特别剧场版
   /// （例如主线 `001..112` 与独立外传 `II - 01..04`、`Two Shots` 拆分），
   /// 同时确保诸如 `Title Season 2`、`Title II` 等常规续季条目不被错误割裂。
   /// 兼顾外传拆分精度与多季连贯性。
-  static List<_FileEntry> _detachLongSeriesNamedOvaSubworks(
-    List<_FileEntry> entries, {
-    int? folderTmdbId,
-  }) {
+  static List<_FileEntry> _detachLongSeriesNamedOvaSubworks(List<_FileEntry> entries, {int? folderTmdbId}) {
     final seriesEpsByNorm = <String, Set<int>>{};
     for (final e in entries) {
       if (e.kind == 'series' && e.episode != null && e.episode! >= 1) {
@@ -941,9 +753,7 @@ abstract final class MultiWorkSplitter {
     }
     if (seriesEpsByNorm.isEmpty) return entries;
 
-    final domEntry = seriesEpsByNorm.entries.reduce(
-      (a, b) => a.value.length >= b.value.length ? a : b,
-    );
+    final domEntry = seriesEpsByNorm.entries.reduce((a, b) => a.value.length >= b.value.length ? a : b);
     final domNorm = domEntry.key;
     final domEps = domEntry.value;
     final maxDomEp = domEps.fold<int>(0, (m, ep) => ep > m ? ep : m);
@@ -962,15 +772,10 @@ abstract final class MultiWorkSplitter {
     final detachedNorms = <String>{};
     for (final item in otherByNorm.entries) {
       final rep = item.value.first;
-      final strippedNorm = DirectoryAnalyzer.normalize(
-        rep.cleanStem.replaceAll(seasonSuffix, ' '),
-      );
+      final strippedNorm = DirectoryAnalyzer.normalize(rep.cleanStem.replaceAll(seasonSuffix, ' '));
       if (strippedNorm == domNorm) continue;
 
-      final groupEps = item.value
-          .map((e) => e.episode)
-          .whereType<int>()
-          .toSet();
+      final groupEps = item.value.map((e) => e.episode).whereType<int>().toSet();
       final unnumbered = groupEps.isEmpty;
       final shortOverlappingRun =
           groupEps.isNotEmpty &&
@@ -986,12 +791,8 @@ abstract final class MultiWorkSplitter {
             e.ovaVolume != null ||
             e.exKey != null,
       );
-      final hasDatedSpinOff =
-          unnumbered && item.value.any((e) => e.year != null);
-      if (folderTmdbId != null &&
-          !hasExplicitStandaloneMarker &&
-          !shortOverlappingRun &&
-          !hasDatedSpinOff) {
+      final hasDatedSpinOff = unnumbered && item.value.any((e) => e.year != null);
+      if (folderTmdbId != null && !hasExplicitStandaloneMarker && !shortOverlappingRun && !hasDatedSpinOff) {
         continue;
       }
       if (unnumbered || shortOverlappingRun) {
@@ -1002,10 +803,7 @@ abstract final class MultiWorkSplitter {
 
     return [
       for (final e in entries)
-        if (e.kind == 'series' && detachedNorms.contains(e.normStem))
-          e.copyWith(kind: 'ova')
-        else
-          e,
+        if (e.kind == 'series' && detachedNorms.contains(e.normStem)) e.copyWith(kind: 'ova') else e,
     ];
   }
 
@@ -1037,9 +835,7 @@ abstract final class MultiWorkSplitter {
       orElse: () => const [],
     );
     if (mainTv.isNotEmpty) return mainTv.first.cleanStem;
-    return stemInfo.leafStem ??
-        stemInfo.fallbackStem ??
-        (leafClean.isEmpty ? null : leafClean);
+    return stemInfo.leafStem ?? stemInfo.fallbackStem ?? (leafClean.isEmpty ? null : leafClean);
   }
 
   static SubWorkCluster _buildClusterMetadata({
@@ -1055,19 +851,13 @@ abstract final class MultiWorkSplitter {
     String? parentSeriesFileHint,
   }) {
     final first = group.first;
-    final isOvaSeasonZero =
-        first.isHashZeroOva || first.exKey != null || first.ovaVolume != null;
+    final isOvaSeasonZero = first.isHashZeroOva || first.exKey != null || first.ovaVolume != null;
     final clusterSeason = isOvaSeasonZero ? 0 : null;
-    final isMultiEpisodeEx =
-        first.exKey != null &&
-        group.length >= 2 &&
-        group.every((e) => e.episode != null);
+    final isMultiEpisodeEx = first.exKey != null && group.length >= 2 && group.every((e) => e.episode != null);
     final isSingleFeature =
         first.kind == 'movie' ||
         (!isMultiEpisodeEx && isOvaSeasonZero) ||
-        (group.length == 1 &&
-            (first.episode == null ||
-                (explicitTitle != null && first.episode == 1)));
+        (group.length == 1 && (first.episode == null || (explicitTitle != null && first.episode == 1)));
     final years = group.map((e) => e.year).whereType<int>().toSet();
     final clusterYear = years.length == 1 ? years.single : null;
 
@@ -1075,16 +865,11 @@ abstract final class MultiWorkSplitter {
     // （例如 OVA 篇章 `04..06` 重映射为本地连续第 `1..3` 话）。
     final rawEpisodes = group.map((e) => e.episode).whereType<int>().toList();
     var epOffset = 0;
-    if (!isSingleFeature &&
-        rawEpisodes.length == group.length &&
-        rawEpisodes.length >= 2) {
+    if (!isSingleFeature && rawEpisodes.length == group.length && rawEpisodes.length >= 2) {
       final sortedEps = [...rawEpisodes]..sort();
       final minEp = sortedEps.first;
       final contiguous = List.generate(sortedEps.length, (k) => minEp + k);
-      if (minEp > 1 &&
-          minEp <= 10 &&
-          first.kind == 'ova' &&
-          sortedEps.join(',') == contiguous.join(',')) {
+      if (minEp > 1 && minEp <= 10 && first.kind == 'ova' && sortedEps.join(',') == contiguous.join(',')) {
         epOffset = minEp - 1;
       }
     }
@@ -1104,8 +889,7 @@ abstract final class MultiWorkSplitter {
 
     final cleanStem = first.cleanStem;
     final hasIndependentTitle =
-        explicitTitle != null ||
-        (cleanStem.isNotEmpty && !_genericStandaloneStem.hasMatch(cleanStem));
+        explicitTitle != null || (cleanStem.isNotEmpty && !_genericStandaloneStem.hasMatch(cleanStem));
 
     if (first.exKey != null) {
       final baseNoEx = cleanStem.replaceAll(_reHot9, '').trim();
@@ -1124,9 +908,7 @@ abstract final class MultiWorkSplitter {
       if (parentAlt != null && parentAlt.isNotEmpty) {
         final hasAltWord = _reHot4.hasMatch(parentAlt);
         final stemHasAltWord = _reHot4.hasMatch(cleanStem);
-        final altBase = !hasAltWord && stemHasAltWord
-            ? '$parentAlt Alternative'
-            : parentAlt;
+        final altBase = !hasAltWord && stemHasAltWord ? '$parentAlt Alternative' : parentAlt;
         addHint('$altBase $volWord');
         addHint('$altBase ${first.ovaVolume}');
       }
@@ -1143,36 +925,26 @@ abstract final class MultiWorkSplitter {
                   ? '后篇'
                   : null)
             : null);
-    final arcLabelMatch =
-        first.partKey != null && first.partKey!.startsWith('hen:')
+    final arcLabelMatch = first.partKey != null && first.partKey!.startsWith('hen:')
         ? _reHot10.firstMatch('$cleanStem ${first.subDir}')
         : null;
     final arcLabel = arcLabelMatch?.group(1)?.trim();
     if (combinableParent != null && combinableParent.isNotEmpty) {
-      if (arcLabel != null &&
-          arcLabel.isNotEmpty &&
-          (!hasIndependentTitle || !_reHot11.hasMatch(cleanStem))) {
+      if (arcLabel != null && arcLabel.isNotEmpty && (!hasIndependentTitle || !_reHot11.hasMatch(cleanStem))) {
         addHint('$combinableParent $arcLabel');
       }
       if (localizedPart != null) {
         addHint('$combinableParent $localizedPart');
       }
-      if (first.quote != null &&
-          first.quote!.isNotEmpty &&
-          !first.isHashZeroOva) {
+      if (first.quote != null && first.quote!.isNotEmpty && !first.isHashZeroOva) {
         addHint('$combinableParent ${first.quote!}');
       }
-      if (first.kind == 'movie' &&
-          localizedPart == null &&
-          first.quote == null &&
-          !hasIndependentTitle) {
+      if (first.kind == 'movie' && localizedPart == null && first.quote == null && !hasIndependentTitle) {
         addHint('$combinableParent 剧场版');
       }
     }
 
-    final rawTopSub = first.subDir.isEmpty
-        ? ''
-        : first.subDir.split('/').first.trim();
+    final rawTopSub = first.subDir.isEmpty ? '' : first.subDir.split('/').first.trim();
     final isGenericSubdir = _reHot12.hasMatch(rawTopSub);
     final cleanSubDir = rawTopSub.isEmpty || isGenericSubdir
         ? null
@@ -1182,36 +954,23 @@ abstract final class MultiWorkSplitter {
       addHint(cleanSubDir);
     }
 
-    if (first.quote != null &&
-        first.quote!.isNotEmpty &&
-        !first.isHashZeroOva) {
+    if (first.quote != null && first.quote!.isNotEmpty && !first.isHashZeroOva) {
       final quote = first.quote!;
-      final baseWithoutMovie = cleanStem
-          .replaceAll(_reHot13, ' ')
-          .replaceAll(_reHot3, ' ')
-          .trim();
+      final baseWithoutMovie = cleanStem.replaceAll(_reHot13, ' ').replaceAll(_reHot3, ' ').trim();
       if (baseWithoutMovie.isNotEmpty) {
         addHint('$baseWithoutMovie $quote');
       }
       addHint('$cleanStem $quote');
     }
 
-    if (first.hdRemasterLabel != null &&
-        !_hdRemasterPattern.hasMatch(cleanStem) &&
-        cleanStem.isNotEmpty) {
+    if (first.hdRemasterLabel != null && !_hdRemasterPattern.hasMatch(cleanStem) && cleanStem.isNotEmpty) {
       addHint('$cleanStem ${first.hdRemasterLabel}');
     }
     if (hasIndependentTitle) {
       final movieHasOwnQuote =
-          first.kind == 'movie' &&
-          first.quote != null &&
-          first.quote!.isNotEmpty &&
-          !first.isHashZeroOva;
+          first.kind == 'movie' && first.quote != null && first.quote!.isNotEmpty && !first.isHashZeroOva;
       if (twoPartPair && localizedPart != null && first.partKey == null) {
-        var stemNoMovie = cleanStem
-            .replaceAll(_reHot14, ' ')
-            .replaceAll(_reHot3, ' ')
-            .trim();
+        var stemNoMovie = cleanStem.replaceAll(_reHot14, ' ').replaceAll(_reHot3, ' ').trim();
         if (first.partIndex != null) {
           stemNoMovie = stemNoMovie
               .replaceFirst(
@@ -1233,20 +992,14 @@ abstract final class MultiWorkSplitter {
       if (!movieHasOwnQuote) {
         addHint(cleanStem);
         if (first.kind == 'movie' && !(twoPartPair && localizedPart != null)) {
-          final strippedMovie = cleanStem
-              .replaceAll(_reHot14, ' ')
-              .replaceAll(_reHot3, ' ')
-              .trim();
+          final strippedMovie = cleanStem.replaceAll(_reHot14, ' ').replaceAll(_reHot3, ' ').trim();
           if (strippedMovie.isNotEmpty && strippedMovie != cleanStem) {
             addHint(strippedMovie);
           }
         }
       }
     }
-    if (combinableParent != null &&
-        combinableParent.isNotEmpty &&
-        arcLabel != null &&
-        arcLabel.isNotEmpty) {
+    if (combinableParent != null && combinableParent.isNotEmpty && arcLabel != null && arcLabel.isNotEmpty) {
       addHint('$combinableParent $arcLabel');
     }
 
@@ -1349,21 +1102,14 @@ abstract final class MultiWorkSplitter {
           category: 'extra',
           season: 0,
           episode: null,
-          extraType: CloudMediaAssetPresentation.extraType({
-            'name': ex.name,
-            'relative_path': ex.rel,
-          }),
+          extraType: CloudMediaAssetPresentation.extraType({'name': ex.name, 'relative_path': ex.rel}),
         ),
       );
     }
 
     final movieOwnQuote =
-        first.kind == 'movie' &&
-        first.quote != null &&
-        first.quote!.isNotEmpty &&
-        !first.isHashZeroOva;
-    final movieOwnPart =
-        first.kind == 'movie' && twoPartPair && localizedPart != null;
+        first.kind == 'movie' && first.quote != null && first.quote!.isNotEmpty && !first.isHashZeroOva;
+    final movieOwnPart = first.kind == 'movie' && twoPartPair && localizedPart != null;
     final fileHints = <String>[
       for (final f in group.take(3))
         if (movieOwnQuote && f.quote != null && f.quote!.isNotEmpty)
@@ -1372,12 +1118,8 @@ abstract final class MultiWorkSplitter {
           '${f.cleanStem} $localizedPart'.trim()
         else if (f.cleanStem.isNotEmpty)
           f.cleanStem,
-      if (first.baseSeriesStem != null && first.baseSeriesStem!.isNotEmpty)
-        first.baseSeriesStem!,
-      if (!movieOwnQuote &&
-          !movieOwnPart &&
-          parentSeriesFileHint != null &&
-          parentSeriesFileHint.isNotEmpty)
+      if (first.baseSeriesStem != null && first.baseSeriesStem!.isNotEmpty) first.baseSeriesStem!,
+      if (!movieOwnQuote && !movieOwnPart && parentSeriesFileHint != null && parentSeriesFileHint.isNotEmpty)
         parentSeriesFileHint,
     ];
 
@@ -1391,21 +1133,14 @@ abstract final class MultiWorkSplitter {
       tmdbId: tmdbId,
       tmdbType: tmdbType,
       season: clusterSeason,
-      folderMovieMarker:
-          first.kind == 'movie' ||
-          (!isOvaSeasonZero && _movieToken.hasMatch(primaryTitle)),
+      folderMovieMarker: first.kind == 'movie' || (!isOvaSeasonZero && _movieToken.hasMatch(primaryTitle)),
       fileMovieMarker: first.kind == 'movie',
       main: logicalMain,
       extras: [for (final ex in extras) ex.rel],
     );
 
-    final slugSuffix =
-        first.ovaVolume?.toString() ??
-        first.exKey ??
-        (first.isHashZeroOva ? 'ep0' : null);
-    final slugRaw = DirectoryAnalyzer.normalize(
-      '$index-$primaryTitle-${clusterYear ?? ''}-${slugSuffix ?? ''}',
-    );
+    final slugSuffix = first.ovaVolume?.toString() ?? first.exKey ?? (first.isHashZeroOva ? 'ep0' : null);
+    final slugRaw = DirectoryAnalyzer.normalize('$index-$primaryTitle-${clusterYear ?? ''}-${slugSuffix ?? ''}');
     return SubWorkCluster(
       slug: slugRaw.isEmpty ? 'part-$index' : slugRaw,
       virtualFolder: primaryTitle,
@@ -1423,23 +1158,15 @@ abstract final class MultiWorkSplitter {
     String? preWithoutUploaderTail,
     String? preCleanName,
   }) {
-    final withoutUploaderTail =
-        preWithoutUploaderTail ?? name.replaceFirst(_reHot5, '');
-    final rawBaseBeforeTechStrip =
-        PersonalFilenameParser.baseNameWithoutExtension(withoutUploaderTail);
-    final cleanName =
-        preCleanName ??
-        CloudMediaFileClassifier.stripTechnicalNoise(withoutUploaderTail);
+    final withoutUploaderTail = preWithoutUploaderTail ?? name.replaceFirst(_reHot5, '');
+    final rawBaseBeforeTechStrip = PersonalFilenameParser.baseNameWithoutExtension(withoutUploaderTail);
+    final cleanName = preCleanName ?? CloudMediaFileClassifier.stripTechnicalNoise(withoutUploaderTail);
     final base = PersonalFilenameParser.baseNameWithoutExtension(cleanName);
     final quoteMatch = _quoteBlock.firstMatch(base);
     final quote = (quoteMatch?.group(1) ?? quoteMatch?.group(2))?.trim();
     final yearMatch = _reHot15.firstMatch(rawBaseBeforeTechStrip);
     final year = int.tryParse(
-      yearMatch?.group(1) ??
-          yearMatch?.group(2) ??
-          yearMatch?.group(3) ??
-          yearMatch?.group(4) ??
-          '',
+      yearMatch?.group(1) ?? yearMatch?.group(2) ?? yearMatch?.group(3) ?? yearMatch?.group(4) ?? '',
     );
 
     final hdRemasterMatch = _hdRemasterPattern.firstMatch(base);
@@ -1447,18 +1174,12 @@ abstract final class MultiWorkSplitter {
 
     final exMatch = _exTagPattern.firstMatch(base);
     final rawEx = exMatch?.group(1);
-    final exEp = rawEx == null
-        ? null
-        : int.tryParse(_reHot16.firstMatch(rawEx)?.group(1) ?? '');
+    final exEp = rawEx == null ? null : int.tryParse(_reHot16.firstMatch(rawEx)?.group(1) ?? '');
     final exKey = rawEx != null ? 'ex' : null;
 
     final epBeforeQuote = _reHot17.firstMatch(base);
-    final baseForStem = epBeforeQuote != null
-        ? base.substring(0, epBeforeQuote.start)
-        : base;
-    final sceneStrippedBase = PersonalFilenameParser.stripUnbracketedTechTokens(
-      baseForStem,
-    );
+    final baseForStem = epBeforeQuote != null ? base.substring(0, epBeforeQuote.start) : base;
+    final sceneStrippedBase = PersonalFilenameParser.stripUnbracketedTechTokens(baseForStem);
 
     final withoutQuote = sceneStrippedBase
         .replaceAll(_quoteBlock, ' ')
@@ -1466,16 +1187,12 @@ abstract final class MultiWorkSplitter {
         .replaceAll(_reHot19, ' ')
         .replaceAll(_reHot20, ' ')
         .replaceFirst(_reHot21, '');
-    final stemSource = exKey != null
-        ? withoutQuote.replaceAll(_exTagPattern, ' ')
-        : withoutQuote;
+    final stemSource = exKey != null ? withoutQuote.replaceAll(_exTagPattern, ' ') : withoutQuote;
     var cleanStem = PersonalFilenameParser.extractAnimeTitleKeyword(
       stemSource,
     ).replaceAll(_reHot22, '').replaceAll(_reHot3, ' ').trim();
     if (year != null && cleanStem.endsWith(' $year')) {
-      final withoutTrailingYear = cleanStem
-          .substring(0, cleanStem.length - ' $year'.length)
-          .trim();
+      final withoutTrailingYear = cleanStem.substring(0, cleanStem.length - ' $year'.length).trim();
       if (withoutTrailingYear.length >= 4) {
         cleanStem = withoutTrailingYear;
       }
@@ -1514,10 +1231,7 @@ abstract final class MultiWorkSplitter {
     final hashZeroMatch = _reHot24.firstMatch(strippedBase);
     if (hashZeroMatch != null) {
       final rawAfter = hashZeroMatch.group(1)!.trim();
-      final cleanedAfter = rawAfter
-          .replaceFirst(_reHot25, '')
-          .replaceAll(_reHot3, ' ')
-          .trim();
+      final cleanedAfter = rawAfter.replaceFirst(_reHot25, '').replaceAll(_reHot3, ' ').trim();
       if (cleanedAfter.length >= 2) {
         hashZeroSubtitle = cleanedAfter;
         hasStrongOvaSubtitleTrait = _reHot26.hasMatch(rawAfter);
@@ -1531,27 +1245,19 @@ abstract final class MultiWorkSplitter {
     var effectiveRomanPartSubtitle = romanPartSubtitle;
     final hasBundledRangeMovie = _reHot27.hasMatch(base);
     final isNonFeatureMovieExtra = _reHot28.hasMatch(base);
-    final hasChapterVolumeMovie =
-        _reHot29.hasMatch(base) && size >= _minQuotedFeatureBytes;
-    final epQuoteClean = PersonalFilenameParser.stripUnbracketedTechTokens(base)
-        .replaceAll(_quoteBlock, ' ')
-        .replaceAll(_reHot18, ' ')
-        .replaceAll(_reHot30, ' ')
-        .replaceFirst(_reHot21, '');
-    final prelimSpan = exKey != null
-        ? null
-        : CloudMediaFileClassifier.episodeSpanFromName(epQuoteClean);
+    final hasChapterVolumeMovie = _reHot29.hasMatch(base) && size >= _minQuotedFeatureBytes;
+    final epQuoteClean = PersonalFilenameParser.stripUnbracketedTechTokens(
+      base,
+    ).replaceAll(_quoteBlock, ' ').replaceAll(_reHot18, ' ').replaceAll(_reHot30, ' ').replaceFirst(_reHot21, '');
+    final prelimSpan = exKey != null ? null : CloudMediaFileClassifier.episodeSpanFromName(epQuoteClean);
     // 裸汉字「映画」若出现在带常规集号的单集副标题中（如 `映画監督は宇宙人`），不视作独立剧场版。
     final strongMovieToken = _reHot31;
-    final movieTokenHit =
-        strongMovieToken.hasMatch(base) ||
-        (prelimSpan == null && _movieToken.hasMatch(base));
+    final movieTokenHit = strongMovieToken.hasMatch(base) || (prelimSpan == null && _movieToken.hasMatch(base));
     final isMovie =
         hasChapterVolumeMovie ||
         (!hasBundledRangeMovie &&
             !isNonFeatureMovieExtra &&
-            (movieTokenHit ||
-                (subDir.isNotEmpty && _movieSubdir.hasMatch(subDir))));
+            (movieTokenHit || (subDir.isNotEmpty && _movieSubdir.hasMatch(subDir))));
     final isOva = exKey != null || (!isMovie && _ovaToken.hasMatch(base));
     // 提取剧场版文件名在 `Movie` / 序号之后方括号内的非技术副标题（如 `The Movie - 02 [ Tachiagare!! Avan no Shito ]`），
     // 自动排除集号区间（如 `[ EP.05~08 ]`）、技术标签、压制组与纯数字校验码。
@@ -1585,31 +1291,18 @@ abstract final class MultiWorkSplitter {
         final numIdx = int.tryParse(hashMovieMatch.group(2)!);
         final sub = hashMovieMatch.group(3)!.trim();
         if (numIdx != null && numIdx >= 1 && numIdx <= 9 && sub.length >= 2) {
-          const romans = [
-            'I',
-            'II',
-            'III',
-            'IV',
-            'V',
-            'VI',
-            'VII',
-            'VIII',
-            'IX',
-          ];
+          const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'];
           final roman = romans[numIdx - 1];
           final cleanSub = sub.replaceAll(_reHot36, '').trim();
           final isPurePartSub = _reHot37.hasMatch(cleanSub);
           // `#1～雪の巻～` 或 `#01 前編`/`#02 後編` 保持原卷名或分篇名，不注入原片名中不存在的罗马数字 I/II/III。
-          effectiveCleanStem =
-              (hasChapterVolumeMovie || isPurePartSub) && cleanSub.isNotEmpty
+          effectiveCleanStem = (hasChapterVolumeMovie || isPurePartSub) && cleanSub.isNotEmpty
               ? '${hashMovieMatch.group(1)!.trim()} $cleanSub'
               : '${hashMovieMatch.group(1)!.trim()} $roman $sub';
           effectiveRomanPartIndex = numIdx;
           effectiveRomanPartSubtitle = sub;
           effectivePartIndex ??= numIdx;
-          effectivePartKey ??= hasChapterVolumeMovie
-              ? 'vol_$numIdx'
-              : 'roman_$numIdx';
+          effectivePartKey ??= hasChapterVolumeMovie ? 'vol_$numIdx' : 'roman_$numIdx';
           hashMovieMatched = true;
         }
       }
@@ -1617,8 +1310,7 @@ abstract final class MultiWorkSplitter {
     final span = hashMovieMatched ? null : prelimSpan;
     final ep = hashMovieMatched ? null : (exKey != null ? exEp : span?.start);
     final epEnd = span?.end;
-    final hasEpisodeSubtitle =
-        ep != null && ep >= 1 && _hasExplicitEpisodeSubtitle(strippedBase, ep);
+    final hasEpisodeSubtitle = ep != null && ep >= 1 && _hasExplicitEpisodeSubtitle(strippedBase, ep);
     final kind = isMovie
         ? 'movie'
         : isOva
@@ -1629,15 +1321,10 @@ abstract final class MultiWorkSplitter {
         .replaceAll(_reHot38, '')
         .replaceAll(_reHot3, ' ')
         .trim();
-    final isGenericSeries =
-        kind == 'series' &&
-        ep != null &&
-        _genericStandaloneStem.hasMatch(effectiveCleanStem);
+    final isGenericSeries = kind == 'series' && ep != null && _genericStandaloneStem.hasMatch(effectiveCleanStem);
     final normStem = isGenericSeries
         ? '__generic_series__'
-        : DirectoryAnalyzer.normalize(
-            stemForBucket.isEmpty ? effectiveCleanStem : stemForBucket,
-          );
+        : DirectoryAnalyzer.normalize(stemForBucket.isEmpty ? effectiveCleanStem : stemForBucket);
 
     return _FileEntry(
       size: size,
@@ -1646,9 +1333,7 @@ abstract final class MultiWorkSplitter {
       name: name,
       subDir: subDir,
       cleanStem: effectiveCleanStem,
-      normStem: normStem.isEmpty
-          ? DirectoryAnalyzer.normalize(effectiveCleanStem)
-          : normStem,
+      normStem: normStem.isEmpty ? DirectoryAnalyzer.normalize(effectiveCleanStem) : normStem,
       quote: effectiveQuote,
       year: year,
       partKey: effectivePartKey,
@@ -1666,20 +1351,13 @@ abstract final class MultiWorkSplitter {
     );
   }
 
-  static String _stripGroupPrefixes(String base) =>
-      base.replaceFirst(_reHot39, '').trim();
+  static String _stripGroupPrefixes(String base) => base.replaceFirst(_reHot39, '').trim();
 
   static bool _hasExplicitEpisodeSubtitle(String strippedBase, int ep) {
-    final epPat = RegExp(
-      '(?:[#＃][ ._]*0*$ep|\\[\\s*0*$ep\\s*\\]|(?:^|[\\s._-])0*$ep)(?![0-9])',
-    );
+    final epPat = RegExp('(?:[#＃][ ._]*0*$ep|\\[\\s*0*$ep\\s*\\]|(?:^|[\\s._-])0*$ep)(?![0-9])');
     final match = epPat.allMatches(strippedBase).lastOrNull;
     if (match == null) return false;
-    final tail = strippedBase
-        .substring(match.end)
-        .replaceFirst(_reHot40, '')
-        .replaceAll(_reHot41, '')
-        .trim();
+    final tail = strippedBase.substring(match.end).replaceFirst(_reHot40, '').replaceAll(_reHot41, '').trim();
     return tail.length >= 2;
   }
 
@@ -1701,18 +1379,7 @@ abstract final class MultiWorkSplitter {
     }
     final cjkChapter = _reHot46.firstMatch(base);
     if (cjkChapter != null) {
-      const zhNum = <String, int>{
-        '一': 1,
-        '二': 2,
-        '三': 3,
-        '四': 4,
-        '五': 5,
-        '六': 6,
-        '七': 7,
-        '八': 8,
-        '九': 9,
-        '十': 10,
-      };
+      const zhNum = <String, int>{'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10};
       final raw = cjkChapter.group(1)!;
       final v = int.tryParse(raw) ?? zhNum[raw];
       if (v != null && v >= 1 && v <= 20) return v;
@@ -1726,11 +1393,7 @@ abstract final class MultiWorkSplitter {
 
   static String? _detectPartKey(String base) {
     final lower = base.toLowerCase();
-    for (final (pattern, key) in <(RegExp, String)>[
-      (_reHot48, 'zenpen'),
-      (_reHot49, 'kouhen'),
-      (_reHot50, 'chuhen'),
-    ]) {
+    for (final (pattern, key) in <(RegExp, String)>[(_reHot48, 'zenpen'), (_reHot49, 'kouhen'), (_reHot50, 'chuhen')]) {
       if (pattern.hasMatch(lower)) return key;
     }
     final preEpLower = lower.replaceFirst(_reHot51, '');
@@ -1775,10 +1438,7 @@ abstract final class MultiWorkSplitter {
       .replaceAllMapped(_reHot59, (_) => 'Mk-IV')
       .replaceAllMapped(_reHot60, (_) => 'Mk-V');
 
-  static _FranchiseStems _extractFranchiseStems(
-    String normFolder,
-    String leafClean,
-  ) {
+  static _FranchiseStems _extractFranchiseStems(String normFolder, String leafClean) {
     String? leafStem;
     if (!_explicitJoiner.hasMatch(leafClean)) {
       final stripped = leafClean
@@ -1791,32 +1451,19 @@ abstract final class MultiWorkSplitter {
       }
     }
     String? grandparentStem;
-    final parts = normFolder
-        .split('/')
-        .map((s) => s.trim())
-        .where((s) => s.isNotEmpty)
-        .toList();
+    final parts = normFolder.split('/').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
     if (parts.length >= 2) {
       final parent = parts[parts.length - 2].replaceFirst(_reHot63, '').trim();
-      if (_reHot62.hasMatch(parent) &&
-          parent.length >= 2 &&
-          !_reHot64.hasMatch(parent)) {
+      if (_reHot62.hasMatch(parent) && parent.length >= 2 && !_reHot64.hasMatch(parent)) {
         grandparentStem = parent;
       }
     }
-    return _FranchiseStems(
-      leafStem: leafStem,
-      grandparentStem: grandparentStem,
-    );
+    return _FranchiseStems(leafStem: leafStem, grandparentStem: grandparentStem);
   }
 
   static List<String> _extractExplicitSegments(String leafClean) {
     if (!_explicitJoiner.hasMatch(leafClean)) return const [];
-    final rawParts = leafClean
-        .split(_explicitJoiner)
-        .map((s) => s.trim())
-        .where((s) => s.isNotEmpty)
-        .toList();
+    final rawParts = leafClean.split(_explicitJoiner).map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
     if (rawParts.length < 2) return const [];
     // Reject generic type labels such as "秀逗魔导士 Movie" & "OVA".
     if (rawParts.any((p) => _reHot65.hasMatch(p))) {
@@ -1825,35 +1472,16 @@ abstract final class MultiWorkSplitter {
     return rawParts;
   }
 
-  static Map<int, String> _pairExplicitSegments(
-    List<List<_FileEntry>> groups,
-    List<String> segments,
-  ) {
+  static Map<int, String> _pairExplicitSegments(List<List<_FileEntry>> groups, List<String> segments) {
     if (segments.isEmpty || groups.isEmpty) return const {};
     final result = <int, String>{};
     final usedSegments = <int>{};
     final usedGroups = <int>{};
 
-    const stopWords = {
-      'hd',
-      'tv',
-      'ova',
-      'oad',
-      'movie',
-      'the',
-      'of',
-      'to',
-      'and',
-      'in',
-      'season',
-      'ver',
-    };
+    const stopWords = {'hd', 'tv', 'ova', 'oad', 'movie', 'the', 'of', 'to', 'and', 'in', 'season', 'ver'};
 
-    List<String> asciiTokens(String s) => _reHot66
-        .allMatches(s.toLowerCase())
-        .map((m) => m.group(0)!)
-        .where((t) => !stopWords.contains(t))
-        .toList();
+    List<String> asciiTokens(String s) =>
+        _reHot66.allMatches(s.toLowerCase()).map((m) => m.group(0)!).where((t) => !stopWords.contains(t)).toList();
 
     Set<String> cjkBigrams(String norm) {
       final cjk = _reHot67.allMatches(norm).map((m) => m.group(0)!).join();
@@ -1872,12 +1500,8 @@ abstract final class MultiWorkSplitter {
     for (var gi = 0; gi < groups.length; gi++) {
       final rep = groups[gi].first;
       final groupNorm = DirectoryAnalyzer.normalize(rep.cleanStem);
-      final sampleRaw = groups[gi]
-          .map((e) => '${e.subDir} ${e.name}')
-          .join(' ');
-      final sampleClean = CloudMediaFileClassifier.stripTechnicalNoise(
-        sampleRaw,
-      );
+      final sampleRaw = groups[gi].map((e) => '${e.subDir} ${e.name}').join(' ');
+      final sampleClean = CloudMediaFileClassifier.stripTechnicalNoise(sampleRaw);
       final sampleLower = sampleClean.toLowerCase();
       final sampleNorm = DirectoryAnalyzer.normalize(sampleClean);
       final groupAscii = asciiTokens('${rep.cleanStem} $sampleClean').toSet();
@@ -1894,20 +1518,16 @@ abstract final class MultiWorkSplitter {
           if (groupNorm == segNorm) {
             lexicalScore += 300;
           } else if (segNorm.length >= 2 && groupNorm.contains(segNorm)) {
-            lexicalScore +=
-                140 - (groupNorm.length - segNorm.length).clamp(0, 60);
+            lexicalScore += 140 - (groupNorm.length - segNorm.length).clamp(0, 60);
           } else if (groupNorm.length >= 2 && segNorm.contains(groupNorm)) {
-            lexicalScore +=
-                140 - (segNorm.length - groupNorm.length).clamp(0, 60);
+            lexicalScore += 140 - (segNorm.length - groupNorm.length).clamp(0, 60);
           }
         }
 
         for (final tok in segAscii) {
           final hit =
               groupAscii.contains(tok) ||
-              RegExp(
-                '(^|[^a-z0-9])${RegExp.escape(tok)}([^a-z0-9]|\$)',
-              ).hasMatch(sampleLower);
+              RegExp('(^|[^a-z0-9])${RegExp.escape(tok)}([^a-z0-9]|\$)').hasMatch(sampleLower);
           if (hit) {
             lexicalScore += 40 + tok.length.clamp(2, 12) * 4;
           } else {
@@ -1926,8 +1546,7 @@ abstract final class MultiWorkSplitter {
         final segIsKouhen = _reHot69.hasMatch(seg);
         if (segIsZenpen && rep.partIndex == 1) lexicalScore += 80;
         if (segIsKouhen && rep.partIndex == 2) lexicalScore += 80;
-        if ((segIsZenpen && rep.partIndex == 2) ||
-            (segIsKouhen && rep.partIndex == 1)) {
+        if ((segIsZenpen && rep.partIndex == 2) || (segIsKouhen && rep.partIndex == 1)) {
           lexicalScore -= 80;
         }
 
@@ -1977,8 +1596,7 @@ abstract final class MultiWorkSplitter {
               _reHot70.allMatches(g.first.cleanStem).length >= 2,
         ) &&
         groups.map((g) => g.first.normStem).toSet().length == groups.length;
-    if (segments.length == groups.length &&
-        (result.isNotEmpty || !allGroupsHaveDistinctDescriptiveTitles)) {
+    if (segments.length == groups.length && (result.isNotEmpty || !allGroupsHaveDistinctDescriptiveTitles)) {
       var nextSeg = 0;
       for (var gi = 0; gi < groups.length; gi++) {
         if (result.containsKey(gi)) continue;
@@ -2039,9 +1657,7 @@ abstract final class MultiWorkSplitter {
       'extras',
       'bonus',
     };
-    final expanded = raw
-        .replaceAllMapped(_reHot71, (m) => 'menu ${m.group(1)!}')
-        .toLowerCase();
+    final expanded = raw.replaceAllMapped(_reHot71, (m) => 'menu ${m.group(1)!}').toLowerCase();
     return _reHot72
         .allMatches(expanded)
         .map((m) => m.group(0)!)
@@ -2053,22 +1669,13 @@ abstract final class MultiWorkSplitter {
     var s = CloudMediaFileClassifier.stripTechnicalNoise(name);
     s = PersonalFilenameParser.baseNameWithoutExtension(s);
     s = _stripGroupPrefixes(s);
-    s = s
-        .replaceAll(_reHot74, ' ')
-        .replaceAll(_reHot75, ' ')
-        .replaceAll(_reHot76, ' ');
+    s = s.replaceAll(_reHot74, ' ').replaceAll(_reHot75, ' ').replaceAll(_reHot76, ' ');
     return DirectoryAnalyzer.normalize(s);
   }
 
-  static int _matchExtraToCluster(
-    _FileEntry extra,
-    List<List<_FileEntry>> groups,
-  ) {
-    final extraTopSub = extra.subDir.isEmpty
-        ? ''
-        : extra.subDir.split('/').first.trim();
-    if (extraTopSub.isNotEmpty &&
-        !CloudMediaFileClassifier.isSupplementaryDirectory(extraTopSub)) {
+  static int _matchExtraToCluster(_FileEntry extra, List<List<_FileEntry>> groups) {
+    final extraTopSub = extra.subDir.isEmpty ? '' : extra.subDir.split('/').first.trim();
+    if (extraTopSub.isNotEmpty && !CloudMediaFileClassifier.isSupplementaryDirectory(extraTopSub)) {
       final matchingSubs = <int>[
         for (var i = 0; i < groups.length; i++)
           if (groups[i].first.subDir.split('/').first.trim() == extraTopSub) i,
@@ -2093,25 +1700,16 @@ abstract final class MultiWorkSplitter {
       }
     }
 
-    final cleanExtraName = CloudMediaFileClassifier.stripTechnicalNoise(
-      extra.name,
-    );
+    final cleanExtraName = CloudMediaFileClassifier.stripTechnicalNoise(extra.name);
     final extraSubClean = extra.subDir
         .split('/')
-        .where(
-          (s) =>
-              s.isNotEmpty &&
-              !CloudMediaFileClassifier.isSupplementaryDirectory(s),
-        )
+        .where((s) => s.isNotEmpty && !CloudMediaFileClassifier.isSupplementaryDirectory(s))
         .join(' ');
     final extraTokens = _distinctiveTokens('$cleanExtraName $extraSubClean');
     final extraCleanNorm = _cleanExtraNormalizedStem(extra.name);
     final lowerName = cleanExtraName.toLowerCase();
     final extraExMatch = _reHot77.firstMatch(lowerName);
-    final extraExKey = extraExMatch
-        ?.group(1)
-        ?.toLowerCase()
-        .replaceAll(_reHot78, '');
+    final extraExKey = extraExMatch?.group(1)?.toLowerCase().replaceAll(_reHot78, '');
 
     final extraMentionsMovie = _movieToken.hasMatch(cleanExtraName);
     final extraMentionsOva = _ovaToken.hasMatch(cleanExtraName);
@@ -2134,25 +1732,17 @@ abstract final class MultiWorkSplitter {
     for (var i = 0; i < groups.length; i++) {
       final rep = groups[i].first;
       var score = 0;
-      final isMainTv =
-          rep.kind == 'series' &&
-          !rep.isHashZeroOva &&
-          rep.exKey == null &&
-          rep.ovaVolume == null;
+      final isMainTv = rep.kind == 'series' && !rep.isHashZeroOva && rep.exKey == null && rep.ovaVolume == null;
 
       if (extraTopSub.isNotEmpty &&
           !CloudMediaFileClassifier.isSupplementaryDirectory(extraTopSub) &&
           rep.subDir.split('/').first.trim() == extraTopSub) {
         score += 35;
       }
-      if (rep.exKey != null &&
-          extraExKey != null &&
-          (extraExKey == rep.exKey || rep.exKey == 'ex')) {
+      if (rep.exKey != null && extraExKey != null && (extraExKey == rep.exKey || rep.exKey == 'ex')) {
         score += 60;
       }
-      if (rep.quote != null &&
-          rep.quote!.isNotEmpty &&
-          lowerName.contains(rep.quote!.toLowerCase())) {
+      if (rep.quote != null && rep.quote!.isNotEmpty && lowerName.contains(rep.quote!.toLowerCase())) {
         score += 30;
       }
       if (rep.partKey != null && extra.partKey == rep.partKey) {
@@ -2177,8 +1767,7 @@ abstract final class MultiWorkSplitter {
           score += 55;
         } else if (cNorm.length >= 4 && extraCleanNorm.contains(cNorm)) {
           score += 15 + cNorm.length.clamp(4, 40);
-        } else if (extraCleanNorm.length >= 4 &&
-            cNorm.contains(extraCleanNorm)) {
+        } else if (extraCleanNorm.length >= 4 && cNorm.contains(extraCleanNorm)) {
           score += 12 + extraCleanNorm.length.clamp(4, 40);
         }
       }
@@ -2212,23 +1801,14 @@ abstract final class MultiWorkSplitter {
   }
 
   static bool _hasBareSpTag(String name) =>
-      _reHot79.hasMatch(name) &&
-      !_ovaToken.hasMatch(name) &&
-      !_movieToken.hasMatch(name);
+      _reHot79.hasMatch(name) && !_ovaToken.hasMatch(name) && !_movieToken.hasMatch(name);
 
   /// 预编译热点正则表达式（避免在逐文件遍历与归组打分热路径中重复编译）。
   static final RegExp _reHot1 = RegExp(r'^/+|/+$');
-  static final RegExp _reHot2 = RegExp(
-    r'\(\s*(?:19|20)\d{2}\s*\)|（\s*(?:19|20)\d{2}\s*）',
-  );
+  static final RegExp _reHot2 = RegExp(r'\(\s*(?:19|20)\d{2}\s*\)|（\s*(?:19|20)\d{2}\s*）');
   static final RegExp _reHot3 = RegExp(r'\s+');
-  static final RegExp _reHot4 = RegExp(
-    r'\balternative\b',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot5 = RegExp(
-    r'(?<=\])\s+[-–—]\s+[a-zA-Z][a-zA-Z0-9._-]{3,24}(?=\.[a-zA-Z0-9]{2,5}$|\s*$)',
-  );
+  static final RegExp _reHot4 = RegExp(r'\balternative\b', caseSensitive: false);
+  static final RegExp _reHot5 = RegExp(r'(?<=\])\s+[-–—]\s+[a-zA-Z][a-zA-Z0-9._-]{3,24}(?=\.[a-zA-Z0-9]{2,5}$|\s*$)');
   static final RegExp _reHot6 = RegExp(
     r'^(.+?)[\s._]+[-–—][\s._]+0*(\d{1,3})(?:v\d+)?(?![0-9a-z.])[\s._]+(?![-–—])(\S.*)$',
     caseSensitive: false,
@@ -2240,14 +1820,8 @@ abstract final class MultiWorkSplitter {
     r'\s+(?:II|III|IV|V|Ⅰ|Ⅱ|Ⅲ|Ⅳ|Ⅴ|[2-4])$',
     caseSensitive: false,
   );
-  static final RegExp _reHot8 = RegExp(
-    r'\b(?:season|s\d{1,2})\b',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot9 = RegExp(
-    r'\s*[\[(（【]?\s*ex[ ._-]*\d*\s*[\])）】]?\s*$',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot8 = RegExp(r'\b(?:season|s\d{1,2})\b', caseSensitive: false);
+  static final RegExp _reHot9 = RegExp(r'\s*[\[(（【]?\s*ex[ ._-]*\d*\s*[\])）】]?\s*$', caseSensitive: false);
   static final RegExp _reHot10 = RegExp(
     r'([a-z]{3,16}[\s._-]+hen|[\u4e00-\u9fff\u3040-\u30ff]{1,6}[編篇])(?![a-z0-9])',
     caseSensitive: false,
@@ -2258,14 +1832,8 @@ abstract final class MultiWorkSplitter {
     r'disc\s*\d+|剧场版|劇場版)$',
     caseSensitive: false,
   );
-  static final RegExp _reHot13 = RegExp(
-    r'\b(?:the\s+movie|movie|ova|oad)\b',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot14 = RegExp(
-    r'\b(?:the\s+movie|movie)\b|剧场版|劇場版',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot13 = RegExp(r'\b(?:the\s+movie|movie|ova|oad)\b', caseSensitive: false);
+  static final RegExp _reHot14 = RegExp(r'\b(?:the\s+movie|movie)\b|剧场版|劇場版', caseSensitive: false);
   static final RegExp _reHot15 = RegExp(
     r'[\[(（]\s*((?:19|20)\d{2})\s*[\])）]|'
     r'(?<=\b(?:movie|ova|oad|tv|ver\.?)\s+)((?:19|20)\d{2})(?![a-z0-9%])|'
@@ -2274,9 +1842,7 @@ abstract final class MultiWorkSplitter {
     caseSensitive: false,
   );
   static final RegExp _reHot16 = RegExp(r'(\d{1,2})$');
-  static final RegExp _reHot17 = RegExp(
-    r'[\s._]+[-–—][\s._]+\d{1,3}(?:v\d+)?[\s._]+[-–—][\s._]+(?=[「『])',
-  );
+  static final RegExp _reHot17 = RegExp(r'[\s._]+[-–—][\s._]+\d{1,3}(?:v\d+)?[\s._]+[-–—][\s._]+(?=[「『])');
   static final RegExp _reHot18 = RegExp(r'[\[(]\s*(?:19|20)\d{2}\s*[\])]');
   static final RegExp _reHot19 = RegExp(
     r'(?<=\b(?:movie|ova|oad|tv)\s+)(?:19|20)\d{2}(?![a-z0-9%])',
@@ -2287,13 +1853,8 @@ abstract final class MultiWorkSplitter {
     caseSensitive: false,
   );
   static final RegExp _reHot21 = RegExp(r'(?:\s*[-–—]+)+\s*$');
-  static final RegExp _reHot22 = RegExp(
-    r'\s*[-–—]\s*\d{1,3}(?:v\d+)?(?:\s*[-–—]+)?\s*$',
-  );
-  static final RegExp _reHot23 = RegExp(
-    r'^(?:episode|ep|part|vol|ver|\d+).*$',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot22 = RegExp(r'\s*[-–—]\s*\d{1,3}(?:v\d+)?(?:\s*[-–—]+)?\s*$');
+  static final RegExp _reHot23 = RegExp(r'^(?:episode|ep|part|vol|ver|\d+).*$', caseSensitive: false);
   static final RegExp _reHot24 = RegExp(r'[#＃]\s*0+(?![0-9])\s*(.*)$');
   static final RegExp _reHot25 = RegExp(r'^[-–—:：._\s]+');
   static final RegExp _reHot26 = RegExp(
@@ -2308,71 +1869,41 @@ abstract final class MultiWorkSplitter {
     r'memorial[ ._-]*movie|weekly[ ._-]*movies?|digest[ ._-]*movie',
     caseSensitive: false,
   );
-  static final RegExp _reHot29 = RegExp(
-    r'[#＃]\s*0*[1-9]\s*[～~〜][^～~〜]+?[の之]?[巻卷]',
-  );
+  static final RegExp _reHot29 = RegExp(r'[#＃]\s*0*[1-9]\s*[～~〜][^～~〜]+?[の之]?[巻卷]');
   static final RegExp _reHot30 = RegExp(r'\b(?:19|20)\d{2}\b');
-  static final RegExp _reHot31 = RegExp(
-    r'(?<![a-z0-9])(?:the[ ._-]+)?movie(?![a-z0-9])|劇場版|剧场版',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot31 = RegExp(r'(?<![a-z0-9])(?:the[ ._-]+)?movie(?![a-z0-9])|劇場版|剧场版', caseSensitive: false);
   static final RegExp _reHot32 = RegExp(r'\[([^\[\]]{4,80})\]');
   static final RegExp _reHot33 = RegExp(
     r'^(?:ep\.?\s*\d|movie\s*\d|sp\s*\d|vol\.?\s*\d|part\s*\d|[0-9a-f]{8}$|\d+$)',
     caseSensitive: false,
   );
   static final RegExp _reHot34 = RegExp(r'[^a-zA-Z\u3040-\u9fff]');
-  static final RegExp _reHot35 = RegExp(
-    r'^(.*?\S)\s*[#＃]\s*0*([1-9])\s*(?:[～~〜]\s*)?(\S.*)$',
-  );
+  static final RegExp _reHot35 = RegExp(r'^(.*?\S)\s*[#＃]\s*0*([1-9])\s*(?:[～~〜]\s*)?(\S.*)$');
   static final RegExp _reHot36 = RegExp(r'^[～~〜\s]+|[～~〜\s]+$');
   static final RegExp _reHot37 = RegExp(r'^(?:前編|後編|中編|前篇|后篇|中篇|上篇|下篇)$');
-  static final RegExp _reHot38 = RegExp(
-    r'\s+[-–—]\s*\d{1,3}(?:v\d+)?(?:\s*[-–—]+)?\s*$',
-  );
-  static final RegExp _reHot39 = RegExp(
-    r'^(?:\s*[\[(【（][^\]\)】）]{1,40}[\])】）])+',
-  );
+  static final RegExp _reHot38 = RegExp(r'\s+[-–—]\s*\d{1,3}(?:v\d+)?(?:\s*[-–—]+)?\s*$');
+  static final RegExp _reHot39 = RegExp(r'^(?:\s*[\[(【（][^\]\)】）]{1,40}[\])】）])+');
   static final RegExp _reHot40 = RegExp(r'^[-–—:：._\s\]】）)]+');
-  static final RegExp _reHot41 = RegExp(
-    r'^(?:v\d+|end|fin|final|完|(?:tv|bd)[ ._-]*ver\.?)$',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot42 = RegExp(
-    r'(?:^|[^a-z0-9])zenpen(?=[^a-z0-9]|$)|前編|前篇|上篇',
-  );
-  static final RegExp _reHot43 = RegExp(
-    r'(?:^|[^a-z0-9])kouhen(?=[^a-z0-9]|$)|後編|后篇|下篇',
-  );
+  static final RegExp _reHot41 = RegExp(r'^(?:v\d+|end|fin|final|完|(?:tv|bd)[ ._-]*ver\.?)$', caseSensitive: false);
+  static final RegExp _reHot42 = RegExp(r'(?:^|[^a-z0-9])zenpen(?=[^a-z0-9]|$)|前編|前篇|上篇');
+  static final RegExp _reHot43 = RegExp(r'(?:^|[^a-z0-9])kouhen(?=[^a-z0-9]|$)|後編|后篇|下篇');
   static final RegExp _reHot44 = RegExp(r'中篇');
   static final RegExp _reHot45 = RegExp(
     r'(?:^|[^a-z0-9])(?:movie|part|chapter|film|vol(?:ume)?|act)'
     r'[\s._-]*0?(\d{1,2})(?=[^a-z0-9]|$)',
   );
   static final RegExp _reHot46 = RegExp(r'第\s*([0-9一二三四五六七八九十]{1,2})\s*[章部巻卷]');
-  static final RegExp _reHot47 = RegExp(
-    r'[#＃]\s*0*([1-9])\s*[～~〜][^～~〜]+?[の之]?[巻卷]',
-  );
-  static final RegExp _reHot48 = RegExp(
-    r'(?:^|[^a-z0-9])zenpen(?=[^a-z0-9]|$)|前編|前篇',
-  );
-  static final RegExp _reHot49 = RegExp(
-    r'(?:^|[^a-z0-9])kouhen(?=[^a-z0-9]|$)|後編|后篇',
-  );
-  static final RegExp _reHot50 = RegExp(
-    r'(?:^|[^a-z0-9])chuhen(?=[^a-z0-9]|$)|中編|中篇',
-  );
+  static final RegExp _reHot47 = RegExp(r'[#＃]\s*0*([1-9])\s*[～~〜][^～~〜]+?[の之]?[巻卷]');
+  static final RegExp _reHot48 = RegExp(r'(?:^|[^a-z0-9])zenpen(?=[^a-z0-9]|$)|前編|前篇');
+  static final RegExp _reHot49 = RegExp(r'(?:^|[^a-z0-9])kouhen(?=[^a-z0-9]|$)|後編|后篇');
+  static final RegExp _reHot50 = RegExp(r'(?:^|[^a-z0-9])chuhen(?=[^a-z0-9]|$)|中編|中篇');
   static final RegExp _reHot51 = RegExp(
     r'(?:^|[\s._\-\[【])(?:ep(?:isode)?[\s._-]*|[#＃]\s*|s\d{1,2}[ ._-]*e)\d{1,3}(?![0-9]).*$'
     r'|[\s._]+[-–—][\s._]+\d{1,3}(?![0-9]).*$'
     r'|[\[【]\s*\d{1,3}(?:\.5)?(?:v\d+)?\s*[\]】].*$',
   );
-  static final RegExp _reHot52 = RegExp(
-    r'(?:^|[^a-z0-9])([a-z]{3,16})[\s._-]+hen(?![a-z0-9])',
-  );
-  static final RegExp _reHot53 = RegExp(
-    r'([\u4e00-\u9fff\u3040-\u30ff]{1,6})[編篇]',
-  );
+  static final RegExp _reHot52 = RegExp(r'(?:^|[^a-z0-9])([a-z]{3,16})[\s._-]+hen(?![a-z0-9])');
+  static final RegExp _reHot53 = RegExp(r'([\u4e00-\u9fff\u3040-\u30ff]{1,6})[編篇]');
   static final RegExp _reHot54 = RegExp(r'^(?:総集|总集|特別|特别|番外|未公開|ダイジェスト)$');
   static final RegExp _reHot55 = RegExp(
     r'(?:^|[^a-z0-9])([a-z]{3,16})[\s._-]+stage(?:[\s._]+(iv|iii|ii|i|[2-4]))?(?![a-z0-9])',
@@ -2387,27 +1918,15 @@ abstract final class MultiWorkSplitter {
     caseSensitive: false,
   );
   static final RegExp _reHot62 = RegExp(r'[\u3040-\u9fff]');
-  static final RegExp _reHot63 = RegExp(
-    r'\s*(?:系列|作品集|合集|Collection)$',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot63 = RegExp(r'\s*(?:系列|作品集|合集|Collection)$', caseSensitive: false);
   static final RegExp _reHot64 = RegExp(r'^(?:未添加TMDB|动画|番剧|电影|动漫)');
-  static final RegExp _reHot65 = RegExp(
-    r'^(?:movies?|ovas?|oads?|tv|specials?|sps?)$',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot65 = RegExp(r'^(?:movies?|ovas?|oads?|tv|specials?|sps?)$', caseSensitive: false);
   static final RegExp _reHot66 = RegExp(r'[a-z0-9]{2,}', caseSensitive: false);
   static final RegExp _reHot67 = RegExp(r'[\u3040-\u9fff\u30a0-\u30ff]+');
   static final RegExp _reHot68 = RegExp(r'前[篇編]');
   static final RegExp _reHot69 = RegExp(r'[後后][篇編]');
-  static final RegExp _reHot70 = RegExp(
-    r'[a-z\u3040-\u9fff]{3,}',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot71 = RegExp(
-    r'\bmenu[._-]*(ex\d{1,2})\b',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot70 = RegExp(r'[a-z\u3040-\u9fff]{3,}', caseSensitive: false);
+  static final RegExp _reHot71 = RegExp(r'\bmenu[._-]*(ex\d{1,2})\b', caseSensitive: false);
   static final RegExp _reHot72 = RegExp(r'[a-z0-9]{2,}');
   static final RegExp _reHot73 = RegExp(r'^\d+$');
   static final RegExp _reHot74 = RegExp(
@@ -2417,22 +1936,14 @@ abstract final class MultiWorkSplitter {
     r'(?:[._-]*v?\d+[a-z]?)?\b',
     caseSensitive: false,
   );
-  static final RegExp _reHot75 = RegExp(
-    r'(?<![a-z0-9])(?:op|ed)(?:v?\d{1,2})?(?![a-z0-9])',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot76 = RegExp(
-    r'予告|預告|预告|特報|メイキング|ノンクレジット|ノンクレ|映像特典|特典|メニュ[ー一]',
-  );
+  static final RegExp _reHot75 = RegExp(r'(?<![a-z0-9])(?:op|ed)(?:v?\d{1,2})?(?![a-z0-9])', caseSensitive: false);
+  static final RegExp _reHot76 = RegExp(r'予告|預告|预告|特報|メイキング|ノンクレジット|ノンクレ|映像特典|特典|メニュ[ー一]');
   static final RegExp _reHot77 = RegExp(
     r'(?<![a-z0-9])(?:menu[ ._-]*)?(ex[ ._-]*\d{1,2})(?![a-z0-9])',
     caseSensitive: false,
   );
   static final RegExp _reHot78 = RegExp(r'[\s._-]+');
-  static final RegExp _reHot79 = RegExp(
-    r'\[\s*SP\d{1,3}\s*\]',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot79 = RegExp(r'\[\s*SP\d{1,3}\s*\]', caseSensitive: false);
 }
 
 class _FranchiseStems {
@@ -2447,9 +1958,7 @@ class _FranchiseStems {
     if (leafStem != null && leafStem!.isNotEmpty) return leafStem;
     if (grandparentStem != null &&
         grandparentStem!.isNotEmpty &&
-        DirectoryAnalyzer.normalize(
-          leafClean,
-        ).contains(DirectoryAnalyzer.normalize(grandparentStem!))) {
+        DirectoryAnalyzer.normalize(leafClean).contains(DirectoryAnalyzer.normalize(grandparentStem!))) {
       return grandparentStem;
     }
     return null;
@@ -2538,9 +2047,7 @@ class _FileEntry {
     partIndex: partIndex ?? this.partIndex,
     episode: clearEpisode ? null : (episode ?? this.episode),
     // 集号被改写（或清空）后原区间不再可信，一并清除。
-    episodeEnd: (clearEpisode || (episode != null && episode != this.episode))
-        ? null
-        : episodeEnd,
+    episodeEnd: (clearEpisode || (episode != null && episode != this.episode)) ? null : episodeEnd,
     exKey: exKey,
     hdRemasterLabel: hdRemasterLabel,
     hashZeroSubtitle: hashZeroSubtitle,

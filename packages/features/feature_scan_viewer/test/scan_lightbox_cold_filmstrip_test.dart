@@ -16,10 +16,7 @@ import 'package:konata_storage/konata_storage.dart';
 Future<Uint8List> _png(int width, int height, Color color) async {
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
-  canvas.drawRect(
-    Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-    Paint()..color = color,
-  );
+  canvas.drawRect(Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()), Paint()..color = color);
   final picture = recorder.endRecording();
   final image = await picture.toImage(width, height);
   try {
@@ -65,11 +62,7 @@ void main() {
         relativePath: page.relativePath,
         fileSize: page.fileSize,
         source: source,
-        webpBytes: CompactWebpEncoder.encodeRgba(
-          rgba: Uint8List(64 * 4)..fillRange(0, 256, 227),
-          width: 8,
-          height: 8,
-        ),
+        webpBytes: CompactWebpEncoder.encodeRgba(rgba: Uint8List(64 * 4)..fillRange(0, 256, 227), width: 8, height: 8),
       );
     });
     var reads = 0;
@@ -77,12 +70,7 @@ void main() {
       gatewayFactory: MediaSourceGatewayFactory(),
       streamOpener: (_, _, _) async {
         reads++;
-        return (
-          stream: Stream<List<int>>.value(
-            reads == 1 ? png.sublist(0, 32) : png,
-          ),
-          close: () async {},
-        );
+        return (stream: Stream<List<int>>.value(reads == 1 ? png.sublist(0, 32) : png), close: () async {});
       },
     );
     await tester.pumpWidget(
@@ -102,17 +90,10 @@ void main() {
     );
     final retry = find.text('重试原图');
     Future<void> waitReady(int width) async {
-      final raw = find.descendant(
-        of: find.byType(InteractiveViewer),
-        matching: find.byType(RawImage),
-      );
-      bool ready() => tester
-          .widgetList<RawImage>(raw)
-          .any((image) => image.image?.width == width);
+      final raw = find.descendant(of: find.byType(InteractiveViewer), matching: find.byType(RawImage));
+      bool ready() => tester.widgetList<RawImage>(raw).any((image) => image.image?.width == width);
       for (var i = 0; i < 80; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 5)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
         await tester.pump(const Duration(milliseconds: 10));
         if (ready() && (width != 8 || retry.evaluate().isNotEmpty)) break;
       }
@@ -178,9 +159,7 @@ void main() {
         );
       });
       final window = ScanLightboxMemoryWindow();
-      window.put(
-        ScanMemoryWindowEntry(variantId: other.id, pageIndex: 1, bytes: png),
-      );
+      window.put(ScanMemoryWindowEntry(variantId: other.id, pageIndex: 1, bytes: png));
       var thumbnailReads = 0;
       var imageReads = 0;
       final scheduler = ScanThumbnailScheduler(
@@ -233,20 +212,11 @@ void main() {
                 ),
         ),
       );
-      final region = small
-          ? find.byType(ScanThumbnailCard)
-          : find.byKey(const ValueKey('scan_lightbox_filmstrip'));
+      final region = small ? find.byType(ScanThumbnailCard) : find.byKey(const ValueKey('scan_lightbox_filmstrip'));
       final raw = find.descendant(of: region, matching: find.byType(RawImage));
-      bool ready() =>
-          tester
-              .widgetList<RawImage>(raw)
-              .where((image) => image.image != null)
-              .length ==
-          (small ? 1 : 2);
+      bool ready() => tester.widgetList<RawImage>(raw).where((image) => image.image != null).length == (small ? 1 : 2);
       for (var i = 0; i < 100 && !ready(); i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
         await tester.pump(const Duration(milliseconds: 20));
       }
       expect(region, findsOneWidget);
@@ -261,9 +231,7 @@ void main() {
   for (final cached in [false, true]) {
     testWidgets('原图解码失败后清除坏帧并可手动重试，预读缓存 $cached', (tester) async {
       final root = Directory.systemTemp.createTempSync('scan_retry_');
-      final scheduler = ScanThumbnailScheduler(
-        photosStorage: PhotosStorage(overrideRoot: root),
-      );
+      final scheduler = ScanThumbnailScheduler(photosStorage: PhotosStorage(overrideRoot: root));
       addTearDown(() async {
         scheduler.dispose();
         if (root.existsSync()) await root.delete(recursive: true);
@@ -291,24 +259,13 @@ void main() {
       );
       var reads = 0;
       if (cached) {
-        window.put(
-          ScanMemoryWindowEntry(
-            variantId: page.id,
-            pageIndex: 0,
-            bytes: corrupt,
-          ),
-        );
+        window.put(ScanMemoryWindowEntry(variantId: page.id, pageIndex: 0, bytes: corrupt));
       }
       final loader = ScanLightboxLoader(
         gatewayFactory: MediaSourceGatewayFactory(),
         streamOpener: (_, _, _) async {
           reads++;
-          return (
-            stream: Stream<List<int>>.value(
-              !cached && reads == 1 ? corrupt : png,
-            ),
-            close: () async {},
-          );
+          return (stream: Stream<List<int>>.value(!cached && reads == 1 ? corrupt : png), close: () async {});
         },
       );
       await tester.pumpWidget(
@@ -329,9 +286,7 @@ void main() {
       );
       Future<void> waitUntil(bool Function() ready) async {
         for (var i = 0; i < 80 && !ready(); i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 5)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
           await tester.pump(const Duration(milliseconds: 10));
         }
       }
@@ -359,9 +314,7 @@ void main() {
       await tester.runAsync(() async {
         png = await _png(64, 48, const Color(0xff216385));
       });
-      final scheduler = ScanThumbnailScheduler(
-        photosStorage: PhotosStorage(overrideRoot: root),
-      );
+      final scheduler = ScanThumbnailScheduler(photosStorage: PhotosStorage(overrideRoot: root));
       addTearDown(() async {
         scheduler.dispose();
         if (root.existsSync()) await root.delete(recursive: true);
@@ -384,12 +337,8 @@ void main() {
             fileSize: png.length,
           ),
       ];
-      final window = ScanLightboxMemoryWindow(
-        maxTotalBytes: mode == '容量不足' ? png.length : png.length * 4,
-      );
-      window.put(
-        ScanMemoryWindowEntry(variantId: 'one', pageIndex: 0, bytes: png),
-      );
+      final window = ScanLightboxMemoryWindow(maxTotalBytes: mode == '容量不足' ? png.length : png.length * 4);
+      window.put(ScanMemoryWindowEntry(variantId: 'one', pageIndex: 0, bytes: png));
       final requests = <String>[];
       var closed = 0;
       final second = StreamController<List<int>>();
@@ -433,9 +382,7 @@ void main() {
       await tester.pump();
       Future<void> advance([int times = 8]) async {
         for (var i = 0; i < times; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 5)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
           await tester.pump(const Duration(milliseconds: 10));
         }
       }
@@ -534,13 +481,7 @@ void main() {
       var offline = mode.endsWith('重试');
       for (final (index, page) in scans.indexed) {
         if (offline && index == 40) continue;
-        window.put(
-          ScanMemoryWindowEntry(
-            variantId: page.id,
-            pageIndex: index,
-            bytes: png,
-          ),
-        );
+        window.put(ScanMemoryWindowEntry(variantId: page.id, pageIndex: index, bytes: png));
       }
       var attempts = 0;
       final loader = ScanLightboxLoader(
@@ -578,9 +519,7 @@ void main() {
 
       Future<void> waitFor(bool Function() ready) async {
         for (var i = 0; i < 100 && !ready(); i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
           await tester.pump(const Duration(milliseconds: 20));
         }
         expect(ready(), isTrue);
@@ -588,10 +527,7 @@ void main() {
 
       expect(find.textContaining('40 / 50'), findsOneWidget);
       if (mode == '初始定位') {
-        expect(
-          find.descendant(of: strip, matching: find.text('40')).hitTestable(),
-          findsWidgets,
-        );
+        expect(find.descendant(of: strip, matching: find.text('40')).hitTestable(), findsWidgets);
       } else {
         await toggleBars();
         expect(strip, findsNothing);
@@ -602,10 +538,7 @@ void main() {
           }
           await toggleBars();
           expect(find.textContaining('50 / 50'), findsOneWidget);
-          expect(
-            find.descendant(of: strip, matching: find.text('50')).hitTestable(),
-            findsWidgets,
-          );
+          expect(find.descendant(of: strip, matching: find.text('50')).hitTestable(), findsWidgets);
         } else {
           final before = attempts;
           await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
@@ -656,10 +589,7 @@ void main() {
       gatewayFactory: MediaSourceGatewayFactory(),
       streamOpener: (_, variant, _) async {
         loads.add(variant.id);
-        return (
-          stream: Stream<List<int>>.value(bytes[variant.id]!),
-          close: () async {},
-        );
+        return (stream: Stream<List<int>>.value(bytes[variant.id]!), close: () async {});
       },
     );
     final window = ScanLightboxMemoryWindow(maxEntries: 2);
@@ -716,21 +646,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     final filmstrip = find.byKey(const ValueKey('scan_lightbox_filmstrip'));
     final images = find.descendant(of: filmstrip, matching: find.byType(Image));
-    final rawImages = find.descendant(
-      of: filmstrip,
-      matching: find.byType(RawImage),
-    );
+    final rawImages = find.descendant(of: filmstrip, matching: find.byType(RawImage));
     for (var round = 0; round < 100; round++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 25)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
       await tester.pump(const Duration(milliseconds: 25));
-      if (window.length == 2 &&
-          tester
-                  .widgetList<RawImage>(rawImages)
-                  .where((raw) => raw.image != null)
-                  .length ==
-              2) {
+      if (window.length == 2 && tester.widgetList<RawImage>(rawImages).where((raw) => raw.image != null).length == 2) {
         break;
       }
     }
@@ -739,10 +659,7 @@ void main() {
     expect(thumbnailLoads, 0);
     expect(scheduler.isRemotePaused, isTrue);
     expect(images, findsNWidgets(2), reason: '已读原图不能永久显示编号占位');
-    expect(
-      tester.widgetList<RawImage>(rawImages).where((raw) => raw.image != null),
-      hasLength(2),
-    );
+    expect(tester.widgetList<RawImage>(rawImages).where((raw) => raw.image != null), hasLength(2));
     for (final image in tester.widgetList<Image>(images)) {
       final provider = image.image as MemoryImage;
       final dimensions = ImageHeaderParser.parseDimensions(provider.bytes)!;

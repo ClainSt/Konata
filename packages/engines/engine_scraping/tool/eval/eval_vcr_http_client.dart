@@ -32,10 +32,7 @@ enum EvalCacheRefreshPolicy {
 /// 评测触发真实回源但缺少对应服务密钥时抛出的信号异常（驱动外层按需延迟弹窗）。
 class EvalKeyRequiredException implements Exception {
   /// 创建缺密信号异常。
-  const EvalKeyRequiredException({
-    required this.service,
-    required this.canonicalKey,
-  });
+  const EvalKeyRequiredException({required this.service, required this.canonicalKey});
 
   /// 缺失密钥的目标服务名（如 `tmdb`、`fanart`）。
   final String service;
@@ -44,17 +41,13 @@ class EvalKeyRequiredException implements Exception {
   final String canonicalKey;
 
   @override
-  String toString() =>
-      'EvalKeyRequiredException(service=$service, key=$canonicalKey)';
+  String toString() => 'EvalKeyRequiredException(service=$service, key=$canonicalKey)';
 }
 
 /// 单个上游域的速率与并发限流配置。
 class EvalDomainQuota {
   /// 创建域限流配置。
-  const EvalDomainQuota({
-    required this.maxConcurrency,
-    required this.maxRequestsPerSecond,
-  });
+  const EvalDomainQuota({required this.maxConcurrency, required this.maxRequestsPerSecond});
 
   /// 最大并发请求数。
   final int maxConcurrency;
@@ -108,24 +101,19 @@ class EvalNetworkStats {
   };
 
   /// 获取指定服务域的统计对象。
-  EvalDomainStats of(String domain) =>
-      _byDomain.putIfAbsent(domain, EvalDomainStats.new);
+  EvalDomainStats of(String domain) => _byDomain.putIfAbsent(domain, EvalDomainStats.new);
 
   /// 总缓存命中次数。
-  int get totalCacheHits =>
-      _byDomain.values.fold(0, (sum, item) => sum + item.cacheHits);
+  int get totalCacheHits => _byDomain.values.fold(0, (sum, item) => sum + item.cacheHits);
 
   /// 总缓存未命中次数。
-  int get totalCacheMisses =>
-      _byDomain.values.fold(0, (sum, item) => sum + item.cacheMisses);
+  int get totalCacheMisses => _byDomain.values.fold(0, (sum, item) => sum + item.cacheMisses);
 
   /// 总真实网络请求次数。
-  int get totalNetworkRequests =>
-      _byDomain.values.fold(0, (sum, item) => sum + item.networkRequests);
+  int get totalNetworkRequests => _byDomain.values.fold(0, (sum, item) => sum + item.networkRequests);
 
   /// 总 429 限流次数。
-  int get totalHttp429 =>
-      _byDomain.values.fold(0, (sum, item) => sum + item.http429Count);
+  int get totalHttp429 => _byDomain.values.fold(0, (sum, item) => sum + item.http429Count);
 
   /// 导出各域汇总映射。
   Map<String, Object?> toJson() => {
@@ -160,24 +148,13 @@ class EvalVcrHttpClient extends http.BaseClient {
   }
 
   /// 生成默认的各上游服务安全限流配额（TMDB 并发 ≤ 5、速率 ≤ 15 req/s）。
-  static Map<String, EvalDomainQuota> defaultQuotas({
-    bool allowFanartRelay = false,
-  }) => <String, EvalDomainQuota>{
-    'tmdb': const EvalDomainQuota(
-      maxConcurrency: 5,
-      maxRequestsPerSecond: 15.0,
-    ),
-    'bgm': const EvalDomainQuota(
-      maxConcurrency: 3,
-      maxRequestsPerSecond: 5.0,
-    ),
+  static Map<String, EvalDomainQuota> defaultQuotas({bool allowFanartRelay = false}) => <String, EvalDomainQuota>{
+    'tmdb': const EvalDomainQuota(maxConcurrency: 5, maxRequestsPerSecond: 15.0),
+    'bgm': const EvalDomainQuota(maxConcurrency: 3, maxRequestsPerSecond: 5.0),
     'fanart': allowFanartRelay
         ? const EvalDomainQuota(maxConcurrency: 1, maxRequestsPerSecond: 1.0)
         : const EvalDomainQuota(maxConcurrency: 2, maxRequestsPerSecond: 4.0),
-    'other': const EvalDomainQuota(
-      maxConcurrency: 2,
-      maxRequestsPerSecond: 5.0,
-    ),
+    'other': const EvalDomainQuota(maxConcurrency: 2, maxRequestsPerSecond: 5.0),
   };
 
   static const Set<String> _secretQueryParams = <String>{
@@ -218,8 +195,7 @@ class EvalVcrHttpClient extends http.BaseClient {
 
   final Map<String, EvalDomainQuota> _quotas;
   final Map<String, _DomainGate> _gates = <String, _DomainGate>{};
-  final Map<String, ({int status, Uint8List bytes})> _memCache =
-      <String, ({int status, Uint8List bytes})>{};
+  final Map<String, ({int status, Uint8List bytes})> _memCache = <String, ({int status, Uint8List bytes})>{};
 
   /// 本次评测累计网络与缓存统计。
   final EvalNetworkStats stats = EvalNetworkStats();
@@ -243,16 +219,13 @@ class EvalVcrHttpClient extends http.BaseClient {
   }
 
   /// 生成跨镜像归一化、彻底剥离鉴权字段的稳定规范化请求键。
-  static ({String domain, String canonicalKey, String sha256Hex})
-  buildCanonicalRequestKey({
+  static ({String domain, String canonicalKey, String sha256Hex}) buildCanonicalRequestKey({
     required String method,
     required Uri uri,
     String? body,
   }) {
     final domain = classifyDomain(uri);
-    var normalizedPath = uri.path.contains('//')
-        ? uri.path.replaceAll(_multiSlash, '/')
-        : uri.path;
+    var normalizedPath = uri.path.contains('//') ? uri.path.replaceAll(_multiSlash, '/') : uri.path;
     if (domain == 'fanart') {
       final fanartIdx = normalizedPath.toLowerCase().indexOf('/fanart/v3/');
       if (fanartIdx >= 0) {
@@ -262,8 +235,7 @@ class EvalVcrHttpClient extends http.BaseClient {
 
     final cleanQueryEntries = <MapEntry<String, String>>[
       for (final e in uri.queryParameters.entries)
-        if (!_secretQueryParams.contains(e.key.trim().toLowerCase()))
-          MapEntry(e.key, e.value),
+        if (!_secretQueryParams.contains(e.key.trim().toLowerCase())) MapEntry(e.key, e.value),
     ]..sort((a, b) => a.key.compareTo(b.key));
 
     final queryPart = cleanQueryEntries.isEmpty
@@ -342,18 +314,13 @@ class EvalVcrHttpClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final method = request.method.toUpperCase();
-    final cacheable =
-        method == 'GET' || (method == 'POST' && request is http.Request);
+    final cacheable = method == 'GET' || (method == 'POST' && request is http.Request);
     if (!cacheable) {
       return _inner.send(request);
     }
 
     final reqBody = request is http.Request ? request.body : null;
-    final keyInfo = buildCanonicalRequestKey(
-      method: method,
-      uri: request.url,
-      body: reqBody,
-    );
+    final keyInfo = buildCanonicalRequestKey(method: method, uri: request.url, body: reqBody);
     final domainStats = stats.of(keyInfo.domain);
     final memHit = _memCache[keyInfo.sha256Hex];
     if (memHit != null && !_shouldRefreshCached(keyInfo.domain, memHit.status)) {
@@ -369,8 +336,7 @@ class EvalVcrHttpClient extends http.BaseClient {
 
     final cacheFile = _cacheFileFor(keyInfo.sha256Hex);
     final cached = await _tryReadCacheAsync(cacheFile);
-    if (cached != null &&
-        !_shouldRefreshCached(keyInfo.domain, cached.status)) {
+    if (cached != null && !_shouldRefreshCached(keyInfo.domain, cached.status)) {
       domainStats.cacheHits++;
       final bytes = Uint8List.fromList(utf8.encode(cached.body));
       _putMemCache(keyInfo.sha256Hex, cached.status, bytes);
@@ -388,8 +354,7 @@ class EvalVcrHttpClient extends http.BaseClient {
     if (offlineSoft) {
       missedKeys.add(keyInfo.canonicalKey);
       final pathLower = request.url.path.toLowerCase();
-      final isSearch =
-          pathLower.contains('/search') || pathLower.contains('/v0/search');
+      final isSearch = pathLower.contains('/search') || pathLower.contains('/v0/search');
       if (isSearch) {
         final emptyBody = keyInfo.domain == 'bgm'
             ? '{"data":[],"total":0}'
@@ -414,25 +379,17 @@ class EvalVcrHttpClient extends http.BaseClient {
     }
 
     if (offlineOnly) {
-      throw EvalKeyRequiredException(
-        service: keyInfo.domain,
-        canonicalKey: keyInfo.canonicalKey,
-      );
+      throw EvalKeyRequiredException(service: keyInfo.domain, canonicalKey: keyInfo.canonicalKey);
     }
 
     if (keyInfo.domain == 'tmdb' && !_hasTmdbCredential(request)) {
-      throw EvalKeyRequiredException(
-        service: 'tmdb',
-        canonicalKey: keyInfo.canonicalKey,
-      );
+      throw EvalKeyRequiredException(service: 'tmdb', canonicalKey: keyInfo.canonicalKey);
     }
 
     final gate = _gates.putIfAbsent(
       keyInfo.domain,
       () => _DomainGate(
-        quota:
-            _quotas[keyInfo.domain] ??
-            const EvalDomainQuota(maxConcurrency: 2, maxRequestsPerSecond: 5.0),
+        quota: _quotas[keyInfo.domain] ?? const EvalDomainQuota(maxConcurrency: 2, maxRequestsPerSecond: 5.0),
         nowProvider: nowProvider,
       ),
     );
@@ -446,11 +403,7 @@ class EvalVcrHttpClient extends http.BaseClient {
 
     if (response.statusCode == 200 || response.statusCode == 404) {
       final bodyText = utf8.decode(bytes, allowMalformed: true);
-      _putMemCache(
-        keyInfo.sha256Hex,
-        response.statusCode,
-        bytes is Uint8List ? bytes : Uint8List.fromList(bytes),
-      );
+      _putMemCache(keyInfo.sha256Hex, response.statusCode, bytes is Uint8List ? bytes : Uint8List.fromList(bytes));
       _writeCacheAtomically(
         file: cacheFile,
         canonicalKey: keyInfo.canonicalKey,
@@ -486,21 +439,14 @@ class EvalVcrHttpClient extends http.BaseClient {
       try {
         final (response, bytes) = await gate.run(() async {
           domainStats.networkRequests++;
-          final resp = await _inner
-              .send(copy)
-              .timeout(const Duration(seconds: 12));
-          final bodyBytes = await resp.stream
-              .toBytes()
-              .timeout(const Duration(seconds: 12));
+          final resp = await _inner.send(copy).timeout(const Duration(seconds: 12));
+          final bodyBytes = await resp.stream.toBytes().timeout(const Duration(seconds: 12));
           return (resp, bodyBytes);
         });
 
         if (response.statusCode == 429) {
           domainStats.http429Count++;
-          final bodyText = utf8.decode(
-            bytes.length > 512 ? bytes.sublist(0, 512) : bytes,
-            allowMalformed: true,
-          );
+          final bodyText = utf8.decode(bytes.length > 512 ? bytes.sublist(0, 512) : bytes, allowMalformed: true);
           final isQuota = _isQuotaExhausted429(response.headers, bodyText);
           if (isQuota) {
             domainStats.quotaExhausted = true;
@@ -522,9 +468,7 @@ class EvalVcrHttpClient extends http.BaseClient {
 
         if (response.statusCode >= 500 && attempt < maxRetries) {
           domainStats.retryCount++;
-          await Future<void>.delayed(
-            Duration(seconds: (1 << attempt).clamp(1, 16)),
-          );
+          await Future<void>.delayed(Duration(seconds: (1 << attempt).clamp(1, 16)));
           continue;
         }
 
@@ -543,9 +487,7 @@ class EvalVcrHttpClient extends http.BaseClient {
         domainStats.retryCount++;
         // 代理空闲 Keep-Alive 断连等瞬态传输异常采用短阶梯重试，避免每次无意义空等 1~8 秒。
         const transientBackoffsMs = <int>[200, 600, 1500, 3000];
-        final delayMs = attempt < transientBackoffsMs.length
-            ? transientBackoffsMs[attempt]
-            : transientBackoffsMs.last;
+        final delayMs = attempt < transientBackoffsMs.length ? transientBackoffsMs[attempt] : transientBackoffsMs.last;
         await Future<void>.delayed(Duration(milliseconds: delayMs));
       }
     }
@@ -558,10 +500,7 @@ class EvalVcrHttpClient extends http.BaseClient {
     _memCache[key] = (status: status, bytes: bytes);
   }
 
-  static bool _isQuotaExhausted429(
-    Map<String, String> headers,
-    String bodyText,
-  ) {
+  static bool _isQuotaExhausted429(Map<String, String> headers, String bodyText) {
     final relayErr = _headerIgnoreCase(headers, 'x-konata-relay-error');
     if (relayErr == 'rate_limited') return false;
     final lower = bodyText.toLowerCase();
@@ -590,9 +529,7 @@ class EvalVcrHttpClient extends http.BaseClient {
     if (error is http.ClientException) {
       final safeMsg = NetworkErrorSanitizer.redactSecrets(error.message);
       final rawUri = error.uri?.toString();
-      final safeUri = rawUri == null
-          ? null
-          : Uri.tryParse(NetworkErrorSanitizer.redactSecrets(rawUri));
+      final safeUri = rawUri == null ? null : Uri.tryParse(NetworkErrorSanitizer.redactSecrets(rawUri));
       return http.ClientException(safeMsg, safeUri);
     }
     return error;
@@ -701,9 +638,7 @@ class _DomainGate {
   }
 
   Future<void> _acquireRateSlot() {
-    final intervalUs = quota.maxRequestsPerSecond <= 0
-        ? 0
-        : (1000000 / quota.maxRequestsPerSecond).ceil();
+    final intervalUs = quota.maxRequestsPerSecond <= 0 ? 0 : (1000000 / quota.maxRequestsPerSecond).ceil();
     final prev = _rateSerial;
     final done = Completer<void>();
     _rateSerial = done.future;
@@ -732,15 +667,11 @@ class _DomainGate {
   }
 }
 
-
 /// 将 [EvalVcrHttpClient] 适配为纯 Dart 契约 [KonataHttpClientPort]，
 /// 便于离线评测与单测直接驱动 `TmdbService` / `BangumiService` / `FanartService`。
 final class EvalVcrKonataHttpClientAdapter implements KonataHttpClientPort {
   /// 使用 VCR 客户端与网络配置构造适配器实例。
-  EvalVcrKonataHttpClientAdapter({
-    required this.vcrClient,
-    required this._config,
-  });
+  EvalVcrKonataHttpClientAdapter({required this.vcrClient, required this._config});
 
   /// 底层带盘上缓存与秘钥剥离能力的 VCR HTTP 客户端。
   final EvalVcrHttpClient vcrClient;

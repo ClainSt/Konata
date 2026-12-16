@@ -68,42 +68,17 @@ final class LyricCacheDao {
   /// 写入或覆盖一条在线歌词缓存记录。
   void upsert(LyricCacheEntryRecord record) {
     _engine.runTransaction((tx) {
-      tx.execute(
-        '''
-INSERT INTO ${LyricCacheEntriesSchema.table} (
-  ${LyricCacheEntriesSchema.colTrackKey},
-  ${LyricCacheEntriesSchema.colSongKey},
-  ${LyricCacheEntriesSchema.colStatus},
-  ${LyricCacheEntriesSchema.colSource},
-  ${LyricCacheEntriesSchema.colSourceId},
-  ${LyricCacheEntriesSchema.colLrcContent},
-  ${LyricCacheEntriesSchema.colScore},
-  ${LyricCacheEntriesSchema.colEngineVersion},
-  ${LyricCacheEntriesSchema.colUpdatedAtMs}
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(${LyricCacheEntriesSchema.colTrackKey}) DO UPDATE SET
-  ${LyricCacheEntriesSchema.colSongKey} = excluded.${LyricCacheEntriesSchema.colSongKey},
-  ${LyricCacheEntriesSchema.colStatus} = excluded.${LyricCacheEntriesSchema.colStatus},
-  ${LyricCacheEntriesSchema.colSource} = excluded.${LyricCacheEntriesSchema.colSource},
-  ${LyricCacheEntriesSchema.colSourceId} = excluded.${LyricCacheEntriesSchema.colSourceId},
-  ${LyricCacheEntriesSchema.colLrcContent} = excluded.${LyricCacheEntriesSchema.colLrcContent},
-  ${LyricCacheEntriesSchema.colScore} = excluded.${LyricCacheEntriesSchema.colScore},
-  ${LyricCacheEntriesSchema.colEngineVersion} = excluded.${LyricCacheEntriesSchema.colEngineVersion},
-  ${LyricCacheEntriesSchema.colUpdatedAtMs} = excluded.${LyricCacheEntriesSchema.colUpdatedAtMs};
-''',
-        <Object?>[
-          record.trackKey,
-          record.songKey,
-          record.status.name,
-          record.source,
-          record.sourceId,
-          record.lrcContent,
-          record.score,
-          record.engineVersion,
-          record.updatedAtMs,
-        ],
-        _tables,
-      );
+      tx.execute(LyricCacheEntriesSchema.upsertSql, <Object?>[
+        record.trackKey,
+        record.songKey,
+        record.status.name,
+        record.source,
+        record.sourceId,
+        record.lrcContent,
+        record.score,
+        record.engineVersion,
+        record.updatedAtMs,
+      ], _tables);
     });
   }
 

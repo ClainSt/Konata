@@ -8,9 +8,7 @@ class _QueuedAndroidResize {
   late final Future<void> operation;
 
   bool matches(AndroidSurfaceDescriptor next, AndroidVideoSurfacePort? ctrl) =>
-      identical(source, ctrl) &&
-      desc.wid == next.wid &&
-      desc.hdrPeak.round() == next.hdrPeak.round();
+      identical(source, ctrl) && desc.wid == next.wid && desc.hdrPeak.round() == next.hdrPeak.round();
 }
 
 /// `EmbeddedMpvSession` 硬件表面热重绑、Windows D3D11 缩放与双模原画截图扩展。
@@ -33,9 +31,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
           await _desktopTextureCreating?.future;
           final surfaceSessionId = _desktopSurfaceSessionId;
           final wasGpuNextUnderlay = _usingGpuNextUnderlay;
-          if (surfaceSessionId != null &&
-              surfaceSessionId > 0 &&
-              desktopSurfaceBridge != null) {
+          if (surfaceSessionId != null && surfaceSessionId > 0 && desktopSurfaceBridge != null) {
             if (wasGpuNextUnderlay) {
               // vo=gpu-next 持有底层子窗口，先隐藏视口并解绑 wid，待引擎销毁 libmpv 后再清理子窗口。
               await desktopSurfaceBridge!.setViewportRect(
@@ -78,18 +74,14 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
 
   // 关闭和切换音频可同时到达，共用一次纹理解绑，双方均须等原生渲染上下文退出。
   Future<void> _releaseDesktopTexture(int sessionId) =>
-      _desktopTextureRelease ??= desktopSurfaceBridge!
-          .disposeSession(sessionId)
-          .onError<Object>((error, stack) {
-            // 只共享正在执行或已成功的解绑，失败后下一次接管必须重新请求宿主释放。
-            _desktopTextureRelease = null;
-            Error.throwWithStackTrace(error, stack);
-          });
+      _desktopTextureRelease ??= desktopSurfaceBridge!.disposeSession(sessionId).onError<Object>((error, stack) {
+        // 只共享正在执行或已成功的解绑，失败后下一次接管必须重新请求宿主释放。
+        _desktopTextureRelease = null;
+        Error.throwWithStackTrace(error, stack);
+      });
 
   // 等待独占租约时会话可能已经退出，此时不能再通知上层绑定客户端。
-  Future<LibMpvClient?> _acquireForSession(
-    NativeVideoSessionHandle? pending,
-  ) async {
+  Future<LibMpvClient?> _acquireForSession(NativeVideoSessionHandle? pending) async {
     var adopted = false;
     try {
       if (_disposed || _closingSilenced) return null;
@@ -114,8 +106,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
   }
 
   /// 初始化底层 `libmpv` 实例并挂接桌面 10-bit/HDR 底层直通（`vo=gpu-next` / 分层交换链）或兼容纹理回退。
-  Future<({LibMpvClient client, PlaybackQualityConfig effectiveConfig})?>
-  _initializeMpvClientAndDesktopBackend({
+  Future<({LibMpvClient client, PlaybackQualityConfig effectiveConfig})?> _initializeMpvClientAndDesktopBackend({
     required EmbeddedVideoLoadRequest request,
     required PlaybackQualityConfig qualityConfig,
     required Directory mpvDir,
@@ -132,8 +123,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     final wantDesktopGpuNext =
         useDesktopSurface &&
         desktopSurfaceBridge != null &&
-        qualityConfig.outputPipelineMode ==
-            VideoOutputPipelineMode.gpuNextUnderlay &&
+        qualityConfig.outputPipelineMode == VideoOutputPipelineMode.gpuNextUnderlay &&
         qualityConfig.hardwareDecode &&
         qualityConfig.preset != VideoQualityPreset.softwareFallback;
 
@@ -150,19 +140,11 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
           preCreatedGpuNextHandle = handle;
         } else {
           await desktopSurfaceBridge!.disposeSession(handle.sessionId);
-          effectiveConfig = qualityConfig.copyWith(
-            outputPipelineMode: VideoOutputPipelineMode.layered10Bit,
-          );
+          effectiveConfig = qualityConfig.copyWith(outputPipelineMode: VideoOutputPipelineMode.layered10Bit);
         }
       } catch (e) {
-        PlaybackLogHelper.record(
-          logStore,
-          'mpv-desktop-render',
-          'gpu_next 底层子窗口创建失败，自动回落至 10-bit 底层合成交换链：$e',
-        );
-        effectiveConfig = qualityConfig.copyWith(
-          outputPipelineMode: VideoOutputPipelineMode.layered10Bit,
-        );
+        PlaybackLogHelper.record(logStore, 'mpv-desktop-render', 'gpu_next 底层子窗口创建失败，自动回落至 10-bit 底层合成交换链：$e');
+        effectiveConfig = qualityConfig.copyWith(outputPipelineMode: VideoOutputPipelineMode.layered10Bit);
       }
     }
 
@@ -208,13 +190,9 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       } else {
         await client.dispose();
       }
-      await desktopSurfaceBridge!.disposeSession(
-        preCreatedGpuNextHandle.sessionId,
-      );
+      await desktopSurfaceBridge!.disposeSession(preCreatedGpuNextHandle.sessionId);
       preCreatedGpuNextHandle = null;
-      effectiveConfig = qualityConfig.copyWith(
-        outputPipelineMode: VideoOutputPipelineMode.layered10Bit,
-      );
+      effectiveConfig = qualityConfig.copyWith(outputPipelineMode: VideoOutputPipelineMode.layered10Bit);
       client = await _acquireForSession(null);
       if (client == null || _disposed || _closingSilenced) return null;
       MpvQualityProfile.applyPreInitVideoOptions(
@@ -241,9 +219,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       }
       _client = null;
       if (preCreatedGpuNextHandle != null && desktopSurfaceBridge != null) {
-        await desktopSurfaceBridge!.disposeSession(
-          preCreatedGpuNextHandle.sessionId,
-        );
+        await desktopSurfaceBridge!.disposeSession(preCreatedGpuNextHandle.sessionId);
       }
       throw StateError('内置播放器初始化失败: ${client.errorString(initRc)}');
     }
@@ -269,8 +245,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
           width: request.initialWidth,
           height: request.initialHeight,
           preferSoftware:
-              !effectiveConfig.hardwareDecode ||
-              effectiveConfig.preset == VideoQualityPreset.softwareFallback,
+              !effectiveConfig.hardwareDecode || effectiveConfig.preset == VideoQualityPreset.softwareFallback,
           renderBackend: effectiveConfig.outputPipelineMode.bridgeKey,
         );
         _desktopSurfaceSessionId = handle.sessionId;
@@ -289,9 +264,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       if (handle.isSoftwareFallback) {
         _usingSoftwareFallback = true;
       }
-      _desktopSurfaceChangeSub = desktopSurfaceBridge!.textureChanges.listen((
-        event,
-      ) {
+      _desktopSurfaceChangeSub = desktopSurfaceBridge!.textureChanges.listen((event) {
         if (_disposed || event.sessionId != _desktopSurfaceSessionId) return;
         _setTextureId(event.textureId);
         _setUnderlayActive(event.textureId < 0 && event.backend != 'sw');
@@ -301,11 +274,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
           _usingSoftwareFallback = true;
         }
         if (event.reason.isNotEmpty) {
-          onNotice?.call(
-            event.backend == 'sw'
-                ? '图形设备已切换为软件兼容渲染 (${event.reason})'
-                : '桌面视频渲染表面已重建',
-          );
+          onNotice?.call(event.backend == 'sw' ? '图形设备已切换为软件兼容渲染 (${event.reason})' : '桌面视频渲染表面已重建');
         }
       });
     }
@@ -354,11 +323,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     String? episodeTag,
     ScreenshotCaptureMode mode = ScreenshotCaptureMode.pureVideo,
   }) async {
-    final res = await captureScreenshot(
-      workPhotoDir: workPhotoDir,
-      episodeTag: episodeTag,
-      mode: mode,
-    );
+    final res = await captureScreenshot(workPhotoDir: workPhotoDir, episodeTag: episodeTag, mode: mode);
     return res?.file;
   }
 
@@ -370,8 +335,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     String? episodeTag,
     ScreenshotCaptureMode mode = ScreenshotCaptureMode.pureVideo,
     String albumName = 'Konata',
-    Future<String?> Function(File tempFile, String displayName, String album)?
-    androidMediaStorePublisher,
+    Future<String?> Function(File tempFile, String displayName, String album)? androidMediaStorePublisher,
   }) async {
     final client = _client;
     if (_disposed || client == null || client.isDisposed) return null;
@@ -380,11 +344,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       timestamp: DateTime.now(),
       episodeTag: episodeTag,
     );
-    final rc = client.command([
-      'screenshot-to-file',
-      targetFile.path,
-      mode.mpvFlag,
-    ]);
+    final rc = client.command(['screenshot-to-file', targetFile.path, mode.mpvFlag]);
     if (rc < 0) return null;
     var ready = false;
     for (var i = 0; i < 10; i++) {
@@ -398,19 +358,12 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       return null;
     }
 
-    final useAndroidGallery =
-        _isAndroid ||
-        androidMediaStorePublisher != null ||
-        mediaStorePublisher != null;
+    final useAndroidGallery = _isAndroid || androidMediaStorePublisher != null || mediaStorePublisher != null;
     if (useAndroidGallery) {
       final displayName = p.basename(targetFile.path);
       try {
         final uri = androidMediaStorePublisher != null
-            ? await androidMediaStorePublisher(
-                targetFile,
-                displayName,
-                albumName,
-              )
+            ? await androidMediaStorePublisher(targetFile, displayName, albumName)
             : await mediaStorePublisher?.saveImageToGallery(
                 tempFile: targetFile,
                 displayName: displayName,
@@ -424,33 +377,20 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
           );
         }
       } catch (e) {
-        PlaybackLogHelper.record(
-          logStore,
-          'screenshot-mediastore',
-          'MediaStore publish failed: $e',
-          isError: true,
-        );
+        PlaybackLogHelper.record(logStore, 'screenshot-mediastore', 'MediaStore publish failed: $e', isError: true);
       } finally {
         try {
           if (targetFile.existsSync()) {
             await targetFile.delete();
           }
         } catch (e) {
-          PlaybackLogHelper.record(
-            logStore,
-            'screenshot-mediastore',
-            '删除相册发布临时截图文件失败：$e',
-          );
+          PlaybackLogHelper.record(logStore, 'screenshot-mediastore', '删除相册发布临时截图文件失败：$e');
         }
       }
       return null;
     }
 
-    return ScreenshotCaptureResult(
-      mode: mode,
-      displayLabel: targetFile.path,
-      file: targetFile,
-    );
+    return ScreenshotCaptureResult(mode: mode, displayLabel: targetFile.path, file: targetFile);
   }
 
   Future<Directory> _resolveScreenshotDir(String workId) async {
@@ -466,10 +406,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     _firstFrameWatchdogTimer?.cancel();
     _firstFrameWatchdogTimer = null;
     final client = _client;
-    if (_disposed ||
-        client == null ||
-        client.isDisposed ||
-        !client.isInitialized) {
+    if (_disposed || client == null || client.isDisposed || !client.isInitialized) {
       return;
     }
     client.setPropertyFlag('pause', true);
@@ -487,11 +424,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
   /// Android 画中画退出或回前台时按需重绑当前底层 `Surface`（不重建解码器与播放会话）。
   Future<void> rebindCurrentAndroidSurface() async {
     final surf = _androidSurface;
-    if (_disposed ||
-        !_useAndroidSurfaceSession ||
-        !_videoTrackEnabled ||
-        surf == null ||
-        surf.isDisposed) {
+    if (_disposed || !_useAndroidSurfaceSession || !_videoTrackEnabled || surf == null || surf.isDisposed) {
       return;
     }
     final desc = await surf.queryCurrent();
@@ -500,9 +433,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
   }
 
   /// Android 运行期间动态接入或热重绑硬件视频表面，避免路由或容器变更后丢帧黑屏。
-  Future<void> attachOrRebindAndroidSurface(
-    AndroidVideoSurfacePort ctrl,
-  ) async {
+  Future<void> attachOrRebindAndroidSurface(AndroidVideoSurfacePort ctrl) async {
     if (_disposed || !_useAndroidSurfaceSession || ctrl.isDisposed) return;
     if (identical(_androidSurface, ctrl)) {
       final desc = await ctrl.queryCurrent();
@@ -518,9 +449,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
 
     // 底层 SurfaceView 在整个进程内为单例宿主：热重绑仅分离旧控制器事件流，
     // 严禁调用 releaseAll 误杀新控制器正在使用的同一原生表面句柄与 JNI 全局引用。
-    if (previous != null &&
-        !previous.isDisposed &&
-        !identical(previous, androidSurfacePort)) {
+    if (previous != null && !previous.isDisposed && !identical(previous, androidSurfacePort)) {
       await previous.detachWithoutClearingChannel();
     }
     if (_disposed || ctrl.isDisposed) return;
@@ -544,17 +473,9 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
   void _bindAndroidSurfaceController(AndroidVideoSurfacePort ctrl) {
     _androidSurface = ctrl;
     unawaited(_androidSurfaceSub?.cancel());
-    _androidSurfaceSub = ctrl.surfaceChanges.listen((
-      AndroidSurfaceDescriptor? next,
-    ) {
+    _androidSurfaceSub = ctrl.surfaceChanges.listen((AndroidSurfaceDescriptor? next) {
       if (_disposed || _client == null || _client!.isDisposed) return;
-      unawaited(
-        _enqueueAndroidSurfaceUpdate(
-          next,
-          sourceCtrl: ctrl,
-          coalesceResize: true,
-        ),
-      );
+      unawaited(_enqueueAndroidSurfaceUpdate(next, sourceCtrl: ctrl, coalesceResize: true));
     });
   }
 
@@ -565,12 +486,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     bool coalesceResize = false,
   }) {
     final canCoalesce =
-        coalesceResize &&
-        !forceRebind &&
-        desc != null &&
-        desc.wid > 0 &&
-        desc.width > 0 &&
-        desc.height > 0;
+        coalesceResize && !forceRebind && desc != null && desc.wid > 0 && desc.width > 0 && desc.height > 0;
     final pending = _pendingAndroidResize;
     if (canCoalesce && pending != null && pending.matches(desc, sourceCtrl)) {
       pending.desc = desc;
@@ -582,20 +498,11 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       if (identical(_pendingAndroidResize, queued)) {
         _pendingAndroidResize = null;
       }
-      await _applyAndroidSurfaceUpdate(
-        queued?.desc ?? desc,
-        sourceCtrl: sourceCtrl,
-        forceRebind: forceRebind,
-      );
+      await _applyAndroidSurfaceUpdate(queued?.desc ?? desc, sourceCtrl: sourceCtrl, forceRebind: forceRebind);
     });
     if (queued != null) queued.operation = op;
     _androidSurfaceSerial = op.catchError((Object e, StackTrace _) {
-      PlaybackLogHelper.record(
-        logStore,
-        'mpv-surface',
-        'Android 表面更新任务异常：$e',
-        isError: true,
-      );
+      PlaybackLogHelper.record(logStore, 'mpv-surface', 'Android 表面更新任务异常：$e', isError: true);
     });
     return op;
   }
@@ -615,10 +522,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     }
   }
 
-  bool _isCurrentAndroidSurfaceClient(
-    LibMpvClient client,
-    AndroidVideoSurfacePort? sourceCtrl,
-  ) =>
+  bool _isCurrentAndroidSurfaceClient(LibMpvClient client, AndroidVideoSurfacePort? sourceCtrl) =>
       !_disposed &&
       !_closingSilenced &&
       identical(client, _client) &&
@@ -647,19 +551,13 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     }
 
     // 同一 Surface 仅像素尺寸变化时原地更新 android-surface-size，避免重开 VO 打断硬解
-    if (!forceRebind &&
-        nextWid != 0 &&
-        nextWid == _boundAndroidWid &&
-        hdrPeak == _boundAndroidHdrPeak) {
+    if (!forceRebind && nextWid != 0 && nextWid == _boundAndroidWid && hdrPeak == _boundAndroidHdrPeak) {
       if (width != _boundAndroidWidth || height != _boundAndroidHeight) {
         final size = '${width}x$height';
         final rc = client is LibMpvAsyncProperties
             ? await _profileAndroidSurfaceCall(
                 'Konata.Surface.resize',
-                () => (client as LibMpvAsyncProperties).setPropertyStringAsync(
-                  'android-surface-size',
-                  size,
-                ),
+                () => (client as LibMpvAsyncProperties).setPropertyStringAsync('android-surface-size', size),
               )
             : _profileAndroidSurfaceCall(
                 'Konata.Surface.resize',
@@ -682,16 +580,10 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
         final vo = client is LibMpvAsyncProperties
             ? await _profileAndroidSurfaceCall(
                 'Konata.Surface.queryVo',
-                () => (client as LibMpvAsyncProperties).getPropertyStringAsync(
-                  'vo',
-                ),
+                () => (client as LibMpvAsyncProperties).getPropertyStringAsync('vo'),
               )
-            : _profileAndroidSurfaceCall(
-                'Konata.Surface.queryVo',
-                () => client.getPropertyString('vo'),
-              );
-        if (!_isCurrentAndroidSurfaceClient(client, sourceCtrl) ||
-            !_videoTrackEnabled) {
+            : _profileAndroidSurfaceCall('Konata.Surface.queryVo', () => client.getPropertyString('vo'));
+        if (!_isCurrentAndroidSurfaceClient(client, sourceCtrl) || !_videoTrackEnabled) {
           return;
         }
         if (vo != _activeAndroidVo) _applyAndroidVo(client);
@@ -739,31 +631,20 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
 
   /// 优先挂载 `vo=gpu-next`（libplacebo 杜比视界/动态 HDR 管线），若底层驱动受限则平滑回落至 `vo=gpu`。
   void _applyAndroidVo(LibMpvClient client) {
-    final rc = client.setPropertyString(
-      'vo',
-      MpvQualityProfile.androidVideoDriver,
-    );
+    final rc = client.setPropertyString('vo', MpvQualityProfile.androidVideoDriver);
     if (rc >= 0) {
       _activeAndroidVo = MpvQualityProfile.androidVideoDriver;
     } else {
-      client.setPropertyString(
-        'vo',
-        MpvQualityProfile.androidLegacyVideoDriver,
-      );
+      client.setPropertyString('vo', MpvQualityProfile.androidLegacyVideoDriver);
       _activeAndroidVo = MpvQualityProfile.androidLegacyVideoDriver;
     }
     _setRenderBackend(_activeAndroidVo);
   }
 
-  void _scheduleFirstFrameWatchdog({
-    Duration delay = const Duration(milliseconds: 2500),
-  }) {
+  void _scheduleFirstFrameWatchdog({Duration delay = const Duration(milliseconds: 2500)}) {
     _firstFrameWatchdogTimer?.cancel();
     final gen = _loadGeneration;
-    _firstFrameWatchdogTimer = Timer(
-      delay,
-      () => unawaited(_verifyFirstFrameRenderedOrRecover(gen)),
-    );
+    _firstFrameWatchdogTimer = Timer(delay, () => unawaited(_verifyFirstFrameRenderedOrRecover(gen)));
   }
 
   Future<void> _verifyFirstFrameRenderedOrRecover(int generation) async {
@@ -778,10 +659,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       return;
     }
     // 像素表面句柄有效但解码器持续未产出首帧像素格式，说明硬件解码器卡死，直接切软解。
-    if (_boundAndroidWid > 0 &&
-        !_hasDecodedVideoFrame() &&
-        !_hwdecFallbackAttempted &&
-        _hwdecWasEnabled) {
+    if (_boundAndroidWid > 0 && !_hasDecodedVideoFrame() && !_hwdecFallbackAttempted && _hwdecWasEnabled) {
       _triggerSoftwareDecodeFallback();
       return;
     }
@@ -796,11 +674,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
             desc.height > 0 &&
             !_disposed &&
             generation == _loadGeneration) {
-          await _enqueueAndroidSurfaceUpdate(
-            desc,
-            sourceCtrl: surf,
-            forceRebind: true,
-          );
+          await _enqueueAndroidSurfaceUpdate(desc, sourceCtrl: surf, forceRebind: true);
           _scheduleFirstFrameWatchdog();
           return;
         }
@@ -848,10 +722,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
   }
 
   /// 装载前依据已解析的结构化视频编码/位深预判硬件解码安全性，避免对已知 Hi10P / HEVC Rext 启动无效 MediaCodec。
-  void _applyPreLoadHwdecPolicy(
-    LibMpvClient client,
-    MediaVariantRecord variant,
-  ) {
+  void _applyPreLoadHwdecPolicy(LibMpvClient client, MediaVariantRecord variant) {
     if (_closingSilenced) return;
     final decision = _preLoadHwdecSafety(variant);
     if (!decision.allowHardwareDecode) {
@@ -886,16 +757,9 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
 
   /// Android 表面挂载态切换 `hwdec` 时先暂停并置空 `vo=null`，待解码器属性落定后再恢复原画输出，
   /// 避免 MediaCodec 与 `AImageReader` 同步栅栏交叉卸载触发 `-30001` 超时或 `fdsan` 崩溃。
-  void _setHwdecWithAndroidVoGuard(
-    LibMpvClient client,
-    String targetHwdec, {
-    String? threads,
-  }) {
-    final hadBoundSurface =
-        _useAndroidSurfaceSession && _boundAndroidWid > 0 && _videoTrackEnabled;
-    final wasPaused = hadBoundSurface
-        ? (client.getPropertyFlag('pause') ?? false)
-        : false;
+  void _setHwdecWithAndroidVoGuard(LibMpvClient client, String targetHwdec, {String? threads}) {
+    final hadBoundSurface = _useAndroidSurfaceSession && _boundAndroidWid > 0 && _videoTrackEnabled;
+    final wasPaused = hadBoundSurface ? (client.getPropertyFlag('pause') ?? false) : false;
     if (hadBoundSurface) {
       client.setPropertyFlag('pause', true);
       client.setPropertyString('vo', 'null');
@@ -911,12 +775,8 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
   }
 
   /// 安全执行硬件解码向多线程软解的过渡（支持 `video-reload` 热切与 `loadfile replace` 兜底重载）。
-  void _applySoftwareDecodeTransition(
-    LibMpvClient client, {
-    required bool reloadFile,
-  }) {
-    final hadBoundSurface =
-        _useAndroidSurfaceSession && _boundAndroidWid > 0 && _videoTrackEnabled;
+  void _applySoftwareDecodeTransition(LibMpvClient client, {required bool reloadFile}) {
+    final hadBoundSurface = _useAndroidSurfaceSession && _boundAndroidWid > 0 && _videoTrackEnabled;
     final wasPaused = client.getPropertyFlag('pause') ?? false;
     if (hadBoundSurface) {
       client.setPropertyFlag('pause', true);
@@ -928,9 +788,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     if (reloadFile) {
       final resumePosition = _lastPositionSeconds ?? _seekTargetForReload;
       final canPreservePos =
-          resumePosition > 0.5 &&
-          (_totalDurationSeconds <= 0 ||
-              resumePosition < _totalDurationSeconds - 1.0);
+          resumePosition > 0.5 && (_totalDurationSeconds <= 0 || resumePosition < _totalDurationSeconds - 1.0);
       _pendingInitialSeekSeconds = canPreservePos ? resumePosition : null;
       if (canPreservePos) {
         client.setPropertyDouble('start', resumePosition);
@@ -972,13 +830,8 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     _hwdecWasEnabled = nextHwdec != 'no';
     _usingSoftwareFallback = !_hwdecWasEnabled;
     final needAndroidVoGuard =
-        _useAndroidSurfaceSession &&
-        _boundAndroidWid > 0 &&
-        _videoTrackEnabled &&
-        nextHwdec != currentHwdec;
-    final wasPaused = needAndroidVoGuard
-        ? (client.getPropertyFlag('pause') ?? false)
-        : false;
+        _useAndroidSurfaceSession && _boundAndroidWid > 0 && _videoTrackEnabled && nextHwdec != currentHwdec;
+    final wasPaused = needAndroidVoGuard ? (client.getPropertyFlag('pause') ?? false) : false;
     if (needAndroidVoGuard) {
       client.setPropertyFlag('pause', true);
       client.setPropertyString('vo', 'null');
@@ -994,10 +847,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
       onExclusiveFallbackNotice: onNotice,
       logStore: logStore,
     );
-    if (needAndroidVoGuard &&
-        !_disposed &&
-        !_closingSilenced &&
-        !client.isDisposed) {
+    if (needAndroidVoGuard && !_disposed && !_closingSilenced && !client.isDisposed) {
       _applyAndroidVo(client);
       client.setPropertyFlag('pause', wasPaused);
     }
@@ -1062,26 +912,17 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     if (_disposed || client == null || client.isDisposed) {
       return;
     }
-    final gamma =
-        client.getPropertyString('video-params/gamma') ??
-        client.getPropertyString('video-out-params/gamma');
+    final gamma = client.getPropertyString('video-params/gamma') ?? client.getPropertyString('video-out-params/gamma');
     final sigPeak =
-        client.getPropertyDouble('video-params/sig-peak') ??
-        client.getPropertyDouble('video-out-params/sig-peak');
-    final isHdr = MpvQualityProfile.isHdrTransfer(
-      gamma: gamma,
-      sigPeak: sigPeak,
-    );
+        client.getPropertyDouble('video-params/sig-peak') ?? client.getPropertyDouble('video-out-params/sig-peak');
+    final isHdr = MpvQualityProfile.isHdrTransfer(gamma: gamma, sigPeak: sigPeak);
     if (_lastDynamicHdrActive == isHdr) {
       return;
     }
     _lastDynamicHdrActive = isHdr;
 
     final setter = MpvSafePropertySetter(logStore: logStore);
-    final enablePeak = MpvQualityProfile.shouldEnableHdrComputePeak(
-      _lastQualityConfig.preset,
-      isHdrSource: isHdr,
-    );
+    final enablePeak = MpvQualityProfile.shouldEnableHdrComputePeak(_lastQualityConfig.preset, isHdrSource: isHdr);
     setter.setBool(client, 'hdr-compute-peak', enablePeak);
 
     final backend = _renderBackendValue;
@@ -1091,9 +932,7 @@ extension EmbeddedMpvSessionSurface on EmbeddedMpvSession {
     if (isSharedD3D11 && sessionId != null && sessionId > 0 && bridge != null) {
       setter.setString(client, 'fbo-format', isHdr ? 'rgba16hf' : 'rgb10_a2');
       unawaited(
-        bridge.setHdrFboEnabled(sessionId: sessionId, enabled: isHdr).then((
-          applied,
-        ) {
+        bridge.setHdrFboEnabled(sessionId: sessionId, enabled: isHdr).then((applied) {
           if (!_disposed && applied) {
             _setRenderBackend(isHdr ? 'd3d11_fp16' : 'd3d11_10bit');
           }

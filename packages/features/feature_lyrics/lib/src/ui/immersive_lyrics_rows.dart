@@ -27,12 +27,8 @@ Widget _buildLyricsList({
   const pivotKey = ValueKey('lyric_scroll_origin');
   final count = content.document.lines.length;
   final padding = content.padding;
-  Widget row(int index) => _ViewportLine(
-    key: ValueKey(index),
-    index: index,
-    content: content,
-    mountedLines: mountedLines,
-  );
+  Widget row(int index) =>
+      _ViewportLine(key: ValueKey(index), index: index, content: content, mountedLines: mountedLines);
   return CustomScrollView(
     key: const ValueKey('immersive_lyrics_list'),
     controller: controller,
@@ -70,34 +66,23 @@ Widget _buildLyricsList({
 }
 
 class _LyricFocus extends InheritedModel<int> {
-  const _LyricFocus({
-    required this.active,
-    required this.scrub,
-    required super.child,
-  });
+  const _LyricFocus({required this.active, required this.scrub, required super.child});
 
   final int active;
   final int? scrub;
 
   @override
-  bool updateShouldNotify(_LyricFocus oldWidget) =>
-      active != oldWidget.active || scrub != oldWidget.scrub;
+  bool updateShouldNotify(_LyricFocus oldWidget) => active != oldWidget.active || scrub != oldWidget.scrub;
 
   @override
-  bool updateShouldNotifyDependent(
-    _LyricFocus oldWidget,
-    Set<int> dependencies,
-  ) {
+  bool updateShouldNotifyDependent(_LyricFocus oldWidget, Set<int> dependencies) {
     if ((scrub == null) != (oldWidget.scrub == null)) return true;
     for (final index in dependencies) {
-      if (scrub != oldWidget.scrub &&
-          (index == scrub || index == oldWidget.scrub)) {
+      if (scrub != oldWidget.scrub && (index == scrub || index == oldWidget.scrub)) {
         return true;
       }
       if (active == oldWidget.active) continue;
-      if (index == active ||
-          index == oldWidget.active ||
-          (index == 0 && (active < 0) != (oldWidget.active < 0))) {
+      if (index == active || index == oldWidget.active || (index == 0 && (active < 0) != (oldWidget.active < 0))) {
         return true;
       }
       if (scrub == null &&
@@ -112,12 +97,7 @@ class _LyricFocus extends InheritedModel<int> {
 
 // 只登记当前列表实际挂载的行。列表回收或移出树时立即撤销，避免持有失效上下文。
 class _ViewportLine extends StatefulWidget {
-  const _ViewportLine({
-    required super.key,
-    required this.index,
-    required this.content,
-    required this.mountedLines,
-  });
+  const _ViewportLine({required super.key, required this.index, required this.content, required this.mountedLines});
 
   final int index;
   final _LineContent content;
@@ -152,10 +132,7 @@ class _ViewportLineState extends State<_ViewportLine> {
   Widget build(BuildContext context) {
     final content = widget.content;
     final index = widget.index;
-    final focus = InheritedModel.inheritFrom<_LyricFocus>(
-      context,
-      aspect: index,
-    )!;
+    final focus = InheritedModel.inheritFrom<_LyricFocus>(context, aspect: index)!;
     final doc = content.document;
     return ImmersiveLyricLineLeaf(
       index: index,
@@ -166,12 +143,8 @@ class _ViewportLineState extends State<_ViewportLine> {
       showRomaji: content.showRomaji,
       showTranslation: content.showTranslation,
       lyricOffsetSeconds: content.offset,
-      nextLineStartSeconds: index + 1 < doc.lines.length
-          ? doc.lines[index + 1].startSeconds
-          : null,
-      activeSpanLine: index < content.spans.length
-          ? content.spans[index]
-          : null,
+      nextLineStartSeconds: index + 1 < doc.lines.length ? doc.lines[index + 1].startSeconds : null,
+      activeSpanLine: index < content.spans.length ? content.spans[index] : null,
       estimatedSecondsPerChar: doc.estimatedSecondsPerChar,
       secondsPerMora: doc.secondsPerMora,
       isJapaneseSong: doc.isJapaneseSong,

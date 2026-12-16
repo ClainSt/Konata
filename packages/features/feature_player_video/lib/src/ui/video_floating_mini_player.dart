@@ -34,8 +34,7 @@ class VideoFloatingMiniPlayer extends StatefulWidget {
   final ValueNotifier<Offset>? offsetNotifier;
 
   /// 可选宿主平台视频画面构建回调；未传入时展示暗色视频舞台占位。
-  final Widget Function(BuildContext context, int? textureId)?
-  videoSurfaceBuilder;
+  final Widget Function(BuildContext context, int? textureId)? videoSurfaceBuilder;
 
   /// 点击回弹恢复至全屏或主舞台回调。
   final VoidCallback? onExpand;
@@ -59,15 +58,13 @@ class VideoFloatingMiniPlayer extends StatefulWidget {
   final bool desktopWindow;
 
   @override
-  State<VideoFloatingMiniPlayer> createState() =>
-      _VideoFloatingMiniPlayerState();
+  State<VideoFloatingMiniPlayer> createState() => _VideoFloatingMiniPlayerState();
 }
 
 class _VideoFloatingMiniPlayerState extends State<VideoFloatingMiniPlayer> {
   bool _controlsVisible = true;
   Timer? _hideTimer;
-  ValueNotifier<double?> get _requestedWidth =>
-      widget.controller.miniPlayerWidthNotifier;
+  ValueNotifier<double?> get _requestedWidth => widget.controller.miniPlayerWidthNotifier;
   Offset _gestureAnchor = Offset.zero;
   Offset? _gestureOrigin;
   Offset? _gestureOffset;
@@ -77,8 +74,7 @@ class _VideoFloatingMiniPlayerState extends State<VideoFloatingMiniPlayer> {
   final _pressedPointers = <int>{};
   Offset? _singlePointerDown;
 
-  ValueNotifier<Offset> get _offsetNotifier =>
-      widget.offsetNotifier ?? widget.controller.miniPlayerOffsetNotifier;
+  ValueNotifier<Offset> get _offsetNotifier => widget.offsetNotifier ?? widget.controller.miniPlayerOffsetNotifier;
 
   static const _ratio = 16.0 / 9.0;
   static const _minWidth = 160.0;
@@ -86,10 +82,7 @@ class _VideoFloatingMiniPlayerState extends State<VideoFloatingMiniPlayer> {
   double _widthFor(Size bounds, {double? requested}) {
     final maxWidth = math.max(
       1.0,
-      math.min(
-        bounds.width - 2 * widget.edgeMargin,
-        (bounds.height - 2 * widget.edgeMargin) * _ratio,
-      ),
+      math.min(bounds.width - 2 * widget.edgeMargin, (bounds.height - 2 * widget.edgeMargin) * _ratio),
     );
     return (requested ?? _requestedWidth.value ?? widget.width)
         .clamp(math.min(_minWidth, maxWidth), maxWidth)
@@ -132,19 +125,10 @@ class _VideoFloatingMiniPlayerState extends State<VideoFloatingMiniPlayer> {
     final margin = widget.edgeMargin;
     final maxX = math.max(margin, bounds.width - width - margin);
     final maxY = math.max(margin, bounds.height - width / _ratio - margin);
-    return Offset(
-      candidate.dx.clamp(margin, maxX).toDouble(),
-      candidate.dy.clamp(margin, maxY).toDouble(),
-    );
+    return Offset(candidate.dx.clamp(margin, maxX).toDouble(), candidate.dy.clamp(margin, maxY).toDouble());
   }
 
-  void _beginGesture(
-    Offset focal,
-    Size bounds,
-    int count,
-    double scale, {
-    Offset localFocal = Offset.zero,
-  }) {
+  void _beginGesture(Offset focal, Size bounds, int count, double scale, {Offset localFocal = Offset.zero}) {
     _gestureOrigin = focal;
     _gestureWidth = _widthFor(bounds);
     _gestureAnchor = localFocal / _gestureWidth;
@@ -170,26 +154,16 @@ class _VideoFloatingMiniPlayerState extends State<VideoFloatingMiniPlayer> {
     final start = _gestureOffset!;
     var width = _gestureWidth;
     if (details.pointerCount >= 2 && _gestureScale > 0) {
-      width = _widthFor(
-        bounds,
-        requested: _gestureWidth * details.scale / _gestureScale,
-      );
+      width = _widthFor(bounds, requested: _gestureWidth * details.scale / _gestureScale);
       // 全局位移与窗内相对锚点分离，容器不在屏幕原点时仍能精准缩放。
       _offsetNotifier.value = _clampOffset(
-        start +
-            details.focalPoint -
-            origin +
-            _gestureAnchor * (_gestureWidth - width),
+        start + details.focalPoint - origin + _gestureAnchor * (_gestureWidth - width),
         bounds,
         width,
       );
       _requestedWidth.value = width;
     } else {
-      _offsetNotifier.value = _clampOffset(
-        start + details.focalPoint - origin,
-        bounds,
-        width,
-      );
+      _offsetNotifier.value = _clampOffset(start + details.focalPoint - origin, bounds, width);
     }
   }
 
@@ -241,9 +215,7 @@ class _VideoFloatingMiniPlayerState extends State<VideoFloatingMiniPlayer> {
           behavior: HitTestBehavior.opaque,
           dragStartBehavior: DragStartBehavior.down,
           onScaleStart: (details) => _beginGesture(
-            details.pointerCount == 1
-                ? _singlePointerDown ?? details.focalPoint
-                : details.focalPoint,
+            details.pointerCount == 1 ? _singlePointerDown ?? details.focalPoint : details.focalPoint,
             bounds,
             details.pointerCount,
             1,
@@ -256,8 +228,7 @@ class _VideoFloatingMiniPlayerState extends State<VideoFloatingMiniPlayer> {
             children: [
               frame,
               // 鼠标也可从右下角连续等比调整窗口，触屏则直接双指缩放。
-              if (widget.controller.env.platform == KonataPlatform.windows &&
-                  _controlsVisible)
+              if (widget.controller.env.platform == KonataPlatform.windows && _controlsVisible)
                 Positioned(
                   right: 0,
                   bottom: 0,
@@ -267,8 +238,7 @@ class _VideoFloatingMiniPlayerState extends State<VideoFloatingMiniPlayer> {
                     cursor: SystemMouseCursors.resizeDownRight,
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onPanStart: (details) =>
-                          _beginGesture(details.globalPosition, bounds, 1, 1),
+                      onPanStart: (details) => _beginGesture(details.globalPosition, bounds, 1, 1),
                       onPanUpdate: (details) {
                         final origin = _gestureOrigin;
                         final start = _gestureOffset;
@@ -278,13 +248,10 @@ class _VideoFloatingMiniPlayerState extends State<VideoFloatingMiniPlayer> {
                           1.0,
                           math.min(
                             bounds.width - start.dx - widget.edgeMargin,
-                            (bounds.height - start.dy - widget.edgeMargin) *
-                                _ratio,
+                            (bounds.height - start.dy - widget.edgeMargin) * _ratio,
                           ),
                         );
-                        final projected =
-                            (delta.dx + delta.dy / _ratio) /
-                            (1 + 1 / (_ratio * _ratio));
+                        final projected = (delta.dx + delta.dy / _ratio) / (1 + 1 / (_ratio * _ratio));
                         _requestedWidth.value = (_gestureWidth + projected)
                             .clamp(math.min(_minWidth, maxWidth), maxWidth)
                             .toDouble();
@@ -293,11 +260,7 @@ class _VideoFloatingMiniPlayerState extends State<VideoFloatingMiniPlayer> {
                       onPanCancel: _endGesture,
                       child: const Align(
                         alignment: Alignment.bottomRight,
-                        child: Icon(
-                          Icons.drag_handle_rounded,
-                          size: 16,
-                          color: Color(0xCCFFFFFF),
-                        ),
+                        child: Icon(Icons.drag_handle_rounded, size: 16, color: Color(0xCCFFFFFF)),
                       ),
                     ),
                   ),
@@ -309,13 +272,7 @@ class _VideoFloatingMiniPlayerState extends State<VideoFloatingMiniPlayer> {
       builder: (context, child) {
         final width = _widthFor(bounds);
         final offset = _clampOffset(_offsetNotifier.value, bounds, width);
-        return Positioned(
-          left: offset.dx,
-          top: offset.dy,
-          width: width,
-          height: width / _ratio,
-          child: child!,
-        );
+        return Positioned(left: offset.dx, top: offset.dy, width: width, height: width / _ratio, child: child!);
       },
     );
   }
@@ -340,39 +297,31 @@ class _MiniPlayerFrame extends StatelessWidget {
   final VoidCallback onToggleControls;
   final VoidCallback onControlInteraction;
   final bool desktopWindow;
-  final Widget Function(BuildContext context, int? textureId)?
-  videoSurfaceBuilder;
+  final Widget Function(BuildContext context, int? textureId)? videoSurfaceBuilder;
   final VoidCallback? onExpand;
   final VoidCallback? onClose;
 
-  Widget _control(
-    String key,
-    IconData icon,
-    String label,
-    VoidCallback? action,
-    double extent,
-  ) => KonataCapsuleIconButton(
-    key: ValueKey(key),
-    icon: icon,
-    tooltip: label,
-    size: extent * 0.55,
-    fixedSize: extent,
-    padding: const EdgeInsets.all(4),
-    color: KonataPlaybackTokens.osdTextPrimary,
-    showHoverBackground: false,
-    onTap: action == null
-        ? null
-        : () {
-            onControlInteraction();
-            action();
-          },
-  );
+  Widget _control(String key, IconData icon, String label, VoidCallback? action, double extent) =>
+      KonataCapsuleIconButton(
+        key: ValueKey(key),
+        icon: icon,
+        tooltip: label,
+        size: extent * 0.55,
+        fixedSize: extent,
+        padding: const EdgeInsets.all(4),
+        color: KonataPlaybackTokens.osdTextPrimary,
+        showHoverBackground: false,
+        onTap: action == null
+            ? null
+            : () {
+                onControlInteraction();
+                action();
+              },
+      );
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(
-      desktopWindow ? 0 : KonataPlaybackTokens.floatingMiniRadius,
-    );
+    final radius = BorderRadius.circular(desktopWindow ? 0 : KonataPlaybackTokens.floatingMiniRadius);
     final surface = VideoHardwareSurface(
       controller: controller,
       state: state,
@@ -392,15 +341,10 @@ class _MiniPlayerFrame extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              state.currentWork?.title.isNotEmpty == true
-                  ? state.currentWork!.title
-                  : '视频小窗播放中',
+              state.currentWork?.title.isNotEmpty == true ? state.currentWork!.title : '视频小窗播放中',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: KonataPlaybackTokens.osdTextSecondary,
-                fontSize: 11,
-              ),
+              style: const TextStyle(color: KonataPlaybackTokens.osdTextSecondary, fontSize: 11),
             ),
           ],
         ),
@@ -435,64 +379,40 @@ class _MiniPlayerFrame extends StatelessWidget {
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: onToggleControls,
-                child: desktopWindow
-                    ? KonataDesktopWindowChromeScope.wrapDragToMove(
-                        context,
-                        child: surface,
-                      )
-                    : surface,
+                child: desktopWindow ? KonataDesktopWindowChromeScope.wrapDragToMove(context, child: surface) : surface,
               ),
               // 系统画中画式控件：静默时只展示视频，点击后显示同一操作布局。
               if (controlsVisible)
                 Positioned.fill(
                   child: LayoutBuilder(
                     builder: (context, constraints) {
-                      final extent = math.max(
-                        1.0,
-                        math.min(40.0, constraints.maxHeight / 3.2),
-                      );
-                      Widget control(
-                        String key,
-                        IconData icon,
-                        String label,
-                        VoidCallback? action,
-                      ) => _control(key, icon, label, action, extent);
+                      final extent = math.max(1.0, math.min(40.0, constraints.maxHeight / 3.2));
+                      Widget control(String key, IconData icon, String label, VoidCallback? action) =>
+                          _control(key, icon, label, action, extent);
                       return Stack(
                         children: [
                           const Positioned.fill(
-                            child: IgnorePointer(
-                              child: ColoredBox(color: Color(0x66000000)),
-                            ),
+                            child: IgnorePointer(child: ColoredBox(color: Color(0x66000000))),
                           ),
                           Positioned(
                             top: 2,
                             right: 2,
-                            child: control(
-                              'mini_player_close_button',
-                              Icons.close_rounded,
-                              '关闭小窗',
-                              () {
-                                if (onClose != null) {
-                                  onClose!();
-                                } else {
-                                  unawaited(controller.closeSession());
-                                }
-                              },
-                            ),
+                            child: control('mini_player_close_button', Icons.close_rounded, '关闭小窗', () {
+                              if (onClose != null) {
+                                onClose!();
+                              } else {
+                                unawaited(controller.closeSession());
+                              }
+                            }),
                           ),
                           Center(
-                            child: control(
-                              'mini_player_expand_button',
-                              Icons.open_in_full_rounded,
-                              '恢复播放器',
-                              () {
-                                if (onExpand != null) {
-                                  onExpand!();
-                                } else {
-                                  unawaited(controller.exitMiniPlayerToStage());
-                                }
-                              },
-                            ),
+                            child: control('mini_player_expand_button', Icons.open_in_full_rounded, '恢复播放器', () {
+                              if (onExpand != null) {
+                                onExpand!();
+                              } else {
+                                unawaited(controller.exitMiniPlayerToStage());
+                              }
+                            }),
                           ),
                           Positioned(
                             bottom: 2,
@@ -506,16 +426,12 @@ class _MiniPlayerFrame extends StatelessWidget {
                                   Icons.skip_previous_rounded,
                                   '上一话',
                                   controller.hasPreviousEpisode
-                                      ? () => unawaited(
-                                          controller.playPreviousEpisode(),
-                                        )
+                                      ? () => unawaited(controller.playPreviousEpisode())
                                       : null,
                                 ),
                                 control(
                                   'mini_player_play_pause_button',
-                                  state.isPlaying
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded,
+                                  state.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
                                   state.isPlaying ? '暂停' : '播放',
                                   () => unawaited(controller.togglePlayPause()),
                                 ),
@@ -523,11 +439,7 @@ class _MiniPlayerFrame extends StatelessWidget {
                                   'mini_player_next_button',
                                   Icons.skip_next_rounded,
                                   '下一话',
-                                  controller.hasNextEpisode
-                                      ? () => unawaited(
-                                          controller.playNextEpisode(),
-                                        )
-                                      : null,
+                                  controller.hasNextEpisode ? () => unawaited(controller.playNextEpisode()) : null,
                                 ),
                               ],
                             ),
@@ -546,19 +458,13 @@ class _MiniPlayerFrame extends StatelessWidget {
                         borderRadius: KonataTheme.borderRadiusPill,
                       ),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         child: Text(
                           notice.message,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: KonataPlaybackTokens.osdTextPrimary,
-                            fontSize: 12,
-                          ),
+                          style: const TextStyle(color: KonataPlaybackTokens.osdTextPrimary, fontSize: 12),
                         ),
                       ),
                     ),
@@ -576,17 +482,13 @@ class _MiniPlayerFrame extends StatelessWidget {
                     return ValueListenableBuilder<Duration>(
                       valueListenable: controller.positionNotifier,
                       builder: (context, pos, _) {
-                        final ratio = total > 0
-                            ? (pos.inMilliseconds / total).clamp(0.0, 1.0)
-                            : 0.0;
+                        final ratio = total > 0 ? (pos.inMilliseconds / total).clamp(0.0, 1.0) : 0.0;
                         return Align(
                           alignment: Alignment.centerLeft,
                           child: FractionallySizedBox(
                             widthFactor: ratio,
                             heightFactor: 1.0,
-                            child: const ColoredBox(
-                              color: KonataPlaybackTokens.capsuleProgressFill,
-                            ),
+                            child: const ColoredBox(color: KonataPlaybackTokens.capsuleProgressFill),
                           ),
                         );
                       },

@@ -64,31 +64,11 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
     _timePosObserveId = null;
     client.observeProperty(_allocateObserveId(), 'duration', MpvFormat.double_);
     client.observeProperty(_allocateObserveId(), 'core-idle', MpvFormat.flag);
-    client.observeProperty(
-      _allocateObserveId(),
-      'audio-params/samplerate',
-      MpvFormat.int64,
-    );
-    client.observeProperty(
-      _allocateObserveId(),
-      'audio-params/format',
-      MpvFormat.string,
-    );
-    client.observeProperty(
-      _allocateObserveId(),
-      'audio-params/channel-count',
-      MpvFormat.int64,
-    );
-    client.observeProperty(
-      _allocateObserveId(),
-      'audio-codec-name',
-      MpvFormat.string,
-    );
-    client.observeProperty(
-      _allocateObserveId(),
-      'audio-bitrate',
-      MpvFormat.int64,
-    );
+    client.observeProperty(_allocateObserveId(), 'audio-params/samplerate', MpvFormat.int64);
+    client.observeProperty(_allocateObserveId(), 'audio-params/format', MpvFormat.string);
+    client.observeProperty(_allocateObserveId(), 'audio-params/channel-count', MpvFormat.int64);
+    client.observeProperty(_allocateObserveId(), 'audio-codec-name', MpvFormat.string);
+    client.observeProperty(_allocateObserveId(), 'audio-bitrate', MpvFormat.int64);
 
     _clientEventSub = client.events.listen(_handleMpvEvent);
     _reconcileClockObservation();
@@ -104,10 +84,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
       _cueBoundaryTimer = null;
       return;
     }
-    final shouldObserve =
-        _loadedPhysicalItem != null &&
-        _playingNotifier.value &&
-        !_progressObservationHidden;
+    final shouldObserve = _loadedPhysicalItem != null && _playingNotifier.value && !_progressObservationHidden;
     if (shouldObserve && !_timePosObserved) {
       final obsId = _allocateObserveId();
       _timePosObserveId = obsId;
@@ -172,17 +149,13 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
   void _handleMpvEvent(MpvClientEvent event) {
     if (_disposed) return;
     if (_loadedPhysicalItem == null && event is! MpvLogMessageEvent) return;
-    if (_awaitingReplacementStart &&
-        event is! MpvStartFileEvent &&
-        event is! MpvLogMessageEvent) {
+    if (_awaitingReplacementStart && event is! MpvStartFileEvent && event is! MpvLogMessageEvent) {
       return;
     }
     switch (event) {
       case MpvStartFileEvent(:final playlistEntryId):
         final pendingReplacement = _pendingReplacementEntryId;
-        if (playlistEntryId <= 0 ||
-            (pendingReplacement != null &&
-                playlistEntryId != pendingReplacement)) {
+        if (playlistEntryId <= 0 || (pendingReplacement != null && playlistEntryId != pendingReplacement)) {
           return;
         }
         _pendingReplacementEntryId = null;
@@ -198,8 +171,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
             refresh: _StageRefresh.specification,
           );
         }
-        if (_expectedAppendPlaylistEntryId != null &&
-            playlistEntryId == _expectedAppendPlaylistEntryId) {
+        if (_expectedAppendPlaylistEntryId != null && playlistEntryId == _expectedAppendPlaylistEntryId) {
           _promotePrefetchedTrack(playlistEntryId: playlistEntryId);
         } else {
           _engine.bindPlaylistEntryId(playlistEntryId);
@@ -207,10 +179,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
       case MpvFileLoadedEvent():
         _engine.recordFileLoaded();
         if (snapshot.isBuffering) {
-          _updateSnapshot(
-            snapshot.copyWith(isBuffering: false),
-            refresh: _StageRefresh.none,
-          );
+          _updateSnapshot(snapshot.copyWith(isBuffering: false), refresh: _StageRefresh.none);
         }
         _syncVerifiedSourceBitDepthFromClient();
         _syncLoadedTrackMetadataFromClient();
@@ -225,18 +194,12 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
             refresh: _StageRefresh.specification,
           );
         }
-      case MpvEndFileEvent(
-        :final reason,
-        :final errorCode,
-        :final playlistEntryId,
-      ):
+      case MpvEndFileEvent(:final reason, :final errorCode, :final playlistEntryId):
         // 新流的开始事件绑定实际播放项之前，旧流的结束事件不属于当前媒体。
         if (playlistEntryId == _engine.currentPlaylistEntryId) {
           if (_snapshotNotifier.value.verifiedSourceBitDepth != null) {
             _updateSnapshot(
-              _snapshotNotifier.value.copyWith(
-                clearVerifiedSourceBitDepth: true,
-              ),
+              _snapshotNotifier.value.copyWith(clearVerifiedSourceBitDepth: true),
               refresh: _StageRefresh.specification,
             );
           }
@@ -246,11 +209,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
         _onMpvPropertyChange(event);
       case MpvLogMessageEvent(:final level, :final text):
         if (level == 'error' || level == 'fatal') {
-          _recordLog(
-            code: 'AUDIO_MPV_INTERNAL_LOG',
-            message: text,
-            severity: DiagnosticSeverity.warn,
-          );
+          _recordLog(code: 'AUDIO_MPV_INTERNAL_LOG', message: text, severity: DiagnosticSeverity.warn);
         }
       default:
         break;
@@ -281,44 +240,27 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
         if (snapshot.status != AudioPlaybackStatus.playing) return;
         final idle = event.boolValue;
         if (idle != null && snapshot.isBuffering != idle) {
-          _updateSnapshot(
-            snapshot.copyWith(isBuffering: idle),
-            refresh: _StageRefresh.none,
-          );
+          _updateSnapshot(snapshot.copyWith(isBuffering: idle), refresh: _StageRefresh.none);
         }
       case 'audio-params/samplerate':
         final sr = event.intValue;
-        if (sr != null &&
-            sr > 0 &&
-            sr != _snapshotNotifier.value.sampleRateHz) {
-          _updateSnapshot(
-            snapshot.copyWith(sampleRateHz: sr),
-            refresh: _StageRefresh.specification,
-          );
+        if (sr != null && sr > 0 && sr != _snapshotNotifier.value.sampleRateHz) {
+          _updateSnapshot(snapshot.copyWith(sampleRateHz: sr), refresh: _StageRefresh.specification);
         }
       case 'audio-params/format':
         final fmt = event.stringValue ?? '';
         final depth = _parseAudioBitDepthFromFormat(fmt);
         if (depth > 0 && depth != _snapshotNotifier.value.bitDepth) {
-          _updateSnapshot(
-            snapshot.copyWith(bitDepth: depth),
-            refresh: _StageRefresh.none,
-          );
+          _updateSnapshot(snapshot.copyWith(bitDepth: depth), refresh: _StageRefresh.none);
         }
       case 'audio-params/channel-count':
         final ch = event.intValue;
-        if (ch != null &&
-            ch > 0 &&
-            ch != _snapshotNotifier.value.channelCount) {
-          _updateSnapshot(
-            snapshot.copyWith(channelCount: ch),
-            refresh: _StageRefresh.none,
-          );
+        if (ch != null && ch > 0 && ch != _snapshotNotifier.value.channelCount) {
+          _updateSnapshot(snapshot.copyWith(channelCount: ch), refresh: _StageRefresh.none);
         }
       case 'audio-codec-name':
         final codec = event.stringValue ?? '';
-        if (codec.isNotEmpty &&
-            codec != _snapshotNotifier.value.audioCodecName) {
+        if (codec.isNotEmpty && codec != _snapshotNotifier.value.audioCodecName) {
           _updateSnapshot(
             _snapshotNotifier.value.copyWith(audioCodecName: codec),
             refresh: _StageRefresh.specification,
@@ -329,18 +271,14 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
         if (bps != null && bps > 0) {
           final kbps = (bps / 1000.0).round();
           if (kbps != _snapshotNotifier.value.bitrateKbps) {
-            _updateSnapshot(
-              _snapshotNotifier.value.copyWith(bitrateKbps: kbps),
-              refresh: _StageRefresh.none,
-            );
+            _updateSnapshot(_snapshotNotifier.value.copyWith(bitrateKbps: kbps), refresh: _StageRefresh.none);
           }
         }
     }
   }
 
   void _onTimePosUpdate(double rawSec) {
-    final deltaMs = ((rawSec - _lastConfirmedAudioPosSeconds).abs() * 1000.0)
-        .round();
+    final deltaMs = ((rawSec - _lastConfirmedAudioPosSeconds).abs() * 1000.0).round();
     if (_playingNotifier.value && deltaMs > 0) {
       _engine.recordEffectiveProgress(audioAdvancedMs: deltaMs);
       _lastConfirmedAudioPosSeconds = rawSec;
@@ -352,9 +290,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
     final relPos = math.max(0.0, rawSec - currentItem.startSeconds);
     final trackDur = currentTrackDurationSeconds;
     final clampedRel = trackDur > 0 ? relPos.clamp(0.0, trackDur) : relPos;
-    _positionNotifier.value = Duration(
-      milliseconds: (clampedRel * 1000.0).round(),
-    );
+    _positionNotifier.value = Duration(milliseconds: (clampedRel * 1000.0).round());
 
     final endSec = currentItem.endSeconds;
     if (endSec != null &&
@@ -366,12 +302,10 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
     }
 
     final now = DateTime.now();
-    if (_lastHistoryPersistAt == null ||
-        now.difference(_lastHistoryPersistAt!).inSeconds >= 10) {
+    if (_lastHistoryPersistAt == null || now.difference(_lastHistoryPersistAt!).inSeconds >= 10) {
       unawaited(_persistPlaybackHistory(force: false));
     }
-    if (_lastMediaSessionSyncAt == null ||
-        now.difference(_lastMediaSessionSyncAt!).inSeconds >= 3) {
+    if (_lastMediaSessionSyncAt == null || now.difference(_lastMediaSessionSyncAt!).inSeconds >= 3) {
       _syncAndroidMediaSession();
     }
   }
@@ -409,10 +343,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
       final item = snap.currentItem;
       final token = _engine.mainStreamLease?.leaseToken;
       final bridgeMsg = token != null
-          ? _streamBridge.describeLastError(
-              token: token,
-              relativePath: item?.relativePath,
-            )
+          ? _streamBridge.describeLastError(token: token, relativePath: item?.relativePath)
           : null;
       unawaited(
         _handlePhysicalLoadFailure(
@@ -441,8 +372,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
         !client.isDisposed &&
         identical(_engine.activeNativeClient, client) &&
         client is LibMpvSourceAudioPrecision) {
-      final receipt =
-          (client as LibMpvSourceAudioPrecision).currentSourceAudioReceipt;
+      final receipt = (client as LibMpvSourceAudioPrecision).currentSourceAudioReceipt;
       if (receipt != null &&
           receipt.physicalEpoch == _engine.physicalMediaEpoch &&
           _engine.matchesPhysicalEvent(
@@ -467,10 +397,7 @@ extension _AudioPlaybackControllerEvents on AudioPlaybackController {
   void _syncLoadedTrackMetadataFromClient() {
     final client = _client;
     final current = _snapshotNotifier.value.currentItem;
-    if (client == null ||
-        client.isDisposed ||
-        !client.isInitialized ||
-        current == null) {
+    if (client == null || client.isDisposed || !client.isInitialized || current == null) {
       return;
     }
     String? pickTag(List<String> keys) {

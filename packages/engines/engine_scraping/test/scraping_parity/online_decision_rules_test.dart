@@ -3,8 +3,7 @@ import 'dart:typed_data';
 
 import 'package:engine_scraping/engine_scraping.dart' hide TitleNormalizer;
 import 'package:engine_scraping/src/parsing/title_normalizer.dart';
-import 'package:konata_contracts/konata_contracts.dart'
-    show AssetDataLoaderPort, TmdbNetworkConfig;
+import 'package:konata_contracts/konata_contracts.dart' show AssetDataLoaderPort, TmdbNetworkConfig;
 import 'package:test/test.dart';
 
 final class _BundledMappingAsset implements AssetDataLoaderPort {
@@ -17,15 +16,9 @@ final class _BundledMappingAsset implements AssetDataLoaderPort {
 
 /// 在线准确率评测（真实媒体库 + TMDB/Bangumi 实时数据）暴露的联合决策缺陷回归。
 void main() {
-  GroupedWorkFolder folder(
-    String title, {
-    int? year,
-    List<int> eps = const [],
-  }) {
+  GroupedWorkFolder folder(String title, {int? year, List<int> eps = const []}) {
     final name = '$title${year == null ? '' : ' ($year)'}';
-    final files = eps.isEmpty
-        ? ['$title.mkv']
-        : [for (final e in eps) '$title - ${'$e'.padLeft(2, '0')}.mkv'];
+    final files = eps.isEmpty ? ['$title.mkv'] : [for (final e in eps) '$title - ${'$e'.padLeft(2, '0')}.mkv'];
     return GroupedWorkFolder(
       folderRelativePath: '动画/$name',
       folderName: name,
@@ -34,14 +27,7 @@ void main() {
       mainEpisodeNumbers: eps,
       variants: [
         for (final f in files)
-          MediaVariant(
-            id: f,
-            workId: 'w',
-            sourceId: 's',
-            relativePath: '动画/$name/$f',
-            fileName: f,
-            fileSize: 1,
-          ),
+          MediaVariant(id: f, workId: 'w', sourceId: 's', relativePath: '动画/$name/$f', fileName: f, fileSize: 1),
       ],
     );
   }
@@ -52,9 +38,7 @@ void main() {
       mediaType: TmdbMediaType.tv,
       title: '美妙天堂',
       originalTitle: '美妙天堂',
-      seasons: [
-        TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 1),
-      ],
+      seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 1)],
     );
     const real = TmdbWorkDetail(
       tmdbId: 67627,
@@ -63,14 +47,7 @@ void main() {
       originalTitle: 'プリパラ',
       year: 2014,
       genreIds: [16, 35],
-      seasons: [
-        TmdbSeasonSummary(
-          seasonNumber: 1,
-          name: '第 1 季',
-          episodeCount: 140,
-          airDate: '2014-07-05',
-        ),
-      ],
+      seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 140, airDate: '2014-07-05')],
     );
     const bgm = BangumiSubjectCandidate(
       id: 100449,
@@ -87,9 +64,7 @@ void main() {
     );
     expect(decision.level, MatchLevel.autoBind);
     expect(decision.best?.detail.tmdbId, 67627);
-    final stubScore = decision.topCandidates
-        .firstWhere((c) => c.detail.tmdbId == 312757)
-        .reasons;
+    final stubScore = decision.topCandidates.firstWhere((c) => c.detail.tmdbId == 312757).reasons;
     expect(stubScore, contains('stub_entry'));
   });
 
@@ -110,18 +85,8 @@ void main() {
       year: 2020,
       genreIds: [35, 16],
       seasons: [
-        TmdbSeasonSummary(
-          seasonNumber: 0,
-          name: '特别篇',
-          episodeCount: 1,
-          airDate: '2022-08-19',
-        ),
-        TmdbSeasonSummary(
-          seasonNumber: 1,
-          name: '第 1 季',
-          episodeCount: 13,
-          airDate: '2020-10-30',
-        ),
+        TmdbSeasonSummary(seasonNumber: 0, name: '特别篇', episodeCount: 1, airDate: '2022-08-19'),
+        TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 13, airDate: '2020-10-30'),
       ],
     );
     const bgm = BangumiSubjectCandidate(
@@ -171,20 +136,12 @@ void main() {
     await BangumiTmdbIndex.loadBundled(_BundledMappingAsset());
     // 《攻壳机动队》(1995) 剧场版：Bangumi 237 ↔ TMDB 电影 9323。
     expect(
-      BangumiTmdbIndex.resolveTargets(
-        237,
-      ).map((target) => (type: target.type, id: target.id)),
+      BangumiTmdbIndex.resolveTargets(237).map((target) => (type: target.type, id: target.id)),
       contains((type: TmdbMediaType.movie, id: 9323)),
     );
     expect(BangumiTmdbIndex.resolveTargets(-1), isEmpty);
-    const movieSubject = BangumiSubjectCandidate(
-      id: 237,
-      name: 'GHOST IN THE SHELL / 攻殻機動隊',
-      platform: '剧场版',
-    );
-    expect(bangumiMappedTmdbKeys(movieSubject, {'movie:9323', 'tv:1095'}), [
-      'movie:9323',
-    ]);
+    const movieSubject = BangumiSubjectCandidate(id: 237, name: 'GHOST IN THE SHELL / 攻殻機動隊', platform: '剧场版');
+    expect(bangumiMappedTmdbKeys(movieSubject, {'movie:9323', 'tv:1095'}), ['movie:9323']);
     expect(bangumiMappedTmdbKeys(movieSubject, {'tv:1095'}), isEmpty);
   });
 
@@ -198,18 +155,8 @@ void main() {
       genreIds: [16, 9648],
       voteCount: 120,
       seasons: [
-        TmdbSeasonSummary(
-          seasonNumber: 1,
-          name: '第 1 季',
-          episodeCount: 12,
-          airDate: '2020-01-12',
-        ),
-        TmdbSeasonSummary(
-          seasonNumber: 2,
-          name: '第 2 季',
-          episodeCount: 12,
-          airDate: '2023-01-08',
-        ),
+        TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 12, airDate: '2020-01-12'),
+        TmdbSeasonSummary(seasonNumber: 2, name: '第 2 季', episodeCount: 12, airDate: '2023-01-08'),
       ],
     );
     const unrelated = TmdbWorkDetail(
@@ -246,14 +193,7 @@ void main() {
       year: 2004,
       genreIds: [16, 18],
       voteCount: 16,
-      seasons: [
-        TmdbSeasonSummary(
-          seasonNumber: 1,
-          name: '第 1 季',
-          episodeCount: 25,
-          airDate: '2004-07-05',
-        ),
-      ],
+      seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 25, airDate: '2004-07-05')],
     );
     const duplicate = TmdbWorkDetail(
       tmdbId: 325361,
@@ -263,14 +203,7 @@ void main() {
       year: 2004,
       genreIds: [16],
       voteCount: 0,
-      seasons: [
-        TmdbSeasonSummary(
-          seasonNumber: 1,
-          name: '第 1 季',
-          episodeCount: 25,
-          airDate: '2004-07-04',
-        ),
-      ],
+      seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 25, airDate: '2004-07-04')],
     );
     const bgm = BangumiSubjectCandidate(
       id: 2936,
@@ -290,68 +223,37 @@ void main() {
   });
 
   group('冷门重复条目识别', () {
-    TmdbWorkDetail tv(
-      int id,
-      String title,
-      String original,
-      int votes, {
-      List<String> aliases = const [],
-    }) => TmdbWorkDetail(
-      tmdbId: id,
-      mediaType: TmdbMediaType.tv,
-      title: title,
-      originalTitle: original,
-      year: 2023,
-      genreIds: const [16],
-      voteCount: votes,
-      aliases: aliases,
-      seasons: const [
-        TmdbSeasonSummary(
-          seasonNumber: 1,
-          name: '第 1 季',
-          episodeCount: 20,
-          airDate: '2023-01-14',
-        ),
-      ],
-    );
+    TmdbWorkDetail tv(int id, String title, String original, int votes, {List<String> aliases = const []}) =>
+        TmdbWorkDetail(
+          tmdbId: id,
+          mediaType: TmdbMediaType.tv,
+          title: title,
+          originalTitle: original,
+          year: 2023,
+          genreIds: const [16],
+          voteCount: votes,
+          aliases: aliases,
+          seasons: const [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 20, airDate: '2023-01-14')],
+        );
 
-    List<String> reasonsOf(MatchDecision d, int id) =>
-        d.topCandidates.firstWhere((c) => c.detail.tmdbId == id).reasons;
+    List<String> reasonsOf(MatchDecision d, int id) => d.topCandidates.firstWhere((c) => c.detail.tmdbId == id).reasons;
 
     test('正式标题与原名相同、几乎无人评分的新建条目降权，让位给正主', () {
-      final decision = evaluateMatch(
-        folder('狩火之王', year: 2023, eps: [for (var i = 1; i <= 20; i++) i]),
-        [tv(312644, '狩火之王', '火狩りの王', 0), tv(156688, '狩火之王', '火狩りの王', 20)],
-      );
+      final decision = evaluateMatch(folder('狩火之王', year: 2023, eps: [for (var i = 1; i <= 20; i++) i]), [
+        tv(312644, '狩火之王', '火狩りの王', 0),
+        tv(156688, '狩火之王', '火狩りの王', 20),
+      ]);
       expect(reasonsOf(decision, 312644), contains('unpopular_duplicate'));
-      expect(
-        reasonsOf(decision, 156688),
-        isNot(contains('unpopular_duplicate')),
-      );
+      expect(reasonsOf(decision, 156688), isNot(contains('unpopular_duplicate')));
       expect(decision.topCandidates.first.detail.tmdbId, 156688);
     });
 
     test('仅别名含系列总称的同系列续作不视为重复条目', () {
       final decision = evaluateMatch(folder('宇宙战舰大和号2202 爱的战士们', year: 2023), [
-        tv(
-          304669,
-          '宇宙战舰大和号2202 爱的战士们',
-          '宇宙戦艦ヤマト2202 愛の戦士たち',
-          1,
-          aliases: const ['宇宙戦艦ヤマト'],
-        ),
-        tv(
-          45844,
-          '宇宙战舰大和号2199',
-          '宇宙戦艦ヤマト2199',
-          200,
-          aliases: const ['宇宙戦艦ヤマト'],
-        ),
+        tv(304669, '宇宙战舰大和号2202 爱的战士们', '宇宙戦艦ヤマト2202 愛の戦士たち', 1, aliases: const ['宇宙戦艦ヤマト']),
+        tv(45844, '宇宙战舰大和号2199', '宇宙戦艦ヤマト2199', 200, aliases: const ['宇宙戦艦ヤマト']),
       ]);
-      expect(
-        reasonsOf(decision, 304669),
-        isNot(contains('unpopular_duplicate')),
-      );
+      expect(reasonsOf(decision, 304669), isNot(contains('unpopular_duplicate')));
     });
   });
 
@@ -366,18 +268,8 @@ void main() {
         voteCount: 65,
         genreIds: [16, 10759],
         seasons: [
-          TmdbSeasonSummary(
-            seasonNumber: 1,
-            name: '机动战士高达SEED 第 1 季',
-            episodeCount: 50,
-            airDate: '2002-10-05',
-          ),
-          TmdbSeasonSummary(
-            seasonNumber: 2,
-            name: '机动战士高达SEED DESTINY 第 2 季',
-            episodeCount: 50,
-            airDate: '2004-10-09',
-          ),
+          TmdbSeasonSummary(seasonNumber: 1, name: '机动战士高达SEED 第 1 季', episodeCount: 50, airDate: '2002-10-05'),
+          TmdbSeasonSummary(seasonNumber: 2, name: '机动战士高达SEED DESTINY 第 2 季', episodeCount: 50, airDate: '2004-10-09'),
         ],
       );
       const bgmDestiny = BangumiSubjectCandidate(
@@ -389,10 +281,7 @@ void main() {
         platform: 'TV',
       );
       final seedDecision = evaluateMatch(
-        folder(
-          '机动战士高达SEED DESTINY HD重制版',
-          eps: [for (var i = 1; i <= 50; i++) i],
-        ),
+        folder('机动战士高达SEED DESTINY HD重制版', eps: [for (var i = 1; i <= 50; i++) i]),
         const [gundamSeed],
         bangumiCandidates: const [bgmDestiny],
       );
@@ -409,24 +298,13 @@ void main() {
         voteCount: 5,
         genreIds: [16],
         seasons: [
-          TmdbSeasonSummary(
-            seasonNumber: 1,
-            name: '第 1 季  守护月天！',
-            episodeCount: 22,
-            airDate: '1998-10-17',
-          ),
-          TmdbSeasonSummary(
-            seasonNumber: 2,
-            name: '第 2 季  传心 守护月天！',
-            episodeCount: 8,
-            airDate: '2000-06-23',
-          ),
+          TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季  守护月天！', episodeCount: 22, airDate: '1998-10-17'),
+          TmdbSeasonSummary(seasonNumber: 2, name: '第 2 季  传心 守护月天！', episodeCount: 8, airDate: '2000-06-23'),
         ],
       );
-      final shugoDecision = evaluateMatch(
-        folder('传心 守护月天！', eps: [for (var i = 1; i <= 8; i++) i]),
-        const [shugogetten],
-      );
+      final shugoDecision = evaluateMatch(folder('传心 守护月天！', eps: [for (var i = 1; i <= 8; i++) i]), const [
+        shugogetten,
+      ]);
       expect(shugoDecision.level, MatchLevel.autoBind);
       expect(shugoDecision.best?.detail.tmdbId, 24019);
       expect(shugoDecision.matchedSeason, 2);
@@ -442,18 +320,8 @@ void main() {
         voteCount: 34,
         genreIds: [16, 18],
         seasons: [
-          TmdbSeasonSummary(
-            seasonNumber: 0,
-            name: '特别篇',
-            episodeCount: 12,
-            airDate: '2010-10-03',
-          ),
-          TmdbSeasonSummary(
-            seasonNumber: 1,
-            name: '薄樱鬼',
-            episodeCount: 12,
-            airDate: '2010-04-03',
-          ),
+          TmdbSeasonSummary(seasonNumber: 0, name: '特别篇', episodeCount: 12, airDate: '2010-10-03'),
+          TmdbSeasonSummary(seasonNumber: 1, name: '薄樱鬼', episodeCount: 12, airDate: '2010-04-03'),
         ],
       );
       const hakuoukiSpin = TmdbWorkDetail(
@@ -464,32 +332,21 @@ void main() {
         year: 2016,
         voteCount: 6,
         genreIds: [16, 35],
-        seasons: [
-          TmdbSeasonSummary(
-            seasonNumber: 1,
-            name: '第 1 季',
-            episodeCount: 12,
-            airDate: '2016-04-05',
-          ),
-        ],
+        seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 12, airDate: '2016-04-05')],
       );
       final ovaFolder = groupAndSplitFiles(
         sourceId: 's',
         files: [
           for (var i = 1; i <= 3; i++)
             ScannedFileInput(
-              relativePath:
-                  '动画/薄樱鬼 OVA (2021)/[AI-Raws] 薄桜鬼 OVA #0$i (BD HEVC).mkv',
+              relativePath: '动画/薄樱鬼 OVA (2021)/[AI-Raws] 薄桜鬼 OVA #0$i (BD HEVC).mkv',
               fileName: '[AI-Raws] 薄桜鬼 OVA #0$i (BD HEVC).mkv',
               fileSize: 900 * 1024 * 1024,
               assetKind: AssetKind.video,
             ),
         ],
       ).single;
-      final ovaDecision = evaluateMatch(ovaFolder, const [
-        hakuouki,
-        hakuoukiSpin,
-      ]);
+      final ovaDecision = evaluateMatch(ovaFolder, const [hakuouki, hakuoukiSpin]);
       expect(ovaDecision.level, MatchLevel.autoBind);
       expect(ovaDecision.best?.detail.tmdbId, 44318);
       expect(ovaDecision.matchedSeason, 0);
@@ -503,18 +360,8 @@ void main() {
         voteCount: 57,
         genreIds: [16, 35],
         seasons: [
-          TmdbSeasonSummary(
-            seasonNumber: 0,
-            name: '特别篇',
-            episodeCount: 8,
-            airDate: '2013-08-08',
-          ),
-          TmdbSeasonSummary(
-            seasonNumber: 1,
-            name: '飙速宅男',
-            episodeCount: 38,
-            airDate: '2013-10-07',
-          ),
+          TmdbSeasonSummary(seasonNumber: 0, name: '特别篇', episodeCount: 8, airDate: '2013-08-08'),
+          TmdbSeasonSummary(seasonNumber: 1, name: '飙速宅男', episodeCount: 38, airDate: '2013-10-07'),
         ],
       );
       const yowamushiMovie = TmdbWorkDetail(
@@ -530,18 +377,14 @@ void main() {
         sourceId: 's',
         files: const [
           ScannedFileInput(
-            relativePath:
-                '动画/飙速宅男 OAD (2013)/[Group] Yowamushi Pedal SPECIAL RIDE OAD.mkv',
+            relativePath: '动画/飙速宅男 OAD (2013)/[Group] Yowamushi Pedal SPECIAL RIDE OAD.mkv',
             fileName: '[Group] Yowamushi Pedal SPECIAL RIDE OAD.mkv',
             fileSize: 900 * 1024 * 1024,
             assetKind: AssetKind.video,
           ),
         ],
       ).single;
-      final oadDecision = evaluateMatch(oadFolder, const [
-        yowamushiTv,
-        yowamushiMovie,
-      ]);
+      final oadDecision = evaluateMatch(oadFolder, const [yowamushiTv, yowamushiMovie]);
       expect(oadDecision.level, MatchLevel.autoBind);
       expect(oadDecision.best?.detail.tmdbId, 61441);
       expect(oadDecision.matchedSeason, 0);
@@ -556,14 +399,7 @@ void main() {
         year: 2025,
         voteCount: 3,
         genreIds: [16, 35],
-        seasons: [
-          TmdbSeasonSummary(
-            seasonNumber: 1,
-            name: '第 1 季',
-            episodeCount: 12,
-            airDate: '2025-07-07',
-          ),
-        ],
+        seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 12, airDate: '2025-07-07')],
       );
       const oldLove = TmdbWorkDetail(
         tmdbId: 61930,
@@ -574,18 +410,8 @@ void main() {
         voteCount: 9,
         genreIds: [16, 35],
         seasons: [
-          TmdbSeasonSummary(
-            seasonNumber: 1,
-            name: '第 1 季',
-            episodeCount: 12,
-            airDate: '2015-01-07',
-          ),
-          TmdbSeasonSummary(
-            seasonNumber: 3,
-            name: '第 3 季',
-            episodeCount: 12,
-            airDate: '2018-04-09',
-          ),
+          TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 12, airDate: '2015-01-07'),
+          TmdbSeasonSummary(seasonNumber: 3, name: '第 3 季', episodeCount: 12, airDate: '2018-04-09'),
         ],
       );
       const wrongMediumBgm = BangumiSubjectCandidate(
@@ -624,11 +450,7 @@ void main() {
         totalEpisodes: 1,
         platform: '其他',
       );
-      final decision = evaluateMatch(
-        folder('避难所'),
-        const [unrelatedZeroVote],
-        bangumiCandidates: const [bgmShelter],
-      );
+      final decision = evaluateMatch(folder('避难所'), const [unrelatedZeroVote], bangumiCandidates: const [bgmShelter]);
       expect(decision.best, isNull);
       expect(decision.bestBangumi?.subject.id, 195249);
     });
@@ -650,8 +472,7 @@ void main() {
           ScannedFileInput(
             relativePath:
                 '动画/Rhodanthe Special Live 2014 HELLO KONNICHIWA (2014)/[VCB-Studio] Rhodanthe Special Live 2014 HELLO KONNICHIWA.mkv',
-            fileName:
-                '[VCB-Studio] Rhodanthe Special Live 2014 HELLO KONNICHIWA.mkv',
+            fileName: '[VCB-Studio] Rhodanthe Special Live 2014 HELLO KONNICHIWA.mkv',
             fileSize: 12000 * 1024 * 1024,
             assetKind: AssetKind.video,
           ),
@@ -689,18 +510,14 @@ void main() {
         sourceId: 's',
         files: const [
           ScannedFileInput(
-            relativePath:
-                '动画/偶像活动Planet！剧场版/[Group][Aikatsu_Planet!][BD_Movie].mkv',
+            relativePath: '动画/偶像活动Planet！剧场版/[Group][Aikatsu_Planet!][BD_Movie].mkv',
             fileName: '[Group][Aikatsu_Planet!][BD_Movie].mkv',
             fileSize: 4000 * 1024 * 1024,
             assetKind: AssetKind.video,
           ),
         ],
       ).single;
-      final planetDecision = evaluateMatch(planetFolder, const [
-        planetMovie,
-        planetTv,
-      ]);
+      final planetDecision = evaluateMatch(planetFolder, const [planetMovie, planetTv]);
       expect(planetDecision.level, MatchLevel.autoBind);
       expect(planetDecision.best?.detail.tmdbId, 969044);
 
@@ -713,9 +530,7 @@ void main() {
         voteCount: 5,
         genreIds: [16, 28],
       );
-      final peaceDecision = evaluateMatch(folder('新撰组异闻录 铁 ～想道～'), const [
-        peacemakerMovie,
-      ]);
+      final peaceDecision = evaluateMatch(folder('新撰组异闻录 铁 ～想道～'), const [peacemakerMovie]);
       expect(peaceDecision.level, MatchLevel.autoBind);
       expect(peaceDecision.best?.detail.tmdbId, 483456);
 
@@ -727,9 +542,7 @@ void main() {
         year: 2012,
         voteCount: 3,
         genreIds: [16, 10765],
-        seasons: [
-          TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 5),
-        ],
+        seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 5)],
       );
       const lelouchTv = TmdbWorkDetail(
         tmdbId: 31724,
@@ -740,27 +553,21 @@ void main() {
         year: 2006,
         voteCount: 900,
         genreIds: [16, 10765],
-        seasons: [
-          TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 25),
-        ],
+        seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 25)],
       );
       final akitoFolder = groupAndSplitFiles(
         sourceId: 's',
         files: [
           for (var i = 1; i <= 5; i++)
             ScannedFileInput(
-              relativePath:
-                  '动画/Code Geass 亡国的阿基德/[VCB-S][Code Geass Akito The Exiled][0$i][1080p].mkv',
+              relativePath: '动画/Code Geass 亡国的阿基德/[VCB-S][Code Geass Akito The Exiled][0$i][1080p].mkv',
               fileName: '[VCB-S][Code Geass Akito The Exiled][0$i][1080p].mkv',
               fileSize: 1000 * 1024 * 1024,
               assetKind: AssetKind.video,
             ),
         ],
       ).single;
-      final akitoDecision = evaluateMatch(akitoFolder, const [
-        akitoTv,
-        lelouchTv,
-      ]);
+      final akitoDecision = evaluateMatch(akitoFolder, const [akitoTv, lelouchTv]);
       expect(akitoDecision.level, MatchLevel.autoBind);
       expect(akitoDecision.best?.detail.tmdbId, 313304);
       expect(akitoDecision.matchedSeason, 1);
@@ -857,9 +664,7 @@ void main() {
         year: 2013,
         voteCount: 500,
         genreIds: [16, 9648],
-        seasons: [
-          TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 13),
-        ],
+        seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 13)],
       );
       final fakeFetcher = _FakeMatchFetcher(
         bgmResults: const [bgm],
@@ -868,9 +673,7 @@ void main() {
         parentContextFailsTransient: true,
       );
       final resolver = ScrapeMatchResolver(fetcher: fakeFetcher);
-      final res = await resolver.resolve(
-        folder('弹丸论破 希望学园与绝望高中生', eps: [for (var i = 1; i <= 13; i++) i]),
-      );
+      final res = await resolver.resolve(folder('弹丸论破 希望学园与绝望高中生', eps: [for (var i = 1; i <= 13; i++) i]));
       expect(fakeFetcher.fullSearchCalled, isTrue);
       expect(res.networkError, isNull);
       expect(res.decision.level, MatchLevel.autoBind);
@@ -963,8 +766,7 @@ void main() {
             'id': 's$i',
             'relative_path':
                 '$root/Mobile Suit Gundam SEED - HD Remaster 2011 EP${'$i'.padLeft(2, '0')} [BD 1920x1080].mkv',
-            'name':
-                'Mobile Suit Gundam SEED - HD Remaster 2011 EP${'$i'.padLeft(2, '0')} [BD 1920x1080].mkv',
+            'name': 'Mobile Suit Gundam SEED - HD Remaster 2011 EP${'$i'.padLeft(2, '0')} [BD 1920x1080].mkv',
             'size': 800 * 1024 * 1024,
           },
         for (var i = 1; i <= 50; i++)
@@ -972,8 +774,7 @@ void main() {
             'id': 'd$i',
             'relative_path':
                 '$root/Mobile Suit Gundam SEED Destiny - HD Remaster 2013 EP${'$i'.padLeft(2, '0')} [BD 1920x1080].mkv',
-            'name':
-                'Mobile Suit Gundam SEED Destiny - HD Remaster 2013 EP${'$i'.padLeft(2, '0')} [BD 1920x1080].mkv',
+            'name': 'Mobile Suit Gundam SEED Destiny - HD Remaster 2013 EP${'$i'.padLeft(2, '0')} [BD 1920x1080].mkv',
             'size': 800 * 1024 * 1024,
           },
         {
@@ -993,27 +794,15 @@ void main() {
           'size': 1200 * 1024 * 1024,
         },
       ]);
-      final destiny = clusters.firstWhere(
-        (c) => c.inventory.title.contains('DESTINY'),
-      );
+      final destiny = clusters.firstWhere((c) => c.inventory.title.contains('DESTINY'));
       expect(destiny.inventory.main.every((m) => m.season == null), isTrue);
 
-      final astray = clusters.firstWhere(
-        (c) => c.inventory.title.contains('ASTRAY BLUE FRAME'),
-      );
-      expect(
-        astray.inventory.title,
-        'Mobile Suit Gundam SEED OVA ASTRAY BLUE FRAME',
-      );
+      final astray = clusters.firstWhere((c) => c.inventory.title.contains('ASTRAY BLUE FRAME'));
+      expect(astray.inventory.title, 'Mobile Suit Gundam SEED OVA ASTRAY BLUE FRAME');
       expect(astray.inventory.year, 2006);
 
-      final stargazer = clusters.firstWhere(
-        (c) => c.inventory.title.contains('Stargazer'),
-      );
-      expect(
-        stargazer.inventory.title,
-        'Mobile Suit Gundam SEED OVA C E 73 Stargazer',
-      );
+      final stargazer = clusters.firstWhere((c) => c.inventory.title.contains('Stargazer'));
+      expect(stargazer.inventory.title, 'Mobile Suit Gundam SEED OVA C E 73 Stargazer');
       expect(stargazer.inventory.year, 2006);
 
       final destinyDecision = evaluateMatch(
@@ -1038,12 +827,7 @@ void main() {
             voteCount: 300,
             genreIds: [16, 10765],
             seasons: [
-              TmdbSeasonSummary(
-                seasonNumber: 1,
-                name: '机动战士高达SEED 第 1 季',
-                episodeCount: 50,
-                airDate: '2002-10-05',
-              ),
+              TmdbSeasonSummary(seasonNumber: 1, name: '机动战士高达SEED 第 1 季', episodeCount: 50, airDate: '2002-10-05'),
               TmdbSeasonSummary(
                 seasonNumber: 2,
                 name: '机动战士高达SEED DESTINY 第 2 季',
@@ -1084,8 +868,7 @@ void main() {
               sourceId: 's',
               relativePath:
                   '动画/美男高校地球防卫部High collar！/[LoliHouse] Binan Koukou Chikyuu Bouei-bu Haikara！ - ${'$i'.padLeft(2, '0')}.mkv',
-              fileName:
-                  '[LoliHouse] Binan Koukou Chikyuu Bouei-bu Haikara！ - ${'$i'.padLeft(2, '0')}.mkv',
+              fileName: '[LoliHouse] Binan Koukou Chikyuu Bouei-bu Haikara！ - ${'$i'.padLeft(2, '0')}.mkv',
               fileSize: 500,
             ),
         ],
@@ -1102,14 +885,7 @@ void main() {
             year: 2015,
             voteCount: 50,
             genreIds: [16, 35],
-            seasons: [
-              TmdbSeasonSummary(
-                seasonNumber: 1,
-                name: '第 1 季',
-                episodeCount: 12,
-                airDate: '2015-01-07',
-              ),
-            ],
+            seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 12, airDate: '2015-01-07')],
           ),
           TmdbWorkDetail(
             tmdbId: 289562,
@@ -1119,14 +895,7 @@ void main() {
             year: 2025,
             voteCount: 4,
             genreIds: [16, 35],
-            seasons: [
-              TmdbSeasonSummary(
-                seasonNumber: 1,
-                name: '第 1 季',
-                episodeCount: 12,
-                airDate: '2025-07-07',
-              ),
-            ],
+            seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 12, airDate: '2025-07-07')],
           ),
         ],
         bangumiCandidates: const [
@@ -1149,12 +918,7 @@ void main() {
     test('零评分但具动画分类与封面的冷门独立 OAD 经离线映射正常锚定（刃牙道 OAD）', () {
       final index = BangumiTmdbIndex.fromBytes(
         BangumiTmdbIndex.encode(const [
-          BangumiTmdbRecord(
-            bangumiId: 186404,
-            type: TmdbMediaType.movie,
-            tmdbId: 1698625,
-            season: null,
-          ),
+          BangumiTmdbRecord(bangumiId: 186404, type: TmdbMediaType.movie, tmdbId: 1698625, season: null),
         ], snapshotDateYyyymmdd: 20261121),
       );
       final decision = evaluateMatch(
@@ -1190,83 +954,63 @@ void main() {
     });
 
     test('无年份 Bangumi 同名多版本按精确集数升格高置信 + 短篇 OVA 与长篇 TV 分离', () {
-      final aikatsu = evaluateBangumiMatch(
-        folder('偶像活动 10th STORY ～通往未来的STARWAY～', eps: const [1, 2, 3]),
-        const [
-          BangumiSubjectCandidate(
-            id: 377962,
-            name: 'アイカツ! 10th STORY ～未来へのSTARWAY～',
-            nameCn: '偶像活动! 10th STORY ～通往未来的STARWAY～',
-            year: 2022,
-            totalEpisodes: 1,
-            platform: '剧场版',
-          ),
-          BangumiSubjectCandidate(
-            id: 404427,
-            name: 'アイカツ! 10th STORY ～未来へのSTARWAY～',
-            nameCn: '偶像活动! 10th STORY ～通往未来的STARWAY～',
-            year: 2023,
-            totalEpisodes: 3,
-            platform: '剧场版',
-          ),
-        ],
-      );
+      final aikatsu = evaluateBangumiMatch(folder('偶像活动 10th STORY ～通往未来的STARWAY～', eps: const [1, 2, 3]), const [
+        BangumiSubjectCandidate(
+          id: 377962,
+          name: 'アイカツ! 10th STORY ～未来へのSTARWAY～',
+          nameCn: '偶像活动! 10th STORY ～通往未来的STARWAY～',
+          year: 2022,
+          totalEpisodes: 1,
+          platform: '剧场版',
+        ),
+        BangumiSubjectCandidate(
+          id: 404427,
+          name: 'アイカツ! 10th STORY ～未来へのSTARWAY～',
+          nameCn: '偶像活动! 10th STORY ～通往未来的STARWAY～',
+          year: 2023,
+          totalEpisodes: 3,
+          platform: '剧场版',
+        ),
+      ]);
       expect(aikatsu.best?.subject.id, 404427);
       expect(aikatsu.rawResult.tier.name, 'high');
 
-      final aquarion = evaluateBangumiMatch(
-        folder('创星的大天使', eps: const [1, 2]),
-        const [
-          BangumiSubjectCandidate(
-            id: 22601,
-            name: '創星のアクエリオン',
-            nameCn: '创星的大天使',
-            year: 2007,
-            totalEpisodes: 2,
-            platform: 'OVA',
-          ),
-          BangumiSubjectCandidate(
-            id: 1763,
-            name: '創聖のアクエリオン',
-            nameCn: '创圣的大天使',
-            aliases: ['Aquarion'],
-            year: 2005,
-            totalEpisodes: 26,
-            platform: 'TV',
-          ),
-        ],
-      );
+      final aquarion = evaluateBangumiMatch(folder('创星的大天使', eps: const [1, 2]), const [
+        BangumiSubjectCandidate(
+          id: 22601,
+          name: '創星のアクエリオン',
+          nameCn: '创星的大天使',
+          year: 2007,
+          totalEpisodes: 2,
+          platform: 'OVA',
+        ),
+        BangumiSubjectCandidate(
+          id: 1763,
+          name: '創聖のアクエリオン',
+          nameCn: '创圣的大天使',
+          aliases: ['Aquarion'],
+          year: 2005,
+          totalEpisodes: 26,
+          platform: 'TV',
+        ),
+      ]);
       expect(aquarion.best?.subject.id, 22601);
       expect(aquarion.rawResult.tier.name, 'high');
     });
 
     test('假名罗马音语音匹配显著拉开同系列兄弟特别篇分差（少女福尔摩斯 亚森 vs 派对之夜）', () {
-      const arseneLocal =
-          'Tantei Opera Milky Holmes - Arsene Karei Naru Yokubou';
-      const pearlyLocal =
-          'Tantei Opera Milky Holmes Fun Fun Pearly Night - Ken to Janet no Okurimono';
+      const arseneLocal = 'Tantei Opera Milky Holmes - Arsene Karei Naru Yokubou';
+      const pearlyLocal = 'Tantei Opera Milky Holmes Fun Fun Pearly Night - Ken to Janet no Okurimono';
       const arseneJp = '探偵オペラ ミルキィホームズ アルセーヌ 華麗なる欲望';
       const pearlyJp = '探偵オペラ ミルキィホームズ ファンファンパーリーナイト♪ ～ケンとジャネットの贈り物～';
 
-      final arseneRight = TitleNormalizer.matchingRomajiKanaSimilarity(
-        arseneLocal,
-        arseneJp,
-      );
-      final arseneWrong = TitleNormalizer.matchingRomajiKanaSimilarity(
-        arseneLocal,
-        pearlyJp,
-      );
+      final arseneRight = TitleNormalizer.matchingRomajiKanaSimilarity(arseneLocal, arseneJp);
+      final arseneWrong = TitleNormalizer.matchingRomajiKanaSimilarity(arseneLocal, pearlyJp);
       expect(arseneRight, greaterThanOrEqualTo(0.84));
       expect(arseneRight - arseneWrong, greaterThanOrEqualTo(0.30));
 
-      final pearlyRight = TitleNormalizer.matchingRomajiKanaSimilarity(
-        pearlyLocal,
-        pearlyJp,
-      );
-      final pearlyWrong = TitleNormalizer.matchingRomajiKanaSimilarity(
-        pearlyLocal,
-        arseneJp,
-      );
+      final pearlyRight = TitleNormalizer.matchingRomajiKanaSimilarity(pearlyLocal, pearlyJp);
+      final pearlyWrong = TitleNormalizer.matchingRomajiKanaSimilarity(pearlyLocal, arseneJp);
       expect(pearlyRight, greaterThanOrEqualTo(0.84));
       expect(pearlyRight - pearlyWrong, greaterThanOrEqualTo(0.30));
     });
@@ -1274,20 +1018,8 @@ void main() {
     test('中置信特别篇/OVA 借离线 S0 映射直绑母剧第 0 季（Accel World EX 与 海王星 OVA1/2）', () {
       final index = BangumiTmdbIndex.fromBytes(
         BangumiTmdbIndex.encode(const [
-          BangumiTmdbRecord(
-            bangumiId: 48997,
-            type: TmdbMediaType.tv,
-            tmdbId: 43167,
-            season: 0,
-            tvdbId: 257516,
-          ),
-          BangumiTmdbRecord(
-            bangumiId: 351253,
-            type: TmdbMediaType.tv,
-            tmdbId: 63525,
-            season: 0,
-            tvdbId: 267705,
-          ),
+          BangumiTmdbRecord(bangumiId: 48997, type: TmdbMediaType.tv, tmdbId: 43167, season: 0, tvdbId: 257516),
+          BangumiTmdbRecord(bangumiId: 351253, type: TmdbMediaType.tv, tmdbId: 63525, season: 0, tvdbId: 267705),
         ], snapshotDateYyyymmdd: 20261121),
       );
       final awExDecision = evaluateMatch(
@@ -1331,11 +1063,7 @@ void main() {
             genreIds: [16, 10759],
             seasons: [
               TmdbSeasonSummary(seasonNumber: 0, name: '特别篇', episodeCount: 10),
-              TmdbSeasonSummary(
-                seasonNumber: 1,
-                name: '加速世界',
-                episodeCount: 24,
-              ),
+              TmdbSeasonSummary(seasonNumber: 1, name: '加速世界', episodeCount: 24),
             ],
           ),
         ],
@@ -1380,8 +1108,7 @@ class _FakeMatchFetcher implements ScrapeCandidateFetcher {
   BangumiService? get bangumiService => null;
 
   @override
-  Future<({List<String> extraQueries, TmdbWorkDetail? parentDetail})>
-  fetchParentCollectionContext(
+  Future<({List<String> extraQueries, TmdbWorkDetail? parentDetail})> fetchParentCollectionContext(
     GroupedWorkFolder folder, {
     void Function(Object error)? onNetworkError,
   }) async {

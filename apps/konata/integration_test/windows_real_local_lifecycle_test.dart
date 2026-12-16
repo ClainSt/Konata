@@ -2,8 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:engine_playback/engine_playback.dart'
-    show LibMpvSoftwareFrameSource;
+import 'package:engine_playback/engine_playback.dart' show LibMpvSoftwareFrameSource;
 import 'package:engine_sources/engine_sources.dart';
 import 'package:feature_player_video/feature_player_video.dart';
 import 'package:flutter/widgets.dart';
@@ -40,9 +39,7 @@ void main() {
 
   testWidgets('真实视频连续跨会话续播与资源释放', (tester) async {
     const videoRemote = bool.fromEnvironment('KONATA_REAL_WEBDAV_LIFECYCLE');
-    const audioOnly = bool.fromEnvironment(
-      'KONATA_REAL_WEBDAV_AUDIO_LIFECYCLE',
-    );
+    const audioOnly = bool.fromEnvironment('KONATA_REAL_WEBDAV_AUDIO_LIFECYCLE');
     const resilience = bool.fromEnvironment('KONATA_REAL_WEBDAV_RESILIENCE');
     expect(!resilience || (videoRemote && !audioOnly), isTrue);
     const remote = videoRemote || audioOnly;
@@ -72,9 +69,7 @@ void main() {
     if (!remote) expect(before, isNotEmpty);
     final parent = windows
         ? File(Platform.resolvedExecutable).parent
-        : Directory(
-            await (await createAndroidStorageRoot()).resolveAppRootPath(),
-          );
+        : Directory(await (await createAndroidStorageRoot()).resolveAppRootPath());
     await parent.create(recursive: true);
     final root = await parent.createTemp('konata-media-lifecycle-');
     final material = windows ? WindowMaterialController() : null;
@@ -98,11 +93,7 @@ void main() {
     final evidence = <Map<String, Object>>[];
     Map<String, Object>? interruption;
 
-    Future<void> until(
-      bool Function() predicate,
-      String reason, {
-      int seconds = 45,
-    }) async {
+    Future<void> until(bool Function() predicate, String reason, {int seconds = 45}) async {
       final watch = Stopwatch()..start();
       while (!predicate() && watch.elapsed < Duration(seconds: seconds)) {
         await tester.pump();
@@ -122,9 +113,7 @@ void main() {
         urlOpener: const NoopUrlOpenerPort(),
         hostWindow: host,
         desktopSurfaceBridge: windows ? WindowsD3d11VideoBridge() : null,
-        desktopProfileDelegate: windows
-            ? createWindowsMpvProfileDelegate()
-            : null,
+        desktopProfileDelegate: windows ? createWindowsMpvProfileDelegate() : null,
         legacyCodePageDecoder: windows ? windowsLegacyCodePageDecoder : null,
         androidSurfacePort: windows ? null : AndroidVideoSurfaceAdapter(),
         androidAudioRoutePort: windows ? null : AndroidAudioRouteAdapter(),
@@ -150,9 +139,7 @@ void main() {
         updatedAtMs: 1,
       );
       db.mediaSources.upsert(sourceRecord);
-      final gateway = await bootstrap.gatewayFactory.create(
-        sourceRecord.toReadView(),
-      );
+      final gateway = await bootstrap.gatewayFactory.create(sourceRecord.toReadView());
       late DirectoryScanResult scan;
       try {
         scan = await const DirectoryScanner().scan(
@@ -179,18 +166,13 @@ void main() {
           hostApp: KonataBootstrapApp(
             bootstrap: bootstrap,
             platformLabel: platform.name,
-            windowHost: windows
-                ? WindowsWindowHost(materialController: material!)
-                : null,
+            windowHost: windows ? WindowsWindowHost(materialController: material!) : null,
           ),
         );
         return;
       }
-      final candidates =
-          scan.files
-              .where((f) => f.assetKind == AssetKind.video && f.fileSize > 0)
-              .toList()
-            ..sort((a, b) => a.relativePath.compareTo(b.relativePath));
+      final candidates = scan.files.where((f) => f.assetKind == AssetKind.video && f.fileSize > 0).toList()
+        ..sort((a, b) => a.relativePath.compareTo(b.relativePath));
       expect(candidates.length, greaterThanOrEqualTo(2));
       final List<ScannedFileEntry> videos;
       if (remote) {
@@ -201,9 +183,7 @@ void main() {
               !file.relativePath.substring(scanRoot.length + 1).contains('/'),
         );
         final extra = candidates.where(
-          (file) =>
-              file.relativePath.startsWith('$scanRoot/SPs/') &&
-              file.fileSize > 64 * 1024 * 1024,
+          (file) => file.relativePath.startsWith('$scanRoot/SPs/') && file.fileSize > 64 * 1024 * 1024,
         );
         expect(main.length, greaterThanOrEqualTo(2));
         expect(extra, isNotEmpty);
@@ -213,23 +193,15 @@ void main() {
       }
       // 仅列举选中媒体所在目录，核对远程源的文件大小与服务端版本元数据。
       Future<Map<String, (int, DateTime?, String?)>> remoteStats() async {
-        final check = await bootstrap.gatewayFactory.create(
-          sourceRecord.toReadView(),
-        );
+        final check = await bootstrap.gatewayFactory.create(sourceRecord.toReadView());
         try {
           final paths = videos.map((file) => file.relativePath).toSet();
-          final parents = paths
-              .map((path) => path.substring(0, path.lastIndexOf('/')))
-              .toSet();
+          final parents = paths.map((path) => path.substring(0, path.lastIndexOf('/'))).toSet();
           final result = <String, (int, DateTime?, String?)>{};
           for (final parent in parents) {
             for (final entry in await check.listDirectory(parent)) {
               if (!entry.isDirectory && paths.contains(entry.relativePath)) {
-                result[entry.relativePath] = (
-                  entry.size,
-                  entry.modifiedAt,
-                  entry.etag,
-                );
+                result[entry.relativePath] = (entry.size, entry.modifiedAt, entry.etag);
               }
             }
           }
@@ -260,9 +232,7 @@ void main() {
             workId: workId,
             seasonNumber: 1,
             episodeNumber: i + 1,
-            category: remote && i == 2
-                ? EpisodeCategory.extra
-                : EpisodeCategory.main,
+            category: remote && i == 2 ? EpisodeCategory.extra : EpisodeCategory.main,
             extraType: remote && i == 2 ? ExtraKind.sp : null,
             title: '真实视频 ${i + 1}',
             updatedAtMs: 1,
@@ -287,24 +257,15 @@ void main() {
         KonataBootstrapApp(
           bootstrap: bootstrap,
           platformLabel: platform.name,
-          windowHost: windows
-              ? WindowsWindowHost(materialController: material!)
-              : null,
+          windowHost: windows ? WindowsWindowHost(materialController: material!) : null,
         ),
       );
-      await until(
-        () => find.byType(KonataAdaptiveShell).evaluate().isNotEmpty,
-        '独立宿主未挂载',
-      );
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(KonataAdaptiveShell)),
-      );
+      await until(() => find.byType(KonataAdaptiveShell).evaluate().isNotEmpty, '独立宿主未挂载');
+      final container = ProviderScope.containerOf(tester.element(find.byType(KonataAdaptiveShell)));
       final navigator = container.read(appNavigatorProvider);
       final sessions = container.read(activeVideoSessionManagerProvider);
       manager = sessions;
-      container
-          .read(videoPlaybackPreferencesStoreProvider)
-          .setVolumeAndMute(volume: 0, isMuted: true);
+      container.read(videoPlaybackPreferencesStoreProvider).setVolumeAndMute(volume: 0, isMuted: true);
       final saved = <int, int>{};
       Object? retiredClient;
       final watch = Stopwatch()..start();
@@ -312,11 +273,7 @@ void main() {
       const laps = resilience ? 10 : 2;
       for (var lap = 0; lap < laps; lap++) {
         for (var i = 0; i < videos.length; i++) {
-          final route = navigator.openVideoPlayer(
-            workId: workId,
-            episodeId: episode(i),
-            variantId: variant(i),
-          );
+          final route = navigator.openVideoPlayer(workId: workId, episodeId: episode(i), variantId: variant(i));
           try {
             await until(
               () =>
@@ -331,10 +288,7 @@ void main() {
             if (remote) {
               expect(bootstrap.streamBridge.activeSessionCount, greaterThan(0));
             }
-            await until(
-              () => (client.getPropertyDouble('duration') ?? 0) > 45,
-              '真实视频时长不足以完成独立续播场景',
-            );
+            await until(() => (client.getPropertyDouble('duration') ?? 0) > 45, '真实视频时长不足以完成独立续播场景');
             final duration = client.getPropertyDouble('duration')!;
             final previous = saved[i];
             if (previous != null) {
@@ -355,54 +309,33 @@ void main() {
               }, '首次真实跳转未确认');
             }
             await controller.setPlaying(false);
-            await until(
-              () => client.getPropertyFlag('pause') == true,
-              '原生暂停未确认',
-            );
+            await until(() => client.getPropertyFlag('pause') == true, '原生暂停未确认');
             final pausedAt = client.getPropertyDouble('time-pos')!;
             await Future<void>.delayed(const Duration(seconds: 1));
-            expect(
-              client.getPropertyDouble('time-pos'),
-              closeTo(pausedAt, .25),
-            );
+            expect(client.getPropertyDouble('time-pos'), closeTo(pausedAt, .25));
             await controller.setPlaying(true);
-            await until(
-              () => (client.getPropertyDouble('time-pos') ?? 0) > pausedAt + 5,
-              '持续真实解码时钟没有推进',
-              seconds: 20,
-            );
+            await until(() => (client.getPropertyDouble('time-pos') ?? 0) > pausedAt + 5, '持续真实解码时钟没有推进', seconds: 20);
             expect(client.getPropertyFlag('pause'), isFalse);
             if (resilience && lap == 0 && i == 0) {
               final gate = readGate!;
-              final lease =
-                  bootstrap.playbackEngine.mainStreamLease!.leaseToken;
+              final lease = bootstrap.playbackEngine.mainStreamLease!.leaseToken;
               final beforeBlocked = gate.blockedReadCount;
               final target = duration * .65;
               gate.holdReads();
               try {
                 await controller.seekToSeconds(target);
+                await until(() => gate.blockedReadCount > beforeBlocked, '远端真实 Range 字节未被隔离停顿', seconds: 20);
                 await until(
-                  () => gate.blockedReadCount > beforeBlocked,
-                  '远端真实 Range 字节未被隔离停顿',
-                  seconds: 20,
-                );
-                await until(
-                  () =>
-                      client.getPropertyFlag('seeking') == true ||
-                      client.getPropertyFlag('paused-for-cache') == true,
+                  () => client.getPropertyFlag('seeking') == true || client.getPropertyFlag('paused-for-cache') == true,
                   '实际原生播放未进入等待远端读取状态',
                   seconds: 10,
                 );
                 await Future<void>.delayed(const Duration(seconds: 2));
                 expect(
-                  client.getPropertyFlag('seeking') == true ||
-                      client.getPropertyFlag('paused-for-cache') == true,
+                  client.getPropertyFlag('seeking') == true || client.getPropertyFlag('paused-for-cache') == true,
                   isTrue,
                 );
-                expect(
-                  bootstrap.playbackEngine.activeNativeClient,
-                  same(client),
-                );
+                expect(bootstrap.playbackEngine.activeNativeClient, same(client));
                 expect(controller.state.errorMessage, isNull);
               } finally {
                 gate.resumeReads();
@@ -416,10 +349,7 @@ void main() {
                 '真实远端读取恢复后原生时钟未继续推进',
               );
               expect(bootstrap.playbackEngine.activeNativeClient, same(client));
-              expect(
-                bootstrap.playbackEngine.mainStreamLease!.leaseToken,
-                lease,
-              );
+              expect(bootstrap.playbackEngine.mainStreamLease!.leaseToken, lease);
               expect(controller.state.errorMessage, isNull);
               interruption = {
                 'blocked_reads': gate.blockedReadCount - beforeBlocked,
@@ -429,15 +359,10 @@ void main() {
                 'same_native_client': true,
                 'same_stream_lease': true,
               };
-              debugPrint(
-                'REAL_WEBDAV_INTERRUPTION=${jsonEncode(interruption)}',
-              );
+              debugPrint('REAL_WEBDAV_INTERRUPTION=${jsonEncode(interruption)}');
             }
             await controller.setPlaying(false);
-            await until(
-              () => client.getPropertyFlag('pause') == true,
-              '关闭前暂停未确认',
-            );
+            await until(() => client.getPropertyFlag('pause') == true, '关闭前暂停未确认');
             final finalPosition = client.getPropertyDouble('time-pos')!;
             expect(controller.state.currentEpisode.id, episode(i));
             expect(controller.state.errorMessage, isNull);
@@ -445,16 +370,11 @@ void main() {
             if (resilience && lap == 0 && i < 2) {
               final paused = i == 0
                   ? client.events.listen((_) {})
-                  : (client as LibMpvSoftwareFrameSource).softwareRenderUpdates
-                        .listen((_) {});
+                  : (client as LibMpvSoftwareFrameSource).softwareRenderUpdates.listen((_) {});
               paused.pause();
               final closing = sessions.closeActiveSession();
               try {
-                expect(
-                  await closing.timeout(const Duration(seconds: 10)),
-                  isTrue,
-                  reason: '暂停订阅时仍应完成原生播放器释放',
-                );
+                expect(await closing.timeout(const Duration(seconds: 10)), isTrue, reason: '暂停订阅时仍应完成原生播放器释放');
                 expect(client.isDisposed, isTrue);
                 expect(bootstrap.playbackEngine.liveNativeClientCount, 0);
               } finally {
@@ -482,9 +402,7 @@ void main() {
             for (final entry in saved.entries) {
               if (entry.key == i) continue;
               expect(
-                records
-                    .findLatestByEpisode(episode(entry.key))!
-                    .positionSeconds,
+                records.findLatestByEpisode(episode(entry.key))!.positionSeconds,
                 entry.value,
                 reason: '其他分集的保存断点不应被当前会话覆盖',
               );
@@ -502,12 +420,9 @@ void main() {
               'saved_position': record.positionSeconds,
               'native_clients_after_close': 0,
               'stream_sessions_after_close': 0,
-              if (resilience && windows)
-                'process_rss_bytes': ProcessInfo.currentRss,
+              if (resilience && windows) 'process_rss_bytes': ProcessInfo.currentRss,
             });
-            debugPrint(
-              'REAL_LOCAL_LIFECYCLE_STEP=${jsonEncode(evidence.last)}',
-            );
+            debugPrint('REAL_LOCAL_LIFECYCLE_STEP=${jsonEncode(evidence.last)}');
           } finally {
             if (sessions.hasActiveSession) {
               await sessions.closeActiveSession();
@@ -520,10 +435,7 @@ void main() {
       expect(evidence.length, videos.length * laps);
       if (resilience) {
         expect(interruption, isNotNull);
-        expect(
-          readGate!.methods.difference({'GET', 'HEAD', 'PROPFIND'}),
-          isEmpty,
-        );
+        expect(readGate!.methods.difference({'GET', 'HEAD', 'PROPFIND'}), isEmpty);
       }
       if (remote) {
         expect(await remoteStats(), remoteBefore);
@@ -538,10 +450,7 @@ void main() {
         'sessions': evidence.length,
         if (resilience) 'interruption': interruption!,
         'elapsed_seconds': watch.elapsedMilliseconds / 1000,
-        if (remote)
-          'source_metadata_unchanged': true
-        else
-          'source_files_unchanged': true,
+        if (remote) 'source_metadata_unchanged': true else 'source_files_unchanged': true,
         'steps': evidence,
       };
       binding.reportData = result;

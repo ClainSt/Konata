@@ -65,8 +65,7 @@ final class LibraryDatabase {
   final IgnoredFolderDao ignoredFolders;
 
   /// 同一已提交快照内统计有效来源与作品，避免为诊断报告解码全库资料。
-  Future<({int sources, int total, int matched, int needsReview})>
-  readLibraryCounts() {
+  Future<({int sources, int total, int matched, int needsReview})> readLibraryCounts() {
     return engine.readCommittedSnapshot(() {
       final row = engine.select(
         'SELECT (SELECT COUNT(*) FROM ${MediaSourcesSchema.table} '
@@ -101,8 +100,7 @@ final class StorageLibraryReadAdapter implements LibraryReadPort {
   final LibraryDatabase _db;
 
   @override
-  Future<WorkSummaryView?> findWorkSummary(WorkId workId) async =>
-      _db.works.findById(workId)?.toSummaryView();
+  Future<WorkSummaryView?> findWorkSummary(WorkId workId) async => _db.works.findById(workId)?.toSummaryView();
 
   @override
   Future<List<WorkSummaryView>> listVisibleWorks() async => <WorkSummaryView>[
@@ -110,10 +108,9 @@ final class StorageLibraryReadAdapter implements LibraryReadPort {
   ];
 
   @override
-  Future<List<EpisodeSummaryView>> listEpisodesForWork(WorkId workId) async =>
-      <EpisodeSummaryView>[
-        for (final ep in _db.episodes.listByWork(workId)) ep.toSummaryView(),
-      ];
+  Future<List<EpisodeSummaryView>> listEpisodesForWork(WorkId workId) async => <EpisodeSummaryView>[
+    for (final ep in _db.episodes.listByWork(workId)) ep.toSummaryView(),
+  ];
 
   @override
   Future<MediaSourceView?> findMediaSource(SourceId sourceId) async =>

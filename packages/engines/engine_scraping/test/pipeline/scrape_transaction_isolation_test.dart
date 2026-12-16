@@ -28,9 +28,7 @@ void main() {
       cache.execute(
         "CREATE TRIGGER fail_cache BEFORE ${clear ? 'DELETE' : 'INSERT'} ON scrape_candidates BEGIN SELECT RAISE(ABORT, '缓存失败'); END;",
       );
-      Future<void> update() => clear
-          ? repo.clearScrapeCandidates('a')
-          : repo.saveScrapeCandidates('a', [candidate]);
+      Future<void> update() => clear ? repo.clearScrapeCandidates('a') : repo.saveScrapeCandidates('a', [candidate]);
       await expectLater(update(), throwsA(anything));
       expect(await reader.getScrapeCandidates('a'), hasLength(1));
       var published = 0;
@@ -61,9 +59,7 @@ void main() {
       );
       var published = 0;
       Future<void> action() async {
-        await repo.upsertWork(
-          _first.copyWith(title: '新标题', logoNegativeMask: 3),
-        );
+        await repo.upsertWork(_first.copyWith(title: '新标题', logoNegativeMask: 3));
         repo.afterCommit(() => published++);
       }
 
@@ -205,10 +201,7 @@ void main() {
     final both = Future.wait([first, second]);
     scheduleMicrotask(release.complete);
     await both;
-    expect(
-      (await repo.getAllWorks()).map((w) => w.id),
-      unorderedEquals(['a', 'b']),
-    );
+    expect((await repo.getAllWorks()).map((w) => w.id), unorderedEquals(['a', 'b']));
     expect(db.bundle.library.engine.changeBus.revision, 2);
   });
 

@@ -36,12 +36,10 @@ class DetailArtworkCandidateImage extends StatefulWidget {
   final FutureOr<void> Function(ui.Image, ImageProvider)? onImageResolved;
 
   @override
-  State<DetailArtworkCandidateImage> createState() =>
-      _DetailArtworkCandidateImageState();
+  State<DetailArtworkCandidateImage> createState() => _DetailArtworkCandidateImageState();
 }
 
-class _DetailArtworkCandidateImageState
-    extends State<DetailArtworkCandidateImage> {
+class _DetailArtworkCandidateImageState extends State<DetailArtworkCandidateImage> {
   int _retryEpoch = 0;
 
   @override
@@ -72,8 +70,7 @@ class _DetailArtworkCandidateImageState
         ? switch (error.kind) {
             KonataManagedImageFailureKind.emptyAddress => '图片地址为空',
             KonataManagedImageFailureKind.emptyBytes => '图片字节为空',
-            KonataManagedImageFailureKind.decode =>
-              error.fromMemoryCache ? '缓存图片解码失败' : '图片解码失败',
+            KonataManagedImageFailureKind.decode => error.fromMemoryCache ? '缓存图片解码失败' : '图片解码失败',
           }
         : '图片加载失败';
     final cacheReason = error is ArtworkFetchFailure
@@ -91,31 +88,27 @@ class _DetailArtworkCandidateImageState
     );
   }
 
-  DetailManagedImage _image(String path, ImageErrorWidgetBuilder onError) =>
-      DetailManagedImage(
-        path,
-        key: ValueKey('${widget.keyPrefix}_${path}_$_retryEpoch'),
-        retryEpoch: _retryEpoch,
-        loader: widget.loader,
-        owner: widget.owner,
-        artwork: widget.artwork,
-        decodeWidth: widget.decodeWidth,
-        fit: widget.fit,
-        onImageResolved: widget.onImageResolved,
-        errorBuilder: onError,
-      );
+  DetailManagedImage _image(String path, ImageErrorWidgetBuilder onError) => DetailManagedImage(
+    path,
+    key: ValueKey('${widget.keyPrefix}_${path}_$_retryEpoch'),
+    retryEpoch: _retryEpoch,
+    loader: widget.loader,
+    owner: widget.owner,
+    artwork: widget.artwork,
+    decodeWidth: widget.decodeWidth,
+    fit: widget.fit,
+    onImageResolved: widget.onImageResolved,
+    errorBuilder: onError,
+  );
 
   @override
   Widget build(BuildContext context) {
     final original = widget.originalPath?.trim();
     return _image(widget.previewPath, (context, error, stackTrace) {
-      if (error is ArtworkFetchFailure &&
-          error.kind == ArtworkFetchFailureKind.cancelled) {
+      if (error is ArtworkFetchFailure && error.kind == ArtworkFetchFailureKind.cancelled) {
         return _failure(context, error, stackTrace);
       }
-      if (original != null &&
-          original.isNotEmpty &&
-          original != widget.previewPath.trim()) {
+      if (original != null && original.isNotEmpty && original != widget.previewPath.trim()) {
         return _image(original, _failure);
       }
       return _failure(context, error, stackTrace);

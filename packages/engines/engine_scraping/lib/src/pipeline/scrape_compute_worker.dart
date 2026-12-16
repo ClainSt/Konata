@@ -22,8 +22,7 @@ class ScrapeComputeWorker {
   final bool useIsolate;
 
   /// 开启可复用的计算会话；调用方需在扫描结束的 `finally` 块中调用 [ScrapeComputeSession.dispose]。
-  ScrapeComputeSession openSession() =>
-      ScrapeComputeSession(useIsolate: useIsolate);
+  ScrapeComputeSession openSession() => ScrapeComputeSession(useIsolate: useIsolate);
 
   /// 在后台 Isolate 中执行目录抗碎裂归拢、多作品合集拆簇与槽位预解析。
   Future<List<GroupedWorkFolder>> groupFiles({
@@ -55,32 +54,17 @@ class ScrapeComputeWorker {
   }
 
   /// 在后台 Isolate 中执行 Bangumi 候选多维打分。
-  Future<({
-    MatchTier tier,
-    ScoredBangumiCandidate? best,
-    List<ScoredBangumiCandidate> topCandidates,
-  })>
-  evaluateBangumiMatch(
-    GroupedWorkFolder folder,
-    List<BangumiSubjectCandidate> candidates,
-  ) async {
+  Future<({MatchTier tier, ScoredBangumiCandidate? best, List<ScoredBangumiCandidate> topCandidates})>
+  evaluateBangumiMatch(GroupedWorkFolder folder, List<BangumiSubjectCandidate> candidates) async {
     final groups = await ReleaseGroups.prepare();
     if (!useIsolate) {
       final res = rules.evaluateBangumiMatch(folder, candidates);
-      return (
-        tier: res.tier,
-        best: res.best,
-        topCandidates: res.topCandidates,
-      );
+      return (tier: res.tier, best: res.best, topCandidates: res.topCandidates);
     }
     return Isolate.run(() {
       ReleaseGroups.usePrepared(groups);
       final res = rules.evaluateBangumiMatch(folder, candidates);
-      return (
-        tier: res.tier,
-        best: res.best,
-        topCandidates: res.topCandidates,
-      );
+      return (tier: res.tier, best: res.best, topCandidates: res.topCandidates);
     });
   }
 
@@ -95,22 +79,12 @@ class ScrapeComputeWorker {
     final activeMapping = mappingIndex ?? BangumiTmdbIndex.bundledSnapshot?.index;
     if (!useIsolate) {
       return Future.value(
-        rules.evaluateMatch(
-          folder,
-          candidates,
-          bangumiCandidates: bangumiCandidates,
-          mappingIndex: activeMapping,
-        ),
+        rules.evaluateMatch(folder, candidates, bangumiCandidates: bangumiCandidates, mappingIndex: activeMapping),
       );
     }
     return Isolate.run(() {
       ReleaseGroups.usePrepared(groups);
-      return rules.evaluateMatch(
-        folder,
-        candidates,
-        bangumiCandidates: bangumiCandidates,
-        mappingIndex: activeMapping,
-      );
+      return rules.evaluateMatch(folder, candidates, bangumiCandidates: bangumiCandidates, mappingIndex: activeMapping);
     });
   }
 }
@@ -164,32 +138,15 @@ class ScrapeComputeSession implements ScrapeComputeWorker {
   }
 
   @override
-  Future<({
-    MatchTier tier,
-    ScoredBangumiCandidate? best,
-    List<ScoredBangumiCandidate> topCandidates,
-  })>
-  evaluateBangumiMatch(
-    GroupedWorkFolder folder,
-    List<BangumiSubjectCandidate> candidates,
-  ) async {
+  Future<({MatchTier tier, ScoredBangumiCandidate? best, List<ScoredBangumiCandidate> topCandidates})>
+  evaluateBangumiMatch(GroupedWorkFolder folder, List<BangumiSubjectCandidate> candidates) async {
     if (!useIsolate) {
       await ReleaseGroups.prepare();
       final res = rules.evaluateBangumiMatch(folder, candidates);
-      return (
-        tier: res.tier,
-        best: res.best,
-        topCandidates: res.topCandidates,
-      );
+      return (tier: res.tier, best: res.best, topCandidates: res.topCandidates);
     }
-    final res = await _dispatch(
-      _EvalBangumiTask(folder: folder, candidates: candidates),
-    );
-    return res as ({
-      MatchTier tier,
-      ScoredBangumiCandidate? best,
-      List<ScoredBangumiCandidate> topCandidates,
-    });
+    final res = await _dispatch(_EvalBangumiTask(folder: folder, candidates: candidates));
+    return res as ({MatchTier tier, ScoredBangumiCandidate? best, List<ScoredBangumiCandidate> topCandidates});
   }
 
   @override
@@ -202,12 +159,7 @@ class ScrapeComputeSession implements ScrapeComputeWorker {
     final activeMapping = mappingIndex ?? BangumiTmdbIndex.bundledSnapshot?.index;
     if (!useIsolate) {
       await ReleaseGroups.prepare();
-      return rules.evaluateMatch(
-        folder,
-        candidates,
-        bangumiCandidates: bangumiCandidates,
-        mappingIndex: activeMapping,
-      );
+      return rules.evaluateMatch(folder, candidates, bangumiCandidates: bangumiCandidates, mappingIndex: activeMapping);
     }
     final res = await _dispatch(
       _EvalMatchTask(
@@ -258,38 +210,40 @@ class ScrapeComputeSession implements ScrapeComputeWorker {
       }
     });
 
-    Isolate.spawn(
-      _persistentWorkerMain,
-      (handshake: handshakePort.sendPort, reply: responsePort.sendPort, groups: groups),
-      debugName: 'konata_scrape_compute',
-    ).then((iso) async {
-      _isolate = iso;
-      final workerSendPort = await handshakePort.first as SendPort;
-      handshakePort.close();
-      if (identical(_handshakePort, handshakePort)) {
-        _handshakePort = null;
-      }
-      if (_disposed) {
-        iso.kill(priority: Isolate.immediate);
-        if (!startCompleter.isCompleted) {
-          startCompleter.completeError(StateError('计算会话已释放'));
-        }
-        return;
-      }
-      _workerPort = workerSendPort;
-      if (!startCompleter.isCompleted) {
-        startCompleter.complete(workerSendPort);
-      }
-    }).catchError((Object error, StackTrace stackTrace) {
-      handshakePort.close();
-      if (identical(_handshakePort, handshakePort)) {
-        _handshakePort = null;
-      }
-      _starting = null;
-      if (!startCompleter.isCompleted) {
-        startCompleter.completeError(error, stackTrace);
-      }
-    });
+    Isolate.spawn(_persistentWorkerMain, (
+          handshake: handshakePort.sendPort,
+          reply: responsePort.sendPort,
+          groups: groups,
+        ), debugName: 'konata_scrape_compute')
+        .then((iso) async {
+          _isolate = iso;
+          final workerSendPort = await handshakePort.first as SendPort;
+          handshakePort.close();
+          if (identical(_handshakePort, handshakePort)) {
+            _handshakePort = null;
+          }
+          if (_disposed) {
+            iso.kill(priority: Isolate.immediate);
+            if (!startCompleter.isCompleted) {
+              startCompleter.completeError(StateError('计算会话已释放'));
+            }
+            return;
+          }
+          _workerPort = workerSendPort;
+          if (!startCompleter.isCompleted) {
+            startCompleter.complete(workerSendPort);
+          }
+        })
+        .catchError((Object error, StackTrace stackTrace) {
+          handshakePort.close();
+          if (identical(_handshakePort, handshakePort)) {
+            _handshakePort = null;
+          }
+          _starting = null;
+          if (!startCompleter.isCompleted) {
+            startCompleter.completeError(error, stackTrace);
+          }
+        });
 
     return startCompleter.future;
   }
@@ -370,15 +324,8 @@ Object? _executeTaskSync(_ComputeTask task) {
         localCoverByFolder: task.localCoverByFolder,
       );
     case _EvalBangumiTask():
-      final res = rules.evaluateBangumiMatch(
-        task.folder,
-        task.candidates,
-      );
-      return (
-        tier: res.tier,
-        best: res.best,
-        topCandidates: res.topCandidates,
-      );
+      final res = rules.evaluateBangumiMatch(task.folder, task.candidates);
+      return (tier: res.tier, best: res.best, topCandidates: res.topCandidates);
     case _EvalMatchTask():
       return rules.evaluateMatch(
         task.folder,
@@ -389,9 +336,7 @@ Object? _executeTaskSync(_ComputeTask task) {
   }
 }
 
-void _persistentWorkerMain(
-  ({SendPort handshake, SendPort reply, Uint8List groups}) ports,
-) {
+void _persistentWorkerMain(({SendPort handshake, SendPort reply, Uint8List groups}) ports) {
   ReleaseGroups.usePrepared(ports.groups);
   final inbox = ReceivePort();
   ports.handshake.send(inbox.sendPort);
@@ -408,11 +353,7 @@ void _persistentWorkerMain(
       try {
         ports.reply.send((id: message.id, value: null, error: error));
       } catch (_) {
-        ports.reply.send((
-          id: message.id,
-          value: null,
-          error: StateError(error.toString()),
-        ));
+        ports.reply.send((id: message.id, value: null, error: StateError(error.toString())));
       }
     }
   });

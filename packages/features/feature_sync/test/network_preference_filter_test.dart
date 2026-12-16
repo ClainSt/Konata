@@ -70,19 +70,11 @@ void main() {
         },
       );
       final plan = override
-          ? slice.planOverwrite(
-              local: local,
-              remote: remote,
-              localDeviceId: 'local',
-            )
+          ? slice.planOverwrite(local: local, remote: remote, localDeviceId: 'local')
           : slice.planMerge(local: local, remote: remote);
       db.userState.engine.runTransaction((tx) {
         slice.applyMergePlan(
-          DatabaseBundleSyncTransactionContext(
-            localDeviceId: 'local',
-            appliedAtMs: 300,
-            userStateTx: tx,
-          ),
+          DatabaseBundleSyncTransactionContext(localDeviceId: 'local', appliedAtMs: 300, userStateTx: tx),
           plan,
         );
       });

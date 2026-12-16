@@ -55,9 +55,7 @@ void main() {
 
       // 第二次切换备用镜像且打乱 Query 顺序、更换密钥，必须 100% 命中同一本地缓存。
       final r2 = await vcr.get(
-        Uri.parse(
-          'https://api.tmdb.org/3/tv/100565?append_to_response=images&api_key=ANOTHER_KEY&language=zh-CN',
-        ),
+        Uri.parse('https://api.tmdb.org/3/tv/100565?append_to_response=images&api_key=ANOTHER_KEY&language=zh-CN'),
       );
       expect(r2.statusCode, 200);
       expect(upstreamHits, 1);
@@ -78,10 +76,7 @@ void main() {
       expect(kRelay.sha256Hex, kDirect.sha256Hex);
 
       // 遍历落盘缓存文件，确保绝无任何明文密钥残留。
-      final cachedFiles = tempDir
-          .listSync(recursive: true)
-          .whereType<File>()
-          .toList();
+      final cachedFiles = tempDir.listSync(recursive: true).whereType<File>().toList();
       expect(cachedFiles, hasLength(1));
       final rawDisk = cachedFiles.single.readAsStringSync();
       expect(rawDisk, isNot(contains(secretTmdbKey)));
@@ -101,16 +96,8 @@ void main() {
       addTearDown(vcr.close);
 
       await expectLater(
-        () => vcr.get(
-          Uri.parse('https://api.themoviedb.org/3/search/tv?query=86'),
-        ),
-        throwsA(
-          isA<EvalKeyRequiredException>().having(
-            (e) => e.service,
-            'service',
-            'tmdb',
-          ),
-        ),
+        () => vcr.get(Uri.parse('https://api.themoviedb.org/3/search/tv?query=86')),
+        throwsA(isA<EvalKeyRequiredException>().having((e) => e.service, 'service', 'tmdb')),
       );
       expect(upstreamHits, 0);
     });
@@ -122,32 +109,18 @@ void main() {
         if (req.url.host.contains('themoviedb')) {
           tmdbAttempts++;
           if (tmdbAttempts == 1) {
-            return http.Response(
-              '{"status_message":"rate limited"}',
-              429,
-              headers: const {'retry-after': '1'},
-            );
+            return http.Response('{"status_message":"rate limited"}', 429, headers: const {'retry-after': '1'});
           }
           return http.Response('{"id":129}', 200);
         }
         fanartAttempts++;
-        return http.Response(
-          'Error 1027 quota_exceeded',
-          429,
-          headers: const {'content-type': 'text/plain'},
-        );
+        return http.Response('Error 1027 quota_exceeded', 429, headers: const {'content-type': 'text/plain'});
       });
 
-      final vcr = EvalVcrHttpClient(
-        inner: mockInner,
-        cacheDir: tempDir,
-        maxRetries: 2,
-      );
+      final vcr = EvalVcrHttpClient(inner: mockInner, cacheDir: tempDir, maxRetries: 2);
       addTearDown(vcr.close);
 
-      final ok = await vcr.get(
-        Uri.parse('https://api.themoviedb.org/3/movie/129?api_key=TESTKEY123'),
-      );
+      final ok = await vcr.get(Uri.parse('https://api.themoviedb.org/3/movie/129?api_key=TESTKEY123'));
       expect(ok.statusCode, 200);
       expect(tmdbAttempts, 2);
       expect(vcr.stats.of('tmdb').http429Count, 1);
@@ -177,32 +150,21 @@ void main() {
               },
             ],
             'showbackground': [
-              {
-                'id': '2',
-                'url':
-                    'https://assets.fanart.tv/fanart/tv/424536/showbackground/clean.jpg',
-                'likes': '8',
-              },
+              {'id': '2', 'url': 'https://assets.fanart.tv/fanart/tv/424536/showbackground/clean.jpg', 'likes': '8'},
             ],
           }),
           200,
         );
       });
       final tmdbHttp = TmdbHttpClient(
-        config: const TmdbNetworkConfig(
-          fanartApiKeyOverride: 'custom_fanart_key_123456',
-          fanartBackupApiBase: '',
-        ),
+        config: const TmdbNetworkConfig(fanartApiKeyOverride: 'custom_fanart_key_123456', fanartBackupApiBase: ''),
         httpClient: mockHttp,
         scheduler: PriorityHttpScheduler(maxRetries: 0),
       );
       addTearDown(tmdbHttp.close);
 
       final enricher = ScrapeArtworkEnricher(
-        fanartService: FanartService(
-          httpClient: tmdbHttp,
-          artworkCache: FanartArtworkCache(),
-        ),
+        fanartService: FanartService(httpClient: tmdbHttp, artworkCache: FanartArtworkCache()),
       );
 
       const detail = TmdbWorkDetail(
@@ -213,21 +175,8 @@ void main() {
         posterPath: '/poster.jpg',
         backdropPath: '/bg720.jpg',
         logoPath: '/en_logo.png',
-        candidateBackdrops: [
-          TmdbArtworkImage(
-            filePath: '/bg720.jpg',
-            width: 1280,
-            height: 720,
-            isoLanguage: null,
-          ),
-        ],
-        candidateLogos: [
-          TmdbArtworkImage(
-            filePath: '/en_logo.png',
-            isoLanguage: 'en',
-            width: 800,
-          ),
-        ],
+        candidateBackdrops: [TmdbArtworkImage(filePath: '/bg720.jpg', width: 1280, height: 720, isoLanguage: null)],
+        candidateLogos: [TmdbArtworkImage(filePath: '/en_logo.png', isoLanguage: 'en', width: 800)],
         imagesLoaded: true,
       );
 
@@ -251,33 +200,21 @@ void main() {
 
     test('通路 B 经 KTBM v2 离线映射反查 tvdbId 补全 Fanart 整包并拦截 0 正片纯特典目录', () async {
       final v2Bytes = BangumiTmdbIndex.encode(
-        const [
-          BangumiTmdbRecord(
-            bangumiId: 400602,
-            type: TmdbMediaType.tv,
-            tmdbId: 209867,
-            season: 1,
-            tvdbId: 424536,
-          ),
-        ],
+        const [BangumiTmdbRecord(bangumiId: 400602, type: TmdbMediaType.tv, tmdbId: 209867, season: 1, tvdbId: 424536)],
         snapshotDateYyyymmdd: 20261121,
         formatVersionOverride: BangumiTmdbIndex.formatVersionV2,
       );
       final v2Index = BangumiTmdbIndex.fromBytes(v2Bytes);
 
       final tmdbHttp = TmdbHttpClient(
-        config: const TmdbNetworkConfig(
-          fanartApiKeyOverride: 'custom_fanart_key_123456',
-          fanartBackupApiBase: '',
-        ),
+        config: const TmdbNetworkConfig(fanartApiKeyOverride: 'custom_fanart_key_123456', fanartBackupApiBase: ''),
         httpClient: MockClient((_) async {
           return http.Response(
             jsonEncode({
               'tvposter': [
                 {
                   'id': 'p1',
-                  'url':
-                      'https://assets.fanart.tv/fanart/tv/424536/tvposter/main.jpg',
+                  'url': 'https://assets.fanart.tv/fanart/tv/424536/tvposter/main.jpg',
                   'lang': 'ja',
                   'likes': '5',
                 },
@@ -285,8 +222,7 @@ void main() {
               'hdtvlogo': [
                 {
                   'id': 'l1',
-                  'url':
-                      'https://assets.fanart.tv/fanart/tv/424536/hdtvlogo/zh.png',
+                  'url': 'https://assets.fanart.tv/fanart/tv/424536/hdtvlogo/zh.png',
                   'lang': 'zh',
                   'likes': '9',
                 },
@@ -347,11 +283,7 @@ void main() {
       );
 
       const bgmCandidate = ScoredBangumiCandidate(
-        subject: BangumiSubjectCandidate(
-          id: 400602,
-          name: '某独立OVA',
-          nameCn: '某独立OVA',
-        ),
+        subject: BangumiSubjectCandidate(id: 400602, name: '某独立OVA', nameCn: '某独立OVA'),
         score: 88,
         reasons: ['title_exact'],
       );
@@ -367,9 +299,7 @@ void main() {
       expect(bgmWall.coverSource, 'fanart');
       expect(bgmWall.fanartLogo, contains('/hdtvlogo/zh.png'));
 
-      final blockedCover = await enricher.evaluateCoverFallback(
-        folder: pureExtraFolder,
-      );
+      final blockedCover = await enricher.evaluateCoverFallback(folder: pureExtraFolder);
       expect(blockedCover.canPromote, isFalse);
     });
   });
@@ -521,32 +451,20 @@ void main() {
           'G002': {'passed': false, 'actualTmdb': 'tv:111'},
         },
       };
-      final md = EvalScorerAndReporter.renderDiffMarkdown(
-        report: report,
-        baselineJson: fakeBaseline,
-      );
+      final md = EvalScorerAndReporter.renderDiffMarkdown(report: report, baselineJson: fakeBaseline);
       expect(md, contains('退化项（原对现错：1）'));
       expect(md, contains('修复项（原错现对：1）'));
       expect(md, contains('Fanart 跨源升级'));
 
-      final failedFile = File(
-        '${tempDir.path}${Platform.pathSeparator}failed_keys.json',
-      );
-      EvalScorerAndReporter.writeFailedKeys(
-        file: failedFile,
-        report: report,
-        baselineJson: fakeBaseline,
-      );
-      final failedJson =
-          jsonDecode(failedFile.readAsStringSync()) as Map<String, Object?>;
+      final failedFile = File('${tempDir.path}${Platform.pathSeparator}failed_keys.json');
+      EvalScorerAndReporter.writeFailedKeys(file: failedFile, report: report, baselineJson: fakeBaseline);
+      final failedJson = jsonDecode(failedFile.readAsStringSync()) as Map<String, Object?>;
       expect(failedJson['failedPhysicalRoots'], ['Anime/86']);
       expect(failedJson['recentlyFixedRoots'], ['Anime/SampleExtras']);
     });
 
     test('纯 Dart CLI 端到端冒烟：parse-only -> init-golden -> golden(缺密返回42) -> accept-baseline', () async {
-      final manifest = File(
-        '${tempDir.path}${Platform.pathSeparator}corpus_manifest.tsv',
-      );
+      final manifest = File('${tempDir.path}${Platform.pathSeparator}corpus_manifest.tsv');
       manifest.writeAsStringSync(
         [
           '2021/86 -不存在的战区-/01.mkv\t1200000000',
@@ -561,87 +479,58 @@ void main() {
       );
 
       // 同时验证 groupListing 在 detectLocalCovers=true 时能透传本地目录封面。
-      final localGrouped = await groupListing(
-        manifest.path,
-        detectLocalCovers: true,
-      );
-      expect(
-        localGrouped.groups.any(
-          (g) => (g.localPosterPath ?? '').endsWith('poster.jpg'),
-        ),
-        isTrue,
-      );
+      final localGrouped = await groupListing(manifest.path, detectLocalCovers: true);
+      expect(localGrouped.groups.any((g) => (g.localPosterPath ?? '').endsWith('poster.jpg')), isTrue);
 
       // 预编译单次 Kernel 快照供后续 4 次独立子进程冒烟复用，避免 Dart 3.14 每次 `dart run` 重复触发原生资产构建钩子。
-      final dillPath =
-          '${tempDir.path}${Platform.pathSeparator}eval_scraper.dill';
-      final rCompile = await Process.run(
-        'dart',
-        ['compile', 'kernel', 'tool/eval_scraper.dart', '-o', dillPath],
-        runInShell: Platform.isWindows,
-      );
+      final dillPath = '${tempDir.path}${Platform.pathSeparator}eval_scraper.dill';
+      final rCompile = await Process.run('dart', [
+        'compile',
+        'kernel',
+        'tool/eval_scraper.dart',
+        '-o',
+        dillPath,
+      ], runInShell: Platform.isWindows);
       expect(rCompile.exitCode, 0, reason: '${rCompile.stderr}');
 
-      final rParse = await Process.run(
-        'dart',
-        [
-          dillPath,
-          '--parse-only',
-          '--eval-dir=${tempDir.path}',
-        ],
-        runInShell: Platform.isWindows,
-      );
+      final rParse = await Process.run('dart', [
+        dillPath,
+        '--parse-only',
+        '--eval-dir=${tempDir.path}',
+      ], runInShell: Platform.isWindows);
       expect(rParse.exitCode, 0, reason: '${rParse.stderr}');
       expect(
-        File(
-          '${tempDir.path}${Platform.pathSeparator}runs${Platform.pathSeparator}latest_diff.md',
-        ).existsSync(),
+        File('${tempDir.path}${Platform.pathSeparator}runs${Platform.pathSeparator}latest_diff.md').existsSync(),
         isTrue,
       );
 
-      final rInit = await Process.run(
-        'dart',
-        [
-          dillPath,
-          '--init-golden',
-          '--sample-size=20',
-          '--eval-dir=${tempDir.path}',
-        ],
-        runInShell: Platform.isWindows,
-      );
+      final rInit = await Process.run('dart', [
+        dillPath,
+        '--init-golden',
+        '--sample-size=20',
+        '--eval-dir=${tempDir.path}',
+      ], runInShell: Platform.isWindows);
       expect(rInit.exitCode, 0, reason: '${rInit.stderr}');
-      final goldenFile = File(
-        '${tempDir.path}${Platform.pathSeparator}golden_set.csv',
-      );
+      final goldenFile = File('${tempDir.path}${Platform.pathSeparator}golden_set.csv');
       expect(goldenFile.existsSync(), isTrue);
 
       // 纯离线无缓存运行 golden，必须精准返回退出码 42 以唤醒启动脚本按需弹窗。
-      final rGolden = await Process.run(
-        'dart',
-        [
-          dillPath,
-          '--golden',
-          '--offline',
-          '--eval-dir=${tempDir.path}',
-        ],
-        runInShell: Platform.isWindows,
-      );
+      final rGolden = await Process.run('dart', [
+        dillPath,
+        '--golden',
+        '--offline',
+        '--eval-dir=${tempDir.path}',
+      ], runInShell: Platform.isWindows);
       expect(rGolden.exitCode, 42, reason: '${rGolden.stdout}\n${rGolden.stderr}');
 
-      final rAccept = await Process.run(
-        'dart',
-        [
-          dillPath,
-          '--accept-baseline',
-          '--eval-dir=${tempDir.path}',
-        ],
-        runInShell: Platform.isWindows,
-      );
+      final rAccept = await Process.run('dart', [
+        dillPath,
+        '--accept-baseline',
+        '--eval-dir=${tempDir.path}',
+      ], runInShell: Platform.isWindows);
       expect(rAccept.exitCode, 0, reason: '${rAccept.stderr}');
       expect(
-        File(
-          '${tempDir.path}${Platform.pathSeparator}runs${Platform.pathSeparator}baseline.json',
-        ).existsSync(),
+        File('${tempDir.path}${Platform.pathSeparator}runs${Platform.pathSeparator}baseline.json').existsSync(),
         isTrue,
       );
     }, timeout: const Timeout(Duration(seconds: 90)));

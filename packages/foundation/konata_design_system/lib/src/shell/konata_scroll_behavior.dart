@@ -16,11 +16,7 @@ class KonataScrollBehavior extends MaterialScrollBehavior {
   };
 
   @override
-  Widget buildScrollbar(
-    BuildContext context,
-    Widget child,
-    ScrollableDetails details,
-  ) {
+  Widget buildScrollbar(BuildContext context, Widget child, ScrollableDetails details) {
     return child;
   }
 }

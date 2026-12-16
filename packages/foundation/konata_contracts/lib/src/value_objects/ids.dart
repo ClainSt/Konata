@@ -22,8 +22,7 @@ extension type const WorkId._(String value) {
 /// 逻辑剧集 / 特典强类型主键。
 extension type const EpisodeId._(String value) {
   /// 构造并校验非空剧集标识。
-  factory EpisodeId(String raw) =>
-      EpisodeId._(_requireNonBlankId(raw, 'EpisodeId'));
+  factory EpisodeId(String raw) => EpisodeId._(_requireNonBlankId(raw, 'EpisodeId'));
 
   /// 从已校验存储记录构造常量标识。
   const EpisodeId.trusted(this.value);
@@ -32,8 +31,7 @@ extension type const EpisodeId._(String value) {
 /// 媒体源强类型主键。
 extension type const SourceId._(String value) {
   /// 构造并校验非空媒体源标识。
-  factory SourceId(String raw) =>
-      SourceId._(_requireNonBlankId(raw, 'SourceId'));
+  factory SourceId(String raw) => SourceId._(_requireNonBlankId(raw, 'SourceId'));
 
   /// 从已校验存储记录构造常量标识。
   const SourceId.trusted(this.value);
@@ -42,8 +40,7 @@ extension type const SourceId._(String value) {
 /// 系列（Series）编组强类型主键。
 extension type const SeriesGroupId._(String value) {
   /// 构造并校验非空系列标识。
-  factory SeriesGroupId(String raw) =>
-      SeriesGroupId._(_requireNonBlankId(raw, 'SeriesGroupId'));
+  factory SeriesGroupId(String raw) => SeriesGroupId._(_requireNonBlankId(raw, 'SeriesGroupId'));
 
   /// 从已校验存储记录构造常量标识。
   const SeriesGroupId.trusted(this.value);
@@ -52,8 +49,7 @@ extension type const SeriesGroupId._(String value) {
 /// 物理媒体文件版本强类型主键。
 extension type const VariantId._(String value) {
   /// 构造并校验非空物理版本标识。
-  factory VariantId(String raw) =>
-      VariantId._(_requireNonBlankId(raw, 'VariantId'));
+  factory VariantId(String raw) => VariantId._(_requireNonBlankId(raw, 'VariantId'));
 
   /// 从已校验存储记录构造常量标识。
   const VariantId.trusted(this.value);

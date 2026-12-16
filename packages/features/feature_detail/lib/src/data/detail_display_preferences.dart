@@ -24,10 +24,8 @@ class DetailDisplayPreferences {
   static const String _keyShowCdTab = 'showCdTab';
   static const String _keyShowScanTab = 'showScanTab';
   static const String _keyShowMainHeroBackdrop = 'showMainHeroBackdrop';
-  static const String _keyShowEpisodeStillThumbnails =
-      'showEpisodeStillThumbnails';
-  static const String _keyShowOriginalSubtitlesOnCards =
-      'showOriginalSubtitlesOnCards';
+  static const String _keyShowEpisodeStillThumbnails = 'showEpisodeStillThumbnails';
+  static const String _keyShowOriginalSubtitlesOnCards = 'showOriginalSubtitlesOnCards';
   static const String _keyAutoSilentWarmup = 'autoSilentWarmup';
 
   static const Set<String> _knownKeys = <String>{
@@ -78,11 +76,7 @@ class DetailDisplayPreferences {
 
   /// 应用显示偏好，保留作品可见性过滤后的其他扩展标签。
   List<DetailTabContribution> filterTabs(List<DetailTabContribution> tabs) =>
-      showScanTab
-      ? tabs
-      : tabs
-            .where((tab) => tab.kind != DetailTabKind.scan)
-            .toList(growable: false);
+      showScanTab ? tabs : tabs.where((tab) => tab.kind != DetailTabKind.scan).toList(growable: false);
 
   /// 返回更新指定展示开关后的新偏好实例。
   DetailDisplayPreferences copyWith({
@@ -104,26 +98,23 @@ class DetailDisplayPreferences {
       showCdTab: showCdTab ?? this.showCdTab,
       showScanTab: showScanTab ?? this.showScanTab,
       showMainHeroBackdrop: showMainHeroBackdrop ?? this.showMainHeroBackdrop,
-      showEpisodeStillThumbnails:
-          showEpisodeStillThumbnails ?? this.showEpisodeStillThumbnails,
-      showOriginalSubtitlesOnCards:
-          showOriginalSubtitlesOnCards ?? this.showOriginalSubtitlesOnCards,
+      showEpisodeStillThumbnails: showEpisodeStillThumbnails ?? this.showEpisodeStillThumbnails,
+      showOriginalSubtitlesOnCards: showOriginalSubtitlesOnCards ?? this.showOriginalSubtitlesOnCards,
       autoSilentWarmup: autoSilentWarmup ?? this.autoSilentWarmup,
       extraFields: extraFields ?? this.extraFields,
     );
   }
 
   /// 绑定到统一设置系统的分命名空间类型化切片（跨端便携同步）。
-  static const TypedPrefsSlice<DetailDisplayPreferences> prefsSlice =
-      TypedPrefsSlice<DetailDisplayPreferences>(
-        namespace: 'feature_detail.display',
-        schemaVersion: 1,
-        syncPolicy: SyncPolicy.portable,
-        mergeByField: true,
-        defaultValue: DetailDisplayPreferences(),
-        encode: encodeJson,
-        decode: decodeJson,
-      );
+  static const TypedPrefsSlice<DetailDisplayPreferences> prefsSlice = TypedPrefsSlice<DetailDisplayPreferences>(
+    namespace: 'feature_detail.display',
+    schemaVersion: 1,
+    syncPolicy: SyncPolicy.portable,
+    mergeByField: true,
+    defaultValue: DetailDisplayPreferences(),
+    encode: encodeJson,
+    decode: decodeJson,
+  );
 
   static const _legacyKeys = <String, String>{
     'konata.detail.show_title_text': _keyShowTitleText,
@@ -135,15 +126,14 @@ class DetailDisplayPreferences {
   };
 
   /// 旧版详情展示字段由详情模块认领，保持旧字段缺省语义。
-  static final legacyPreferenceMigration =
-      LegacyPreferenceMigrationContribution(
-        namespace: prefsSlice.namespace,
-        schemaVersion: prefsSlice.schemaVersion,
-        syncPolicy: prefsSlice.syncPolicy,
-        section: LegacyPreferenceSection.flat,
-        keys: _legacyKeys.keys.toSet(),
-        migrate: _migrateLegacyPreferences,
-      );
+  static final legacyPreferenceMigration = LegacyPreferenceMigrationContribution(
+    namespace: prefsSlice.namespace,
+    schemaVersion: prefsSlice.schemaVersion,
+    syncPolicy: prefsSlice.syncPolicy,
+    section: LegacyPreferenceSection.flat,
+    keys: _legacyKeys.keys.toSet(),
+    migrate: _migrateLegacyPreferences,
+  );
 
   static Map<String, Object?>? _migrateLegacyPreferences(
     Map<String, Object?> values,
@@ -160,8 +150,7 @@ class DetailDisplayPreferences {
       imported[entry.value] = value;
     }
     if (imported.isEmpty) return null;
-    if (previousSchemaVersion != null &&
-        previousSchemaVersion != prefsSlice.schemaVersion) {
+    if (previousSchemaVersion != null && previousSchemaVersion != prefsSlice.schemaVersion) {
       throw FormatException('新版偏好结构版本未知，无法安全迁移 ${prefsSlice.namespace}');
     }
     final defaults = encodeJson(prefsSlice.defaultValue);
@@ -170,14 +159,10 @@ class DetailDisplayPreferences {
       ...?previous,
       ...imported,
     };
-    if (imported.containsKey(_keyShowTitleText) ||
-        imported.containsKey(_keyShowTitleLogo)) {
+    if (imported.containsKey(_keyShowTitleText) || imported.containsKey(_keyShowTitleLogo)) {
       final bool logo;
-      if (imported.containsKey(_keyShowTitleLogo) &&
-          imported.containsKey(_keyShowTitleText)) {
-        logo =
-            imported[_keyShowTitleLogo] != false ||
-            imported[_keyShowTitleText] == false;
+      if (imported.containsKey(_keyShowTitleLogo) && imported.containsKey(_keyShowTitleText)) {
+        logo = imported[_keyShowTitleLogo] != false || imported[_keyShowTitleText] == false;
       } else if (imported.containsKey(_keyShowTitleLogo)) {
         logo = imported[_keyShowTitleLogo] == true;
       } else {
@@ -190,26 +175,22 @@ class DetailDisplayPreferences {
   }
 
   /// 序列化为 `ScopedPrefsStore` 兼容字典载荷（完整保留 10 个共享键与未知扩展字段）。
-  static Map<String, Object?> encodeJson(DetailDisplayPreferences value) =>
-      <String, Object?>{
-        ...value.extraFields,
-        _keyShowTitleText: value.showTitleText,
-        _keyShowTitleLogo: value.showTitleLogo,
-        _keyShowOverview: value.showOverview,
-        _keyShowRawVideoFilename: value.showRawVideoFilename,
-        _keyShowCdTab: value.showCdTab,
-        _keyShowScanTab: value.showScanTab,
-        _keyShowMainHeroBackdrop: value.showMainHeroBackdrop,
-        _keyShowEpisodeStillThumbnails: value.showEpisodeStillThumbnails,
-        _keyShowOriginalSubtitlesOnCards: value.showOriginalSubtitlesOnCards,
-        _keyAutoSilentWarmup: value.autoSilentWarmup,
-      };
+  static Map<String, Object?> encodeJson(DetailDisplayPreferences value) => <String, Object?>{
+    ...value.extraFields,
+    _keyShowTitleText: value.showTitleText,
+    _keyShowTitleLogo: value.showTitleLogo,
+    _keyShowOverview: value.showOverview,
+    _keyShowRawVideoFilename: value.showRawVideoFilename,
+    _keyShowCdTab: value.showCdTab,
+    _keyShowScanTab: value.showScanTab,
+    _keyShowMainHeroBackdrop: value.showMainHeroBackdrop,
+    _keyShowEpisodeStillThumbnails: value.showEpisodeStillThumbnails,
+    _keyShowOriginalSubtitlesOnCards: value.showOriginalSubtitlesOnCards,
+    _keyAutoSilentWarmup: value.autoSilentWarmup,
+  };
 
   /// 从共享字典载荷反序列化展示偏好，兼容缺省字段与未来版本字段保留。
-  static DetailDisplayPreferences decodeJson(
-    Map<String, Object?> raw,
-    int schemaVersion,
-  ) {
+  static DetailDisplayPreferences decodeJson(Map<String, Object?> raw, int schemaVersion) {
     final extras = <String, Object?>{};
     for (final entry in raw.entries) {
       if (!_knownKeys.contains(entry.key)) {
@@ -218,31 +199,16 @@ class DetailDisplayPreferences {
     }
     return DetailDisplayPreferences(
       // 旧版双选或全不选均归一为徽标优先；保留明确的文字模式。
-      showTitleLogo:
-          raw[_keyShowTitleLogo] != false || raw[_keyShowTitleText] == false,
+      showTitleLogo: raw[_keyShowTitleLogo] != false || raw[_keyShowTitleText] == false,
       showOverview: _readBool(raw[_keyShowOverview], fallback: true),
-      showRawVideoFilename: _readBool(
-        raw[_keyShowRawVideoFilename],
-        fallback: true,
-      ),
+      showRawVideoFilename: _readBool(raw[_keyShowRawVideoFilename], fallback: true),
       showCdTab: _readBool(raw[_keyShowCdTab], fallback: true),
       showScanTab: _readBool(raw[_keyShowScanTab], fallback: true),
-      showMainHeroBackdrop: _readBool(
-        raw[_keyShowMainHeroBackdrop],
-        fallback: true,
-      ),
-      showEpisodeStillThumbnails: _readBool(
-        raw[_keyShowEpisodeStillThumbnails],
-        fallback: true,
-      ),
-      showOriginalSubtitlesOnCards: _readBool(
-        raw[_keyShowOriginalSubtitlesOnCards],
-        fallback: true,
-      ),
+      showMainHeroBackdrop: _readBool(raw[_keyShowMainHeroBackdrop], fallback: true),
+      showEpisodeStillThumbnails: _readBool(raw[_keyShowEpisodeStillThumbnails], fallback: true),
+      showOriginalSubtitlesOnCards: _readBool(raw[_keyShowOriginalSubtitlesOnCards], fallback: true),
       autoSilentWarmup: _readBool(raw[_keyAutoSilentWarmup], fallback: true),
-      extraFields: extras.isEmpty
-          ? const <String, Object?>{}
-          : Map<String, Object?>.unmodifiable(extras),
+      extraFields: extras.isEmpty ? const <String, Object?>{} : Map<String, Object?>.unmodifiable(extras),
     );
   }
 
@@ -251,10 +217,7 @@ class DetailDisplayPreferences {
     return fallback;
   }
 
-  static bool _shallowMapEquals(
-    Map<String, Object?> a,
-    Map<String, Object?> b,
-  ) {
+  static bool _shallowMapEquals(Map<String, Object?> a, Map<String, Object?> b) {
     if (identical(a, b)) return true;
     if (a.length != b.length) return false;
     for (final entry in a.entries) {
@@ -293,9 +256,7 @@ class DetailDisplayPreferences {
     showEpisodeStillThumbnails,
     showOriginalSubtitlesOnCards,
     autoSilentWarmup,
-    Object.hashAllUnordered(
-      extraFields.entries.map((e) => Object.hash(e.key, e.value)),
-    ),
+    Object.hashAllUnordered(extraFields.entries.map((e) => Object.hash(e.key, e.value))),
   );
 }
 
@@ -307,49 +268,38 @@ final class DetailDisplayPreferencesStore {
   final ScopedPrefsStore _scopedPrefs;
 
   /// 读取当前展示偏好快照。
-  DetailDisplayPreferences read() =>
-      _scopedPrefs.read(DetailDisplayPreferences.prefsSlice);
+  DetailDisplayPreferences read() => _scopedPrefs.read(DetailDisplayPreferences.prefsSlice);
 
   /// 监听详情页展示偏好实时变化。
-  Stream<DetailDisplayPreferences> watch() =>
-      _scopedPrefs.watch(DetailDisplayPreferences.prefsSlice);
+  Stream<DetailDisplayPreferences> watch() => _scopedPrefs.watch(DetailDisplayPreferences.prefsSlice);
 
   /// 覆写保存完整的展示偏好快照。
-  void write(DetailDisplayPreferences next) =>
-      _scopedPrefs.write(DetailDisplayPreferences.prefsSlice, next);
+  void write(DetailDisplayPreferences next) => _scopedPrefs.write(DetailDisplayPreferences.prefsSlice, next);
 
   /// 更新是否显示标题徽标（ClearLogo）。
-  void setShowTitleLogo(bool enabled) =>
-      write(read().copyWith(showTitleLogo: enabled));
+  void setShowTitleLogo(bool enabled) => write(read().copyWith(showTitleLogo: enabled));
 
   /// 更新是否显示作品简介正文。
-  void setShowOverview(bool enabled) =>
-      write(read().copyWith(showOverview: enabled));
+  void setShowOverview(bool enabled) => write(read().copyWith(showOverview: enabled));
 
   /// 更新是否在选集卡显示原始视频文件名。
-  void setShowRawVideoFilename(bool enabled) =>
-      write(read().copyWith(showRawVideoFilename: enabled));
+  void setShowRawVideoFilename(bool enabled) => write(read().copyWith(showRawVideoFilename: enabled));
 
   /// 更新是否显示 `CD` 分类标签。
   void setShowCdTab(bool enabled) => write(read().copyWith(showCdTab: enabled));
 
   /// 更新是否显示 `Scan` 分类标签。
-  void setShowScanTab(bool enabled) =>
-      write(read().copyWith(showScanTab: enabled));
+  void setShowScanTab(bool enabled) => write(read().copyWith(showScanTab: enabled));
 
   /// 更新是否显示宽屏主背景原画。
-  void setShowMainHeroBackdrop(bool enabled) =>
-      write(read().copyWith(showMainHeroBackdrop: enabled));
+  void setShowMainHeroBackdrop(bool enabled) => write(read().copyWith(showMainHeroBackdrop: enabled));
 
   /// 更新是否显示选集剧照缩略图。
-  void setShowEpisodeStillThumbnails(bool enabled) =>
-      write(read().copyWith(showEpisodeStillThumbnails: enabled));
+  void setShowEpisodeStillThumbnails(bool enabled) => write(read().copyWith(showEpisodeStillThumbnails: enabled));
 
   /// 更新是否在卡片上展示原文副标题。
-  void setShowOriginalSubtitlesOnCards(bool enabled) =>
-      write(read().copyWith(showOriginalSubtitlesOnCards: enabled));
+  void setShowOriginalSubtitlesOnCards(bool enabled) => write(read().copyWith(showOriginalSubtitlesOnCards: enabled));
 
   /// 更新是否自动静默预热首帧与剧照缓存。
-  void setAutoSilentWarmup(bool enabled) =>
-      write(read().copyWith(autoSilentWarmup: enabled));
+  void setAutoSilentWarmup(bool enabled) => write(read().copyWith(autoSilentWarmup: enabled));
 }

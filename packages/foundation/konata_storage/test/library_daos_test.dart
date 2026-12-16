@@ -29,20 +29,14 @@ void main() {
       db.works.upsert(WorkRecord(id: second, title: 'A', updatedAtMs: 20));
       await Future<void>.delayed(Duration.zero);
       expect(notifications, 3);
-      expect(db.works.listOrderMetadata(), [
-        (id: first, updatedAtMs: 10),
-        (id: second, updatedAtMs: 20),
-      ]);
+      expect(db.works.listOrderMetadata(), [(id: first, updatedAtMs: 10), (id: second, updatedAtMs: 20)]);
       expect(db.works.listByUpdatedAt().map((r) => r.id), [second, first]);
       db.works.softDelete(second, deletedAtMs: 30);
       await Future<void>.delayed(Duration.zero);
       expect(notifications, 4);
       expect(db.works.listOrderMetadata(), [(id: first, updatedAtMs: 10)]);
       expect(db.works.listByUpdatedAt().map((r) => r.id), [first]);
-      expect(db.works.listAllWithTombstones().map((r) => r.id), [
-        second,
-        first,
-      ]);
+      expect(db.works.listAllWithTombstones().map((r) => r.id), [second, first]);
     });
 
     test('MediaSourceDao 支持增删改、响应式监听与软删除墓碑', () async {
@@ -73,11 +67,7 @@ void main() {
       expect(emitted, equals(<int>[0, 1]));
       expect(db.mediaSources.findById(srcId)?.label, '本地番剧库');
 
-      db.mediaSources.softDelete(
-        srcId,
-        deletedAtMs: 200,
-        sourceDeviceId: 'win-dev',
-      );
+      db.mediaSources.softDelete(srcId, deletedAtMs: 200, sourceDeviceId: 'win-dev');
 
       await Future<void>.delayed(Duration.zero);
       expect(emitted, equals(<int>[0, 1, 0]));
@@ -121,23 +111,14 @@ void main() {
           title: '轻音少女',
           originalTitle: 'けいおん！',
           year: 2009,
-          posterRef: const ArtworkRef.remote(
-            source: ArtworkSource.tmdb,
-            uri: '/poster.jpg',
-            locked: true,
-          ),
-          backdropRef: const ArtworkRef.localCustom(
-            localPath: 'photos/k_on_bg.png',
-          ),
+          posterRef: const ArtworkRef.remote(source: ArtworkSource.tmdb, uri: '/poster.jpg', locked: true),
+          backdropRef: const ArtworkRef.localCustom(localPath: 'photos/k_on_bg.png'),
           portraitBackdropRef: const ArtworkRef.remote(
             source: ArtworkSource.tmdb,
             uri: '/portrait_textless.jpg',
             locked: true,
           ),
-          logoRef: const ArtworkRef.remote(
-            source: ArtworkSource.fanart,
-            uri: 'https://assets.fanart.tv/k_on_logo.png',
-          ),
+          logoRef: const ArtworkRef.remote(source: ArtworkSource.fanart, uri: 'https://assets.fanart.tv/k_on_logo.png'),
           scrapeStatus: ScrapeStatus.matched,
           seriesId: seriesId,
           seriesOrder: 1,
@@ -157,14 +138,8 @@ void main() {
       expect(loaded.backdropRef, isA<LocalCustomArtworkRef>());
       expect(loaded.backdropRef!.toSyncJson(), isNull);
       expect(loaded.portraitBackdropRef, isA<RemoteArtworkRef>());
-      expect(
-        (loaded.portraitBackdropRef! as RemoteArtworkRef).uri,
-        '/portrait_textless.jpg',
-      );
-      expect(
-        loaded.toSummaryView().portraitBackdropRef,
-        loaded.portraitBackdropRef,
-      );
+      expect((loaded.portraitBackdropRef! as RemoteArtworkRef).uri, '/portrait_textless.jpg');
+      expect(loaded.toSummaryView().portraitBackdropRef, loaded.portraitBackdropRef);
       expect(loaded.seriesId?.value, seriesId.value);
 
       // 软删除后可见视图过滤，但全量墓碑查询仍保留。
@@ -251,27 +226,16 @@ void main() {
           deletedAtMs: 600,
         ),
       );
-      expect(db.mediaVariants.listPathsByAssetKind(AssetKind.video), {
-        varId: variant.relativePath,
-      });
+      expect(db.mediaVariants.listPathsByAssetKind(AssetKind.video), {varId: variant.relativePath});
       expect(db.mediaVariants.listPathsByAssetKind(AssetKind.cdAlbum), isEmpty);
-      expect(
-        db.mediaVariants.listPathsByAssetKind(
-          AssetKind.cdAlbum,
-          includeDeleted: true,
-        ),
-        {cd: 'Hyouka/CD/01.flac'},
-      );
+      expect(db.mediaVariants.listPathsByAssetKind(AssetKind.cdAlbum, includeDeleted: true), {cd: 'Hyouka/CD/01.flac'});
 
       // 校验忽略目录软删除。
       expect(db.ignoredFolders.listBySource(srcId), hasLength(1));
       db.ignoredFolders.softDelete('src-1::TempFolder', deletedAtMs: 600);
       expect(db.ignoredFolders.listBySource(srcId), isEmpty);
       expect(db.ignoredFolders.listAll(), isEmpty);
-      expect(
-        db.ignoredFolders.listAll(includeDeleted: true).single.deletedAtMs,
-        600,
-      );
+      expect(db.ignoredFolders.listAll(includeDeleted: true).single.deletedAtMs, 600);
       expect(db.episodes.listAll().single.id, epId);
       db.episodes.softDelete(epId, deletedAtMs: 700);
       expect(db.episodes.listAll(), isEmpty);
@@ -280,10 +244,7 @@ void main() {
       // 物理删除作品后，episodes 与 media_variants 应通过外键自动级联清理。
       db.works.hardDelete(workId);
       expect(db.episodes.listByWork(workId, includeDeleted: true), isEmpty);
-      expect(
-        db.mediaVariants.listByWork(workId, includeDeleted: true),
-        isEmpty,
-      );
+      expect(db.mediaVariants.listByWork(workId, includeDeleted: true), isEmpty);
     });
 
     test('作品墓碑原子收敛有效子关系，保留既有墓碑和其他作品', () {
@@ -297,27 +258,13 @@ void main() {
       final variant = VariantId('remove-variant');
       final keepVariant = VariantId('keep-variant');
       db.mediaSources.upsert(
-        MediaSourceRecord(
-          id: source,
-          kind: MediaSourceKind.local,
-          label: '测试',
-          location: 'D:/readonly',
-        ),
+        MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '测试', location: 'D:/readonly'),
       );
       db.seriesGroups.upsert(SeriesGroupRecord(id: series, title: '系列'));
       db.works.upsert(WorkRecord(id: work, title: '移除', seriesId: series));
       db.works.upsert(WorkRecord(id: sibling, title: '保留', seriesId: series));
-      db.episodes.upsert(
-        EpisodeRecord(id: ep, workId: work, seasonNumber: 1, updatedAtMs: 800),
-      );
-      db.episodes.upsert(
-        EpisodeRecord(
-          id: keepEp,
-          workId: sibling,
-          seasonNumber: 1,
-          updatedAtMs: 800,
-        ),
-      );
+      db.episodes.upsert(EpisodeRecord(id: ep, workId: work, seasonNumber: 1, updatedAtMs: 800));
+      db.episodes.upsert(EpisodeRecord(id: keepEp, workId: sibling, seasonNumber: 1, updatedAtMs: 800));
       db.episodes.upsert(
         EpisodeRecord(
           id: oldEp,
@@ -359,42 +306,20 @@ void main() {
       expect(db.mediaVariants.listByWork(work), isEmpty);
       expect(db.mediaVariants.listBySource(source).single.id, keepVariant);
       expect(db.works.listBySeries(series).single.id, sibling);
-      expect(
-        db.episodes
-            .listByWork(work, includeDeleted: true)
-            .firstWhere((e) => e.id == oldEp)
-            .deletedAtMs,
-        500,
-      );
-      expect(
-        db.mediaVariants.findById(variant, includeDeleted: true)?.deletedAtMs,
-        2500,
-      );
-      expect(
-        db.mediaVariants.findById(variant, includeDeleted: true)?.relativePath,
-        'A/01.mkv',
-      );
+      expect(db.episodes.listByWork(work, includeDeleted: true).firstWhere((e) => e.id == oldEp).deletedAtMs, 500);
+      expect(db.mediaVariants.findById(variant, includeDeleted: true)?.deletedAtMs, 2500);
+      expect(db.mediaVariants.findById(variant, includeDeleted: true)?.relativePath, 'A/01.mkv');
       db.works.softDelete(work, deletedAtMs: 3000, sourceDeviceId: 'other');
       expect(db.works.findById(work, includeDeleted: true)?.deletedAtMs, 2000);
-      expect(
-        db.mediaVariants.findById(variant, includeDeleted: true)?.deletedAtMs,
-        2500,
-      );
+      expect(db.mediaVariants.findById(variant, includeDeleted: true)?.deletedAtMs, 2500);
       expect(db.mediaVariants.findById(keepVariant), isNotNull);
     });
     test('历史 v3 隐藏标记原位迁移，完整保留作品关系及墓碑', () async {
-      final root = Directory.systemTemp.createTempSync(
-        'konata_work_migration_',
-      );
+      final root = Directory.systemTemp.createTempSync('konata_work_migration_');
       addTearDown(() => root.deleteSync(recursive: true));
       final path = '${root.path}/library.db';
       final old = LibraryDatabase.openFile(path);
-      old.seriesGroups.upsert(
-        const SeriesGroupRecord(
-          id: SeriesGroupId.trusted('series-1'),
-          title: '系列',
-        ),
-      );
+      old.seriesGroups.upsert(const SeriesGroupRecord(id: SeriesGroupId.trusted('series-1'), title: '系列'));
       old.mediaSources.upsert(
         const MediaSourceRecord(
           id: SourceId.trusted('source-1'),
@@ -414,19 +339,9 @@ void main() {
         ),
       );
       old.works.upsert(
-        const WorkRecord(
-          id: WorkId.trusted('work-2'),
-          title: '待复核收藏',
-          scrapeStatus: ScrapeStatus.needsReview,
-        ),
+        const WorkRecord(id: WorkId.trusted('work-2'), title: '待复核收藏', scrapeStatus: ScrapeStatus.needsReview),
       );
-      old.works.upsert(
-        const WorkRecord(
-          id: WorkId.trusted('work-3'),
-          title: '已删除收藏',
-          deletedAtMs: 200,
-        ),
-      );
+      old.works.upsert(const WorkRecord(id: WorkId.trusted('work-3'), title: '已删除收藏', deletedAtMs: 200));
       old.episodes.upsert(
         const EpisodeRecord(
           id: EpisodeId.trusted('episode-1'),
@@ -448,65 +363,34 @@ void main() {
         ),
       );
       old.engine.execute('DROP INDEX idx_works_visible;');
-      old.engine.execute(
-        'ALTER TABLE works ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0;',
-      );
-      old.engine.execute(
-        'ALTER TABLE works ADD COLUMN keep_hidden INTEGER NOT NULL DEFAULT 0;',
-      );
-      old.engine.execute(
-        'CREATE INDEX idx_works_visible ON works (deleted_at_ms, is_hidden);',
-      );
+      old.engine.execute('ALTER TABLE works ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0;');
+      old.engine.execute('ALTER TABLE works ADD COLUMN keep_hidden INTEGER NOT NULL DEFAULT 0;');
+      old.engine.execute('CREATE INDEX idx_works_visible ON works (deleted_at_ms, is_hidden);');
       old.engine.execute('UPDATE works SET is_hidden = 1, keep_hidden = 1;');
       old.engine.execute('PRAGMA user_version = 3;');
       await old.close();
 
       final migrated = LibraryDatabase.openFile(path);
       addTearDown(migrated.close);
-      expect(
-        migrated.engine.select('PRAGMA user_version;').single.values.first,
-        LibraryMigrations.currentVersion,
-      );
-      expect(
-        migrated.works.listVisibleIdsInInsertionOrder().map((id) => id.value),
-        ['work-1', 'work-2'],
-      );
+      expect(migrated.engine.select('PRAGMA user_version;').single.values.first, LibraryMigrations.currentVersion);
+      expect(migrated.works.listVisibleIdsInInsertionOrder().map((id) => id.value), ['work-1', 'work-2']);
       expect(migrated.works.listNeedsReview().single.id.value, 'work-2');
-      expect(
-        migrated.works
-            .listBySeries(const SeriesGroupId.trusted('series-1'))
-            .single
-            .id
-            .value,
-        'work-1',
-      );
+      expect(migrated.works.listBySeries(const SeriesGroupId.trusted('series-1')).single.id.value, 'work-1');
       final work = migrated.works.findById(const WorkId.trusted('work-1'))!;
       expect(work.metadataLocked, isTrue);
       expect(work.updatedAtMs, 100);
       expect(migrated.works.findById(const WorkId.trusted('work-3')), isNull);
-      expect(
-        migrated.works
-            .findById(const WorkId.trusted('work-3'), includeDeleted: true)
-            ?.deletedAtMs,
-        200,
-      );
-      expect(
-        migrated.episodes.listByWork(work.id).single.id.value,
-        'episode-1',
-      );
+      expect(migrated.works.findById(const WorkId.trusted('work-3'), includeDeleted: true)?.deletedAtMs, 200);
+      expect(migrated.episodes.listByWork(work.id).single.id.value, 'episode-1');
       final variant = migrated.mediaVariants.listByWork(work.id).single;
       expect(variant.episodeId?.value, 'episode-1');
       expect(variant.mappingLocked, isTrue);
       expect(variant.relativePath, 'Test/01.mkv');
       expect(migrated.engine.select('PRAGMA foreign_key_check;'), isEmpty);
-      final columns = migrated.engine
-          .select('PRAGMA table_info(works);')
-          .map((row) => row['name']);
+      final columns = migrated.engine.select('PRAGMA table_info(works);').map((row) => row['name']);
       expect(columns, isNot(contains('is_hidden')));
       expect(columns, isNot(contains('keep_hidden')));
-      final indexColumns = migrated.engine
-          .select('PRAGMA index_info(idx_works_visible);')
-          .map((row) => row['name']);
+      final indexColumns = migrated.engine.select('PRAGMA index_info(idx_works_visible);').map((row) => row['name']);
       expect(indexColumns, ['deleted_at_ms']);
     });
     test('library.db 支持从 v1 增量迁移至 v2 并补齐 portrait_backdrop_ref_json 列', () async {
@@ -518,9 +402,7 @@ void main() {
       });
       final dbPath = '${tempDir.path}${Platform.pathSeparator}library.db';
 
-      final v1Steps = LibraryMigrations.steps
-          .where((step) => step.targetVersion == 1)
-          .toList(growable: false);
+      final v1Steps = LibraryMigrations.steps.where((step) => step.targetVersion == 1).toList(growable: false);
       final v1Engine = KonataSqliteEngine.openFile(
         filePath: dbPath,
         databaseName: 'library_v1_upgrade',
@@ -579,15 +461,11 @@ CREATE TABLE ${WorksSchema.table} (
       final versionRows = upgradedDb.engine.select('PRAGMA user_version;');
       expect(versionRows.single.values.first, LibraryMigrations.currentVersion);
 
-      final legacy = upgradedDb.works.findById(
-        const WorkId.trusted('legacy-1'),
-      );
+      final legacy = upgradedDb.works.findById(const WorkId.trusted('legacy-1'));
       expect(legacy, isNotNull);
       expect(legacy!.title, '旧版作品');
       expect(upgradedDb.works.listVisible().single.id.value, 'legacy-1');
-      final columnNames = upgradedDb.engine
-          .select('PRAGMA table_info(works);')
-          .map((row) => row['name']);
+      final columnNames = upgradedDb.engine.select('PRAGMA table_info(works);').map((row) => row['name']);
       expect(columnNames, isNot(contains('is_hidden')));
       expect(columnNames, isNot(contains('keep_hidden')));
       expect(legacy.portraitBackdropRef, isNull);
@@ -596,21 +474,13 @@ CREATE TABLE ${WorksSchema.table} (
         const WorkRecord(
           id: WorkId.trusted('legacy-1'),
           title: '旧版作品',
-          portraitBackdropRef: ArtworkRef.remote(
-            source: ArtworkSource.tmdb,
-            uri: '/v2_portrait.jpg',
-          ),
+          portraitBackdropRef: ArtworkRef.remote(source: ArtworkSource.tmdb, uri: '/v2_portrait.jpg'),
         ),
       );
-      final updated = upgradedDb.works.findById(
-        const WorkId.trusted('legacy-1'),
-      );
+      final updated = upgradedDb.works.findById(const WorkId.trusted('legacy-1'));
       expect(
         updated?.portraitBackdropRef,
-        const ArtworkRef.remote(
-          source: ArtworkSource.tmdb,
-          uri: '/v2_portrait.jpg',
-        ),
+        const ArtworkRef.remote(source: ArtworkSource.tmdb, uri: '/v2_portrait.jpg'),
       );
     });
   });

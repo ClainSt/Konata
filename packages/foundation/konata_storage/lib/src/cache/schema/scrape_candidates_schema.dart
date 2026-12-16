@@ -40,7 +40,8 @@ abstract final class ScrapeCandidatesSchema {
   static const String colCachedAtMs = 'cached_at_ms';
 
   /// 建表 DDL 语句。
-  static const String createTableSql = '''
+  static const String createTableSql =
+      '''
 CREATE TABLE IF NOT EXISTS $table (
   $colWorkId TEXT NOT NULL,
   $colRank INTEGER NOT NULL,

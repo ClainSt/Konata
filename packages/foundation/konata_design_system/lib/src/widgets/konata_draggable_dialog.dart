@@ -11,10 +11,7 @@ class _InstantPanGestureRecognizer extends PanGestureRecognizer {
   }
 
   @override
-  bool hasSufficientGlobalDistanceToAccept(
-    PointerDeviceKind pointerDeviceKind,
-    double? deviceTouchSlop,
-  ) {
+  bool hasSufficientGlobalDistanceToAccept(PointerDeviceKind pointerDeviceKind, double? deviceTouchSlop) {
     return globalDistanceMoved.abs() >= 1.0;
   }
 }
@@ -36,8 +33,7 @@ class _KonataDraggableDialogScope extends InheritedWidget {
   final VoidCallback onResetPosition;
 
   static _KonataDraggableDialogScope? maybeOf(BuildContext context) {
-    return context
-        .dependOnInheritedWidgetOfExactType<_KonataDraggableDialogScope>();
+    return context.dependOnInheritedWidgetOfExactType<_KonataDraggableDialogScope>();
   }
 
   @override
@@ -54,11 +50,7 @@ class _KonataDraggableDialogScope extends InheritedWidget {
 /// - 双击标题栏即可重置回视口中心，且完全隔离关闭键、输入框划选、胶囊与滚动手势。
 class KonataDraggableDialog extends StatefulWidget {
   /// 创建可拖拽弹窗容器。
-  const KonataDraggableDialog({
-    super.key,
-    required this.child,
-    this.viewportMargin = KonataTheme.dialogViewportMargin,
-  });
+  const KonataDraggableDialog({super.key, required this.child, this.viewportMargin = KonataTheme.dialogViewportMargin});
 
   /// 被包裹的模态弹窗内容主体。
   final Widget child;
@@ -87,16 +79,9 @@ class _KonataDraggableDialogState extends State<KonataDraggableDialog> {
 
   Offset _clampOffset(Offset candidate, Size viewport, Size? dialogSize) {
     if (dialogSize == null) return candidate;
-    final maxDx = ((viewport.width - dialogSize.width) / 2 -
-            widget.viewportMargin)
-        .clamp(0.0, double.infinity);
-    final maxDy = ((viewport.height - dialogSize.height) / 2 -
-            widget.viewportMargin)
-        .clamp(0.0, double.infinity);
-    return Offset(
-      candidate.dx.clamp(-maxDx, maxDx),
-      candidate.dy.clamp(-maxDy, maxDy),
-    );
+    final maxDx = ((viewport.width - dialogSize.width) / 2 - widget.viewportMargin).clamp(0.0, double.infinity);
+    final maxDy = ((viewport.height - dialogSize.height) / 2 - widget.viewportMargin).clamp(0.0, double.infinity);
+    return Offset(candidate.dx.clamp(-maxDx, maxDx), candidate.dy.clamp(-maxDy, maxDy));
   }
 
   void _handleDragStart() {
@@ -135,9 +120,7 @@ class _KonataDraggableDialogState extends State<KonataDraggableDialog> {
     final viewInsets = MediaQuery.viewInsetsOf(context);
     final safe = MediaQuery.paddingOf(context);
     final shortIme = viewport.height < 500 && viewInsets.bottom > 0;
-    final clamped = shortIme
-        ? Offset.zero
-        : _clampOffset(_offset, viewport, _lastDialogSize);
+    final clamped = shortIme ? Offset.zero : _clampOffset(_offset, viewport, _lastDialogSize);
     if (!shortIme && clamped != _offset) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -178,11 +161,7 @@ class _KonataDraggableDialogState extends State<KonataDraggableDialog> {
                   onNotification: (_) {
                     WidgetsBinding.instance.addPostFrameCallback((_) {
                       if (!mounted) return;
-                      final next = _clampOffset(
-                        _offset,
-                        MediaQuery.sizeOf(context),
-                        _readDialogSize(),
-                      );
+                      final next = _clampOffset(_offset, MediaQuery.sizeOf(context), _readDialogSize());
                       if (next != _offset) {
                         setState(() => _offset = next);
                       }
@@ -221,42 +200,36 @@ class KonataDialogDragHandle extends StatelessWidget {
     }
 
     return MouseRegion(
-      cursor: scope.isDragging
-          ? SystemMouseCursors.grabbing
-          : SystemMouseCursors.grab,
+      cursor: scope.isDragging ? SystemMouseCursors.grabbing : SystemMouseCursors.grab,
       child: RawGestureDetector(
         behavior: HitTestBehavior.opaque,
         gestures: <Type, GestureRecognizerFactory>{
-          _InstantPanGestureRecognizer:
-              GestureRecognizerFactoryWithHandlers<_InstantPanGestureRecognizer>(
-                () => _InstantPanGestureRecognizer(debugOwner: this),
-                (_InstantPanGestureRecognizer instance) {
-                  instance
-                    ..dragStartBehavior = DragStartBehavior.down
-                    ..gestureSettings = const DeviceGestureSettings(
-                      touchSlop: 1.0,
-                    )
-                    ..onStart = (_) {
-                      scope.onDragStart();
-                    }
-                    ..onUpdate = (details) {
-                      scope.onDragUpdate(details.delta);
-                    }
-                    ..onEnd = (_) {
-                      scope.onDragEnd();
-                    }
-                    ..onCancel = () {
-                      scope.onDragEnd();
-                    };
-                },
-              ),
-          DoubleTapGestureRecognizer:
-              GestureRecognizerFactoryWithHandlers<DoubleTapGestureRecognizer>(
-                () => DoubleTapGestureRecognizer(debugOwner: this),
-                (DoubleTapGestureRecognizer instance) {
-                  instance.onDoubleTap = scope.onResetPosition;
-                },
-              ),
+          _InstantPanGestureRecognizer: GestureRecognizerFactoryWithHandlers<_InstantPanGestureRecognizer>(
+            () => _InstantPanGestureRecognizer(debugOwner: this),
+            (_InstantPanGestureRecognizer instance) {
+              instance
+                ..dragStartBehavior = DragStartBehavior.down
+                ..gestureSettings = const DeviceGestureSettings(touchSlop: 1.0)
+                ..onStart = (_) {
+                  scope.onDragStart();
+                }
+                ..onUpdate = (details) {
+                  scope.onDragUpdate(details.delta);
+                }
+                ..onEnd = (_) {
+                  scope.onDragEnd();
+                }
+                ..onCancel = () {
+                  scope.onDragEnd();
+                };
+            },
+          ),
+          DoubleTapGestureRecognizer: GestureRecognizerFactoryWithHandlers<DoubleTapGestureRecognizer>(
+            () => DoubleTapGestureRecognizer(debugOwner: this),
+            (DoubleTapGestureRecognizer instance) {
+              instance.onDoubleTap = scope.onResetPosition;
+            },
+          ),
         },
         child: child,
       ),

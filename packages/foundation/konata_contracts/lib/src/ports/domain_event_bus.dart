@@ -17,11 +17,7 @@ sealed class DomainEvent {
 /// 媒体库作品元数据或收录状态发生变更事件。
 final class LibraryWorkChangedEvent extends DomainEvent {
   /// 创建作品变更事件。
-  const LibraryWorkChangedEvent({
-    required this.workId,
-    required this.reason,
-    required super.occurredAtMs,
-  });
+  const LibraryWorkChangedEvent({required this.workId, required this.reason, required super.occurredAtMs});
 
   /// 发生变更的作品标识。
   final WorkId workId;
@@ -33,11 +29,7 @@ final class LibraryWorkChangedEvent extends DomainEvent {
 /// 媒体源新增、编辑、扫描完成或删除事件。
 final class MediaSourceChangedEvent extends DomainEvent {
   /// 创建媒体源变更事件。
-  const MediaSourceChangedEvent({
-    required this.sourceId,
-    required this.reason,
-    required super.occurredAtMs,
-  });
+  const MediaSourceChangedEvent({required this.sourceId, required this.reason, required super.occurredAtMs});
 
   /// 发生变更的媒体源标识。
   final SourceId sourceId;
@@ -69,11 +61,7 @@ final class EpisodeCompletionChangedEvent extends DomainEvent {
 /// 跨设备同步或本地备份恢复完成事件。
 final class SyncCompletedEvent extends DomainEvent {
   /// 创建同步完成事件。
-  const SyncCompletedEvent({
-    required this.channel,
-    required this.updatedSliceIds,
-    required super.occurredAtMs,
-  });
+  const SyncCompletedEvent({required this.channel, required this.updatedSliceIds, required super.occurredAtMs});
 
   /// 同步通道标识（如 `webdav`、`local_backup`）。
   final String channel;
@@ -85,10 +73,7 @@ final class SyncCompletedEvent extends DomainEvent {
 /// 配置切片发生变更事件。
 final class PrefsSliceChangedEvent extends DomainEvent {
   /// 创建配置切片变更事件。
-  const PrefsSliceChangedEvent({
-    required this.namespace,
-    required super.occurredAtMs,
-  });
+  const PrefsSliceChangedEvent({required this.namespace, required super.occurredAtMs});
 
   /// 发生变更的配置命名空间。
   final String namespace;
@@ -116,8 +101,7 @@ final class InMemoryDomainEventBus implements DomainEventBus {
   /// 创建内存领域事件总线。
   InMemoryDomainEventBus();
 
-  final StreamController<DomainEvent> _controller =
-      StreamController<DomainEvent>.broadcast();
+  final StreamController<DomainEvent> _controller = StreamController<DomainEvent>.broadcast();
 
   bool _disposed = false;
 
@@ -125,8 +109,7 @@ final class InMemoryDomainEventBus implements DomainEventBus {
   Stream<DomainEvent> get stream => _controller.stream;
 
   @override
-  Stream<T> on<T extends DomainEvent>() =>
-      _controller.stream.where((event) => event is T).cast<T>();
+  Stream<T> on<T extends DomainEvent>() => _controller.stream.where((event) => event is T).cast<T>();
 
   @override
   void publish(DomainEvent event) {

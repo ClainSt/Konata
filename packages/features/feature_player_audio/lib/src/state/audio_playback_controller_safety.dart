@@ -1,18 +1,13 @@
 part of 'audio_playback_controller.dart';
 
 extension _AudioPlaybackControllerSafety on AudioPlaybackController {
-  Future<HardwareRouteVerificationResult>
-  _verifyAudiophileHardwareRouteImpl() async {
+  Future<HardwareRouteVerificationResult> _verifyAudiophileHardwareRouteImpl() async {
     final prefs = _effectiveAudiophilePrefs(_preferences.read());
     final client = _client;
-    if (!_activeNotifier.value ||
-        client == null ||
-        client.isDisposed ||
-        !client.isInitialized) {
+    if (!_activeNotifier.value || client == null || client.isDisposed || !client.isInitialized) {
       return HardwareRouteVerificationResult(
         verified: false,
-        deviceFingerprint:
-            _safetyCoordinator.deviceSafetyState.deviceFingerprint,
+        deviceFingerprint: _safetyCoordinator.deviceSafetyState.deviceFingerprint,
         detail: '未检测到正在运行的音频会话，请先播放音频后重新检测。',
       );
     }
@@ -21,8 +16,7 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
     if (!identical(_client, client) || client.isDisposed) {
       return HardwareRouteVerificationResult(
         verified: false,
-        deviceFingerprint:
-            _safetyCoordinator.deviceSafetyState.deviceFingerprint,
+        deviceFingerprint: _safetyCoordinator.deviceSafetyState.deviceFingerprint,
         detail: '播放会话已变更，请重新检测。',
       );
     }
@@ -36,8 +30,7 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
     final mode = _safetyCoordinator.resolveRouteMode(effectivePrefs);
     final client = _client;
     final direct =
-        mode == AudioOutputRouteMode.exclusiveAudioOutput ||
-        mode == AudioOutputRouteMode.androidBitPerfectUsb;
+        mode == AudioOutputRouteMode.exclusiveAudioOutput || mode == AudioOutputRouteMode.androidBitPerfectUsb;
     // 解锁不能隐式执行检测，也不能接管其他舞台的活跃句柄。
     if (!_activeNotifier.value ||
         client == null ||
@@ -61,9 +54,7 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
       await _confirmFullScaleUnlockImpl();
       return;
     }
-    final nextPrefs = _preferences.update(
-      (p) => p.copyWith(audiophileSafetyLimiterEnabled: true),
-    );
+    final nextPrefs = _preferences.update((p) => p.copyWith(audiophileSafetyLimiterEnabled: true));
     _safetyCoordinator.handleExternalDeviceChanged(
       _snapshotNotifier.value.audiophileSafetyState.deviceFingerprint,
       isBackendMeterVerified: false,
@@ -77,23 +68,14 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
       return _snapshotNotifier.value.availableAudioDevices;
     }
     final devices = client.readAudioDeviceList();
-    _updateSnapshot(
-      _snapshotNotifier.value.copyWith(availableAudioDevices: devices),
-    );
+    _updateSnapshot(_snapshotNotifier.value.copyWith(availableAudioDevices: devices));
     return devices;
   }
 
   Future<void> _selectAudioDeviceImpl(String deviceName) async {
-    final clean = deviceName.trim().isEmpty
-        ? PlaybackQualityConfig.defaultAudioDevice
-        : deviceName.trim();
-    final nextPrefs = _preferences.update(
-      (p) => p.copyWith(audioDevice: clean),
-    );
-    _safetyCoordinator.handleExternalDeviceChanged(
-      clean,
-      isBackendMeterVerified: false,
-    );
+    final clean = deviceName.trim().isEmpty ? PlaybackQualityConfig.defaultAudioDevice : deviceName.trim();
+    final nextPrefs = _preferences.update((p) => p.copyWith(audioDevice: clean));
+    _safetyCoordinator.handleExternalDeviceChanged(clean, isBackendMeterVerified: false);
     final client = _client;
     if (client != null && !client.isDisposed && client.isInitialized) {
       client.setPropertyString('audio-device', clean);
@@ -101,26 +83,19 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
     await syncPreferencesFromStore(overridePrefs: nextPrefs);
   }
 
-  Future<void> _syncPreferencesFromStoreImpl({
-    AudioPlaybackPrefsData? overridePrefs,
-  }) async {
+  Future<void> _syncPreferencesFromStoreImpl({AudioPlaybackPrefsData? overridePrefs}) async {
     final prefs = overridePrefs ?? _preferences.read();
     _applyLoopMode(prefs.loopMode);
     final effective = _effectiveAudiophilePrefs(prefs);
     final upstream = _buildUpstreamDspFilters(prefs);
-    final plan = _safetyCoordinator.compilePlan(
-      effective,
-      upstreamDspFilters: upstream,
-    );
+    final plan = _safetyCoordinator.compilePlan(effective, upstreamDspFilters: upstream);
 
     final client = _client;
     if (client != null && !client.isDisposed && client.isInitialized) {
       final applied = _safetyCoordinator.applyToClient(
         client,
         prefs: effective,
-        preferredSampleRateHz: _snapshotNotifier.value.sampleRateHz > 0
-            ? _snapshotNotifier.value.sampleRateHz
-            : null,
+        preferredSampleRateHz: _snapshotNotifier.value.sampleRateHz > 0 ? _snapshotNotifier.value.sampleRateHz : null,
         upstreamDspFilters: upstream,
       );
       _applyReplayGainOptions(client: client, prefs: prefs, plan: applied);
@@ -165,10 +140,7 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
       return const LaunchPlaybackResult(launched: false, message: '没有可接力的活动曲目');
     }
     if (binding != null && !binding.accepts(item)) {
-      return const LaunchPlaybackResult(
-        launched: false,
-        message: '音频文件或媒体源已更改，请重新选择',
-      );
+      return const LaunchPlaybackResult(launched: false, message: '音频文件或媒体源已更改，请重新选择');
     }
     if (_desktopRelayInProgress) {
       return const LaunchPlaybackResult(launched: false, message: '正在移交播放器');
@@ -192,8 +164,7 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
             entry.sourceId != item.sourceId ||
             entry.albumKey != item.albumKey ||
             entry.isCueTrack != item.isCueTrack ||
-            entry.cueSheetPath !=
-                (item.isCueTrack ? item.cueSheetPath : null)) {
+            entry.cueSheetPath != (item.isCueTrack ? item.cueSheetPath : null)) {
           continue;
         }
         items.add(entry);
@@ -208,19 +179,10 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
       if (item.isCueTrack) {
         final path = item.cueSheetPath;
         if (path == null) {
-          return const LaunchPlaybackResult(
-            launched: false,
-            message: 'CUE 清单不存在',
-          );
+          return const LaunchPlaybackResult(launched: false, message: 'CUE 清单不存在');
         }
-        sheet = await _assets.loadCueSheet(
-          source: item.source,
-          cueRelativePath: path,
-          gatewayFactory: _gatewayFactory,
-        );
-        final cueDir = p.posix.dirname(
-          AudioPlaybackQueueBuilder.normalizeQueuePath(path),
-        );
+        sheet = await _assets.loadCueSheet(source: item.source, cueRelativePath: path, gatewayFactory: _gatewayFactory);
+        final cueDir = p.posix.dirname(AudioPlaybackQueueBuilder.normalizeQueuePath(path));
         final expectedByFile = <String, String>{};
         final actualByPath = <String, String>{};
         if (sheet == null ||
@@ -231,52 +193,29 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
               if (mapped == null || mapped.unindexedCueFile) return false;
               // 多文件清单仍须逐轨比对，仅复用相同原始路径的规范化结果。
               final expected = expectedByFile[track.fileName] ??= p.posix
-                  .normalize(
-                    p.posix.join(cueDir, track.fileName.replaceAll('\\', '/')),
-                  )
+                  .normalize(p.posix.join(cueDir, track.fileName.replaceAll('\\', '/')))
                   .toLowerCase();
               final actual = actualByPath[mapped.relativePath] ??= p.posix
-                  .normalize(
-                    AudioPlaybackQueueBuilder.normalizeQueuePath(
-                      mapped.relativePath,
-                    ),
-                  )
+                  .normalize(AudioPlaybackQueueBuilder.normalizeQueuePath(mapped.relativePath))
                   .toLowerCase();
               return expected == actual;
             })) {
-          return const LaunchPlaybackResult(
-            launched: false,
-            message: 'CUE 分轨未完整关联，不能安全移交专辑',
-          );
+          return const LaunchPlaybackResult(launched: false, message: 'CUE 分轨未完整关联，不能安全移交专辑');
         }
         items.sort((a, b) => a.cueTrackIndex!.compareTo(b.cueTrackIndex!));
       }
-      final initialIndex = items.indexWhere(
-        (entry) => entry.itemId == item.itemId,
-      );
-      if (initialIndex < 0 ||
-          _disposed ||
-          (!fresh &&
-              _snapshotNotifier.value.currentItem?.itemId != item.itemId)) {
-        return const LaunchPlaybackResult(
-          launched: false,
-          message: '曲目已变更或尚未完整加载，请重试',
-        );
+      final initialIndex = items.indexWhere((entry) => entry.itemId == item.itemId);
+      if (initialIndex < 0 || _disposed || (!fresh && _snapshotNotifier.value.currentItem?.itemId != item.itemId)) {
+        return const LaunchPlaybackResult(launched: false, message: '曲目已变更或尚未完整加载，请重试');
       }
       if (binding != null && !items.every(binding.accepts)) {
-        return const LaunchPlaybackResult(
-          launched: false,
-          message: '专辑内容或媒体源已更改，请重新选择',
-        );
+        return const LaunchPlaybackResult(launched: false, message: '专辑内容或媒体源已更改，请重新选择');
       }
       final tracks = [
         for (final entry in items)
           ExternalAudioTrackDescriptor(
-            recordId:
-                '${PlaybackRecordHelper.audioEpisodePrefix}${entry.workId.value}::${entry.itemId}',
-            episodeId: EpisodeId(
-              '${PlaybackRecordHelper.audioEpisodePrefix}${entry.itemId}',
-            ),
+            recordId: '${PlaybackRecordHelper.audioEpisodePrefix}${entry.workId.value}::${entry.itemId}',
+            episodeId: EpisodeId('${PlaybackRecordHelper.audioEpisodePrefix}${entry.itemId}'),
             variant: entry.variant,
             title: entry.title,
             performer: entry.artist,
@@ -285,9 +224,7 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
             isCueSubtrack: entry.isCueTrack,
             cueStartSeconds: entry.isCueTrack ? entry.startSeconds : null,
             cueEndSeconds: entry.endSeconds,
-            knownDurationSeconds: entry.durationSeconds > 0
-                ? entry.durationSeconds.round()
-                : null,
+            knownDurationSeconds: entry.durationSeconds > 0 ? entry.durationSeconds.round() : null,
           ),
       ];
       final start = launchStartSeconds ?? currentTrackPositionSeconds;
@@ -296,13 +233,8 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
       };
       await setPlaying(false);
       paused = true;
-      if (_disposed ||
-          epoch != _desktopRelayEpoch ||
-          (binding != null && !items.every(binding.accepts))) {
-        return const LaunchPlaybackResult(
-          launched: false,
-          message: '接力目标有变，请重新选择',
-        );
+      if (_disposed || epoch != _desktopRelayEpoch || (binding != null && !items.every(binding.accepts))) {
+        return const LaunchPlaybackResult(launched: false, message: '接力目标有变，请重新选择');
       }
       final result = await gateway.launchAudioAlbum(
         ExternalAudioAlbumRelayRequest(
@@ -315,75 +247,53 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
           exactStartSeconds: start,
           targetId: targetId ?? prefs.preferredRelayTargetId,
           beefwebPort: prefs.foobarBeefwebPort,
-          allowWithoutBeefweb:
-              allowWithoutBeefweb || prefs.skipFoobarBeefwebPrompt,
+          allowWithoutBeefweb: allowWithoutBeefweb || prefs.skipFoobarBeefwebPrompt,
         ),
-        onTrackProgress:
-            (
-              track,
-              position,
-              duration, {
-              required isCompleted,
-              required isFinal,
-            }) async {
-              if (_disposed ||
-                  epoch != _desktopRelayEpoch ||
-                  duration <= 0 ||
-                  position < 0) {
-                return;
-              }
-              final entry = byTrack[track];
-              if (entry == null) return;
-              void persist() {
-                if (_disposed || epoch != _desktopRelayEpoch) return;
-                if (binding != null && !binding.accepts(entry)) return;
-                final now = DateTime.now().millisecondsSinceEpoch;
-                final dao = _playbackRecordDao;
-                if (dao == null) return;
-                final existing = dao.findLatestByEpisode(
-                  track.episodeId,
-                  workId: work.id,
-                );
-                dao.upsert(
-                  PlaybackRecordEntity(
-                    id:
-                        existing?.id ??
-                        dao.availableRecordId(
-                          track.recordId,
-                          workId: work.id,
-                          episodeId: track.episodeId,
-                        ),
-                    canonicalKey: existing?.canonicalKey,
-                    workId: work.id,
-                    episodeId: track.episodeId,
-                    variantId: entry.entryVariantId,
-                    seasonNumber: 1,
-                    episodeNumber: track.trackNumber,
-                    episodeTitle: track.title,
-                    sourceKind: item.source.kind,
-                    playedAtMs: now,
-                    positionSeconds: position.clamp(0, duration),
-                    durationSeconds: duration,
-                    isCompleted: isCompleted,
-                    updatedAtMs: now,
-                  ),
-                );
-              }
+        onTrackProgress: (track, position, duration, {required isCompleted, required isFinal}) async {
+          if (_disposed || epoch != _desktopRelayEpoch || duration <= 0 || position < 0) {
+            return;
+          }
+          final entry = byTrack[track];
+          if (entry == null) return;
+          void persist() {
+            if (_disposed || epoch != _desktopRelayEpoch) return;
+            if (binding != null && !binding.accepts(entry)) return;
+            final now = DateTime.now().millisecondsSinceEpoch;
+            final dao = _playbackRecordDao;
+            if (dao == null) return;
+            final existing = dao.findLatestByEpisode(track.episodeId, workId: work.id);
+            dao.upsert(
+              PlaybackRecordEntity(
+                id: existing?.id ?? dao.availableRecordId(track.recordId, workId: work.id, episodeId: track.episodeId),
+                canonicalKey: existing?.canonicalKey,
+                workId: work.id,
+                episodeId: track.episodeId,
+                variantId: entry.entryVariantId,
+                seasonNumber: 1,
+                episodeNumber: track.trackNumber,
+                episodeTitle: track.title,
+                sourceKind: item.source.kind,
+                playedAtMs: now,
+                positionSeconds: position.clamp(0, duration),
+                durationSeconds: duration,
+                isCompleted: isCompleted,
+                updatedAtMs: now,
+              ),
+            );
+          }
 
-              // 先让旧内置会话完成最后一次历史写入，再应用外部进度。
-              if (ready) {
-                persist();
-              } else {
-                pending.add(persist);
-              }
-            },
+          // 先让旧内置会话完成最后一次历史写入，再应用外部进度。
+          if (ready) {
+            persist();
+          } else {
+            pending.add(persist);
+          }
+        },
       );
       if (!result.launched) return result;
       handedOff = true;
       _externalRelayActive = true;
-      if (!_disposed &&
-          _activeNotifier.value &&
-          _snapshotNotifier.value.currentItem?.itemId == previousItemId) {
+      if (!_disposed && _activeNotifier.value && _snapshotNotifier.value.currentItem?.itemId == previousItemId) {
         await stopAndClose();
       }
       ready = true;
@@ -396,10 +306,7 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
       if (!handedOff) {
         pending.clear();
         _desktopRelayEpoch++;
-        if (paused &&
-            wasPlaying &&
-            !_disposed &&
-            _snapshotNotifier.value.currentItem?.itemId == previousItemId) {
+        if (paused && wasPlaying && !_disposed && _snapshotNotifier.value.currentItem?.itemId == previousItemId) {
           await setPlaying(true);
         }
       }
@@ -410,9 +317,7 @@ extension _AudioPlaybackControllerSafety on AudioPlaybackController {
   List<String> _buildUpstreamDspFilters(AudioPlaybackPrefsData prefs) {
     final filters = <String>[];
     if (prefs.replayGainPreampDb > 0.05 && !prefs.bitstreamPassthrough) {
-      filters.add(
-        'lavfi=[volume=${prefs.replayGainPreampDb.toStringAsFixed(1)}dB]',
-      );
+      filters.add('lavfi=[volume=${prefs.replayGainPreampDb.toStringAsFixed(1)}dB]');
     } else if (prefs.audiophileSafetyLimiterEnabled &&
         !prefs.bitstreamPassthrough &&
         (prefs.exclusiveAudioOutput || prefs.androidBitPerfectUsb)) {

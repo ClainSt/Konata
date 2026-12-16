@@ -5,7 +5,6 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 import '../data/library_models.dart';
-import 'work_manual_bind_helper.dart';
 
 /// 作品管理与纠偏动作控制器（零 `Riverpod` 纯构造注入业务逻辑层）。
 ///
@@ -30,18 +29,7 @@ class WorkManagementController {
     this.bangumiServiceOverride,
     int Function()? nowMs,
   }) : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch),
-       _repository = StorageScrapeRepository(
-         databases,
-         sourceDeviceId: sourceDeviceId,
-         nowMs: nowMs,
-       ) {
-    _bindHelper = WorkManualBindHelper(
-      repository: _repository,
-      httpClient: httpClient,
-      tmdbServiceOverride: tmdbServiceOverride,
-      bangumiServiceOverride: bangumiServiceOverride,
-    );
-  }
+       _repository = StorageScrapeRepository(databases, sourceDeviceId: sourceDeviceId, nowMs: nowMs);
 
   /// 三库合一存储句柄。
   final KonataDatabaseBundle databases;
@@ -78,7 +66,6 @@ class WorkManagementController {
 
   final int Function() _nowMs;
   final StorageScrapeRepository _repository;
-  late final WorkManualBindHelper _bindHelper;
 
   /// 软删除作品记录及本机 `photos/` 艺术图缓存（严禁删除媒体源物理视频或文件）。
   ///
@@ -127,8 +114,7 @@ class WorkManagementController {
         };
         // 只迁移部分文件或两侧已有不同条目标识时，原作资料不能作为目标作品的缺省值。
         final inherit =
-            (chosenIds == null ||
-                chosenIds.length == snapshot.sourceVariants.length) &&
+            (chosenIds == null || chosenIds.length == snapshot.sourceVariants.length) &&
             (targetWork.bangumiId == null ||
                 sourceWork.bangumiId == null ||
                 targetWork.bangumiId == sourceWork.bangumiId) &&
@@ -138,44 +124,21 @@ class WorkManagementController {
                     targetWork.tmdbMediaType == sourceWork.tmdbMediaType &&
                     targetWork.matchedSeason == sourceWork.matchedSeason));
         String? fill(String? value, String? fallback, bool locked) =>
-            inherit && !locked && (value?.trim().isEmpty ?? true)
-            ? fallback
-            : value;
+            inherit && !locked && (value?.trim().isEmpty ?? true) ? fallback : value;
         final useBangumi =
             inherit &&
             !targetWork.metadataLocked &&
-            (targetWork.bangumiId == null ||
-                targetWork.bangumiId == sourceWork.bangumiId);
-        final adoptBangumi =
-            useBangumi &&
-            targetWork.bangumiId == null &&
-            sourceWork.bangumiId != null;
+            (targetWork.bangumiId == null || targetWork.bangumiId == sourceWork.bangumiId);
+        final adoptBangumi = useBangumi && targetWork.bangumiId == null && sourceWork.bangumiId != null;
         final target = targetWork.copyWith(
-          originalTitle: fill(
-            targetWork.originalTitle,
-            sourceWork.originalTitle,
-            targetWork.metadataLocked,
-          ),
-          overview: fill(
-            targetWork.overview,
-            sourceWork.overview,
-            targetWork.metadataLocked,
-          ),
-          posterPath: fill(
-            targetWork.posterPath,
-            sourceWork.posterPath,
-            targetWork.posterLocked,
-          ),
-          backdropPath: fill(
-            targetWork.backdropPath,
-            sourceWork.backdropPath,
-            targetWork.backdropLocked,
-          ),
+          originalTitle: fill(targetWork.originalTitle, sourceWork.originalTitle, targetWork.metadataLocked),
+          overview: fill(targetWork.overview, sourceWork.overview, targetWork.metadataLocked),
+          posterPath: fill(targetWork.posterPath, sourceWork.posterPath, targetWork.posterLocked),
+          backdropPath: fill(targetWork.backdropPath, sourceWork.backdropPath, targetWork.backdropLocked),
           bangumiId: adoptBangumi ? sourceWork.bangumiId : null,
           bangumiScore: adoptBangumi
               ? sourceWork.bangumiScore
-              : targetWork.bangumiScore ??
-                    (useBangumi ? sourceWork.bangumiScore : null),
+              : targetWork.bangumiScore ?? (useBangumi ? sourceWork.bangumiScore : null),
           clearBangumiScore: adoptBangumi && sourceWork.bangumiScore == null,
           isManualLocked: true,
           scrapeStatus: ScrapeStatus.matched,
@@ -206,9 +169,7 @@ class WorkManagementController {
     try {
       await SeriesAutoLinker.reconcileAll(
         repository: _repository,
-        focusBangumiIds: {
-          if ((enrichedTarget.bangumiId ?? 0) > 0) enrichedTarget.bangumiId!,
-        },
+        focusBangumiIds: {if ((enrichedTarget.bangumiId ?? 0) > 0) enrichedTarget.bangumiId!},
         focusWorkIds: {targetWorkId},
       );
     } catch (error, stack) {
@@ -225,13 +186,9 @@ class WorkManagementController {
     }
 
     _publishWorkChanged(targetWorkId, 'merged_target');
-    _publishWorkChanged(
-      sourceWorkId,
-      moveAllSource ? 'merged_source_deleted' : 'merged_source_split',
-    );
+    _publishWorkChanged(sourceWorkId, moveAllSource ? 'merged_source_deleted' : 'merged_source_split');
 
-    final latestTarget =
-        (await _repository.findWorkById(targetWorkId)) ?? enrichedTarget;
+    final latestTarget = (await _repository.findWorkById(targetWorkId)) ?? enrichedTarget;
     return WorkMergeOutcome(
       targetWork: latestTarget,
       movedVariantCount: movedVariants,
@@ -251,24 +208,14 @@ class WorkManagementController {
     final applied = _repository.applyWorkSplit(
       sourceWorkId: sourceWorkId,
       plan: (sourceWork, sourceEpisodes, allVariants) {
-        final selectedVariants = ManualWorkTransfer.selectVariants(
-          allVariants,
-          variantIds,
-        );
+        final selectedVariants = ManualWorkTransfer.selectVariants(allVariants, variantIds);
         final now = _nowMs();
-        final derivedDir = MediaDisplayFormatter.extractParentDirectory(
-          selectedVariants.first.relativePath,
-        );
-        final folderTail = derivedDir.contains('/')
-            ? derivedDir.split('/').last
-            : derivedDir;
-        final cleanTitle =
-            (initialTitle != null && initialTitle.trim().isNotEmpty)
+        final derivedDir = MediaDisplayFormatter.extractParentDirectory(selectedVariants.first.relativePath);
+        final folderTail = derivedDir.contains('/') ? derivedDir.split('/').last : derivedDir;
+        final cleanTitle = (initialTitle != null && initialTitle.trim().isNotEmpty)
             ? initialTitle.trim()
             : (folderTail.isNotEmpty ? folderTail : sourceWork.title);
-        final newWorkId = ScrapeWorkPersister.deterministicId(
-          '$sourceWorkId::split::$now::${variantIds.join(",")}',
-        );
+        final newWorkId = ScrapeWorkPersister.deterministicId('$sourceWorkId::split::$now::${variantIds.join(",")}');
         final splitWork = Work(
           id: newWorkId,
           title: cleanTitle,
@@ -298,11 +245,7 @@ class WorkManagementController {
 
   /// 将待复核条目人工确认放行（转为已匹配并锁定人工标记）。
   Future<Work> dismissWorkReview(String workId, {Work? expectedWork}) async {
-    final updated = await ManualWorkBinding.acceptReview(
-      _repository,
-      workId,
-      expected: expectedWork,
-    );
+    final updated = await ManualWorkBinding.acceptReview(_repository, workId, expected: expectedWork);
     _publishWorkChanged(workId, 'review_dismissed');
     return updated;
   }
@@ -332,53 +275,101 @@ class WorkManagementController {
   }
 
   /// 对待复核作品发起交互式重新自动匹配。
-  Future<RematchWorkResult> rematchReviewWork(
-    String workId, {
-    Work? expectedWork,
-  }) async {
+  Future<RematchWorkResult> rematchReviewWork(String workId, {Work? expectedWork}) async {
     final pipeline = await _createPipeline();
-    final result = await pipeline.rematchReviewWork(
-      workId,
-      expectedWork: expectedWork,
-    );
+    final result = await pipeline.rematchReviewWork(workId, expectedWork: expectedWork);
     _publishWorkChanged(workId, 'rematched');
     return result;
   }
 
   /// 执行 Bangumi 独立条目 × TMDB 母系列双源混合绑定并写入永久人工锁。
-  Future<Work> bindWorkHybrid({
-    required String workId,
-    required HybridMatchRequest request,
-  }) async {
-    final updated = await _bindHelper.executeHybridBind(
-      workId: workId,
-      request: request,
+  Future<Work> bindWorkHybrid({required String workId, required HybridMatchRequest request}) =>
+      _bindBangumi(workId, request);
+
+  /// 将作品绑定到纯 Bangumi 条目，并在没有锁定背景图时尝试补齐。
+  Future<Work> bindWorkBangumiOnly({required String workId, required BangumiSubjectCandidate bangumiSubject}) =>
+      _bindBangumi(workId, BangumiMatchRequest(bangumiSubject: bangumiSubject));
+
+  Future<Work> _bindBangumi(String workId, BangumiMatchRequest request) async {
+    final binding = await ManualWorkBinding.begin(_repository, workId);
+    final tmdb = tmdbServiceOverride ?? TmdbService(httpClient: httpClient);
+    final updated = await binding.bindBangumi(
+      request,
+      bangumi: bangumiServiceOverride ?? BangumiService(httpClient: httpClient),
+      tmdb: tmdb,
+      lockSelectedPoster: true,
+      tolerateSeriesFailure: true,
+      lookupBackdrop: (subject) => _lookupHighConfidenceTmdbBackdrop(
+        tmdb: tmdb,
+        subject: subject,
+        preferTv: binding.original.tmdbMediaType != TmdbMediaType.movie,
+      ),
     );
-    _publishWorkChanged(workId, 'hybrid_bound');
-    return updated;
+    final stored = await _repository.findWorkById(workId) ?? updated;
+    _publishWorkChanged(workId, request is HybridMatchRequest ? 'hybrid_bound' : 'bangumi_only_bound');
+    return stored;
   }
 
-  /// 将作品绑定到纯 Bangumi 条目（不强绑 TMDB），并静默尝试补齐高清背景图。
-  Future<Work> bindWorkBangumiOnly({
-    required String workId,
-    required BangumiSubjectCandidate bangumiSubject,
+  Future<String?> _lookupHighConfidenceTmdbBackdrop({
+    required TmdbService tmdb,
+    required BangumiSubjectCandidate subject,
+    required bool preferTv,
   }) async {
-    final updated = await _bindHelper.executeBangumiOnlyBind(
-      workId: workId,
-      bangumiSubject: bangumiSubject,
-    );
-    _publishWorkChanged(workId, 'bangumi_only_bound');
-    return updated;
+    try {
+      final names = <String>[
+        if (subject.nameCn.trim().isNotEmpty) subject.nameCn.trim(),
+        if (subject.name.trim().isNotEmpty) subject.name.trim(),
+      ];
+      final queries = <String>[];
+      final seen = <String>{};
+      for (final raw in names) {
+        for (final q in SearchQuerySanitizer.buildBangumiFallbackQueries(raw)) {
+          if (seen.add(q.toLowerCase())) queries.add(q);
+        }
+      }
+      if (queries.isEmpty) return null;
+
+      final normBgm = <String>{
+        for (final n in names)
+          if (DirectoryAnalyzer.normalize(n).isNotEmpty) DirectoryAnalyzer.normalize(n),
+      };
+      for (final q in queries.take(3)) {
+        final hits = await tmdb.searchAnime(
+          q,
+          year: subject.year,
+          mediaTypeFilter: preferTv ? TmdbMediaType.tv : null,
+          priority: RequestPriority.background,
+        );
+        for (final hit in hits) {
+          final bd = hit.backdropPath?.trim();
+          if (bd == null || bd.isEmpty) continue;
+          if (hit.genreIds.isNotEmpty && !hit.genreIds.contains(16)) continue;
+          if (subject.year != null && hit.year != null && (subject.year! - hit.year!).abs() > 1) {
+            continue;
+          }
+          final hitNorms = <String>[
+            DirectoryAnalyzer.normalize(hit.title),
+            if (hit.originalTitle != null) DirectoryAnalyzer.normalize(hit.originalTitle!),
+          ].where((e) => e.isNotEmpty);
+          var bestSim = 0.0;
+          for (final bn in normBgm) {
+            for (final hn in hitNorms) {
+              final sim = WorkMatcher.similarity(bn, hn);
+              if (sim > bestSim) bestSim = sim;
+            }
+          }
+          if (bestSim >= 0.72) return bd;
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
   /// 批量读取折叠卡片的候选数量，未返回的作品当前没有候选。
-  Future<Map<String, int>> loadReviewCandidateCounts(List<String> ids) =>
-      _repository.getReviewCandidateCounts(ids);
+  Future<Map<String, int>> loadReviewCandidateCounts(List<String> ids) => _repository.getReviewCandidateCounts(ids);
 
   /// 查询指定待复核作品已落盘的推荐候选摘要列表。
-  Future<List<ScrapeCandidateSummary>> getScrapeCandidates(
-    String workId,
-  ) async {
+  Future<List<ScrapeCandidateSummary>> getScrapeCandidates(String workId) async {
     try {
       return await _repository.getScrapeCandidates(workId);
     } catch (error, stack) {
@@ -394,9 +385,7 @@ class WorkManagementController {
   }
 
   /// 查询当前一批待复核作品的版本路径，未收录物理文件的作品不返回条目。
-  Future<Map<String, List<ReviewVariantPath>>> loadReviewPaths(
-    List<String> ids,
-  ) =>
+  Future<Map<String, List<ReviewVariantPath>>> loadReviewPaths(List<String> ids) =>
       _repository.readCommitted(() => _repository.getReviewPathsByWorkIds(ids));
 
   /// 根据媒体源 ID 查找媒体源显示信息，供源文件与待复核弹窗展示来源标签。
@@ -406,47 +395,26 @@ class WorkManagementController {
   }
 
   /// 交互式检索 TMDB 作品候选（供手动匹配弹窗搜索使用）。
-  Future<List<TmdbSearchResult>> searchTmdb(
-    String query, {
-    int? year,
-    TmdbMediaType? mediaType,
-  }) {
+  Future<List<TmdbSearchResult>> searchTmdb(String query, {int? year, TmdbMediaType? mediaType}) {
     final tmdb = tmdbServiceOverride ?? TmdbService(httpClient: httpClient);
-    return tmdb.searchAnime(
-      query,
-      year: year,
-      mediaTypeFilter: mediaType,
-      priority: RequestPriority.interactive,
-    );
+    return tmdb.searchAnime(query, year: year, mediaTypeFilter: mediaType, priority: RequestPriority.interactive);
   }
 
   /// 获取 TMDB 作品完整季集详情。
   Future<TmdbWorkDetail?> fetchTmdbDetail(int tmdbId, TmdbMediaType mediaType) {
     final tmdb = tmdbServiceOverride ?? TmdbService(httpClient: httpClient);
-    return tmdb.getWorkDetail(
-      tmdbId,
-      mediaType,
-      priority: RequestPriority.interactive,
-    );
+    return tmdb.getWorkDetail(tmdbId, mediaType, priority: RequestPriority.interactive);
   }
 
   /// 获取 TMDB 指定季的分集列表与单季详情（供混合匹配选季拉取）。
-  Future<TmdbSeasonDetail?> fetchTmdbSeasonDetail(
-    int tmdbId,
-    int seasonNumber,
-  ) {
+  Future<TmdbSeasonDetail?> fetchTmdbSeasonDetail(int tmdbId, int seasonNumber) {
     final tmdb = tmdbServiceOverride ?? TmdbService(httpClient: httpClient);
-    return tmdb.getSeasonDetail(
-      tmdbId,
-      seasonNumber,
-      priority: RequestPriority.interactive,
-    );
+    return tmdb.getSeasonDetail(tmdbId, seasonNumber, priority: RequestPriority.interactive);
   }
 
   /// 交互式检索 Bangumi 动画条目候选。
   Future<List<BangumiSubjectCandidate>> searchBangumi(String query) {
-    final bgm =
-        bangumiServiceOverride ?? BangumiService(httpClient: httpClient);
+    final bgm = bangumiServiceOverride ?? BangumiService(httpClient: httpClient);
     return bgm.searchSubjects(query, priority: RequestPriority.interactive);
   }
 
@@ -454,17 +422,13 @@ class WorkManagementController {
     if (pipelineOverride != null) return pipelineOverride!;
     BangumiTmdbIndex? index;
     try {
-      final updater = BangumiTmdbMapUpdater(
-        storageRoot: storageRoot,
-        prefsStore: scopedPrefs,
-      );
+      final updater = BangumiTmdbMapUpdater(storageRoot: storageRoot, prefsStore: scopedPrefs);
       index = (await updater.loadActiveSnapshot()).index;
     } catch (_) {
       index = null;
     }
     final tmdb = tmdbServiceOverride ?? TmdbService(httpClient: httpClient);
-    final bgm =
-        bangumiServiceOverride ?? BangumiService(httpClient: httpClient);
+    final bgm = bangumiServiceOverride ?? BangumiService(httpClient: httpClient);
     final fanart = FanartService(httpClient: httpClient);
     final clearLogo = ClearLogoResolver(
       tmdbService: tmdb,
@@ -487,12 +451,6 @@ class WorkManagementController {
   }
 
   void _publishWorkChanged(String workId, String reason) {
-    eventBus.publish(
-      LibraryWorkChangedEvent(
-        workId: WorkId.trusted(workId),
-        reason: reason,
-        occurredAtMs: _nowMs(),
-      ),
-    );
+    eventBus.publish(LibraryWorkChangedEvent(workId: WorkId.trusted(workId), reason: reason, occurredAtMs: _nowMs()));
   }
 }

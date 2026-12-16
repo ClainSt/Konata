@@ -55,13 +55,7 @@ abstract interface class ExternalPlayerLauncher {
       exactStartSeconds: request.exactStartSeconds,
       onProgressUpdate: onTrackProgress == null
           ? null
-          : (pos, dur, {required isFinal}) => onTrackProgress(
-              target,
-              pos,
-              dur,
-              isCompleted: false,
-              isFinal: isFinal,
-            ),
+          : (pos, dur, {required isFinal}) => onTrackProgress(target, pos, dur, isCompleted: false, isFinal: isFinal),
     );
   }
 
@@ -71,10 +65,7 @@ abstract interface class ExternalPlayerLauncher {
     int beefwebPort = FoobarBeefwebConfig.defaultPort,
   }) async {
     if (player == null || player.executablePath.trim().isEmpty) {
-      return FoobarComponentStatusSnapshot(
-        state: FoobarComponentState.unconfigured,
-        port: beefwebPort,
-      );
+      return FoobarComponentStatusSnapshot(state: FoobarComponentState.unconfigured, port: beefwebPort);
     }
     return FoobarComponentStatusSnapshot(
       state: FoobarComponentState.notFoobar,
@@ -84,7 +75,5 @@ abstract interface class ExternalPlayerLauncher {
   }
 
   /// 停止当前由 `Konata` 投递的外部音频接力会话。
-  Future<void> stopActiveExternalAudioSession({
-    int beefwebPort = FoobarBeefwebConfig.defaultPort,
-  }) async {}
+  Future<void> stopActiveExternalAudioSession({int beefwebPort = FoobarBeefwebConfig.defaultPort}) async {}
 }

@@ -9,6 +9,7 @@
 - `package:konata_contracts/konata_contracts.dart`
 
 ## 核心导出符号
+- `PlaybackRecordHelper` 统一播放与刮削的进度、完播及集号展示规则。
 - **值对象与配置**：`WorkId`、`EpisodeId`、`SourceId`、`SeriesGroupId`、`VariantId`、`ArtworkRef`（`RemoteArtworkRef` / `LocalCustomArtworkRef`）、`ArtworkSource`、`ArtworkSlot`、`SyncPolicy`、`KonataPlatform`、`KonataLaneConfig`、领域共享枚举（`MediaSourceKind`、`TmdbMediaType`、`ScrapeStatus`、`EpisodeCategory`、`ExtraKind`、`AssetKind`、`SupplementaryAssetScope`）。
 - **3 条跨包通信端口**：`AppNavigator`、`DomainEventBus`（`InMemoryDomainEventBus` + `sealed class DomainEvent`，严禁 `> 5Hz` 高频事件）、只读查询端口（`LibraryReadPort`、`PlaybackReadPort`、`PrefsReadPort`）。
 - **基础设施端口**：`AssetDataLoaderPort`、`WorkManageDialogPort`、`EpisodeTitleFormatter`、`DiagnosticLogPort`（含 `DiagnosticSeverity`、`DiagnosticSubsystem`、`DiagnosticEvent`、`DiagnosticBreadcrumb`、`DiagnosticFaultSummary`、`DiagnosticSnapshotSection`、`DiagnosticTextSanitizer`）、`SecureStoragePort`、`StorageRootPort`。

@@ -26,17 +26,16 @@ const _bundle = WorkDetailBundle(
   latestPlayback: null,
 );
 
-Widget _motionStage({required bool reduced, required bool compact}) =>
-    wrapDetailTestApp(
-      child: Builder(
-        builder: (context) {
-          return MediaQuery(
-            data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
-            child: _MotionStage(compact: compact),
-          );
-        },
-      ),
-    );
+Widget _motionStage({required bool reduced, required bool compact}) => wrapDetailTestApp(
+  child: Builder(
+    builder: (context) {
+      return MediaQuery(
+        data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+        child: _MotionStage(compact: compact),
+      );
+    },
+  ),
+);
 
 class _MotionStage extends StatefulWidget {
   const _MotionStage({required this.compact});
@@ -66,29 +65,25 @@ class _MotionStageState extends State<_MotionStage> {
           ),
         ),
         DetailBottomDrawer(
-          bundle: _bundle,
-          imageLoader: _imageLoader,
-          displayPreferences: const DetailDisplayPreferences(),
           expanded: _expanded,
           onExpandedChanged: (value) => setState(() => _expanded = value),
           compact: widget.compact,
-          onTapEpisode: (_) {},
-          onTapCdVariant: (_) {},
-          onInspectEpisodeInfo: (_) {},
           onOpenFullList: (_) {},
+          content: DetailMediaListContent(
+            bundle: _bundle,
+            imageLoader: _imageLoader,
+            displayPreferences: const DetailDisplayPreferences(),
+            onTapEpisode: (_) {},
+            onTapCdVariant: (_) {},
+            onInspectEpisodeInfo: (_) {},
+          ),
         ),
         SizedBox(
           width: 270,
-          child: InlineExpandableSynopsis(
-            text: List.filled(12, '使用同一合成简介核验展开、收起与字体布局。').join(),
-            collapsedMaxLines: 2,
-          ),
+          child: InlineExpandableSynopsis(text: List.filled(12, '使用同一合成简介核验展开、收起与字体布局。').join(), collapsedMaxLines: 2),
         ),
         const DetailRescrapeProgressPill(
-          state: WorkRescrapeSucceeded(
-            workId: WorkId.trusted('motion-audit'),
-            message: '已完成抓取',
-          ),
+          state: WorkRescrapeSucceeded(workId: WorkId.trusted('motion-audit'), message: '已完成抓取'),
         ),
       ],
     ),
@@ -142,34 +137,19 @@ void main() {
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: const Offset(1, 1));
       addTearDown(mouse.removePointer);
-      for (final card in [
-        find.byType(EpisodeDrawerCard),
-        find.byType(CdDrawerCard),
-      ]) {
-        final animation = find
-            .descendant(of: card, matching: find.byType(AnimatedContainer))
-            .first;
+      for (final card in [find.byType(EpisodeDrawerCard), find.byType(CdDrawerCard)]) {
+        final animation = find.descendant(of: card, matching: find.byType(AnimatedContainer)).first;
         final size = tester.getSize(card);
         BoxDecoration decoration() =>
             tester
-                    .widget<DecoratedBox>(
-                      find
-                          .descendant(
-                            of: animation,
-                            matching: find.byType(DecoratedBox),
-                          )
-                          .first,
-                    )
+                    .widget<DecoratedBox>(find.descendant(of: animation, matching: find.byType(DecoratedBox)).first)
                     .decoration
                 as BoxDecoration;
         final original = decoration();
         await mouse.moveTo(tester.getCenter(card));
         await tester.pump();
         final hovered = tester.widget<AnimatedContainer>(animation);
-        expect(
-          hovered.duration,
-          reduced ? Duration.zero : KonataTheme.motionFast,
-        );
+        expect(hovered.duration, reduced ? Duration.zero : KonataTheme.motionFast);
         expect(hovered.decoration, isNot(original));
         if (reduced) {
           expect(decoration(), hovered.decoration);
@@ -194,56 +174,35 @@ void main() {
     });
   }
 
-  for (final viewport in [
-    const Size(390, 844),
-    const Size(768, 1024),
-    const Size(1280, 800),
-  ]) {
+  for (final viewport in [const Size(390, 844), const Size(768, 1024), const Size(1280, 800)]) {
     testWidgets('减少动态效果时详情舞台即时稳定 $viewport', (tester) async {
       tester.view.physicalSize = viewport;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(
-        _motionStage(reduced: true, compact: viewport.width < 600),
-      );
+      await tester.pumpWidget(_motionStage(reduced: true, compact: viewport.width < 600));
       await tester.pumpAndSettle();
       final stage = find.byType(_MotionStage);
-      final sizes = find.descendant(
-        of: stage,
-        matching: find.byType(AnimatedSize),
-      );
+      final sizes = find.descendant(of: stage, matching: find.byType(AnimatedSize));
       expect(sizes, findsNothing);
       final backdrop = find.descendant(
         of: find.byType(DetailWideBackdropStage),
         matching: find.byType(AnimatedContainer),
       );
-      expect(
-        tester.widget<AnimatedContainer>(backdrop).duration,
-        Duration.zero,
-      );
+      expect(tester.widget<AnimatedContainer>(backdrop).duration, Duration.zero);
       final progress = find.descendant(
         of: find.byType(DetailRescrapeProgressPill),
         matching: find.byType(AnimatedSwitcher),
       );
       expect(tester.widget<AnimatedSwitcher>(progress).duration, Duration.zero);
       final capsule = find.byKey(const Key('detail_category_capsule'));
-      final shared = find.ancestor(
-        of: capsule,
-        matching: find.byType(KonataGlassCapsule),
-      );
+      final shared = find.ancestor(of: capsule, matching: find.byType(KonataGlassCapsule));
       expect(shared, findsOneWidget);
       final glass = tester.widget<KonataGlassCapsule>(shared);
       expect(glass.backdropFilter, KonataTheme.blurFilterControl);
       expect(glass.groupBackdrop, isFalse);
-      expect(
-        find.ancestor(
-          of: capsule,
-          matching: find.byType(KonataAdaptiveBackdropBlur),
-        ),
-        findsOneWidget,
-      );
+      expect(find.ancestor(of: capsule, matching: find.byType(KonataAdaptiveBackdropBlur)), findsOneWidget);
       final drawer = find.byType(DetailBottomDrawer);
       final collapsed = tester.getSize(drawer);
       final collapsedWidth = tester.getSize(capsule).width;
@@ -251,20 +210,12 @@ void main() {
       await tester.tap(episodeTab);
       await tester.pump();
       await tester.pump();
-      expect(
-        find.byKey(const Key('detail_drawer_expanded_body')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('detail_drawer_expanded_body')), findsOneWidget);
       expect(tester.getSize(drawer).height, greaterThan(collapsed.height));
       expect(tester.getSize(capsule).width, greaterThan(collapsedWidth));
-      final categoryMotion = find.descendant(
-        of: capsule,
-        matching: find.byType(AnimatedContainer),
-      );
+      final categoryMotion = find.descendant(of: capsule, matching: find.byType(AnimatedContainer));
       expect(categoryMotion.evaluate().length, greaterThanOrEqualTo(2));
-      for (final widget in tester.widgetList<AnimatedContainer>(
-        categoryMotion,
-      )) {
+      for (final widget in tester.widgetList<AnimatedContainer>(categoryMotion)) {
         expect(widget.duration, Duration.zero);
       }
       final expandedSize = tester.getSize(drawer);
@@ -304,14 +255,8 @@ void main() {
     await tester.tap(tab);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 45));
-    expect(
-      tester.getSize(drawer).height,
-      inExclusiveRange(collapsed, expanded),
-    );
-    expect(
-      tester.getSize(capsule).width,
-      inExclusiveRange(collapsedWidth, expandedWidth),
-    );
+    expect(tester.getSize(drawer).height, inExclusiveRange(collapsed, expanded));
+    expect(tester.getSize(capsule).width, inExclusiveRange(collapsedWidth, expandedWidth));
     await tester.tap(tab);
     await tester.pump();
     await tester.pumpAndSettle();

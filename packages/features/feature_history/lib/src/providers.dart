@@ -46,13 +46,9 @@ final class FeatureHistoryDependencies {
 }
 
 /// 播放记录模块宿主依赖注入入口；必须在根 `ProviderScope` 覆盖。
-final featureHistoryDependenciesProvider = Provider<FeatureHistoryDependencies>(
-  (ref) {
-    throw UnimplementedError(
-      '必须在宿主根 ProviderScope 覆盖 featureHistoryDependenciesProvider',
-    );
-  },
-);
+final featureHistoryDependenciesProvider = Provider<FeatureHistoryDependencies>((ref) {
+  throw UnimplementedError('必须在宿主根 ProviderScope 覆盖 featureHistoryDependenciesProvider');
+});
 
 /// 播放记录时间轴控制器提供者。
 final historyControllerProvider = Provider<HistoryController>((ref) {

@@ -18,12 +18,7 @@ enum ManagedArtwork {
 }
 
 /// 异步图片字节加载器签名（兼容既有三参调用方，且可直接承载扩展签名 [ManagedArtworkLoader]）。
-typedef ManagedImageLoader =
-    Future<Uint8List> Function(
-      String url, {
-      int? targetWidth,
-      TmdbImageSize? imageSize,
-    });
+typedef ManagedImageLoader = Future<Uint8List> Function(String url, {int? targetWidth, TmdbImageSize? imageSize});
 
 /// 携带所属作品 ID 与图片分类语义的扩展图片字节加载器签名。
 typedef ManagedArtworkLoader =

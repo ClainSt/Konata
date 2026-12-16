@@ -14,17 +14,16 @@ final class _NonSecretNetworkPrefs {
     this.proxyUrl = '',
   });
 
-  factory _NonSecretNetworkPrefs.fromConfig(KonataNetworkConfig config) =>
-      _NonSecretNetworkPrefs(
-        tmdbBackupApiBase: config.tmdbBackupApiBase.trim(),
-        tmdbBackupImageBase: config.tmdbBackupImageBase.trim(),
-        bangumiBackupApiBase: config.bangumiBackupApiBase.trim(),
-        bangumiBackupImageBase: config.bangumiBackupImageBase.trim(),
-        fanartBackupApiBase: config.fanartBackupApiBase.trim(),
-        fanartBackupImageBase: config.fanartBackupImageBase.trim(),
-        proxyMode: config.proxyMode,
-        proxyUrl: config.proxyUrl.trim(),
-      );
+  factory _NonSecretNetworkPrefs.fromConfig(KonataNetworkConfig config) => _NonSecretNetworkPrefs(
+    tmdbBackupApiBase: config.tmdbBackupApiBase.trim(),
+    tmdbBackupImageBase: config.tmdbBackupImageBase.trim(),
+    bangumiBackupApiBase: config.bangumiBackupApiBase.trim(),
+    bangumiBackupImageBase: config.bangumiBackupImageBase.trim(),
+    fanartBackupApiBase: config.fanartBackupApiBase.trim(),
+    fanartBackupImageBase: config.fanartBackupImageBase.trim(),
+    proxyMode: config.proxyMode,
+    proxyUrl: config.proxyUrl.trim(),
+  );
 
   final String tmdbBackupApiBase;
   final String tmdbBackupImageBase;
@@ -61,14 +60,8 @@ final class _NonSecretNetworkPrefs {
     final payload = toJson();
     return [
       for (final key in addressLabels.keys)
-        if (KonataNetworkConfig.normalizeEndpoint(
-                  payload[key] as String,
-                  proxy: key == 'proxyUrl',
-                ) ==
-                null ||
-            (key == 'proxyUrl' &&
-                proxyMode == ProxyMode.custom &&
-                proxyUrl.trim().isEmpty))
+        if (KonataNetworkConfig.normalizeEndpoint(payload[key] as String, proxy: key == 'proxyUrl') == null ||
+            (key == 'proxyUrl' && proxyMode == ProxyMode.custom && proxyUrl.trim().isEmpty))
           key,
     ];
   }
@@ -84,10 +77,7 @@ final class _NonSecretNetworkPrefs {
 
   static _NonSecretNetworkPrefs fromJson(Map<String, Object?> json) {
     final modeName = (json['proxyMode'] ?? '').toString().trim();
-    final mode = ProxyMode.values.firstWhere(
-      (candidate) => candidate.name == modeName,
-      orElse: () => ProxyMode.system,
-    );
+    final mode = ProxyMode.values.firstWhere((candidate) => candidate.name == modeName, orElse: () => ProxyMode.system);
     return _NonSecretNetworkPrefs(
       tmdbBackupApiBase: (json['tmdbBackupApiBase'] ?? '').toString(),
       tmdbBackupImageBase: (json['tmdbBackupImageBase'] ?? '').toString(),
@@ -114,33 +104,26 @@ final class NetworkDiagnosticRedactionUnavailable implements Exception {
 /// TMDB 与 Fanart 密钥严格保存在 [SecureStoragePort]；非敏感代理与镜像地址保存在 [ScopedPrefsStore]。
 final class SettingsNetworkRepository {
   /// 创建网络配置仓库。
-  const SettingsNetworkRepository({
-    required this._scopedPrefs,
-    required this._secureStorage,
-  });
+  const SettingsNetworkRepository({required this._scopedPrefs, required this._secureStorage});
 
   /// `SecureStoragePort` 中保存 TMDB v3/v4 凭据的键名。
-  static const String tmdbCredentialKey =
-      'feature_settings.network.tmdb_credential';
+  static const String tmdbCredentialKey = 'feature_settings.network.tmdb_credential';
 
   /// `SecureStoragePort` 中保存 Fanart 个人客户端密钥的键名。
-  static const String fanartClientKeyStorageKey =
-      'feature_settings.network.fanart_client_key';
+  static const String fanartClientKeyStorageKey = 'feature_settings.network.fanart_client_key';
 
   /// `SecureStoragePort` 中保存 Fanart 自定义项目密钥的键名。
-  static const String fanartApiKeyOverrideStorageKey =
-      'feature_settings.network.fanart_api_key_override';
+  static const String fanartApiKeyOverrideStorageKey = 'feature_settings.network.fanart_api_key_override';
 
   /// `ScopedPrefsStore` 中的非敏感网络与镜像配置切片。
-  static final TypedPrefsSlice<_NonSecretNetworkPrefs> _slice =
-      TypedPrefsSlice<_NonSecretNetworkPrefs>(
-        namespace: 'feature_settings.network',
-        schemaVersion: 1,
-        syncPolicy: SyncPolicy.portable,
-        defaultValue: const _NonSecretNetworkPrefs(),
-        decode: (json, _) => _NonSecretNetworkPrefs.fromJson(json),
-        encode: (value) => value.toJson(),
-      );
+  static final TypedPrefsSlice<_NonSecretNetworkPrefs> _slice = TypedPrefsSlice<_NonSecretNetworkPrefs>(
+    namespace: 'feature_settings.network',
+    schemaVersion: 1,
+    syncPolicy: SyncPolicy.portable,
+    defaultValue: const _NonSecretNetworkPrefs(),
+    decode: (json, _) => _NonSecretNetworkPrefs.fromJson(json),
+    encode: (value) => value.toJson(),
+  );
 
   static const _legacyKeys = <String, String>{
     'konata_v2_tmdb_backup_api': 'tmdbBackupApiBase',
@@ -154,15 +137,14 @@ final class SettingsNetworkRepository {
   };
 
   /// 旧网络字段只允许迁移非敏感镜像与代理配置。
-  static final legacyPreferenceMigration =
-      LegacyPreferenceMigrationContribution(
-        namespace: _slice.namespace,
-        schemaVersion: _slice.schemaVersion,
-        syncPolicy: _slice.syncPolicy,
-        section: LegacyPreferenceSection.flat,
-        keys: Set.unmodifiable(_legacyKeys.keys),
-        migrate: _migrateLegacy,
-      );
+  static final legacyPreferenceMigration = LegacyPreferenceMigrationContribution(
+    namespace: _slice.namespace,
+    schemaVersion: _slice.schemaVersion,
+    syncPolicy: _slice.syncPolicy,
+    section: LegacyPreferenceSection.flat,
+    keys: Set.unmodifiable(_legacyKeys.keys),
+    migrate: _migrateLegacy,
+  );
 
   static Map<String, Object?>? _migrateLegacy(
     Map<String, Object?> values,
@@ -170,14 +152,10 @@ final class SettingsNetworkRepository {
     int? previousSchemaVersion,
   ) {
     if (values.isEmpty) return null;
-    if (previousSchemaVersion != null &&
-        previousSchemaVersion != _slice.schemaVersion) {
+    if (previousSchemaVersion != null && previousSchemaVersion != _slice.schemaVersion) {
       throw const FormatException('新版网络偏好结构版本未知');
     }
-    final merged = <String, Object?>{
-      ..._slice.encode(_slice.defaultValue),
-      ...?previous,
-    };
+    final merged = <String, Object?>{..._slice.encode(_slice.defaultValue), ...?previous};
     for (final entry in _legacyKeys.entries) {
       if (!values.containsKey(entry.key)) continue;
       final key = entry.value;
@@ -190,19 +168,14 @@ final class SettingsNetworkRepository {
         continue;
       }
       final normalized = value is String
-          ? KonataNetworkConfig.normalizeEndpoint(
-              value,
-              proxy: key == 'proxyUrl',
-            )
+          ? KonataNetworkConfig.normalizeEndpoint(value, proxy: key == 'proxyUrl')
           : null;
       if (normalized == null) {
         throw FormatException('旧网络偏好字段类型或值不合法：${entry.key}');
       }
       final retired = switch (key) {
-        'bangumiBackupApiBase' =>
-          KonataNetworkConfig.retiredBangumiBackupApiBases,
-        'bangumiBackupImageBase' =>
-          KonataNetworkConfig.retiredBangumiBackupImageBases,
+        'bangumiBackupApiBase' => KonataNetworkConfig.retiredBangumiBackupApiBases,
+        'bangumiBackupImageBase' => KonataNetworkConfig.retiredBangumiBackupImageBases,
         _ => const <String>{},
       };
       merged[key] = retired.contains(normalized.replaceAll(RegExp(r'/+$'), ''))
@@ -213,12 +186,7 @@ final class SettingsNetworkRepository {
     }
     if (merged['proxyMode'] == 'custom' &&
         (merged['proxyUrl'] is! String ||
-            (KonataNetworkConfig.normalizeEndpoint(
-                      merged['proxyUrl'] as String,
-                      proxy: true,
-                    ) ??
-                    '')
-                .isEmpty)) {
+            (KonataNetworkConfig.normalizeEndpoint(merged['proxyUrl'] as String, proxy: true) ?? '').isEmpty)) {
       throw const FormatException('旧版自定义代理缺少有效地址');
     }
     return merged;
@@ -229,8 +197,7 @@ final class SettingsNetworkRepository {
 
   /// 读取完整网络配置。设置页可显式接收单项凭据故障，其余调用方保持严格读取。
   Future<KonataNetworkConfig> load({
-    void Function(String key, Object error, StackTrace stack)?
-    onCredentialReadFailure,
+    void Function(String key, Object error, StackTrace stack)? onCredentialReadFailure,
     void Function(List<String> labels)? onInvalidAddresses,
   }) async {
     Future<String> readCredential(String key) async {
@@ -255,9 +222,7 @@ final class SettingsNetworkRepository {
         safe.remove('proxyMode');
       }
       prefs = _NonSecretNetworkPrefs.fromJson(safe);
-      onInvalidAddresses?.call([
-        for (final key in invalid) _NonSecretNetworkPrefs.addressLabels[key]!,
-      ]);
+      onInvalidAddresses?.call([for (final key in invalid) _NonSecretNetworkPrefs.addressLabels[key]!]);
     }
     final tmdbCred = await readCredential(tmdbCredentialKey);
     final fanartClient = await readCredential(fanartClientKeyStorageKey);
@@ -266,12 +231,8 @@ final class SettingsNetworkRepository {
     const defaults = KonataNetworkConfig();
     return KonataNetworkConfig(
       credential: tmdbCred.trim(),
-      tmdbBackupApiBase: prefs.tmdbBackupApiBase.isEmpty
-          ? defaults.tmdbBackupApiBase
-          : prefs.tmdbBackupApiBase,
-      tmdbBackupImageBase: prefs.tmdbBackupImageBase.isEmpty
-          ? defaults.tmdbBackupImageBase
-          : prefs.tmdbBackupImageBase,
+      tmdbBackupApiBase: prefs.tmdbBackupApiBase.isEmpty ? defaults.tmdbBackupApiBase : prefs.tmdbBackupApiBase,
+      tmdbBackupImageBase: prefs.tmdbBackupImageBase.isEmpty ? defaults.tmdbBackupImageBase : prefs.tmdbBackupImageBase,
       bangumiBackupApiBase: prefs.bangumiBackupApiBase.isEmpty
           ? defaults.bangumiBackupApiBase
           : prefs.bangumiBackupApiBase,
@@ -280,9 +241,7 @@ final class SettingsNetworkRepository {
           : prefs.bangumiBackupImageBase,
       fanartClientKey: fanartClient.trim(),
       fanartApiKeyOverride: fanartOverride.trim(),
-      fanartBackupApiBase: prefs.fanartBackupApiBase.isEmpty
-          ? defaults.fanartBackupApiBase
-          : prefs.fanartBackupApiBase,
+      fanartBackupApiBase: prefs.fanartBackupApiBase.isEmpty ? defaults.fanartBackupApiBase : prefs.fanartBackupApiBase,
       fanartBackupImageBase: prefs.fanartBackupImageBase.isEmpty
           ? defaults.fanartBackupImageBase
           : prefs.fanartBackupImageBase,
@@ -303,10 +262,7 @@ final class SettingsNetworkRepository {
   };
 
   /// 持久化网络配置；传入凭据写入集合时，只改动明确选择的安全存储槽。
-  Future<void> save(
-    KonataNetworkConfig config, {
-    Set<String>? credentialKeys,
-  }) async {
+  Future<void> save(KonataNetworkConfig config, {Set<String>? credentialKeys}) async {
     final prefs = _NonSecretNetworkPrefs.fromConfig(config);
     final error = prefs.validationMessage;
     if (error != null) throw FormatException(error);
@@ -326,18 +282,13 @@ final class SettingsNetworkRepository {
       final values = <String>[
         (await _secureStorage.read(tmdbCredentialKey))?.trim() ?? '',
         (await _secureStorage.read(fanartClientKeyStorageKey))?.trim() ?? '',
-        (await _secureStorage.read(fanartApiKeyOverrideStorageKey))?.trim() ??
-            '',
+        (await _secureStorage.read(fanartApiKeyOverrideStorageKey))?.trim() ?? '',
       ];
       // 先替换较长凭据，避免共用前缀时把剩余后缀留在报告中。
-      return values.where((v) => v.isNotEmpty).toList(growable: false)
-        ..sort((a, b) => b.length.compareTo(a.length));
+      return values.where((v) => v.isNotEmpty).toList(growable: false)..sort((a, b) => b.length.compareTo(a.length));
     } catch (_, stack) {
       // 不允许原始安全存储异常或未确认脱敏范围的诊断正文进入界面或导出文件。
-      Error.throwWithStackTrace(
-        const NetworkDiagnosticRedactionUnavailable(),
-        stack,
-      );
+      Error.throwWithStackTrace(const NetworkDiagnosticRedactionUnavailable(), stack);
     }
   }
 

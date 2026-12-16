@@ -115,16 +115,12 @@ final class FeatureDetailDependencies {
 }
 
 /// 作品详情页业务包依赖容器 Provider（必须由宿主 `ProviderScope` 覆盖注入）。
-final featureDetailDependenciesProvider = Provider<FeatureDetailDependencies>((
-  ref,
-) {
+final featureDetailDependenciesProvider = Provider<FeatureDetailDependencies>((ref) {
   throw UnimplementedError('featureDetailDependenciesProvider 必须由应用组装根覆写注入');
 });
 
 /// 详情页外部视频接力服务，非桌面平台不提供。
-final detailExternalVideoProvider = Provider<DetailExternalVideoService?>((
-  ref,
-) {
+final detailExternalVideoProvider = Provider<DetailExternalVideoService?>((ref) {
   final deps = ref.watch(featureDetailDependenciesProvider);
   final gateway = deps.desktopRelayGateway;
   if (gateway == null || deps.platform != KonataPlatform.windows) return null;
@@ -140,19 +136,13 @@ final detailExternalVideoProvider = Provider<DetailExternalVideoService?>((
 /// 详情页内聚领域仓储实例 Provider。
 final detailLibraryRepositoryProvider = Provider<LibraryRepository>((ref) {
   final deps = ref.watch(featureDetailDependenciesProvider);
-  return StorageScrapeRepository(
-    deps.databases,
-    sourceDeviceId: deps.sourceDeviceId,
-  );
+  return StorageScrapeRepository(deps.databases, sourceDeviceId: deps.sourceDeviceId);
 });
 
 /// 详情页受管 `TMDB` 服务实例 Provider（绑定统一网络端口与作品级磁盘缓存）。
 final detailTmdbServiceProvider = Provider<TmdbService>((ref) {
   final deps = ref.watch(featureDetailDependenciesProvider);
-  return TmdbService(
-    httpClient: deps.httpClient,
-    artworkCache: deps.artworkCache,
-  );
+  return TmdbService(httpClient: deps.httpClient, artworkCache: deps.artworkCache);
 });
 
 /// 详情页 `Bangumi` 在线服务实例 Provider。
@@ -169,9 +159,7 @@ final detailFanartCacheProvider = Provider<FanartArtworkCache>((ref) {
 });
 
 /// 详情页 `Fanart.tv` 熔断器 Provider。
-final detailFanartCircuitBreakerProvider = Provider<FanartCircuitBreaker>((
-  ref,
-) {
+final detailFanartCircuitBreakerProvider = Provider<FanartCircuitBreaker>((ref) {
   return FanartCircuitBreaker();
 });
 
@@ -209,8 +197,7 @@ final detailScrapePipelineProvider = Provider<ScrapePipeline>((ref) {
     bangumiService: bgm,
     fanartService: fanart,
     clearLogoResolver: clearLogo,
-    gatewayBuilder: (source) =>
-        deps.gatewayFactory.create(projectMediaSourceView(source)),
+    gatewayBuilder: (source) => deps.gatewayFactory.create(projectMediaSourceView(source)),
     photosStorage: PhotosStorageArtworkPortAdapter(deps.photosStorage),
     diagnosticLog: deps.diagnosticLog,
     eventBus: deps.domainEventBus,
@@ -218,39 +205,31 @@ final detailScrapePipelineProvider = Provider<ScrapePipeline>((ref) {
 });
 
 /// 详情页展示偏好存储访问器 Provider。
-final detailDisplayPreferencesStoreProvider =
-    Provider<DetailDisplayPreferencesStore>((ref) {
-      final deps = ref.watch(featureDetailDependenciesProvider);
-      return DetailDisplayPreferencesStore(deps.scopedPrefs);
-    });
+final detailDisplayPreferencesStoreProvider = Provider<DetailDisplayPreferencesStore>((ref) {
+  final deps = ref.watch(featureDetailDependenciesProvider);
+  return DetailDisplayPreferencesStore(deps.scopedPrefs);
+});
 
 /// 详情页展示偏好响应式流 Provider。
-final detailDisplayPreferencesProvider =
-    StreamProvider.autoDispose<DetailDisplayPreferences>((ref) {
-      final store = ref.watch(detailDisplayPreferencesStoreProvider);
-      return store.watch();
-    });
+final detailDisplayPreferencesProvider = StreamProvider.autoDispose<DetailDisplayPreferences>((ref) {
+  final store = ref.watch(detailDisplayPreferencesStoreProvider);
+  return store.watch();
+});
 
 /// 全局正片无头流式抽帧服务 Provider（单并发串行）。
-final mainEpisodeFrameExtractorProvider = Provider<MainEpisodeFrameExtractor>((
-  ref,
-) {
+final mainEpisodeFrameExtractorProvider = Provider<MainEpisodeFrameExtractor>((ref) {
   final deps = ref.watch(featureDetailDependenciesProvider);
   final isFlutterTest = Platform.environment.containsKey('FLUTTER_TEST');
   return MainEpisodeFrameExtractor(
     streamBridge: deps.streamBridge,
     gatewayFactory: deps.gatewayFactory,
     logStore: deps.diagnosticLog,
-    clientFactory:
-        deps.libMpvClientFactory ??
-        (isFlutterTest ? null : FfiLibMpvClient.create),
+    clientFactory: deps.libMpvClientFactory ?? (isFlutterTest ? null : FfiLibMpvClient.create),
   );
 });
 
 /// 详情页多源候选艺术图聚合服务 Provider。
-final workArtworkOptionsServiceProvider = Provider<WorkArtworkOptionsService>((
-  ref,
-) {
+final workArtworkOptionsServiceProvider = Provider<WorkArtworkOptionsService>((ref) {
   final deps = ref.watch(featureDetailDependenciesProvider);
   return WorkArtworkOptionsService(
     httpClient: deps.httpClient,
@@ -263,9 +242,7 @@ final workArtworkOptionsServiceProvider = Provider<WorkArtworkOptionsService>((
 });
 
 /// 详情页写操作业务执行器 Provider。
-final detailWorkActionsServiceProvider = Provider<DetailWorkActionsService>((
-  ref,
-) {
+final detailWorkActionsServiceProvider = Provider<DetailWorkActionsService>((ref) {
   final deps = ref.watch(featureDetailDependenciesProvider);
   return DetailWorkActionsService(
     repository: ref.watch(detailLibraryRepositoryProvider),
@@ -281,14 +258,7 @@ final detailWorkActionsServiceProvider = Provider<DetailWorkActionsService>((
 /// 详情页受管图片按需解码加载器 Provider（将图片类别映射至受管磁盘分目录）。
 final detailManagedImageLoaderProvider = Provider<ManagedImageLoader>((ref) {
   final tmdb = ref.watch(detailTmdbServiceProvider);
-  return bindManagedArtworkLoader((
-    url, {
-    targetWidth,
-    imageSize,
-    ownerWorkId,
-    artwork,
-    bool? forceRefresh,
-  }) {
+  return bindManagedArtworkLoader((url, {targetWidth, imageSize, ownerWorkId, artwork, bool? forceRefresh}) {
     final subfolder = switch (artwork) {
       ManagedArtwork.poster => PhotoSubfolder.posters,
       ManagedArtwork.still => PhotoSubfolder.thumbnails,
@@ -309,53 +279,50 @@ final detailManagedImageLoaderProvider = Provider<ManagedImageLoader>((ref) {
 });
 
 /// 按作品主键创建的详情状态控制器族 Provider（页面销毁时自动释放订阅与定时任务）。
-final workDetailControllerProvider = Provider.autoDispose
-    .family<WorkDetailController, WorkId>((ref, workId) {
-      final deps = ref.watch(featureDetailDependenciesProvider);
-      final repo = ref.watch(detailLibraryRepositoryProvider);
-      final actionsService = ref.watch(detailWorkActionsServiceProvider);
-      final backfillService = MainEpisodeFrameBackfillService(
-        repository: repo,
-        photosStorage: deps.photosStorage,
-        extractor: ref.watch(mainEpisodeFrameExtractorProvider),
-        onWorkUpdated: (updatedId) {
-          deps.domainEventBus.publish(
-            LibraryWorkChangedEvent(
-              workId: WorkId.trusted(updatedId),
-              reason: 'edited',
-              occurredAtMs: DateTime.now().millisecondsSinceEpoch,
-            ),
-          );
-        },
-      );
-      final controller = WorkDetailController(
-        workId: workId,
-        databases: deps.databases,
-        repository: repo,
-        photosStorage: deps.photosStorage,
-        domainEventBus: deps.domainEventBus,
-        navigator: deps.navigator,
-        filePicker: deps.filePicker,
-        urlOpener: deps.urlOpener,
-        warmupService: deps.warmupService,
-        platform: deps.platform,
-        detailTabs: deps.detailTabs,
-        detailActions: deps.detailActions,
-        displayPreferencesStore: ref.watch(
-          detailDisplayPreferencesStoreProvider,
+final workDetailControllerProvider = Provider.autoDispose.family<WorkDetailController, WorkId>((ref, workId) {
+  final deps = ref.watch(featureDetailDependenciesProvider);
+  final repo = ref.watch(detailLibraryRepositoryProvider);
+  final actionsService = ref.watch(detailWorkActionsServiceProvider);
+  final backfillService = MainEpisodeFrameBackfillService(
+    repository: repo,
+    photosStorage: deps.photosStorage,
+    extractor: ref.watch(mainEpisodeFrameExtractorProvider),
+    onWorkUpdated: (updatedId) {
+      deps.domainEventBus.publish(
+        LibraryWorkChangedEvent(
+          workId: WorkId.trusted(updatedId),
+          reason: 'edited',
+          occurredAtMs: DateTime.now().millisecondsSinceEpoch,
         ),
-        frameBackfillService: backfillService,
-        artworkOptionsService: ref.watch(workArtworkOptionsServiceProvider),
-        actionsService: actionsService,
-        scrapePipeline: ref.watch(detailScrapePipelineProvider),
-        tmdbService: ref.watch(detailTmdbServiceProvider),
-        bangumiService: ref.watch(detailBangumiServiceProvider),
-        autoStartWarmupAndBackfill: deps.autoStartWarmupAndBackfill,
       );
-      ref.onDispose(controller.dispose);
-      unawaited(controller.load());
-      return controller;
-    });
+    },
+  );
+  final controller = WorkDetailController(
+    workId: workId,
+    databases: deps.databases,
+    repository: repo,
+    photosStorage: deps.photosStorage,
+    domainEventBus: deps.domainEventBus,
+    navigator: deps.navigator,
+    filePicker: deps.filePicker,
+    urlOpener: deps.urlOpener,
+    warmupService: deps.warmupService,
+    platform: deps.platform,
+    detailTabs: deps.detailTabs,
+    detailActions: deps.detailActions,
+    displayPreferencesStore: ref.watch(detailDisplayPreferencesStoreProvider),
+    frameBackfillService: backfillService,
+    artworkOptionsService: ref.watch(workArtworkOptionsServiceProvider),
+    actionsService: actionsService,
+    scrapePipeline: ref.watch(detailScrapePipelineProvider),
+    tmdbService: ref.watch(detailTmdbServiceProvider),
+    bangumiService: ref.watch(detailBangumiServiceProvider),
+    autoStartWarmupAndBackfill: deps.autoStartWarmupAndBackfill,
+  );
+  ref.onDispose(controller.dispose);
+  unawaited(controller.load());
+  return controller;
+});
 
 /// 同一宿主共享的限流 CD 封面加载器。
 final detailCdCoverLoaderProvider = Provider<DetailCdCoverLoader>((ref) {

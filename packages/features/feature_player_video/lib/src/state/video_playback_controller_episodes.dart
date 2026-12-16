@@ -3,8 +3,7 @@ part of 'video_playback_controller.dart';
 /// 视频控制器分集导航、版本切换、系列切换与智能跳过扩展。
 extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
   /// 当前作品排好序的可播剧集清单。
-  List<EpisodeRecord> get orderedEpisodes =>
-      _state.currentBundle?.episodes ?? const <EpisodeRecord>[];
+  List<EpisodeRecord> get orderedEpisodes => _state.currentBundle?.episodes ?? const <EpisodeRecord>[];
 
   int get _currentEpisodeIndex {
     final list = orderedEpisodes;
@@ -40,10 +39,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
   }
 
   /// 切换至当前作品的指定剧集及可选指定物理版本。
-  Future<void> switchEpisode(
-    EpisodeRecord episode, {
-    MediaVariantRecord? preferredVariant,
-  }) async {
+  Future<void> switchEpisode(EpisodeRecord episode, {MediaVariantRecord? preferredVariant}) async {
     final bundle = _state.currentBundle;
     if (_disposed || _closing || bundle == null) return;
 
@@ -60,18 +56,14 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     final cached = bundle.playbackByEpisodeId[episode.id.value];
     final historyChanged = cached?.isCompleted != record?.isCompleted;
     final preferredId = preferredVariant?.id ?? record?.variantId;
-    final variant = variants.firstWhere(
-      (v) => v.id == preferredId,
-      orElse: () => variants.first,
-    );
+    final variant = variants.firstWhere((v) => v.id == preferredId, orElse: () => variants.first);
     if (!_validTarget(bundle, episode, variant)) {
       showTransientNotice('播放目标已变更，请刷新后重试', isError: true);
       return;
     }
     final source = bundle.sourcesById[variant.sourceId];
     final completed = record?.isCompleted ?? false;
-    final startSec =
-        (record != null && !completed && record.positionSeconds >= 6)
+    final startSec = (record != null && !completed && record.positionSeconds >= 6)
         ? record.positionSeconds.toDouble()
         : 0.0;
 
@@ -101,10 +93,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     _setState(
       _state.copyWith(
         currentBundle: historyChanged
-            ? VideoBundleLoader.refreshHistory(
-                bundle,
-                env.databases.userState.playbackRecords,
-              )
+            ? VideoBundleLoader.refreshHistory(bundle, env.databases.userState.playbackRecords)
             : bundle,
         currentEpisode: episode,
         currentVariant: variant,
@@ -121,15 +110,12 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
         audioDelaySeconds: 0.0,
         subtitleOpenCcMode: SubtitleOpenCcMode.none,
         isCompletedCurrentEpisode: completed,
-        hwdecForcedSoftwareReason: safety.allowHardwareDecode
-            ? null
-            : safety.reason,
+        hwdecForcedSoftwareReason: safety.allowHardwareDecode ? null : safety.reason,
         clearHwdecReason: safety.allowHardwareDecode,
       ),
     );
 
-    if (env.libMpvClientFactory == null &&
-        Platform.environment.containsKey('FLUTTER_TEST')) {
+    if (env.libMpvClientFactory == null && Platform.environment.containsKey('FLUTTER_TEST')) {
       return;
     }
 
@@ -149,9 +135,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     final bundle = _state.currentBundle;
     if (_disposed || _closing || bundle == null) return;
     if (variant.id == _state.currentVariant.id ||
-        !bundle
-            .variantsForEpisode(_state.currentEpisode.id)
-            .any((v) => v.id == variant.id)) {
+        !bundle.variantsForEpisode(_state.currentEpisode.id).any((v) => v.id == variant.id)) {
       return;
     }
 
@@ -165,9 +149,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     if (_state.hasFirstFrame) {
       unawaited(persistProgressNow(positionSeconds: currentSec));
     }
-    positionNotifier.value = Duration(
-      milliseconds: (currentSec * 1000).round(),
-    );
+    positionNotifier.value = Duration(milliseconds: (currentSec * 1000).round());
     bufferedNotifier.value = Duration.zero;
     final source = bundle.sourcesById[variant.sourceId];
     final prefs = env.preferencesStore.read();
@@ -190,8 +172,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
       ),
     );
 
-    if (env.libMpvClientFactory == null &&
-        Platform.environment.containsKey('FLUTTER_TEST')) {
+    if (env.libMpvClientFactory == null && Platform.environment.containsKey('FLUTTER_TEST')) {
       return;
     }
 
@@ -262,9 +243,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     // 仅含正片的章节无需位置回调。恢复观察时先接收最新时钟，再判断片头片尾。
     _skipPlan = plan.opening != null || plan.ending != null ? plan : null;
     _syncPositionObservation();
-    _updateSkipWindowForPosition(
-      positionNotifier.value.inMilliseconds / 1000.0,
-    );
+    _updateSkipWindowForPosition(positionNotifier.value.inMilliseconds / 1000.0);
   }
 
   void _updateSkipWindowForPosition(double posSeconds) {
@@ -272,12 +251,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     if (window == _state.activeSkipWindow) {
       return;
     }
-    _setState(
-      _state.copyWith(
-        activeSkipWindow: window,
-        clearSkipWindow: window == null,
-      ),
-    );
+    _setState(_state.copyWith(activeSkipWindow: window, clearSkipWindow: window == null));
     if (window == null) return;
 
     final autoSkipEnabled = env.preferencesStore.read().autoSkipChapters;
@@ -285,12 +259,10 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
       return;
     }
 
-    if (window.kind == SkipActionKind.skipOp &&
-        !_autoSkippedOpeningForEpisode) {
+    if (window.kind == SkipActionKind.skipOp && !_autoSkippedOpeningForEpisode) {
       _autoSkippedOpeningForEpisode = true;
       unawaited(triggerActiveSkipWindow());
-    } else if ((window.kind == SkipActionKind.skipEdToCPart ||
-            window.kind == SkipActionKind.skipEdToNextEpisode) &&
+    } else if ((window.kind == SkipActionKind.skipEdToCPart || window.kind == SkipActionKind.skipEdToNextEpisode) &&
         !_autoSkippedEndingForEpisode) {
       _autoSkippedEndingForEpisode = true;
       unawaited(triggerActiveSkipWindow());
@@ -320,18 +292,13 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
 
   /// 跳转至指定绝对时间点（秒）。
   Future<void> seekToSeconds(double targetSeconds) async {
-    if (_disposed ||
-        _closing ||
-        !targetSeconds.isFinite ||
-        _session?.canSeek == false) {
+    if (_disposed || _closing || !targetSeconds.isFinite || _session?.canSeek == false) {
       return;
     }
     _cancelAutoNext();
     _invalidateRelay();
     final dur = _state.durationSeconds;
-    final clamped = dur > 0
-        ? targetSeconds.clamp(0.0, dur).toDouble()
-        : (targetSeconds < 0 ? 0.0 : targetSeconds);
+    final clamped = dur > 0 ? targetSeconds.clamp(0.0, dur).toDouble() : (targetSeconds < 0 ? 0.0 : targetSeconds);
     _watchedTracker?.notifySeek();
     _session?.seekAbsolute(clamped);
     handlePositionUpdate(clamped);
@@ -340,10 +307,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
 
   /// 按相对偏移秒数快进或快退。
   Future<void> seekRelativeSeconds(double deltaSeconds) async {
-    if (_disposed ||
-        _closing ||
-        !deltaSeconds.isFinite ||
-        _session?.canSeek == false) {
+    if (_disposed || _closing || !deltaSeconds.isFinite || _session?.canSeek == false) {
       return;
     }
     if (_relayPosition != null) {
@@ -380,9 +344,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     _speedBeforeBoost = clamped;
     _session?.setSpeed(clamped);
     _setState(_state.copyWith(speed: clamped, isSpeedBoostActive: false));
-    env.preferencesStore.updateQualityConfig(
-      (q) => q.copyWith(defaultSpeed: clamped),
-    );
+    env.preferencesStore.updateQualityConfig((q) => q.copyWith(defaultSpeed: clamped));
   }
 
   /// 进入或退出临时长按两倍速快放状态。
@@ -395,9 +357,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
       _setState(_state.copyWith(speed: boostSpeed, isSpeedBoostActive: true));
     } else if (!active && _state.isSpeedBoostActive) {
       _session?.setSpeed(_speedBeforeBoost);
-      _setState(
-        _state.copyWith(speed: _speedBeforeBoost, isSpeedBoostActive: false),
-      );
+      _setState(_state.copyWith(speed: _speedBeforeBoost, isSpeedBoostActive: false));
     }
   }
 
@@ -411,10 +371,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
       _session?.setMute(muted);
     }
     _setState(_state.copyWith(volume: clamped, isMuted: muted));
-    env.preferencesStore.setVolumeAndMute(
-      volume: clamped / 100.0,
-      isMuted: muted,
-    );
+    env.preferencesStore.setVolumeAndMute(volume: clamped / 100.0, isMuted: muted);
   }
 
   /// 切换静音状态并保存至配置仓储。
@@ -437,7 +394,6 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
 
   HwdecPlatformKind _toHwdecPlatform() => switch (env.platform) {
     KonataPlatform.windows => HwdecPlatformKind.windows,
-    KonataPlatform.androidPhone ||
-    KonataPlatform.androidTablet => HwdecPlatformKind.android,
+    KonataPlatform.androidPhone || KonataPlatform.androidTablet => HwdecPlatformKind.android,
   };
 }

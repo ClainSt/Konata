@@ -60,11 +60,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
       sourceLabel: source.label,
       onScanSelected: (selectedPaths) async {
         if (!mounted || selectedPaths.isEmpty) return;
-        await _scanSingleSource(
-          source,
-          scanRootsOverride: selectedPaths,
-          openProgressDialog: true,
-        );
+        await _scanSingleSource(source, scanRootsOverride: selectedPaths, openProgressDialog: true);
       },
     );
   }
@@ -74,21 +70,12 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     setState(() => _testingSourceId = source.id);
     final res = await ref
         .read(sourcesControllerProvider)
-        .testConnection(
-          sourceId: source.id,
-          kind: source.kind,
-          location: source.location,
-          username: source.username,
-        );
+        .testConnection(sourceId: source.id, kind: source.kind, location: source.location, username: source.username);
     if (!mounted) return;
     setState(() {
       _testingSourceId = null;
     });
-    showKonataToast(
-      context,
-      res.success ? '「${source.label}」${res.message}' : res.message,
-      isError: !res.success,
-    );
+    showKonataToast(context, res.success ? '「${source.label}」${res.message}' : res.message, isError: !res.success);
   }
 
   Future<void> _scanSingleSource(
@@ -105,10 +92,8 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     final deps = ref.read(featureSourcesDependenciesProvider);
     final proceed = await confirmScrapeWithoutTmdbIfNeeded(
       context,
-      isTmdbConfigured:
-          deps.httpClient.config.credentialKind != TmdbCredentialKind.none,
-      onOpenNetworkSettings: () =>
-          deps.navigator.openSettings(sectionId: 'network'),
+      isTmdbConfigured: deps.httpClient.config.credentialKind != TmdbCredentialKind.none,
+      onOpenNetworkSettings: () => deps.navigator.openSettings(sectionId: 'network'),
     );
     if (!mounted || !proceed) return;
 
@@ -118,10 +103,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
       unawaited(showScanProgressDialog(context, focusSourceId: source.id));
     }
 
-    final phase = await scrapeController.scanSource(
-      source,
-      scanRootsOverride: scanRootsOverride,
-    );
+    final phase = await scrapeController.scanSource(source, scanRootsOverride: scanRootsOverride);
     if (!mounted) return;
     if (phase is ScrapeFailedPhase) {
       showKonataToast(context, '扫描失败，请查看详情', isError: true);
@@ -133,9 +115,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     if (!mounted || !confirmed) return;
     final SourceDeletionResult result;
     try {
-      result = await ref
-          .read(sourcesControllerProvider)
-          .deleteSource(source.id, expectedSource: source);
+      result = await ref.read(sourcesControllerProvider).deleteSource(source.id, expectedSource: source);
     } on SourceEditConflict catch (error) {
       if (mounted) showKonataToast(context, error.message, isError: true);
       return;
@@ -145,11 +125,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     }
     if (!mounted) return;
     if (!result.cleanupComplete) {
-      showKonataToast(
-        context,
-        '媒体源已移除，原始媒体文件未受影响。部分独立存储清理未完成，请查看日志。',
-        isError: true,
-      );
+      showKonataToast(context, '媒体源已移除，原始媒体文件未受影响。部分独立存储清理未完成，请查看日志。', isError: true);
       return;
     }
     showKonataToast(context, '已移除媒体源「${source.label}」（原始媒体文件未受影响）');
@@ -176,15 +152,11 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     final scrapeController = ref.watch(sourceScrapeControllerProvider);
     final sourcesAsync = ref.watch(mediaSourcesStreamProvider);
     final statsMap = _watchVisibleStats(context);
-    final sources = friendlySourceLabels(
-      sourcesAsync.value ?? const <MediaSource>[],
-    );
+    final sources = friendlySourceLabels(sourcesAsync.value ?? const <MediaSource>[]);
     final isLoading = sourcesAsync.isLoading && !sourcesAsync.hasValue;
     final bottomClearance = KonataBottomClearanceScope.of(context);
     final screenW = MediaQuery.sizeOf(context).width;
-    final padH = screenW < 620.0
-        ? KonataAdaptiveTokens.horizontalInset
-        : KonataTheme.pageHorizontalPadding;
+    final padH = screenW < 620.0 ? KonataAdaptiveTokens.horizontalInset : KonataTheme.pageHorizontalPadding;
 
     // 休眠标签保留转场画面，恢复时从控制器读取最新进度。
     final Listenable progress = TickerMode.valuesOf(context).enabled
@@ -252,10 +224,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
                         listenable: progress,
                         builder: (context, _) => ScrapeProgressBanner(
                           phase: scrapeController.phase,
-                          onInspectDetail: () => showScanProgressDialog(
-                            context,
-                            focusSourceId: sourceId,
-                          ),
+                          onInspectDetail: () => showScanProgressDialog(context, focusSourceId: sourceId),
                           onCancelScan: scrapeController.cancelActiveScan,
                           onDismissTerminal: () {
                             setState(() => _bannerDismissed = true);
@@ -316,9 +285,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
               sliver: SliverToBoxAdapter(child: RepaintBoundary(child: banner)),
             ),
           if (sources.isEmpty)
-            SliverToBoxAdapter(
-              child: _EmptySourcesState(onAddSource: _openAddSource),
-            )
+            SliverToBoxAdapter(child: _EmptySourcesState(onAddSource: _openAddSource))
           else
             SliverPadding(
               padding: EdgeInsets.fromLTRB(padH, 0, padH, 28 + bottomClearance),
@@ -334,15 +301,9 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
                     testing: _testingSourceId == source.id,
                     scanning: isScanningThis,
                     anyScanning: scanning,
-                    onScan: () => showScanProgressDialog(
-                      context,
-                      focusSourceId: source.id,
-                    ),
-                    onInspectPendingReview: () => showScanProgressDialog(
-                      context,
-                      focusSourceId: source.id,
-                      initialTabIndex: 1,
-                    ),
+                    onScan: () => showScanProgressDialog(context, focusSourceId: source.id),
+                    onInspectPendingReview: () =>
+                        showScanProgressDialog(context, focusSourceId: source.id, initialTabIndex: 1),
                     onTest: () => _testSource(source),
                     onPickFolders: () => _pickSourceFolders(source),
                     onEdit: () => _openEditSource(source),
@@ -367,15 +328,8 @@ class _EmptySourcesState extends StatelessWidget {
     return KonataPageEmptyState(
       icon: Icons.folder_open_rounded,
       title: '尚未配置任何媒体源',
-      description:
-          '支持添加本地磁盘目录、WebDAV 网盘或局域网 SMB 共享。所有媒体源均严格只读，绝不修改或删除你的原始媒体文件。',
-      actions: [
-        KonataPillButton.primary(
-          label: '立即添加媒体源',
-          icon: Icons.add_rounded,
-          onPressed: onAddSource,
-        ),
-      ],
+      description: '支持添加本地磁盘目录、WebDAV 网盘或局域网 SMB 共享。所有媒体源均严格只读，绝不修改或删除你的原始媒体文件。',
+      actions: [KonataPillButton.primary(label: '立即添加媒体源', icon: Icons.add_rounded, onPressed: onAddSource)],
     );
   }
 }

@@ -3,7 +3,7 @@ import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:engine_sources/engine_sources.dart' show SubtitleDirectoryIndex;
+import 'package:engine_sources/engine_sources.dart' show SourcePathRules, SubtitleDirectoryIndex, SubtitleMatcher;
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
@@ -88,12 +88,7 @@ enum ScreenshotCaptureMode {
 /// 截图落盘或相册事务发布结果。
 class ScreenshotCaptureResult {
   /// 创建截图结果。
-  const ScreenshotCaptureResult({
-    required this.mode,
-    required this.displayLabel,
-    this.file,
-    this.galleryUri,
-  });
+  const ScreenshotCaptureResult({required this.mode, required this.displayLabel, this.file, this.galleryUri});
 
   /// 本次截图模式。
   final ScreenshotCaptureMode mode;
@@ -109,8 +104,7 @@ class ScreenshotCaptureResult {
 }
 
 /// 经上层统一播放内核互斥申请唯一底层 `LibMpvClient` 句柄的回调签名。
-typedef NativeMpvClientAcquirer =
-    Future<LibMpvClient> Function({Future<void> Function()? onEvicted});
+typedef NativeMpvClientAcquirer = Future<LibMpvClient> Function({Future<void> Function()? onEvicted});
 
 /// 经上层统一播放内核安全释放底层 `LibMpvClient` 句柄的回调签名。
 typedef NativeMpvClientReleaser = Future<void> Function(LibMpvClient client);
@@ -137,8 +131,7 @@ class EmbeddedMpvSession {
     this.isWindowsOverride,
     this.isAndroidOverride,
     SubtitleFontPoolManager? fontPoolManager,
-  }) : _fontPoolManager =
-           fontPoolManager ?? SubtitleFontPoolManager(storageRoot: storageRoot);
+  }) : _fontPoolManager = fontPoolManager ?? SubtitleFontPoolManager(storageRoot: storageRoot);
 
   static final _surfaceProfileSamples = <Map<String, Object>>[];
 
@@ -191,14 +184,10 @@ class EmbeddedMpvSession {
   String _renderBackendValue = '';
   String _adapterNameValue = '';
 
-  final StreamController<int?> _textureIdController =
-      StreamController<int?>.broadcast();
-  final StreamController<bool> _underlayActiveController =
-      StreamController<bool>.broadcast();
-  final StreamController<String> _renderBackendController =
-      StreamController<String>.broadcast();
-  final StreamController<String> _adapterNameController =
-      StreamController<String>.broadcast();
+  final StreamController<int?> _textureIdController = StreamController<int?>.broadcast();
+  final StreamController<bool> _underlayActiveController = StreamController<bool>.broadcast();
+  final StreamController<String> _renderBackendController = StreamController<String>.broadcast();
+  final StreamController<String> _adapterNameController = StreamController<String>.broadcast();
 
   /// 当前原生共享纹理编号（底层挖空直出或未就绪时为负值或空）。
   int? get textureId => _textureIdValue;
@@ -288,14 +277,8 @@ class EmbeddedMpvSession {
   bool Function({int? playlistEntryId})? onValidatePhysicalEvent;
   void Function()? onFileLoaded;
   void Function(LibMpvClient client)? onApplyAudiophileSafetyChain;
-  void Function(
-    LibMpvClient client, {
-    required double targetVolume,
-    required bool isMuted,
-  })?
-  onTriggerMicroFadeIn;
-  void Function(List<MpvAudioDevice> devices, String? currentDevice)?
-  onAudioDeviceListChanged;
+  void Function(LibMpvClient client, {required double targetVolume, required bool isMuted})? onTriggerMicroFadeIn;
+  void Function(List<MpvAudioDevice> devices, String? currentDevice)? onAudioDeviceListChanged;
 
   /// 外挂文本字幕发现回调：交由上层 `SubtitleMemoryEngine` 单一串行通道完成编码归一与 `cached` 挂载选轨。
   Future<void> Function(
@@ -315,9 +298,7 @@ class EmbeddedMpvSession {
   String get activeSubFontsDir => _activeSubFontsDir;
 
   /// 非云端子集化基准字体目录（原字幕切换回本地/默认字体对比时恢复此目录）。
-  String get baselineSubFontsDir => _baselineSubFontsDir.isNotEmpty
-      ? _baselineSubFontsDir
-      : _defaultSubFontsDir;
+  String get baselineSubFontsDir => _baselineSubFontsDir.isNotEmpty ? _baselineSubFontsDir : _defaultSubFontsDir;
 
   LibMpvClient? _client;
   // 驱逐后不再接受播放指令，宿主表面仍要等待同一客户端终止。
@@ -382,12 +363,10 @@ class EmbeddedMpvSession {
   String? _cachedFfmpegVersion;
   PlaybackQualityConfig _lastQualityConfig = const PlaybackQualityConfig();
   DateTime? _suppressBufferingUntil;
-  ({EmbeddedVideoLoadRequest request, int generation})?
-  _pendingRemoteSidecarJob;
+  ({EmbeddedVideoLoadRequest request, int generation})? _pendingRemoteSidecarJob;
 
   bool get isDisposed => _disposed;
-  bool get isInitialized =>
-      _nativeReady && !_closingSilenced && activeClient?.isInitialized == true;
+  bool get isInitialized => _nativeReady && !_closingSilenced && activeClient?.isInitialized == true;
   bool get isUsingSoftwareFallback => _usingSoftwareFallback;
   bool get isPositionObservationEnabled => _positionObserved;
 
@@ -400,8 +379,7 @@ class EmbeddedMpvSession {
       _submittedGeneration == _loadGeneration;
 
   /// 当前活跃的底层 `libmpv` 客户端实例（供上层字幕内存引擎与安全音频链统一控制）。
-  LibMpvClient? get activeClient =>
-      (_disposed || _client == null || _client!.isDisposed) ? null : _client;
+  LibMpvClient? get activeClient => (_disposed || _client == null || _client!.isDisposed) ? null : _client;
 
   /// 当前物理媒体装载代数（切集或销毁时递增）。
   int get loadGeneration => _loadGeneration;
@@ -430,10 +408,7 @@ class EmbeddedMpvSession {
   /// 实时读取当前底层精确播放秒数（OSD 隐藏退订期间供低频持久化与唤醒同步使用）。
   double? _readCurrentPositionSeconds() {
     final client = _client;
-    if (_disposed ||
-        client == null ||
-        client.isDisposed ||
-        !client.isInitialized) {
+    if (_disposed || client == null || client.isDisposed || !client.isInitialized) {
       return null;
     }
     final pos = client.getPropertyDouble('time-pos');
@@ -449,10 +424,7 @@ class EmbeddedMpvSession {
     if (_positionObserved == enabled) return;
     _positionObserved = enabled;
     final client = _client;
-    if (_disposed ||
-        client == null ||
-        client.isDisposed ||
-        !client.isInitialized) {
+    if (_disposed || client == null || client.isDisposed || !client.isInitialized) {
       return;
     }
     if (enabled) {
@@ -497,17 +469,11 @@ class EmbeddedMpvSession {
         }),
         startup,
       ]);
-      if (_disposed ||
-          _closingSilenced ||
-          initialGeneration != _loadGeneration) {
+      if (_disposed || _closingSilenced || initialGeneration != _loadGeneration) {
         return;
       }
       handedOff = true;
-      await _loadMediaVariant(
-        request,
-        trackMemory: _trackMemory,
-        prepared: prepared,
-      );
+      await _loadMediaVariant(request, trackMemory: _trackMemory, prepared: prepared);
     } finally {
       final token = prepared?.streamToken;
       if (!handedOff && token != null) {
@@ -530,20 +496,13 @@ class EmbeddedMpvSession {
     _lastQualityConfig = qualityConfig;
     _desiredVolume = initialVolume.clamp(0.0, 100.0);
     final effectiveSurfaceSupplier =
-        androidSurfaceSupplier ??
-        (androidSurfacePort != null ? () async => androidSurfacePort! : null);
+        androidSurfaceSupplier ?? (androidSurfacePort != null ? () async => androidSurfacePort! : null);
     _useAndroidSurfaceSession = _isAndroid || effectiveSurfaceSupplier != null;
     // 首个文件可能必须软解，保留原始偏好供后续兼容文件恢复。
-    _hwdecFallbackAttempted = !_preLoadHwdecSafety(
-      request.variant,
-    ).allowHardwareDecode;
+    _hwdecFallbackAttempted = !_preLoadHwdecSafety(request.variant).allowHardwareDecode;
     final useDesktopSurface = _isWindows && !_useAndroidSurfaceSession;
     final isRemote =
-        request.source != null &&
-        !MediaSourceLocation.usesDirectPath(
-          request.source!.kind,
-          request.source!.location,
-        );
+        request.source != null && !MediaSourceLocation.usesDirectPath(request.source!.kind, request.source!.location);
     _currentMediaIsRemote = isRemote;
 
     // 并行创建配置沙箱、着色器/ICC 缓存与作品截图目录，将启动期 4 次串行磁盘往返收敛为单次并发等待。
@@ -560,16 +519,11 @@ class EmbeddedMpvSession {
     _defaultSubFontsDir = p.join(mpvDir.path, 'fonts');
     _baselineSubFontsDir = _defaultSubFontsDir;
     _activeSubFontsDir = _defaultSubFontsDir;
-    final shaderCheck = MpvQualityProfile.filterExistingShaderPaths(
-      qualityConfig.activeShaderPaths,
-    );
+    final shaderCheck = MpvQualityProfile.filterExistingShaderPaths(qualityConfig.activeShaderPaths);
     final (verifiedShaders, _) = await (
       shaderCheck,
       _isAndroid
-          ? AndroidCjkFontHelper.preparePortableCjkFontSymlinks(
-              mpvDir,
-              isAndroidOverride: _isAndroid,
-            )
+          ? AndroidCjkFontHelper.preparePortableCjkFontSymlinks(mpvDir, isAndroidOverride: _isAndroid)
           : Future<void>.value(),
     ).wait;
     if (_disposed) return;
@@ -587,9 +541,7 @@ class EmbeddedMpvSession {
     final initResult = await _initializeMpvClientAndDesktopBackend(
       androidRgb10A2Supported: supportsRgb10A2,
       request: request,
-      qualityConfig: _hwdecFallbackAttempted
-          ? qualityConfig.copyWith(hardwareDecode: false)
-          : qualityConfig,
+      qualityConfig: _hwdecFallbackAttempted ? qualityConfig.copyWith(hardwareDecode: false) : qualityConfig,
       mpvDir: mpvDir,
       workPhotoDir: workPhotoDir,
       gpuShaderCacheDir: gpuShaderCacheDir,
@@ -612,10 +564,7 @@ class EmbeddedMpvSession {
     );
     onApplyAudiophileSafetyChain?.call(client);
     // 存在微淡入斜坡钩子时先以静音起点装载，待首帧/重启动后再平滑拉起目标音量，防止启播瞬间爆音。
-    client.setPropertyDouble(
-      'volume',
-      onTriggerMicroFadeIn != null ? 0.0 : _desiredVolume,
-    );
+    client.setPropertyDouble('volume', onTriggerMicroFadeIn != null ? 0.0 : _desiredVolume);
 
     if (_positionObserved) {
       client.observeProperty(_propTimePos, 'time-pos', MpvFormat.double_);
@@ -628,27 +577,11 @@ class EmbeddedMpvSession {
     client.observeProperty(_propMute, 'mute', MpvFormat.flag);
     client.observeProperty(_propAid, 'aid', MpvFormat.string);
     client.observeProperty(_propSid, 'sid', MpvFormat.string);
-    client.observeProperty(
-      _propTrackListCount,
-      'track-list/count',
-      MpvFormat.int64,
-    );
-    client.observeProperty(
-      _propHwdecCurrent,
-      'hwdec-current',
-      MpvFormat.string,
-    );
+    client.observeProperty(_propTrackListCount, 'track-list/count', MpvFormat.int64);
+    client.observeProperty(_propHwdecCurrent, 'hwdec-current', MpvFormat.string);
     if (useDesktopSurface) {
-      client.observeProperty(
-        _propAudioDeviceList,
-        'audio-device-list',
-        MpvFormat.string,
-      );
-      client.observeProperty(
-        _propAudioDevice,
-        'audio-device',
-        MpvFormat.string,
-      );
+      client.observeProperty(_propAudioDeviceList, 'audio-device-list', MpvFormat.string);
+      client.observeProperty(_propAudioDevice, 'audio-device', MpvFormat.string);
     }
 
     _eventSub = client.events.listen(_handleMpvEvent);
@@ -656,16 +589,10 @@ class EmbeddedMpvSession {
     if (ctrl != null) {
       _bindAndroidSurfaceController(ctrl);
       var desc = await ctrl.queryCurrent();
-      if (desc == null ||
-          desc.wid <= 0 ||
-          desc.width <= 0 ||
-          desc.height <= 0) {
+      if (desc == null || desc.wid <= 0 || desc.width <= 0 || desc.height <= 0) {
         try {
           desc = await ctrl.surfaceChanges
-              .where(
-                (AndroidSurfaceDescriptor? e) =>
-                    e != null && e.wid > 0 && e.width > 0 && e.height > 0,
-              )
+              .where((AndroidSurfaceDescriptor? e) => e != null && e.wid > 0 && e.width > 0 && e.height > 0)
               .cast<AndroidSurfaceDescriptor>()
               .first
               .timeout(const Duration(milliseconds: 350));
@@ -687,11 +614,7 @@ class EmbeddedMpvSession {
     EmbeddedVideoLoadRequest request, {
     CrossEpisodeTrackMemory? trackMemory,
     TrackPreferences? trackPreferences,
-  }) => _loadMediaVariant(
-    request,
-    trackMemory: trackMemory,
-    trackPreferences: trackPreferences,
-  );
+  }) => _loadMediaVariant(request, trackMemory: trackMemory, trackPreferences: trackPreferences);
 
   Future<void> _loadMediaVariant(
     EmbeddedVideoLoadRequest request, {
@@ -735,9 +658,7 @@ class EmbeddedMpvSession {
     _hwdecFallbackAttempted = false;
     _lastDynamicHdrActive = null;
     _applyPreLoadHwdecPolicy(client, request.variant);
-    _lastPositionSeconds = request.startSeconds > 0
-        ? request.startSeconds.toDouble()
-        : 0.0;
+    _lastPositionSeconds = request.startSeconds > 0 ? request.startSeconds.toDouble() : 0.0;
     _totalDurationSeconds = 0.0;
 
     final resolved = prepared ?? await _prepareMediaAndSidecars(request);
@@ -753,18 +674,12 @@ class EmbeddedMpvSession {
       _suppressBufferingUntil = null;
 
       final isRemote =
-          request.source != null &&
-          !MediaSourceLocation.usesDirectPath(
-            request.source!.kind,
-            request.source!.location,
-          );
+          request.source != null && !MediaSourceLocation.usesDirectPath(request.source!.kind, request.source!.location);
       _currentMediaIsRemote = isRemote;
       // 本地媒体先执行零阻塞的同级 Fonts/ 原位直挂检测；若无原位目录，则与 loadfile 并行异步解包 Fonts.zip。
       var asyncLocalFontZip = false;
       if (!isRemote) {
-        final inPlaceDir = await _resolveLocalInPlaceFontsDir(
-          resolved.mediaTarget,
-        );
+        final inPlaceDir = await _resolveLocalInPlaceFontsDir(resolved.mediaTarget);
         if (_disposed || _closingSilenced || generation != _loadGeneration) {
           return;
         }
@@ -798,8 +713,7 @@ class EmbeddedMpvSession {
       onApplyAudiophileSafetyChain?.call(client);
 
       if (request.startSeconds > 0) {
-        final formattedStart =
-            request.startSeconds == request.startSeconds.roundToDouble()
+        final formattedStart = request.startSeconds == request.startSeconds.roundToDouble()
             ? request.startSeconds.toInt().toString()
             : request.startSeconds.toStringAsFixed(3);
         final startRc = client.setPropertyString('start', '+$formattedStart');
@@ -840,11 +754,7 @@ class EmbeddedMpvSession {
       }
       adopted = true;
       _submittedGeneration = generation;
-      final rc = client.commandAsync(0, [
-        'loadfile',
-        resolved.mediaTarget,
-        'replace',
-      ]);
+      final rc = client.commandAsync(0, ['loadfile', resolved.mediaTarget, 'replace']);
       await _unregisterTokens(previousTokens);
       if (_disposed || _closingSilenced || generation != _loadGeneration) {
         return;
@@ -855,24 +765,13 @@ class EmbeddedMpvSession {
       }
 
       if (asyncLocalFontZip) {
-        unawaited(
-          _extractLocalFontZipInBackground(
-            resolved.mediaTarget,
-            generation: generation,
-          ),
-        );
+        unawaited(_extractLocalFontZipInBackground(resolved.mediaTarget, generation: generation));
       }
 
       if (request.source != null &&
-          !MediaSourceLocation.usesDirectPath(
-            request.source!.kind,
-            request.source!.location,
-          )) {
-        if ((Platform.environment.containsKey('FLUTTER_TEST') ||
-            Platform.environment.containsKey('DART_TEST'))) {
-          unawaited(
-            _discoverAndAttachRemoteSidecars(request, generation: generation),
-          );
+          !MediaSourceLocation.usesDirectPath(request.source!.kind, request.source!.location)) {
+        if ((Platform.environment.containsKey('FLUTTER_TEST') || Platform.environment.containsKey('DART_TEST'))) {
+          unawaited(_discoverAndAttachRemoteSidecars(request, generation: generation));
         } else {
           // 优先让主视频流独占远程通道完成首帧建联，待 FileLoaded 后再异步补扫目录与下载外挂字幕。
           _pendingRemoteSidecarJob = (request: request, generation: generation);
@@ -901,23 +800,16 @@ class EmbeddedMpvSession {
         // 替换命令已提交时，队列中仍可能留有上一文件尚未投递的开始事件。
         if (_waitingForReplacement && event.playlistEntryId > 0) {
           final current = _client?.getPropertyInt64('playlist/0/id');
-          if (current != null &&
-              current > 0 &&
-              current != event.playlistEntryId) {
+          if (current != null && current > 0 && current != event.playlistEntryId) {
             return;
           }
         }
         _waitingForReplacement = false;
-        _activePlaylistEntryId = event.playlistEntryId > 0
-            ? event.playlistEntryId
-            : null;
+        _activePlaylistEntryId = event.playlistEntryId > 0 ? event.playlistEntryId : null;
         onPlaylistEntryStarted?.call(event.playlistEntryId);
         onBufferingChanged?.call(true);
       case MpvFileLoadedEvent():
-        if (onValidatePhysicalEvent != null &&
-            !onValidatePhysicalEvent!(
-              playlistEntryId: _activePlaylistEntryId,
-            )) {
+        if (onValidatePhysicalEvent != null && !onValidatePhysicalEvent!(playlistEntryId: _activePlaylistEntryId)) {
           return;
         }
         _fileLoadedForCurrentGen = true;
@@ -930,12 +822,7 @@ class EmbeddedMpvSession {
         if (pendingSeek != null && pendingSeek > 0) {
           final currentPos = _client?.getPropertyDouble('time-pos');
           if (currentPos != null && (currentPos - pendingSeek).abs() > 2.5) {
-            _queueSeek([
-              'seek',
-              pendingSeek.toStringAsFixed(1),
-              'absolute',
-              'exact',
-            ], targetForReload: pendingSeek);
+            _queueSeek(['seek', pendingSeek.toStringAsFixed(1), 'absolute', 'exact'], targetForReload: pendingSeek);
           }
         }
         _mountSidecarsAndResolveTracks();
@@ -944,27 +831,15 @@ class EmbeddedMpvSession {
         }
         final activeClient = _client;
         if (activeClient != null && !activeClient.isDisposed) {
-          onTriggerMicroFadeIn?.call(
-            activeClient,
-            targetVolume: _desiredVolume,
-            isMuted: _isMuted,
-          );
+          onTriggerMicroFadeIn?.call(activeClient, targetVolume: _desiredVolume, isMuted: _isMuted);
         }
         final sidecarJob = _pendingRemoteSidecarJob;
         if (sidecarJob != null && sidecarJob.generation == _loadGeneration) {
           _pendingRemoteSidecarJob = null;
-          unawaited(
-            _discoverAndAttachRemoteSidecars(
-              sidecarJob.request,
-              generation: sidecarJob.generation,
-            ),
-          );
+          unawaited(_discoverAndAttachRemoteSidecars(sidecarJob.request, generation: sidecarJob.generation));
         }
       case MpvPlaybackRestartEvent():
-        if (onValidatePhysicalEvent != null &&
-            !onValidatePhysicalEvent!(
-              playlistEntryId: _activePlaylistEntryId,
-            )) {
+        if (onValidatePhysicalEvent != null && !onValidatePhysicalEvent!(playlistEntryId: _activePlaylistEntryId)) {
           return;
         }
         if (_seekStarted && _client?.getPropertyFlag('seeking') != true) {
@@ -1013,10 +888,7 @@ class EmbeddedMpvSession {
       case MpvSeekEvent():
         if (_seekAwaitingRestart &&
             _fileLoadedForCurrentGen &&
-            (onValidatePhysicalEvent?.call(
-                  playlistEntryId: _activePlaylistEntryId,
-                ) ??
-                true)) {
+            (onValidatePhysicalEvent?.call(playlistEntryId: _activePlaylistEntryId) ?? true)) {
           _seekStarted = true;
         }
       case MpvShutdownEvent():
@@ -1060,9 +932,7 @@ class EmbeddedMpvSession {
       case _propCoreIdle:
         final idle = e.boolValue ?? false;
         final isPaused = _client?.getPropertyFlag('pause') ?? false;
-        final suppressed =
-            _suppressBufferingUntil != null &&
-            DateTime.now().isBefore(_suppressBufferingUntil!);
+        final suppressed = _suppressBufferingUntil != null && DateTime.now().isBefore(_suppressBufferingUntil!);
         if (suppressed && idle) {
           onBufferingChanged?.call(false);
         } else {
@@ -1096,9 +966,7 @@ class EmbeddedMpvSession {
     if (level != 'error' && level != 'fatal') return;
     final trimmedText = event.text.trim();
     // Android 预编译 libplacebo 未启用 LittleCMS 2 时会在起播期打印能力提示，保留为信息日志而非误报播放故障。
-    final isBenignCapabilityNotice = trimmedText.toLowerCase().contains(
-      'compiled without littlecms 2 support',
-    );
+    final isBenignCapabilityNotice = trimmedText.toLowerCase().contains('compiled without littlecms 2 support');
     PlaybackLogHelper.record(
       logStore,
       'mpv-video',
@@ -1108,16 +976,14 @@ class EmbeddedMpvSession {
 
     if (!_hwdecWasEnabled || _hwdecFallbackAttempted) return;
     final msg = '${event.prefix} ${event.text}'.toLowerCase();
-    final isDesktopHwdecWarn =
-        desktopProfileDelegate?.isDesktopHardwareDecodeWarning(msg) ?? false;
+    final isDesktopHwdecWarn = desktopProfileDelegate?.isDesktopHardwareDecodeWarning(msg) ?? false;
     final isFatalHwdecError =
         level == 'fatal' &&
         (msg.contains('hwdec') ||
             isDesktopHwdecWarn ||
             msg.contains('mediacodec') ||
             msg.contains('hardware decoding'));
-    final isExplicitUnrecoverable =
-        msg.contains('hardware decoding failed') || isDesktopHwdecWarn;
+    final isExplicitUnrecoverable = msg.contains('hardware decoding failed') || isDesktopHwdecWarn;
     final isAndroidRuntimeHwdecBreak =
         _useAndroidSurfaceSession &&
         !_closingSilenced &&
@@ -1125,11 +991,8 @@ class EmbeddedMpvSession {
         !_hasRestartedFirstFrame &&
         !msg.contains('both surface and native_window are null') &&
         (msg.contains('acquirelatestimage failed') ||
-            (msg.contains('mediacodec') &&
-                (msg.contains('failed') || msg.contains('configure'))));
-    if (isFatalHwdecError ||
-        isExplicitUnrecoverable ||
-        isAndroidRuntimeHwdecBreak) {
+            (msg.contains('mediacodec') && (msg.contains('failed') || msg.contains('configure'))));
+    if (isFatalHwdecError || isExplicitUnrecoverable || isAndroidRuntimeHwdecBreak) {
       _triggerSoftwareDecodeFallback();
     }
   }
@@ -1144,10 +1007,7 @@ class EmbeddedMpvSession {
         client.getPropertyString('video-out-params/pixelformat') ??
         client.getPropertyString('video-params/pixelformat') ??
         '';
-    final width =
-        client.getPropertyInt64('video-out-params/w') ??
-        client.getPropertyInt64('video-params/w') ??
-        0;
+    final width = client.getPropertyInt64('video-out-params/w') ?? client.getPropertyInt64('video-params/w') ?? 0;
     return pixfmt.isNotEmpty && width > 0;
   }
 
@@ -1157,14 +1017,10 @@ class EmbeddedMpvSession {
         event.playlistEntryId != _activePlaylistEntryId) {
       return;
     }
-    if (onValidatePhysicalEvent != null &&
-        !onValidatePhysicalEvent!(playlistEntryId: event.playlistEntryId)) {
+    if (onValidatePhysicalEvent != null && !onValidatePhysicalEvent!(playlistEntryId: event.playlistEntryId)) {
       return;
     }
-    final isSilentHwdecDrop =
-        _useAndroidSurfaceSession &&
-        _videoTrackEnabled &&
-        event.reason == MpvEndFileReason.eof;
+    final isSilentHwdecDrop = _useAndroidSurfaceSession && _videoTrackEnabled && event.reason == MpvEndFileReason.eof;
     if ((event.reason == MpvEndFileReason.error || isSilentHwdecDrop) &&
         _hwdecWasEnabled &&
         !_hwdecFallbackAttempted &&
@@ -1246,9 +1102,7 @@ class EmbeddedMpvSession {
   /// 保真模式仅在 HUD 显示期间临时启用等倍率 scale，隐藏后恢复 no 与原始位置。
   /// 原生渲染验证：no 模式忽略 sub-pos，而 scale 模式可保留显式定位。
   void setSubtitleHudLiftPercent(double liftPercent) {
-    final normalized = liftPercent.isFinite
-        ? liftPercent.clamp(0.0, 45.0).toDouble()
-        : 0.0;
+    final normalized = liftPercent.isFinite ? liftPercent.clamp(0.0, 45.0).toDouble() : 0.0;
     if ((_subtitleHudLiftPercent - normalized).abs() < 0.05) return;
     _subtitleHudLiftPercent = normalized;
     final client = _client;
@@ -1259,25 +1113,17 @@ class EmbeddedMpvSession {
   }
 
   void _applyCurrentSubtitleHudLift(LibMpvClient client) {
-    final subParams = MpvQualityProfile.resolveSubtitleParameters(
-      _lastQualityConfig,
-    );
-    final liftedPrimary = (subParams.subPos - _subtitleHudLiftPercent)
-        .clamp(15.0, 100.0)
-        .toDouble();
-    final hudAssOverride =
-        _subtitleHudLiftPercent > 0.0 && subParams.assOverride == 'no'
+    final subParams = MpvQualityProfile.resolveSubtitleParameters(_lastQualityConfig);
+    final liftedPrimary = (subParams.subPos - _subtitleHudLiftPercent).clamp(15.0, 100.0).toDouble();
+    final hudAssOverride = _subtitleHudLiftPercent > 0.0 && subParams.assOverride == 'no'
         ? 'scale'
         : subParams.assOverride;
     // 保真模式的基线缩放为 1.0，不使用 force/yes 强制覆盖原 ASS 样式。
     // 覆写模式切换会令原生字幕解码器丢失已生效的长时 ASS 事件。
     // 仅在模式实际改变时重新绑定原轨，不新增内存轨或主动跳转播放位置。
     final setter = MpvSafePropertySetter(logStore: logStore);
-    final changed =
-        client.getPropertyString('sub-ass-override') != hudAssOverride;
-    final sid = changed
-        ? int.tryParse(client.getPropertyString('sid') ?? '')
-        : null;
+    final changed = client.getPropertyString('sub-ass-override') != hudAssOverride;
+    final sid = changed ? int.tryParse(client.getPropertyString('sid') ?? '') : null;
     final needsRebind =
         sid != null &&
         sid > 0 &&
@@ -1287,8 +1133,7 @@ class EmbeddedMpvSession {
               track.type == MpvTrackType.subtitle &&
               const {'ass', 'ssa'}.contains(track.codec.toLowerCase()),
         );
-    final applied =
-        changed && setter.setString(client, 'sub-ass-override', hudAssOverride);
+    final applied = changed && setter.setString(client, 'sub-ass-override', hudAssOverride);
     setter.setDouble(client, 'sub-pos', liftedPrimary);
     if (applied && needsRebind && setter.setString(client, 'sid', 'no')) {
       if (!setter.setString(client, 'sid', '$sid')) {
@@ -1305,13 +1150,8 @@ class EmbeddedMpvSession {
     unawaited(_applyLiveQualityAsync(client, config));
   }
 
-  Future<void> _applyLiveQualityAsync(
-    LibMpvClient client,
-    PlaybackQualityConfig config,
-  ) async {
-    final verifiedShaders = await MpvQualityProfile.filterExistingShaderPaths(
-      config.activeShaderPaths,
-    );
+  Future<void> _applyLiveQualityAsync(LibMpvClient client, PlaybackQualityConfig config) async {
+    final verifiedShaders = await MpvQualityProfile.filterExistingShaderPaths(config.activeShaderPaths);
     if (_disposed ||
         _closingSilenced ||
         client.isDisposed ||
@@ -1322,9 +1162,7 @@ class EmbeddedMpvSession {
     // 校验着色器期间可能已切片或触发运行时软解回退，按当前文件最终状态下发。
     _applyLiveQualityWithAndroidSurfaceGuard(
       client,
-      config: _hwdecFallbackAttempted
-          ? config.copyWith(hardwareDecode: false)
-          : config,
+      config: _hwdecFallbackAttempted ? config.copyWith(hardwareDecode: false) : config,
       verifiedShaders: verifiedShaders,
     );
     if (_subtitleHudLiftPercent > 0.0) {
@@ -1340,11 +1178,7 @@ class EmbeddedMpvSession {
     if (_disposed || client == null || client.isDisposed) return;
     final wasPaused = client.getPropertyFlag('pause') ?? false;
     if (playing && wasPaused) {
-      onTriggerMicroFadeIn?.call(
-        client,
-        targetVolume: _desiredVolume,
-        isMuted: _isMuted,
-      );
+      onTriggerMicroFadeIn?.call(client, targetVolume: _desiredVolume, isMuted: _isMuted);
     }
     client.setPropertyFlag('pause', !playing);
   }
@@ -1357,25 +1191,14 @@ class EmbeddedMpvSession {
     final ranges = client.readDemuxerSeekableRanges();
     final cachedHit = MpvSeekableRange.isPositionCached(target, ranges);
     if (cachedHit) {
-      _suppressBufferingUntil = DateTime.now().add(
-        const Duration(milliseconds: 900),
-      );
+      _suppressBufferingUntil = DateTime.now().add(const Duration(milliseconds: 900));
       onBufferingChanged?.call(false);
     } else {
       _suppressBufferingUntil = null;
     }
-    _queueSeek([
-      'seek',
-      target.toStringAsFixed(3),
-      'absolute',
-      'exact',
-    ], targetForReload: target);
+    _queueSeek(['seek', target.toStringAsFixed(3), 'absolute', 'exact'], targetForReload: target);
     if (!(client.getPropertyFlag('pause') ?? false)) {
-      onTriggerMicroFadeIn?.call(
-        client,
-        targetVolume: _desiredVolume,
-        isMuted: _isMuted,
-      );
+      onTriggerMicroFadeIn?.call(client, targetVolume: _desiredVolume, isMuted: _isMuted);
     }
     return cachedHit;
   }
@@ -1393,11 +1216,11 @@ class EmbeddedMpvSession {
   }
 
   void seekRelative(double deltaSeconds) {
-    _queueSeek(
-      ['seek', deltaSeconds.toStringAsFixed(3), 'relative'],
-      targetForReload:
-          (_lastPositionSeconds ?? _seekTargetForReload) + deltaSeconds,
-    );
+    _queueSeek([
+      'seek',
+      deltaSeconds.toStringAsFixed(3),
+      'relative',
+    ], targetForReload: (_lastPositionSeconds ?? _seekTargetForReload) + deltaSeconds);
   }
 
   void stepFrameForward() {
@@ -1451,10 +1274,7 @@ class EmbeddedMpvSession {
     } else {
       final restore = _savedVidBeforeDisable;
       _savedVidBeforeDisable = null;
-      client.setPropertyString(
-        'vid',
-        (restore != null && restore.isNotEmpty) ? restore : 'auto',
-      );
+      client.setPropertyString('vid', (restore != null && restore.isNotEmpty) ? restore : 'auto');
       if (_useAndroidSurfaceSession && _androidSurface != null) {
         unawaited(attachOrRebindAndroidSurface(_androidSurface!));
       }
@@ -1518,15 +1338,11 @@ class EmbeddedMpvSession {
   }
 
   // 旧纹理须先解除渲染上下文，原生线程退出后才能销毁它仍可能访问的窗口或表面。
-  Future<void> _releaseNativeResources(
-    Future<void> Function(FutureOr<void> Function()) clean,
-  ) async {
+  Future<void> _releaseNativeResources(Future<void> Function(FutureOr<void> Function()) clean) async {
     await _desktopTextureCreating?.future;
     final surfaceSessionId = _desktopSurfaceSessionId;
     final wasGpuNextUnderlay = _usingGpuNextUnderlay;
-    if (surfaceSessionId != null &&
-        surfaceSessionId > 0 &&
-        desktopSurfaceBridge != null) {
+    if (surfaceSessionId != null && surfaceSessionId > 0 && desktopSurfaceBridge != null) {
       if (wasGpuNextUnderlay) {
         // vo=gpu-next 持有底层子窗口交换链，须先隐藏视口并关闭 libmpv，再销毁子窗口句柄。
         await clean(
@@ -1550,17 +1366,10 @@ class EmbeddedMpvSession {
     _androidSurface = null;
     if (androidSurf != null || _useAndroidSurfaceSession) {
       await _androidSurfaceSerial.catchError((Object e) {
-        PlaybackLogHelper.record(
-          logStore,
-          'mpv-surface',
-          '销毁期等待表面队列异常：$e',
-          isError: true,
-        );
+        PlaybackLogHelper.record(logStore, 'mpv-surface', '销毁期等待表面队列异常：$e', isError: true);
       });
       final activeClient = _client;
-      if (activeClient != null &&
-          !activeClient.isDisposed &&
-          activeClient.isInitialized) {
+      if (activeClient != null && !activeClient.isDisposed && activeClient.isInitialized) {
         await clean(() {
           activeClient.setPropertyString('vo', 'null');
           activeClient.setPropertyString('wid', '0');
@@ -1598,10 +1407,7 @@ class EmbeddedMpvSession {
       }
     }
 
-    if (wasGpuNextUnderlay &&
-        surfaceSessionId != null &&
-        surfaceSessionId > 0 &&
-        desktopSurfaceBridge != null) {
+    if (wasGpuNextUnderlay && surfaceSessionId != null && surfaceSessionId > 0 && desktopSurfaceBridge != null) {
       await desktopSurfaceBridge!.disposeSession(surfaceSessionId);
     }
   }

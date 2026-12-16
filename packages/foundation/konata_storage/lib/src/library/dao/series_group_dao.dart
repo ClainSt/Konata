@@ -66,49 +66,22 @@ final class SeriesGroupDao {
 
   /// 在事务内写入系列编组。
   void upsertInTx(SqliteTransaction tx, SeriesGroupRecord record) {
-    tx.execute(
-      '''
-INSERT INTO ${SeriesGroupsSchema.table} (
-  ${SeriesGroupsSchema.colId},
-  ${SeriesGroupsSchema.colCanonicalKey},
-  ${SeriesGroupsSchema.colTitle},
-  ${SeriesGroupsSchema.colTmdbCollectionId},
-  ${SeriesGroupsSchema.colRootFolderHint},
-  ${SeriesGroupsSchema.colCreatedAtMs},
-  ${SeriesGroupsSchema.colUpdatedAtMs},
-  ${SeriesGroupsSchema.colSourceDeviceId},
-  ${SeriesGroupsSchema.colDeletedAtMs}
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
-  ${SeriesGroupsSchema.colCanonicalKey} = excluded.${SeriesGroupsSchema.colCanonicalKey},
-  ${SeriesGroupsSchema.colTitle} = excluded.${SeriesGroupsSchema.colTitle},
-  ${SeriesGroupsSchema.colTmdbCollectionId} = excluded.${SeriesGroupsSchema.colTmdbCollectionId},
-  ${SeriesGroupsSchema.colRootFolderHint} = excluded.${SeriesGroupsSchema.colRootFolderHint},
-  ${SeriesGroupsSchema.colCreatedAtMs} = excluded.${SeriesGroupsSchema.colCreatedAtMs},
-  ${SeriesGroupsSchema.colUpdatedAtMs} = excluded.${SeriesGroupsSchema.colUpdatedAtMs},
-  ${SeriesGroupsSchema.colSourceDeviceId} = excluded.${SeriesGroupsSchema.colSourceDeviceId},
-  ${SeriesGroupsSchema.colDeletedAtMs} = excluded.${SeriesGroupsSchema.colDeletedAtMs};
-''',
-      <Object?>[
-        record.id.value,
-        record.canonicalKey,
-        record.title,
-        record.tmdbCollectionId,
-        record.rootFolderHint,
-        record.createdAtMs,
-        record.updatedAtMs,
-        record.sourceDeviceId,
-        record.deletedAtMs,
-      ],
-      _tables,
-    );
+    tx.execute(SeriesGroupsSchema.upsertSql, <Object?>[
+      record.id.value,
+      record.canonicalKey,
+      record.title,
+      record.tmdbCollectionId,
+      record.rootFolderHint,
+      record.createdAtMs,
+      record.updatedAtMs,
+      record.sourceDeviceId,
+      record.deletedAtMs,
+    ], _tables);
   }
 
   /// 按主键查询系列编组。
   SeriesGroupRecord? findById(SeriesGroupId id, {bool includeDeleted = false}) {
-    final whereDeleted = includeDeleted
-        ? ''
-        : ' AND ${SeriesGroupsSchema.colDeletedAtMs} IS NULL';
+    final whereDeleted = includeDeleted ? '' : ' AND ${SeriesGroupsSchema.colDeletedAtMs} IS NULL';
     final rs = _engine.selectRepeated(
       'SELECT * FROM ${SeriesGroupsSchema.table} '
       'WHERE ${SeriesGroupsSchema.colId} = ?$whereDeleted LIMIT 1;',
@@ -132,11 +105,7 @@ ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
   }
 
   /// 软删除系列编组并写入墓碑时间戳。
-  void softDelete(
-    SeriesGroupId id, {
-    required int deletedAtMs,
-    String sourceDeviceId = '',
-  }) {
+  void softDelete(SeriesGroupId id, {required int deletedAtMs, String sourceDeviceId = ''}) {
     _engine.runTransaction((tx) {
       tx.execute(
         '''
@@ -156,9 +125,7 @@ WHERE ${SeriesGroupsSchema.colId} = ?;
     ResultSet Function(String, [List<Object?>]) selectFn, {
     required bool includeDeleted,
   }) {
-    final whereClause = includeDeleted
-        ? ''
-        : 'WHERE ${SeriesGroupsSchema.colDeletedAtMs} IS NULL ';
+    final whereClause = includeDeleted ? '' : 'WHERE ${SeriesGroupsSchema.colDeletedAtMs} IS NULL ';
     final rs = selectFn(
       'SELECT * FROM ${SeriesGroupsSchema.table} '
       '${whereClause}ORDER BY ${SeriesGroupsSchema.colTitle} ASC, ${SeriesGroupsSchema.colId} ASC;',
@@ -175,8 +142,7 @@ WHERE ${SeriesGroupsSchema.colId} = ?;
       rootFolderHint: row[SeriesGroupsSchema.colRootFolderHint] as String?,
       createdAtMs: row[SeriesGroupsSchema.colCreatedAtMs] as int? ?? 0,
       updatedAtMs: row[SeriesGroupsSchema.colUpdatedAtMs] as int? ?? 0,
-      sourceDeviceId:
-          row[SeriesGroupsSchema.colSourceDeviceId] as String? ?? '',
+      sourceDeviceId: row[SeriesGroupsSchema.colSourceDeviceId] as String? ?? '',
       deletedAtMs: row[SeriesGroupsSchema.colDeletedAtMs] as int?,
     );
   }

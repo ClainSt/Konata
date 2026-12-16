@@ -51,11 +51,7 @@ final class _FakeHttpClient implements KonataHttpClientPort {
     RequestPriority priority = RequestPriority.background,
     String? dedupeKey,
     String? bucketKey,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 
   @override
   Future<KonataHttpResponse> getWithFallback(
@@ -67,11 +63,7 @@ final class _FakeHttpClient implements KonataHttpClientPort {
     String? bucketKey,
     bool retryOnRateLimit = true,
     Duration? timeoutOverride,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 
   @override
   Future<KonataHttpResponse> post(
@@ -81,11 +73,7 @@ final class _FakeHttpClient implements KonataHttpClientPort {
     RequestPriority priority = RequestPriority.background,
     String? dedupeKey,
     String? bucketKey,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 
   @override
   Future<KonataHttpResponse> postWithFallback(
@@ -98,11 +86,7 @@ final class _FakeHttpClient implements KonataHttpClientPort {
     String? bucketKey,
     bool retryOnRateLimit = true,
     Duration? timeoutOverride,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 
   @override
   Future<KonataHttpResponse> sendWithFallback({
@@ -116,11 +100,7 @@ final class _FakeHttpClient implements KonataHttpClientPort {
     String? bucketKey,
     bool retryOnRateLimit = true,
     Duration? timeoutOverride,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 }
 
 final class _FakeBackupFilePort implements BackupFilePort {
@@ -128,17 +108,11 @@ final class _FakeBackupFilePort implements BackupFilePort {
       <({String fileName, Uint8List bytes, String? dialogTitle})>[];
 
   @override
-  Future<String?> pickBackupFile({
-    String? dialogTitle,
-    List<String> allowedExtensions = const <String>[],
-  }) async => null;
+  Future<String?> pickBackupFile({String? dialogTitle, List<String> allowedExtensions = const <String>[]}) async =>
+      null;
 
   @override
-  Future<String?> saveFile({
-    required String fileName,
-    required Uint8List bytes,
-    String? dialogTitle,
-  }) async {
+  Future<String?> saveFile({required String fileName, required Uint8List bytes, String? dialogTitle}) async {
     saved.add((fileName: fileName, bytes: bytes, dialogTitle: dialogTitle));
     return 'D:/Exports/$fileName';
   }
@@ -174,8 +148,7 @@ final class _SensitiveDiagnosticLog implements DiagnosticLogPort {
       });
 
   @override
-  Future<String> buildTextReport() async =>
-      r'Local file C:\Users\sakura\desktop failed with token=my_fanart_key_xyz';
+  Future<String> buildTextReport() async => r'Local file C:\Users\sakura\desktop failed with token=my_fanart_key_xyz';
 
   @override
   void logError({
@@ -204,18 +177,10 @@ final class _SensitiveDiagnosticLog implements DiagnosticLogPort {
   }
 
   @override
-  void recordBreadcrumb({
-    required String category,
-    required String label,
-    String? source,
-    String? detail,
-  }) {}
+  void recordBreadcrumb({required String category, required String label, String? source, String? detail}) {}
 
   @override
-  void Function() registerSnapshotContributor(
-    String sectionId,
-    DiagnosticSnapshotContributor contributor,
-  ) => () {};
+  void Function() registerSnapshotContributor(String sectionId, DiagnosticSnapshotContributor contributor) => () {};
 
   @override
   void setVerbose(bool enabled) {
@@ -226,16 +191,11 @@ final class _SensitiveDiagnosticLog implements DiagnosticLogPort {
   List<DiagnosticEvent> snapshotEvents() => const <DiagnosticEvent>[];
 
   @override
-  List<DiagnosticFaultSummary> summarizeFaults() =>
-      const <DiagnosticFaultSummary>[];
+  List<DiagnosticFaultSummary> summarizeFaults() => const <DiagnosticFaultSummary>[];
 
   @override
-  DiagnosticSummaryCounts get summaryCounts => DiagnosticSummaryCounts(
-    totalEvents: _events,
-    warningCount: 1,
-    errorCount: 0,
-    breadcrumbCount: 0,
-  );
+  DiagnosticSummaryCounts get summaryCounts =>
+      DiagnosticSummaryCounts(totalEvents: _events, warningCount: 1, errorCount: 0, breadcrumbCount: 0);
 
   @override
   bool get verboseEnabled => _verbose;
@@ -276,8 +236,7 @@ final class _FaultingNetworkVault implements SecureStoragePort {
   @override
   Future<Map<String, String>> readAllWithPrefix(String prefix) async => {
     for (final entry in values.entries)
-      if (entry.key.startsWith(prefix) && !unavailable.contains(entry.key))
-        entry.key: entry.value,
+      if (entry.key.startsWith(prefix) && !unavailable.contains(entry.key)) entry.key: entry.value,
   };
 }
 
@@ -311,24 +270,38 @@ void main() {
     }
   });
 
-  test('主题与流光设置持久落盘并触发宿主变更回调', () async {
-    final themes = <ThemeMode>[];
-    final ambients = <bool>[];
-
+  SettingsController createController({
+    SecureStoragePort? vault,
+    PhotosStorage? photos,
+    void Function(ThemeMode)? theme,
+    void Function(bool)? ambient,
+    void Function(KonataWindowMaterial)? material,
+    NetworkConnectivityProbe? probe,
+  }) {
     final controller = SettingsController(
       databases: db,
       scopedPrefs: scopedPrefs,
-      secureStorage: secureStorage,
+      secureStorage: vault ?? secureStorage,
       httpClient: httpClient,
-      photosStorage: photosStorage,
+      photosStorage: photos ?? photosStorage,
       backupFilePort: backupFilePort,
       urlOpener: urlOpener,
       diagnosticLog: diagnosticLog,
       storageRoot: TestStorageRoot(tempDir.path),
-      onThemeModeChanged: themes.add,
-      onAmbientBackdropChanged: ambients.add,
+      onThemeModeChanged: theme,
+      onAmbientBackdropChanged: ambient,
+      onWindowMaterialChanged: material,
+      connectivityProbeOverride: probe,
     );
     addTearDown(controller.dispose);
+    return controller;
+  }
+
+  test('主题与流光设置持久落盘并触发宿主变更回调', () async {
+    final themes = <ThemeMode>[];
+    final ambients = <bool>[];
+
+    final controller = createController(theme: themes.add, ambient: ambients.add);
     await controller.initialize();
 
     controller.setThemeMode(ThemeMode.light);
@@ -347,19 +320,7 @@ void main() {
   test('Windows 窗口材质统一收口至透明亚克力且旧云母配置兼容回落', () async {
     final materials = <KonataWindowMaterial>[];
 
-    final controller = SettingsController(
-      databases: db,
-      scopedPrefs: scopedPrefs,
-      secureStorage: secureStorage,
-      httpClient: httpClient,
-      photosStorage: photosStorage,
-      backupFilePort: backupFilePort,
-      urlOpener: urlOpener,
-      diagnosticLog: diagnosticLog,
-      storageRoot: TestStorageRoot(tempDir.path),
-      onWindowMaterialChanged: materials.add,
-    );
-    addTearDown(controller.dispose);
+    final controller = createController(material: materials.add);
     await controller.initialize();
 
     controller.setThemeMode(ThemeMode.light);
@@ -390,18 +351,7 @@ void main() {
       ..values[damaged] = 'unreadable-original'
       ..values[healthy] = 'healthy-fanart'
       ..unavailable.add(damaged);
-    final controller = SettingsController(
-      databases: db,
-      scopedPrefs: scopedPrefs,
-      secureStorage: vault,
-      httpClient: httpClient,
-      photosStorage: photosStorage,
-      backupFilePort: backupFilePort,
-      urlOpener: urlOpener,
-      diagnosticLog: diagnosticLog,
-      storageRoot: TestStorageRoot(tempDir.path),
-    );
-    addTearDown(controller.dispose);
+    final controller = createController(vault: vault);
     await controller.initialize();
 
     expect(controller.isLoadingNetwork, isFalse);
@@ -412,34 +362,22 @@ void main() {
     final safeRedactionFailure = throwsA(
       predicate<Object>(
         (error) =>
-            error.toString().contains('无法确认日志脱敏范围') &&
-            !error.toString().contains('synthetic-unreadable-credential'),
+            error.toString().contains('无法确认日志脱敏范围') && !error.toString().contains('synthetic-unreadable-credential'),
       ),
     );
-    await expectLater(
-      controller.buildCompactDiagnosticSummary(),
-      safeRedactionFailure,
-    );
-    await expectLater(
-      controller.exportDiagnosticBundle(),
-      safeRedactionFailure,
-    );
+    await expectLater(controller.buildCompactDiagnosticSummary(), safeRedactionFailure);
+    await expectLater(controller.exportDiagnosticBundle(), safeRedactionFailure);
     expect(backupFilePort.saved, isEmpty);
     expect(controller.isExportingDiagnostics, isFalse);
     await controller.saveNetworkConfig(
-      controller.networkConfig.copyWith(
-        proxyMode: ProxyMode.custom,
-        proxyUrl: 'http://127.0.0.1:7890',
-      ),
+      controller.networkConfig.copyWith(proxyMode: ProxyMode.custom, proxyUrl: 'http://127.0.0.1:7890'),
     );
     expect(vault.mutations, isEmpty);
     expect(vault.values[damaged], 'unreadable-original');
     expect(vault.values[healthy], 'healthy-fanart');
     expect(httpClient.config.proxyMode, ProxyMode.custom);
 
-    await controller.saveNetworkConfig(
-      controller.networkConfig.copyWith(credential: 'replacement'),
-    );
+    await controller.saveNetworkConfig(controller.networkConfig.copyWith(credential: 'replacement'));
     expect(vault.mutations, [damaged]);
     expect(await vault.read(damaged), 'replacement');
     await controller.loadNetworkConfig();
@@ -454,25 +392,11 @@ void main() {
       ..values[tmdb] = 'old-tmdb'
       ..values[fanart] = 'old-fanart'
       ..writeFailures.add(fanart);
-    final controller = SettingsController(
-      databases: db,
-      scopedPrefs: scopedPrefs,
-      secureStorage: vault,
-      httpClient: httpClient,
-      photosStorage: photosStorage,
-      backupFilePort: backupFilePort,
-      urlOpener: urlOpener,
-      diagnosticLog: diagnosticLog,
-      storageRoot: TestStorageRoot(tempDir.path),
-    );
-    addTearDown(controller.dispose);
+    final controller = createController(vault: vault);
     await controller.initialize();
     expect(
       await controller.saveNetworkConfig(
-        controller.networkConfig.copyWith(
-          credential: 'new-tmdb',
-          fanartClientKey: 'new-fanart',
-        ),
+        controller.networkConfig.copyWith(credential: 'new-tmdb', fanartClientKey: 'new-fanart'),
       ),
       isFalse,
     );
@@ -481,10 +405,7 @@ void main() {
     expect(vault.values[tmdb], 'new-tmdb');
     expect(vault.values[fanart], 'old-fanart');
     final mutations = List<String>.of(vault.mutations);
-    expect(
-      await controller.saveNetworkConfig(const KonataNetworkConfig()),
-      isFalse,
-    );
+    expect(await controller.saveNetworkConfig(const KonataNetworkConfig()), isFalse);
     expect(vault.mutations, mutations);
     vault.writeFailures.clear();
     await controller.loadNetworkConfig();
@@ -501,31 +422,12 @@ void main() {
       ..values[tmdb] = 'old-tmdb'
       ..values[fanart] = 'old-fanart'
       ..unavailable.add(tmdb);
-    final controller = SettingsController(
-      databases: db,
-      scopedPrefs: scopedPrefs,
-      secureStorage: vault,
-      httpClient: httpClient,
-      photosStorage: photosStorage,
-      backupFilePort: backupFilePort,
-      urlOpener: urlOpener,
-      diagnosticLog: diagnosticLog,
-      storageRoot: TestStorageRoot(tempDir.path),
-    );
-    addTearDown(controller.dispose);
+    final controller = createController(vault: vault);
     await controller.initialize();
     expect(controller.unreadableNetworkCredentialLabels, ['TMDB API 密钥']);
-    expect(
-      await controller.clearUnreadableNetworkCredentials(['其他密钥']),
-      isFalse,
-    );
+    expect(await controller.clearUnreadableNetworkCredentials(['其他密钥']), isFalse);
     expect(vault.mutations, isEmpty);
-    expect(
-      await controller.clearUnreadableNetworkCredentials(
-        controller.unreadableNetworkCredentialLabels,
-      ),
-      isTrue,
-    );
+    expect(await controller.clearUnreadableNetworkCredentials(controller.unreadableNetworkCredentialLabels), isTrue);
     expect(vault.mutations, [tmdb]);
     expect(vault.values[tmdb], isNull);
     expect(vault.values[fanart], 'old-fanart');
@@ -534,52 +436,24 @@ void main() {
 
   test('代理与镜像的内嵌凭据必须在任何存储变更前拒绝，正常编辑可立即恢复', () async {
     final vault = _FaultingNetworkVault();
-    final controller = SettingsController(
-      databases: db,
-      scopedPrefs: scopedPrefs,
-      secureStorage: vault,
-      httpClient: httpClient,
-      photosStorage: photosStorage,
-      backupFilePort: backupFilePort,
-      urlOpener: urlOpener,
-      diagnosticLog: diagnosticLog,
-      storageRoot: TestStorageRoot(tempDir.path),
-    );
-    addTearDown(controller.dispose);
+    final controller = createController(vault: vault);
     await controller.initialize();
-    const original = KonataNetworkConfig(
-      credential: 'old',
-      proxyMode: ProxyMode.custom,
-      proxyUrl: '127.0.0.1:7890',
-    );
+    const original = KonataNetworkConfig(credential: 'old', proxyMode: ProxyMode.custom, proxyUrl: '127.0.0.1:7890');
     expect(await controller.saveNetworkConfig(original), isTrue);
     vault.mutations.clear();
     const hidden = 'HIDDEN';
     for (final next in [
       original.copyWith(proxyUrl: 'socks5://name:$hidden@fixture.invalid:1080'),
       original.copyWith(proxyUrl: 'name:$hidden@127.0.0.1:8080'),
-      original.copyWith(
-        tmdbBackupApiBase: 'https://server.invalid/art?token=$hidden',
-      ),
-      original.copyWith(
-        tmdbBackupImageBase: 'https://$hidden@server.invalid/art',
-      ),
-      original.copyWith(
-        bangumiBackupApiBase: 'https://server.invalid/api#secret=$hidden',
-      ),
-      original.copyWith(
-        bangumiBackupImageBase: 'https://server.invalid/images?sig=$hidden',
-      ),
-      original.copyWith(
-        fanartBackupApiBase: 'https://name:$hidden@server.invalid/api',
-      ),
+      original.copyWith(tmdbBackupApiBase: 'https://server.invalid/art?token=$hidden'),
+      original.copyWith(tmdbBackupImageBase: 'https://$hidden@server.invalid/art'),
+      original.copyWith(bangumiBackupApiBase: 'https://server.invalid/api#secret=$hidden'),
+      original.copyWith(bangumiBackupImageBase: 'https://server.invalid/images?sig=$hidden'),
+      original.copyWith(fanartBackupApiBase: 'https://name:$hidden@server.invalid/api'),
       original.copyWith(fanartBackupImageBase: 'file:///D:/$hidden'),
       original.copyWith(proxyUrl: '127.0.0.1:99999'),
     ]) {
-      expect(
-        await controller.saveNetworkConfig(next.copyWith(credential: 'new')),
-        isFalse,
-      );
+      expect(await controller.saveNetworkConfig(next.copyWith(credential: 'new')), isFalse);
       expect(controller.networkConfigAvailable, isTrue);
       expect(await controller.waitForNetworkSaves(), isFalse);
       expect(controller.networkConfigError, isNotNull);
@@ -588,16 +462,11 @@ void main() {
       expect(vault.values[SettingsNetworkRepository.tmdbCredentialKey], 'old');
       expect(httpClient.config, same(original));
       expect(
-        db.userState.scopedPrefs
-            .findByNamespace('feature_settings.network')!
-            .payloadJson,
+        db.userState.scopedPrefs.findByNamespace('feature_settings.network')!.payloadJson,
         isNot(contains(hidden)),
       );
     }
-    final fixed = original.copyWith(
-      credential: 'new',
-      proxyUrl: 'socks5://[::1]:1080',
-    );
+    final fixed = original.copyWith(credential: 'new', proxyUrl: 'socks5://[::1]:1080');
     expect(await controller.saveNetworkConfig(fixed), isTrue);
     expect(controller.networkConfigError, isNull);
     expect(await controller.waitForNetworkSaves(), isTrue);
@@ -607,30 +476,13 @@ void main() {
 
   test('直接写入网络仓库同样拒绝将私密地址带入可同步偏好', () async {
     final vault = _FaultingNetworkVault();
-    final repo = SettingsNetworkRepository(
-      scopedPrefs: scopedPrefs,
-      secureStorage: vault,
-    );
+    final repo = SettingsNetworkRepository(scopedPrefs: scopedPrefs, secureStorage: vault);
     await expectLater(
-      repo.save(
-        const KonataNetworkConfig(
-          credential: 'key',
-          proxyUrl: 'socks5://guest:HIDDEN@test.invalid:1080',
-        ),
-      ),
-      throwsA(
-        isA<FormatException>().having(
-          (e) => e.toString(),
-          '不包含原始地址',
-          isNot(contains('HIDDEN')),
-        ),
-      ),
+      repo.save(const KonataNetworkConfig(credential: 'key', proxyUrl: 'socks5://guest:HIDDEN@test.invalid:1080')),
+      throwsA(isA<FormatException>().having((e) => e.toString(), '不包含原始地址', isNot(contains('HIDDEN')))),
     );
     expect(vault.mutations, isEmpty);
-    expect(
-      db.userState.scopedPrefs.findByNamespace('feature_settings.network'),
-      isNull,
-    );
+    expect(db.userState.scopedPrefs.findByNamespace('feature_settings.network'), isNull);
   });
 
   test('载入老网络设置只隔离无效地址，保留有效镜像和本机密钥，用户修改前不重写', () async {
@@ -650,20 +502,8 @@ void main() {
       'tmdbBackupImageBase': 'https://example.invalid/images?key=HIDDEN',
     };
     scopedPrefs.write(pref, previous);
-    final vault = _FaultingNetworkVault()
-      ..values[SettingsNetworkRepository.tmdbCredentialKey] = 'existing';
-    final controller = SettingsController(
-      databases: db,
-      scopedPrefs: scopedPrefs,
-      secureStorage: vault,
-      httpClient: httpClient,
-      photosStorage: photosStorage,
-      backupFilePort: backupFilePort,
-      urlOpener: urlOpener,
-      diagnosticLog: diagnosticLog,
-      storageRoot: TestStorageRoot(tempDir.path),
-    );
-    addTearDown(controller.dispose);
+    final vault = _FaultingNetworkVault()..values[SettingsNetworkRepository.tmdbCredentialKey] = 'existing';
+    final controller = createController(vault: vault);
     await controller.initialize();
     expect(controller.networkConfigAvailable, isTrue);
     expect(controller.networkConfigError, contains('已忽略'));
@@ -672,18 +512,10 @@ void main() {
     expect(httpClient.config.credential, 'existing');
     expect(httpClient.config.proxyMode, ProxyMode.system);
     expect(httpClient.config.proxyUrl, isEmpty);
-    expect(
-      httpClient.config.tmdbBackupImageBase,
-      KonataNetworkConfig.defaultTmdbBackupImageBase,
-    );
+    expect(httpClient.config.tmdbBackupImageBase, KonataNetworkConfig.defaultTmdbBackupImageBase);
     expect(scopedPrefs.read(pref), previous);
     expect(vault.mutations, isEmpty);
-    expect(
-      await controller.saveNetworkConfig(
-        controller.networkConfig.copyWith(proxyMode: ProxyMode.none),
-      ),
-      isTrue,
-    );
+    expect(await controller.saveNetworkConfig(controller.networkConfig.copyWith(proxyMode: ProxyMode.none)), isTrue);
     expect(controller.networkConfigError, isNull);
     expect(scopedPrefs.read(pref)['bangumiBackupApiBase'], valid);
     expect(jsonEncode(scopedPrefs.read(pref)), isNot(contains('HIDDEN')));
@@ -691,23 +523,9 @@ void main() {
   });
 
   test('网络凭据与代理镜像分离持久化且脱敏诊断包剥离敏感信息', () async {
-    final controller = SettingsController(
-      databases: db,
-      scopedPrefs: scopedPrefs,
-      secureStorage: secureStorage,
-      httpClient: httpClient,
-      photosStorage: photosStorage,
-      backupFilePort: backupFilePort,
-      urlOpener: urlOpener,
-      diagnosticLog: diagnosticLog,
-      storageRoot: TestStorageRoot(tempDir.path),
-      connectivityProbeOverride: (targetId) async => ConnectivityReport(
-        reachable: true,
-        latencyMs: 36,
-        resolvedAddress: targetId,
-      ),
+    final controller = createController(
+      probe: (targetId) async => ConnectivityReport(reachable: true, latencyMs: 36, resolvedAddress: targetId),
     );
-    addTearDown(controller.dispose);
     await controller.initialize();
 
     const nextNetwork = KonataNetworkConfig(
@@ -719,28 +537,16 @@ void main() {
     );
     await controller.saveNetworkConfig(nextNetwork);
 
-    expect(
-      await secureStorage.read(SettingsNetworkRepository.tmdbCredentialKey),
-      equals('tmdb_secret_key_abc123'),
-    );
-    expect(
-      await secureStorage.read(
-        SettingsNetworkRepository.fanartClientKeyStorageKey,
-      ),
-      equals('my_fanart_key_xyz'),
-    );
+    expect(await secureStorage.read(SettingsNetworkRepository.tmdbCredentialKey), equals('tmdb_secret_key_abc123'));
+    expect(await secureStorage.read(SettingsNetworkRepository.fanartClientKeyStorageKey), equals('my_fanart_key_xyz'));
 
-    final rawPrefsJson = db.userState.scopedPrefs
-        .findByNamespace('feature_settings.network')
-        ?.payloadJson;
+    final rawPrefsJson = db.userState.scopedPrefs.findByNamespace('feature_settings.network')?.payloadJson;
     expect(rawPrefsJson, isNotNull);
     expect(rawPrefsJson, isNot(contains('tmdb_secret_key_abc123')));
     expect(rawPrefsJson, isNot(contains('my_fanart_key_xyz')));
     expect(httpClient.config.proxyMode, equals(ProxyMode.custom));
 
-    final probe = await controller.runConnectivityProbe(
-      NetworkProbeTargets.tmdbApi,
-    );
+    final probe = await controller.runConnectivityProbe(NetworkProbeTargets.tmdbApi);
     expect(probe.reachable, isTrue);
     expect(probe.latencyMs, equals(36));
 
@@ -753,9 +559,7 @@ void main() {
     expect(exportedText, isNot(contains('sakura')));
     expect(exportedText, contains('<USER_HOME>'));
 
-    final textReportPath = await controller.exportDiagnosticBundle(
-      asJson: false,
-    );
+    final textReportPath = await controller.exportDiagnosticBundle(asJson: false);
     expect(textReportPath, isNotNull);
     final plainText = utf8.decode(backupFilePort.saved.last.bytes);
     expect(plainText, isNot(contains('my_fanart_key_xyz')));
@@ -764,28 +568,13 @@ void main() {
   });
 
   test('导出按字段脱敏，转义凭据、会话头与相同前缀不能破坏 JSON 或泄露后缀', () async {
-    final controller = SettingsController(
-      databases: db,
-      scopedPrefs: scopedPrefs,
-      secureStorage: secureStorage,
-      httpClient: httpClient,
-      photosStorage: photosStorage,
-      backupFilePort: backupFilePort,
-      urlOpener: urlOpener,
-      diagnosticLog: diagnosticLog,
-      storageRoot: TestStorageRoot(tempDir.path),
-    );
-    addTearDown(controller.dispose);
+    final controller = createController();
     await controller.initialize();
     const base = 'fakePREFIX';
     const extended = '${base}HIDDEN';
     const special = r'escaped\"HIDDEN';
     await controller.saveNetworkConfig(
-      const KonataNetworkConfig(
-        credential: base,
-        fanartClientKey: extended,
-        fanartApiKeyOverride: special,
-      ),
+      const KonataNetworkConfig(credential: base, fanartClientKey: extended, fanartApiKeyOverride: special),
     );
     diagnosticLog.jsonPayload = jsonEncode({
       'items': [
@@ -809,20 +598,11 @@ void main() {
     expect(decoded['status'], '成功');
     expect(decoded['count'], 4);
     expect(decoded['items'], hasLength(4));
-    expect(
-      ((decoded['items'] as List).first as Map)['note'],
-      contains('caseB'),
-    );
+    expect(((decoded['items'] as List).first as Map)['note'], contains('caseB'));
     diagnosticLog.jsonPayload = '{"message":"HIDDEN';
     await expectLater(
       controller.exportDiagnosticBundle(),
-      throwsA(
-        isA<FormatException>().having(
-          (e) => e.toString(),
-          '错误摘要',
-          isNot(contains('HIDDEN')),
-        ),
-      ),
+      throwsA(isA<FormatException>().having((e) => e.toString(), '错误摘要', isNot(contains('HIDDEN')))),
     );
     expect(backupFilePort.saved, hasLength(1));
     expect(controller.isExportingDiagnostics, isFalse);
@@ -830,24 +610,12 @@ void main() {
 
   test('重复刷新共用扫描，清理完成后旧统计迟到不能覆盖新结果', () async {
     final root = (await photosStorage.resolveRootDirectory()).path;
-    final old = Directory(p.join(tempDir.path, '之前'))
-      ..createSync(recursive: true);
+    final old = Directory(p.join(tempDir.path, '之前'))..createSync(recursive: true);
     File(p.join(old.path, '作品 [a]', 'scans', '01.jpg'))
       ..createSync(recursive: true)
       ..writeAsBytesSync([1]);
     final roots = _PhotoRoots(root);
-    final controller = SettingsController(
-      databases: db,
-      scopedPrefs: scopedPrefs,
-      secureStorage: secureStorage,
-      httpClient: httpClient,
-      photosStorage: PhotosStorage(storageRoot: roots),
-      backupFilePort: backupFilePort,
-      urlOpener: urlOpener,
-      diagnosticLog: diagnosticLog,
-      storageRoot: TestStorageRoot(tempDir.path),
-    );
-    addTearDown(controller.dispose);
+    final controller = createController(photos: PhotosStorage(storageRoot: roots));
     await controller.initialize();
     final held = Completer<String>();
     roots.next = held;
@@ -879,19 +647,14 @@ void main() {
       bytes: Uint8List.fromList([1, 2, 3]),
     );
     final dir = selected.parent;
-    File make(String name) =>
-        File(p.join(dir.path, name))..writeAsBytesSync([5, 6]);
+    File make(String name) => File(p.join(dir.path, name))..writeAsBytesSync([5, 6]);
     make('ep1.jpg');
     final interrupted = make('temp.jpg.part.999');
     final other = make('notes.txt');
-    final backdrop =
-        File(p.join(root.path, '合成 [work_c]', 'backdrops', 'custom_123.png'))
-          ..createSync(recursive: true)
-          ..writeAsBytesSync([9]);
-    final scanner = PhotosCleanupScanner(
-      photosStorage: photosStorage,
-      workDao: db.library.works,
-    );
+    final backdrop = File(p.join(root.path, '合成 [work_c]', 'backdrops', 'custom_123.png'))
+      ..createSync(recursive: true)
+      ..writeAsBytesSync([9]);
+    final scanner = PhotosCleanupScanner(photosStorage: photosStorage, workDao: db.library.works);
     final snapshot = await scanner.scanSnapshot();
     expect(snapshot.globalStats.totalFiles, 3);
     expect(snapshot.globalStats.totalBytes, 6);
@@ -911,40 +674,26 @@ void main() {
   });
 
   test('图片统计扫描识别孤儿目录并支持按作品目录与分类精准清理', () async {
-    db.library.works.upsert(
-      const WorkRecord(id: WorkId.trusted('work_a'), title: '轻音少女'),
-    );
+    db.library.works.upsert(const WorkRecord(id: WorkId.trusted('work_a'), title: '轻音少女'));
     final photosRoot = await photosStorage.resolveRootDirectory();
-    final workPoster = File(
-      p.join(photosRoot.path, '轻音少女 [work_a]', 'posters', 'cover.jpg'),
-    )..createSync(recursive: true);
+    final workPoster = File(p.join(photosRoot.path, '轻音少女 [work_a]', 'posters', 'cover.jpg'))
+      ..createSync(recursive: true);
     workPoster.writeAsBytesSync(List<int>.filled(400, 1));
 
-    final workThumb = File(
-      p.join(photosRoot.path, '轻音少女 [work_a]', 'thumbnails', 'ep1.jpg'),
-    )..createSync(recursive: true);
+    final workThumb = File(p.join(photosRoot.path, '轻音少女 [work_a]', 'thumbnails', 'ep1.jpg'))
+      ..createSync(recursive: true);
     workThumb.writeAsBytesSync(List<int>.filled(900, 2));
 
-    final orphanScan = File(
-      p.join(photosRoot.path, '已移除旧番 [work_orphan]', 'scans', 'page1.webp'),
-    )..createSync(recursive: true);
+    final orphanScan = File(p.join(photosRoot.path, '已移除旧番 [work_orphan]', 'scans', 'page1.webp'))
+      ..createSync(recursive: true);
     orphanScan.writeAsBytesSync(List<int>.filled(700, 3));
 
-    final external = Directory(p.join(tempDir.path, 'external-media'))
-      ..createSync();
-    final original = File(p.join(external.path, 'original.jpg'))
-      ..writeAsStringSync('媒体源');
-    final linkedDir = Directory(p.join(photosRoot.path, '目录链接 [linked]'))
-      ..createSync();
+    final external = Directory(p.join(tempDir.path, 'external-media'))..createSync();
+    final original = File(p.join(external.path, 'original.jpg'))..writeAsStringSync('媒体源');
+    final linkedDir = Directory(p.join(photosRoot.path, '目录链接 [linked]'))..createSync();
     final link = Link(p.join(linkedDir.path, 'thumbnails'));
     if (Platform.isWindows) {
-      final result = await Process.run('cmd.exe', [
-        '/c',
-        'mklink',
-        '/J',
-        link.path,
-        external.path,
-      ]);
+      final result = await Process.run('cmd.exe', ['/c', 'mklink', '/J', link.path, external.path]);
       expect(result.exitCode, 0, reason: result.stderr.toString());
     } else {
       await link.create(external.path);
@@ -956,31 +705,14 @@ void main() {
         await link.delete();
       }
     });
-    final controller = SettingsController(
-      databases: db,
-      scopedPrefs: scopedPrefs,
-      secureStorage: secureStorage,
-      httpClient: httpClient,
-      photosStorage: photosStorage,
-      backupFilePort: backupFilePort,
-      urlOpener: urlOpener,
-      diagnosticLog: diagnosticLog,
-      storageRoot: TestStorageRoot(tempDir.path),
-    );
-    addTearDown(controller.dispose);
+    final controller = createController();
     await controller.refreshPhotosStorage();
 
     final snapshot = controller.photosSnapshot!;
     expect(snapshot.globalStats.totalFiles, equals(3));
     expect(snapshot.globalStats.totalBytes, equals(2000));
     expect(snapshot.workEntries.length, equals(2));
-    expect(
-      snapshot.workEntries
-          .where((e) => e.workId == 'work_orphan')
-          .single
-          .isOrphan,
-      isTrue,
-    );
+    expect(snapshot.workEntries.where((e) => e.workId == 'work_orphan').single.isOrphan, isTrue);
 
     final customResult = await controller.clearCustomPhotos(
       workDirKeys: const <String>{'轻音少女 [work_a]', '目录链接 [linked]'},

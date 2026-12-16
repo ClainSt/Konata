@@ -8,11 +8,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 
 import 'support/detail_test_fixtures.dart';
 
-const _work = Work(
-  id: 'artwork-motion',
-  title: '候选图片测试',
-  bangumiPosterPath: '/motion-poster.png',
-);
+const _work = Work(id: 'artwork-motion', title: '候选图片测试', bangumiPosterPath: '/motion-poster.png');
 
 Widget _host(Widget child, bool reduced) => wrapDetailTestApp(
   child: Builder(
@@ -52,28 +48,18 @@ void main() {
       );
       await tester.pumpAndSettle();
       final tile = find.byType(VideoFrameCandidateTile);
-      final surface = find.descendant(
-        of: tile,
-        matching: find.byType(AnimatedContainer),
-      );
+      final surface = find.descendant(of: tile, matching: find.byType(AnimatedContainer));
       final image = find.descendant(of: tile, matching: find.byType(Image));
       final bounds = tester.getRect(image);
       await tester.tap(tile);
       await tester.pump();
       final animation = tester.widget<AnimatedContainer>(surface);
-      expect(
-        animation.duration,
-        reduced ? Duration.zero : KonataTheme.motionFast,
-      );
+      expect(animation.duration, reduced ? Duration.zero : KonataTheme.motionFast);
       expect(selected, isTrue);
       await tester.pumpAndSettle();
       expect(tester.getRect(image), bounds);
       expect(find.text('已选'), findsOneWidget);
-      final border =
-          ((animation.foregroundDecoration ?? animation.decoration)
-                      as BoxDecoration)
-                  .border!
-              as Border;
+      final border = ((animation.foregroundDecoration ?? animation.decoration) as BoxDecoration).border! as Border;
       expect(border.top.width, 2.2);
       await tester.tap(tile);
       await tester.pumpAndSettle();
@@ -88,9 +74,7 @@ void main() {
     setUp(() async {
       final harness = await DetailTestHarness.create();
       await harness.repository.upsertWork(_work);
-      controller = harness.createController(
-        const WorkId.trusted('artwork-motion'),
-      );
+      controller = harness.createController(const WorkId.trusted('artwork-motion'));
       expect(await controller.load(), isNotNull);
     });
     for (final reduced in [false, true]) {
@@ -113,28 +97,19 @@ void main() {
         await tester.pumpAndSettle();
         final image = find.byKey(const ValueKey('tile_/motion-poster.png_0'));
         expect(image, findsOneWidget);
-        final surface = find
-            .ancestor(of: image, matching: find.byType(AnimatedContainer))
-            .first;
+        final surface = find.ancestor(of: image, matching: find.byType(AnimatedContainer)).first;
         final bounds = tester.getRect(image);
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         await mouse.addPointer(location: const Offset(1, 1));
         addTearDown(mouse.removePointer);
         await mouse.moveTo(tester.getCenter(image));
         await tester.pumpAndSettle();
-        expect(
-          tester.widget<AnimatedContainer>(surface).duration,
-          reduced ? Duration.zero : KonataTheme.motionFast,
-        );
+        expect(tester.widget<AnimatedContainer>(surface).duration, reduced ? Duration.zero : KonataTheme.motionFast);
         await tester.tap(image);
         await tester.pumpAndSettle();
         expect(tester.getRect(image), bounds);
         final animation = tester.widget<AnimatedContainer>(surface);
-        final border =
-            ((animation.foregroundDecoration ?? animation.decoration)
-                        as BoxDecoration)
-                    .border!
-                as Border;
+        final border = ((animation.foregroundDecoration ?? animation.decoration) as BoxDecoration).border! as Border;
         expect(border.top.width, 2.2);
         expect(tester.binding.transientCallbackCount, 0);
         expect(tester.takeException(), isNull);

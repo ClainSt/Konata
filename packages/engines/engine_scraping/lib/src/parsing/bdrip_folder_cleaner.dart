@@ -6,13 +6,7 @@ import 'season_number_parser.dart';
 /// 目录名称清洗与显式 TMDB ID / 季号 / 年份提取结果。
 class FolderTmdbHint {
   /// 创建目录提示结果。
-  const FolderTmdbHint({
-    required this.cleanTitle,
-    this.tmdbId,
-    this.tmdbMediaType,
-    this.year,
-    this.season,
-  });
+  const FolderTmdbHint({required this.cleanTitle, this.tmdbId, this.tmdbMediaType, this.year, this.season});
 
   /// 剥离发布组、技术标签、ID 标记、年份与季号后缀后的纯净作品标题。
   final String cleanTitle;
@@ -43,12 +37,8 @@ class BdripFolderCleaner {
     caseSensitive: false,
   );
   static final RegExp _bracketYear = RegExp(r'[\[(（]((?:19|20)\d{2})[\])）]');
-  static final RegExp _leadingDateTag = RegExp(
-    r'^\s*[\[【(]\s*(?:\d{6}|\d{8}|\d{4}[-.]\d{2}[-.]\d{2})\s*[\]】)]\s*',
-  );
-  static final RegExp _anyBracket = RegExp(
-    r'\[([^\[\]]+)\]|【([^【】]+)】|\(([^()]+)\)|（([^（）]+)）',
-  );
+  static final RegExp _leadingDateTag = RegExp(r'^\s*[\[【(]\s*(?:\d{6}|\d{8}|\d{4}[-.]\d{2}[-.]\d{2})\s*[\]】)]\s*');
+  static final RegExp _anyBracket = RegExp(r'\[([^\[\]]+)\]|【([^【】]+)】|\(([^()]+)\)|（([^（）]+)）');
   static final RegExp _trailingTechNoise = RegExp(
     r'(?:^|\s)(?:BDRip|BDMV|BDISO|BD-?Box|WEB-?DL|WEBRip|HDTV|1080p|2160p|720p|4K|UHD|HEVC|AVC|AV1|x265|x264|10bit|12bit|Ma10p|FLAC|AAC|DTS-?HD|LPCM|PCM|HDR|DV|Fin|Complete|合集|全\d+[集话話]).*$',
     caseSensitive: false,
@@ -89,14 +79,9 @@ class BdripFolderCleaner {
     working = working.replaceAll(_bangumiMarker, ' ');
 
     int? year;
-    final yearMatches = _bracketYear
-        .allMatches(working)
-        .toList(growable: false);
+    final yearMatches = _bracketYear.allMatches(working).toList(growable: false);
     if (yearMatches.isNotEmpty) {
-      final parsedYears = yearMatches
-          .map((m) => int.tryParse(m.group(1) ?? ''))
-          .whereType<int>()
-          .toSet();
+      final parsedYears = yearMatches.map((m) => int.tryParse(m.group(1) ?? '')).whereType<int>().toSet();
       if (parsedYears.length == 1) {
         year = parsedYears.first;
       }
@@ -133,31 +118,21 @@ class BdripFolderCleaner {
   }
 
   /// [parseFolderName] 的简短别名。
-  static FolderTmdbHint parse(String rawFolderName) =>
-      parseFolderName(rawFolderName);
+  static FolderTmdbHint parse(String rawFolderName) => parseFolderName(rawFolderName);
 
   static final RegExp _groupSepPattern = RegExp(r'[&×+/,]');
   static final RegExp _techResidueSep = RegExp(r'[\s._\-+&,]+');
-  static final RegExp _groupHintPattern = RegExp(
-    r'字幕|压制|Sub|Raws|Studio|Fansub',
-    caseSensitive: false,
-  );
+  static final RegExp _groupHintPattern = RegExp(r'字幕|压制|Sub|Raws|Studio|Fansub', caseSensitive: false);
   static final RegExp _collectionTagPattern = RegExp(
     r'^(?:合集|全集|全\d+[集话話]|完结|Complete|Fin|BD|TV|OVA|SP|1080p|2160p|720p)$',
     caseSensitive: false,
   );
-  static final RegExp _edgePunctPattern = RegExp(
-    r'^[\s._\-/\\+|]+|[\s._\-/\\+|]+$',
-  );
+  static final RegExp _edgePunctPattern = RegExp(r'^[\s._\-/\\+|]+|[\s._\-/\\+|]+$');
   static final RegExp _multiSpacePattern = RegExp(r'\s{2,}');
 
   static bool _isGroupOrTechBlock(String inner, bool seenContentBefore) {
     if (ReleaseGroups.contains(inner)) return true;
-    final parts = inner
-        .split(_groupSepPattern)
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList();
+    final parts = inner.split(_groupSepPattern).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
     if (parts.isNotEmpty && parts.every(ReleaseGroups.contains)) {
       return true;
     }
@@ -174,9 +149,6 @@ class BdripFolderCleaner {
   }
 
   static String _normalizeSpaces(String input) {
-    return input
-        .replaceAll(_edgePunctPattern, '')
-        .replaceAll(_multiSpacePattern, ' ')
-        .trim();
+    return input.replaceAll(_edgePunctPattern, '').replaceAll(_multiSpacePattern, ' ').trim();
   }
 }

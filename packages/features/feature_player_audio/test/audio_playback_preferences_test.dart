@@ -32,15 +32,9 @@ void main() {
     expect(defaults.replayGainPreampDb, 0.0);
     expect(defaults.audioResamplerPrecision, 28);
     expect(defaults.foobarBeefwebPort, FoobarBeefwebConfig.defaultPort);
-    expect(
-      const AudioPlaybackPrefsData().foobarBeefwebPort,
-      FoobarBeefwebConfig.defaultPort,
-    );
+    expect(const AudioPlaybackPrefsData().foobarBeefwebPort, FoobarBeefwebConfig.defaultPort);
     expect(defaults.audioFloatingMiniEnabled, isTrue);
-    expect(
-      defaults.preferredAudioEngine,
-      PreferredPlaybackEngine.builtinLibmpv,
-    );
+    expect(defaults.preferredAudioEngine, PreferredPlaybackEngine.builtinLibmpv);
   });
 
   test('Beefweb 缺失及无效类型回退到协议默认端口，保留显式端口与边界', () {
@@ -60,51 +54,29 @@ void main() {
           updatedAtMs: 1,
         ),
       );
-      expect(
-        AudioPlaybackPreferences(store: store).read().foobarBeefwebPort,
-        expected,
-      );
+      expect(AudioPlaybackPreferences(store: store).read().foobarBeefwebPort, expected);
     }
   });
 
   test('旧版独立随机开关迁移到唯一播放模式并在下次写入移除旧键', () async {
-    for (final mode in [
-      AudioLoopMode.sequence,
-      AudioLoopMode.loopAll,
-      AudioLoopMode.loopOne,
-    ]) {
+    for (final mode in [AudioLoopMode.sequence, AudioLoopMode.loopAll, AudioLoopMode.loopOne]) {
       for (final shuffle in [true, false]) {
         db.userState.scopedPrefs.upsert(
           ScopedPrefRecord(
             namespace: AudioPlaybackPreferences.namespace,
             schemaVersion: 1,
             syncPolicy: SyncPolicy.portable,
-            payloadJson: jsonEncode({
-              'loopMode': mode.name,
-              'shuffleEnabled': shuffle,
-              'defaultVolume': 42,
-            }),
+            payloadJson: jsonEncode({'loopMode': mode.name, 'shuffleEnabled': shuffle, 'defaultVolume': 42}),
             updatedAtMs: 1,
           ),
         );
-        expect(
-          prefsRepo.read().loopMode,
-          shuffle ? AudioLoopMode.shuffle : mode,
-        );
+        expect(prefsRepo.read().loopMode, shuffle ? AudioLoopMode.shuffle : mode);
         expect(prefsRepo.read().defaultVolume, 42);
-        prefsRepo.update(
-          (p) =>
-              p.copyWith(loopMode: AudioLoopMode.sequence, defaultVolume: 43),
-        );
-        final raw = (await store.readRawSlice(
-          AudioPlaybackPreferences.namespace,
-        ))!;
+        prefsRepo.update((p) => p.copyWith(loopMode: AudioLoopMode.sequence, defaultVolume: 43));
+        final raw = (await store.readRawSlice(AudioPlaybackPreferences.namespace))!;
         expect(raw.containsKey('shuffleEnabled'), isFalse);
         expect(raw['loopMode'], 'sequence');
-        expect(
-          AudioPlaybackPreferences(store: store).read().loopMode,
-          AudioLoopMode.sequence,
-        );
+        expect(AudioPlaybackPreferences(store: store).read().loopMode, AudioLoopMode.sequence);
       }
     }
   });
@@ -167,10 +139,7 @@ void main() {
     expect(audiophile.qualityConfig.exclusiveAudioOutput, isTrue);
     expect(audiophile.qualityConfig.audioResamplerPrecision, 32);
 
-    expect(
-      events.whereType<PrefsSliceChangedEvent>().map((e) => e.namespace),
-      contains('playback_audio'),
-    );
+    expect(events.whereType<PrefsSliceChangedEvent>().map((e) => e.namespace), contains('playback_audio'));
 
     prefsRepo.resetToDefaults();
     expect(freshRepo.read().audiophileSafetyLimiterEnabled, isTrue);

@@ -6,13 +6,12 @@ import 'package:test/test.dart';
 
 import 'support/credential_test_fixtures.dart';
 
-MediaSourceView source(String account, [String root = '123']) =>
-    MediaSourceView(
-      id: SourceId.trusted('source-$account-$root'),
-      kind: MediaSourceKind.cloudDrive,
-      label: '云盘',
-      location: 'guangyapan://$account/$root',
-    );
+MediaSourceView source(String account, [String root = '123']) => MediaSourceView(
+  id: SourceId.trusted('source-$account-$root'),
+  kind: MediaSourceKind.cloudDrive,
+  label: '云盘',
+  location: 'guangyapan://$account/$root',
+);
 
 KonataHttpResponse reply(Map<String, Object?> value, {int status = 200}) =>
     KonataHttpResponse.text(jsonEncode(value), statusCode: status);
@@ -25,21 +24,10 @@ void main() {
       spacing: Duration.zero,
       request: (method, uri, headers, body) async {
         if (uri.host == 'account.guangyapan.com') {
-          return reply({
-            'access_token': 'access',
-            'refresh_token': 'token-new',
-            'sub': 'user-a',
-            'expires_in': 3600,
-          });
+          return reply({'access_token': 'access', 'refresh_token': 'token-new', 'sub': 'user-a', 'expires_in': 3600});
         }
         final files = [
-          if (++reads > 1)
-            {
-              'fileId': '42',
-              'fileName': '01.mkv',
-              'resType': 1,
-              'fileSize': 1024,
-            },
+          if (++reads > 1) {'fileId': '42', 'fileName': '01.mkv', 'resType': 1, 'fileSize': 1024},
         ];
         return reply({
           'code': 0,
@@ -67,12 +55,7 @@ void main() {
         if (uri.host == 'account.guangyapan.com') {
           refreshes++;
           expect(body?['refresh_token'], 'token-old');
-          return reply({
-            'access_token': 'access',
-            'refresh_token': 'token-new',
-            'sub': 'user-a',
-            'expires_in': 3600,
-          });
+          return reply({'access_token': 'access', 'refresh_token': 'token-new', 'sub': 'user-a', 'expires_in': 3600});
         }
         reads++;
         expect(headers['Authorization'], 'Bearer access');
@@ -99,14 +82,8 @@ void main() {
     expect(refreshes, 1);
     await registry.signOut('account_a');
     expect(await store.read('account_a'), isNull);
-    await expectLater(
-      next.listDirectory(''),
-      throwsA(isA<SourceAccessException>()),
-    );
-    await expectLater(
-      registry.create(source('account_a')),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(next.listDirectory(''), throwsA(isA<SourceAccessException>()));
+    await expectLater(registry.create(source('account_a')), throwsA(isA<SourceAccessException>()));
   });
 
   test('注销和重新授权失效旧网关，账号之间不共享凭据', () async {
@@ -137,24 +114,15 @@ void main() {
     final b = await registry.create(source('account_b'));
     await a.listDirectory('');
     await b.listDirectory('');
-    await registry.authorize(
-      'account_a',
-      fixture('user-a', 'a-new', client: 'new-app'),
-    );
-    await expectLater(
-      a.listDirectory(''),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await registry.authorize('account_a', fixture('user-a', 'a-new', client: 'new-app'));
+    await expectLater(a.listDirectory(''), throwsA(isA<SourceAccessException>()));
     final next = await registry.create(source('account_a'));
     await next.listDirectory('');
     await registry.signOut('account_a');
     await b.listDirectory('');
     expect((await store.read('account_b'))!.refreshToken, 'b-old');
     await registry.close();
-    await expectLater(
-      b.listDirectory(''),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(b.listDirectory(''), throwsA(isA<SourceAccessException>()));
     expect(await store.read('account_b'), isNotNull);
   });
   test('同账号同目录跨网关合并请求且重新授权后不复用旧缓存', () async {
@@ -166,12 +134,7 @@ void main() {
       request: (method, uri, headers, body) async {
         if (uri.host == 'account.guangyapan.com') {
           final token = body!['refresh_token'] as String;
-          return reply({
-            'access_token': 'access-$token',
-            'refresh_token': token,
-            'sub': 'user-a',
-            'expires_in': 3600,
-          });
+          return reply({'access_token': 'access-$token', 'refresh_token': token, 'sub': 'user-a', 'expires_in': 3600});
         }
         reads++;
         return reply({

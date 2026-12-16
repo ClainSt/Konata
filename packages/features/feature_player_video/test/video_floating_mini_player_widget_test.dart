@@ -12,11 +12,8 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      final harness = await VideoTestHarness.create();
-      addTearDown(harness.dispose);
-      final seeded = await harness.seedSampleAnime();
+      final (:harness, :seeded) = await seedVideoTest();
       final controller = harness.createController(enablePeriodicTimers: false);
-      addTearDown(controller.dispose);
 
       await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
       controller.handleDurationUpdate(1000.0);
@@ -53,9 +50,7 @@ void main() {
       );
       await tester.pump();
 
-      final miniFinder = find.byKey(
-        const ValueKey('video_floating_mini_player'),
-      );
+      final miniFinder = find.byKey(const ValueKey('video_floating_mini_player'));
       expect(miniFinder, findsOneWidget);
 
       final rect = tester.getRect(miniFinder);
@@ -90,9 +85,7 @@ void main() {
       expect(offsetNotifier.value.dy, lessThanOrEqualTo(720 - 180 - 12));
 
       // 切换播放暂停、回弹全屏及关闭动作验证。
-      await tester.tap(
-        find.byKey(const ValueKey('mini_player_play_pause_button')),
-      );
+      await tester.tap(find.byKey(const ValueKey('mini_player_play_pause_button')));
       await tester.pump();
       expect(controller.state.isPlaying, isTrue);
 
@@ -105,16 +98,10 @@ void main() {
       expect(closed, isTrue);
       // 静默态点击画面重新显示控件，按钮不再常驻遮挡视频。
       await tester.pump(const Duration(seconds: 4));
-      expect(
-        find.byKey(const ValueKey('mini_player_play_pause_button')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('mini_player_play_pause_button')), findsNothing);
       await tester.tapAt(tester.getTopLeft(miniFinder) + const Offset(20, 20));
       await tester.pump();
-      expect(
-        find.byKey(const ValueKey('mini_player_play_pause_button')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('mini_player_play_pause_button')), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
     testWidgets('双指连续无级缩放、严格等比并保持解码实例', (tester) async {
@@ -122,11 +109,8 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final harness = await VideoTestHarness.create();
-      addTearDown(harness.dispose);
-      final seeded = await harness.seedSampleAnime();
+      final (:harness, :seeded) = await seedVideoTest();
       final controller = harness.createController(enablePeriodicTimers: false);
-      addTearDown(controller.dispose);
       await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
       final offset = ValueNotifier<Offset>(const Offset(350, 180));
       addTearDown(offset.dispose);
@@ -147,14 +131,8 @@ void main() {
       final finder = find.byKey(const ValueKey('video_floating_mini_player'));
       final gestureTree = tester.widget(finder);
       final center = tester.getCenter(finder);
-      final a = await tester.startGesture(
-        center - const Offset(75, 20),
-        pointer: 1,
-      );
-      final b = await tester.startGesture(
-        center + const Offset(75, 20),
-        pointer: 2,
-      );
+      final a = await tester.startGesture(center - const Offset(75, 20), pointer: 1);
+      final b = await tester.startGesture(center + const Offset(75, 20), pointer: 2);
       await a.moveBy(const Offset(-30, 0));
       await b.moveBy(const Offset(30, 0));
       await tester.pump();
@@ -163,11 +141,7 @@ void main() {
       await b.moveBy(const Offset(35, 0));
       await tester.pump();
       final second = tester.getSize(finder);
-      expect(
-        tester.widget(finder),
-        same(gestureTree),
-        reason: '连续几何更新不得重建手势子树',
-      );
+      expect(tester.widget(finder), same(gestureTree), reason: '连续几何更新不得重建手势子树');
       expect(second.width, greaterThan(first.width));
       expect(second.width, greaterThan(320));
       expect(second.width / second.height, closeTo(16 / 9, .001));

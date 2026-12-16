@@ -9,33 +9,18 @@ abstract final class ArtworkRefCodec {
   static const String lockedEmptySentinel = 'konata://locked-empty';
 
   /// 将存储/刮削阶段的字符串路径与锁定标记编码为 [ArtworkRef]。
-  static ArtworkRef? fromPath(
-    String? path, {
-    bool locked = false,
-    ArtworkSource? explicitSource,
-  }) {
+  static ArtworkRef? fromPath(String? path, {bool locked = false, ArtworkSource? explicitSource}) {
     final trimmed = path?.trim();
     if (trimmed == null || trimmed.isEmpty) {
       if (!locked) return null;
-      return const ArtworkRef.localCustom(
-        localPath: lockedEmptySentinel,
-        locked: true,
-      );
+      return const ArtworkRef.localCustom(localPath: lockedEmptySentinel, locked: true);
     }
     if (explicitSource != null && !_isLocalCoverScheme(trimmed)) {
-      return ArtworkRef.remote(
-        source: explicitSource,
-        uri: trimmed,
-        locked: locked,
-      );
+      return ArtworkRef.remote(source: explicitSource, uri: trimmed, locked: locked);
     }
     final inferred = inferRemoteSource(trimmed);
     if (inferred != null) {
-      return ArtworkRef.remote(
-        source: inferred,
-        uri: trimmed,
-        locked: locked,
-      );
+      return ArtworkRef.remote(source: inferred, uri: trimmed, locked: locked);
     }
     return ArtworkRef.localCustom(localPath: trimmed, locked: locked);
   }
@@ -44,8 +29,7 @@ abstract final class ArtworkRefCodec {
   static String? toPath(ArtworkRef? ref) {
     return switch (ref) {
       RemoteArtworkRef(:final uri) => uri,
-      LocalCustomArtworkRef(:final localPath) =>
-        localPath == lockedEmptySentinel ? null : localPath,
+      LocalCustomArtworkRef(:final localPath) => localPath == lockedEmptySentinel ? null : localPath,
       null => null,
     };
   }
@@ -60,7 +44,8 @@ abstract final class ArtworkRefCodec {
     bool portraitBackdropLocked,
     String? logoPath,
     bool logoLocked,
-  }) unpackWorkArtworks({
+  })
+  unpackWorkArtworks({
     ArtworkRef? posterRef,
     ArtworkRef? backdropRef,
     ArtworkRef? portraitBackdropRef,

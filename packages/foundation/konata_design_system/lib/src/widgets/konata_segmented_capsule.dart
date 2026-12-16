@@ -11,11 +11,7 @@ import 'konata_capsule_text.dart';
 /// 滑动分段胶囊选项描述。
 class KonataSegmentOption<T> {
   /// 创建分段胶囊条目。
-  const KonataSegmentOption({
-    required this.value,
-    required this.label,
-    this.icon,
-  });
+  const KonataSegmentOption({required this.value, required this.label, this.icon});
 
   /// 选项关联的业务枚举或标识值。
   final T value;
@@ -60,8 +56,7 @@ class KonataSegmentedCapsule<T> extends StatefulWidget {
   final bool compact;
 
   @override
-  State<KonataSegmentedCapsule<T>> createState() =>
-      _KonataSegmentedCapsuleState<T>();
+  State<KonataSegmentedCapsule<T>> createState() => _KonataSegmentedCapsuleState<T>();
 }
 
 class _KonataSegmentedCapsuleState<T> extends State<KonataSegmentedCapsule<T>> {
@@ -108,9 +103,7 @@ class _KonataSegmentedCapsuleState<T> extends State<KonataSegmentedCapsule<T>> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _measurePending = false;
       if (!mounted || widget.expand) return;
-      final selectedIndex = widget.options.indexWhere(
-        (o) => o.value == widget.selected,
-      );
+      final selectedIndex = widget.options.indexWhere((o) => o.value == widget.selected);
       if (selectedIndex < 0 || selectedIndex >= _itemKeys.length) {
         if (_thumbRect != null) setState(() => _thumbRect = null);
         return;
@@ -128,12 +121,7 @@ class _KonataSegmentedCapsuleState<T> extends State<KonataSegmentedCapsule<T>> {
         return;
       }
       final topLeft = itemBox.localToGlobal(Offset.zero, ancestor: trackBox);
-      final nextRect = Rect.fromLTWH(
-        topLeft.dx,
-        0,
-        itemBox.size.width,
-        trackBox.size.height,
-      );
+      final nextRect = Rect.fromLTWH(topLeft.dx, 0, itemBox.size.width, trackBox.size.height);
       if (_thumbRect == null) {
         setState(() {
           _thumbRect = nextRect;
@@ -175,9 +163,7 @@ class _KonataSegmentedCapsuleState<T> extends State<KonataSegmentedCapsule<T>> {
     final thumbBg = KonataTheme.segmentedThumbSurface(p);
     final thumbBorder = KonataTheme.segmentedThumbBorder(p);
 
-    final selectedIndex = widget.options.indexWhere(
-      (o) => o.value == widget.selected,
-    );
+    final selectedIndex = widget.options.indexWhere((o) => o.value == widget.selected);
     final trackPadding = widget.compact ? 3.0 : 3.5;
 
     final items = <Widget>[
@@ -188,15 +174,12 @@ class _KonataSegmentedCapsuleState<T> extends State<KonataSegmentedCapsule<T>> {
           selected: i == selectedIndex,
           hovered: _hoveredIndex == i,
           palette: p,
-          showFallbackPill:
-              !widget.expand && _thumbRect == null && i == selectedIndex,
+          showFallbackPill: !widget.expand && _thumbRect == null && i == selectedIndex,
           thumbBg: thumbBg,
           thumbBorder: thumbBorder,
         ),
     ];
-    final itemsRow = widget.expand
-        ? Row(children: items)
-        : Row(mainAxisSize: MainAxisSize.min, children: items);
+    final itemsRow = widget.expand ? Row(children: items) : Row(mainAxisSize: MainAxisSize.min, children: items);
 
     final innerTrack = Container(
       // 使用真实胶囊轮廓，内边距保留滑块的完整描边，避免裁剪绘制层。
@@ -208,32 +191,21 @@ class _KonataSegmentedCapsuleState<T> extends State<KonataSegmentedCapsule<T>> {
       child: widget.expand
           ? LayoutBuilder(
               builder: (context, constraints) {
-                final count = widget.options.isEmpty
-                    ? 1
-                    : widget.options.length;
+                final count = widget.options.isEmpty ? 1 : widget.options.length;
                 final slotWidth = constraints.maxWidth / count;
-                final thumbLeft = selectedIndex >= 0
-                    ? selectedIndex * slotWidth
-                    : 0.0;
+                final thumbLeft = selectedIndex >= 0 ? selectedIndex * slotWidth : 0.0;
                 return Stack(
                   clipBehavior: Clip.none,
                   children: [
                     if (selectedIndex >= 0)
                       AnimatedPositioned(
-                        duration: KonataTheme.motionDuration(
-                          context,
-                          KonataTheme.capsuleSlideDuration,
-                        ),
+                        duration: KonataTheme.motionDuration(context, KonataTheme.capsuleSlideDuration),
                         curve: KonataTheme.interactionCurve,
                         left: thumbLeft,
                         top: 0,
                         bottom: 0,
                         width: slotWidth,
-                        child: _SlidingThumbBox(
-                          bgColor: thumbBg,
-                          borderColor: thumbBorder,
-                          isDark: p.isDark,
-                        ),
+                        child: _SlidingThumbBox(bgColor: thumbBg, borderColor: thumbBorder, isDark: p.isDark),
                       ),
                     itemsRow,
                   ],
@@ -248,20 +220,14 @@ class _KonataSegmentedCapsuleState<T> extends State<KonataSegmentedCapsule<T>> {
                   AnimatedPositioned(
                     duration: KonataTheme.motionDuration(
                       context,
-                      _hasAnimatedOnce
-                          ? KonataTheme.capsuleSlideDuration
-                          : Duration.zero,
+                      _hasAnimatedOnce ? KonataTheme.capsuleSlideDuration : Duration.zero,
                     ),
                     curve: KonataTheme.interactionCurve,
                     left: _thumbRect!.left,
                     top: _thumbRect!.top,
                     width: _thumbRect!.width,
                     height: _thumbRect!.height,
-                    child: _SlidingThumbBox(
-                      bgColor: thumbBg,
-                      borderColor: thumbBorder,
-                      isDark: p.isDark,
-                    ),
+                    child: _SlidingThumbBox(bgColor: thumbBg, borderColor: thumbBorder, isDark: p.isDark),
                   ),
                 itemsRow,
               ],
@@ -279,11 +245,7 @@ class _KonataSegmentedCapsuleState<T> extends State<KonataSegmentedCapsule<T>> {
               return Align(
                 alignment: Alignment.centerLeft,
                 widthFactor: 1,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: innerTrack,
-                ),
+                child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: innerTrack),
               );
             },
           );
@@ -294,22 +256,13 @@ class _KonataSegmentedCapsuleState<T> extends State<KonataSegmentedCapsule<T>> {
         behavior: HitTestBehavior.opaque,
         onTapUp: (details) => _handleOuterTapPosition(details.globalPosition),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: KonataAdaptiveTokens.touchTarget,
-          ),
-          child: Center(
-            widthFactor: widget.expand ? null : 1,
-            heightFactor: 1,
-            child: result,
-          ),
+          constraints: const BoxConstraints(minHeight: KonataAdaptiveTokens.touchTarget),
+          child: Center(widthFactor: widget.expand ? null : 1, heightFactor: 1, child: result),
         ),
       );
     }
 
-    return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: 1.15,
-      child: result,
-    );
+    return MediaQuery.withClampedTextScaling(maxScaleFactor: 1.15, child: result);
   }
 
   Widget _buildItemWrapper({
@@ -332,9 +285,7 @@ class _KonataSegmentedCapsuleState<T> extends State<KonataSegmentedCapsule<T>> {
       fallbackBoxColor: showFallbackPill ? thumbBg : null,
       fallbackBorderColor: showFallbackPill ? thumbBorder : null,
       onHoverChanged: (v) => setState(() {
-        _hoveredIndex = v
-            ? index
-            : (_hoveredIndex == index ? null : _hoveredIndex);
+        _hoveredIndex = v ? index : (_hoveredIndex == index ? null : _hoveredIndex);
       }),
       onTap: () {
         if (!selected) {
@@ -351,11 +302,7 @@ class _KonataSegmentedCapsuleState<T> extends State<KonataSegmentedCapsule<T>> {
 }
 
 class _SlidingThumbBox extends StatelessWidget {
-  const _SlidingThumbBox({
-    required this.bgColor,
-    required this.borderColor,
-    required this.isDark,
-  });
+  const _SlidingThumbBox({required this.bgColor, required this.borderColor, required this.isDark});
 
   final Color bgColor;
   final Color borderColor;
@@ -366,18 +313,9 @@ class _SlidingThumbBox extends StatelessWidget {
     return IgnorePointer(
       child: DecoratedBox(
         decoration: ShapeDecoration(
-          gradient: KonataTheme.controlSheenGradient(
-            context.palette,
-            baseColor: bgColor,
-          ),
+          gradient: KonataTheme.controlSheenGradient(context.palette, baseColor: bgColor),
           shape: StadiumBorder(side: BorderSide(color: borderColor)),
-          shadows: [
-            BoxShadow(
-              color: KonataTheme.segmentedThumbShadow(isDark),
-              blurRadius: 3,
-              offset: Offset.zero,
-            ),
-          ],
+          shadows: [BoxShadow(color: KonataTheme.segmentedThumbShadow(isDark), blurRadius: 3, offset: Offset.zero)],
         ),
       ),
     );
@@ -412,9 +350,7 @@ class _SegmentChip<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = palette;
     final activeTextColor = p.textPrimary;
-    final restTextColor = hovered
-        ? p.textPrimary.withValues(alpha: 0.85)
-        : p.textSecondary;
+    final restTextColor = hovered ? p.textPrimary.withValues(alpha: 0.85) : p.textSecondary;
     final fontSize = compact ? 12.0 : 12.5;
     final padH = compact ? 11.0 : 14.0;
     final padV = compact ? 5.0 : 6.5;
@@ -429,35 +365,19 @@ class _SegmentChip<T> extends StatelessWidget {
         child: DecoratedBox(
           decoration: fallbackBoxColor != null
               ? ShapeDecoration(
-                  gradient: KonataTheme.controlSheenGradient(
-                    p,
-                    baseColor: fallbackBoxColor!,
-                  ),
-                  shape: StadiumBorder(
-                    side: BorderSide(
-                      color: fallbackBorderColor ?? Colors.transparent,
-                    ),
-                  ),
+                  gradient: KonataTheme.controlSheenGradient(p, baseColor: fallbackBoxColor!),
+                  shape: StadiumBorder(side: BorderSide(color: fallbackBorderColor ?? Colors.transparent)),
                 )
               : const BoxDecoration(),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
             child: TweenAnimationBuilder<double>(
-              duration: KonataTheme.motionDuration(
-                context,
-                KonataTheme.standardTransition,
-              ),
+              duration: KonataTheme.motionDuration(context, KonataTheme.standardTransition),
               curve: KonataTheme.interactionCurve,
               tween: Tween<double>(end: selected ? 1.0 : 0.0),
               builder: (context, t, _) {
-                final textColor =
-                    Color.lerp(restTextColor, activeTextColor, t) ??
-                    activeTextColor;
-                final weight = lerpDouble(
-                  KonataTheme.weightRegularLabel,
-                  KonataTheme.weightActive,
-                  t,
-                )!;
+                final textColor = Color.lerp(restTextColor, activeTextColor, t) ?? activeTextColor;
+                final weight = lerpDouble(KonataTheme.weightRegularLabel, KonataTheme.weightActive, t)!;
 
                 return FittedBox(
                   fit: BoxFit.scaleDown,
@@ -466,11 +386,7 @@ class _SegmentChip<T> extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       if (option.icon != null) ...[
-                        Icon(
-                          option.icon,
-                          size: compact ? 13 : 14,
-                          color: textColor,
-                        ),
+                        Icon(option.icon, size: compact ? 13 : 14, color: textColor),
                         const SizedBox(width: 5),
                       ],
                       Stack(
@@ -489,10 +405,7 @@ class _SegmentChip<T> extends StatelessWidget {
                                   locale: Localizations.maybeLocaleOf(context),
                                   text: TextSpan(
                                     text: option.label,
-                                    style: KonataTheme.textStyle(
-                                      fontSize: fontSize,
-                                      weight: KonataTheme.weightActive,
-                                    ),
+                                    style: KonataTheme.textStyle(fontSize: fontSize, weight: KonataTheme.weightActive),
                                   ),
                                 ),
                               ),
@@ -500,11 +413,7 @@ class _SegmentChip<T> extends StatelessWidget {
                           ),
                           KonataCapsuleText(
                             option.label,
-                            style: KonataTheme.textStyle(
-                              color: textColor,
-                              fontSize: fontSize,
-                              weight: weight,
-                            ),
+                            style: KonataTheme.textStyle(color: textColor, fontSize: fontSize, weight: weight),
                           ),
                         ],
                       ),
@@ -543,13 +452,10 @@ class KonataSmoothSectionSwitcher extends StatefulWidget {
   final Alignment alignment;
 
   @override
-  State<KonataSmoothSectionSwitcher> createState() =>
-      _KonataSmoothSectionSwitcherState();
+  State<KonataSmoothSectionSwitcher> createState() => _KonataSmoothSectionSwitcherState();
 }
 
-class _KonataSmoothSectionSwitcherState
-    extends State<KonataSmoothSectionSwitcher>
-    with SingleTickerProviderStateMixin {
+class _KonataSmoothSectionSwitcherState extends State<KonataSmoothSectionSwitcher> with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
   late final Animation<double> _opacity;
   late final Animation<Offset> _offset;
@@ -558,17 +464,10 @@ class _KonataSmoothSectionSwitcherState
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: KonataTheme.panelSwitchDuration,
-      value: 1.0,
-    );
+    _ctrl = AnimationController(vsync: this, duration: KonataTheme.panelSwitchDuration, value: 1.0);
     final curved = _ctrl.drive(CurveTween(curve: KonataTheme.interactionCurve));
     _opacity = curved;
-    _offset = Tween<Offset>(
-      begin: const Offset(0, 0.018),
-      end: Offset.zero,
-    ).animate(curved);
+    _offset = Tween<Offset>(begin: const Offset(0, 0.018), end: Offset.zero).animate(curved);
   }
 
   @override
@@ -604,10 +503,7 @@ class _KonataSmoothSectionSwitcherState
       opacity: _opacity,
       child: SlideTransition(
         position: _offset,
-        child: KeyedSubtree(
-          key: ValueKey<Object>(widget.switchKey),
-          child: widget.child,
-        ),
+        child: KeyedSubtree(key: ValueKey<Object>(widget.switchKey), child: widget.child),
       ),
     );
     if (KonataTheme.reduceMotion(context)) return panel;

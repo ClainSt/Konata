@@ -62,11 +62,7 @@ class KonataPopoverOptionTile extends StatelessWidget {
     final bgColor = selected
         ? p.accent.withValues(alpha: 0.16)
         : (hovered ? KonataPlaybackTokens.hoverFill(p) : Colors.transparent);
-    final effectiveMinHeight =
-        minHeight ??
-        (KonataAdaptiveTokens.isAndroid
-            ? KonataAdaptiveTokens.touchTarget
-            : null);
+    final effectiveMinHeight = minHeight ?? (KonataAdaptiveTokens.isAndroid ? KonataAdaptiveTokens.touchTarget : null);
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -77,9 +73,7 @@ class KonataPopoverOptionTile extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-          constraints: effectiveMinHeight != null
-              ? BoxConstraints(minHeight: effectiveMinHeight)
-              : null,
+          constraints: effectiveMinHeight != null ? BoxConstraints(minHeight: effectiveMinHeight) : null,
           margin: margin,
           padding: padding,
           decoration: BoxDecoration(color: bgColor, borderRadius: borderRadius),

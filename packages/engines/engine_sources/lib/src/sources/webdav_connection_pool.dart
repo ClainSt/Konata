@@ -50,9 +50,7 @@ abstract final class WebDavGatewayConfig {
         host.endsWith('.internal')) {
       return true;
     }
-    if (host.startsWith('fe80:') ||
-        host.startsWith('fc') ||
-        host.startsWith('fd')) {
+    if (host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) {
       return true;
     }
     final parts = host.split('.');
@@ -96,10 +94,7 @@ abstract final class WebDavGatewayConfig {
 }
 
 class _CachedRedirectEntry {
-  const _CachedRedirectEntry({
-    required this.targetUri,
-    required this.expiresAt,
-  });
+  const _CachedRedirectEntry({required this.targetUri, required this.expiresAt});
 
   final Uri targetUri;
   final DateTime expiresAt;
@@ -112,8 +107,7 @@ class _WebDavPoolSlot {
   final http.Client client;
   String? digestChallenge;
   int nonceCount = 0;
-  final Map<String, _CachedRedirectEntry> redirectCache =
-      <String, _CachedRedirectEntry>{};
+  final Map<String, _CachedRedirectEntry> redirectCache = <String, _CachedRedirectEntry>{};
 
   void close() {
     redirectCache.clear();
@@ -133,11 +127,7 @@ class WebDavConnectionPool {
   bool _disposed = false;
 
   /// 根据协议、主机、端口、用户名及密码摘要构建隔离池键（绝不以明文缓存密码）。
-  static String buildOriginKey({
-    required Uri rootUri,
-    String? username,
-    String? password,
-  }) {
+  static String buildOriginKey({required Uri rootUri, String? username, String? password}) {
     final scheme = rootUri.scheme.toLowerCase();
     final host = rootUri.host.toLowerCase();
     final port = rootUri.port;
@@ -150,19 +140,11 @@ class WebDavConnectionPool {
   int get activeHostCount => _slots.length;
 
   /// 获取或创建对应主机与凭据组合的持久 [http.Client]。
-  http.Client acquireClient({
-    required Uri rootUri,
-    String? username,
-    String? password,
-  }) {
+  http.Client acquireClient({required Uri rootUri, String? username, String? password}) {
     if (_disposed) {
       throw StateError('WebDAV 连接池已释放');
     }
-    final key = buildOriginKey(
-      rootUri: rootUri,
-      username: username,
-      password: password,
-    );
+    final key = buildOriginKey(rootUri: rootUri, username: username, password: password);
     return _ensureSlot(key).client;
   }
 
@@ -177,65 +159,32 @@ class WebDavConnectionPool {
   }
 
   /// 读取对应源站最近缓存的 Digest `WWW-Authenticate` 质询头。
-  String? readDigestChallenge({
-    required Uri rootUri,
-    String? username,
-    String? password,
-  }) {
-    final key = buildOriginKey(
-      rootUri: rootUri,
-      username: username,
-      password: password,
-    );
+  String? readDigestChallenge({required Uri rootUri, String? username, String? password}) {
+    final key = buildOriginKey(rootUri: rootUri, username: username, password: password);
     return _slots[key]?.digestChallenge;
   }
 
   /// 记录对应源站返回的最新 Digest `WWW-Authenticate` 质询并复位计数器。
-  void rememberDigestChallenge({
-    required Uri rootUri,
-    String? username,
-    String? password,
-    required String challenge,
-  }) {
+  void rememberDigestChallenge({required Uri rootUri, String? username, String? password, required String challenge}) {
     if (_disposed) return;
-    final key = buildOriginKey(
-      rootUri: rootUri,
-      username: username,
-      password: password,
-    );
+    final key = buildOriginKey(rootUri: rootUri, username: username, password: password);
     final slot = _ensureSlot(key);
     slot.digestChallenge = challenge;
     slot.nonceCount = 0;
   }
 
-  int _nextNonceCount({
-    required Uri rootUri,
-    String? username,
-    String? password,
-  }) {
+  int _nextNonceCount({required Uri rootUri, String? username, String? password}) {
     if (_disposed) return 1;
-    final key = buildOriginKey(
-      rootUri: rootUri,
-      username: username,
-      password: password,
-    );
+    final key = buildOriginKey(rootUri: rootUri, username: username, password: password);
     final slot = _slots[key];
     if (slot == null) return 1;
     slot.nonceCount += 1;
     return slot.nonceCount;
   }
 
-  Map<String, _CachedRedirectEntry>? _redirectCacheFor({
-    required Uri rootUri,
-    String? username,
-    String? password,
-  }) {
+  Map<String, _CachedRedirectEntry>? _redirectCacheFor({required Uri rootUri, String? username, String? password}) {
     if (_disposed) return null;
-    final key = buildOriginKey(
-      rootUri: rootUri,
-      username: username,
-      password: password,
-    );
+    final key = buildOriginKey(rootUri: rootUri, username: username, password: password);
     return _ensureSlot(key).redirectCache;
   }
 

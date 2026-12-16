@@ -8,25 +8,19 @@ import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
 
 import '../../domain/models/external_audio_relay_models.dart';
-import '../../domain/models/playback_record_helpers.dart';
 
 part 'foobar_beefweb_protocol.dart';
 
 /// 外部音频单轨进度持久化回调签名（保留供旧单轨通道兼容）。
 typedef FoobarPersistCallback =
-    Future<void> Function(
-      int positionSeconds,
-      int durationSeconds, {
-      required bool isFinal,
-    });
+    Future<void> Function(int positionSeconds, int durationSeconds, {required bool isFinal});
 
 /// 基于 `foobar2000`（`foo_beefweb` 本地回环接口）的专辑队列装填、子轨精准续播与跨轨秒级回写控制器。
 class FoobarBeefwebTracker {
   const FoobarBeefwebTracker._();
 
   /// 默认 `Beefweb` 本地回环地址。
-  static const String defaultBaseUrl =
-      'http://${FoobarBeefwebConfig.loopbackHost}:${FoobarBeefwebConfig.defaultPort}';
+  static const String defaultBaseUrl = 'http://${FoobarBeefwebConfig.loopbackHost}:${FoobarBeefwebConfig.defaultPort}';
 
   /// 检测给定可执行文件路径是否为 `foobar2000` 并返回组件安装与实时连通状态。
   static Future<FoobarComponentStatusSnapshot> inspectStatus({
@@ -38,10 +32,7 @@ class FoobarBeefwebTracker {
     final trimmed = executablePath.trim();
     final safePort = port.clamp(1, 65535);
     if (trimmed.isEmpty) {
-      return FoobarComponentStatusSnapshot(
-        state: FoobarComponentState.unconfigured,
-        port: safePort,
-      );
+      return FoobarComponentStatusSnapshot(state: FoobarComponentState.unconfigured, port: safePort);
     }
 
     final hasSep = trimmed.contains('\\') || trimmed.contains('/');
@@ -81,9 +72,7 @@ class FoobarBeefwebTracker {
       appDataDirOverride: appDataDirOverride,
     );
     return FoobarComponentStatusSnapshot(
-      state: installedOnDisk
-          ? FoobarComponentState.installedPendingStart
-          : FoobarComponentState.missingComponent,
+      state: installedOnDisk ? FoobarComponentState.installedPendingStart : FoobarComponentState.missingComponent,
       executablePath: trimmed,
       port: safePort,
     );
@@ -101,13 +90,11 @@ class FoobarBeefwebTracker {
     int port = FoobarBeefwebConfig.defaultPort,
     String? baseUrlOverride,
   }) async {
-    final baseUrl =
-        baseUrlOverride ?? FoobarBeefwebConfig.buildLoopbackBaseUrl(port);
+    final baseUrl = baseUrlOverride ?? FoobarBeefwebConfig.buildLoopbackBaseUrl(port);
     final client = _createDirectClient();
     try {
       final snap = await _BeefwebProtocol.queryPlayerState(client, baseUrl);
-      if (snap == null ||
-          (snap.playbackState != 'playing' && snap.playbackState != 'paused')) {
+      if (snap == null || (snap.playbackState != 'playing' && snap.playbackState != 'paused')) {
         return false;
       }
       final konataPlaylistId = await _BeefwebProtocol.findPlaylistIdByTitle(
@@ -127,8 +114,7 @@ class FoobarBeefwebTracker {
 
   /// 向 `foo_beefweb` 的 `Konata` 专属播放列表装填专辑/分轨条目、起播目标子轨并跳转至断点秒数，
   /// 成功后返回后台持续运行的跨轨追踪任务 `Future<bool>`（返回值表示结束时是否可立即注销远程流）。
-  static Future<({bool attachedToBeefweb, Future<bool> trackingDone})>
-  attachAlbumAndTrack({
+  static Future<({bool attachedToBeefweb, Future<bool> trackingDone})> attachAlbumAndTrack({
     required List<String> playlistLoadItems,
     String? fallbackSingleStreamItem,
     required List<ExternalAudioTrackDescriptor> tracks,
@@ -152,17 +138,11 @@ class FoobarBeefwebTracker {
         processExitFuture
             .then((_) {
               processExited = true;
-              exitedFast =
-                  DateTime.now().difference(launchedAt) <
-                  const Duration(seconds: 4);
+              exitedFast = DateTime.now().difference(launchedAt) < const Duration(seconds: 4);
             })
             .catchError((Object error) {
               processExited = true;
-              developer.log(
-                '外部音频子进程退出异常已记录',
-                name: 'konata.foobar_beefweb_tracker',
-                error: error,
-              );
+              developer.log('外部音频子进程退出异常已记录', name: 'konata.foobar_beefweb_tracker', error: error);
             }),
       );
     }
@@ -215,9 +195,7 @@ class FoobarBeefwebTracker {
       );
 
       final expectsMultiCueSubtracks =
-          tracks.length >= 2 &&
-          tracks.first.isCueSubtrack &&
-          fallbackSingleStreamItem != null;
+          tracks.length >= 2 && tracks.first.isCueSubtrack && fallbackSingleStreamItem != null;
 
       if (expectsMultiCueSubtracks && loadedItems.length < 2) {
         singleStreamCueFallback = true;
@@ -247,12 +225,7 @@ class FoobarBeefwebTracker {
         );
       }
 
-      await _BeefwebProtocol.postPlayItem(
-        setupClient,
-        baseUrl,
-        playlistId: playlistId,
-        index: targetPlaylistIdx,
-      );
+      await _BeefwebProtocol.postPlayItem(setupClient, baseUrl, playlistId: playlistId, index: targetPlaylistIdx);
 
       final targetSeekSec = singleStreamCueFallback
           ? ((initialTrack.cueStartSeconds ?? 0.0) + startSeconds).round()
@@ -280,8 +253,7 @@ class FoobarBeefwebTracker {
       singleStreamCueFallback: singleStreamCueFallback,
       expectedItemSet: <String>{
         ...playlistLoadItems.map(_normalizeComparable),
-        if (fallbackSingleStreamItem != null)
-          _normalizeComparable(fallbackSingleStreamItem),
+        if (fallbackSingleStreamItem != null) _normalizeComparable(fallbackSingleStreamItem),
       },
       onTrackProgress: onTrackProgress,
       isCancelled: isCancelled,
@@ -358,19 +330,8 @@ class FoobarBeefwebTracker {
     }) async {
       if (onTrackProgress == null || dur <= 0) return;
       final autoDone =
-          completed ||
-          PlaybackRecordHelper.computeCompleted(
-            positionSeconds: pos,
-            durationSeconds: dur,
-            isAudio: true,
-          );
-      await onTrackProgress(
-        track,
-        autoDone ? dur : pos,
-        dur,
-        isCompleted: autoDone,
-        isFinal: isFinal,
-      );
+          completed || PlaybackRecordHelper.computeCompleted(positionSeconds: pos, durationSeconds: dur, isAudio: true);
+      await onTrackProgress(track, autoDone ? dur : pos, dur, isCompleted: autoDone, isFinal: isFinal);
     }
 
     try {
@@ -424,13 +385,7 @@ class FoobarBeefwebTracker {
             lastRelPos = resolved.relativePosition;
             lastRelDur = resolved.relativeDuration;
             lastPersistAt = DateTime.now();
-            await emitProgress(
-              currentTrack,
-              lastRelPos,
-              lastRelDur,
-              completed: false,
-              isFinal: false,
-            );
+            await emitProgress(currentTrack, lastRelPos, lastRelDur, completed: false, isFinal: false);
           } else {
             // 防护刚起播 Seek 尚未生效前读到 0 秒瞬态覆盖既有断点。
             final isTransientZeroAtStart =
@@ -446,16 +401,9 @@ class FoobarBeefwebTracker {
             }
 
             final now = DateTime.now();
-            if (lastRelDur > 0 &&
-                now.difference(lastPersistAt) >= persistInterval) {
+            if (lastRelDur > 0 && now.difference(lastPersistAt) >= persistInterval) {
               lastPersistAt = now;
-              await emitProgress(
-                currentTrack,
-                lastRelPos,
-                lastRelDur,
-                completed: false,
-                isFinal: false,
-              );
+              await emitProgress(currentTrack, lastRelPos, lastRelDur, completed: false, isFinal: false);
             }
           }
         } else if (hasObservedPlaying) {
@@ -485,13 +433,7 @@ class FoobarBeefwebTracker {
       }
 
       if (hasObservedPlaying && !settledOnClose && lastRelDur > 0) {
-        await emitProgress(
-          currentTrack,
-          lastRelPos,
-          lastRelDur,
-          completed: false,
-          isFinal: true,
-        );
+        await emitProgress(currentTrack, lastRelPos, lastRelDur, completed: false, isFinal: true);
       }
       return true;
     } finally {
@@ -499,8 +441,6 @@ class FoobarBeefwebTracker {
     }
   }
 
-  static bool trackEqualsInitial(
-    ExternalAudioTrackDescriptor a,
-    ExternalAudioTrackDescriptor b,
-  ) => a.recordId == b.recordId;
+  static bool trackEqualsInitial(ExternalAudioTrackDescriptor a, ExternalAudioTrackDescriptor b) =>
+      a.recordId == b.recordId;
 }

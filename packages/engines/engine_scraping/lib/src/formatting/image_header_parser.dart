@@ -15,10 +15,7 @@ abstract final class ImageHeaderParser {
   ///
   /// 用于在缓存落盘与解码前拦截 TMDB `.svg` 矢量源、镜像站 HTML 错误页或 JSON 报错体，
   /// 防止损坏数据污染本地图片缓存并触发 `Invalid image data`。
-  static bool isObviouslyNonRasterPayload(
-    Uint8List bytes, {
-    String? contentType,
-  }) {
+  static bool isObviouslyNonRasterPayload(Uint8List bytes, {String? contentType}) {
     if (bytes.isEmpty) return true;
     final ct = contentType?.split(';').first.trim().toLowerCase() ?? '';
     if (ct.isNotEmpty) {
@@ -31,10 +28,7 @@ abstract final class ImageHeaderParser {
       }
     }
     var offset = 0;
-    if (bytes.length >= 3 &&
-        bytes[0] == 0xEF &&
-        bytes[1] == 0xBB &&
-        bytes[2] == 0xBF) {
+    if (bytes.length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) {
       offset = 3;
     }
     while (offset < bytes.length) {
@@ -51,9 +45,7 @@ abstract final class ImageHeaderParser {
     if (first == 0x3C) {
       // `<` 起始：识别 `<svg`、`<?xml`、`<!doc`、`<html`、`<head`、`<body`、`<error` 等文本响应。
       final end = offset + 16 < bytes.length ? offset + 16 : bytes.length;
-      final prefix = String.fromCharCodes(
-        bytes.sublist(offset, end),
-      ).toLowerCase();
+      final prefix = String.fromCharCodes(bytes.sublist(offset, end)).toLowerCase();
       if (prefix.startsWith('<svg') ||
           prefix.startsWith('<?xml') ||
           prefix.startsWith('<!doc') ||
@@ -154,12 +146,7 @@ abstract final class ImageHeaderParser {
     final c3 = bytes[15];
 
     // VP8L 无损帧头：偏移 20 为 0x2F，偏移 21..24 为 14 位宽与 14 位高（均需 +1）
-    if (c0 == 0x56 &&
-        c1 == 0x50 &&
-        c2 == 0x38 &&
-        c3 == 0x4C &&
-        bytes.length >= 25 &&
-        bytes[20] == 0x2F) {
+    if (c0 == 0x56 && c1 == 0x50 && c2 == 0x38 && c3 == 0x4C && bytes.length >= 25 && bytes[20] == 0x2F) {
       final bd = ByteData.sublistView(bytes);
       final bits = bd.getUint32(21, Endian.little);
       final w = (bits & 0x3FFF) + 1;
@@ -168,11 +155,7 @@ abstract final class ImageHeaderParser {
     }
 
     // VP8X 扩展画布头：偏移 24..26 为 24 位宽 - 1，偏移 27..29 为 24 位高 - 1
-    if (c0 == 0x56 &&
-        c1 == 0x50 &&
-        c2 == 0x38 &&
-        c3 == 0x58 &&
-        bytes.length >= 30) {
+    if (c0 == 0x56 && c1 == 0x50 && c2 == 0x38 && c3 == 0x58 && bytes.length >= 30) {
       final w = (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16)) + 1;
       final h = (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16)) + 1;
       return _validDims(w, h);
@@ -225,11 +208,7 @@ abstract final class ImageHeaderParser {
       if (segLen < 2) return null;
 
       // SOF 标记族（排除 DHT 0xC4、JPG 0xC8、DAC 0xCC）
-      final isSof =
-          (marker >= 0xC0 && marker <= 0xCF) &&
-          marker != 0xC4 &&
-          marker != 0xC8 &&
-          marker != 0xCC;
+      final isSof = (marker >= 0xC0 && marker <= 0xCF) && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;
       if (isSof) {
         if (offset + 7 > len) return null;
         final h = (bytes[offset + 3] << 8) | bytes[offset + 4];

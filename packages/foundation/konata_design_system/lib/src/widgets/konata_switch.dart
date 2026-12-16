@@ -11,12 +11,7 @@ import '../tokens/konata_theme.dart';
 /// 支持键盘空格/回车触发与无障碍开关语义，静态驻留零空闲 Ticker。
 class KonataSwitch extends StatefulWidget {
   /// 创建标准胶囊开关。
-  const KonataSwitch({
-    super.key,
-    required this.value,
-    required this.onChanged,
-    this.semanticLabel,
-  });
+  const KonataSwitch({super.key, required this.value, required this.onChanged, this.semanticLabel});
 
   /// 当前开关选中状态。
   final bool value;
@@ -92,9 +87,7 @@ class _KonataSwitchState extends State<KonataSwitch> {
       button: true,
       child: FocusableActionDetector(
         enabled: _enabled,
-        mouseCursor: _enabled
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
+        mouseCursor: _enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
         onShowHoverHighlight: (hovered) {
           if (_hovered != hovered) {
             setState(() => _hovered = hovered);
@@ -122,14 +115,9 @@ class _KonataSwitchState extends State<KonataSwitch> {
           onTap: _enabled ? _toggle : null,
           onTapDown: _enabled ? (_) => setState(() => _pressed = true) : null,
           onTapUp: _enabled ? (_) => setState(() => _pressed = false) : null,
-          onTapCancel: _enabled
-              ? () => setState(() => _pressed = false)
-              : null,
+          onTapCancel: _enabled ? () => setState(() => _pressed = false) : null,
           child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minWidth: minHitWidth,
-              minHeight: minHitHeight,
-            ),
+            constraints: BoxConstraints(minWidth: minHitWidth, minHeight: minHitHeight),
             child: Center(
               widthFactor: 1.0,
               heightFactor: 1.0,
@@ -142,26 +130,18 @@ class _KonataSwitchState extends State<KonataSwitch> {
                 decoration: BoxDecoration(
                   color: _resolveTrackColor(p),
                   borderRadius: BorderRadius.circular(KonataTheme.radiusPill),
-                  border: Border.all(
-                    color: _resolveBorderColor(p),
-                    width: KonataTheme.switchOutlineWidth,
-                  ),
+                  border: Border.all(color: _resolveBorderColor(p), width: KonataTheme.switchOutlineWidth),
                 ),
                 child: AnimatedAlign(
                   duration: KonataTheme.standardTransition,
                   curve: Curves.easeOutCubic,
-                  alignment: widget.value
-                      ? Alignment.centerRight
-                      : Alignment.centerLeft,
+                  alignment: widget.value ? Alignment.centerRight : Alignment.centerLeft,
                   child: AnimatedContainer(
                     duration: KonataTheme.standardTransition,
                     curve: Curves.easeOutCubic,
                     width: KonataTheme.switchThumbSize,
                     height: KonataTheme.switchThumbSize,
-                    decoration: BoxDecoration(
-                      color: _resolveThumbColor(p),
-                      shape: BoxShape.circle,
-                    ),
+                    decoration: BoxDecoration(color: _resolveThumbColor(p), shape: BoxShape.circle),
                   ),
                 ),
               ),

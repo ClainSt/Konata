@@ -16,12 +16,7 @@ class SmbSourceGateway
         FileValidatorProbeGateway,
         PlaybackConnectionWarmupGateway {
   /// 创建 SMB 网关，[rootUri] 形如 `smb://192.168.1.2/Anime`。
-  SmbSourceGateway({
-    required this._rootUri,
-    this.username = '',
-    this.password = '',
-    this._connector,
-  });
+  SmbSourceGateway({required this._rootUri, this.username = '', this.password = '', this._connector});
 
   final Uri _rootUri;
 
@@ -67,11 +62,7 @@ class SmbSourceGateway
       try {
         await old.close();
       } catch (error) {
-        developer.log(
-          '关闭旧 SMB 连接失败',
-          name: 'konata.smb_source_gateway',
-          error: error,
-        );
+        developer.log('关闭旧 SMB 连接失败', name: 'konata.smb_source_gateway', error: error);
       }
     }
   }
@@ -89,9 +80,7 @@ class SmbSourceGateway
             final client = await _getClient();
             return await action(client);
           } catch (error) {
-            if (attempt == 1 ||
-                _closed ||
-                SourceAccessErrorClassifier.isNonTransientError(error)) {
+            if (attempt == 1 || _closed || SourceAccessErrorClassifier.isNonTransientError(error)) {
               rethrow;
             }
             await _resetClient();
@@ -105,11 +94,7 @@ class SmbSourceGateway
   }
 
   String _resolveSmbPath(String relativePath) {
-    final relSegments = relativePath
-        .replaceAll('\\', '/')
-        .split('/')
-        .where((s) => s.isNotEmpty && s != '.')
-        .toList();
+    final relSegments = relativePath.replaceAll('\\', '/').split('/').where((s) => s.isNotEmpty && s != '.').toList();
     if (relSegments.any((s) => s == '..')) {
       throw ArgumentError('非法 SMB 相对路径: $relativePath');
     }
@@ -138,10 +123,7 @@ class SmbSourceGateway
         if (relativePath.trim().isEmpty) {
           throw SourceAccessException(
             SourceAccessProblemKind.path,
-            SourceAccessErrorClassifier.formatKind(
-              SourceAccessProblemKind.path,
-              MediaSourceKind.smb,
-            ),
+            SourceAccessErrorClassifier.formatKind(SourceAccessProblemKind.path, MediaSourceKind.smb),
           );
         }
         return const <RemoteEntry>[];
@@ -159,10 +141,7 @@ class SmbSourceGateway
             isDirectory: isDir,
             size: isDir ? 0 : file.size,
             modifiedAt: file.lastModified > 0
-                ? DateTime.fromMillisecondsSinceEpoch(
-                    file.lastModified,
-                    isUtc: true,
-                  )
+                ? DateTime.fromMillisecondsSinceEpoch(file.lastModified, isUtc: true)
                 : null,
           ),
         );
@@ -176,10 +155,7 @@ class SmbSourceGateway
   }
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) {
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) {
     return _runSerialized((client) async {
       final smbPath = _resolveSmbPath(relativePath);
       final file = await client.file(smbPath);
@@ -201,17 +177,13 @@ class SmbSourceGateway
   }
 
   @override
-  Future<({int? length, String? validator})> probeFileMetadata(
-    String relativePath,
-  ) {
+  Future<({int? length, String? validator})> probeFileMetadata(String relativePath) {
     return _runSerialized((client) async {
       final file = await client.file(_resolveSmbPath(relativePath));
       if (!file.isExists || file.isDirectory()) {
         return (length: null, validator: null);
       }
-      final validator = file.lastModified > 0
-          ? 'mtime:${file.lastModified}'
-          : null;
+      final validator = file.lastModified > 0 ? 'mtime:${file.lastModified}' : null;
       return (length: file.size, validator: validator);
     });
   }
@@ -226,11 +198,7 @@ class SmbSourceGateway
   }
 
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async {
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async {
     // 若已传入明确的区间右边界，免去额外的长度探测串行往返；仅开放尾部请求才探测总字节数。
     final int targetEndExclusive;
     if (endInclusive != null) {
@@ -287,10 +255,7 @@ class SmbSourceGateway
           await _runSerialized((client) async {
             final file = await client.file(_resolveSmbPath(relativePath));
             if (!file.isExists) {
-              throw const SourceAccessException(
-                SourceAccessProblemKind.path,
-                'SMB 文件不存在或已被移除',
-              );
+              throw const SourceAccessException(SourceAccessProblemKind.path, 'SMB 文件不存在或已被移除');
             }
             final chunkStream = await client.openRead(file, cursor, sliceEnd);
             await for (final chunk in chunkStream) {
@@ -324,10 +289,7 @@ class SmbSourceGateway
       await listDirectory('');
       return null;
     } catch (error) {
-      return SourceAccessErrorClassifier.toChineseMessage(
-        error,
-        MediaSourceKind.smb,
-      );
+      return SourceAccessErrorClassifier.toChineseMessage(error, MediaSourceKind.smb);
     }
   }
 

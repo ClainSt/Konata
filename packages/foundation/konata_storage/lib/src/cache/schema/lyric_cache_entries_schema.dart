@@ -1,3 +1,5 @@
+import '../../engine/sql_upsert.dart';
+
 /// `lyric_cache_entries` 表结构与列名常量（在线歌词自动抓取可丢弃缓存表）。
 ///
 /// 仅存自动检索结果，严禁存放用户手动编辑歌词与偏移（此类数据隔离于 `user_state.db`）。
@@ -32,8 +34,25 @@ abstract final class LyricCacheEntriesSchema {
   /// 最近写入时间（UTC 毫秒）。
   static const String colUpdatedAtMs = 'updated_at_ms';
 
+  /// 写入时按键列和数据列的声明顺序绑定参数，冲突时只更新数据列。
+  static final upsertSql = buildUpsertSql(
+    table,
+    keys: const [colTrackKey],
+    fields: const [
+      colSongKey,
+      colStatus,
+      colSource,
+      colSourceId,
+      colLrcContent,
+      colScore,
+      colEngineVersion,
+      colUpdatedAtMs,
+    ],
+  );
+
   /// 建表 DDL 语句。
-  static const String createTableSql = '''
+  static const String createTableSql =
+      '''
 CREATE TABLE IF NOT EXISTS $table (
   $colTrackKey TEXT NOT NULL PRIMARY KEY,
   $colSongKey TEXT,

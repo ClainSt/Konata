@@ -17,12 +17,7 @@ void main() {
     const work = WorkId.trusted('audit-work');
     const id = VariantId.trusted('audit-cue');
     db.library.mediaSources.upsert(
-      MediaSourceRecord(
-        id: source,
-        kind: MediaSourceKind.local,
-        label: '隔离测试',
-        location: root.path,
-      ),
+      MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '隔离测试', location: root.path),
     );
     db.library.works.upsert(const WorkRecord(id: work, title: '隔离作品'));
     final file = File('${root.path}/album.cue');
@@ -50,9 +45,8 @@ FILE "album.flac" WAVE
     TITLE "Second"
     INDEX 01 00:30:00
 ''';
-    Future<List<({int number, String title, String fileName})>?> read(
-      String value,
-    ) => readIndexedLegacyCue(db, gateway, value);
+    Future<List<({int number, String title, String fileName})>?> read(String value) =>
+        readIndexedLegacyCue(db, gateway, value);
     await write(cue);
     expect(await read('unknown'), isNull);
     final tracks = await read(id.value);

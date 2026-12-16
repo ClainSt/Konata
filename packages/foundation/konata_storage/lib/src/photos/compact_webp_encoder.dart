@@ -11,27 +11,7 @@ import 'dart:typed_data';
 /// 与桌面端看图器无损解码还原，且 `<= 360px` 缩略图体积稳定控制在 ~12–30 KB。
 abstract final class CompactWebpEncoder {
   static const int _maxTargetBytes = 32 * 1024;
-  static const List<int> _codeLengthCodeOrder = <int>[
-    17,
-    18,
-    0,
-    1,
-    2,
-    3,
-    4,
-    5,
-    16,
-    6,
-    7,
-    8,
-    9,
-    10,
-    11,
-    12,
-    13,
-    14,
-    15,
-  ];
+  static const List<int> _codeLengthCodeOrder = <int>[17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
   /// 将紧致排列的 RGBA8888 像素编码为标准 `.webp` 字节流。
   static Uint8List encodeRgba({
@@ -49,21 +29,11 @@ abstract final class CompactWebpEncoder {
     }
 
     // 先尝试 64 色高保真调色板；若纹理复杂度导致体积超出预算，降阶至 16 色 4-in-1 打包确保轻量化。
-    final encoded64 = _encodeWithColorBudget(
-      rgba: rgba,
-      width: width,
-      height: height,
-      maxColors: 64,
-    );
+    final encoded64 = _encodeWithColorBudget(rgba: rgba, width: width, height: height, maxColors: 64);
     if (encoded64.length <= maxBytesTarget) {
       return encoded64;
     }
-    final encoded16 = _encodeWithColorBudget(
-      rgba: rgba,
-      width: width,
-      height: height,
-      maxColors: 16,
-    );
+    final encoded16 = _encodeWithColorBudget(rgba: rgba, width: width, height: height, maxColors: 16);
     return encoded16.length < encoded64.length ? encoded16 : encoded64;
   }
 
@@ -77,11 +47,7 @@ abstract final class CompactWebpEncoder {
     final hasAlpha = _detectHasAlpha(rgba, totalPixels);
 
     // 1. 构建调色板并对每像素量化映射至索引 [0, palette.length - 1]
-    final quantized = _quantizePalette(
-      rgba: rgba,
-      pixelCount: totalPixels,
-      maxColors: maxColors,
-    );
+    final quantized = _quantizePalette(rgba: rgba, pixelCount: totalPixels, maxColors: maxColors);
     final palette = quantized.palette;
     final indices = quantized.indices;
 
@@ -98,9 +64,7 @@ abstract final class CompactWebpEncoder {
     }
     final pixelsPerByte = 1 << xbits;
     final bitsPerIndex = 8 >> xbits;
-    final packedWidth = xbits == 0
-        ? width
-        : ((width + pixelsPerByte - 1) ~/ pixelsPerByte);
+    final packedWidth = xbits == 0 ? width : ((width + pixelsPerByte - 1) ~/ pixelsPerByte);
 
     final packedIndices = Uint8List(packedWidth * height);
     if (xbits == 0) {
@@ -128,10 +92,7 @@ abstract final class CompactWebpEncoder {
 
     // VP8L 5 字节头
     writer.writeByte(0x2f);
-    final headerWord =
-        ((width - 1) & 0x3FFF) |
-        (((height - 1) & 0x3FFF) << 14) |
-        ((hasAlpha ? 1 : 0) << 28);
+    final headerWord = ((width - 1) & 0x3FFF) | (((height - 1) & 0x3FFF) << 14) | ((hasAlpha ? 1 : 0) << 28);
     writer.writeBits(headerWord, 32);
 
     // 图像变换头：采用调色板索引变换（`COLOR_INDEXING_TRANSFORM`，类型码 3）
@@ -167,10 +128,7 @@ abstract final class CompactWebpEncoder {
     return false;
   }
 
-  static void _writeColorTableSubImage(
-    _LsbBitWriter writer,
-    Uint32List paletteArgb,
-  ) {
+  static void _writeColorTableSubImage(_LsbBitWriter writer, Uint32List paletteArgb) {
     final count = paletteArgb.length;
     writer.writeBits(0, 1); // 子图无 color_cache（注：子图无 transforms/meta_huffman）
 
@@ -255,9 +213,7 @@ abstract final class CompactWebpEncoder {
 
         for (final (offset, dSym) in candidates) {
           var matchLen = 0;
-          while (matchLen < maxPossible &&
-              greenStream[pos + matchLen] ==
-                  greenStream[pos + matchLen - offset]) {
+          while (matchLen < maxPossible && greenStream[pos + matchLen] == greenStream[pos + matchLen - offset]) {
             matchLen++;
           }
           if (matchLen >= 3 && matchLen > bestLen) {
@@ -309,9 +265,7 @@ abstract final class CompactWebpEncoder {
     }
   }
 
-  static ({int symbol, int extraBits, int extraVal}) _lengthToPrefixSymbol(
-    int length,
-  ) {
+  static ({int symbol, int extraBits, int extraVal}) _lengthToPrefixSymbol(int length) {
     if (length <= 4) {
       return (symbol: length - 1, extraBits: 0, extraVal: 0);
     }
@@ -397,11 +351,7 @@ abstract final class CompactWebpEncoder {
       final indices = Uint8List(pixelCount);
       for (var i = 0; i < pixelCount; i++) {
         final base = i * 4;
-        final argb =
-            (rgba[base + 3] << 24) |
-            (rgba[base] << 16) |
-            (rgba[base + 1] << 8) |
-            rgba[base + 2];
+        final argb = (rgba[base + 3] << 24) | (rgba[base] << 16) | (rgba[base + 1] << 8) | rgba[base + 2];
         indices[i] = exactMap[argb]!;
       }
       return (palette: palette, indices: indices);
@@ -486,12 +436,7 @@ abstract final class CompactWebpEncoder {
 }
 
 class _ColorBin {
-  const _ColorBin({
-    required this.r,
-    required this.g,
-    required this.b,
-    required this.count,
-  });
+  const _ColorBin({required this.r, required this.g, required this.b, required this.count});
 
   final int r;
   final int g;
@@ -552,10 +497,7 @@ class _ColorBox {
         break;
       }
     }
-    return (
-      _ColorBox(sorted.sublist(0, splitAt)),
-      _ColorBox(sorted.sublist(splitAt)),
-    );
+    return (_ColorBox(sorted.sublist(0, splitAt)), _ColorBox(sorted.sublist(splitAt)));
   }
 
   (int, int, int) weightedAverage() {
@@ -567,11 +509,7 @@ class _ColorBox {
       w += bin.count;
     }
     if (w <= 0) return (0, 0, 0);
-    return (
-      (sr ~/ w).clamp(0, 255),
-      (sg ~/ w).clamp(0, 255),
-      (sb ~/ w).clamp(0, 255),
-    );
+    return ((sr ~/ w).clamp(0, 255), (sg ~/ w).clamp(0, 255), (sb ~/ w).clamp(0, 255));
   }
 }
 
@@ -638,10 +576,7 @@ class _PrefixCode {
     );
   }
 
-  factory _PrefixCode.fromChannelBytes(
-    Uint8List data, {
-    required int alphabetSize,
-  }) {
+  factory _PrefixCode.fromChannelBytes(Uint8List data, {required int alphabetSize}) {
     final freq = Int32List(alphabetSize);
     for (var i = 0; i < data.length; i++) {
       freq[data[i]]++;
@@ -649,11 +584,7 @@ class _PrefixCode {
     return _PrefixCode.fromFrequencies(freq, alphabetSize: alphabetSize);
   }
 
-  factory _PrefixCode.fromFrequencies(
-    Int32List freq, {
-    required int alphabetSize,
-    int maxCodeBits = 15,
-  }) {
+  factory _PrefixCode.fromFrequencies(Int32List freq, {required int alphabetSize, int maxCodeBits = 15}) {
     final active = <int>[];
     for (var i = 0; i < alphabetSize; i++) {
       if (freq[i] > 0) active.add(i);
@@ -680,11 +611,7 @@ class _PrefixCode {
       );
     }
 
-    final lengths = _buildLengthLimitedHuffman(
-      freq,
-      alphabetSize: alphabetSize,
-      maxBits: maxCodeBits,
-    );
+    final lengths = _buildLengthLimitedHuffman(freq, alphabetSize: alphabetSize, maxBits: maxCodeBits);
     final codes = _assignLsbCanonicalCodes(lengths);
     return _PrefixCode._(
       alphabetSize: alphabetSize,
@@ -750,24 +677,16 @@ class _PrefixCode {
       clcFreq[dummy] = 1;
       activeClc.add(dummy);
     }
-    final clcLengths = _buildLengthLimitedHuffman(
-      clcFreq,
-      alphabetSize: 19,
-      maxBits: 7,
-    );
+    final clcLengths = _buildLengthLimitedHuffman(clcFreq, alphabetSize: 19, maxBits: 7);
     final clcCodes = _assignLsbCanonicalCodes(clcLengths);
 
     var numClc = 19;
-    while (numClc > 4 &&
-        clcLengths[CompactWebpEncoder._codeLengthCodeOrder[numClc - 1]] == 0) {
+    while (numClc > 4 && clcLengths[CompactWebpEncoder._codeLengthCodeOrder[numClc - 1]] == 0) {
       numClc--;
     }
     writer.writeBits(numClc - 4, 4);
     for (var i = 0; i < numClc; i++) {
-      writer.writeBits(
-        clcLengths[CompactWebpEncoder._codeLengthCodeOrder[i]],
-        3,
-      );
+      writer.writeBits(clcLengths[CompactWebpEncoder._codeLengthCodeOrder[i]], 3);
     }
 
     // use_max_symbol = 0 -> 覆盖全字母表长度
@@ -784,9 +703,7 @@ class _PrefixCode {
     }
   }
 
-  static List<({int sym, int extraBits, int extraVal})> _encodeCodeLengthRle(
-    Int32List lengths,
-  ) {
+  static List<({int sym, int extraBits, int extraVal})> _encodeCodeLengthRle(Int32List lengths) {
     final out = <({int sym, int extraBits, int extraVal})>[];
     var i = 0;
     final n = lengths.length;
@@ -830,11 +747,7 @@ class _PrefixCode {
     return out;
   }
 
-  static Int32List _buildLengthLimitedHuffman(
-    Int32List freq, {
-    required int alphabetSize,
-    required int maxBits,
-  }) {
+  static Int32List _buildLengthLimitedHuffman(Int32List freq, {required int alphabetSize, required int maxBits}) {
     final nodes = <_HuffNode>[];
     for (var s = 0; s < alphabetSize; s++) {
       if (freq[s] > 0) {

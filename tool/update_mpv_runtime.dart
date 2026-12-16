@@ -161,38 +161,20 @@ const List<String> _requiredMpvSymbols = [
   'mpv_render_context_free',
 ];
 
-Future<void> _ensureWindowsHeadersUnpacked(
-  Directory root,
-  Directory winDir,
-) async {
+Future<void> _ensureWindowsHeadersUnpacked(Directory root, Directory winDir) async {
   final headerArchive = File(p.join(root.path, 'windows-headers.zip'));
   if (!headerArchive.existsSync()) return;
   final includeDir = Directory(p.join(winDir.path, 'include'));
   final mpvIncludeDir = Directory(p.join(includeDir.path, 'mpv'));
-  const expectedHeaders = [
-    'client.h',
-    'render.h',
-    'render_d3d11.h',
-    'render_gl.h',
-    'stream_cb.h',
-  ];
-  final allPresent = expectedHeaders.every(
-    (name) => File(p.join(mpvIncludeDir.path, name)).existsSync(),
-  );
+  const expectedHeaders = ['client.h', 'render.h', 'render_d3d11.h', 'render_gl.h', 'stream_cb.h'];
+  final allPresent = expectedHeaders.every((name) => File(p.join(mpvIncludeDir.path, name)).existsSync());
   if (allPresent) return;
 
   await includeDir.create(recursive: true);
   // 使用系统内置 tar 解包同级头文件归档，避免引入额外第三方依赖。
-  final result = await Process.run('tar', [
-    '-xf',
-    headerArchive.path,
-    '-C',
-    includeDir.path,
-  ]);
+  final result = await Process.run('tar', ['-xf', headerArchive.path, '-C', includeDir.path]);
   if (result.exitCode != 0) {
-    throw StateError(
-      '解包 windows-headers.zip 失败 (exit=${result.exitCode}): ${result.stderr}',
-    );
+    throw StateError('解包 windows-headers.zip 失败 (exit=${result.exitCode}): ${result.stderr}');
   }
 }
 
@@ -206,9 +188,7 @@ Future<void> _processWindows(Directory root, _CliOptions options) async {
 
   final dllBytes = await dllFile.readAsBytes();
   final exports = _PeExportParser.parseExportedSymbols(dllBytes);
-  final missing = _requiredMpvSymbols
-      .where((sym) => !exports.contains(sym))
-      .toList(growable: false);
+  final missing = _requiredMpvSymbols.where((sym) => !exports.contains(sym)).toList(growable: false);
   if (missing.isNotEmpty) {
     throw StateError('libmpv-2.dll 缺少必需导出符号: ${missing.join(', ')}');
   }
@@ -220,10 +200,7 @@ Future<void> _processWindows(Directory root, _CliOptions options) async {
 
   final runtimeVersions = _probeWindowsVersions(dllFile.path);
   final mpvVer =
-      options.mpvVersionOverride ??
-      runtimeVersions.mpvVersion ??
-      (existingManifest['mpv'] as String?) ??
-      'unknown';
+      options.mpvVersionOverride ?? runtimeVersions.mpvVersion ?? (existingManifest['mpv'] as String?) ?? 'unknown';
   final ffmpegVer =
       options.ffmpegVersionOverride ??
       runtimeVersions.ffmpegVersion ??
@@ -255,15 +232,11 @@ Future<void> _processWindows(Directory root, _CliOptions options) async {
     'mpv': mpvVer,
     'ffmpeg': ffmpegVer,
     'platform': 'windows-x64',
-    if (existingManifest['release'] != null)
-      'release': existingManifest['release'],
+    if (existingManifest['release'] != null) 'release': existingManifest['release'],
     'files': filesMap,
-    if (existingManifest['patches'] != null)
-      'patches': existingManifest['patches'],
+    if (existingManifest['patches'] != null) 'patches': existingManifest['patches'],
   };
-  await manifestFile.writeAsString(
-    '${const JsonEncoder.withIndent('  ').convert(updated)}\n',
-  );
+  await manifestFile.writeAsString('${const JsonEncoder.withIndent('  ').convert(updated)}\n');
   stdout.writeln(
     '[windows] 已更新 windows-manifest.json: '
     'mpv=$mpvVer, ffmpeg=$ffmpegVer, 文件=${filesMap.length}',
@@ -277,11 +250,7 @@ Future<void> _processAndroid(Directory root, _CliOptions options) async {
   }
 
   final soFiles =
-      abiDir
-          .listSync(followLinks: false)
-          .whereType<File>()
-          .where((f) => f.path.toLowerCase().endsWith('.so'))
-          .toList()
+      abiDir.listSync(followLinks: false).whereType<File>().where((f) => f.path.toLowerCase().endsWith('.so')).toList()
         ..sort((a, b) => a.path.compareTo(b.path));
   if (soFiles.isEmpty) {
     throw StateError('目录中未找到 .so 动态库: ${abiDir.path}');
@@ -302,9 +271,7 @@ Future<void> _processAndroid(Directory root, _CliOptions options) async {
     }
     if (p.basename(so.path) == 'libmpv.so') {
       libMpvSo = so;
-      final missing = _requiredMpvSymbols
-          .where((sym) => !report.exportedSymbols.contains(sym))
-          .toList(growable: false);
+      final missing = _requiredMpvSymbols.where((sym) => !report.exportedSymbols.contains(sym)).toList(growable: false);
       if (missing.isNotEmpty) {
         throw StateError('libmpv.so 缺少必需导出符号: ${missing.join(', ')}');
       }
@@ -319,14 +286,8 @@ Future<void> _processAndroid(Directory root, _CliOptions options) async {
       ? jsonDecode(await manifestFile.readAsString()) as Map<String, dynamic>
       : <String, dynamic>{};
 
-  final mpvVer =
-      options.mpvVersionOverride ??
-      (existingManifest['mpv'] as String?) ??
-      'unknown';
-  final ffmpegVer =
-      options.ffmpegVersionOverride ??
-      (existingManifest['ffmpeg'] as String?) ??
-      'unknown';
+  final mpvVer = options.mpvVersionOverride ?? (existingManifest['mpv'] as String?) ?? 'unknown';
+  final ffmpegVer = options.ffmpegVersionOverride ?? (existingManifest['ffmpeg'] as String?) ?? 'unknown';
 
   final filesMap = await _collectFileHashes(
     baseDir: Directory(p.join(root.path, 'android')),
@@ -353,15 +314,11 @@ Future<void> _processAndroid(Directory root, _CliOptions options) async {
     'mpv': mpvVer,
     'ffmpeg': ffmpegVer,
     'platform': 'android-arm64',
-    if (existingManifest['release'] != null)
-      'release': existingManifest['release'],
+    if (existingManifest['release'] != null) 'release': existingManifest['release'],
     'files': filesMap,
-    if (existingManifest['patches'] != null)
-      'patches': existingManifest['patches'],
+    if (existingManifest['patches'] != null) 'patches': existingManifest['patches'],
   };
-  await manifestFile.writeAsString(
-    '${const JsonEncoder.withIndent('  ').convert(updated)}\n',
-  );
+  await manifestFile.writeAsString('${const JsonEncoder.withIndent('  ').convert(updated)}\n');
   stdout.writeln(
     '[android] 已更新 android-manifest.json: '
     '${soFiles.length} 个 .so (16KB 对齐通过), mpv=$mpvVer, ffmpeg=$ffmpegVer',
@@ -375,10 +332,7 @@ Future<Map<String, Map<String, dynamic>>> _collectFileHashes({
   required bool Function(File file) includePredicate,
 }) async {
   final files = <File>[];
-  await for (final entity in baseDir.list(
-    recursive: true,
-    followLinks: false,
-  )) {
+  await for (final entity in baseDir.list(recursive: true, followLinks: false)) {
     if (entity is! File) continue;
     final relToBase = p.relative(entity.path, from: baseDir.path);
     final firstSegment = p.split(relToBase).first;
@@ -397,10 +351,7 @@ Future<Map<String, Map<String, dynamic>>> _collectFileHashes({
   for (final file in files) {
     final rel = p.relative(file.path, from: root.path).replaceAll('\\', '/');
     final bytes = await file.readAsBytes();
-    result[rel] = <String, dynamic>{
-      'sha256': sha256.convert(bytes).toString(),
-      'bytes': bytes.length,
-    };
+    result[rel] = <String, dynamic>{'sha256': sha256.convert(bytes).toString(), 'bytes': bytes.length};
   }
   return result;
 }
@@ -424,25 +375,20 @@ void _verifyManifestMatches({
   }
   final expectedFiles = existing['files'] as Map<String, dynamic>? ?? const {};
   if (expectedFiles.length != actualFiles.length) {
-    throw StateError(
-      '清单文件数量(${expectedFiles.length})与磁盘(${actualFiles.length})不一致，请不带 --check 重新生成清单',
-    );
+    throw StateError('清单文件数量(${expectedFiles.length})与磁盘(${actualFiles.length})不一致，请不带 --check 重新生成清单');
   }
   for (final entry in actualFiles.entries) {
     final exp = expectedFiles[entry.key] as Map<String, dynamic>?;
     if (exp == null) {
       throw StateError('清单缺少文件记录: ${entry.key}');
     }
-    if (exp['sha256'] != entry.value['sha256'] ||
-        exp['bytes'] != entry.value['bytes']) {
+    if (exp['sha256'] != entry.value['sha256'] || exp['bytes'] != entry.value['bytes']) {
       throw StateError('文件哈希或字节数不一致: ${entry.key}');
     }
   }
 }
 
-({String? mpvVersion, String? ffmpegVersion}) _probeWindowsVersions(
-  String dllPath,
-) {
+({String? mpvVersion, String? ffmpegVersion}) _probeWindowsVersions(String dllPath) {
   if (!Platform.isWindows) {
     return (mpvVersion: null, ffmpegVersion: null);
   }
@@ -456,17 +402,13 @@ void _verifyManifestMatches({
         .lookup<NativeFunction<Int32 Function(Pointer<Void>)>>('mpv_initialize')
         .asFunction<int Function(Pointer<Void>)>();
     final getProp = lib
-        .lookup<
-          NativeFunction<Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>)>
-        >('mpv_get_property_string')
+        .lookup<NativeFunction<Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>)>>('mpv_get_property_string')
         .asFunction<Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>)>();
     final freeFn = lib
         .lookup<NativeFunction<Void Function(Pointer<Void>)>>('mpv_free')
         .asFunction<void Function(Pointer<Void>)>();
     final destroy = lib
-        .lookup<NativeFunction<Void Function(Pointer<Void>)>>(
-          'mpv_terminate_destroy',
-        )
+        .lookup<NativeFunction<Void Function(Pointer<Void>)>>('mpv_terminate_destroy')
         .asFunction<void Function(Pointer<Void>)>();
 
     ctx = create();
@@ -522,8 +464,7 @@ class _PeExportParser {
       throw const FormatException('无效 PE DOS 头');
     }
     final peOffset = data.getUint32(0x3C, Endian.little);
-    if (peOffset + 24 > bytes.length ||
-        data.getUint32(peOffset, Endian.little) != 0x00004550) {
+    if (peOffset + 24 > bytes.length || data.getUint32(peOffset, Endian.little) != 0x00004550) {
       throw const FormatException('无效 PE 签名');
     }
     final coffOffset = peOffset + 4;
@@ -532,9 +473,7 @@ class _PeExportParser {
     final optOffset = coffOffset + 20;
     final magic = data.getUint16(optOffset, Endian.little);
     if (magic != 0x20B) {
-      throw FormatException(
-        '仅支持 PE32+ (x64) DLL, magic=0x${magic.toRadixString(16)}',
-      );
+      throw FormatException('仅支持 PE32+ (x64) DLL, magic=0x${magic.toRadixString(16)}');
     }
     // PE32+ 可选头结构中 DataDirectory 起始于 optOffset + 112。
     final exportRva = data.getUint32(optOffset + 112, Endian.little);
@@ -559,9 +498,7 @@ class _PeExportParser {
 
     int? rvaToOffset(int rva) {
       for (final s in sections) {
-        final span = s.virtualSize > s.sizeOfRawData
-            ? s.virtualSize
-            : s.sizeOfRawData;
+        final span = s.virtualSize > s.sizeOfRawData ? s.virtualSize : s.sizeOfRawData;
         if (rva >= s.virtualAddress && rva < s.virtualAddress + span) {
           final fileOff = s.pointerToRawData + (rva - s.virtualAddress);
           return fileOff < bytes.length ? fileOff : null;
@@ -588,9 +525,7 @@ class _PeExportParser {
       if (symOff == null) continue;
       final end = bytes.indexOf(0, symOff);
       if (end > symOff) {
-        symbols.add(
-          ascii.decode(bytes.sublist(symOff, end), allowInvalid: true),
-        );
+        symbols.add(ascii.decode(bytes.sublist(symOff, end), allowInvalid: true));
       }
     }
     return symbols;
@@ -614,11 +549,7 @@ class _ElfReport {
 class _Elf64Inspector {
   static _ElfReport inspect(Uint8List bytes, String fileName) {
     final data = ByteData.sublistView(bytes);
-    if (bytes.length < 64 ||
-        bytes[0] != 0x7F ||
-        bytes[1] != 0x45 ||
-        bytes[2] != 0x4C ||
-        bytes[3] != 0x46) {
+    if (bytes.length < 64 || bytes[0] != 0x7F || bytes[1] != 0x45 || bytes[2] != 0x4C || bytes[3] != 0x46) {
       throw FormatException('$fileName 不是有效的 ELF 文件');
     }
     if (bytes[4] != 2 || bytes[5] != 1) {
@@ -673,12 +604,7 @@ class _Elf64Inspector {
           final nameStart = strOffset + stName;
           final nameEnd = bytes.indexOf(0, nameStart);
           if (nameEnd > nameStart && nameEnd <= strOffset + strSize) {
-            symbols.add(
-              utf8.decode(
-                bytes.sublist(nameStart, nameEnd),
-                allowMalformed: true,
-              ),
-            );
+            symbols.add(utf8.decode(bytes.sublist(nameStart, nameEnd), allowMalformed: true));
           }
         }
       }

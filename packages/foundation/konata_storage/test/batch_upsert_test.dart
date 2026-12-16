@@ -14,23 +14,11 @@ void main() {
     addTearDown(db.close);
     lib = db.library;
     lib.works.upsert(const WorkRecord(id: work, title: '测试'));
-    lib.mediaSources.upsert(
-      const MediaSourceRecord(
-        id: src,
-        kind: MediaSourceKind.local,
-        label: '测试',
-        location: '测试',
-      ),
-    );
+    lib.mediaSources.upsert(const MediaSourceRecord(id: src, kind: MediaSourceKind.local, label: '测试', location: '测试'));
   });
 
-  EpisodeRecord episode(int i, {String? title}) => EpisodeRecord(
-    id: EpisodeId('e$i'),
-    workId: work,
-    seasonNumber: 1,
-    episodeNumber: i,
-    title: title,
-  );
+  EpisodeRecord episode(int i, {String? title}) =>
+      EpisodeRecord(id: EpisodeId('e$i'), workId: work, seasonNumber: 1, episodeNumber: i, title: title);
   MediaVariantRecord variant(int i) => MediaVariantRecord(
     id: VariantId('v$i'),
     sourceId: src,
@@ -58,9 +46,7 @@ void main() {
     final changes = <Set<String>>[];
     final sub = lib.engine.changeBus.stream.listen(changes.add);
     addTearDown(sub.cancel);
-    lib.engine.runTransaction(
-      (tx) => lib.episodes.upsertBatchInTx(tx, const []),
-    );
+    lib.engine.runTransaction((tx) => lib.episodes.upsertBatchInTx(tx, const []));
     expect(
       () => lib.engine.runTransaction((tx) {
         lib.episodes.upsertBatchInTx(tx, [episode(1)]);
@@ -73,10 +59,7 @@ void main() {
     expect(lib.episodes.listAll(), isEmpty);
     expect(lib.mediaVariants.listAll(), isEmpty);
     lib.engine.runTransaction((tx) {
-      lib.episodes.upsertBatchInTx(tx, [
-        episode(1, title: '初始'),
-        episode(1, title: '覆盖'),
-      ]);
+      lib.episodes.upsertBatchInTx(tx, [episode(1, title: '初始'), episode(1, title: '覆盖')]);
       lib.mediaVariants.upsertBatchInTx(tx, [variant(1)]);
     });
     await Future<void>.delayed(Duration.zero);
@@ -97,18 +80,13 @@ void main() {
     }
 
     lib.engine.runTransaction((tx) {
-      expect(
-        () => lib.episodes.upsertBatchInTx(tx, interrupted()),
-        throwsStateError,
-      );
+      expect(() => lib.episodes.upsertBatchInTx(tx, interrupted()), throwsStateError);
     });
     await Future<void>.delayed(Duration.zero);
     expect(changes, [
       {'episodes'},
     ]);
-    lib.engine.runTransaction(
-      (tx) => lib.episodes.upsertBatchInTx(tx, [episode(2)]),
-    );
+    lib.engine.runTransaction((tx) => lib.episodes.upsertBatchInTx(tx, [episode(2)]));
     expect(lib.episodes.listAll(), hasLength(2));
   });
 
@@ -148,11 +126,8 @@ void main() {
         watch.stop();
         if (round > 0) (many ? batch : single).add(watch.elapsedMicroseconds);
         final rows = [
-          for (final t in ['episodes', 'media_variants'])
-            lib.engine.select('SELECT * FROM $t ORDER BY id').rows,
-          db.userState.engine
-              .select('SELECT * FROM playback_records ORDER BY id')
-              .rows,
+          for (final t in ['episodes', 'media_variants']) lib.engine.select('SELECT * FROM $t ORDER BY id').rows,
+          db.userState.engine.select('SELECT * FROM playback_records ORDER BY id').rows,
         ];
         expect(rows, everyElement(hasLength(count)));
         expected ??= rows;

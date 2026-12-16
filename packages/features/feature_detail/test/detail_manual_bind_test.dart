@@ -1,5 +1,4 @@
 import 'package:engine_scraping/engine_scraping.dart';
-import 'package:feature_detail/feature_detail.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart' show PlaybackRecordEntity;
@@ -12,16 +11,10 @@ void main() {
       final h = await DetailTestHarness.create();
       final db = h.databases;
       final repo = h.repository;
-      h.httpClient.handler = (method, uri) async =>
-          KonataHttpResponse.text('{}', statusCode: 404);
+      h.httpClient.handler = (method, uri) async => KonataHttpResponse.text('{}', statusCode: 404);
       final ctrl = h.createController(const WorkId.trusted('old'));
       await repo.upsertMediaSource(
-        const MediaSource(
-          id: 'src',
-          kind: MediaSourceKind.local,
-          label: '测试库',
-          location: 'D:/fixture',
-        ),
+        const MediaSource(id: 'src', kind: MediaSourceKind.local, label: '测试库', location: 'D:/fixture'),
       );
       await repo.upsertWork(const Work(id: 'old', title: '原剧集', bangumiId: 28));
       await repo.upsertEpisode(
@@ -34,11 +27,7 @@ void main() {
           stillPath: '/old-03.jpg',
         ),
       );
-      for (final (id, name) in [
-        ('one', '作品 - 01.mkv'),
-        ('three', '作品 - 03.mkv'),
-        ('opening', 'NCOP 01.mkv'),
-      ]) {
+      for (final (id, name) in [('one', '作品 - 01.mkv'), ('three', '作品 - 03.mkv'), ('opening', 'NCOP 01.mkv')]) {
         await repo.upsertMediaVariant(
           MediaVariant(
             id: id,
@@ -71,34 +60,18 @@ void main() {
       );
       const request = HybridMatchRequest(
         bangumiSubject: subject,
-        tmdbDetail: TmdbWorkDetail(
-          tmdbId: 89,
-          mediaType: TmdbMediaType.tv,
-          title: '作品',
-        ),
+        tmdbDetail: TmdbWorkDetail(tmdbId: 89, mediaType: TmdbMediaType.tv, title: '作品'),
         tmdbSeasonNumber: 1,
         startEpisodeNumber: 1,
       );
-      await (hybrid
-          ? ctrl.bindWorkHybrid(request)
-          : ctrl.bindWorkBangumiOnly(subject));
-      final episodes = {
-        for (final e in await repo.getEpisodesByWork('old')) e.id: e,
-      };
-      final byFile = {
-        for (final v in await repo.getVariantsByWork('old'))
-          v.id: episodes[v.episodeId],
-      };
+      await (hybrid ? ctrl.bindBangumi(request) : ctrl.bindBangumi(const BangumiMatchRequest(bangumiSubject: subject)));
+      final episodes = {for (final e in await repo.getEpisodesByWork('old')) e.id: e};
+      final byFile = {for (final v in await repo.getVariantsByWork('old')) v.id: episodes[v.episodeId]};
       expect(byFile['opening']?.category, EpisodeCategory.extra);
       expect(byFile['one']?.episodeNumber, 1);
       final three = byFile['three']!;
       expect(three.episodeNumber, 3);
-      expect(
-        db.userState.playbackRecords
-            .findLatestByEpisode(EpisodeId(three.id))
-            ?.positionSeconds,
-        257,
-      );
+      expect(db.userState.playbackRecords.findLatestByEpisode(EpisodeId(three.id))?.positionSeconds, 257);
       expect(three.title, '人工保留集名');
       expect(three.stillPath, '/old-03.jpg');
     });
@@ -108,12 +81,7 @@ void main() {
         final db = h.databases;
         final repo = h.repository;
         await repo.upsertMediaSource(
-          const MediaSource(
-            id: 'src',
-            kind: MediaSourceKind.local,
-            label: '测试库',
-            location: 'D:/fixture',
-          ),
+          const MediaSource(id: 'src', kind: MediaSourceKind.local, label: '测试库', location: 'D:/fixture'),
         );
         const work = Work(
           id: 'old',
@@ -166,9 +134,7 @@ void main() {
             case '删作品':
               await repo.deleteWork('old');
             case '改名称':
-              await repo.upsertWork(
-                work.copyWith(title: '已人工编辑', metadataLocked: true),
-              );
+              await repo.upsertWork(work.copyWith(title: '已人工编辑', metadataLocked: true));
             case '改文件归属锁':
               await repo.upsertMediaVariant(video.copyWith(workLocked: true));
           }
@@ -183,11 +149,7 @@ void main() {
         );
         const request = HybridMatchRequest(
           bangumiSubject: subject,
-          tmdbDetail: TmdbWorkDetail(
-            tmdbId: 73,
-            mediaType: TmdbMediaType.movie,
-            title: '新电影',
-          ),
+          tmdbDetail: TmdbWorkDetail(tmdbId: 73, mediaType: TmdbMediaType.movie, title: '新电影'),
           tmdbSeasonNumber: 1,
           startEpisodeNumber: 1,
         );
@@ -197,8 +159,8 @@ void main() {
         };
         final ctrl = h.createController(const WorkId.trusted('old'));
         final binding = hybrid
-            ? ctrl.bindWorkHybrid(request)
-            : ctrl.bindWorkBangumiOnly(subject);
+            ? ctrl.bindBangumi(request)
+            : ctrl.bindBangumi(const BangumiMatchRequest(bangumiSubject: subject));
         Object? failure;
         try {
           await binding;
@@ -221,10 +183,7 @@ void main() {
           expect(actual?.backdropPath, isNull);
           expect(actual?.portraitBackdropPath, 'photos/locked.jpg');
           expect((await repo.getScrapeCandidates('old')), isEmpty);
-          expect(
-            (await repo.getVariantsByWork('old')).single.episodeId,
-            isNotNull,
-          );
+          expect((await repo.getVariantsByWork('old')).single.episodeId, isNotNull);
         } else if (change == '删作品') {
           expect(actual, isNull);
           expect(failure, isA<ScrapeWorkConflict>());

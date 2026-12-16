@@ -9,12 +9,7 @@ void main() {
   test('外层事务和中间保存点回滚都不向批次索引发布已撤销的文件', () async {
     final repo = openTestScrapeDatabase().repository;
     await repo.upsertMediaSource(
-      const MediaSource(
-        id: 'src',
-        label: '测试源',
-        kind: MediaSourceKind.local,
-        location: 'D:/Fixture',
-      ),
+      const MediaSource(id: 'src', label: '测试源', kind: MediaSourceKind.local, location: 'D:/Fixture'),
     );
     const work = Work(id: 'target', title: 'Series');
     await repo.upsertWork(work);
@@ -22,21 +17,13 @@ void main() {
     final folder = DirectoryGrouper.groupFiles(
       sourceId: 'src',
       files: const [
-        ScannedFileInput(
-          relativePath: path,
-          fileName: 'Series - 01.mkv',
-          fileSize: 100,
-          assetKind: AssetKind.video,
-        ),
+        ScannedFileInput(relativePath: path, fileName: 'Series - 01.mkv', fileSize: 100, assetKind: AssetKind.video),
       ],
     ).single;
     final index = ScanVariantIndex(const []);
-    Future<void> persist() => ScrapeWorkPersister(repo).syncEpisodesAndVariants(
-      work: work,
-      folder: folder,
-      tmdbEpisodes: const [],
-      scanIndex: index,
-    );
+    Future<void> persist() => ScrapeWorkPersister(
+      repo,
+    ).syncEpisodesAndVariants(work: work, folder: folder, tmdbEpisodes: const [], scanIndex: index);
     Future<void> abort() async {
       await persist();
       expect(await repo.getVariantsByWork(work.id), hasLength(1));
@@ -73,10 +60,7 @@ void main() {
       final expected = ScrapeWorkPersister.indexVariantsByPath(values.values);
       for (final source in ['s', 'other']) {
         for (final path in ['Film.mkv', 'Moved.mkv']) {
-          expect(
-            index.findByPath(source, path),
-            same(expected['$source::$path']),
-          );
+          expect(index.findByPath(source, path), same(expected['$source::$path']));
         }
       }
     }
@@ -101,12 +85,7 @@ void main() {
   });
 
   test('批量更新分集保留导入文件标识和新增文件的确定性标识', () async {
-    const source = MediaSource(
-      id: 's',
-      label: '测试源',
-      kind: MediaSourceKind.local,
-      location: 'D:/Fixture',
-    );
+    const source = MediaSource(id: 's', label: '测试源', kind: MediaSourceKind.local, location: 'D:/Fixture');
     final db = openTestScrapeDatabase();
     final repo = db.repository;
     await repo.upsertMediaSource(source);
@@ -125,10 +104,7 @@ void main() {
           ],
         ).single,
     ];
-    final works = [
-      for (var i = 0; i < folders.length; i++)
-        Work(id: 'work-$i', title: 'Series-$i'),
-    ];
+    final works = [for (var i = 0; i < folders.length; i++) Work(id: 'work-$i', title: 'Series-$i')];
     for (final work in works) {
       await repo.upsertWork(work);
     }
@@ -176,10 +152,7 @@ void main() {
         final added = folder.variants.last.relativePath;
         expect(
           current.map((v) => v.id),
-          unorderedEquals([
-            'imported-$i',
-            ScrapeWorkPersister.deterministicId('s::$added'),
-          ]),
+          unorderedEquals(['imported-$i', ScrapeWorkPersister.deterministicId('s::$added')]),
         );
         for (final v in current) {
           expect(index[v.id]?.relativePath, v.relativePath);

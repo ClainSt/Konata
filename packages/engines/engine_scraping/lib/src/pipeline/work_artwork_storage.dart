@@ -15,10 +15,7 @@ Future<void> renameCommittedWorkPhotos(
     await rename(workId, title);
   } catch (error) {
     const message = '作品已保存，图片目录未能同步改名';
-    developer.log(
-      '$message（${error.runtimeType}）',
-      name: 'konata.work_artwork_storage',
-    );
+    developer.log('$message（${error.runtimeType}）', name: 'konata.work_artwork_storage');
     diagnosticLog?.logEvent(
       subsystem: DiagnosticSubsystem.scraper,
       code: 'work_photo_rename_failed',
@@ -35,11 +32,7 @@ abstract interface class WorkArtworkStoragePort {
   Future<void> renameWorkFolderIfNeeded(String workId, String newTitle);
 
   /// 合并或迁移两部作品时，将源作品名下全部已缓存图片合并迁入目标作品文件夹并清理源目录。
-  Future<void> mergeWorkPhotos({
-    required String sourceWorkId,
-    required String targetWorkId,
-    String? targetTitle,
-  });
+  Future<void> mergeWorkPhotos({required String sourceWorkId, required String targetWorkId, String? targetTitle});
 
   /// 清理作品名下可再生成的本地图片缓存并保留手选图片（绝不触碰物理媒体源目录）。
   Future<void> deleteWorkPhotos(String workId);
@@ -61,25 +54,13 @@ final class StorageRootWorkArtworkStorage implements WorkArtworkStoragePort {
       _storage.renameWorkFolderIfNeeded(workId, newTitle);
 
   @override
-  Future<void> mergeWorkPhotos({
-    required String sourceWorkId,
-    required String targetWorkId,
-    String? targetTitle,
-  }) => _storage.mergeWorkPhotos(
-    sourceWorkId: sourceWorkId,
-    targetWorkId: targetWorkId,
-    targetTitle: targetTitle,
-  );
+  Future<void> mergeWorkPhotos({required String sourceWorkId, required String targetWorkId, String? targetTitle}) =>
+      _storage.mergeWorkPhotos(sourceWorkId: sourceWorkId, targetWorkId: targetWorkId, targetTitle: targetTitle);
 
   @override
-  Future<void> deleteWorkPhotos(String workId) =>
-      _storage.deleteWorkPhotos(workId);
+  Future<void> deleteWorkPhotos(String workId) => _storage.deleteWorkPhotos(workId);
 
   @override
   Future<bool> deleteManagedStill(String workId, String path) =>
-      _storage.deleteManagedArtworkFile(
-        workId: workId,
-        subfolder: PhotoSubfolder.thumbnails,
-        path: path,
-      );
+      _storage.deleteManagedArtworkFile(workId: workId, subfolder: PhotoSubfolder.thumbnails, path: path);
 }

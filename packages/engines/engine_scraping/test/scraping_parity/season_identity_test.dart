@@ -26,14 +26,8 @@ void main() {
     ]) {
       expect(BdripParser.parseFolderName('Show (2017) $marker').tmdbId, 65844);
     }
-    expect(
-      BdripParser.parseFolderName('{tmdbmovie-123}').tmdbMediaType,
-      TmdbMediaType.movie,
-    );
-    expect(
-      BdripParser.parseFolderName('Show (2017) {tmdb-65844}').year,
-      2017,
-    );
+    expect(BdripParser.parseFolderName('{tmdbmovie-123}').tmdbMediaType, TmdbMediaType.movie);
+    expect(BdripParser.parseFolderName('Show (2017) {tmdb-65844}').year, 2017);
     expect(BdripParser.parseFolderName('Show (1920x1080)').year, isNull);
     expect(
       WorkSeason.resolve(
@@ -50,7 +44,7 @@ void main() {
   test('同一 TMDB ID 下三季独立目录保留各自季标题、季封面与年份且不丢失播放进度', () async {
     final tempRoot = await Directory.systemTemp.createTemp('konata_season_id_');
     final testDb = openTestScrapeDatabase();
-      final repo = testDb.repository;
+    final repo = testDb.repository;
     addTearDown(() async {
       if (tempRoot.existsSync()) {
         tempRoot.deleteSync(recursive: true);
@@ -61,9 +55,7 @@ void main() {
     const years = [2016, 2017, 2024];
     const suffixes = ['', ' 第二季', ' 第三季'];
     for (var i = 0; i < 3; i++) {
-      final dir = Directory(
-        p.join(tempRoot.path, '$base${suffixes[i]} (${years[i]}) {tmdb-65844}'),
-      );
+      final dir = Directory(p.join(tempRoot.path, '$base${suffixes[i]} (${years[i]}) {tmdb-65844}'));
       await dir.create(recursive: true);
       await File(p.join(dir.path, '[Group] Show [01].mkv')).writeAsBytes([1]);
     }
@@ -161,14 +153,7 @@ void main() {
       );
     }
 
-    expect(
-      seasonCalls,
-      containsAll([
-        '/3/tv/65844/season/1',
-        '/3/tv/65844/season/2',
-        '/3/tv/65844/season/3',
-      ]),
-    );
+    expect(seasonCalls, containsAll(['/3/tv/65844/season/1', '/3/tv/65844/season/2', '/3/tv/65844/season/3']));
 
     // 二次重扫后季卡片数量与历史播放进度必须完全保留
     await orchestrator.scanAndScrapeSource(source);

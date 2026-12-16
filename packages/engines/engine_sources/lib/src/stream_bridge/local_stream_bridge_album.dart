@@ -23,8 +23,7 @@ class _VirtualAlbumDirectorySession {
   final Map<String, _RegisteredStreamSession> audioSessionsByLowerName;
   DateTime lastAccessedAt;
 
-  bool get hasActiveStreams =>
-      audioSessionsByLowerName.values.any((s) => s.activeStreams > 0);
+  bool get hasActiveStreams => audioSessionsByLowerName.values.any((s) => s.activeStreams > 0);
 }
 
 Uint8List _encodeWithUtf8Bom(String text) {
@@ -35,23 +34,16 @@ String _sanitizePlaylistLine(String raw) {
   return raw.replaceAll('\r', ' ').replaceAll('\n', ' ').trim();
 }
 
-String _buildExtendedM3u8Text(
-  List<VirtualAlbumAudioEntry> audioEntries,
-  List<Uri> audioUrls,
-) {
+String _buildExtendedM3u8Text(List<VirtualAlbumAudioEntry> audioEntries, List<Uri> audioUrls) {
   final buf = StringBuffer('#EXTM3U\r\n');
   for (var i = 0; i < audioEntries.length; i++) {
     final entry = audioEntries[i];
     final target = audioUrls[i].toString().trim();
     if (target.isEmpty) continue;
     final dur = entry.durationSeconds > 0 ? entry.durationSeconds : -1;
-    final cleanTitle = _sanitizePlaylistLine(
-      entry.title.isNotEmpty ? entry.title : entry.entryFileName,
-    );
+    final cleanTitle = _sanitizePlaylistLine(entry.title.isNotEmpty ? entry.title : entry.entryFileName);
     final cleanPerformer = _sanitizePlaylistLine(entry.performer);
-    final display = cleanPerformer.isNotEmpty
-        ? '$cleanPerformer - $cleanTitle'
-        : cleanTitle;
+    final display = cleanPerformer.isNotEmpty ? '$cleanPerformer - $cleanTitle' : cleanTitle;
     buf.writeln('#EXTINF:$dur,$display\r');
     buf.writeln('$target\r');
   }
@@ -91,15 +83,10 @@ extension _LocalStreamBridgeAlbumImpl on LocalStreamBridge {
     ownsGateway: ownsGateway,
     sourceKind: sourceKind,
     prefixTrackIndex: true,
-    buildManifestBytes: (audioUrls) => Uint8List.fromList(
-      utf8.encode(_buildExtendedM3u8Text(audioEntries, audioUrls)),
-    ),
+    buildManifestBytes: (audioUrls) => Uint8List.fromList(utf8.encode(_buildExtendedM3u8Text(audioEntries, audioUrls))),
   );
 
-  Future<String> _writeLocalShadowCueImpl({
-    required String seedKey,
-    required String normalizedCueText,
-  }) async {
+  Future<String> _writeLocalShadowCueImpl({required String seedKey, required String normalizedCueText}) async {
     final tempRoot = await _storageRoot.ensureTempDirPath();
     final stageDir = Directory(p.join(tempRoot, 'konata_cues'));
     if (!stageDir.existsSync()) {
@@ -110,11 +97,7 @@ extension _LocalStreamBridgeAlbumImpl on LocalStreamBridge {
     final destFile = File(p.join(stageDir.path, '$hash.cue'));
     final bytes = _encodeWithUtf8Bom(normalizedCueText);
     await partFile.writeAsBytes(bytes, flush: true);
-    await AtomicFileWriter.replaceFile(
-      partFile,
-      destFile,
-      expectedLength: bytes.length,
-    );
+    await AtomicFileWriter.replaceFile(partFile, destFile, expectedLength: bytes.length);
     return destFile.path;
   }
 
@@ -139,18 +122,12 @@ extension _LocalStreamBridgeAlbumImpl on LocalStreamBridge {
       await unregisterSession(albumToken);
       return;
     }
-    await Future.wait(
-      album.audioSessionsByLowerName.values.map((sub) => sub.revokeTransfers()),
-    );
+    await Future.wait(album.audioSessionsByLowerName.values.map((sub) => sub.revokeTransfers()));
     if (album.ownsGateway) {
       try {
         await album.gateway.close();
       } catch (error) {
-        developer.log(
-          '释放虚拟专辑网关异常已忽略',
-          name: 'konata.local_stream_bridge',
-          error: error,
-        );
+        developer.log('释放虚拟专辑网关异常已忽略', name: 'konata.local_stream_bridge', error: error);
       }
     }
   }
@@ -202,8 +179,7 @@ extension _LocalStreamBridgeAlbumImpl on LocalStreamBridge {
     }
 
     final resolvedBytes = manifestBytes ?? buildManifestBytes!(audioUrls);
-    final manifestEtag =
-        '"${sha1.convert(resolvedBytes).toString().substring(0, 12)}"';
+    final manifestEtag = '"${sha1.convert(resolvedBytes).toString().substring(0, 12)}"';
     _albumSessions[albumToken] = _VirtualAlbumDirectorySession(
       albumToken: albumToken,
       gateway: gateway,
@@ -237,17 +213,10 @@ extension _LocalStreamBridgeAlbumImpl on LocalStreamBridge {
     required String exposedFileName,
     required MediaSourceKind sourceKind,
   }) {
-    final sanitizedLength =
-        (entry.knownLength != null && entry.knownLength! > 0)
-        ? entry.knownLength
-        : null;
+    final sanitizedLength = (entry.knownLength != null && entry.knownLength! > 0) ? entry.knownLength : null;
     final subToken = '${albumToken}_$index';
     final etagDigest = sha1
-        .convert(
-          utf8.encode(
-            '${entry.relativePath}#${sanitizedLength ?? 0}#$subToken',
-          ),
-        )
+        .convert(utf8.encode('${entry.relativePath}#${sanitizedLength ?? 0}#$subToken'))
         .toString()
         .substring(0, 12);
     final normRel = entry.relativePath.replaceAll('\\', '/');
@@ -265,10 +234,7 @@ extension _LocalStreamBridgeAlbumImpl on LocalStreamBridge {
     );
   }
 
-  List<String> _collectExpiredAlbumTokens({
-    required Duration threshold,
-    required DateTime current,
-  }) {
+  List<String> _collectExpiredAlbumTokens({required Duration threshold, required DateTime current}) {
     final expired = <String>[];
     for (final entry in _albumSessions.entries) {
       final album = entry.value;
@@ -280,10 +246,7 @@ extension _LocalStreamBridgeAlbumImpl on LocalStreamBridge {
     return expired;
   }
 
-  Future<void> _handleVirtualAlbumRequest(
-    HttpRequest request,
-    List<String> segments,
-  ) async {
+  Future<void> _handleVirtualAlbumRequest(HttpRequest request, List<String> segments) async {
     final response = request.response;
     final albumToken = segments[1];
     final album = _albumSessions[albumToken];
@@ -300,8 +263,7 @@ extension _LocalStreamBridgeAlbumImpl on LocalStreamBridge {
       return;
     }
 
-    final audioSession =
-        album.audioSessionsByLowerName[requestedEntry.toLowerCase()];
+    final audioSession = album.audioSessionsByLowerName[requestedEntry.toLowerCase()];
     if (audioSession == null) {
       response.statusCode = HttpStatus.notFound;
       await response.close();
@@ -330,33 +292,22 @@ extension _LocalStreamBridgeAlbumImpl on LocalStreamBridge {
 
     final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
     final ifRangeHeader = request.headers.value(HttpHeaders.ifRangeHeader);
-    final allowPartial = LocalStreamBridge._matchesIfRange(
-      ifRangeHeader,
-      album.manifestEtag,
-    );
+    final allowPartial = LocalStreamBridge._matchesIfRange(ifRangeHeader, album.manifestEtag);
 
     if (allowPartial && rangeHeader != null && rangeHeader.trim().isNotEmpty) {
       final parsed = HttpByteRange.parse(rangeHeader, totalLength);
       final range = parsed.range;
       if (!parsed.valid || range == null) {
         response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
-        response.headers.set(
-          HttpHeaders.contentRangeHeader,
-          'bytes */$totalLength',
-        );
+        response.headers.set(HttpHeaders.contentRangeHeader, 'bytes */$totalLength');
         await response.close();
         return;
       }
       response.statusCode = HttpStatus.partialContent;
-      response.headers.set(
-        HttpHeaders.contentRangeHeader,
-        range.toContentRangeHeader(),
-      );
+      response.headers.set(HttpHeaders.contentRangeHeader, range.toContentRangeHeader());
       response.headers.contentLength = range.length;
       if (request.method != 'HEAD') {
-        response.add(
-          Uint8List.sublistView(bytes, range.start, range.endInclusive + 1),
-        );
+        response.add(Uint8List.sublistView(bytes, range.start, range.endInclusive + 1));
       }
       await response.close();
       return;

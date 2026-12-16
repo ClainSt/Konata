@@ -12,10 +12,7 @@ class DeleteWorkConfirmResult {
 }
 
 /// 弹出确认框询问是否将作品移出媒体库（绝不删除本地或远程磁盘文件）。
-Future<DeleteWorkConfirmResult?> showDeleteWorkDialog(
-  BuildContext context, {
-  required Work work,
-}) {
+Future<DeleteWorkConfirmResult?> showDeleteWorkDialog(BuildContext context, {required Work work}) {
   return showKonataGlassDialog<DeleteWorkConfirmResult>(
     context: context,
     builder: (_) => _DeleteWorkDialog(work: work),
@@ -42,15 +39,10 @@ class _DeleteWorkDialogState extends State<_DeleteWorkDialog> {
       title: '移出媒体库（不删除源文件）',
       onClose: () => Navigator.of(context).pop(),
       actions: <Widget>[
-        KonataPillButton.ghost(
-          label: '取消',
-          onPressed: () => Navigator.of(context).pop(),
-        ),
+        KonataPillButton.ghost(label: '取消', onPressed: () => Navigator.of(context).pop()),
         KonataPillButton.danger(
           label: '移出媒体库',
-          onPressed: () => Navigator.of(
-            context,
-          ).pop(DeleteWorkConfirmResult(ignoreFolderOnRescan: _ignoreFolder)),
+          onPressed: () => Navigator.of(context).pop(DeleteWorkConfirmResult(ignoreFolderOnRescan: _ignoreFolder)),
         ),
       ],
       child: Column(
@@ -70,11 +62,7 @@ class _DeleteWorkDialogState extends State<_DeleteWorkDialog> {
               decoration: BoxDecoration(
                 color: p.softFill,
                 borderRadius: KonataTheme.borderRadiusCard,
-                border: Border.all(
-                  color: _ignoreFolder
-                      ? p.accentBadge.border
-                      : KonataTheme.subtleControlBorder(p),
-                ),
+                border: Border.all(color: _ignoreFolder ? p.accentBadge.border : KonataTheme.subtleControlBorder(p)),
               ),
               child: Row(
                 children: <Widget>[
@@ -84,18 +72,14 @@ class _DeleteWorkDialogState extends State<_DeleteWorkDialog> {
                     child: Checkbox(
                       value: _ignoreFolder,
                       activeColor: p.accent,
-                      onChanged: (v) =>
-                          setState(() => _ignoreFolder = v ?? false),
+                      onChanged: (v) => setState(() => _ignoreFolder = v ?? false),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       '后续扫描时忽略所在目录。共享目录或源根目录只忽略本作品的文件。',
-                      style: KonataTheme.bodyLabelStyle(
-                        p,
-                        fontSize: KonataTheme.fontSizeBodySm,
-                      ),
+                      style: KonataTheme.bodyLabelStyle(p, fontSize: KonataTheme.fontSizeBodySm),
                     ),
                   ),
                 ],

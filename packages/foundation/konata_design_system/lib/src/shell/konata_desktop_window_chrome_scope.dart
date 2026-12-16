@@ -1,8 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 /// 桌面无框窗口控制三键构建函数签名。
-typedef KonataWindowControlsBuilder =
-    Widget Function({bool forceLightIcons, bool showGlassPill});
+typedef KonataWindowControlsBuilder = Widget Function({bool forceLightIcons, bool showGlassPill});
 
 /// 桌面无框顶栏窗口拖拽区包裹函数签名。
 typedef KonataWindowDragAreaBuilder = Widget Function({required Widget child});
@@ -28,29 +27,18 @@ class KonataDesktopWindowChromeScope extends InheritedWidget {
 
   /// 读取最近的桌面窗口壳层作用域（未注入时返回 `null`）。
   static KonataDesktopWindowChromeScope? maybeOf(BuildContext context) {
-    return context
-        .dependOnInheritedWidgetOfExactType<KonataDesktopWindowChromeScope>();
+    return context.dependOnInheritedWidgetOfExactType<KonataDesktopWindowChromeScope>();
   }
 
   /// 构建当前平台的无框窗口控制三键；非桌面端或未注入时返回 `null`。
-  static Widget? buildWindowControls(
-    BuildContext context, {
-    bool forceLightIcons = false,
-    bool showGlassPill = false,
-  }) {
+  static Widget? buildWindowControls(BuildContext context, {bool forceLightIcons = false, bool showGlassPill = false}) {
     final builder = maybeOf(context)?.windowControlsBuilder;
     if (builder == null) return null;
-    return builder(
-      forceLightIcons: forceLightIcons,
-      showGlassPill: showGlassPill,
-    );
+    return builder(forceLightIcons: forceLightIcons, showGlassPill: showGlassPill);
   }
 
   /// 将目标组件包裹为桌面窗口拖拽移动区域；非桌面端或未注入时原样返回子组件。
-  static Widget wrapDragToMove(
-    BuildContext context, {
-    required Widget child,
-  }) {
+  static Widget wrapDragToMove(BuildContext context, {required Widget child}) {
     final builder = maybeOf(context)?.dragToMoveBuilder;
     if (builder == null) return child;
     return builder(child: child);
@@ -58,7 +46,6 @@ class KonataDesktopWindowChromeScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(covariant KonataDesktopWindowChromeScope oldWidget) {
-    return windowControlsBuilder != oldWidget.windowControlsBuilder ||
-        dragToMoveBuilder != oldWidget.dragToMoveBuilder;
+    return windowControlsBuilder != oldWidget.windowControlsBuilder || dragToMoveBuilder != oldWidget.dragToMoveBuilder;
   }
 }

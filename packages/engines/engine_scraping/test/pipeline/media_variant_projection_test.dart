@@ -13,22 +13,10 @@ void main() {
     const work = WorkId.trusted('work');
     const episode = EpisodeId.trusted('episode');
     library.mediaSources.upsert(
-      const MediaSourceRecord(
-        id: source,
-        kind: MediaSourceKind.local,
-        label: '本地',
-        location: 'D:/Fixture',
-      ),
+      const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '本地', location: 'D:/Fixture'),
     );
     library.works.upsert(const WorkRecord(id: work, title: '测试作品'));
-    library.episodes.upsert(
-      const EpisodeRecord(
-        id: episode,
-        workId: work,
-        seasonNumber: 1,
-        episodeNumber: 1,
-      ),
-    );
+    library.episodes.upsert(const EpisodeRecord(id: episode, workId: work, seasonNumber: 1, episodeNumber: 1));
     for (final id in ['basic', 'full', 'cd', 'scan', 'unknown', 'removed']) {
       final full = id == 'full';
       library.mediaVariants.upsert(
@@ -46,9 +34,7 @@ void main() {
             'scan' => AssetKind.scanGallery,
             _ => AssetKind.video,
           },
-          assetScope: id == 'cd'
-              ? SupplementaryAssetScope.seriesShared
-              : SupplementaryAssetScope.workExclusive,
+          assetScope: id == 'cd' ? SupplementaryAssetScope.seriesShared : SupplementaryAssetScope.workExclusive,
           mappingLocked: full,
           workLocked: id == 'cd',
           scopeLocked: id == 'scan',
@@ -71,9 +57,7 @@ void main() {
     );
     final expected = await repository.getVariantsBySource(source.value);
     final originalOrder = library.engine
-        .select(
-          'SELECT * FROM ${MediaVariantsSchema.table} WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;',
-        )
+        .select('SELECT * FROM ${MediaVariantsSchema.table} WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;')
         .map((row) => row[MediaVariantsSchema.colId]);
     final all = await repository.getAllVariants();
     expect(all.map((v) => v.id), orderedEquals(originalOrder));

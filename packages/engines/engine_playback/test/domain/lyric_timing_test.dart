@@ -91,19 +91,11 @@ void main() {
 
   test('普通歌词保留三秒时长，纯时间标签不生成空词', () {
     List<TimedLyricSpan> parse(String text) =>
-        LyricVersionMatcher.parseInlineWordSpans(
-          text,
-          lineStart: 3,
-          isHarmony: false,
-          offsetSeconds: -0.25,
-        );
+        LyricVersionMatcher.parseInlineWordSpans(text, lineStart: 3, isHarmony: false, offsetSeconds: -0.25);
     expect(parse('<00:01><00:02.50>'), isEmpty);
     final plain = parse('原句').single;
     expect((plain.text, plain.startSeconds, plain.endSeconds), ('原句', 3, 6));
     final tagged = parse('<00:01-00:00.90>主唱').single;
-    expect(
-      (tagged.startSeconds, tagged.endSeconds, tagged.isHarmony),
-      (1.25, 1.25, false),
-    );
+    expect((tagged.startSeconds, tagged.endSeconds, tagged.isHarmony), (1.25, 1.25, false));
   });
 }

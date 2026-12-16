@@ -11,9 +11,7 @@ import 'support/lyrics_test_helpers.dart';
 
 void main() {
   group('ImmersiveLyricControlSheet 多端视口零溢出与换源校准闭环', () {
-    testWidgets('全五组跨端标准视口下零溢出、满足触控尺寸且支持点击外部关闭', (
-      tester,
-    ) async {
+    testWidgets('全五组跨端标准视口下零溢出、满足触控尺寸且支持点击外部关闭', (tester) async {
       final bundle = KonataDatabaseBundle.openInMemory();
       addTearDown(bundle.close);
       final prefsStore = LyricsPreferencesStore(ScopedPrefsStore(bundle.userState));
@@ -42,10 +40,7 @@ void main() {
           ),
         ],
       );
-      final controller = LyricDisplayController(
-        resolver: resolver,
-        preferencesStore: prefsStore,
-      );
+      final controller = LyricDisplayController(resolver: resolver, preferencesStore: prefsStore);
       addTearDown(controller.dispose);
 
       await controller.resolveForTrack(
@@ -93,14 +88,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
 
         expect(tester.takeException(), isNull);
-        final firstCandidate = find.byKey(
-          const ValueKey('lyric_candidate_item_0'),
-        );
-        await tester.scrollUntilVisible(
-          firstCandidate,
-          120.0,
-          scrollable: find.byType(Scrollable).first,
-        );
+        final firstCandidate = find.byKey(const ValueKey('lyric_candidate_item_0'));
+        await tester.scrollUntilVisible(firstCandidate, 120.0, scrollable: find.byType(Scrollable).first);
         expect(tester.takeException(), isNull);
         expect(firstCandidate, findsOneWidget);
 
@@ -122,9 +111,7 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('手搜重搜 -> 切换候选锁定 -> 恢复自动 -> 三级偏移升格整专与蓝牙校准完整闭环', (
-      tester,
-    ) async {
+    testWidgets('手搜重搜 -> 切换候选锁定 -> 恢复自动 -> 三级偏移升格整专与蓝牙校准完整闭环', (tester) async {
       final bundle = KonataDatabaseBundle.openInMemory();
       addTearDown(bundle.close);
       final prefsStore = LyricsPreferencesStore(ScopedPrefsStore(bundle.userState));
@@ -162,10 +149,7 @@ void main() {
           ),
         ],
       );
-      final controller = LyricDisplayController(
-        resolver: resolver,
-        preferencesStore: prefsStore,
-      );
+      final controller = LyricDisplayController(resolver: resolver, preferencesStore: prefsStore);
       addTearDown(controller.dispose);
       controller.updateAudioRoute(deviceName: 'Sony WH-1000XM5');
 
@@ -189,10 +173,7 @@ void main() {
 
       await tester.pumpWidget(
         wrapLyricsTestApp(
-          child: ImmersiveLyricControlSheet(
-            controller: controller,
-            onClose: () {},
-          ),
+          child: ImmersiveLyricControlSheet(controller: controller, onClose: () {}),
         ),
       );
       await tester.pumpAndSettle();
@@ -235,9 +216,7 @@ void main() {
       expect(controller.state.offsetSnapshot.trackOffsetMillis, 0);
       expect(controller.state.offsetSnapshot.albumOffsetMillis, 500);
 
-      final btPlus100 = find.byKey(
-        const ValueKey('lyric_route_bluetooth_plus_100'),
-      );
+      final btPlus100 = find.byKey(const ValueKey('lyric_route_bluetooth_plus_100'));
       await tester.drag(find.byType(ListView), const Offset(0, -320));
       await tester.pumpAndSettle();
       await tester.ensureVisible(btPlus100);
@@ -248,13 +227,34 @@ void main() {
       expect(controller.state.offsetSnapshot.totalOffsetMillis, 600);
       expect(find.text('+0.5s'), findsWidgets);
 
+      // 每个层级只更新自身偏移，连续减值后重置不会抹掉其他层级。
+      for (final (key, expected) in [
+        ('route_bluetooth_minus_100', (0, 500, 0)),
+        ('route_bluetooth_minus_100', (0, 500, -100)),
+        ('route_bluetooth_reset', (0, 500, 0)),
+        ('album_offset_minus_100', (0, 400, 0)),
+        ('track_offset_minus_500', (-500, 400, 0)),
+        ('track_offset_reset', (0, 400, 0)),
+        ('album_offset_reset', (0, 0, 0)),
+      ]) {
+        final button = find.byKey(ValueKey('lyric_$key'));
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        final offsets = controller.state.offsetSnapshot;
+        expect(
+          (offsets.trackOffsetMillis, offsets.albumOffsetMillis, offsets.routeOffsetMillis),
+          expected,
+          reason: key,
+        );
+      }
+
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     });
 
-    testWidgets('embedded 内嵌暗色菜单支持双语开关、-0.2s/归零/+0.2s 微调及词源候选切换', (
-      tester,
-    ) async {
+    testWidgets('embedded 内嵌暗色菜单支持双语开关、-0.2s/归零/+0.2s 微调及词源候选切换', (tester) async {
       final bundle = KonataDatabaseBundle.openInMemory();
       addTearDown(bundle.close);
       final prefsStore = LyricsPreferencesStore(ScopedPrefsStore(bundle.userState));
@@ -290,10 +290,7 @@ void main() {
           ),
         ],
       );
-      final controller = LyricDisplayController(
-        resolver: resolver,
-        preferencesStore: prefsStore,
-      );
+      final controller = LyricDisplayController(resolver: resolver, preferencesStore: prefsStore);
       addTearDown(controller.dispose);
 
       await controller.resolveForTrack(
@@ -318,11 +315,7 @@ void main() {
           dark: false,
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
-            child: ImmersiveLyricControlSheet(
-              controller: controller,
-              onClose: () {},
-              embedded: true,
-            ),
+            child: ImmersiveLyricControlSheet(controller: controller, onClose: () {}, embedded: true),
           ),
         ),
       );
@@ -331,26 +324,18 @@ void main() {
 
       // 双语开关在浅色外部主题下也可正常交互切换并持久化。
       expect(prefsStore.read().showTranslation, isTrue);
-      await tester.tap(
-        find.byKey(const ValueKey('lyric_control_translation_switch')),
-      );
+      await tester.tap(find.byKey(const ValueKey('lyric_control_translation_switch')));
       await tester.pumpAndSettle();
       expect(prefsStore.read().showTranslation, isFalse);
 
       // -0.2s / +0.2s / 归零快速偏移控制。
-      await tester.tap(
-        find.byKey(const ValueKey('lyric_quick_offset_minus_200')),
-      );
+      await tester.tap(find.byKey(const ValueKey('lyric_quick_offset_minus_200')));
       await tester.pumpAndSettle();
       expect(controller.state.offsetSnapshot.trackOffsetMillis, -200);
 
-      await tester.tap(
-        find.byKey(const ValueKey('lyric_quick_offset_plus_200')),
-      );
+      await tester.tap(find.byKey(const ValueKey('lyric_quick_offset_plus_200')));
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('lyric_quick_offset_plus_200')),
-      );
+      await tester.tap(find.byKey(const ValueKey('lyric_quick_offset_plus_200')));
       await tester.pumpAndSettle();
       expect(controller.state.offsetSnapshot.trackOffsetMillis, 200);
 
@@ -364,9 +349,7 @@ void main() {
   });
 
   group('SettingsLyricsCard 来源开关与非官方免责弹窗流转', () {
-    testWidgets('QQ 源默认关闭，取消免责弹窗不开启；确认一次后持久记住不再重复弹窗', (
-      tester,
-    ) async {
+    testWidgets('QQ 源默认关闭，取消免责弹窗不开启；确认一次后持久记住不再重复弹窗', (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -392,29 +375,20 @@ void main() {
       expect(prefsStore.read().showRomaji, isFalse);
 
       // 1. 开启罗马音开关立即持久化生效。
-      final romajiSwitch = find.byKey(
-        const ValueKey('settings_lyric_show_romaji_switch'),
-      );
+      final romajiSwitch = find.byKey(const ValueKey('settings_lyric_show_romaji_switch'));
       await tester.ensureVisible(romajiSwitch);
       await tester.tap(romajiSwitch);
       await tester.pumpAndSettle();
       expect(prefsStore.read().showRomaji, isTrue);
 
       // 2. 首次开启 QQ 音乐歌词源 -> 弹出非官方免责声明弹窗，点「暂不开启」保持关闭。
-      final qqSwitch = find.byKey(
-        const ValueKey('settings_lyric_source_qq_switch'),
-      );
+      final qqSwitch = find.byKey(const ValueKey('settings_lyric_source_qq_switch'));
       await tester.ensureVisible(qqSwitch);
       await tester.tap(qqSwitch);
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('qq_lyric_disclaimer_glass_dialog')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('qq_lyric_disclaimer_glass_dialog')), findsOneWidget);
 
-      await tester.tap(
-        find.byKey(const ValueKey('qq_lyric_disclaimer_cancel')),
-      );
+      await tester.tap(find.byKey(const ValueKey('qq_lyric_disclaimer_cancel')));
       await tester.pumpAndSettle();
       expect(prefsStore.read().qqEnabled, isFalse);
       expect(prefsStore.read().qqDisclaimerAccepted, isFalse);
@@ -423,9 +397,7 @@ void main() {
       await tester.ensureVisible(qqSwitch);
       await tester.tap(qqSwitch);
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('qq_lyric_disclaimer_confirm')),
-      );
+      await tester.tap(find.byKey(const ValueKey('qq_lyric_disclaimer_confirm')));
       await tester.pumpAndSettle();
       expect(prefsStore.read().qqEnabled, isTrue);
       expect(prefsStore.read().qqDisclaimerAccepted, isTrue);
@@ -439,10 +411,7 @@ void main() {
       await tester.ensureVisible(qqSwitch);
       await tester.tap(qqSwitch);
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('qq_lyric_disclaimer_glass_dialog')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('qq_lyric_disclaimer_glass_dialog')), findsNothing);
       expect(prefsStore.read().qqEnabled, isTrue);
     });
   });

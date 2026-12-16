@@ -16,27 +16,17 @@ void main() {
       final aliases = query.titleAliases;
       expect(aliases, contains('青春コンプレックス'));
       expect(aliases, contains('青春情结'));
-      expect(
-        aliases.any((item) => item.contains('TVアニメ') && !item.contains('(中文翻译)')),
-        isTrue,
-      );
+      expect(aliases.any((item) => item.contains('TVアニメ') && !item.contains('(中文翻译)')), isTrue);
 
       final artists = query.searchArtists;
       expect(artists, contains('桜咲千依 (CV. 洲崎綾)'));
       expect(artists, contains('桜咲千依'));
       expect(artists, contains('洲崎綾'));
-      expect(
-        LyricTextSimilarity.artistSimilarity('結束バンド / 桜咲千依', '結束バンド'),
-        greaterThanOrEqualTo(0.85),
-      );
+      expect(LyricTextSimilarity.artistSimilarity('結束バンド / 桜咲千依', '結束バンド'), greaterThanOrEqualTo(0.85));
     });
 
     test('版本标签对立时触发显著版本罚分并过滤不匹配时长', () {
-      final fullQuery = LyricSearchQuery(
-        title: '残酷な天使のテーゼ',
-        artist: '高橋洋子',
-        durationSeconds: 245.0,
-      );
+      final fullQuery = LyricSearchQuery(title: '残酷な天使のテーゼ', artist: '高橋洋子', durationSeconds: 245.0);
       const fullCandidate = LyricCandidate(
         source: LyricSource.netease,
         sourceId: 'ncm-1',
@@ -64,10 +54,7 @@ void main() {
 
       final fullScore = LyricCandidateScorer.score(fullQuery, fullCandidate);
       final tvScore = LyricCandidateScorer.score(fullQuery, tvCandidate);
-      final remixScore = LyricCandidateScorer.score(
-        fullQuery,
-        versionMismatchSameLength,
-      );
+      final remixScore = LyricCandidateScorer.score(fullQuery, versionMismatchSameLength);
 
       expect(fullScore, isNotNull);
       expect(fullScore!, greaterThanOrEqualTo(LyricMatchThresholds.autoAccept));
@@ -121,16 +108,9 @@ void main() {
 ''';
       final cleaned = LyricCleaner.clean(reversedLrc);
       expect(cleaned.isPlaceholder, isFalse);
-      expect(
-        cleaned.outOfOrderRatio,
-        greaterThan(LyricMatchThresholds.maxOutOfOrderRatio),
-      );
+      expect(cleaned.outOfOrderRatio, greaterThan(LyricMatchThresholds.maxOutOfOrderRatio));
 
-      final query = LyricSearchQuery(
-        title: '逆序曲目',
-        artist: '测试歌手',
-        durationSeconds: 180.0,
-      );
+      final query = LyricSearchQuery(title: '逆序曲目', artist: '测试歌手', durationSeconds: 180.0);
       const cleanCandidate = LyricCandidate(
         source: LyricSource.lrclib,
         sourceId: 'ok',
@@ -155,18 +135,11 @@ void main() {
 
       final goodScore = LyricCandidateScorer.score(query, cleanCandidate)!;
       final badScore = LyricCandidateScorer.score(query, badTimingCandidate)!;
-      expect(
-        goodScore - badScore,
-        closeTo(LyricMatchThresholds.timingAnomalyPenalty, 0.001),
-      );
+      expect(goodScore - badScore, closeTo(LyricMatchThresholds.timingAnomalyPenalty, 0.001));
     });
 
     test('非纯音乐曲目拒绝仅标注纯音乐的候选且校验纯文本有效性', () {
-      final query = LyricSearchQuery(
-        title: '正常人声曲',
-        artist: '主唱',
-        durationSeconds: 200.0,
-      );
+      final query = LyricSearchQuery(title: '正常人声曲', artist: '主唱', durationSeconds: 200.0);
       const instrumentalCand = LyricCandidate(
         source: LyricSource.lrclib,
         sourceId: 'inst-1',
@@ -244,24 +217,13 @@ void main() {
 [00:20.05]肩を並べて風の中へ
 ''';
 
-      final merged = LyricMerger.mergeSameSource(
-        mainLrc: invertedMain,
-        translationLrc: japaneseOriginal,
-      );
+      final merged = LyricMerger.mergeSameSource(mainLrc: invertedMain, translationLrc: japaneseOriginal);
       expect(merged.hasTranslation, isTrue);
       final primaryRows = LyricMerger.extractPrimaryRows(merged.lrcContent);
       final transRows = LyricMerger.extractTranslationRows(merged.lrcContent);
 
-      expect(primaryRows.map((e) => e.text).toList(), [
-        '星に願いを込めて',
-        '夜明けが夜空を照らす',
-        '肩を並べて風の中へ',
-      ]);
-      expect(transRows.map((e) => e.text).toList(), [
-        '向着繁星许下心愿',
-        '黎明终将点亮夜空',
-        '我们并肩迎风而行',
-      ]);
+      expect(primaryRows.map((e) => e.text).toList(), ['星に願いを込めて', '夜明けが夜空を照らす', '肩を並べて風の中へ']);
+      expect(transRows.map((e) => e.text).toList(), ['向着繁星许下心愿', '黎明终将点亮夜空', '我们并肩迎风而行']);
     });
 
     test('跨源交叉验证对称性与缓存复算一致且不破坏主候选逐字标签', () {
@@ -312,11 +274,7 @@ void main() {
       expect(alignBA.matchRatio, closeTo(alignAB.matchRatio, 0.001));
       expect(alignAB.medianShiftSeconds, closeTo(-alignBA.medianShiftSeconds, 0.001));
 
-      final enriched = LyricMerger.enrichWithCrossSource(
-        primary,
-        const [other],
-        cache: cache,
-      );
+      final enriched = LyricMerger.enrichWithCrossSource(primary, const [other], cache: cache);
       expect(enriched.crossSourceAgreed, isTrue);
       expect(enriched.borrowedTranslation, isTrue);
       expect(enriched.borrowedRomaji, isTrue);

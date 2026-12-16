@@ -1,3 +1,5 @@
+import '../../engine/sql_upsert.dart';
+
 /// `media_sources` 表结构与列名常量（绝不在 DAO 中手写裸列名字符串）。
 abstract final class MediaSourcesSchema {
   /// 物理表名。
@@ -33,8 +35,26 @@ abstract final class MediaSourcesSchema {
   /// 软删除墓碑时间戳（UTC 毫秒，非空代表已软删除）。
   static const String colDeletedAtMs = 'deleted_at_ms';
 
+  /// 写入时按键列和数据列的声明顺序绑定参数，冲突时只更新数据列。
+  static final upsertSql = buildUpsertSql(
+    table,
+    keys: const [colId],
+    fields: const [
+      colCanonicalKey,
+      colKind,
+      colLabel,
+      colLocation,
+      colUsername,
+      colCreatedAtMs,
+      colUpdatedAtMs,
+      colSourceDeviceId,
+      colDeletedAtMs,
+    ],
+  );
+
   /// 建表 DDL 语句。
-  static const String createTableSql = '''
+  static const String createTableSql =
+      '''
 CREATE TABLE IF NOT EXISTS $table (
   $colId TEXT NOT NULL PRIMARY KEY,
   $colCanonicalKey TEXT,

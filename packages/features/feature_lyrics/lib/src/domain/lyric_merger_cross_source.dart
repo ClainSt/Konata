@@ -23,10 +23,7 @@ class LyricCrossSourceCache {
   }
 
   /// 复用缓存对主候选执行跨源一致性验证与缺失译文或罗马音回填。
-  CrossSourceEnrichment enrich(
-    LyricCandidate primary,
-    List<LyricCandidate> others,
-  ) {
+  CrossSourceEnrichment enrich(LyricCandidate primary, List<LyricCandidate> others) {
     if (!primary.isSynced || others.isEmpty) {
       return CrossSourceEnrichment(
         candidate: primary,
@@ -66,19 +63,14 @@ class LyricCrossSourceCache {
 
       if (agreed && (canInspectTrans || canInspectRoma)) {
         coverage ??= primaryTrack.initialCoverage;
-        final needTrans =
-            canInspectTrans &&
-            coverage.transSlots.length < primaryMainRows.length;
-        final needRoma =
-            canInspectRoma &&
-            coverage.romaSlots.length < primaryMainRows.length;
+        final needTrans = canInspectTrans && coverage.transSlots.length < primaryMainRows.length;
+        final needRoma = canInspectRoma && coverage.romaSlots.length < primaryMainRows.length;
         if (!needTrans && !needRoma) continue;
       }
 
       final align = _alignTracks(primaryTrack, otherTrack);
       if (align.matchRatio >= LyricMerger.crossVerifyMinMatchRatio &&
-          align.medianShiftSeconds.abs() <=
-              LyricMerger.crossVerifyMaxMedianShiftSeconds) {
+          align.medianShiftSeconds.abs() <= LyricMerger.crossVerifyMaxMedianShiftSeconds) {
         agreed = true;
       }
 
@@ -87,14 +79,12 @@ class LyricCrossSourceCache {
 
       coverage ??= primaryTrack.initialCoverage;
       List<TimedLyricEntry> transToBorrow = const [];
-      if (canInspectTrans &&
-          coverage.transSlots.length < primaryMainRows.length) {
+      if (canInspectTrans && coverage.transSlots.length < primaryMainRows.length) {
         transToBorrow = _translationRowsFor(other, otherTrack);
       }
 
       List<TimedLyricEntry> romaToBorrow = const [];
-      if (canInspectRoma &&
-          coverage.romaSlots.length < primaryMainRows.length) {
+      if (canInspectRoma && coverage.romaSlots.length < primaryMainRows.length) {
         romaToBorrow = _romajiRowsFor(other, otherTrack);
       }
 
@@ -117,10 +107,7 @@ class LyricCrossSourceCache {
         );
         borrowedTrans = borrowedTrans || merged.addedTranslation;
         borrowedRoma = borrowedRoma || merged.addedRomaji;
-        coverage = LyricMerger._inspectSlotCoverage(
-          current.lrcContent,
-          primaryMainRows,
-        );
+        coverage = LyricMerger._inspectSlotCoverage(current.lrcContent, primaryMainRows);
       }
     }
 
@@ -133,52 +120,30 @@ class LyricCrossSourceCache {
   }
 
   _PreparedLyricTrack _trackForLrc(String lrcContent) {
-    return _tracksByLrc.putIfAbsent(
-      lrcContent,
-      () => _PreparedLyricTrack.fromLrc(_nextTrackId++, lrcContent),
-    );
+    return _tracksByLrc.putIfAbsent(lrcContent, () => _PreparedLyricTrack.fromLrc(_nextTrackId++, lrcContent));
   }
 
-  CrossSourceAlignment _alignTracks(
-    _PreparedLyricTrack trackA,
-    _PreparedLyricTrack trackB,
-  ) {
+  CrossSourceAlignment _alignTracks(_PreparedLyricTrack trackA, _PreparedLyricTrack trackB) {
     if (trackA.primaryRows.isEmpty || trackB.primaryRows.isEmpty) {
-      return const CrossSourceAlignment(
-        matchRatio: 0.0,
-        medianShiftSeconds: 0.0,
-        matchedPairs: 0,
-      );
+      return const CrossSourceAlignment(matchRatio: 0.0, medianShiftSeconds: 0.0, matchedPairs: 0);
     }
     if (trackA.id == trackB.id) {
-      return CrossSourceAlignment(
-        matchRatio: 1.0,
-        medianShiftSeconds: 0.0,
-        matchedPairs: trackA.primaryRows.length,
-      );
+      return CrossSourceAlignment(matchRatio: 1.0, medianShiftSeconds: 0.0, matchedPairs: trackA.primaryRows.length);
     }
     final swapped = trackA.id > trackB.id;
     final lo = swapped ? trackB : trackA;
     final hi = swapped ? trackA : trackB;
     final pairKey = (lo.id << 24) | hi.id;
-    final cached = _pairAlignments.putIfAbsent(
-      pairKey,
-      () => LyricMerger._alignPreparedTracks(lo, hi),
-    );
+    final cached = _pairAlignments.putIfAbsent(pairKey, () => LyricMerger._alignPreparedTracks(lo, hi));
     if (!swapped) return cached;
     return CrossSourceAlignment(
       matchRatio: cached.matchRatio,
-      medianShiftSeconds: cached.medianShiftSeconds == 0.0
-          ? 0.0
-          : -cached.medianShiftSeconds,
+      medianShiftSeconds: cached.medianShiftSeconds == 0.0 ? 0.0 : -cached.medianShiftSeconds,
       matchedPairs: cached.matchedPairs,
     );
   }
 
-  List<TimedLyricEntry> _translationRowsFor(
-    LyricCandidate other,
-    _PreparedLyricTrack track,
-  ) {
+  List<TimedLyricEntry> _translationRowsFor(LyricCandidate other, _PreparedLyricTrack track) {
     if (other.translationLrc.trim().isNotEmpty) {
       return _auxEntriesCache.putIfAbsent(
         't::${other.translationLrc}',
@@ -188,10 +153,7 @@ class LyricCrossSourceCache {
     return track.embeddedTranslationRows;
   }
 
-  List<TimedLyricEntry> _romajiRowsFor(
-    LyricCandidate other,
-    _PreparedLyricTrack track,
-  ) {
+  List<TimedLyricEntry> _romajiRowsFor(LyricCandidate other, _PreparedLyricTrack track) {
     if (other.romajiLrc.trim().isNotEmpty) {
       return _auxEntriesCache.putIfAbsent(
         'r::${other.romajiLrc}',
@@ -203,12 +165,7 @@ class LyricCrossSourceCache {
 }
 
 final class _LineSignature {
-  const _LineSignature(
-    this.key,
-    this.charMask,
-    this.bigramMask,
-    this.sortedBigrams,
-  );
+  const _LineSignature(this.key, this.charMask, this.bigramMask, this.sortedBigrams);
 
   final String key;
   final int charMask;
@@ -241,22 +198,12 @@ final class _LineSignature {
 }
 
 final class _PreparedLyricTrack {
-  _PreparedLyricTrack._({
-    required this.id,
-    required this.rawLrc,
-    required this.cleaned,
-    required this.primaryRows,
-  });
+  _PreparedLyricTrack._({required this.id, required this.rawLrc, required this.cleaned, required this.primaryRows});
 
   factory _PreparedLyricTrack.fromLrc(int id, String rawLrc) {
     final cleaned = LyricCleaner.clean(rawLrc);
     final rows = cleaned.isPlaceholder ? const <TimedLyricEntry>[] : cleaned.lines;
-    return _PreparedLyricTrack._(
-      id: id,
-      rawLrc: rawLrc,
-      cleaned: cleaned,
-      primaryRows: rows,
-    );
+    return _PreparedLyricTrack._(id: id, rawLrc: rawLrc, cleaned: cleaned, primaryRows: rows);
   }
 
   factory _PreparedLyricTrack.fromRows(int id, List<TimedLyricEntry> rows) {
@@ -290,9 +237,7 @@ final class _PreparedLyricTrack {
 
   List<_LineSignature> get signatures => _signatures ??= List<_LineSignature>.generate(
     primaryRows.length,
-    (i) => _LineSignature.fromKey(
-      WorkMatcherScoring.normalizeKey(primaryRows[i].text),
-    ),
+    (i) => _LineSignature.fromKey(WorkMatcherScoring.normalizeKey(primaryRows[i].text)),
     growable: false,
   );
 
@@ -307,16 +252,11 @@ final class _PreparedLyricTrack {
   }
 
   ({Set<int> transSlots, Set<int> romaSlots}) get initialCoverage {
-    return _initialCoverage ??= LyricMerger._inspectSlotCoverage(
-      rawLrc,
-      primaryRows,
-    );
+    return _initialCoverage ??= LyricMerger._inspectSlotCoverage(rawLrc, primaryRows);
   }
 
   List<TimedLyricEntry> get embeddedTranslationRows {
-    return _embeddedTranslationRows ??= LyricMerger.extractTranslationRows(
-      rawLrc,
-    );
+    return _embeddedTranslationRows ??= LyricMerger.extractTranslationRows(rawLrc);
   }
 
   List<TimedLyricEntry> get embeddedRomajiRows {

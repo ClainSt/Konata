@@ -15,11 +15,7 @@ const _folder = GroupedWorkFolder(
 
 ScrapeCandidateFetcher _fetcher(List<Uri> calls, {int retries = 0}) {
   final client = KonataHttpClient(
-    config: const KonataNetworkConfig(
-      credential: 'fixture',
-      bangumiBackupApiBase: '',
-      tmdbBackupApiBase: '',
-    ),
+    config: const KonataNetworkConfig(credential: 'fixture', bangumiBackupApiBase: '', tmdbBackupApiBase: ''),
     scheduler: PriorityHttpScheduler(maxRetries: retries),
     httpClient: MockClient((req) async {
       calls.add(req.url);
@@ -43,10 +39,9 @@ void main() {
 
   test('关键词首轮被限流时不再探测更多别名', () async {
     final calls = <Uri>[];
-    final results = await _fetcher(calls).fetchBangumiCandidates(
-      _folder,
-      extraQueries: ['第一别名', '第二别名', '第三别名', '第四别名'],
-    );
+    final results = await _fetcher(
+      calls,
+    ).fetchBangumiCandidates(_folder, extraQueries: ['第一别名', '第二别名', '第三别名', '第四别名']);
     expect(results, isEmpty);
     expect(calls, hasLength(3));
   });
@@ -99,9 +94,7 @@ void main() {
       final fetcher = _fetcher(calls);
       final errors = <Object>[];
       if (season) {
-        final result = await fetcher.fetchSeasonBundle(73, TmdbMediaType.tv, {
-          1,
-        }, onNetworkError: errors.add);
+        final result = await fetcher.fetchSeasonBundle(73, TmdbMediaType.tv, {1}, onNetworkError: errors.add);
         expect(result.episodes, isEmpty);
       } else {
         final results = await fetcher.fetchDetailsByIds(

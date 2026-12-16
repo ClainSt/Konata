@@ -9,9 +9,7 @@ class SourceScopeMetadata {
   /// 从 JSON 字典解码媒体源扩展元数据。
   factory SourceScopeMetadata.fromJson(Map<String, Object?> json) {
     final rawScanned = json['lastScannedAtMs'];
-    final scannedAtMs = rawScanned is int
-        ? rawScanned
-        : int.tryParse('${rawScanned ?? ''}');
+    final scannedAtMs = rawScanned is int ? rawScanned : int.tryParse('${rawScanned ?? ''}');
     return SourceScopeMetadata(lastScannedAtMs: scannedAtMs);
   }
 
@@ -19,26 +17,15 @@ class SourceScopeMetadata {
   final int? lastScannedAtMs;
 
   /// 转为最近扫描本地时间对象。
-  DateTime? get lastScannedAt => lastScannedAtMs == null
-      ? null
-      : DateTime.fromMillisecondsSinceEpoch(lastScannedAtMs!);
+  DateTime? get lastScannedAt => lastScannedAtMs == null ? null : DateTime.fromMillisecondsSinceEpoch(lastScannedAtMs!);
 
   /// 复制更新指定字段。
-  SourceScopeMetadata copyWith({
-    int? lastScannedAtMs,
-    bool clearLastScannedAt = false,
-  }) {
-    return SourceScopeMetadata(
-      lastScannedAtMs: clearLastScannedAt
-          ? null
-          : (lastScannedAtMs ?? this.lastScannedAtMs),
-    );
+  SourceScopeMetadata copyWith({int? lastScannedAtMs, bool clearLastScannedAt = false}) {
+    return SourceScopeMetadata(lastScannedAtMs: clearLastScannedAt ? null : (lastScannedAtMs ?? this.lastScannedAtMs));
   }
 
   /// 编码为可持久化 JSON 字典。
-  Map<String, Object?> toJson() => <String, Object?>{
-    if (lastScannedAtMs != null) 'lastScannedAtMs': lastScannedAtMs,
-  };
+  Map<String, Object?> toJson() => <String, Object?>{if (lastScannedAtMs != null) 'lastScannedAtMs': lastScannedAtMs};
 }
 
 /// 媒体源扫描时间配置切片存取辅助类（零 `Riverpod`）。
@@ -51,9 +38,7 @@ abstract final class SourceScopePrefs {
         syncPolicy: SyncPolicy.portable,
         defaultValue: const <String, SourceScopeMetadata>{},
         encode: (value) => <String, Object?>{
-          'sources': <String, Object?>{
-            for (final entry in value.entries) entry.key: entry.value.toJson(),
-          },
+          'sources': <String, Object?>{for (final entry in value.entries) entry.key: entry.value.toJson()},
         },
         decode: (json, schemaVersion) {
           final rawSources = json['sources'];
@@ -65,9 +50,7 @@ abstract final class SourceScopePrefs {
             final key = entry.key;
             final val = entry.value;
             if (key is String && val is Map) {
-              decoded[key] = SourceScopeMetadata.fromJson(
-                Map<String, Object?>.from(val),
-              );
+              decoded[key] = SourceScopeMetadata.fromJson(Map<String, Object?>.from(val));
             }
           }
           return Map<String, SourceScopeMetadata>.unmodifiable(decoded);
@@ -82,11 +65,7 @@ abstract final class SourceScopePrefs {
   }
 
   /// 记录指定媒体源最近一次扫库完成时间戳。
-  static void writeLastScannedAtMs(
-    ScopedPrefsStore? store,
-    String sourceId,
-    int timestampMs,
-  ) {
+  static void writeLastScannedAtMs(ScopedPrefsStore? store, String sourceId, int timestampMs) {
     if (store == null) return;
     final next = Map<String, SourceScopeMetadata>.of(store.read(slice));
     final current = next[sourceId] ?? const SourceScopeMetadata();

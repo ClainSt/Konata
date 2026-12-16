@@ -6,8 +6,7 @@ import 'package:test/test.dart';
 void main() {
   test('同一批恢复中混合增改删，逐行核对空值、二进制、墓碑与提交后独立重开', () async {
     const total = 1000;
-    final base = Directory('.dart_tool/konata_dual_wal_tests').absolute
-      ..createSync(recursive: true);
+    final base = Directory('.dart_tool/konata_dual_wal_tests').absolute..createSync(recursive: true);
     final samples = <int>[];
     for (var i = 0; i <= 5; i++) {
       final root = base.createTempSync('mixed_');
@@ -32,15 +31,9 @@ SELECT ?||n, 'w', 'e'||n, 'v'||n, n, 'key'||n, '分集'||n, n+10, n, n+20,
         });
         final watch = Stopwatch()..start();
         bundle.runRecoverableWrite((libTx, tx) {
-          libTx.execute("INSERT INTO works(id,title) VALUES ('w','新标题')", [], {
-            'works',
-          });
+          libTx.execute("INSERT INTO works(id,title) VALUES ('w','新标题')", [], {'works'});
           const tables = {'playback_records'};
-          tx.execute(
-            "DELETE FROM playback_records WHERE id LIKE 'remove%'",
-            [],
-            tables,
-          );
+          tx.execute("DELETE FROM playback_records WHERE id LIKE 'remove%'", [], tables);
           tx.execute(
             'UPDATE playback_records SET position_seconds=position_seconds+7, '
             'episode_number=NULL, canonical_key=NULL, deleted_at_ms=NULL',
@@ -48,32 +41,16 @@ SELECT ?||n, 'w', 'e'||n, 'v'||n, n, 'key'||n, '分集'||n, n+10, n, n+20,
             tables,
           );
           tx.execute(insert, [total, 'add'], tables);
-          tx.execute(
-            "UPDATE sync_meta SET meta_value=X'0009A2FF' WHERE meta_key='probe'",
-            [],
-            {'sync_meta'},
-          );
-          tx.execute(
-            "INSERT INTO sync_meta VALUES ('other', X'FF00', 45)",
-            [],
-            {'sync_meta'},
-          );
+          tx.execute("UPDATE sync_meta SET meta_value=X'0009A2FF' WHERE meta_key='probe'", [], {'sync_meta'});
+          tx.execute("INSERT INTO sync_meta VALUES ('other', X'FF00', 45)", [], {'sync_meta'});
         });
         watch.stop();
         if (i > 0) samples.add(watch.elapsedMicroseconds);
         await bundle.close();
         bundle = await KonataDatabaseBundle.openFromStorageRoot(paths);
         expect(bundle.isCacheOpen, isFalse);
-        expect(
-          bundle.library.engine.select('SELECT * FROM konata_pair_decision'),
-          isEmpty,
-        );
-        expect(
-          bundle.library.engine
-              .select('SELECT title FROM works')
-              .single['title'],
-          '新标题',
-        );
+        expect(bundle.library.engine.select('SELECT * FROM konata_pair_decision'), isEmpty);
+        expect(bundle.library.engine.select('SELECT title FROM works').single['title'], '新标题');
         final rows = bundle.userState.engine.select(
           'SELECT id,episode_id,variant_id,episode_number,canonical_key,episode_title,'
           'position_seconds,deleted_at_ms FROM playback_records',
@@ -81,32 +58,12 @@ SELECT ?||n, 'w', 'e'||n, 'v'||n, n, 'key'||n, '分集'||n, n+10, n, n+20,
         expect(rows, hasLength(2 * total));
         final records = {for (final row in rows.rows) row[0]: row};
         for (var n = 1; n <= total; n++) {
-          expect(records['add$n'], [
-            'add$n',
-            'e$n',
-            'v$n',
-            n,
-            'key$n',
-            '分集$n',
-            n,
-            n % 13 == 0 ? 50 : null,
-          ]);
-          expect(records['update$n'], [
-            'update$n',
-            'e$n',
-            'v$n',
-            null,
-            null,
-            '分集$n',
-            n + 7,
-            null,
-          ]);
+          expect(records['add$n'], ['add$n', 'e$n', 'v$n', n, 'key$n', '分集$n', n, n % 13 == 0 ? 50 : null]);
+          expect(records['update$n'], ['update$n', 'e$n', 'v$n', null, null, '分集$n', n + 7, null]);
         }
         expect(
           bundle.userState.engine
-              .select(
-                'SELECT meta_key,hex(meta_value),updated_at_ms FROM sync_meta ORDER BY meta_key',
-              )
+              .select('SELECT meta_key,hex(meta_value),updated_at_ms FROM sync_meta ORDER BY meta_key')
               .rows,
           [
             ['other', 'FF00', 45],

@@ -16,8 +16,7 @@ void main() {
   const key = 'paint';
   final digest = PhotosStorage.shortDigest(key);
   final bytes = Uint8List.fromList([9, 8, 7]);
-  Future<Uint8List?> read() =>
-      store.readArtwork(workId: owner, subfolder: sub, cacheKey: key);
+  Future<Uint8List?> read() => store.readArtwork(workId: owner, subfolder: sub, cacheKey: key);
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('konata-art-');
@@ -30,13 +29,7 @@ void main() {
   });
 
   test('磁盘读取只命中已发布的完整文件，排除临时、备份与同前缀文件', () async {
-    for (final suffix in [
-      '.jpg.part.99',
-      '.png.bak.2',
-      '-copy.jpg',
-      'another.webp',
-      '.txt',
-    ]) {
+    for (final suffix in ['.jpg.part.99', '.png.bak.2', '-copy.jpg', 'another.webp', '.txt']) {
       File(p.join(folder.path, '$digest$suffix')).writeAsBytesSync([1]);
     }
     expect(await read(), isNull);
@@ -45,10 +38,8 @@ void main() {
   });
 
   test('同一缓存键换格式时优先读取最近完整图片，目录重开也保持一致', () async {
-    final older = File(p.join(folder.path, '$digest.jpg'))
-      ..writeAsBytesSync([1]);
-    final newer = File(p.join(folder.path, '$digest.png'))
-      ..writeAsBytesSync([2]);
+    final older = File(p.join(folder.path, '$digest.jpg'))..writeAsBytesSync([1]);
+    final newer = File(p.join(folder.path, '$digest.png'))..writeAsBytesSync([2]);
     older.setLastModifiedSync(DateTime.utc(2015));
     newer.setLastModifiedSync(DateTime.utc(2022));
     expect(await read(), [2]);
@@ -59,29 +50,13 @@ void main() {
   });
 
   test('缓存扩展名须为单一图片格式，不能改变作品子目录', () async {
-    for (final ext in [
-      'png/../unexpected.jpg',
-      '../x.png',
-      r'png\child.jpg',
-      '.png.part.123',
-    ]) {
+    for (final ext in ['png/../unexpected.jpg', '../x.png', r'png\child.jpg', '.png.part.123']) {
       await expectLater(
-        store.writeArtwork(
-          workId: owner,
-          subfolder: sub,
-          cacheKey: key,
-          bytes: bytes,
-          extension: ext,
-        ),
+        store.writeArtwork(workId: owner, subfolder: sub, cacheKey: key, bytes: bytes, extension: ext),
         throwsArgumentError,
       );
       await expectLater(
-        store.saveCustomArtwork(
-          workId: owner,
-          subfolder: sub,
-          bytes: bytes,
-          extension: ext,
-        ),
+        store.saveCustomArtwork(workId: owner, subfolder: sub, bytes: bytes, extension: ext),
         throwsArgumentError,
       );
     }
@@ -90,24 +65,9 @@ void main() {
 
   test('图片内存键按作品、子目录及远程键分别隔离', () async {
     final cache = ArtworkDiskCache(photosStorage: store);
-    await cache.write(
-      'tag|thumbnails|asset',
-      bytes,
-      owner: owner,
-      subfolder: sub,
-    );
-    expect(
-      await cache.read(
-        'asset',
-        owner: 'media|posters|tag',
-        subfolder: PhotoSubfolder.thumbnails,
-      ),
-      isNull,
-    );
-    expect(
-      await cache.read('tag|thumbnails|asset', owner: owner, subfolder: sub),
-      bytes,
-    );
+    await cache.write('tag|thumbnails|asset', bytes, owner: owner, subfolder: sub);
+    expect(await cache.read('asset', owner: 'media|posters|tag', subfolder: PhotoSubfolder.thumbnails), isNull);
+    expect(await cache.read('tag|thumbnails|asset', owner: owner, subfolder: sub), bytes);
   });
 
   test('小片段不会连带保留大缓冲区，超预算写入不驱逐无关热点', () async {
@@ -115,10 +75,7 @@ void main() {
     final full = Uint8List(1024 * 1024)..setAll(42, bytes);
     await cache.write('small', Uint8List.sublistView(full, 42, 45));
     final cached = await cache.read('small');
-    expect(
-      cached!.buffer.lengthInBytes,
-      lessThanOrEqualTo(cache.currentMemoryBytes),
-    );
+    expect(cached!.buffer.lengthInBytes, lessThanOrEqualTo(cache.currentMemoryBytes));
     await cache.write('large', Uint8List(4096));
     expect(await cache.read('small'), bytes);
     expect(await cache.read('large'), isNull);
@@ -167,21 +124,13 @@ void main() {
     await request.write(key, bytes, owner: owner, subfolder: sub);
     expect(await read(), isNull);
     await request.write(key, bytes, owner: 'other', subfolder: sub);
-    await request.write(
-      key,
-      bytes,
-      owner: owner,
-      subfolder: PhotoSubfolder.thumbnails,
-    );
+    await request.write(key, bytes, owner: owner, subfolder: PhotoSubfolder.thumbnails);
     expect(cache.memoryEntryCount, 2);
     await store.deleteWorkPhotos('removed');
     await request.write(key, bytes, owner: 'removed', subfolder: sub);
     expect(await cache.read(key, owner: 'removed', subfolder: sub), isNull);
     expect(await cache.read(key, owner: 'other', subfolder: sub), bytes);
-    expect(
-      await cache.read(key, owner: owner, subfolder: PhotoSubfolder.thumbnails),
-      bytes,
-    );
+    expect(await cache.read(key, owner: owner, subfolder: PhotoSubfolder.thumbnails), bytes);
   });
 
   test('按目录勾选清理只让目标分类的旧请求失效', () async {
@@ -189,10 +138,7 @@ void main() {
     await cache.write(key, bytes, owner: owner, subfolder: sub);
     await cache.write(key, bytes, owner: 'peer', subfolder: sub);
     final request = cache.captureRequestScope();
-    await store.clearSelectedCategories(
-      {PhotoStorageCategory.posters},
-      workDirKeys: {p.basename(folder.parent.path)},
-    );
+    await store.clearSelectedCategories({PhotoStorageCategory.posters}, workDirKeys: {p.basename(folder.parent.path)});
     await request.write(key, bytes, owner: owner, subfolder: sub);
     expect(await read(), isNull);
     expect(await request.read(key, owner: 'peer', subfolder: sub), bytes);
@@ -229,10 +175,7 @@ void main() {
     await cache.write(path, bytes, owner: owner, subfolder: sub, quality: 2);
     cache.clearMemoryCache();
     expect(await cache.read(path, owner: owner, subfolder: sub), bytes);
-    expect(
-      await cache.read(path, owner: owner, subfolder: sub, minimumQuality: 2),
-      bytes,
-    );
+    expect(await cache.read(path, owner: owner, subfolder: sub, minimumQuality: 2), bytes);
   });
 
   test('清理发生在异步定位目录期间，旧任务不能再次发布', () async {

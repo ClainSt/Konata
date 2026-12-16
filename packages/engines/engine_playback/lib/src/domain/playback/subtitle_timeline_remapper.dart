@@ -41,16 +41,13 @@ class SubtitleTimelineTransform {
   final double reactionCompensationSeconds;
 
   /// 生效的反应补偿（暂停对齐态严格为 `0.0`）。
-  double get effectiveReactionCompensation =>
-      isPausedAlignment ? 0.0 : reactionCompensationSeconds;
+  double get effectiveReactionCompensation => isPausedAlignment ? 0.0 : reactionCompensationSeconds;
 
   /// 生效的总平移量 $d$（秒）。
-  double get effectiveOffsetSeconds =>
-      offsetSeconds + effectiveReactionCompensation;
+  double get effectiveOffsetSeconds => offsetSeconds + effectiveReactionCompensation;
 
   /// 是否为恒等变换（`k == 1` 且 `d == 0`）。
-  bool get isIdentity =>
-      (rateScale - 1.0).abs() < 1e-9 && effectiveOffsetSeconds.abs() < 1e-9;
+  bool get isIdentity => (rateScale - 1.0).abs() < 1e-9 && effectiveOffsetSeconds.abs() < 1e-9;
 
   /// 将原始绝对时间（秒）映射为目标绝对时间（秒），保证结果非负。
   double mapSeconds(double originalSeconds) {
@@ -82,25 +79,19 @@ class SubtitleTimelineTransform {
 class SubtitleTimelineRemapper {
   SubtitleTimelineRemapper._();
 
-  static final RegExp _assTimeRegex = RegExp(
-    r'^(\d+):(\d{2}):(\d{2})\.(\d{2})$',
-  );
+  static final RegExp _assTimeRegex = RegExp(r'^(\d+):(\d{2}):(\d{2})\.(\d{2})$');
   static final RegExp _srtCueRegex = RegExp(
     r'^(\d{1,2}):(\d{2}):(\d{2})[,.](\d{3})(\s*-->\s*)(\d{1,2}):(\d{2}):(\d{2})[,.](\d{3})(.*)$',
   );
   static final RegExp _vttCueRegex = RegExp(
     r'^((?:\d{1,2}:)?\d{2}:\d{2}\.\d{3})(\s*-->\s*)((?:\d{1,2}:)?\d{2}:\d{2}\.\d{3})(.*)$',
   );
-  static final RegExp _vttInlineTimeRegex = RegExp(
-    r'<((?:\d{1,2}:)?\d{2}:\d{2}\.\d{3})>',
-  );
+  static final RegExp _vttInlineTimeRegex = RegExp(r'<((?:\d{1,2}:)?\d{2}:\d{2}\.\d{3})>');
   static final RegExp _assOverrideBlockRegex = RegExp(r'\{([^}]*)\}');
   static final RegExp _fade7Regex = RegExp(
     r'\\fade\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*\)',
   );
-  static final RegExp _fad2Regex = RegExp(
-    r'\\fad\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)',
-  );
+  static final RegExp _fad2Regex = RegExp(r'\\fad\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)');
   static final RegExp _move6Regex = RegExp(
     r'\\move\(\s*([^,]+)\s*,\s*([^,]+)\s*,\s*([^,]+)\s*,\s*([^,]+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*\)',
   );
@@ -152,9 +143,7 @@ class SubtitleTimelineRemapper {
     };
   }
 
-  static ({int startIdx, int endIdx, int textIdx}) _parseAssEventsFormat(
-    String formatLine,
-  ) {
+  static ({int startIdx, int endIdx, int textIdx}) _parseAssEventsFormat(String formatLine) {
     final colonIdx = formatLine.indexOf(':');
     if (colonIdx < 0) {
       return (startIdx: 1, endIdx: 2, textIdx: 9);
@@ -173,10 +162,7 @@ class SubtitleTimelineRemapper {
     return (startIdx: startIdx, endIdx: endIdx, textIdx: textIdx);
   }
 
-  static String _remapAss(
-    String content,
-    SubtitleTimelineTransform transform,
-  ) {
+  static String _remapAss(String content, SubtitleTimelineTransform transform) {
     final usesCrlf = content.contains('\r\n');
     final lines = content.split(RegExp(r'\r?\n'));
     final scaleChanged = (transform.rateScale - 1.0).abs() >= 1e-9;
@@ -242,17 +228,11 @@ class SubtitleTimelineRemapper {
         continue;
       }
 
-      final unclampedStart =
-          transform.rateScale * startSec + transform.effectiveOffsetSeconds;
+      final unclampedStart = transform.rateScale * startSec + transform.effectiveOffsetSeconds;
       final mappedStart = transform.mapSeconds(startSec);
       final mappedEnd = math.max(mappedStart, transform.mapSeconds(endSec));
-      final clippedHeadMs = (unclampedStart < 0.0 && mappedEnd > 0.0)
-          ? (-unclampedStart * 1000.0).round()
-          : 0;
-      final mappedDurationMs = math.max(
-        0,
-        ((mappedEnd - mappedStart) * 1000.0).round(),
-      );
+      final clippedHeadMs = (unclampedStart < 0.0 && mappedEnd > 0.0) ? (-unclampedStart * 1000.0).round() : 0;
+      final mappedDurationMs = math.max(0, ((mappedEnd - mappedStart) * 1000.0).round());
 
       final startLeadingSpace = fields[startIdx].startsWith(' ') ? ' ' : '';
       final endLeadingSpace = fields[endIdx].startsWith(' ') ? ' ' : '';
@@ -305,31 +285,19 @@ class SubtitleTimelineRemapper {
         final scaledT1 = transform.scaleDurationMs(int.parse(m.group(1)!));
         final scaledT2 = transform.scaleDurationMs(int.parse(m.group(2)!));
         final t1 = math.max(0, scaledT1 - clippedHeadMs);
-        final t2 = (clippedHeadMs > 0 && mappedDurationMs != null)
-            ? math.min(scaledT2, mappedDurationMs)
-            : scaledT2;
+        final t2 = (clippedHeadMs > 0 && mappedDurationMs != null) ? math.min(scaledT2, mappedDurationMs) : scaledT2;
         return '\\fad($t1,$t2)';
       });
 
       // 3. \move(x1,y1,x2,y2,t1,t2)：保留坐标，缩放起止时间并扣除头部跨零截断偏移。
       inner = inner.replaceAllMapped(_move6Regex, (m) {
-        final t1 = math.max(
-          0,
-          transform.scaleDurationMs(int.parse(m.group(5)!)) - clippedHeadMs,
-        );
-        final t2 = math.max(
-          0,
-          transform.scaleDurationMs(int.parse(m.group(6)!)) - clippedHeadMs,
-        );
+        final t1 = math.max(0, transform.scaleDurationMs(int.parse(m.group(5)!)) - clippedHeadMs);
+        final t2 = math.max(0, transform.scaleDurationMs(int.parse(m.group(6)!)) - clippedHeadMs);
         return '\\move(${m.group(1)!.trim()},${m.group(2)!.trim()},${m.group(3)!.trim()},${m.group(4)!.trim()},$t1,$t2)';
       });
 
       // 4. \t([t1,t2,[accel,]]modifiers)：支持嵌套括号，保留 accel 原值并扣除头部跨零截断偏移。
-      inner = _remapAssTransformTags(
-        inner,
-        transform,
-        clippedHeadMs: clippedHeadMs,
-      );
+      inner = _remapAssTransformTags(inner, transform, clippedHeadMs: clippedHeadMs);
 
       // 5. 卡拉 OK \k / \kf / \ko / \K 厘秒累计边界差分（同步扣除头部跨零截断厘秒）。
       inner = inner.replaceAllMapped(_karaokeRegex, (m) {
@@ -339,10 +307,7 @@ class SubtitleTimelineRemapper {
           return '\\$tag$origCs';
         }
         cumulativeOriginalCs += origCs;
-        final nextMappedCumulative = math.max(
-          0,
-          (cumulativeOriginalCs * transform.rateScale).round() - clippedHeadCs,
-        );
+        final nextMappedCumulative = math.max(0, (cumulativeOriginalCs * transform.rateScale).round() - clippedHeadCs);
         final deltaCs = math.max(0, nextMappedCumulative - cumulativeMappedCs);
         cumulativeMappedCs = nextMappedCumulative;
         return '\\$tag$deltaCs';
@@ -352,11 +317,7 @@ class SubtitleTimelineRemapper {
     });
   }
 
-  static String _remapAssTransformTags(
-    String inner,
-    SubtitleTimelineTransform transform, {
-    int clippedHeadMs = 0,
-  }) {
+  static String _remapAssTransformTags(String inner, SubtitleTimelineTransform transform, {int clippedHeadMs = 0}) {
     final out = StringBuffer();
     var i = 0;
     while (i < inner.length) {
@@ -375,9 +336,7 @@ class SubtitleTimelineRemapper {
         }
         if (depth == 0) {
           final argsStr = inner.substring(i + 3, j - 1);
-          out.write(
-            '\\t(${_remapSingleTransformArgs(argsStr, transform, clippedHeadMs: clippedHeadMs)})',
-          );
+          out.write('\\t(${_remapSingleTransformArgs(argsStr, transform, clippedHeadMs: clippedHeadMs)})');
           i = j;
           continue;
         }
@@ -432,10 +391,7 @@ class SubtitleTimelineRemapper {
     return result;
   }
 
-  static String _remapSrt(
-    String content,
-    SubtitleTimelineTransform transform,
-  ) {
+  static String _remapSrt(String content, SubtitleTimelineTransform transform) {
     final usesCrlf = content.contains('\r\n');
     final lines = content.split(RegExp(r'\r?\n'));
     final out = <String>[];
@@ -459,17 +415,12 @@ class SubtitleTimelineRemapper {
       );
       final mappedStart = transform.mapSeconds(startSec);
       final mappedEnd = math.max(mappedStart, transform.mapSeconds(endSec));
-      out.add(
-        '${_formatSrtTimeSeconds(mappedStart)}${m.group(5)}${_formatSrtTimeSeconds(mappedEnd)}${m.group(10)}',
-      );
+      out.add('${_formatSrtTimeSeconds(mappedStart)}${m.group(5)}${_formatSrtTimeSeconds(mappedEnd)}${m.group(10)}');
     }
     return out.join(usesCrlf ? '\r\n' : '\n');
   }
 
-  static String _remapVtt(
-    String content,
-    SubtitleTimelineTransform transform,
-  ) {
+  static String _remapVtt(String content, SubtitleTimelineTransform transform) {
     final usesCrlf = content.contains('\r\n');
     final lines = content.split(RegExp(r'\r?\n'));
     final out = <String>[];
@@ -557,10 +508,7 @@ class SubtitleTimelineRemapper {
     return _hmsMsToSeconds(hour, min, sec, ms);
   }
 
-  static String _formatVttTimeSeconds(
-    double seconds, {
-    required bool forceHours,
-  }) {
+  static String _formatVttTimeSeconds(double seconds, {required bool forceHours}) {
     final totalMs = math.max(0, (seconds * 1000.0).round());
     final ms = totalMs % 1000;
     final totalSec = totalMs ~/ 1000;

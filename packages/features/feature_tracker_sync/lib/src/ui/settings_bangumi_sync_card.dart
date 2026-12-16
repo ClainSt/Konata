@@ -24,15 +24,11 @@ class SettingsBangumiSyncCard extends ConsumerStatefulWidget {
   final UrlOpenerPort? urlOpener;
 
   @override
-  ConsumerState<SettingsBangumiSyncCard> createState() =>
-      _SettingsBangumiSyncCardState();
+  ConsumerState<SettingsBangumiSyncCard> createState() => _SettingsBangumiSyncCardState();
 }
 
-class _SettingsBangumiSyncCardState
-    extends ConsumerState<SettingsBangumiSyncCard> {
-  static final Uri _bangumiTokenPageUri = Uri.parse(
-    'https://next.bgm.tv/demo/access-token',
-  );
+class _SettingsBangumiSyncCardState extends ConsumerState<SettingsBangumiSyncCard> {
+  static final Uri _bangumiTokenPageUri = Uri.parse('https://next.bgm.tv/demo/access-token');
 
   final TextEditingController _patController = TextEditingController();
   final TextEditingController _localAppController = TextEditingController();
@@ -44,12 +40,9 @@ class _SettingsBangumiSyncCardState
   String? _inlineFeedback;
   bool _inlineIsError = false;
 
-  TrackerSyncCoordinator get _coordinator =>
-      widget.coordinator ?? ref.read(trackerSyncCoordinatorProvider);
+  TrackerSyncCoordinator get _coordinator => widget.coordinator ?? ref.read(trackerSyncCoordinatorProvider);
 
-  UrlOpenerPort get _urlOpener =>
-      widget.urlOpener ??
-      ref.read(featureTrackerSyncDependenciesProvider).urlOpener;
+  UrlOpenerPort get _urlOpener => widget.urlOpener ?? ref.read(featureTrackerSyncDependenciesProvider).urlOpener;
 
   @override
   void dispose() {
@@ -143,9 +136,7 @@ class _SettingsBangumiSyncCardState
       _inlineIsError = false;
     });
     try {
-      final profile = retry
-          ? await coordinator.confirmOAuthAuthorization()
-          : await coordinator.signInWithOAuth();
+      final profile = retry ? await coordinator.confirmOAuthAuthorization() : await coordinator.signInWithOAuth();
       if (!mounted) return;
       setState(() {
         _inlineFeedback = '已登录：${profile.nickname} (@${profile.username})';
@@ -158,9 +149,7 @@ class _SettingsBangumiSyncCardState
           BangumiAuthException e => e.message,
           BangumiApiException e =>
             e.retryable
-                ? (e.statusCode == null
-                      ? '账号验证网络超时或连接失败，授权已保留。请稍后重试。'
-                      : '账号验证暂不可用（HTTP ${e.statusCode}），授权已保留。请稍后重试。')
+                ? (e.statusCode == null ? '账号验证网络超时或连接失败，授权已保留。请稍后重试。' : '账号验证暂不可用（HTTP ${e.statusCode}），授权已保留。请稍后重试。')
                 : '账号验证失败，请重新授权。',
           _ => 'Bangumi 登录未完成，请重试。',
         };
@@ -220,16 +209,13 @@ class _SettingsBangumiSyncCardState
       _inlineIsError = false;
     });
     try {
-      final flushed = await _coordinator.flushDueQueue(
-        includeBackoffScheduled: true,
-      );
+      final flushed = await _coordinator.flushDueQueue(includeBackoffScheduled: true);
       if (!mounted) {
         return;
       }
       if (_coordinator.authInvalid) {
         setState(() {
-          _inlineFeedback =
-              _coordinator.authErrorMessage ?? 'Bangumi PAT 已失效，请重新绑定';
+          _inlineFeedback = _coordinator.authErrorMessage ?? 'Bangumi PAT 已失效，请重新绑定';
           _inlineIsError = true;
         });
       } else {
@@ -259,10 +245,7 @@ class _SettingsBangumiSyncCardState
     }
   }
 
-  Future<void> _onSyncAll([
-    Map<WorkId, int>? selected,
-    bool checkEveryEpisode = false,
-  ]) async {
+  Future<void> _onSyncAll([Map<WorkId, int>? selected, bool checkEveryEpisode = false]) async {
     setState(() {
       _isWorking = true;
       _startingSync = true;
@@ -272,10 +255,7 @@ class _SettingsBangumiSyncCardState
     });
     try {
       if (selected == null) {
-        await _coordinator.syncAllLibraryWorks(
-          ignoreManualGuard: true,
-          checkEveryEpisode: checkEveryEpisode,
-        );
+        await _coordinator.syncAllLibraryWorks(ignoreManualGuard: true, checkEveryEpisode: checkEveryEpisode);
       } else {
         await _coordinator.syncSelectedWorks(selected);
       }
@@ -299,11 +279,7 @@ class _SettingsBangumiSyncCardState
   Future<void> _openTokenHelpPage() async {
     final opened = await _urlOpener.openExternalUrl(_bangumiTokenPageUri);
     if (!opened && mounted) {
-      showKonataToast(
-        context,
-        '无法打开外部浏览器，请手动访问 next.bgm.tv/demo/access-token',
-        isError: true,
-      );
+      showKonataToast(context, '无法打开外部浏览器，请手动访问 next.bgm.tv/demo/access-token', isError: true);
     }
   }
 
@@ -317,9 +293,7 @@ class _SettingsBangumiSyncCardState
       builder: (context, _) {
         final cfg = coordinator.config;
         final isBusy = _isWorking || coordinator.isBusy;
-        final progress =
-            coordinator.progress ??
-            (_startingSync ? const BangumiSyncProgress() : null);
+        final progress = coordinator.progress ?? (_startingSync ? const BangumiSyncProgress() : null);
         final failed = coordinator.lastReport?.failedSubjects;
         final pendingTotal = coordinator.pendingCount;
         final pausedCount = coordinator.pausedPendingCount;
@@ -366,12 +340,8 @@ class _SettingsBangumiSyncCardState
                     compact: true,
                     onPressed: isBusy ? null : coordinator.reload,
                   ),
-                if (coordinator.localOAuthSetupRequired ||
-                    _editingLocalApp) ...[
-                  Text(
-                    '开发验收模式：请先配置本机应用凭据。仅保存在本机，不参与同步。',
-                    style: TextStyle(color: tokens.textSecondary, fontSize: 12),
-                  ),
+                if (coordinator.localOAuthSetupRequired || _editingLocalApp) ...[
+                  Text('开发验收模式：请先配置本机应用凭据。仅保存在本机，不参与同步。', style: TextStyle(color: tokens.textSecondary, fontSize: 12)),
                   const SizedBox(height: 8),
                   KonataSoftTextField(
                     controller: _localAppController,
@@ -401,25 +371,17 @@ class _SettingsBangumiSyncCardState
                   KonataPillButton.ghost(
                     label: '修改本机应用配置',
                     compact: true,
-                    onPressed: isBusy
-                        ? null
-                        : () => setState(() => _editingLocalApp = true),
+                    onPressed: isBusy ? null : () => setState(() => _editingLocalApp = true),
                   ),
-                if (coordinator.isOAuthAuthorizing ||
-                    coordinator.isVerifyingOAuthAccount)
+                if (coordinator.isOAuthAuthorizing || coordinator.isVerifyingOAuthAccount)
                   Text(
-                    coordinator.isAwaitingOAuthBrowser
-                        ? '请在系统浏览器完成授权，然后返回 Konata。'
-                        : '正在验证 Bangumi 账号。',
+                    coordinator.isAwaitingOAuthBrowser ? '请在系统浏览器完成授权，然后返回 Konata。' : '正在验证 Bangumi 账号。',
                     style: TextStyle(color: tokens.textSecondary, fontSize: 12),
                   ),
                 if (coordinator.hasPendingOAuth &&
                     !coordinator.isOAuthAuthorizing &&
                     !coordinator.isVerifyingOAuthAccount)
-                  Text(
-                    '授权已保存，等待验证账号。',
-                    style: TextStyle(color: tokens.textSecondary, fontSize: 12),
-                  ),
+                  Text('授权已保存，等待验证账号。', style: TextStyle(color: tokens.textSecondary, fontSize: 12)),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -442,12 +404,9 @@ class _SettingsBangumiSyncCardState
                         compact: true,
                         onPressed: isBusy ? null : _onDiscardPending,
                       ),
-                    ] else if (!coordinator.hasOAuthSession ||
-                        coordinator.authInvalid)
+                    ] else if (!coordinator.hasOAuthSession || coordinator.authInvalid)
                       KonataPillButton.primary(
-                        label: coordinator.authInvalid
-                            ? '重新登录 Bangumi'
-                            : '登录 Bangumi',
+                        label: coordinator.authInvalid ? '重新登录 Bangumi' : '登录 Bangumi',
                         icon: Icons.open_in_new_rounded,
                         compact: true,
                         onPressed:
@@ -473,9 +432,7 @@ class _SettingsBangumiSyncCardState
                     Expanded(
                       child: KonataSoftTextField(
                         controller: _patController,
-                        hintText: coordinator.hasToken
-                            ? '输入新的 Bangumi PAT 可覆盖更换'
-                            : '粘贴 Bangumi 个人访问令牌（PAT）',
+                        hintText: coordinator.hasToken ? '输入新的 Bangumi PAT 可覆盖更换' : '粘贴 Bangumi 个人访问令牌（PAT）',
                         obscureText: _obscureToken,
                         prefixIcon: Icons.vpn_key_outlined,
                       ),
@@ -515,8 +472,7 @@ class _SettingsBangumiSyncCardState
                         compact: true,
                         onPressed: isBusy ? null : coordinator.reload,
                       ),
-                    if (coordinator.hasToken ||
-                        coordinator.localCredentialUnavailable)
+                    if (coordinator.hasToken || coordinator.localCredentialUnavailable)
                       KonataPillButton.ghost(
                         label: '解绑 PAT',
                         icon: Icons.link_off_rounded,
@@ -550,9 +506,7 @@ class _SettingsBangumiSyncCardState
                       value: cfg.autoSyncOnEpisodeComplete,
                       tokens: tokens,
                       onChanged: (value) {
-                        coordinator.updateConfig(
-                          cfg.copyWith(autoSyncOnEpisodeComplete: value),
-                        );
+                        coordinator.updateConfig(cfg.copyWith(autoSyncOnEpisodeComplete: value));
                       },
                     ),
                     const SizedBox(height: 12),
@@ -562,19 +516,13 @@ class _SettingsBangumiSyncCardState
                       value: cfg.autoMarkCollectionCompleted,
                       tokens: tokens,
                       onChanged: (value) {
-                        coordinator.updateConfig(
-                          cfg.copyWith(autoMarkCollectionCompleted: value),
-                        );
+                        coordinator.updateConfig(cfg.copyWith(autoMarkCollectionCompleted: value));
                       },
                     ),
                     const SizedBox(height: 16),
                     Text(
                       '同步策略模式',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: tokens.textPrimary,
-                      ),
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: tokens.textPrimary),
                     ),
                     const SizedBox(height: 8),
                     KonataSegmentedCapsule<BangumiSyncMode>(
@@ -583,25 +531,15 @@ class _SettingsBangumiSyncCardState
                         coordinator.updateConfig(cfg.copyWith(syncMode: mode));
                       },
                       options: const [
-                        KonataSegmentOption(
-                          value: BangumiSyncMode.autoCompleteAndPush,
-                          label: '双向对齐',
-                        ),
-                        KonataSegmentOption(
-                          value: BangumiSyncMode.pushOnly,
-                          label: '仅推送本地',
-                        ),
+                        KonataSegmentOption(value: BangumiSyncMode.autoCompleteAndPush, label: '双向对齐'),
+                        KonataSegmentOption(value: BangumiSyncMode.pushOnly, label: '仅推送本地'),
                       ],
                     ),
-                    if (cfg.syncMode ==
-                        BangumiSyncMode.autoCompleteAndPush) ...[
+                    if (cfg.syncMode == BangumiSyncMode.autoCompleteAndPush) ...[
                       const SizedBox(height: 8),
                       Text(
                         '整部标为「看过」时补齐未标记的正片，保留本地断点。其他作品按单集进度同步。',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: tokens.textSecondary,
-                        ),
+                        style: TextStyle(fontSize: 12, color: tokens.textSecondary),
                       ),
                     ],
                   ],
@@ -618,21 +556,12 @@ class _SettingsBangumiSyncCardState
                       children: [
                         Text(
                           '待重试推送队列：$pendingTotal 条',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.textPrimary,
-                          ),
+                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: tokens.textPrimary),
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          pausedCount > 0
-                              ? '已暂停 $pausedCount 条，请检查账号、作品绑定和集号'
-                              : '离线完播事件将在恢复联网后自动补推',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: tokens.textSecondary,
-                          ),
+                          pausedCount > 0 ? '已暂停 $pausedCount 条，请检查账号、作品绑定和集号' : '离线完播事件将在恢复联网后自动补推',
+                          style: TextStyle(fontSize: 12, color: tokens.textSecondary),
                         ),
                       ],
                     ),
@@ -642,18 +571,14 @@ class _SettingsBangumiSyncCardState
                     label: '一键补推',
                     icon: Icons.send_rounded,
                     compact: true,
-                    onPressed:
-                        (isBusy ||
-                            pendingTotal == pausedCount ||
-                            coordinator.authInvalid)
+                    onPressed: (isBusy || pendingTotal == pausedCount || coordinator.authInvalid)
                         ? null
                         : _onFlushQueue,
                   ),
                 ],
               ),
               const SizedBox(height: 12),
-              if (progress != null ||
-                  (coordinator.lastReport != null && coordinator.hasToken)) ...[
+              if (progress != null || (coordinator.lastReport != null && coordinator.hasToken)) ...[
                 _SyncSummary(
                   progress: progress,
                   report: progress == null ? coordinator.lastReport : null,
@@ -684,9 +609,7 @@ class _SettingsBangumiSyncCardState
                         : '正在同步全库…',
                     icon: Icons.sync_rounded,
                     compact: true,
-                    onPressed: isBusy || !coordinator.hasToken
-                        ? null
-                        : () => _onSyncAll(),
+                    onPressed: isBusy || !coordinator.hasToken ? null : () => _onSyncAll(),
                   ),
                   if (coordinator.hasToken)
                     KonataPillButton.ghost(
@@ -700,11 +623,7 @@ class _SettingsBangumiSyncCardState
                       compact: true,
                       onPressed: isBusy
                           ? null
-                          : () => setState(
-                              () => _choices = _choices == null
-                                  ? coordinator.selectableWorks()
-                                  : null,
-                            ),
+                          : () => setState(() => _choices = _choices == null ? coordinator.selectableWorks() : null),
                     ),
                 ],
               ),
@@ -721,10 +640,7 @@ class _SettingsBangumiSyncCardState
                 const SizedBox(height: 12),
                 Text(
                   _inlineFeedback!,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: _inlineIsError ? tokens.danger : tokens.accent,
-                  ),
+                  style: TextStyle(fontSize: 12.5, color: _inlineIsError ? tokens.danger : tokens.accent),
                 ),
               ],
             ],
@@ -754,9 +670,7 @@ class _HeaderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accentPink = tokens.isDark
-        ? KonataTheme.bangumiPink
-        : KonataTheme.bangumiPinkLightTheme;
+    final accentPink = tokens.isDark ? KonataTheme.bangumiPink : KonataTheme.bangumiPinkLightTheme;
     final String badgeText;
     final Color badgeColor;
     if (authInvalid) {
@@ -766,9 +680,7 @@ class _HeaderRow extends StatelessWidget {
       badgeText = pendingTotal > 0 ? '已绑定 · 待推 $pendingTotal' : '已连接官方 API';
       badgeColor = tokens.accent;
     } else {
-      badgeText = hasPendingOAuth
-          ? '待验证'
-          : (oauthAvailable ? '未登录' : '未绑定 PAT');
+      badgeText = hasPendingOAuth ? '待验证' : (oauthAvailable ? '未登录' : '未绑定 PAT');
       badgeColor = tokens.textSecondary;
     }
 
@@ -801,11 +713,7 @@ class _HeaderRow extends StatelessWidget {
         Expanded(
           child: Text(
             'Bangumi 番组计划同步',
-            style: TextStyle(
-              fontSize: 15.5,
-              fontWeight: FontWeight.w700,
-              color: tokens.textPrimary,
-            ),
+            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: tokens.textPrimary),
           ),
         ),
         Container(
@@ -816,11 +724,7 @@ class _HeaderRow extends StatelessWidget {
           ),
           child: Text(
             badgeText,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: badgeColor,
-            ),
+            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: badgeColor),
           ),
         ),
       ],
@@ -829,11 +733,7 @@ class _HeaderRow extends StatelessWidget {
 }
 
 class _BannerBox extends StatelessWidget {
-  const _BannerBox({
-    required this.message,
-    required this.accentColor,
-    required this.tokens,
-  });
+  const _BannerBox({required this.message, required this.accentColor, required this.tokens});
 
   final String message;
   final Color accentColor;
@@ -855,14 +755,7 @@ class _BannerBox extends StatelessWidget {
           Icon(Icons.warning_amber_rounded, size: 18, color: accentColor),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              message,
-              style: TextStyle(
-                fontSize: 12.5,
-                color: tokens.textPrimary,
-                height: 1.4,
-              ),
-            ),
+            child: Text(message, style: TextStyle(fontSize: 12.5, color: tokens.textPrimary, height: 1.4)),
           ),
         ],
       ),
@@ -871,12 +764,7 @@ class _BannerBox extends StatelessWidget {
 }
 
 class _ProfileBanner extends StatelessWidget {
-  const _ProfileBanner({
-    required this.profile,
-    required this.lastSyncMs,
-    required this.progress,
-    required this.tokens,
-  });
+  const _ProfileBanner({required this.profile, required this.lastSyncMs, required this.progress, required this.tokens});
 
   final BangumiUserProfile profile;
   final int? lastSyncMs;
@@ -911,16 +799,9 @@ class _ProfileBanner extends StatelessWidget {
               children: [
                 Text(
                   '${profile.nickname} (@${profile.username})',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.textPrimary,
-                  ),
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: tokens.textPrimary),
                 ),
-                Text(
-                  lastText,
-                  style: TextStyle(fontSize: 11.5, color: tokens.textSecondary),
-                ),
+                Text(lastText, style: TextStyle(fontSize: 11.5, color: tokens.textSecondary)),
               ],
             ),
           ),
@@ -930,10 +811,7 @@ class _ProfileBanner extends StatelessWidget {
   }
 
   static String _formatTimestamp(int utcMs) {
-    final local = DateTime.fromMillisecondsSinceEpoch(
-      utcMs,
-      isUtc: true,
-    ).toLocal();
+    final local = DateTime.fromMillisecondsSinceEpoch(utcMs, isUtc: true).toLocal();
     final m = local.month.toString().padLeft(2, '0');
     final d = local.day.toString().padLeft(2, '0');
     final hh = local.hour.toString().padLeft(2, '0');
@@ -967,17 +845,10 @@ class _SwitchRow extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.textPrimary,
-                ),
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: tokens.textPrimary),
               ),
               const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: TextStyle(fontSize: 12, color: tokens.textSecondary),
-              ),
+              Text(subtitle, style: TextStyle(fontSize: 12, color: tokens.textSecondary)),
             ],
           ),
         ),
@@ -990,11 +861,7 @@ class _SwitchRow extends StatelessWidget {
 
 /// 与协调器共享进度，离开设置页再返回也能看到正在执行的任务。
 class _SyncSummary extends StatefulWidget {
-  const _SyncSummary({
-    required this.progress,
-    required this.report,
-    required this.tokens,
-  });
+  const _SyncSummary({required this.progress, required this.report, required this.tokens});
   final BangumiSyncProgress? progress;
   final BangumiLibrarySyncReport? report;
   final KonataPalette tokens;
@@ -1013,8 +880,7 @@ class _SyncSummaryState extends State<_SyncSummary> {
     final done = progress?.processed ?? 0;
     final synced = progress?.synced ?? report?.syncedWorks ?? 0;
     final skipped = progress?.skipped ?? report?.skippedWorks ?? 0;
-    final noProgress =
-        progress?.noProgressCount ?? report?.noProgressCount ?? 0;
+    final noProgress = progress?.noProgressCount ?? report?.noProgressCount ?? 0;
     final failed = progress?.failed ?? report?.failedWorks ?? 0;
     final errors = report?.errorMessages ?? const <String>[];
     final ratio = total == null
@@ -1036,16 +902,9 @@ class _SyncSummaryState extends State<_SyncSummary> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: tokens.softFill,
-        borderRadius: BorderRadius.circular(12),
-      ),
+      decoration: BoxDecoration(color: tokens.softFill, borderRadius: BorderRadius.circular(12)),
       child: DefaultTextStyle(
-        style: TextStyle(
-          fontSize: 12.5,
-          height: 1.5,
-          color: tokens.textSecondary,
-        ),
+        style: TextStyle(fontSize: 12.5, height: 1.5, color: tokens.textSecondary),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1054,9 +913,7 @@ class _SyncSummaryState extends State<_SyncSummary> {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: failed > 0 || errors.isNotEmpty
-                    ? tokens.danger
-                    : tokens.textPrimary,
+                color: failed > 0 || errors.isNotEmpty ? tokens.danger : tokens.textPrimary,
               ),
             ),
             if (progress != null) ...[
@@ -1072,11 +929,7 @@ class _SyncSummaryState extends State<_SyncSummary> {
               ),
               const SizedBox(height: 8),
               if (progress.active.isNotEmpty)
-                Text(
-                  '正在同步  ${progress.active.join("、")}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                Text('正在同步  ${progress.active.join("、")}', maxLines: 2, overflow: TextOverflow.ellipsis),
             ],
             if (total != null || report != null) ...[
               Text('成功 $synced 部  ·  跳过 $skipped 部  ·  失败 $failed 部'),
@@ -1093,15 +946,10 @@ class _SyncSummaryState extends State<_SyncSummary> {
               Text(
                 '收藏清单 ${report.collectionPages} 页  ·  用时 ${(report.collectionDuration!.inMilliseconds / 1000).toStringAsFixed(1)} 秒',
               ),
-              if (report.unresolvedSubjects > 0)
-                Text('清单未覆盖 ${report.unresolvedSubjects} 个条目，按作品核对进度。'),
+              if (report.unresolvedSubjects > 0) Text('清单未覆盖 ${report.unresolvedSubjects} 个条目，按作品核对进度。'),
             ],
             if (report != null && report.skipCounts.isNotEmpty)
-              Text(
-                report.skipCounts.entries
-                    .map((e) => '${e.key} ${e.value} 部')
-                    .join('  ·  '),
-              ),
+              Text(report.skipCounts.entries.map((e) => '${e.key} ${e.value} 部').join('  ·  ')),
             if (errors.isNotEmpty) ...[
               const SizedBox(height: 6),
               for (final error in errors.take(expanded ? errors.length : 1))

@@ -2,8 +2,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 
 import 'work.dart';
 
-export 'package:konata_contracts/konata_contracts.dart'
-    show TmdbCredentialKind;
+export 'package:konata_contracts/konata_contracts.dart' show TmdbCredentialKind;
 
 /// TMDB 搜索候选条目。
 class TmdbSearchResult {

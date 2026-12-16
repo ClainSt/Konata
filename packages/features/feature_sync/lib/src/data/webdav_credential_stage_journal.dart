@@ -40,9 +40,7 @@ final class WebDavCredentialStageJournal {
     final RandomAccessFile handle;
     try {
       final root = await _storageRoot.ensureUserdataDirPath();
-      handle = await File(
-        '$root/webdav_credential_stage.lock',
-      ).open(mode: FileMode.append);
+      handle = await File('$root/webdav_credential_stage.lock').open(mode: FileMode.append);
     } catch (error, stack) {
       Error.throwWithStackTrace(WebDavStageJournalException(error), stack);
     }
@@ -86,12 +84,7 @@ final class WebDavCredentialStageJournal {
   void _replace({required String? expected, required String? next}) {
     try {
       final snapshot = _prefs.readDeviceLocalSnapshot(_slice);
-      if (snapshot.value != expected ||
-          !_prefs.writeDeviceLocalIfUnchanged(
-            _slice,
-            next,
-            expected: snapshot.record,
-          )) {
+      if (snapshot.value != expected || !_prefs.writeDeviceLocalIfUnchanged(_slice, next, expected: snapshot.record)) {
         throw StateError('WebDAV 暂存登记已变化');
       }
     } catch (error, stack) {

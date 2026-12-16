@@ -44,8 +44,7 @@ void main() {
     expect(saved.config.password, config.password);
     final row = db.scopedPrefs.findByNamespace('sync_webdav')!;
     final key = (jsonDecode(row.payloadJson) as Map)['credentialKey'] as String;
-    File encryptedFile(String key) =>
-        File('${secrets.path}/${base64Url.encode(utf8.encode(key))}.bin');
+    File encryptedFile(String key) => File('${secrets.path}/${base64Url.encode(utf8.encode(key))}.bin');
     final file = encryptedFile(key);
     final ciphertext = await file.readAsBytes();
     expect(ciphertext, isNot(containsAll(utf8.encode(config.password))));
@@ -61,10 +60,7 @@ void main() {
       revision = error.revision;
     }
     expect(revision, isNotNull);
-    await expectLater(
-      repository.save(config.copyWith(password: '')),
-      throwsA(isA<WebDavCredentialReadException>()),
-    );
+    await expectLater(repository.save(config.copyWith(password: '')), throwsA(isA<WebDavCredentialReadException>()));
     expect(db.scopedPrefs.findByNamespace('sync_webdav'), row);
     expect(await file.readAsBytes(), damaged);
     expect(await vault.read(healthyKey), 'fixture-healthy');
@@ -82,14 +78,10 @@ void main() {
     expect(await vault.read(key), isNull);
     expect(await vault.read(healthyKey), 'fixture-healthy');
     final next = db.scopedPrefs.findByNamespace('sync_webdav')!;
-    final nextKey =
-        (jsonDecode(next.payloadJson) as Map)['credentialKey'] as String;
+    final nextKey = (jsonDecode(next.payloadJson) as Map)['credentialKey'] as String;
     expect(nextKey, isNot(key));
     expect(next.payloadJson, isNot(contains('fixture-restored')));
-    expect(
-      await encryptedFile(nextKey).readAsBytes(),
-      isNot(containsAll(utf8.encode('fixture-restored'))),
-    );
+    expect(await encryptedFile(nextKey).readAsBytes(), isNot(containsAll(utf8.encode('fixture-restored'))));
 
     // 关闭并重新打开磁盘数据库，验证生效引用不依赖进程内缓存。
     final reopened = UserStateDatabase.openFile('${root.path}/state.db');
@@ -100,11 +92,6 @@ void main() {
       storageRoot: PortableStorageRootService(overrideRootPath: root.path),
     );
     expect((await reopenedRepository.load()).password, 'fixture-restored');
-    expect(
-      await vault.readAllWithPrefix(
-        WebDavSyncConfigRepository.passwordSecretKey,
-      ),
-      {nextKey: 'fixture-restored'},
-    );
+    expect(await vault.readAllWithPrefix(WebDavSyncConfigRepository.passwordSecretKey), {nextKey: 'fixture-restored'});
   }, skip: !Platform.isWindows);
 }

@@ -7,18 +7,10 @@ import 'package:path/path.dart' as p;
 import 'source_access_error.dart';
 
 /// 本地磁盘媒体源只读网关。
-class LocalSourceGateway
-    implements
-        MediaSourceGateway,
-        ByteRangeReadableGateway,
-        FileValidatorProbeGateway {
+class LocalSourceGateway implements MediaSourceGateway, ByteRangeReadableGateway, FileValidatorProbeGateway {
   /// 创建本地磁盘网关，[rootPath] 为媒体源根目录。
   LocalSourceGateway({required String rootPath})
-    : _rootDir = Directory(
-        rootPath.trim().isEmpty
-            ? throw ArgumentError('本地媒体源目录不能为空')
-            : p.normalize(rootPath),
-      );
+    : _rootDir = Directory(rootPath.trim().isEmpty ? throw ArgumentError('本地媒体源目录不能为空') : p.normalize(rootPath));
 
   final Directory _rootDir;
 
@@ -32,9 +24,7 @@ class LocalSourceGateway
     final parts = <String>[];
     for (final part in rel.split('/')) {
       if (part.isEmpty || part == '.') continue;
-      if (part == '..' ||
-          ((Platform.isWindows || part.length == 2) &&
-              _drivePrefix.hasMatch(part))) {
+      if (part == '..' || ((Platform.isWindows || part.length == 2) && _drivePrefix.hasMatch(part))) {
         return null;
       }
       parts.add(part);
@@ -47,8 +37,7 @@ class LocalSourceGateway
 
   /// 解析媒体源内的相对路径，空路径表示根目录。
   String resolveAbsolutePath(String relativePath) {
-    return resolveWithinRoot(_rootDir.path, relativePath) ??
-        (throw ArgumentError('非法的本地媒体相对路径'));
+    return resolveWithinRoot(_rootDir.path, relativePath) ?? (throw ArgumentError('非法的本地媒体相对路径'));
   }
 
   String _toRelativePosix(String fullPath) {
@@ -99,10 +88,7 @@ class LocalSourceGateway
   }
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) async {
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) async {
     final file = File(resolveAbsolutePath(relativePath));
     if (!file.existsSync()) return null;
     final length = await file.length();
@@ -115,16 +101,11 @@ class LocalSourceGateway
   }
 
   @override
-  Future<({int? length, String? validator})> probeFileMetadata(
-    String relativePath,
-  ) async {
+  Future<({int? length, String? validator})> probeFileMetadata(String relativePath) async {
     final file = File(resolveAbsolutePath(relativePath));
     if (!file.existsSync()) return (length: null, validator: null);
     final stat = file.statSync();
-    return (
-      length: stat.size,
-      validator: 'mtime:${stat.modified.toUtc().microsecondsSinceEpoch}',
-    );
+    return (length: stat.size, validator: 'mtime:${stat.modified.toUtc().microsecondsSinceEpoch}');
   }
 
   @override
@@ -135,17 +116,11 @@ class LocalSourceGateway
   }
 
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async {
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async {
     final file = File(resolveAbsolutePath(relativePath));
     final total = await file.length();
     if (start >= total) return const Stream<List<int>>.empty();
-    final endExclusive = endInclusive != null
-        ? (endInclusive + 1).clamp(start, total)
-        : total;
+    final endExclusive = endInclusive != null ? (endInclusive + 1).clamp(start, total) : total;
     return file.openRead(start, endExclusive);
   }
 
@@ -153,18 +128,12 @@ class LocalSourceGateway
   Future<String?> testConnection() async {
     try {
       if (!_rootDir.existsSync()) {
-        return SourceAccessErrorClassifier.formatKind(
-          SourceAccessProblemKind.path,
-          MediaSourceKind.local,
-        );
+        return SourceAccessErrorClassifier.formatKind(SourceAccessProblemKind.path, MediaSourceKind.local);
       }
       await _rootDir.list(followLinks: false).take(1).toList();
       return null;
     } catch (error) {
-      return SourceAccessErrorClassifier.toChineseMessage(
-        error,
-        MediaSourceKind.local,
-      );
+      return SourceAccessErrorClassifier.toChineseMessage(error, MediaSourceKind.local);
     }
   }
 

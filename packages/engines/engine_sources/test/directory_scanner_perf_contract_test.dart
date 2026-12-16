@@ -22,10 +22,7 @@ class _TreeGateway implements MediaSourceGateway {
   }
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 262144,
-  }) async => null;
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 262144}) async => null;
 
   @override
   Future<String?> testConnection() async => null;
@@ -40,10 +37,7 @@ class _CloudTreeGateway extends _TreeGateway implements CloudDriveGateway {
   int nfoReads = 0;
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 262144,
-  }) async {
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 262144}) async {
     nfoReads++;
     throw const SourceRateLimitException(statusCode: 429, message: '云盘限流');
   }
@@ -61,38 +55,20 @@ RemoteEntry _file(String path, {String? remoteFileId}) => RemoteEntry(
 );
 
 RemoteEntry _dir(String path, {String? etag, DateTime? modifiedAt}) =>
-    RemoteEntry(
-      name: path.split('/').last,
-      relativePath: path,
-      isDirectory: true,
-      etag: etag,
-      modifiedAt: modifiedAt,
-    );
+    RemoteEntry(name: path.split('/').last, relativePath: path, isDirectory: true, etag: etag, modifiedAt: modifiedAt);
 
 void main() {
   for (final root in ['', '动画']) {
     test('直属扫描与整树快照互不污染，保留直属字幕 $root', () async {
       String path(String file) => root.isEmpty ? file : '$root/$file';
       final tree = <String, List<RemoteEntry>>{
-        root: [
-          _file(path('作品 - 01.mkv')),
-          _dir(path('Subs'), etag: '固定'),
-          _dir(path('其他'), etag: '固定'),
-        ],
-        path('Subs'): [
-          _file(path('Subs/作品 - 01.zh.ass')),
-          _dir(path('Subs/其他')),
-          _file(path('Subs/随附视频.mkv')),
-        ],
+        root: [_file(path('作品 - 01.mkv')), _dir(path('Subs'), etag: '固定'), _dir(path('其他'), etag: '固定')],
+        path('Subs'): [_file(path('Subs/作品 - 01.zh.ass')), _dir(path('Subs/其他')), _file(path('Subs/随附视频.mkv'))],
         path('其他'): [_file(path('其他/作品 - 02.mkv'))],
       };
       final gateway = _TreeGateway(tree);
       const scanner = DirectoryScanner();
-      final first = await scanner.scan(
-        gateway,
-        sourceId: '全树',
-        scanRoots: [root],
-      );
+      final first = await scanner.scan(gateway, sourceId: '全树', scanRoots: [root]);
       expect(first.files.map((f) => f.fileName), contains('作品 - 02.mkv'));
       gateway.calls.clear();
       final direct = await scanner.scan(
@@ -105,9 +81,7 @@ void main() {
       );
       expect(direct.snapshot, isNull);
       expect(direct.files.single.fileName, '作品 - 01.mkv');
-      expect(direct.files.single.externalSubtitles, [
-        path('Subs/作品 - 01.zh.ass'),
-      ]);
+      expect(direct.files.single.externalSubtitles, [path('Subs/作品 - 01.zh.ass')]);
       expect(gateway.calls, {root: 1, path('Subs'): 1});
       gateway.calls.clear();
       final ignored = await scanner.scan(
@@ -118,16 +92,8 @@ void main() {
       );
       expect(ignored.files.single.externalSubtitles, isEmpty);
       expect(gateway.calls, {root: 1});
-      final next = await scanner.scan(
-        gateway,
-        sourceId: '全树',
-        scanRoots: [root],
-        previousSnapshot: first.snapshot,
-      );
-      expect(
-        next.files.map((f) => f.relativePath),
-        first.files.map((f) => f.relativePath),
-      );
+      final next = await scanner.scan(gateway, sourceId: '全树', scanRoots: [root], previousSnapshot: first.snapshot);
+      expect(next.files.map((f) => f.relativePath), first.files.map((f) => f.relativePath));
     });
   }
   test('云盘深度优先扫描保留所有文件及稳定路径顺序', () async {
@@ -140,17 +106,9 @@ void main() {
     };
     for (final sourceId in ['', 'cloud']) {
       final gateway = _CloudTreeGateway(tree);
-      final result = await const DirectoryScanner().scan(
-        gateway,
-        sourceId: sourceId,
-      );
+      final result = await const DirectoryScanner().scan(gateway, sourceId: sourceId);
       expect(gateway.calls.keys, ['', 'b', 'b/Scans', 'a', 'a/Scans']);
-      expect(result.files.map((e) => e.relativePath), [
-        'a/01.mkv',
-        'a/Scans/01.jpg',
-        'b/01.mkv',
-        'b/Scans/01.jpg',
-      ]);
+      expect(result.files.map((e) => e.relativePath), ['a/01.mkv', 'a/Scans/01.jpg', 'b/01.mkv', 'b/Scans/01.jpg']);
       expect(result.files.first.remoteFileId, 'one');
       expect(result.scannedDirectories, 5);
     }
@@ -164,21 +122,12 @@ void main() {
       const id = '9876543210987654321';
       final tree = <String, List<RemoteEntry>>{
         '': [_dir('番剧', etag: '"版本一"')],
-        '番剧': [
-          _file('番剧/Show - 01.mkv', remoteFileId: id),
-          _file('番剧/Show - 02.mkv'),
-        ],
+        '番剧': [_file('番剧/Show - 01.mkv', remoteFileId: id), _file('番剧/Show - 02.mkv')],
       };
-      final initial = await scanner.scan(
-        _TreeGateway(tree),
-        sourceId: '云盘',
-        clockNow: now,
-      );
+      final initial = await scanner.scan(_TreeGateway(tree), sourceId: '云盘', clockNow: now);
       expect(initial.files.first.remoteFileId, id);
       expect(initial.files.last.remoteFileId, isNull);
-      final decoded = DirectoryScanSnapshot.fromJson(
-        initial.snapshot!.toJson(),
-      )!;
+      final decoded = DirectoryScanSnapshot.fromJson(initial.snapshot!.toJson())!;
       expect(decoded.nodes['番剧']!.fileEntries.first.remoteFileId, id);
       final gateway = _TreeGateway(tree);
       final incremental = await scanner.scan(
@@ -218,11 +167,7 @@ void main() {
         '番剧/Scans': <RemoteEntry>[_file('番剧/Scans/封面.jpg')],
         '番剧/无版本': <RemoteEntry>[_file('番剧/无版本/Show - 03.mkv')],
       };
-      final initial = await scanner.scan(
-        _TreeGateway(source),
-        sourceId: '库',
-        clockNow: now,
-      );
+      final initial = await scanner.scan(_TreeGateway(source), sourceId: '库', clockNow: now);
 
       source['番剧']![0] = _dir('番剧/S01', etag: '"新增"');
       source['番剧/S01'] = <RemoteEntry>[_file('番剧/S01/Show - 02.mkv')];
@@ -234,18 +179,11 @@ void main() {
         clockNow: now.add(const Duration(days: 1)),
       );
 
-      expect(
-        gateway.calls.keys,
-        unorderedEquals(<String>['', '番剧', '番剧/S01', '番剧/无版本']),
-      );
+      expect(gateway.calls.keys, unorderedEquals(<String>['', '番剧', '番剧/S01', '番剧/无版本']));
       expect(incremental.reusedDirectories, 1);
       expect(
         incremental.files.map((entry) => entry.relativePath),
-        unorderedEquals(<String>[
-          '番剧/S01/Show - 02.mkv',
-          '番剧/Scans/封面.jpg',
-          '番剧/无版本/Show - 03.mkv',
-        ]),
+        unorderedEquals(<String>['番剧/S01/Show - 02.mkv', '番剧/Scans/封面.jpg', '番剧/无版本/Show - 03.mkv']),
       );
 
       final unchanged = _TreeGateway(source);
@@ -282,9 +220,7 @@ void main() {
     test('断网后从磁盘恢复，重新列举出错分支并恢复字幕配对', () async {
       final temp = await Directory.systemTemp.createTemp('konata_scan_');
       addTearDown(() => temp.delete(recursive: true));
-      final storageRoot = PortableStorageRootService(
-        overrideRootPath: temp.path,
-      );
+      final storageRoot = PortableStorageRootService(overrideRootPath: temp.path);
       final store = DirectoryScanSnapshotStore(storageRoot: storageRoot);
       final source = MediaSourceView(
         id: SourceId('媒体源'),
@@ -307,24 +243,16 @@ void main() {
         ),
         isNot(key),
       );
-      expect(
-        DirectoryScanSnapshotStore.keyFor(source, const <String>['第一部']),
-        isNot(key),
-      );
+      expect(DirectoryScanSnapshotStore.keyFor(source, const <String>['第一部']), isNot(key));
 
       final tree = <String, List<RemoteEntry>>{
         '': <RemoteEntry>[_dir('第一部'), _dir('第二部')],
-        '第一部': <RemoteEntry>[
-          _file('第一部/Show - 01.mkv'),
-          _file('第一部/Show - 01.chs.ass'),
-        ],
+        '第一部': <RemoteEntry>[_file('第一部/Show - 01.mkv'), _file('第一部/Show - 01.chs.ass')],
         '第二部': <RemoteEntry>[_file('第二部/Other - 01.mkv')],
       };
       final interrupted = _TreeGateway(
         tree,
-        failures: <String, List<Object>>{
-          '第二部': List<Object>.filled(3, const SocketException('连接已断开')),
-        },
+        failures: <String, List<Object>>{'第二部': List<Object>.filled(3, const SocketException('连接已断开'))},
       );
       await expectLater(
         scanner.scan(
@@ -342,11 +270,7 @@ void main() {
       expect(checkpoint, isA<DirectoryScanSnapshot>());
       expect(checkpoint!.isComplete, isFalse);
       // 修改忽略范围后不能从旧断点找回已忽略的第一部，已保存的原断点仍可正常恢复。
-      final withoutFirst = DirectoryScanSnapshotStore.keyFor(
-        source,
-        const [''],
-        ignoredPaths: const ['第一部'],
-      );
+      final withoutFirst = DirectoryScanSnapshotStore.keyFor(source, const [''], ignoredPaths: const ['第一部']);
       expect(withoutFirst, isNot(key));
       expect(await reopened.load(withoutFirst), isNull);
       final changed = _TreeGateway(tree);
@@ -376,9 +300,7 @@ void main() {
       );
       expect(resumed.calls, <String, int>{'第二部': 1});
       expect(result.resumedFromCheckpoint, isTrue);
-      expect(result.files.first.externalSubtitles, <String>[
-        '第一部/Show - 01.chs.ass',
-      ]);
+      expect(result.files.first.externalSubtitles, <String>['第一部/Show - 01.chs.ass']);
       expect(result.files, hasLength(2));
       expect((await reopened.load(key))!.isComplete, isTrue);
     });
@@ -400,14 +322,11 @@ void main() {
         'B/Name.ass',
         'A/${'[Release] ' * 100}Long.ass',
       ];
-      SubtitleEpisodeProbe parser(String name, {String? relativePath}) =>
-          SubtitleEpisodeProbe(
-            season: name.contains('S2') ? 2 : 1,
-            episode: 4,
-            category: name.contains('Extra') || name == 'Name.mkv'
-                ? EpisodeCategory.extra
-                : EpisodeCategory.main,
-          );
+      SubtitleEpisodeProbe parser(String name, {String? relativePath}) => SubtitleEpisodeProbe(
+        season: name.contains('S2') ? 2 : 1,
+        episode: 4,
+        category: name.contains('Extra') || name == 'Name.mkv' ? EpisodeCategory.extra : EpisodeCategory.main,
+      );
       final batch = SubtitleBatchMatcher(
         'A',
         SubtitleMatcher.prepare(paths, episodeParser: parser),
@@ -429,11 +348,7 @@ void main() {
         );
         final actual = batch.match(video);
         expect(actual.subtitlePaths, expected.subtitlePaths, reason: video);
-        expect(
-          actual.subtitleGroupHint,
-          expected.subtitleGroupHint,
-          reason: video,
-        );
+        expect(actual.subtitleGroupHint, expected.subtitleGroupHint, reason: video);
       }
       expect(batch.match('B/Name.mkv').subtitlePaths, isEmpty);
     });
@@ -447,26 +362,14 @@ void main() {
 
       final matcher = SubtitleBatchMatcher(
         '',
-        SubtitleMatcher.prepare([
-          'Show_A.ass',
-          'Show_B.ass',
-        ], episodeParser: parser),
+        SubtitleMatcher.prepare(['Show_A.ass', 'Show_B.ass'], episodeParser: parser),
         episodeParser: parser,
       );
-      expect(matcher.match('Show.mkv').subtitlePaths, [
-        'Show_A.ass',
-        'Show_B.ass',
-      ]);
+      expect(matcher.match('Show.mkv').subtitlePaths, ['Show_A.ass', 'Show_B.ass']);
       expect(parsed, isEmpty);
-      expect(matcher.match('Show_A.mkv').subtitlePaths, [
-        'Show_A.ass',
-        'Show_B.ass',
-      ]);
+      expect(matcher.match('Show_A.mkv').subtitlePaths, ['Show_A.ass', 'Show_B.ass']);
       expect(parsed, ['Show_A.mkv', 'Show_B.ass']);
-      expect(matcher.match('Other.mkv').subtitlePaths, [
-        'Show_A.ass',
-        'Show_B.ass',
-      ]);
+      expect(matcher.match('Other.mkv').subtitlePaths, ['Show_A.ass', 'Show_B.ass']);
       expect(parsed, ['Show_A.mkv', 'Show_B.ass', 'Other.mkv', 'Show_A.ass']);
     });
 
@@ -489,44 +392,25 @@ void main() {
       ];
       final prepared = SubtitleMatcher.prepare(subs);
       for (final video in videos) {
-        final legacy = SubtitleMatcher.matchForVideo(
-          videoRelativePath: video,
-          allSubtitleRelativePaths: subs,
-        );
-        final fast = SubtitleMatcher.matchPrepared(
-          videoRelativePath: video,
-          subtitles: prepared,
-        );
+        final legacy = SubtitleMatcher.matchForVideo(videoRelativePath: video, allSubtitleRelativePaths: subs);
+        final fast = SubtitleMatcher.matchPrepared(videoRelativePath: video, subtitles: prepared);
         expect(fast.subtitlePaths, legacy.subtitlePaths, reason: video);
         expect(fast.subtitleGroupHint, legacy.subtitleGroupHint, reason: video);
       }
-      final first = SubtitleMatcher.matchPrepared(
-        videoRelativePath: videos.first,
-        subtitles: prepared,
-      );
+      final first = SubtitleMatcher.matchPrepared(videoRelativePath: videos.first, subtitles: prepared);
       expect(first.subtitlePaths.first, endsWith('.chs.ass'));
-      expect(
-        SubtitleMatcher.matchPrepared(
-          videoRelativePath: videos[1],
-          subtitles: prepared,
-        ).subtitlePaths,
-        <String>['$dir/Subs/[Nekomoe] Bocchi the Rock! - 02 [SC].ass'],
-      );
+      expect(SubtitleMatcher.matchPrepared(videoRelativePath: videos[1], subtitles: prepared).subtitlePaths, <String>[
+        '$dir/Subs/[Nekomoe] Bocchi the Rock! - 02 [SC].ass',
+      ]);
     });
 
     test('支持注入精细集号解析回调以覆盖复杂命名场景', () {
       final matched = SubtitleMatcher.matchForVideo(
         videoRelativePath: 'Show/SpecialNaming_Alpha.mkv',
-        allSubtitleRelativePaths: const <String>[
-          'Show/Subs/Track_Custom_chs.ass',
-        ],
+        allSubtitleRelativePaths: const <String>['Show/Subs/Track_Custom_chs.ass'],
         episodeParser: (fileName, {relativePath}) {
           if (fileName.contains('Alpha') || fileName.contains('Custom')) {
-            return const SubtitleEpisodeProbe(
-              category: EpisodeCategory.main,
-              season: 2,
-              episode: 9,
-            );
+            return const SubtitleEpisodeProbe(category: EpisodeCategory.main, season: 2, episode: 9);
           }
           return const SubtitleEpisodeProbe();
         },
@@ -560,13 +444,7 @@ void main() {
           '': [_dir('作品')],
         },
         failures: const {
-          '作品': [
-            SourceRateLimitException(
-              statusCode: 429,
-              message: '目录限流',
-              retryAfter: Duration(seconds: 5),
-            ),
-          ],
+          '作品': [SourceRateLimitException(statusCode: 429, message: '目录限流', retryAfter: Duration(seconds: 5))],
         },
       );
       var cancelled = false;
@@ -589,20 +467,14 @@ void main() {
     });
 
     test('已排队的请求在等待期间收到限流，冷却期间不得提前放行', () async {
-      final controller = AdaptiveScanController(
-        DirectoryScanProfile.webdav,
-        nowProvider: () => DateTime.utc(2026),
-      );
+      final controller = AdaptiveScanController(DirectoryScanProfile.webdav, nowProvider: () => DateTime.utc(2026));
       await controller.acquireSlot();
       var cancelled = false;
       final queued = controller.acquireSlot(isCancelled: () => cancelled);
       controller.recordRateLimit();
-      final cancel = Future<void>.delayed(
-        const Duration(milliseconds: 100),
-        () {
-          cancelled = true;
-        },
-      );
+      final cancel = Future<void>.delayed(const Duration(milliseconds: 100), () {
+        cancelled = true;
+      });
       await queued.timeout(const Duration(seconds: 1));
       expect(cancelled, isTrue);
       await cancel;
@@ -617,9 +489,7 @@ void main() {
             'Series/Subs/[Group] ${stem(i)}.chs.ass',
           ],
         ];
-        final videos = [
-          for (var i = 1; i <= count; i++) 'Series/${stem(i)}.mkv',
-        ];
+        final videos = [for (var i = 1; i <= count; i++) 'Series/${stem(i)}.mkv'];
         final tree = <String, List<RemoteEntry>>{
           '': [_dir('Series')],
           'Series': [_dir('Series/Subs'), ...videos.map(_file)],
@@ -627,11 +497,7 @@ void main() {
         };
         final prepared = SubtitleMatcher.prepare(subtitles);
         final reference = {
-          for (final path in videos)
-            path: SubtitleMatcher.matchPrepared(
-              videoRelativePath: path,
-              subtitles: prepared,
-            ),
+          for (final path in videos) path: SubtitleMatcher.matchPrepared(videoRelativePath: path, subtitles: prepared),
         };
         final times = <int>[];
         for (var round = 0; round <= 5; round++) {
@@ -702,9 +568,7 @@ void main() {
 
       final result = await const DirectoryScanner().scan(gateway);
 
-      expect(result.files.map((f) => f.relativePath), <String>[
-        '作品/作品 - 01.mkv',
-      ]);
+      expect(result.files.map((f) => f.relativePath), <String>['作品/作品 - 01.mkv']);
       expect(gateway.calls['作品'], 2);
     });
 
@@ -718,10 +582,7 @@ void main() {
         },
       );
 
-      await expectLater(
-        const DirectoryScanner().scan(gateway),
-        throwsA(isA<HttpException>()),
-      );
+      await expectLater(const DirectoryScanner().scan(gateway), throwsA(isA<HttpException>()));
       expect(gateway.calls['作品'], 1);
     });
 
@@ -736,10 +597,7 @@ void main() {
         },
       );
 
-      await expectLater(
-        const DirectoryScanner().scan(gateway),
-        throwsA(isA<HttpException>()),
-      );
+      await expectLater(const DirectoryScanner().scan(gateway), throwsA(isA<HttpException>()));
       expect(gateway.calls['作品'], 3);
     });
   });

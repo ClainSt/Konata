@@ -10,7 +10,10 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
 
-import '../data/data.dart';
+import '../data/audio_playback_assets.dart';
+import '../data/audio_playback_models.dart';
+import '../data/audio_playback_preferences.dart';
+import '../data/audio_playback_queue_builder.dart';
 
 part 'audio_playback_controller_binding.dart';
 part 'audio_playback_controller_events.dart';
@@ -52,8 +55,7 @@ class AudioPlaybackController extends ChangeNotifier {
     this._mpvClientFactoryOverride,
     this._isWindowsOverride,
   }) : _library = database?.library,
-       _playbackRecordDao =
-           playbackRecordDao ?? database?.userState.playbackRecords {
+       _playbackRecordDao = playbackRecordDao ?? database?.userState.playbackRecords {
     final prefs = _preferences.read();
     final initialPlan = _safetyCoordinator.compilePlan(
       _effectiveAudiophilePrefs(prefs),
@@ -66,16 +68,12 @@ class AudioPlaybackController extends ChangeNotifier {
       audiophileSafetyState: _safetyCoordinator.deviceSafetyState,
       audiophilePlan: initialPlan,
     );
-    _volumeNotifier = ValueNotifier((
-      volume: prefs.defaultVolume,
-      isMuted: prefs.isMuted,
-    ));
+    _volumeNotifier = ValueNotifier((volume: prefs.defaultVolume, isMuted: prefs.isMuted));
     _safetyCoordinator.attachSession(
       owner: this,
       clientProvider: () => _client,
       prefsProvider: () => _effectiveAudiophilePrefs(_preferences.read()),
-      upstreamDspFiltersProvider: () =>
-          _buildUpstreamDspFilters(_preferences.read()),
+      upstreamDspFiltersProvider: () => _buildUpstreamDspFilters(_preferences.read()),
       onTransientMuteAndPause: _handleSafetyCoordinatorTransientMute,
       sampleRateProvider: () {
         final sr = _snapshotNotifier.value.sampleRateHz;
@@ -100,10 +98,7 @@ class AudioPlaybackController extends ChangeNotifier {
 
   void _syncLyricsClock() {
     if (_disposed) return;
-    _lyricPort?.updatePlaybackPosition(
-      _positionNotifier.value,
-      isPlaying: _playingNotifier.value,
-    );
+    _lyricPort?.updatePlaybackPosition(_positionNotifier.value, isPlaying: _playingNotifier.value);
   }
 
   final AudioPlaybackPreferences _preferences;
@@ -117,14 +112,9 @@ class AudioPlaybackController extends ChangeNotifier {
   final LibraryDatabase? _library;
   _AudioPlaybackBinding? _binding;
 
-  _AudioPlaybackBinding? _bindingFor(
-    WorkRecord work,
-    List<MediaVariantRecord> variants,
-  ) {
+  _AudioPlaybackBinding? _bindingFor(WorkRecord work, List<MediaVariantRecord> variants) {
     final library = _library;
-    return library == null
-        ? null
-        : _AudioPlaybackBinding(library, work.id, variants);
+    return library == null ? null : _AudioPlaybackBinding(library, work.id, variants);
   }
 
   final PlaybackRecordDao? _playbackRecordDao;
@@ -138,20 +128,13 @@ class AudioPlaybackController extends ChangeNotifier {
   final LibMpvClient Function()? _mpvClientFactoryOverride;
   final bool? _isWindowsOverride;
 
-  final AudiophileMicroFadeDriver _microFadeDriver =
-      AudiophileMicroFadeDriver();
+  final AudiophileMicroFadeDriver _microFadeDriver = AudiophileMicroFadeDriver();
 
-  final ValueNotifier<Duration> _positionNotifier = ValueNotifier(
-    Duration.zero,
-  );
-  final ValueNotifier<Duration> _durationNotifier = ValueNotifier(
-    Duration.zero,
-  );
+  final ValueNotifier<Duration> _positionNotifier = ValueNotifier(Duration.zero);
+  final ValueNotifier<Duration> _durationNotifier = ValueNotifier(Duration.zero);
   final ValueNotifier<bool> _playingNotifier = ValueNotifier(false);
   final ValueNotifier<bool> _activeNotifier = ValueNotifier(false);
-  final ValueNotifier<AudioPlaybackSnapshot> _snapshotNotifier = ValueNotifier(
-    const AudioPlaybackSnapshot(),
-  );
+  final ValueNotifier<AudioPlaybackSnapshot> _snapshotNotifier = ValueNotifier(const AudioPlaybackSnapshot());
   final _stageRevision = ValueNotifier(0);
   final _stageContentRevision = ValueNotifier(0);
   final _miniBarRevision = ValueNotifier(0);
@@ -166,8 +149,7 @@ class AudioPlaybackController extends ChangeNotifier {
   bool _disposed = false;
   double _audioFocusGain = 1.0;
 
-  double get _effectiveVolume =>
-      _snapshotNotifier.value.volume * _audioFocusGain;
+  double get _effectiveVolume => _snapshotNotifier.value.volume * _audioFocusGain;
 
   /// 系统焦点暂时闪避只影响原生增益，不改变用户音量、静音和便携配置。
   void setAudioFocusDucked(bool ducked) {
@@ -215,8 +197,7 @@ class AudioPlaybackController extends ChangeNotifier {
   AudioQueueItem? _loadedPhysicalItem;
   // 远端地址尚未就绪时只记录播控意图，不能唤醒仍驻留在内核里的旧曲。
   bool? _playOnLoad;
-  bool get _hasCurrentAudioFile =>
-      _loadedPhysicalItem != null && !_awaitingReplacementStart;
+  bool get _hasCurrentAudioFile => _loadedPhysicalItem != null && !_awaitingReplacementStart;
   Object? _lastSyncedLyricSignature;
 
   /// 叶子当前逻辑曲目播放位置监听源（高频更新仅局部重绘，不触发整页重建）。
@@ -232,8 +213,7 @@ class AudioPlaybackController extends ChangeNotifier {
   ValueListenable<bool> get activeListenable => _activeNotifier;
 
   /// 完整会话快照，包括动态码率与音量变化。
-  ValueListenable<AudioPlaybackSnapshot> get snapshotListenable =>
-      _snapshotNotifier;
+  ValueListenable<AudioPlaybackSnapshot> get snapshotListenable => _snapshotNotifier;
 
   /// 舞台与迷你栏只在可见内容变化时刷新。播放开关与音量直连叶子，缓冲、解码统计和顺序游标保留在完整快照中。
   Listenable get stageListenable => _stageRevision;
@@ -245,33 +225,24 @@ class AudioPlaybackController extends ChangeNotifier {
   Listenable get miniBarListenable => _miniBarRevision;
 
   /// 音量控件独立更新，保留静音时的音量值。
-  ValueListenable<({double volume, bool isMuted})> get volumeListenable =>
-      _volumeNotifier;
+  ValueListenable<({double volume, bool isMuted})> get volumeListenable => _volumeNotifier;
 
   /// 宿主只关心桌面小窗的实际布局，包含窗口切换中的临时状态。
-  ValueListenable<bool> get desktopMiniLayoutListenable =>
-      _desktopMiniLayoutNotifier;
+  ValueListenable<bool> get desktopMiniLayoutListenable => _desktopMiniLayoutNotifier;
 
   /// 当前快照只读视图。
   AudioPlaybackSnapshot get snapshot => _snapshotNotifier.value;
 
   /// 仅补齐标签时曲目次序、分轨分组和行号不变，两次快照可共用展示行。
-  static bool sharesQueueLayout(
-    List<AudioQueueItem> before,
-    List<AudioQueueItem> after,
-  ) =>
+  static bool sharesQueueLayout(List<AudioQueueItem> before, List<AudioQueueItem> after) =>
       identical(before, after) ||
-      (before is _PublishedAudioQueue &&
-          after is _PublishedAudioQueue &&
-          identical(before.layout, after.layout));
+      (before is _PublishedAudioQueue && after is _PublishedAudioQueue && identical(before.layout, after.layout));
 
   /// 当前位置秒数（便于精确运算与测试断言）。
-  double get currentTrackPositionSeconds =>
-      _positionNotifier.value.inMilliseconds / 1000.0;
+  double get currentTrackPositionSeconds => _positionNotifier.value.inMilliseconds / 1000.0;
 
   /// 当前总时长秒数。
-  double get currentTrackDurationSeconds =>
-      _durationNotifier.value.inMilliseconds / 1000.0;
+  double get currentTrackDurationSeconds => _durationNotifier.value.inMilliseconds / 1000.0;
 
   /// 控制高频进度观察是否因舞台与悬浮小窗均不可见而静默暂停。
   void setProgressObservationHidden(bool hidden) {
@@ -296,9 +267,7 @@ class AudioPlaybackController extends ChangeNotifier {
     final collectionSeq = ++_mediaOpenSeq;
     _desktopRelayEpoch++;
     if (_externalRelayActive) {
-      await _desktopRelayGateway?.stopActiveExternalAudioSession(
-        beefwebPort: _preferences.read().foobarBeefwebPort,
-      );
+      await _desktopRelayGateway?.stopActiveExternalAudioSession(beefwebPort: _preferences.read().foobarBeefwebPort);
       _externalRelayActive = false;
     }
     if (_disposed || collectionSeq != _mediaOpenSeq) return;
@@ -361,11 +330,8 @@ class AudioPlaybackController extends ChangeNotifier {
         found >= 0 &&
         (initialVariant == null ||
             targetItem.entryVariantId == initialVariant.id ||
-            AudioPlaybackQueueBuilder.isCueManifestPath(
-              initialVariant.relativePath,
-            )) &&
-        (initialCueTrackIndex == null ||
-            targetItem.cueTrackIndex == initialCueTrackIndex);
+            AudioPlaybackQueueBuilder.isCueManifestPath(initialVariant.relativePath)) &&
+        (initialCueTrackIndex == null || targetItem.cueTrackIndex == initialCueTrackIndex);
 
     final prefs = _preferences.read();
     final playOrder = AudioPlaybackQueueBuilder.buildPlayOrder(
@@ -373,17 +339,12 @@ class AudioPlaybackController extends ChangeNotifier {
       currentIndex: targetIndex,
       shuffle: prefs.loopMode == AudioLoopMode.shuffle,
     );
-    final playOrderPos = AudioPlaybackQueueBuilder.playOrderPosition(
-      playOrder,
-      targetIndex,
-    );
+    final playOrderPos = AudioPlaybackQueueBuilder.playOrderPosition(playOrder, targetIndex);
 
     final expandedCues = <String>{
       for (final item in builtQueue)
         if (item.isCueTrack && item.cueSheetPath != null)
-          AudioPlaybackQueueBuilder.normalizeQueuePath(
-            item.cueSheetPath!,
-          ).toLowerCase(),
+          AudioPlaybackQueueBuilder.normalizeQueuePath(item.cueSheetPath!).toLowerCase(),
     };
 
     _activeNotifier.value = true;
@@ -424,9 +385,7 @@ class AudioPlaybackController extends ChangeNotifier {
     String? activeAlbumKey,
     bool expandSelectedCue = false,
   }) async {
-    final sourceById = <String, MediaSourceView>{
-      for (final s in sources) s.id.value: s,
-    };
+    final sourceById = <String, MediaSourceView>{for (final s in sources) s.id.value: s};
 
     final queue = AudioPlaybackQueueBuilder.buildInitialQueue(
       work: work,
@@ -437,17 +396,12 @@ class AudioPlaybackController extends ChangeNotifier {
     if (initialVariant == null ||
         (initialCueTrackIndex == null &&
             !expandSelectedCue &&
-            !AudioPlaybackQueueBuilder.isCueManifestPath(
-              initialVariant.relativePath,
-            ))) {
+            !AudioPlaybackQueueBuilder.isCueManifestPath(initialVariant.relativePath))) {
       return queue;
     }
 
     // 先在有效版本里定位清单，再按该清单自己的路径和长度读取。
-    final index = AudioPlaybackQueueBuilder.findTargetQueueIndex(
-      queue: queue,
-      initialVariant: initialVariant,
-    );
+    final index = AudioPlaybackQueueBuilder.findTargetQueueIndex(queue: queue, initialVariant: initialVariant);
     if (index < 0) return queue;
     final target = queue[index];
     if (binding != null && !binding.accepts(target)) return queue;
@@ -460,8 +414,7 @@ class AudioPlaybackController extends ChangeNotifier {
               v.sourceId == target.sourceId &&
               !v.isDeleted &&
               v.assetKind == AssetKind.cdAlbum &&
-              AudioPlaybackQueueBuilder.normalizeQueuePath(v.relativePath) ==
-                  cuePath,
+              AudioPlaybackQueueBuilder.normalizeQueuePath(v.relativePath) == cuePath,
         )
         .firstOrNull;
     if (cue == null) return queue;
@@ -512,17 +465,11 @@ class AudioPlaybackController extends ChangeNotifier {
     bool allowWithoutBeefweb = false,
   }) async {
     if (_disposed || _desktopRelayInProgress || _desktopRelayGateway == null) {
-      return const LaunchPlaybackResult(
-        launched: false,
-        message: '外部播放器不可用或正在移交',
-      );
+      return const LaunchPlaybackResult(launched: false, message: '外部播放器不可用或正在移交');
     }
     final seq = _mediaOpenSeq;
     final effectiveVariant =
-        initialVariant ??
-        variants
-            .where((v) => v.assetKind == AssetKind.cdAlbum && !v.isDeleted)
-            .firstOrNull;
+        initialVariant ?? variants.where((v) => v.assetKind == AssetKind.cdAlbum && !v.isDeleted).firstOrNull;
     final binding = _bindingFor(work, variants);
     final queue = await _prepareCdQueue(
       binding: binding,
@@ -534,10 +481,7 @@ class AudioPlaybackController extends ChangeNotifier {
       expandSelectedCue: true,
       isCurrent: () => !_disposed && seq == _mediaOpenSeq,
     );
-    if (_disposed ||
-        seq != _mediaOpenSeq ||
-        queue.isEmpty ||
-        effectiveVariant == null) {
+    if (_disposed || seq != _mediaOpenSeq || queue.isEmpty || effectiveVariant == null) {
       return const LaunchPlaybackResult(launched: false, message: '没有可用的目标音轨');
     }
     final index = AudioPlaybackQueueBuilder.findTargetQueueIndex(
@@ -547,16 +491,10 @@ class AudioPlaybackController extends ChangeNotifier {
     );
     if (index < 0 ||
         (queue[index].entryVariantId != effectiveVariant.id &&
-            !AudioPlaybackQueueBuilder.isCueManifestPath(
-              effectiveVariant.relativePath,
-            )) ||
-        (initialCueTrackIndex != null &&
-            queue[index].cueTrackIndex != initialCueTrackIndex) ||
+            !AudioPlaybackQueueBuilder.isCueManifestPath(effectiveVariant.relativePath)) ||
+        (initialCueTrackIndex != null && queue[index].cueTrackIndex != initialCueTrackIndex) ||
         queue[index].isUnexpandedCueManifest) {
-      return const LaunchPlaybackResult(
-        launched: false,
-        message: '指定音轨或 CUE 分轨未完整关联，请重新选择',
-      );
+      return const LaunchPlaybackResult(launched: false, message: '指定音轨或 CUE 分轨未完整关联，请重新选择');
     }
     final start = startPositionSeconds ?? 0;
     return _relayActiveToDesktopImpl(
@@ -570,17 +508,9 @@ class AudioPlaybackController extends ChangeNotifier {
   }
 
   /// 切换到指定队列下标播放，按需自动展开 `.cue` 清单或同流分轨无感快进。
-  Future<void> playQueueIndex(
-    int index, {
-    double? initialTrackSeconds,
-    bool manualSelection = true,
-  }) async {
+  Future<void> playQueueIndex(int index, {double? initialTrackSeconds, bool manualSelection = true}) async {
     if (_desktopRelayInProgress) return;
-    await _playQueueIndexInternal(
-      index,
-      initialTrackSeconds: initialTrackSeconds,
-      manualSelection: manualSelection,
-    );
+    await _playQueueIndexInternal(index, initialTrackSeconds: initialTrackSeconds, manualSelection: manualSelection);
   }
 
   /// 离开应用时保存当前逻辑曲目的有效进度，不改变后台播放与音频焦点。
@@ -606,9 +536,7 @@ class AudioPlaybackController extends ChangeNotifier {
       _playingNotifier.value = playing;
       _updateSnapshot(
         snapshot.copyWith(
-          status: playing
-              ? AudioPlaybackStatus.loading
-              : AudioPlaybackStatus.paused,
+          status: playing ? AudioPlaybackStatus.loading : AudioPlaybackStatus.paused,
           isBuffering: playing,
         ),
       );
@@ -638,20 +566,13 @@ class AudioPlaybackController extends ChangeNotifier {
       );
       client.setPropertyFlag('pause', false);
       _playingNotifier.value = true;
-      _applyVolumeWithSafetyFade(
-        client: client,
-        plan: plan,
-        useMicroFade: true,
-      );
+      _applyVolumeWithSafetyFade(client: client, plan: plan, useMicroFade: true);
     } else {
       _microFadeDriver.cancel();
       client.setPropertyFlag('pause', true);
       _playingNotifier.value = false;
       _updateSnapshot(
-        _snapshotNotifier.value.copyWith(
-          status: AudioPlaybackStatus.paused,
-          isBuffering: false,
-        ),
+        _snapshotNotifier.value.copyWith(status: AudioPlaybackStatus.paused, isBuffering: false),
         refresh: _StageRefresh.none,
       );
       unawaited(_persistPlaybackHistory(force: true));
@@ -674,10 +595,7 @@ class AudioPlaybackController extends ChangeNotifier {
       return;
     }
     final nextQueueIndex = snap.playOrder[nextPos];
-    _updateSnapshot(
-      snap.copyWith(playOrderPos: nextPos),
-      refresh: _StageRefresh.none,
-    );
+    _updateSnapshot(snap.copyWith(playOrderPos: nextPos), refresh: _StageRefresh.none);
     await playQueueIndex(nextQueueIndex, manualSelection: manual);
   }
 
@@ -696,10 +614,7 @@ class AudioPlaybackController extends ChangeNotifier {
       return;
     }
     final prevQueueIndex = snap.playOrder[prevPos];
-    _updateSnapshot(
-      snap.copyWith(playOrderPos: prevPos),
-      refresh: _StageRefresh.none,
-    );
+    _updateSnapshot(snap.copyWith(playOrderPos: prevPos), refresh: _StageRefresh.none);
     await playQueueIndex(prevQueueIndex, manualSelection: true);
   }
 
@@ -709,19 +624,12 @@ class AudioPlaybackController extends ChangeNotifier {
     final snap = _snapshotNotifier.value;
     final item = snap.currentItem;
     final client = _client;
-    if (item == null ||
-        client == null ||
-        client.isDisposed ||
-        !client.isInitialized) {
+    if (item == null || client == null || client.isDisposed || !client.isInitialized) {
       return;
     }
 
-    final trackDur = currentTrackDurationSeconds > 0
-        ? currentTrackDurationSeconds
-        : item.durationSeconds;
-    final clampedRel = trackDur > 0
-        ? trackSeconds.clamp(0.0, trackDur)
-        : math.max(0.0, trackSeconds);
+    final trackDur = currentTrackDurationSeconds > 0 ? currentTrackDurationSeconds : item.durationSeconds;
+    final clampedRel = trackDur > 0 ? trackSeconds.clamp(0.0, trackDur) : math.max(0.0, trackSeconds);
     final absPos = item.startSeconds + clampedRel;
 
     _microFadeDriver.cancel();
@@ -730,30 +638,21 @@ class AudioPlaybackController extends ChangeNotifier {
       _effectiveAudiophilePrefs(prefs),
       upstreamDspFilters: _buildUpstreamDspFilters(prefs),
     );
-    if (_playingNotifier.value &&
-        !plan.safetyLimiterEngaged &&
-        plan.microFadeInDurationMs > 0) {
+    if (_playingNotifier.value && !plan.safetyLimiterEngaged && plan.microFadeInDurationMs > 0) {
       client.setPropertyDouble('volume', 0.0);
     }
 
     client.command(<String>['seek', absPos.toStringAsFixed(3), 'absolute']);
-    _positionNotifier.value = Duration(
-      milliseconds: (clampedRel * 1000.0).round(),
-    );
+    _positionNotifier.value = Duration(milliseconds: (clampedRel * 1000.0).round());
     if (_playingNotifier.value) {
-      _applyVolumeWithSafetyFade(
-        client: client,
-        plan: plan,
-        useMicroFade: true,
-      );
+      _applyVolumeWithSafetyFade(client: client, plan: plan, useMicroFade: true);
     }
     unawaited(_persistPlaybackHistory(force: true));
     _syncAndroidMediaSession(forcePosition: true);
   }
 
   /// 按 `Duration` 在当前逻辑曲目内定位。
-  Future<void> seekToTrackPosition(Duration position) =>
-      seekRelativeTrackSeconds(position.inMilliseconds / 1000.0);
+  Future<void> seekToTrackPosition(Duration position) => seekRelativeTrackSeconds(position.inMilliseconds / 1000.0);
 
   /// 依次切换顺序、列表循环、单曲循环、随机循环。
   void cycleLoopMode() {
@@ -771,9 +670,7 @@ class AudioPlaybackController extends ChangeNotifier {
   bool _applyLoopMode(AudioLoopMode mode) {
     final snap = _snapshotNotifier.value;
     if (snap.loopMode == mode) return false;
-    final shuffleChanged =
-        (snap.loopMode == AudioLoopMode.shuffle) !=
-        (mode == AudioLoopMode.shuffle);
+    final shuffleChanged = (snap.loopMode == AudioLoopMode.shuffle) != (mode == AudioLoopMode.shuffle);
     final order = shuffleChanged
         ? AudioPlaybackQueueBuilder.buildPlayOrder(
             length: snap.queue.length,
@@ -790,11 +687,7 @@ class AudioPlaybackController extends ChangeNotifier {
       snap.copyWith(
         loopMode: mode,
         playOrder: order,
-        playOrderPos: AudioPlaybackQueueBuilder.playOrderPosition(
-          order,
-          snap.currentIndex,
-          hint: snap.playOrderPos,
-        ),
+        playOrderPos: AudioPlaybackQueueBuilder.playOrderPosition(order, snap.currentIndex, hint: snap.playOrderPos),
       ),
     );
     if (snap.isActive && !snap.isBuffering) {
@@ -815,12 +708,7 @@ class AudioPlaybackController extends ChangeNotifier {
         refresh: _StageRefresh.none,
       );
     }
-    _preferences.update(
-      (p) => p.copyWith(
-        defaultVolume: clamped,
-        isMuted: clamped <= 0.0 ? p.isMuted : false,
-      ),
-    );
+    _preferences.update((p) => p.copyWith(defaultVolume: clamped, isMuted: clamped <= 0.0 ? p.isMuted : false));
     final client = _client;
     if (client != null && !client.isDisposed && client.isInitialized) {
       _microFadeDriver.cancel();
@@ -835,10 +723,7 @@ class AudioPlaybackController extends ChangeNotifier {
   /// 切换静音状态。
   Future<void> toggleMute() async {
     final nextMute = !_snapshotNotifier.value.isMuted;
-    _updateSnapshot(
-      _snapshotNotifier.value.copyWith(isMuted: nextMute),
-      refresh: _StageRefresh.none,
-    );
+    _updateSnapshot(_snapshotNotifier.value.copyWith(isMuted: nextMute), refresh: _StageRefresh.none);
     _preferences.update((p) => p.copyWith(isMuted: nextMute));
     final client = _client;
     if (client != null && !client.isDisposed && client.isInitialized) {
@@ -851,25 +736,14 @@ class AudioPlaybackController extends ChangeNotifier {
   }
 
   /// 在队列视图中动态展开或折叠指定 `.cue` 清单分组。
-  Future<void> toggleCueExpansion(
-    String cueRelativePath, {
-    int? queueIndex,
-  }) async {
+  Future<void> toggleCueExpansion(String cueRelativePath, {int? queueIndex}) async {
     final norm = AudioPlaybackQueueBuilder.normalizeQueuePath(cueRelativePath);
     final snap = snapshot;
     bool matches(AudioQueueItem item) =>
-        item.cueSheetPath != null &&
-        AudioPlaybackQueueBuilder.normalizeQueuePath(item.cueSheetPath!) ==
-            norm;
-    final expandedIndex =
-        queueIndex ??
-        snap.queue.indexWhere((item) => item.isCueTrack && matches(item));
-    final index = expandedIndex >= 0
-        ? expandedIndex
-        : snap.queue.indexWhere(matches);
-    if (index < 0 ||
-        index >= snap.queue.length ||
-        !matches(snap.queue[index])) {
+        item.cueSheetPath != null && AudioPlaybackQueueBuilder.normalizeQueuePath(item.cueSheetPath!) == norm;
+    final expandedIndex = queueIndex ?? snap.queue.indexWhere((item) => item.isCueTrack && matches(item));
+    final index = expandedIndex >= 0 ? expandedIndex : snap.queue.indexWhere(matches);
+    if (index < 0 || index >= snap.queue.length || !matches(snap.queue[index])) {
       return;
     }
     if (snap.queue[index].isCueTrack) {
@@ -880,29 +754,23 @@ class AudioPlaybackController extends ChangeNotifier {
   }
 
   /// 触发针对当前音频硬件直通路由的物理电平实证核验。
-  Future<HardwareRouteVerificationResult> verifyAudiophileHardwareRoute() =>
-      _verifyAudiophileHardwareRouteImpl();
+  Future<HardwareRouteVerificationResult> verifyAudiophileHardwareRoute() => _verifyAudiophileHardwareRouteImpl();
 
   /// 确认解除当次会话 `-12 dBFS` 安全衰减并应用至底层客户端（需已完成后端硬件实证）。
-  Future<AudioSafetyChainPlan> confirmFullScaleUnlock() =>
-      _confirmFullScaleUnlockImpl();
+  Future<AudioSafetyChainPlan> confirmFullScaleUnlock() => _confirmFullScaleUnlockImpl();
 
   /// 切换 `-12 dBFS` 发烧防炸耳天花板保护开关，开启时立即重锁安全限幅并热更路由。
-  Future<void> setAudiophileSafetyLimiterEnabled(bool enabled) =>
-      _setAudiophileSafetyLimiterEnabledImpl(enabled);
+  Future<void> setAudiophileSafetyLimiterEnabled(bool enabled) => _setAudiophileSafetyLimiterEnabledImpl(enabled);
 
   /// 读取最新音频设备列表并在可用时刷新给设置页/弹窗展示。
-  Future<List<MpvAudioDevice>> refreshAudioDevices() =>
-      _refreshAudioDevicesImpl();
+  Future<List<MpvAudioDevice>> refreshAudioDevices() => _refreshAudioDevicesImpl();
 
   /// 切换输出设备并自动重锁 `-12 dBFS` 防炸耳门锁，消除切设备爆耳风险。
-  Future<void> selectAudioDevice(String deviceName) =>
-      _selectAudioDeviceImpl(deviceName);
+  Future<void> selectAudioDevice(String deviceName) => _selectAudioDeviceImpl(deviceName);
 
   /// 将持久化存储中刚变更的高保真参数（限幅/重采样/独占/增益）实时下发到活跃客户端。
-  Future<void> syncPreferencesFromStore({
-    AudioPlaybackPrefsData? overridePrefs,
-  }) => _syncPreferencesFromStoreImpl(overridePrefs: overridePrefs);
+  Future<void> syncPreferencesFromStore({AudioPlaybackPrefsData? overridePrefs}) =>
+      _syncPreferencesFromStoreImpl(overridePrefs: overridePrefs);
 
   /// 切换桌面端置顶便携小窗形态（通过窗口抽象端口委托给宿主壳层）。
   Future<void> setDesktopMiniWindow(bool enabled) async {
@@ -922,9 +790,7 @@ class AudioPlaybackController extends ChangeNotifier {
     _desktopWindowTransition = transition;
     try {
       if (enabled) {
-        _updateSnapshot(
-          _snapshotNotifier.value.copyWith(desktopMiniLayoutPending: true),
-        );
+        _updateSnapshot(_snapshotNotifier.value.copyWith(desktopMiniLayoutPending: true));
         try {
           await _enterDesktopAudioMiniWindow(width: 72, height: 72);
         } catch (error, stackTrace) {
@@ -937,11 +803,7 @@ class AudioPlaybackController extends ChangeNotifier {
           try {
             await _windowPort.exitDesktopMiniWindow();
             if (!_disposed) {
-              _updateSnapshot(
-                _snapshotNotifier.value.copyWith(
-                  desktopMiniLayoutPending: false,
-                ),
-              );
+              _updateSnapshot(_snapshotNotifier.value.copyWith(desktopMiniLayoutPending: false));
             }
           } catch (restoreError, restoreStack) {
             _recordError(
@@ -958,10 +820,7 @@ class AudioPlaybackController extends ChangeNotifier {
       }
       if (!_disposed) {
         _updateSnapshot(
-          _snapshotNotifier.value.copyWith(
-            isDesktopMiniWindow: enabled,
-            desktopMiniLayoutPending: false,
-          ),
+          _snapshotNotifier.value.copyWith(isDesktopMiniWindow: enabled, desktopMiniLayoutPending: false),
         );
       }
     } finally {
@@ -973,9 +832,7 @@ class AudioPlaybackController extends ChangeNotifier {
   /// 系统窗口移动结束事件；仅支持桌面吸附能力的宿主提供。
   Stream<void> get desktopMiniMoveEnded {
     final port = _windowPort;
-    return port is DesktopMiniDockPort
-        ? (port as DesktopMiniDockPort).desktopMiniMoveEnded
-        : const Stream.empty();
+    return port is DesktopMiniDockPort ? (port as DesktopMiniDockPort).desktopMiniMoveEnded : const Stream.empty();
   }
 
   /// 桌面音频小窗失焦事件，其他平台不订阅。
@@ -1007,10 +864,7 @@ class AudioPlaybackController extends ChangeNotifier {
   }
 
   /// 仅缩放现有桌面小窗，不创建播放会话或覆盖主窗口恢复快照。
-  Future<void> resizeDesktopMiniWindow({
-    required double width,
-    required double height,
-  }) async {
+  Future<void> resizeDesktopMiniWindow({required double width, required double height}) async {
     if (_disposed ||
         _closeOperation != null ||
         _desktopWindowTransition != null ||
@@ -1027,28 +881,17 @@ class AudioPlaybackController extends ChangeNotifier {
     }
   }
 
-  Future<void> _enterDesktopAudioMiniWindow({
-    required double width,
-    required double height,
-  }) {
+  Future<void> _enterDesktopAudioMiniWindow({required double width, required double height}) {
     final port = _windowPort;
     if (port is DesktopAudioMiniWindowPort) {
-      return (port as DesktopAudioMiniWindowPort).enterDesktopAudioMiniWindow(
-        width: width,
-        height: height,
-      );
+      return (port as DesktopAudioMiniWindowPort).enterDesktopAudioMiniWindow(width: width, height: height);
     }
     return port.enterDesktopMiniWindow(width: width, height: height);
   }
 
   /// 将当前正在播放的专辑队列或单曲移交给桌面端已配置的外部发烧播放器接力。
-  Future<LaunchPlaybackResult?> relayActiveToDesktop({
-    String? targetId,
-    bool allowWithoutBeefweb = false,
-  }) => _relayActiveToDesktopImpl(
-    targetId: targetId,
-    allowWithoutBeefweb: allowWithoutBeefweb,
-  );
+  Future<LaunchPlaybackResult?> relayActiveToDesktop({String? targetId, bool allowWithoutBeefweb = false}) =>
+      _relayActiveToDesktopImpl(targetId: targetId, allowWithoutBeefweb: allowWithoutBeefweb);
 
   /// 切换到独立视频前保存音频断点并有序结束旧会话，避免失效小窗残留。
   Future<void> pauseForVideoSession() async {
@@ -1159,16 +1002,11 @@ class AudioPlaybackController extends ChangeNotifier {
     super.dispose();
   }
 
-  AudiophileAudioPreferences _effectiveAudiophilePrefs(
-    AudioPlaybackPrefsData prefs,
-  ) {
+  AudiophileAudioPreferences _effectiveAudiophilePrefs(AudioPlaybackPrefsData prefs) {
     return prefs.toAudiophilePreferences();
   }
 
-  void _updateSnapshot(
-    AudioPlaybackSnapshot next, {
-    _StageRefresh refresh = _StageRefresh.full,
-  }) {
+  void _updateSnapshot(AudioPlaybackSnapshot next, {_StageRefresh refresh = _StageRefresh.full}) {
     if (_disposed) return;
     final previous = _snapshotNotifier.value;
     // 建队和分轨变更产生新布局，只有控制器内部的标签补全保留布局标识。
@@ -1176,24 +1014,15 @@ class AudioPlaybackController extends ChangeNotifier {
       next = next.copyWith(queue: _PublishedAudioQueue(next.queue));
     }
     if (!identical(previous.expandedCuePaths, next.expandedCuePaths)) {
-      next = next.copyWith(
-        expandedCuePaths: Set.unmodifiable(next.expandedCuePaths),
-      );
+      next = next.copyWith(expandedCuePaths: Set.unmodifiable(next.expandedCuePaths));
     }
-    if (previous.currentItem?.variantId != next.currentItem?.variantId &&
-        identical(previous.cover, next.cover)) {
+    if (previous.currentItem?.variantId != next.currentItem?.variantId && identical(previous.cover, next.cover)) {
       // 切换物理音轨时不可沿用上一张专辑图；等待当前曲目的封面解析。
-      next = next.copyWith(
-        cover: const EmptyAudioCover(),
-        clearCoverVariantTag: true,
-      );
+      next = next.copyWith(cover: const EmptyAudioCover(), clearCoverVariantTag: true);
     }
     _snapshotNotifier.value = next;
     if (_disposed) return;
-    _volumeNotifier.value = (
-      volume: snapshot.volume,
-      isMuted: snapshot.isMuted,
-    );
+    _volumeNotifier.value = (volume: snapshot.volume, isMuted: snapshot.isMuted);
     _desktopMiniLayoutNotifier.value = snapshot.layoutDesktopMiniWindow;
     if (refresh != _StageRefresh.none) {
       _stageRevision.value++;

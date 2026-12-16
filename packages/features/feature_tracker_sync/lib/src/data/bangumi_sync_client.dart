@@ -21,17 +21,14 @@ final class BangumiSyncClient {
     this._diagnosticLog,
     this._userAgent = defaultUserAgent,
   }) : _httpClientPort = httpClientPort,
-       _rawHttpClient =
-           httpClient ?? (httpClientPort == null ? http.Client() : null),
+       _rawHttpClient = httpClient ?? (httpClientPort == null ? http.Client() : null),
        _ownsRawClient = httpClientPort == null && httpClient == null;
 
   /// Bangumi 官方 API 根地址。
-  static const String officialApiBase =
-      KonataNetworkConfig.defaultBangumiApiBase;
+  static const String officialApiBase = KonataNetworkConfig.defaultBangumiApiBase;
 
   /// 默认请求标识头。
-  static const String defaultUserAgent =
-      'Konata/3.0 (https://github.com/clainst/Konata)';
+  static const String defaultUserAgent = 'Konata/3.0 (https://github.com/clainst/Konata)';
 
   final KonataHttpClientPort? _httpClientPort;
   final http.Client? _rawHttpClient;
@@ -41,41 +38,25 @@ final class BangumiSyncClient {
   static int _requestId = 0;
 
   /// 验证 PAT 有效性并获取当前登录 Bangumi 账号信息（`GET /v0/me`）。
-  Future<BangumiUserProfile> verifyToken(
-    String token, {
-    Duration? timeout,
-  }) async {
+  Future<BangumiUserProfile> verifyToken(String token, {Duration? timeout}) async {
     final trimmed = token.trim();
     if (trimmed.isEmpty) {
-      throw const BangumiAuthException(
-        statusCode: 401,
-        message: 'Bangumi PAT 不能为空',
-      );
+      throw const BangumiAuthException(statusCode: 401, message: 'Bangumi PAT 不能为空');
     }
 
-    final response = await _sendJson(
-      method: 'GET',
-      path: '/v0/me',
-      token: trimmed,
-      requestTimeout: timeout,
-    );
+    final response = await _sendJson(method: 'GET', path: '/v0/me', token: trimmed, requestTimeout: timeout);
     final payload = _decodeJsonMap(response.bodyText, tokenToRedact: trimmed);
     final id = _asInt(payload['id']);
     final username = (payload['username'] ?? '').toString().trim();
     final nickname = (payload['nickname'] ?? '').toString().trim();
     if (id == null || (username.isEmpty && nickname.isEmpty)) {
-      throw const BangumiApiException(
-        message: 'Bangumi 用户信息响应格式无效',
-        retryable: false,
-      );
+      throw const BangumiApiException(message: 'Bangumi 用户信息响应格式无效', retryable: false);
     }
 
     String? avatarUrl;
     final avatar = payload['avatar'];
     if (avatar is Map) {
-      avatarUrl = (avatar['large'] ?? avatar['medium'] ?? avatar['small'])
-          ?.toString()
-          .trim();
+      avatarUrl = (avatar['large'] ?? avatar['medium'] ?? avatar['small'])?.toString().trim();
       if (avatarUrl != null && avatarUrl.isEmpty) {
         avatarUrl = null;
       }
@@ -109,11 +90,7 @@ final class BangumiSyncClient {
           method: 'GET',
           path: '/v0/users/${_userPath(username)}/collections',
           token: token,
-          queryParameters: {
-            'subject_type': '2',
-            'limit': '$limit',
-            'offset': '$offset',
-          },
+          queryParameters: {'subject_type': '2', 'limit': '$limit', 'offset': '$offset'},
         );
         return _decodeJsonMap(response.bodyText, tokenToRedact: token);
       } on BangumiApiException {
@@ -123,14 +100,7 @@ final class BangumiSyncClient {
 
     var offset = 0;
     while (offset < budget && index.length < subjects.length) {
-      final offsets = [
-        for (
-          var i = offset;
-          i < offset + limit * 3 && i < budget && i < (total ?? 1);
-          i += limit
-        )
-          i,
-      ];
+      final offsets = [for (var i = offset; i < offset + limit * 3 && i < budget && i < (total ?? 1); i += limit) i];
       if (offsets.isEmpty) break;
       final pages = await Future.wait(offsets.map(readPage));
       for (final page in pages) {
@@ -154,8 +124,7 @@ final class BangumiSyncClient {
               id <= 0 ||
               type == null ||
               !seen.add(id) ||
-              (row.containsKey('subject_type') &&
-                  _asInt(row['subject_type']) != 2)) {
+              (row.containsKey('subject_type') && _asInt(row['subject_type']) != 2)) {
             return index;
           }
           if (subjects.contains(id)) index[id] = type;
@@ -174,9 +143,7 @@ final class BangumiSyncClient {
   }
 
   static String _userPath(String? username) =>
-      username != null && RegExp(r'^[A-Za-z0-9_]+$').hasMatch(username)
-      ? username
-      : '-';
+      username != null && RegExp(r'^[A-Za-z0-9_]+$').hasMatch(username) ? username : '-';
 
   /// 查询当前用户对指定条目的收藏状态；未收藏时返回 `null`。
   Future<BangumiCollectionType?> fetchUserSubjectCollection({
@@ -194,12 +161,8 @@ final class BangumiSyncClient {
       return null;
     }
     final payload = _decodeJsonMap(response.bodyText, tokenToRedact: token);
-    final collection = BangumiCollectionType.fromApiValue(
-      _asInt(payload['type']),
-    );
-    if (collection == null ||
-        (payload.containsKey('subject_id') &&
-            _asInt(payload['subject_id']) != subjectId)) {
+    final collection = BangumiCollectionType.fromApiValue(_asInt(payload['type']));
+    if (collection == null || (payload.containsKey('subject_id') && _asInt(payload['subject_id']) != subjectId)) {
       throw const BangumiApiException(message: 'Bangumi 收藏信息缺失或与条目不符，已停止同步');
     }
     return collection;
@@ -232,9 +195,7 @@ final class BangumiSyncClient {
     var offset = 0;
     int? expected;
     const maxPages = 30;
-    const incomplete = BangumiApiException(
-      message: 'Bangumi 分集列表不完整或已变更，请稍后重试',
-    );
+    const incomplete = BangumiApiException(message: 'Bangumi 分集列表不完整或已变更，请稍后重试');
 
     for (var page = 0; page < maxPages; page++) {
       final queryParams = <String, String>{
@@ -252,8 +213,7 @@ final class BangumiSyncClient {
       final data = payload['data'];
       final total = _asInt(payload['total']);
       if (data is! List ||
-          (payload.containsKey('offset') &&
-              _asInt(payload['offset']) != offset) ||
+          (payload.containsKey('offset') && _asInt(payload['offset']) != offset) ||
           (payload.containsKey('total') && (total == null || total < 0)) ||
           (expected != null && expected != total) ||
           (total != null && offset + data.length > total)) {
@@ -269,19 +229,12 @@ final class BangumiSyncClient {
         if (epId == null ||
             epId <= 0 ||
             !seen.add(epId) ||
-            (epMap.containsKey('subject_id') &&
-                _asInt(epMap['subject_id']) != subjectId)) {
+            (epMap.containsKey('subject_id') && _asInt(epMap['subject_id']) != subjectId)) {
           throw incomplete;
         }
         // 嵌套响应中的外层类型是观看状态，内层类型是正片或特典，二者不能互换。
-        final statusInt = _asInt(
-          nested is Map
-              ? item['type'] ?? epMap['status']
-              : item['status'] ?? item['type'],
-        );
-        final category = nested is Map || item.containsKey('status')
-            ? _asInt(epMap['type'])
-            : null;
+        final statusInt = _asInt(nested is Map ? item['type'] ?? epMap['status'] : item['status'] ?? item['type']);
+        final category = nested is Map || item.containsKey('status') ? _asInt(epMap['type']) : null;
         final status = BangumiEpisodeWatchStatus.fromApiValue(statusInt);
         if (statusInt != status.apiValue) {
           throw const BangumiApiException(message: 'Bangumi 分集观看状态无效，已停止同步');
@@ -344,10 +297,7 @@ final class BangumiSyncClient {
       method: 'PATCH',
       path: '/v0/users/-/collections/$subjectId/episodes',
       token: token,
-      jsonBody: <String, Object?>{
-        'episode_id': episodeIds,
-        'type': status.apiValue,
-      },
+      jsonBody: <String, Object?>{'episode_id': episodeIds, 'type': status.apiValue},
     );
   }
 
@@ -369,10 +319,7 @@ final class BangumiSyncClient {
   }) async {
     final trimmedToken = token.trim();
     if (trimmedToken.isEmpty) {
-      throw const BangumiAuthException(
-        statusCode: 401,
-        message: 'Bangumi PAT 为空，请重新绑定',
-      );
+      throw const BangumiAuthException(statusCode: 401, message: 'Bangumi PAT 为空，请重新绑定');
     }
 
     final base = Uri.parse(officialApiBase);
@@ -389,8 +336,7 @@ final class BangumiSyncClient {
       'Authorization': 'Bearer $trimmedToken',
       'User-Agent': _userAgent,
       'Accept': 'application/json',
-      if (encodedBody != null)
-        'Content-Type': 'application/json; charset=utf-8',
+      if (encodedBody != null) 'Content-Type': 'application/json; charset=utf-8',
     };
 
     try {
@@ -402,16 +348,11 @@ final class BangumiSyncClient {
         requestTimeout: requestTimeout,
       );
       // 只重试超时的收藏读取，验证有独立预算，写操作超时不能判断服务端是否已提交。
-      final canRetry =
-          method == 'GET' &&
-          path.contains('/collections') &&
-          requestTimeout == null;
+      final canRetry = method == 'GET' && path.contains('/collections') && requestTimeout == null;
       late final _BangumiHttpResult result;
       try {
         try {
-          result = requestTimeout == null
-              ? await send()
-              : await send().timeout(requestTimeout);
+          result = requestTimeout == null ? await send() : await send().timeout(requestTimeout);
         } on TimeoutException {
           if (!canRetry) rethrow;
           await Future<void>.delayed(const Duration(milliseconds: 450));
@@ -425,25 +366,16 @@ final class BangumiSyncClient {
             : path.contains('/collections')
             ? '读取收藏'
             : '验证账号';
-        throw BangumiApiException(
-          message: canRetry
-              ? '$operation超时，自动重试一次后仍未响应。'
-              : '$operation超时，请稍后核对状态。',
-        );
+        throw BangumiApiException(message: canRetry ? '$operation超时，自动重试一次后仍未响应。' : '$operation超时，请稍后核对状态。');
       }
 
       if (result.statusCode == 401 || result.statusCode == 403) {
-        final msg = result.statusCode == 401
-            ? 'Bangumi PAT 无效或已过期（401），请重新绑定'
-            : 'Bangumi PAT 权限不足（403），请检查访问权限后重新绑定';
+        final msg = result.statusCode == 401 ? 'Bangumi PAT 无效或已过期（401），请重新绑定' : 'Bangumi PAT 权限不足（403），请检查访问权限后重新绑定';
         _logError(
           code: 'BGM_AUTH_FAILED',
           message: msg,
           tokenToRedact: trimmedToken,
-          context: <String, Object?>{
-            'statusCode': result.statusCode,
-            'path': path,
-          },
+          context: <String, Object?>{'statusCode': result.statusCode, 'path': path},
         );
         throw BangumiAuthException(statusCode: result.statusCode, message: msg);
       }
@@ -453,14 +385,8 @@ final class BangumiSyncClient {
       }
 
       if (result.statusCode < 200 || result.statusCode >= 300) {
-        final detail = _extractServerMessage(
-          result.bodyText,
-          tokenToRedact: trimmedToken,
-        );
-        final retryable =
-            result.statusCode == 429 ||
-            result.statusCode >= 500 ||
-            result.statusCode == 408;
+        final detail = _extractServerMessage(result.bodyText, tokenToRedact: trimmedToken);
+        final retryable = result.statusCode == 429 || result.statusCode >= 500 || result.statusCode == 408;
         final msg = detail.isEmpty
             ? 'Bangumi 接口返回状态码 ${result.statusCode}'
             : 'Bangumi 接口失败（${result.statusCode}）：$detail';
@@ -468,17 +394,9 @@ final class BangumiSyncClient {
           code: 'BGM_HTTP_ERROR',
           message: msg,
           tokenToRedact: trimmedToken,
-          context: <String, Object?>{
-            'statusCode': result.statusCode,
-            'retryable': retryable,
-            'path': path,
-          },
+          context: <String, Object?>{'statusCode': result.statusCode, 'retryable': retryable, 'path': path},
         );
-        throw BangumiApiException(
-          statusCode: result.statusCode,
-          message: msg,
-          retryable: retryable,
-        );
+        throw BangumiApiException(statusCode: result.statusCode, message: msg, retryable: retryable);
       }
 
       return result;
@@ -496,10 +414,7 @@ final class BangumiSyncClient {
         tokenToRedact: trimmedToken,
         context: <String, Object?>{'path': path},
       );
-      throw BangumiApiException(
-        message: 'Bangumi 网络连接失败：$redacted',
-        retryable: true,
-      );
+      throw BangumiApiException(message: 'Bangumi 网络连接失败：$redacted', retryable: true);
     }
   }
 
@@ -516,16 +431,9 @@ final class BangumiSyncClient {
       if (encodedBody != null) {
         req.bodyBytes = utf8.encode(encodedBody);
       }
-      final streamed = await rawClient
-          .send(req)
-          .timeout(requestTimeout ?? const Duration(seconds: 15));
-      final bytes = await streamed.stream.toBytes().timeout(
-        requestTimeout ?? const Duration(seconds: 15),
-      );
-      return _BangumiHttpResult(
-        statusCode: streamed.statusCode,
-        bodyText: utf8.decode(bytes, allowMalformed: true),
-      );
+      final streamed = await rawClient.send(req).timeout(requestTimeout ?? const Duration(seconds: 15));
+      final bytes = await streamed.stream.toBytes().timeout(requestTimeout ?? const Duration(seconds: 15));
+      return _BangumiHttpResult(statusCode: streamed.statusCode, bodyText: utf8.decode(bytes, allowMalformed: true));
     }
 
     final port = _httpClientPort!;
@@ -537,9 +445,7 @@ final class BangumiSyncClient {
         backupUri: null,
         headers: headers,
         // 收藏读取进入独立后台队列，共享限流退避，不占满前台验证通道。
-        priority: uri.path == '/v0/me'
-            ? RequestPriority.interactive
-            : RequestPriority.background,
+        priority: uri.path == '/v0/me' ? RequestPriority.interactive : RequestPriority.background,
         dedupeKey: 'tracker-read-${_requestId++}',
         bucketKey: 'bangumi_tracker',
         retryOnRateLimit: requestTimeout == null,
@@ -551,24 +457,16 @@ final class BangumiSyncClient {
         primaryUri: uri,
         backupUri: null,
         headers: headers,
-        body: encodedBody == null
-            ? null
-            : Uint8List.fromList(utf8.encode(encodedBody)),
+        body: encodedBody == null ? null : Uint8List.fromList(utf8.encode(encodedBody)),
         priority: RequestPriority.interactive,
         bucketKey: 'bangumi_tracker',
         timeoutOverride: const Duration(seconds: 15),
       );
     }
-    return _BangumiHttpResult(
-      statusCode: res.statusCode,
-      bodyText: utf8.decode(res.bodyBytes, allowMalformed: true),
-    );
+    return _BangumiHttpResult(statusCode: res.statusCode, bodyText: utf8.decode(res.bodyBytes, allowMalformed: true));
   }
 
-  Map<String, Object?> _decodeJsonMap(
-    String rawBody, {
-    required String tokenToRedact,
-  }) {
+  Map<String, Object?> _decodeJsonMap(String rawBody, {required String tokenToRedact}) {
     if (rawBody.trim().isEmpty) {
       return const <String, Object?>{};
     }
@@ -580,30 +478,18 @@ final class BangumiSyncClient {
       return const <String, Object?>{};
     } catch (error) {
       final safe = _sanitize(error.toString(), tokenToRedact: tokenToRedact);
-      throw BangumiApiException(
-        message: 'Bangumi 返回体解析失败：$safe',
-        retryable: false,
-      );
+      throw BangumiApiException(message: 'Bangumi 返回体解析失败：$safe', retryable: false);
     }
   }
 
-  String _extractServerMessage(
-    String bodyText, {
-    required String tokenToRedact,
-  }) {
+  String _extractServerMessage(String bodyText, {required String tokenToRedact}) {
     if (bodyText.trim().isEmpty) {
       return '';
     }
     try {
       final decoded = jsonDecode(bodyText);
       if (decoded is Map) {
-        final msg =
-            (decoded['description'] ??
-                    decoded['message'] ??
-                    decoded['title'] ??
-                    '')
-                .toString()
-                .trim();
+        final msg = (decoded['description'] ?? decoded['message'] ?? decoded['title'] ?? '').toString().trim();
         return _sanitize(msg, tokenToRedact: tokenToRedact);
       }
     } catch (_) {
@@ -636,9 +522,7 @@ final class BangumiSyncClient {
       return;
     }
     final safeMsg = _sanitize(message, tokenToRedact: tokenToRedact);
-    final safeErr = error == null
-        ? safeMsg
-        : _sanitize(error.toString(), tokenToRedact: tokenToRedact);
+    final safeErr = error == null ? safeMsg : _sanitize(error.toString(), tokenToRedact: tokenToRedact);
     log.logError(
       subsystem: DiagnosticSubsystem.tracker,
       code: code,

@@ -17,11 +17,7 @@ typedef BmpToPngEncoder = Future<Uint8List?> Function(Uint8List bmpBytes);
 /// 批量正片自动抽帧任务描述项。
 class MainEpisodeFrameTask {
   /// 创建单集正片抽帧任务。
-  const MainEpisodeFrameTask({
-    required this.key,
-    required this.variant,
-    this.source,
-  });
+  const MainEpisodeFrameTask({required this.key, required this.variant, this.source});
 
   /// 业务调用方唯一标识（通常为 `Episode.id`）。
   final String key;
@@ -68,11 +64,8 @@ class MainEpisodeFrameExtractor {
   static const String _fastLavfAnalyzeDuration = '0.5';
   static const String _stillDemuxerMaxBytes = '1572864';
   static const String _backdropDemuxerMaxBytes = '2097152';
-  static const String _fastReconnectLavfOptions =
-      'reconnect=1,reconnect_streamed=1,reconnect_delay_max=1';
-  static const Duration _renderReadyFallbackTimeout = Duration(
-    milliseconds: 120,
-  );
+  static const String _fastReconnectLavfOptions = 'reconnect=1,reconnect_streamed=1,reconnect_delay_max=1';
+  static const Duration _renderReadyFallbackTimeout = Duration(milliseconds: 120);
 
   /// 创建正片抽帧服务实例。
   MainEpisodeFrameExtractor({
@@ -168,9 +161,7 @@ class MainEpisodeFrameExtractor {
     bool Function()? isCancelled,
     Future<void> Function(String key, Uint8List pngBytes)? onExtracted,
   }) async {
-    final validTasks = tasks
-        .where((t) => t.variant.assetKind == AssetKind.video)
-        .toList(growable: false);
+    final validTasks = tasks.where((t) => t.variant.assetKind == AssetKind.video).toList(growable: false);
     if (validTasks.isEmpty) return const <String, Uint8List>{};
 
     final effW = targetWidth ?? stillMaxWidth;
@@ -191,8 +182,7 @@ class MainEpisodeFrameExtractor {
       return <String, Uint8List>{only.key: bytes};
     }
 
-    if (clientFactory == null &&
-        Platform.environment.containsKey('FLUTTER_TEST')) {
+    if (clientFactory == null && Platform.environment.containsKey('FLUTTER_TEST')) {
       return const <String, Uint8List>{};
     }
 
@@ -222,8 +212,7 @@ class MainEpisodeFrameExtractor {
     if (variant.assetKind != AssetKind.video) {
       return Future<List<VideoFrameSample>>.value(const <VideoFrameSample>[]);
     }
-    if (clientFactory == null &&
-        Platform.environment.containsKey('FLUTTER_TEST')) {
+    if (clientFactory == null && Platform.environment.containsKey('FLUTTER_TEST')) {
       return Future<List<VideoFrameSample>>.value(const <VideoFrameSample>[]);
     }
     return _runSerialized(
@@ -240,10 +229,7 @@ class MainEpisodeFrameExtractor {
     );
   }
 
-  void _applyFastFrameOptions(
-    LibMpvClient client, {
-    required bool isBackdropQuality,
-  }) {
+  void _applyFastFrameOptions(LibMpvClient client, {required bool isBackdropQuality}) {
     MpvQualityProfile.applyPreInitThumbnailOptions(client, logStore: logStore);
     final setter = MpvSafePropertySetter(logStore: logStore);
     setter.setOption(client, 'keepaspect', 'yes');
@@ -253,17 +239,9 @@ class MainEpisodeFrameExtractor {
     setter.setOption(client, 'vd-lavc-skiploopfilter', 'nonkey');
     setter.setOption(client, 'scale', 'bilinear');
     setter.setOption(client, 'demuxer-lavf-probesize', _fastLavfProbesize);
-    setter.setOption(
-      client,
-      'demuxer-lavf-analyzeduration',
-      _fastLavfAnalyzeDuration,
-    );
+    setter.setOption(client, 'demuxer-lavf-analyzeduration', _fastLavfAnalyzeDuration);
     setter.setOption(client, 'stream-lavf-o', _fastReconnectLavfOptions);
-    setter.setOption(
-      client,
-      'demuxer-max-bytes',
-      isBackdropQuality ? _backdropDemuxerMaxBytes : _stillDemuxerMaxBytes,
-    );
+    setter.setOption(client, 'demuxer-max-bytes', isBackdropQuality ? _backdropDemuxerMaxBytes : _stillDemuxerMaxBytes);
     setter.setOption(client, 'demuxer-max-back-bytes', '0');
   }
 
@@ -291,8 +269,7 @@ class MainEpisodeFrameExtractor {
 
     try {
       client = factory();
-      final isBackdropQuality =
-          targetWidth > stillMaxWidth || targetHeight > stillMaxHeight;
+      final isBackdropQuality = targetWidth > stillMaxWidth || targetHeight > stillMaxHeight;
       _applyFastFrameOptions(client, isBackdropQuality: isBackdropQuality);
       if (client.initialize() < 0) return const <String, Uint8List>{};
       if (client is! LibMpvSoftwareFrameSource) {
@@ -347,11 +324,7 @@ class MainEpisodeFrameExtractor {
           try {
             await fileLoaded.future.timeout(loadTimeout);
           } catch (error) {
-            developer.log(
-              '批量正片抽帧等待文件载入超时，跳过当前集',
-              name: 'konata.main_episode_frame_extractor',
-              error: error,
-            );
+            developer.log('批量正片抽帧等待文件载入超时，跳过当前集', name: 'konata.main_episode_frame_extractor', error: error);
             continue;
           } finally {
             activeFileLoadedCompleter = null;
@@ -375,11 +348,7 @@ class MainEpisodeFrameExtractor {
           results[task.key] = png;
           await onExtracted?.call(task.key, png);
         } catch (error) {
-          developer.log(
-            '批量正片抽帧单集异常，继续后续剧集',
-            name: 'konata.main_episode_frame_extractor',
-            error: error,
-          );
+          developer.log('批量正片抽帧单集异常，继续后续剧集', name: 'konata.main_episode_frame_extractor', error: error);
         } finally {
           activeFileLoadedCompleter = null;
           activeSeekRestartCompleter = null;
@@ -388,22 +357,14 @@ class MainEpisodeFrameExtractor {
             try {
               await streamBridge.unregisterSession(streamToken!);
             } catch (error) {
-              developer.log(
-                '注销单集抽帧流租约失败已忽略',
-                name: 'konata.main_episode_frame_extractor',
-                error: error,
-              );
+              developer.log('注销单集抽帧流租约失败已忽略', name: 'konata.main_episode_frame_extractor', error: error);
             }
           }
         }
       }
       return results;
     } catch (error) {
-      developer.log(
-        '批量正片流式抽帧异常，已安全返回已完成结果',
-        name: 'konata.main_episode_frame_extractor',
-        error: error,
-      );
+      developer.log('批量正片流式抽帧异常，已安全返回已完成结果', name: 'konata.main_episode_frame_extractor', error: error);
       return results;
     } finally {
       await eventSub?.cancel();
@@ -416,11 +377,7 @@ class MainEpisodeFrameExtractor {
         try {
           await gw.close();
         } catch (error) {
-          developer.log(
-            '关闭抽帧远程网关连接异常已忽略',
-            name: 'konata.main_episode_frame_extractor',
-            error: error,
-          );
+          developer.log('关闭抽帧远程网关连接异常已忽略', name: 'konata.main_episode_frame_extractor', error: error);
         }
       }
     }
@@ -450,13 +407,10 @@ class MainEpisodeFrameExtractor {
 
     try {
       final String mediaTarget;
-      if (source == null ||
-          MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
+      if (source == null || MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
         final resolved = source == null
             ? variant.relativePath
-            : LocalSourceGateway(
-                rootPath: source.location,
-              ).resolveAbsolutePath(variant.relativePath);
+            : LocalSourceGateway(rootPath: source.location).resolveAbsolutePath(variant.relativePath);
         if (!File(resolved).existsSync()) {
           return const <VideoFrameSample>[];
         }
@@ -485,10 +439,7 @@ class MainEpisodeFrameExtractor {
 
       if (isCancelled?.call() ?? false) return const <VideoFrameSample>[];
       client = factory();
-      final isBackdropQuality =
-          !encodeBestOnly ||
-          targetWidth > stillMaxWidth ||
-          targetHeight > stillMaxHeight;
+      final isBackdropQuality = !encodeBestOnly || targetWidth > stillMaxWidth || targetHeight > stillMaxHeight;
       _applyFastFrameOptions(client, isBackdropQuality: isBackdropQuality);
 
       if (client.initialize() < 0) {
@@ -537,11 +488,7 @@ class MainEpisodeFrameExtractor {
       try {
         await fileLoadedCompleter.future.timeout(loadTimeout);
       } catch (error) {
-        developer.log(
-          '正片抽帧等待文件载入超时，中止本次抽帧',
-          name: 'konata.main_episode_frame_extractor',
-          error: error,
-        );
+        developer.log('正片抽帧等待文件载入超时，中止本次抽帧', name: 'konata.main_episode_frame_extractor', error: error);
         return const <VideoFrameSample>[];
       }
       if (isCancelled?.call() ?? false) return const <VideoFrameSample>[];
@@ -559,11 +506,7 @@ class MainEpisodeFrameExtractor {
         setRenderCompleter: (c) => renderReadyCompleter = c,
       );
     } catch (error) {
-      developer.log(
-        '正片流式抽帧异常，已安全跳过',
-        name: 'konata.main_episode_frame_extractor',
-        error: error,
-      );
+      developer.log('正片流式抽帧异常，已安全跳过', name: 'konata.main_episode_frame_extractor', error: error);
       return const <VideoFrameSample>[];
     } finally {
       await eventSub?.cancel();
@@ -576,11 +519,7 @@ class MainEpisodeFrameExtractor {
         try {
           await streamBridge.unregisterSession(streamToken);
         } catch (error) {
-          developer.log(
-            '注销抽帧流网桥租约异常忽略',
-            name: 'konata.main_episode_frame_extractor',
-            error: error,
-          );
+          developer.log('注销抽帧流网桥租约异常忽略', name: 'konata.main_episode_frame_extractor', error: error);
         }
       }
     }
@@ -593,13 +532,10 @@ class MainEpisodeFrameExtractor {
     bool Function()? isCancelled,
     required void Function(String token) onRegisteredToken,
   }) async {
-    if (source == null ||
-        MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
+    if (source == null || MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
       final resolved = source == null
           ? variant.relativePath
-          : LocalSourceGateway(
-              rootPath: source.location,
-            ).resolveAbsolutePath(variant.relativePath);
+          : LocalSourceGateway(rootPath: source.location).resolveAbsolutePath(variant.relativePath);
       if (!File(resolved).existsSync()) {
         return null;
       }
@@ -608,9 +544,7 @@ class MainEpisodeFrameExtractor {
 
     var gw = cachedGateways[source.id];
     if (gw == null) {
-      final created = await gatewayFactory.create(
-        projectMediaSourceView(source),
-      );
+      final created = await gatewayFactory.create(projectMediaSourceView(source));
       if (isCancelled?.call() ?? false) {
         await created.close();
         return null;
@@ -649,40 +583,13 @@ class MainEpisodeFrameExtractor {
   }) async {
     final duration = client.getPropertyDouble('duration');
     final aspect = client.getPropertyDouble('video-params/aspect');
-    final outDims = _resolveTargetDimensions(
-      aspect,
-      limitWidth: targetWidth,
-      limitHeight: targetHeight,
-    );
+    final outDims = _resolveTargetDimensions(aspect, limitWidth: targetWidth, limitHeight: targetHeight);
     final timestamps = encodeBestOnly && phaseOffset == 0.0
-        ? VideoFrameSamplePlan.buildAutoPriorityTimestamps(
-            duration,
-            count: sampleCount,
-          )
-        : VideoFrameSamplePlan.buildTimestamps(
-            duration,
-            count: sampleCount,
-            phaseOffset: phaseOffset,
-          );
+        ? VideoFrameSamplePlan.buildAutoPriorityTimestamps(duration, count: sampleCount)
+        : VideoFrameSamplePlan.buildTimestamps(duration, count: sampleCount, phaseOffset: phaseOffset);
 
-    final rawSamples =
-        <
-          ({
-            double ts,
-            Uint8List bmp,
-            VideoFrameQualityMetrics metrics,
-            int width,
-            int height,
-          })
-        >[];
-    ({
-      double ts,
-      Uint8List bmp,
-      VideoFrameQualityMetrics metrics,
-      int width,
-      int height,
-    })?
-    bestSoFar;
+    final rawSamples = <({double ts, Uint8List bmp, VideoFrameQualityMetrics metrics, int width, int height})>[];
+    ({double ts, Uint8List bmp, VideoFrameQualityMetrics metrics, int width, int height})? bestSoFar;
 
     for (final ts in timestamps) {
       if (isCancelled?.call() ?? false) break;
@@ -691,12 +598,7 @@ class MainEpisodeFrameExtractor {
       setSeekCompleter(seekCompleter);
       setRenderCompleter(renderCompleter);
       client.setPropertyFlag('pause', true);
-      final rc = client.command([
-        'seek',
-        ts.toStringAsFixed(3),
-        'absolute',
-        'keyframes',
-      ]);
+      final rc = client.command(['seek', ts.toStringAsFixed(3), 'absolute', 'keyframes']);
       if (rc < 0) {
         setSeekCompleter(null);
         setRenderCompleter(null);
@@ -706,11 +608,7 @@ class MainEpisodeFrameExtractor {
       try {
         await seekCompleter.future.timeout(seekTimeout);
       } catch (error) {
-        developer.log(
-          '正片抽帧关键帧跳转超时',
-          name: 'konata.main_episode_frame_extractor',
-          error: error,
-        );
+        developer.log('正片抽帧关键帧跳转超时', name: 'konata.main_episode_frame_extractor', error: error);
         setSeekCompleter(null);
         setRenderCompleter(null);
         continue;
@@ -722,37 +620,23 @@ class MainEpisodeFrameExtractor {
         break;
       }
 
-      if (!frameSource.pollSoftwareFrameReady() &&
-          !renderCompleter.isCompleted) {
+      if (!frameSource.pollSoftwareFrameReady() && !renderCompleter.isCompleted) {
         try {
           await renderCompleter.future.timeout(_renderReadyFallbackTimeout);
         } catch (error) {
-          developer.log(
-            '等待软渲染首帧就绪超时，转为轮询读取',
-            name: 'konata.main_episode_frame_extractor',
-            error: error,
-          );
+          developer.log('等待软渲染首帧就绪超时，转为轮询读取', name: 'konata.main_episode_frame_extractor', error: error);
         }
         frameSource.pollSoftwareFrameReady();
       }
       setRenderCompleter(null);
       if (isCancelled?.call() ?? false) break;
 
-      final bmp = frameSource.renderSoftwareFrameBmp(
-        width: outDims.width,
-        height: outDims.height,
-      );
+      final bmp = frameSource.renderSoftwareFrameBmp(width: outDims.width, height: outDims.height);
       if (bmp == null || bmp.isEmpty) continue;
       final metrics = VideoFrameQualityScorer.evaluateBmp24(bmp);
       if (metrics.score < 0) continue;
 
-      final candidate = (
-        ts: ts,
-        bmp: bmp,
-        metrics: metrics,
-        width: outDims.width,
-        height: outDims.height,
-      );
+      final candidate = (ts: ts, bmp: bmp, metrics: metrics, width: outDims.width, height: outDims.height);
       rawSamples.add(candidate);
       if (bestSoFar == null || metrics.score > bestSoFar.metrics.score) {
         bestSoFar = candidate;
@@ -808,10 +692,7 @@ class MainEpisodeFrameExtractor {
     required int limitWidth,
     required int limitHeight,
   }) {
-    final safeAspect =
-        (aspect != null && aspect.isFinite && aspect >= 0.5 && aspect <= 3.0)
-        ? aspect
-        : (16.0 / 9.0);
+    final safeAspect = (aspect != null && aspect.isFinite && aspect >= 0.5 && aspect <= 3.0) ? aspect : (16.0 / 9.0);
     int rawW;
     int rawH;
     if (safeAspect >= limitWidth / limitHeight) {
@@ -827,9 +708,7 @@ class MainEpisodeFrameExtractor {
     );
   }
 
-  static Future<Uint8List?> _encodeBmpToPngWithFlutter(
-    Uint8List bmpBytes,
-  ) async {
+  static Future<Uint8List?> _encodeBmpToPngWithFlutter(Uint8List bmpBytes) async {
     ui.Codec? codec;
     ui.Image? image;
     try {
@@ -839,11 +718,7 @@ class MainEpisodeFrameExtractor {
       final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
       return byteData?.buffer.asUint8List();
     } catch (error) {
-      developer.log(
-        'BMP 帧转无损 PNG 失败',
-        name: 'konata.main_episode_frame_extractor',
-        error: error,
-      );
+      developer.log('BMP 帧转无损 PNG 失败', name: 'konata.main_episode_frame_extractor', error: error);
       return null;
     } finally {
       image?.dispose();

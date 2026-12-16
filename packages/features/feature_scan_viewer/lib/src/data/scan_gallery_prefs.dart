@@ -26,11 +26,7 @@ enum ScanGalleryDensity {
   /// 大图细节预览。
   large('大图', 274.0, 312.0);
 
-  const ScanGalleryDensity(
-    this.label,
-    this.uniformMaxExtent,
-    this.justifiedTargetHeight,
-  );
+  const ScanGalleryDensity(this.label, this.uniformMaxExtent, this.justifiedTargetHeight);
 
   /// 简体中文密度标签。
   final String label;
@@ -45,10 +41,7 @@ enum ScanGalleryDensity {
 /// 扫图画廊用户偏好设置快照（存入 `ScopedPrefsStore`，支持跨设备便携同步）。
 final class ScanGalleryPrefs {
   /// 创建画廊偏好设置快照。
-  const ScanGalleryPrefs({
-    this.mode = ScanGalleryMode.uniformFrame,
-    this.density = ScanGalleryDensity.standard,
-  });
+  const ScanGalleryPrefs({this.mode = ScanGalleryMode.uniformFrame, this.density = ScanGalleryDensity.standard});
 
   /// 默认偏好常量。
   static const ScanGalleryPrefs defaults = ScanGalleryPrefs();
@@ -60,21 +53,13 @@ final class ScanGalleryPrefs {
   final ScanGalleryDensity density;
 
   /// 复制并修改指定偏好字段。
-  ScanGalleryPrefs copyWith({
-    ScanGalleryMode? mode,
-    ScanGalleryDensity? density,
-  }) {
-    return ScanGalleryPrefs(
-      mode: mode ?? this.mode,
-      density: density ?? this.density,
-    );
+  ScanGalleryPrefs copyWith({ScanGalleryMode? mode, ScanGalleryDensity? density}) {
+    return ScanGalleryPrefs(mode: mode ?? this.mode, density: density ?? this.density);
   }
 
   @override
   bool operator ==(Object other) {
-    return other is ScanGalleryPrefs &&
-        other.mode == mode &&
-        other.density == density;
+    return other is ScanGalleryPrefs && other.mode == mode && other.density == density;
   }
 
   @override
@@ -82,28 +67,20 @@ final class ScanGalleryPrefs {
 }
 
 /// 扫图画廊分命名空间强类型配置切片描述。
-final TypedPrefsSlice<ScanGalleryPrefs> scanGalleryPrefsSlice =
-    TypedPrefsSlice<ScanGalleryPrefs>(
-      namespace: 'feature_scan_viewer.gallery',
-      schemaVersion: 1,
-      syncPolicy: SyncPolicy.portable,
-      defaultValue: ScanGalleryPrefs.defaults,
-      encode: (prefs) => <String, Object?>{
-        'mode': prefs.mode.name,
-        'density': prefs.density.name,
-      },
-      decode: (json, _) {
-        final modeName = json['mode'] as String?;
-        final densityName = json['density'] as String?;
-        final mode = ScanGalleryMode.values
-            .where((item) => item.name == modeName)
-            .firstOrNull;
-        final density = ScanGalleryDensity.values
-            .where((item) => item.name == densityName)
-            .firstOrNull;
-        return ScanGalleryPrefs(
-          mode: mode ?? ScanGalleryMode.uniformFrame,
-          density: density ?? ScanGalleryDensity.standard,
-        );
-      },
+final TypedPrefsSlice<ScanGalleryPrefs> scanGalleryPrefsSlice = TypedPrefsSlice<ScanGalleryPrefs>(
+  namespace: 'feature_scan_viewer.gallery',
+  schemaVersion: 1,
+  syncPolicy: SyncPolicy.portable,
+  defaultValue: ScanGalleryPrefs.defaults,
+  encode: (prefs) => <String, Object?>{'mode': prefs.mode.name, 'density': prefs.density.name},
+  decode: (json, _) {
+    final modeName = json['mode'] as String?;
+    final densityName = json['density'] as String?;
+    final mode = ScanGalleryMode.values.where((item) => item.name == modeName).firstOrNull;
+    final density = ScanGalleryDensity.values.where((item) => item.name == densityName).firstOrNull;
+    return ScanGalleryPrefs(
+      mode: mode ?? ScanGalleryMode.uniformFrame,
+      density: density ?? ScanGalleryDensity.standard,
     );
+  },
+);

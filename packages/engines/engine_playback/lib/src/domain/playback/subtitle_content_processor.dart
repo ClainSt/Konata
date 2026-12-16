@@ -49,11 +49,7 @@ class SubtitleContentProcessResult {
 }
 
 /// 双语字幕片段语种分类。
-enum _SegmentScript {
-  japaneseKanaDominant,
-  chineseHan,
-  latinOrNeutral,
-}
+enum _SegmentScript { japaneseKanaDominant, chineseHan, latinOrNeutral }
 
 /// 字幕三态子集保护与双语 ASS 可逆片段 OpenCC 转换器（纯领域算法）。
 class SubtitleContentProcessor {
@@ -70,13 +66,8 @@ class SubtitleContentProcessor {
 
   /// 识别 ASS / SRT / VTT 文本的字体子集三态分类。
   static SubtitleSubsetState classifySubsetState(String content) {
-    final hasFontsSection = RegExp(
-      r'^\s*\[Fonts\]\s*$',
-      multiLine: true,
-      caseSensitive: false,
-    ).hasMatch(content);
-    final hasSubsetFontHints =
-        hasFontsSection || _subsetAliasFontRegex.hasMatch(content);
+    final hasFontsSection = RegExp(r'^\s*\[Fonts\]\s*$', multiLine: true, caseSensitive: false).hasMatch(content);
+    final hasSubsetFontHints = hasFontsSection || _subsetAliasFontRegex.hasMatch(content);
 
     var puaCount = 0;
     var cjkCount = 0;
@@ -107,8 +98,7 @@ class SubtitleContentProcessor {
       var lineAsciiWeird = 0;
       var linePua = 0;
       for (final rune in plain.runes) {
-        if ((rune >= 0xE000 && rune <= 0xF8FF) ||
-            (rune >= 0xF0000 && rune <= 0xFFFFD)) {
+        if ((rune >= 0xE000 && rune <= 0xF8FF) || (rune >= 0xF0000 && rune <= 0xFFFFD)) {
           puaCount++;
           linePua++;
         } else if (_isCjkIdeograph(rune)) {
@@ -119,10 +109,7 @@ class SubtitleContentProcessor {
       }
       if (linePua >= 2) {
         suspiciousObfuscatedRuns++;
-      } else if (hasSubsetFontHints &&
-          lineAsciiWeird >= 6 &&
-          cjkCount == 0 &&
-          !plain.contains(' ')) {
+      } else if (hasSubsetFontHints && lineAsciiWeird >= 6 && cjkCount == 0 && !plain.contains(' ')) {
         suspiciousObfuscatedRuns++;
       }
     }
@@ -148,15 +135,10 @@ class SubtitleContentProcessor {
   }) {
     final subsetState = classifySubsetState(content);
     if (mode == SubtitleOpenCcMode.none) {
-      return SubtitleContentProcessResult(
-        content: content,
-        subsetState: subsetState,
-        converted: false,
-      );
+      return SubtitleContentProcessResult(content: content, subsetState: subsetState, converted: false);
     }
 
-    if (!forceOverrideSubsetGuard &&
-        subsetState == SubtitleSubsetState.opaqueObfuscatedSubset) {
+    if (!forceOverrideSubsetGuard && subsetState == SubtitleSubsetState.opaqueObfuscatedSubset) {
       return SubtitleContentProcessResult(
         content: content,
         subsetState: subsetState,
@@ -165,12 +147,8 @@ class SubtitleContentProcessor {
       );
     }
 
-    final isAss =
-        content.contains('[Events]') ||
-        RegExp(r'^\s*Dialogue:', multiLine: true).hasMatch(content);
-    final transformed = isAss
-        ? _convertAssContent(content, mode)
-        : _convertPlainSubtitleLines(content, mode);
+    final isAss = content.contains('[Events]') || RegExp(r'^\s*Dialogue:', multiLine: true).hasMatch(content);
+    final transformed = isAss ? _convertAssContent(content, mode) : _convertPlainSubtitleLines(content, mode);
 
     return SubtitleContentProcessResult(
       content: transformed,
@@ -214,21 +192,13 @@ class SubtitleContentProcessor {
     return out.join(usesCrlf ? '\r\n' : '\n');
   }
 
-  static String _convertAssDialoguePayload(
-    String payload,
-    SubtitleOpenCcMode mode,
-  ) {
+  static String _convertAssDialoguePayload(String payload, SubtitleOpenCcMode mode) {
     // 1. 按 \N / \n / \h 切分物理双语视觉段，各段独立判断是否为日文假名主段。
     final parts = <String>[];
     var cursor = 0;
     for (final match in _assLineBreakRegex.allMatches(payload)) {
       if (match.start > cursor) {
-        parts.add(
-          _convertSingleAssVisualSegment(
-            payload.substring(cursor, match.start),
-            mode,
-          ),
-        );
+        parts.add(_convertSingleAssVisualSegment(payload.substring(cursor, match.start), mode));
       }
       parts.add(match.group(0)!);
       cursor = match.end;
@@ -239,10 +209,7 @@ class SubtitleContentProcessor {
     return parts.join();
   }
 
-  static String _convertSingleAssVisualSegment(
-    String segment,
-    SubtitleOpenCcMode mode,
-  ) {
+  static String _convertSingleAssVisualSegment(String segment, SubtitleOpenCcMode mode) {
     final stripped = _stripAssOverrideAndDrawing(segment);
     if (_classifySegmentScript(stripped) != _SegmentScript.chineseHan) {
       return segment;
@@ -254,10 +221,7 @@ class SubtitleContentProcessor {
     var cursor = 0;
     for (final m in _assOverrideBlockRegex.allMatches(segment)) {
       if (m.start > cursor) {
-        tokens.add((
-          text: segment.substring(cursor, m.start),
-          convertible: !drawingActive,
-        ));
+        tokens.add((text: segment.substring(cursor, m.start), convertible: !drawingActive));
       }
       final tag = m.group(0)!;
       if (_assDrawingDisableRegex.hasMatch(tag)) {
@@ -269,10 +233,7 @@ class SubtitleContentProcessor {
       cursor = m.end;
     }
     if (cursor < segment.length) {
-      tokens.add((
-        text: segment.substring(cursor),
-        convertible: !drawingActive,
-      ));
+      tokens.add((text: segment.substring(cursor), convertible: !drawingActive));
     }
 
     // 尝试将相邻可转换文本合并分词；仅在长度完全等长（位置一一可逆）时回填各片段，否则逐片段安全转换。
@@ -292,16 +253,10 @@ class SubtitleContentProcessor {
     final mergedConverted = _applyOpenCcText(mergedOriginal, mode);
     if (mergedConverted.length == mergedOriginal.length) {
       var offset = 0;
-      final outTokens = List<String>.generate(
-        tokens.length,
-        (i) => tokens[i].text,
-      );
+      final outTokens = List<String>.generate(tokens.length, (i) => tokens[i].text);
       for (var k = 0; k < convertibleIndices.length; k++) {
         final len = lengths[k];
-        outTokens[convertibleIndices[k]] = mergedConverted.substring(
-          offset,
-          offset + len,
-        );
+        outTokens[convertibleIndices[k]] = mergedConverted.substring(offset, offset + len);
         offset += len;
       }
       return outTokens.join();
@@ -319,19 +274,13 @@ class SubtitleContentProcessor {
     return fallbackOut.toString();
   }
 
-  static String _convertPlainSubtitleLines(
-    String content,
-    SubtitleOpenCcMode mode,
-  ) {
+  static String _convertPlainSubtitleLines(String content, SubtitleOpenCcMode mode) {
     final usesCrlf = content.contains('\r\n');
     final lines = content.split(RegExp(r'\r?\n'));
     final out = <String>[];
     for (final line in lines) {
       final trimmed = line.trim();
-      if (trimmed.isEmpty ||
-          trimmed == 'WEBVTT' ||
-          trimmed.contains('-->') ||
-          RegExp(r'^\d+$').hasMatch(trimmed)) {
+      if (trimmed.isEmpty || trimmed == 'WEBVTT' || trimmed.contains('-->') || RegExp(r'^\d+$').hasMatch(trimmed)) {
         out.add(line);
         continue;
       }
@@ -370,19 +319,12 @@ class SubtitleContentProcessor {
   static int? _parseEventsTextColumnIndex(String formatLine) {
     final colon = formatLine.indexOf(':');
     if (colon < 0) return null;
-    final cols = formatLine
-        .substring(colon + 1)
-        .split(',')
-        .map((c) => c.trim().toLowerCase())
-        .toList(growable: false);
+    final cols = formatLine.substring(colon + 1).split(',').map((c) => c.trim().toLowerCase()).toList(growable: false);
     final idx = cols.indexOf('text');
     return idx >= 0 ? idx : null;
   }
 
-  static int _findAssTextStartIndex(
-    String dialogueLine, {
-    int textColIndex = 9,
-  }) {
+  static int _findAssTextStartIndex(String dialogueLine, {int textColIndex = 9}) {
     final colon = dialogueLine.indexOf(':');
     if (colon < 0) return -1;
     if (textColIndex <= 0) return colon + 1;
@@ -398,10 +340,7 @@ class SubtitleContentProcessor {
     return -1;
   }
 
-  static String? _extractAssDialoguePayload(
-    String line, {
-    int textColIndex = 9,
-  }) {
+  static String? _extractAssDialoguePayload(String line, {int textColIndex = 9}) {
     final idx = _findAssTextStartIndex(line, textColIndex: textColIndex);
     return idx < 0 ? null : line.substring(idx);
   }
@@ -429,9 +368,6 @@ class SubtitleContentProcessor {
   }
 
   static String _applyOpenCcText(String text, SubtitleOpenCcMode mode) {
-    return OpenCcDictionaries.convert(
-      text,
-      toSimplified: mode == SubtitleOpenCcMode.toSimplified,
-    );
+    return OpenCcDictionaries.convert(text, toSimplified: mode == SubtitleOpenCcMode.toSimplified);
   }
 }

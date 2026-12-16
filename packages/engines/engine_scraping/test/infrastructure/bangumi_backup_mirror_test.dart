@@ -13,8 +13,6 @@ http.Response _json(Object data) => http.Response.bytes(
 
 /// Bangumi 备用镜像迁址（旧地址对全部请求返回 301）时不得让整批检索静默落空。
 void main() {
-  
-
   test('冷却期内备用镜像返回重定向时解除冷却并改回官方地址', () async {
     final now = DateTime(2026, 11, 20, 12);
     final cooldown = DomainCooldownRegistry()..markBlocked('api.bgm.tv', now);
@@ -48,21 +46,14 @@ void main() {
   });
 
   test('Bangumi 检索收到重定向时按失败上抛而不是当作无结果', () async {
-    final client = MockClient(
-      (request) async =>
-          http.Response('', 301, headers: {'location': 'https://x/'}),
-    );
+    final client = MockClient((request) async => http.Response('', 301, headers: {'location': 'https://x/'}));
     final service = BangumiService(
       httpClient: TmdbHttpClient(
-        config: const TmdbNetworkConfig(
-          credential: 'dummy_v3_key',
-          bangumiBackupApiBase: '',
-        ),
+        config: const TmdbNetworkConfig(credential: 'dummy_v3_key', bangumiBackupApiBase: ''),
         scheduler: PriorityHttpScheduler(maxRetries: 0),
         httpClient: client,
       ),
     );
     await expectLater(service.searchSubjects('CLANNAD'), throwsStateError);
   });
-
 }

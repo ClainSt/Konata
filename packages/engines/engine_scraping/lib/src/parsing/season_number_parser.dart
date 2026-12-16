@@ -29,9 +29,7 @@ class SeasonNumberParser {
     caseSensitive: false,
   );
 
-  static final RegExp _trailingRomanSeason = RegExp(
-    r'^(.*?)(?:[\s._-]+(VI|IV|III|II|V)|[\s._-]*(Ⅳ|Ⅲ|Ⅱ))\s*$',
-  );
+  static final RegExp _trailingRomanSeason = RegExp(r'^(.*?)(?:[\s._-]+(VI|IV|III|II|V)|[\s._-]*(Ⅳ|Ⅲ|Ⅱ))\s*$');
 
   /// 罗马数字前缀黑名单：防止把机体编号或章节标识误判为续作季号。
   static final RegExp _romanBlacklistTail = RegExp(
@@ -58,10 +56,7 @@ class SeasonNumberParser {
   static int? extractSeasonFromPath(String relativePath) {
     final normalized = relativePath.replaceAll('\\', '/').trim();
     if (normalized.isEmpty) return null;
-    final segments = normalized
-        .split('/')
-        .where((s) => s.trim().isNotEmpty)
-        .toList(growable: false);
+    final segments = normalized.split('/').where((s) => s.trim().isNotEmpty).toList(growable: false);
     if (segments.length <= 1) return null;
 
     // 仅遍历目录部分（跳过末尾文件名），从最内层向外层匹配。
@@ -77,11 +72,7 @@ class SeasonNumberParser {
 
       final embedded = _embeddedSeasonDir.firstMatch(seg);
       if (embedded != null) {
-        final raw =
-            embedded.group(1) ??
-            embedded.group(2) ??
-            embedded.group(3) ??
-            embedded.group(4);
+        final raw = embedded.group(1) ?? embedded.group(2) ?? embedded.group(3) ?? embedded.group(4);
         final parsed = parseSeasonToken(raw);
         if (parsed != null && parsed >= 0 && parsed <= 50) return parsed;
       }
@@ -104,11 +95,7 @@ class SeasonNumberParser {
     final explicit = _trailingExplicitSeason.firstMatch(trimmed);
     if (explicit != null) {
       final base = (explicit.group(1) ?? '').trim();
-      final token =
-          explicit.group(2) ??
-          explicit.group(3) ??
-          explicit.group(4) ??
-          explicit.group(5);
+      final token = explicit.group(2) ?? explicit.group(3) ?? explicit.group(4) ?? explicit.group(5);
       final season = parseSeasonToken(token);
       if (base.isNotEmpty && season != null && season >= 1 && season <= 50) {
         return ParsedSeasonTitle(title: base, seasonNumber: season);
@@ -120,10 +107,7 @@ class SeasonNumberParser {
       final base = (roman.group(1) ?? '').trim();
       final symbol = (roman.group(2) ?? roman.group(3) ?? '').trim();
       final season = _romanMap[symbol];
-      if (base.isNotEmpty &&
-          season != null &&
-          season >= 2 &&
-          !_romanBlacklistTail.hasMatch(base)) {
+      if (base.isNotEmpty && season != null && season >= 2 && !_romanBlacklistTail.hasMatch(base)) {
         return ParsedSeasonTitle(title: base, seasonNumber: season);
       }
     }

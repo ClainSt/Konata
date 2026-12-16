@@ -7,20 +7,11 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 /// 构造隔离备份输入、校验和以及固定数据库记录。
-Future<Uint8List> backupFixture(
-  int version, [
-  String extension = 'konata',
-]) => File(
+Future<Uint8List> backupFixture(int version, [String extension = 'konata']) => File(
   '../../packages/features/feature_sync/test/fixtures/legacy_backup/legacy-complete-v$version.$extension',
 ).readAsBytes();
-Future<Uint8List> mutateBackup(
-  int version,
-  void Function(Map<String, Object?>) change, {
-  bool rehash = true,
-}) async {
-  final root =
-      jsonDecode(utf8.decode(await backupFixture(version, 'json')))
-          as Map<String, Object?>;
+Future<Uint8List> mutateBackup(int version, void Function(Map<String, Object?>) change, {bool rehash = true}) async {
+  final root = jsonDecode(utf8.decode(await backupFixture(version, 'json'))) as Map<String, Object?>;
   final payload = root['payload']! as Map<String, Object?>;
   change(payload);
   if (rehash) {

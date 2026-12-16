@@ -41,8 +41,7 @@ bool containsDirectBackdropFilterReference(String source) {
   if (!source.contains('BackdropFilter')) return false;
   var token = parseString(content: source).unit.beginToken;
   while (!token.isEof) {
-    if (token.lexeme == 'BackdropFilter' ||
-        token.lexeme == 'RenderBackdropFilter') {
+    if (token.lexeme == 'BackdropFilter' || token.lexeme == 'RenderBackdropFilter') {
       return true;
     }
     token = token.next!;
@@ -84,19 +83,11 @@ Map<String, Object?> declaredDependencies(
   bool includeDevDependencies = true,
   bool includeOverrides = false,
 }) => Map.fromEntries(
-  dependencyDeclarations(
-    manifest,
-    includeDevDependencies: includeDevDependencies,
-    includeOverrides: includeOverrides,
-  ),
+  dependencyDeclarations(manifest, includeDevDependencies: includeDevDependencies, includeOverrides: includeOverrides),
 );
 
-bool isRiverpodPackage(String name) => const {
-  'riverpod',
-  'flutter_riverpod',
-  'hooks_riverpod',
-  'riverpod_annotation',
-}.contains(name);
+bool isRiverpodPackage(String name) =>
+    const {'riverpod', 'flutter_riverpod', 'hooks_riverpod', 'riverpod_annotation'}.contains(name);
 
 bool isFlutterFrameworkPackage(String name) => const {
   'flutter',
@@ -111,6 +102,4 @@ bool isFlutterFrameworkPackage(String name) => const {
 }.contains(name);
 
 bool isRestrictedFeaturePath(String path) =>
-    path.contains('/lib/src/state/') ||
-    path.contains('/lib/src/data/') ||
-    path.contains('/lib/src/domain/');
+    path.contains('/lib/src/state/') || path.contains('/lib/src/data/') || path.contains('/lib/src/domain/');

@@ -58,15 +58,7 @@ abstract final class SeasonZeroWorkSplitter {
     caseSensitive: false,
   );
   static final RegExp _subtitleSplitPattern = RegExp(r'[\-—～~:：]');
-  static const Set<String> _siblingRelations = {
-    '续集',
-    '續集',
-    '前传',
-    '前傳',
-    '番外篇',
-    '相同世界观',
-    '衍生',
-  };
+  static const Set<String> _siblingRelations = {'续集', '續集', '前传', '前傳', '番外篇', '相同世界观', '衍生'};
 
   /// 尝试将当前绑定至 `Season 0` 的多文件特别篇目录拆分为若干独立单集作品切片。
   ///
@@ -110,11 +102,7 @@ abstract final class SeasonZeroWorkSplitter {
       );
       final category = preSlot?.category ?? parsed.category;
       if (category == EpisodeCategory.extra) {
-        extraEntries.add((
-          variant: v,
-          parsed: parsed,
-          preEp: preSlot?.episodeNumber,
-        ));
+        extraEntries.add((variant: v, parsed: parsed, preEp: preSlot?.episodeNumber));
         continue;
       }
       final epNum = preSlot?.episodeNumber ?? parsed.episode;
@@ -131,12 +119,8 @@ abstract final class SeasonZeroWorkSplitter {
       for (final entry in extraEntries) {
         final kind = entry.parsed.extraType;
         final epNum = entry.preEp ?? entry.parsed.episode;
-        if ((kind == ExtraKind.sp || kind == ExtraKind.ova) &&
-            epNum != null &&
-            epNum > 0) {
-          mainByOrdinal.putIfAbsent(epNum, () => <MediaVariant>[]).add(
-            entry.variant,
-          );
+        if ((kind == ExtraKind.sp || kind == ExtraKind.ova) && epNum != null && epNum > 0) {
+          mainByOrdinal.putIfAbsent(epNum, () => <MediaVariant>[]).add(entry.variant);
         } else {
           extraVariants.add(entry.variant);
         }
@@ -163,18 +147,9 @@ abstract final class SeasonZeroWorkSplitter {
         (rootSubject.posterUrl?.trim().isEmpty ?? true) ||
         (rootSubject.summary?.trim().isEmpty ?? true)) {
       try {
-        rootSubject =
-            await bangumiService.getSubjectDetail(
-              rootSubject.id,
-              priority: priority,
-            ) ??
-            rootSubject;
+        rootSubject = await bangumiService.getSubjectDetail(rootSubject.id, priority: priority) ?? rootSubject;
       } catch (error) {
-        developer.log(
-          '拆作前补拉主 Bangumi 详情失败，跳过独立特别篇拆作',
-          name: 'konata.season_zero_work_splitter',
-          error: error,
-        );
+        developer.log('拆作前补拉主 Bangumi 详情失败，跳过独立特别篇拆作', name: 'konata.season_zero_work_splitter', error: error);
       }
     }
     if (rootSubject.totalEpisodes != 1 || !_isEligibleStandaloneSpecial(rootSubject)) {
@@ -182,9 +157,7 @@ abstract final class SeasonZeroWorkSplitter {
     }
 
     // 3. 按优先级（Bangumi 关联 > 离线映射同 Season 0 反查 > 内存候选）汇集同系列候选 ID。
-    final hydratedById = <int, BangumiSubjectCandidate>{
-      rootSubject.id: rootSubject,
-    };
+    final hydratedById = <int, BangumiSubjectCandidate>{rootSubject.id: rootSubject};
     final directRelationIds = <int>{};
     final reverseIndexIds = <int>{};
     final knownCandidateIds = <int>{};
@@ -195,10 +168,7 @@ abstract final class SeasonZeroWorkSplitter {
       relations = cachedRelations;
     } else {
       try {
-        relations = await bangumiService.getRelatedSubjects(
-          rootSubject.id,
-          priority: priority,
-        );
+        relations = await bangumiService.getRelatedSubjects(rootSubject.id, priority: priority);
         relationCache?[rootSubject.id] = relations;
       } catch (error) {
         developer.log(
@@ -244,8 +214,7 @@ abstract final class SeasonZeroWorkSplitter {
       for (final id in reverseIndexIds)
         if (!directRelationIds.contains(id)) id,
       for (final id in knownCandidateIds)
-        if (!directRelationIds.contains(id) && !reverseIndexIds.contains(id))
-          id,
+        if (!directRelationIds.contains(id) && !reverseIndexIds.contains(id)) id,
     ];
 
     var fetchedCount = 0;
@@ -260,19 +229,12 @@ abstract final class SeasonZeroWorkSplitter {
       if (fetchedCount >= 6) break;
       fetchedCount++;
       try {
-        final full = await bangumiService.getSubjectDetail(
-          id,
-          priority: priority,
-        );
+        final full = await bangumiService.getSubjectDetail(id, priority: priority);
         if (full != null) {
           hydratedById[id] = full;
         }
       } catch (error) {
-        developer.log(
-          '补拉同系列 Bangumi 候选详情失败（id=$id）',
-          name: 'konata.season_zero_work_splitter',
-          error: error,
-        );
+        developer.log('补拉同系列 Bangumi 候选详情失败（id=$id）', name: 'konata.season_zero_work_splitter', error: error);
       }
     }
 
@@ -290,23 +252,14 @@ abstract final class SeasonZeroWorkSplitter {
       final sameSubSeries =
           rootStem.length >= 3 &&
           subjStem.length >= 3 &&
-          (subjStem == rootStem ||
-              subjStem.startsWith(rootStem) ||
-              rootStem.startsWith(subjStem));
+          (subjStem == rootStem || subjStem.startsWith(rootStem) || rootStem.startsWith(subjStem));
       final sharesFranchise = _sharesFranchisePrefix(rootSubject, subj);
-      final distinctOrdinalPair =
-          rootOrdinal != null &&
-          subjOrdinal != null &&
-          subjOrdinal != rootOrdinal;
+      final distinctOrdinalPair = rootOrdinal != null && subjOrdinal != null && subjOrdinal != rootOrdinal;
       final ordinalPaired =
-          distinctOrdinalPair &&
-          (sameSubSeries ||
-              (reverseIndexIds.contains(subj.id) && sharesFranchise));
-      final directSequelPair =
-          directRelationIds.contains(subj.id) && sharesFranchise;
+          distinctOrdinalPair && (sameSubSeries || (reverseIndexIds.contains(subj.id) && sharesFranchise));
+      final directSequelPair = directRelationIds.contains(subj.id) && sharesFranchise;
       if (ordinalPaired ||
-          (sameSubSeries &&
-              (distinctOrdinalPair || directRelationIds.contains(subj.id))) ||
+          (sameSubSeries && (distinctOrdinalPair || directRelationIds.contains(subj.id))) ||
           directSequelPair) {
         familySubjects.add(subj);
       }
@@ -350,9 +303,7 @@ abstract final class SeasonZeroWorkSplitter {
     }
 
     // 6. 按序号分派特典（如 MenuEX1 -> 切片 1，MenuEX2 -> 切片 2），无序号特典归属切片 1。
-    final extrasByOrdinal = <int, List<MediaVariant>>{
-      for (var k = 1; k <= sliceCount; k++) k: <MediaVariant>[],
-    };
+    final extrasByOrdinal = <int, List<MediaVariant>>{for (var k = 1; k <= sliceCount; k++) k: <MediaVariant>[]};
     for (final extra in extraVariants) {
       final extraOrd = _extractExtraOrdinal(extra.fileName);
       if (extraOrd != null && extrasByOrdinal.containsKey(extraOrd)) {
@@ -363,21 +314,14 @@ abstract final class SeasonZeroWorkSplitter {
     }
 
     final slices = <SeasonZeroSplitSlice>[];
-    final reservedIds = <String>{
-      if (existingWorkIdByBangumiId != null)
-        ...existingWorkIdByBangumiId.values,
-    };
+    final reservedIds = <String>{if (existingWorkIdByBangumiId != null) ...existingWorkIdByBangumiId.values};
     final usedSliceWorkIds = <String>{};
     for (var i = 0; i < sliceCount; i++) {
       final ord = i + 1;
       final subj = selected[i];
       final mains = mainByOrdinal[ord]!;
       final extras = extrasByOrdinal[ord]!;
-      final sliceVariants = <MediaVariant>[
-        ...mains,
-        ...extras,
-        if (i == 0) ...otherAssets,
-      ];
+      final sliceVariants = <MediaVariant>[...mains, ...extras, if (i == 0) ...otherAssets];
       final sliceSlots = <String, EpisodeSlotAssignment>{
         for (final m in mains)
           m.relativePath: const EpisodeSlotAssignment(
@@ -389,9 +333,7 @@ abstract final class SeasonZeroWorkSplitter {
           if (folder.slotAssignmentsByPath[ex.relativePath] != null)
             ex.relativePath: folder.slotAssignmentsByPath[ex.relativePath]!,
       };
-      final titleText = subj.displayTitle.trim().isNotEmpty
-          ? subj.displayTitle.trim()
-          : folder.cleanTitle;
+      final titleText = subj.displayTitle.trim().isNotEmpty ? subj.displayTitle.trim() : folder.cleanTitle;
       final sliceFolder = GroupedWorkFolder(
         folderRelativePath: '${folder.folderRelativePath}::s0_bgm_${subj.id}',
         folderName: titleText,
@@ -404,12 +346,8 @@ abstract final class SeasonZeroWorkSplitter {
         isMovieHint: false,
         variants: sliceVariants,
         slotAssignmentsByPath: sliceSlots,
-        titleHints: [
-          titleText,
-          if (subj.name.trim().isNotEmpty) subj.name.trim(),
-        ],
-        physicalRootFolder:
-            folder.physicalRootFolder ?? folder.folderRelativePath,
+        titleHints: [titleText, if (subj.name.trim().isNotEmpty) subj.name.trim()],
+        physicalRootFolder: folder.physicalRootFolder ?? folder.folderRelativePath,
         localPosterPath: i == 0 ? folder.localPosterPath : null,
       );
       var sliceWorkId = existingWorkIdByBangumiId?[subj.id];
@@ -434,9 +372,7 @@ abstract final class SeasonZeroWorkSplitter {
           bangumiCandidate: ScoredBangumiCandidate(
             subject: subj,
             score: i == 0 ? bangumiCandidate.score : 95.0,
-            reasons: i == 0
-                ? bangumiCandidate.reasons
-                : const ['season_zero_sibling_split'],
+            reasons: i == 0 ? bangumiCandidate.reasons : const ['season_zero_sibling_split'],
           ),
         ),
       );
@@ -480,10 +416,7 @@ abstract final class SeasonZeroWorkSplitter {
     return DirectoryAnalyzer.normalize(cleaned);
   }
 
-  static bool _sharesFranchisePrefix(
-    BangumiSubjectCandidate a,
-    BangumiSubjectCandidate b,
-  ) {
+  static bool _sharesFranchisePrefix(BangumiSubjectCandidate a, BangumiSubjectCandidate b) {
     final na = DirectoryAnalyzer.normalize(a.displayTitle);
     final nb = DirectoryAnalyzer.normalize(b.displayTitle);
     if (na.length < 3 || nb.length < 3) return false;

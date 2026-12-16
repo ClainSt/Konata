@@ -13,17 +13,10 @@ enum HwdecPlatformKind {
 /// 解码层硬件解码安全判定结果。
 class HwdecSafetyDecision {
   /// 创建硬件解码安全判定结果。
-  const HwdecSafetyDecision({
-    required this.allowHardwareDecode,
-    this.matchedRule,
-    this.reason,
-  });
+  const HwdecSafetyDecision({required this.allowHardwareDecode, this.matchedRule, this.reason});
 
   /// 允许保持硬件解码的安全通行结果。
-  const HwdecSafetyDecision.allow()
-    : allowHardwareDecode = true,
-      matchedRule = null,
-      reason = null;
+  const HwdecSafetyDecision.allow() : allowHardwareDecode = true, matchedRule = null, reason = null;
 
   /// 是否允许继续使用硬件解码；`false` 表示必须立即切至多线程 SIMD 软解以防绿屏花屏。
   final bool allowHardwareDecode;
@@ -44,8 +37,7 @@ class HwdecSafetyPolicy {
   HwdecSafetyPolicy._();
 
   /// Android 安全硬解白名单编解码器集合。
-  static const String safeAndroidHwdecCodecs =
-      'h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1';
+  static const String safeAndroidHwdecCodecs = 'h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1';
 
   /// 根据入库已解析的结构化视频编码与位深，在装载前预判是否应直接绕过硬解。
   ///
@@ -60,11 +52,7 @@ class HwdecSafetyPolicy {
     if (codec.isEmpty) {
       return const HwdecSafetyDecision.allow();
     }
-    return evaluate(
-      platform: platform,
-      videoCodec: codec,
-      pixelFormat: bitDepth,
-    );
+    return evaluate(platform: platform, videoCodec: codec, pixelFormat: bitDepth);
   }
 
   /// 根据平台与流编码参数判定是否应拦截硬解并自动切换多线程软解。
@@ -85,13 +73,7 @@ class HwdecSafetyPolicy {
     final hwPixfmt = (hwPixelFormat ?? '').trim().toLowerCase();
     final combinedPixfmt = '$pixfmt $hwPixfmt';
 
-    final is10Bit = _containsAny(combinedPixfmt, const [
-      'p10',
-      'p010',
-      '10le',
-      '10be',
-      '10bit',
-    ]);
+    final is10Bit = _containsAny(combinedPixfmt, const ['p10', 'p010', '10le', '10be', '10bit']);
     final is12OrHigherBit = _containsAny(combinedPixfmt, const [
       'p12',
       'p012',
@@ -125,10 +107,8 @@ class HwdecSafetyPolicy {
           profile.contains('hi10') ||
           profile.contains('10-bit') ||
           profile.contains('10bit');
-      final isHigh422Profile =
-          profile.contains('4:2:2') || profile.contains('422');
-      final isHigh444Profile =
-          profile.contains('4:4:4') || profile.contains('444');
+      final isHigh422Profile = profile.contains('4:2:2') || profile.contains('422');
+      final isHigh444Profile = profile.contains('4:4:4') || profile.contains('444');
       if (isHi10Profile || is10Bit || is12OrHigherBit) {
         return const HwdecSafetyDecision(
           allowHardwareDecode: false,
@@ -162,16 +142,14 @@ class HwdecSafetyPolicy {
           reason: '检测到 HEVC 高于 10-bit 位深流，已自动切换多线程软解',
         );
       }
-      if (platform == HwdecPlatformKind.android &&
-          (isRextProfile || is422 || is444OrRgb)) {
+      if (platform == HwdecPlatformKind.android && (isRextProfile || is422 || is444OrRgb)) {
         return const HwdecSafetyDecision(
           allowHardwareDecode: false,
           matchedRule: 'hevc_rext_android',
           reason: '检测到 HEVC Rext / 非 4:2:0 视频流，已自动切换多线程软解防止首帧花屏',
         );
       }
-      if (platform == HwdecPlatformKind.windows &&
-          (is444OrRgb || profile.contains('4:4:4'))) {
+      if (platform == HwdecPlatformKind.windows && (is444OrRgb || profile.contains('4:4:4'))) {
         return const HwdecSafetyDecision(
           allowHardwareDecode: false,
           matchedRule: 'hevc_444_windows',
@@ -182,14 +160,9 @@ class HwdecSafetyPolicy {
     }
 
     // 3. VP9 / AV1：Android 拦截 12-bit 或 4:4:4 高阶 Profile。
-    if (platform == HwdecPlatformKind.android &&
-        (codec == 'vp9' || codec == 'av1')) {
+    if (platform == HwdecPlatformKind.android && (codec == 'vp9' || codec == 'av1')) {
       final isUnsupportedHighProfile =
-          profile.contains('profile 3') ||
-          profile.contains('professional') ||
-          is12OrHigherBit ||
-          is422 ||
-          is444OrRgb;
+          profile.contains('profile 3') || profile.contains('professional') || is12OrHigherBit || is422 || is444OrRgb;
       if (isUnsupportedHighProfile) {
         return HwdecSafetyDecision(
           allowHardwareDecode: false,
@@ -205,14 +178,10 @@ class HwdecSafetyPolicy {
   static String _normalizeCodec(String raw) {
     final lower = raw.trim().toLowerCase();
     if (lower.isEmpty) return '';
-    if (lower.contains('h264') ||
-        lower.contains('avc') ||
-        lower.contains('x264')) {
+    if (lower.contains('h264') || lower.contains('avc') || lower.contains('x264')) {
       return 'h264';
     }
-    if (lower.contains('hevc') ||
-        lower.contains('h265') ||
-        lower.contains('x265')) {
+    if (lower.contains('hevc') || lower.contains('h265') || lower.contains('x265')) {
       return 'hevc';
     }
     if (lower.contains('av1') || lower.contains('av01')) {

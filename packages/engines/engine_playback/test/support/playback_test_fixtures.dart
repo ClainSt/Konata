@@ -9,10 +9,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 /// 播放引擎纯 Dart 测试专用确定性夹具与替身工厂。
 abstract final class PlaybackTestFixtures {
   /// 生成满足 TrueType SFNT 规范的微型字体二进制（支持 `.notdef`、`A` 与可选 `中`）。
-  static Uint8List generateMinimalDualGlyphTtf({
-    String familyName = 'KonataProbeFont',
-    bool includeCjk = true,
-  }) {
+  static Uint8List generateMinimalDualGlyphTtf({String familyName = 'KonataProbeFont', bool includeCjk = true}) {
     final tables = <String, Uint8List>{};
 
     final simpleGlyph = _buildSimpleBoxGlyph();
@@ -96,10 +93,7 @@ abstract final class PlaybackTestFixtures {
     final segCount = sortedCodes.length + 1;
     final startCodes = <int>[...sortedCodes, 0xFFFF];
     final endCodes = <int>[...sortedCodes, 0xFFFF];
-    final idDeltas = <int>[
-      for (final cp in sortedCodes) (codePointToGlyph[cp]! - cp) & 0xFFFF,
-      1,
-    ];
+    final idDeltas = <int>[for (final cp in sortedCodes) (codePointToGlyph[cp]! - cp) & 0xFFFF, 1];
     final format4Size = 14 + segCount * 8 + 2;
     final subtable = ByteData(format4Size);
     subtable
@@ -197,12 +191,7 @@ abstract final class PlaybackTestFixtures {
     final records = <({String tag, int offset, int length, Uint8List bytes})>[];
     for (final tag in tags) {
       final raw = tables[tag]!;
-      records.add((
-        tag: tag,
-        offset: dataOffset,
-        length: raw.length,
-        bytes: raw,
-      ));
+      records.add((tag: tag, offset: dataOffset, length: raw.length, bytes: raw));
       dataOffset += (raw.length + 3) & ~3;
     }
 
@@ -243,10 +232,7 @@ abstract final class PlaybackTestFixtures {
   }
 
   /// 构造包含可选 Stored / Deflate 条目的最小标准 ZIP 字节包（用于字体压缩包与 Zip-Slip 校验）。
-  static Uint8List buildMinimalZip(
-    Map<String, Uint8List> entries, {
-    bool deflate = false,
-  }) {
+  static Uint8List buildMinimalZip(Map<String, Uint8List> entries, {bool deflate = false}) {
     final localChunks = BytesBuilder();
     final centralChunks = BytesBuilder();
     var entryCount = 0;
@@ -254,9 +240,7 @@ abstract final class PlaybackTestFixtures {
     for (final entry in entries.entries) {
       final nameBytes = utf8.encode(entry.key);
       final raw = entry.value;
-      final payload = deflate
-          ? Uint8List.fromList(ZLibEncoder(raw: true).convert(raw))
-          : raw;
+      final payload = deflate ? Uint8List.fromList(ZLibEncoder(raw: true).convert(raw)) : raw;
       final method = deflate ? 8 : 0;
       final localOffset = localChunks.length;
 
@@ -318,8 +302,7 @@ class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
     'volume': 100.0,
     'sub-delay': 0.0,
   };
-  final List<({String name, Object? value})> propWrites =
-      <({String name, Object? value})>[];
+  final List<({String name, Object? value})> propWrites = <({String name, Object? value})>[];
   final List<List<String>> commands = <List<String>>[];
   final Set<String> failOptions = <String>{};
   final Set<String> failProps = <String>{};
@@ -336,8 +319,7 @@ class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
   int _nextTrackId = 20;
   int _nextPlaylistEntryId = 1;
 
-  final StreamController<MpvClientEvent> _events =
-      StreamController<MpvClientEvent>.broadcast();
+  final StreamController<MpvClientEvent> _events = StreamController<MpvClientEvent>.broadcast();
 
   @override
   bool isInitialized = false;
@@ -377,8 +359,7 @@ class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
 
   @override
   int setPropertyString(String name, String value) {
-    if (failProps.contains(name) ||
-        failStringAssignments.contains('$name=$value')) {
+    if (failProps.contains(name) || failStringAssignments.contains('$name=$value')) {
       return MpvError.propertyNotFound;
     }
     stringProps[name] = value;
@@ -432,8 +413,7 @@ class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
   List<MpvTrackInfo> readTrackList() => List<MpvTrackInfo>.of(tracks);
 
   @override
-  List<PlaybackChapter> readChapterList({double? totalDurationSeconds}) =>
-      List<PlaybackChapter>.of(chapters);
+  List<PlaybackChapter> readChapterList({double? totalDurationSeconds}) => List<PlaybackChapter>.of(chapters);
 
   @override
   List<MpvAudioDevice> readAudioDeviceList() => audioDevices;
@@ -460,21 +440,10 @@ class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
   @override
   int command(List<String> args) {
     commands.add(List<String>.from(args));
-    if (args.isNotEmpty &&
-        args.first == 'screenshot-to-file' &&
-        args.length >= 2) {
+    if (args.isNotEmpty && args.first == 'screenshot-to-file' && args.length >= 2) {
       final f = File(args[1]);
       f.parent.createSync(recursive: true);
-      f.writeAsBytesSync(<int>[
-        0x89,
-        0x50,
-        0x4E,
-        0x47,
-        1,
-        2,
-        3,
-        4,
-      ], flush: true);
+      f.writeAsBytesSync(<int>[0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4], flush: true);
     } else if (args.isNotEmpty && args.first == 'sub-add' && args.length >= 2) {
       final newId = _nextTrackId++;
       final title = args.length >= 4 ? args[3] : '';
@@ -493,14 +462,10 @@ class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
       if (args.length >= 3 && args[2] == 'select') {
         stringProps['sid'] = '$newId';
       }
-    } else if (args.isNotEmpty &&
-        args.first == 'sub-remove' &&
-        args.length >= 2) {
+    } else if (args.isNotEmpty && args.first == 'sub-remove' && args.length >= 2) {
       final id = int.tryParse(args[1]);
       if (id != null) {
-        tracks.removeWhere(
-          (t) => t.id == id && t.type == MpvTrackType.subtitle,
-        );
+        tracks.removeWhere((t) => t.id == id && t.type == MpvTrackType.subtitle);
       }
     } else if (args.isNotEmpty && args.first == 'loadfile') {
       final eid = _nextPlaylistEntryId++;
@@ -512,8 +477,7 @@ class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
   @override
   int commandAsync(int replyUserdata, List<String> args) => command(args);
 
-  Uint8List? renderSoftwareFrame({required int width, required int height}) =>
-      null;
+  Uint8List? renderSoftwareFrame({required int width, required int height}) => null;
 
   @override
   Future<void> dispose() async {
@@ -525,8 +489,7 @@ class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
 /// 纯 Dart 测试用 `LocalStreamBridgePort` 轻量替身。
 class FakeLocalStreamBridge implements LocalStreamBridgePort {
   final Map<String, String> activeSessions = <String, String>{};
-  final Map<String, VirtualAlbumRegistration> activeAlbums =
-      <String, VirtualAlbumRegistration>{};
+  final Map<String, VirtualAlbumRegistration> activeAlbums = <String, VirtualAlbumRegistration>{};
   int _seq = 0;
 
   @override
@@ -546,20 +509,12 @@ class FakeLocalStreamBridge implements LocalStreamBridgePort {
   }) async {
     final token = 'tok_${++_seq}';
     activeSessions[token] = relativePath;
-    return (
-      token: token,
-      url: Uri.parse(
-        'http://127.0.0.1:49152/stream/$token/${Uri.encodeComponent(fileName)}',
-      ),
-    );
+    return (token: token, url: Uri.parse('http://127.0.0.1:49152/stream/$token/${Uri.encodeComponent(fileName)}'));
   }
 
   @override
-  Future<bool> prewarmSessionMetadata(
-    String token, {
-    int headBytes = 1024 * 1024,
-    int tailBytes = 512 * 1024,
-  }) async => true;
+  Future<bool> prewarmSessionMetadata(String token, {int headBytes = 1024 * 1024, int tailBytes = 512 * 1024}) async =>
+      true;
 
   @override
   Future<void> unregisterSession(String token) async {
@@ -577,9 +532,7 @@ class FakeLocalStreamBridge implements LocalStreamBridgePort {
     final token = 'alb_${++_seq}';
     final urls = <Uri>[
       for (final entry in audioEntries)
-        Uri.parse(
-          'http://127.0.0.1:49152/album/$token/${Uri.encodeComponent(entry.entryFileName)}',
-        ),
+        Uri.parse('http://127.0.0.1:49152/album/$token/${Uri.encodeComponent(entry.entryFileName)}'),
     ];
     final reg = VirtualAlbumRegistration(
       albumToken: token,
@@ -601,9 +554,7 @@ class FakeLocalStreamBridge implements LocalStreamBridgePort {
     final token = 'm3u_${++_seq}';
     final urls = <Uri>[
       for (final entry in audioEntries)
-        Uri.parse(
-          'http://127.0.0.1:49152/m3u/$token/${Uri.encodeComponent(entry.entryFileName)}',
-        ),
+        Uri.parse('http://127.0.0.1:49152/m3u/$token/${Uri.encodeComponent(entry.entryFileName)}'),
     ];
     final reg = VirtualAlbumRegistration(
       albumToken: token,
@@ -650,10 +601,7 @@ class FakeLocalStreamBridge implements LocalStreamBridgePort {
   String? describeLastError({String? token, String? relativePath}) => null;
 
   @override
-  SourceAccessProblemKind? lastErrorKind({
-    String? token,
-    String? relativePath,
-  }) => null;
+  SourceAccessProblemKind? lastErrorKind({String? token, String? relativePath}) => null;
 
   @override
   Future<int> pruneIdleSessions({Duration? maxIdle, DateTime? now}) async => 0;
@@ -675,8 +623,7 @@ class FakeAndroidVideoSurfacePort implements AndroidVideoSurfacePort {
   Future<bool> supportsRgb10A2() async => rgb10A2Supported;
 
   AndroidSurfaceDescriptor? _current;
-  final StreamController<AndroidSurfaceDescriptor?> _changes =
-      StreamController<AndroidSurfaceDescriptor?>.broadcast();
+  final StreamController<AndroidSurfaceDescriptor?> _changes = StreamController<AndroidSurfaceDescriptor?>.broadcast();
   bool _disposed = false;
   final List<int> releasedWids = <int>[];
 
@@ -738,19 +685,17 @@ class FakeAndroidVideoSurfacePort implements AndroidVideoSurfacePort {
 
 /// 纯 Dart 测试用 Android 音频路由端口替身。
 class FakeAndroidAudioRoutePort implements AndroidAudioRoutePort {
-  final Map<Object, void Function(String reason)> _removed =
-      <Object, void Function(String reason)>{};
+  final Map<Object, void Function(String reason)> _removed = <Object, void Function(String reason)>{};
   final Map<Object, void Function(String deviceFingerprint)> _added =
       <Object, void Function(String deviceFingerprint)>{};
 
-  AndroidBitPerfectNegotiationResult nextNegotiationResult =
-      const AndroidBitPerfectNegotiationResult(
-        supported: true,
-        engaged: true,
-        operationSucceeded: true,
-        deviceName: 'Mock USB DAC',
-        sampleRateHz: 96000,
-      );
+  AndroidBitPerfectNegotiationResult nextNegotiationResult = const AndroidBitPerfectNegotiationResult(
+    supported: true,
+    engaged: true,
+    operationSucceeded: true,
+    deviceName: 'Mock USB DAC',
+    sampleRateHz: 96000,
+  );
 
   Future<AndroidBitPerfectNegotiationResult> Function(bool enable)? onNegotiate;
   int negotiateCallCount = 0;

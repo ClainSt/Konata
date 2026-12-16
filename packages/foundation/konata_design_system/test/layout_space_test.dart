@@ -14,9 +14,7 @@ void main() {
         MaterialApp(
           theme: theme,
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(2)),
+            data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2)),
             child: child!,
           ),
           home: Scaffold(
@@ -27,25 +25,14 @@ void main() {
                 children: [
                   KonataPageHeader(
                     title: '媒体源管理',
-                    actions: [
-                      KonataPillButton.primary(
-                        label: '添加媒体源',
-                        icon: Icons.add_rounded,
-                        onPressed: () {},
-                      ),
-                    ],
+                    actions: [KonataPillButton.primary(label: '添加媒体源', icon: Icons.add_rounded, onPressed: () {})],
                   ),
                   Expanded(
                     child: KonataPageEmptyState(
                       icon: Icons.folder_open_rounded,
                       title: '尚未配置任何媒体源',
                       description: '支持添加本地目录或远程存储。所有媒体源均严格只读，绝不修改或删除原始媒体文件。',
-                      actions: [
-                        KonataPillButton.primary(
-                          label: '立即添加媒体源',
-                          onPressed: () => invoked++,
-                        ),
-                      ],
+                      actions: [KonataPillButton.primary(label: '立即添加媒体源', onPressed: () => invoked++)],
                     ),
                   ),
                 ],
@@ -60,10 +47,7 @@ void main() {
       expect(title.overlaps(action), isFalse);
       expect(title.left, greaterThanOrEqualTo(0));
       expect(title.right, lessThanOrEqualTo(360));
-      final scroll = find.descendant(
-        of: find.byType(KonataPageEmptyState),
-        matching: find.byType(Scrollable),
-      );
+      final scroll = find.descendant(of: find.byType(KonataPageEmptyState), matching: find.byType(Scrollable));
       expect(scroll, findsOneWidget);
       final state = tester.state<ScrollableState>(scroll);
       expect(state.position.maxScrollExtent, greaterThan(0));
@@ -83,40 +67,21 @@ void main() {
       reserved: const EdgeInsets.fromLTRB(20, 24, 20, 36),
     );
     expect(space.size, const Size(770, 560));
-    expect(
-      space.fits(minWidth: 760, minHeight: 540, minAspectRatio: 1),
-      isTrue,
-    );
+    expect(space.fits(minWidth: 760, minHeight: 540, minAspectRatio: 1), isTrue);
     expect(space.fits(minWidth: 800), isFalse);
     expect(
-      KonataLayoutSpace.fromConstraints(
-        const BoxConstraints(maxHeight: 500),
-        fallback: const Size(390, 780),
-      ).size,
+      KonataLayoutSpace.fromConstraints(const BoxConstraints(maxHeight: 500), fallback: const Size(390, 780)).size,
       const Size(390, 500),
     );
   });
 
   test('网格从实际净宽计算最少一列且无虚增卡宽', () {
     for (final width in [0.0, 100.0, 180.0, 350.0, 600.0, 900.0]) {
-      final result = AdaptiveCardGrid.computeMetrics(
-        usableWidth: width,
-        textScaleFactor: 1,
-      );
+      final result = AdaptiveCardGrid.computeMetrics(usableWidth: width, textScaleFactor: 1);
       expect(result.columns, greaterThanOrEqualTo(1));
-      expect(
-        result.cardWidth * result.columns +
-            result.crossAxisSpacing * (result.columns - 1),
-        closeTo(width, .001),
-      );
+      expect(result.cardWidth * result.columns + result.crossAxisSpacing * (result.columns - 1), closeTo(width, .001));
     }
-    expect(
-      AdaptiveCardGrid.computeMetrics(
-        usableWidth: 100,
-        textScaleFactor: 1,
-      ).columns,
-      1,
-    );
+    expect(AdaptiveCardGrid.computeMetrics(usableWidth: 100, textScaleFactor: 1).columns, 1);
   });
 
   testWidgets('预览网格以父约束自适应而不跟随宿主设备名称', (tester) async {
@@ -138,8 +103,7 @@ void main() {
               child: GridView.builder(
                 gridDelegate: grid,
                 itemCount: 6,
-                itemBuilder: (_, index) =>
-                    SizedBox(key: ValueKey(index), child: Text('$index')),
+                itemBuilder: (_, index) => SizedBox(key: ValueKey(index), child: Text('$index')),
               ),
             ),
           ),
@@ -150,10 +114,7 @@ void main() {
       expect(first.top, last.top);
       expect(first.width / first.height, closeTo(16 / 9, .001));
       if (count < 6) {
-        expect(
-          tester.getRect(find.byKey(ValueKey(count))).top,
-          greaterThan(first.top),
-        );
+        expect(tester.getRect(find.byKey(ValueKey(count))).top, greaterThan(first.top));
       }
       expect(tester.takeException(), isNull);
     }
@@ -180,10 +141,7 @@ void main() {
                 icon: Icons.settings,
                 title: '网络',
                 summary: '',
-                panel: (_) => KonataSoftTextField(
-                  controller: controller,
-                  focusNode: focus,
-                ),
+                panel: (_) => KonataSoftTextField(controller: controller, focusNode: focus),
               ),
             ],
             selected: 'network',

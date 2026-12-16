@@ -54,9 +54,7 @@ Future<void> showScanLightboxDialog(
   ScanWindowFullscreenPort? windowFullscreen,
   DiagnosticLogPort? diagnosticLog,
 }) {
-  final isAndroid = platform != null
-      ? platform != KonataPlatform.windows
-      : KonataAdaptiveTokens.isAndroid;
+  final isAndroid = platform != null ? platform != KonataPlatform.windows : KonataAdaptiveTokens.isAndroid;
   Widget buildViewer(BuildContext _) => ScanLightboxDialog(
     workId: workId,
     workTitle: workTitle,
@@ -79,16 +77,10 @@ Future<void> showScanLightboxDialog(
       PageRouteBuilder<void>(
         pageBuilder: (context, _, _) => buildViewer(context),
         opaque: true,
-        transitionDuration: reduced
-            ? Duration.zero
-            : KonataOverlayStyle.enterDuration,
-        reverseTransitionDuration: reduced
-            ? Duration.zero
-            : KonataOverlayStyle.exitDuration,
+        transitionDuration: reduced ? Duration.zero : KonataOverlayStyle.enterDuration,
+        reverseTransitionDuration: reduced ? Duration.zero : KonataOverlayStyle.exitDuration,
         transitionsBuilder: (_, animation, _, child) => FadeTransition(
-          opacity: animation.drive(
-            CurveTween(curve: KonataOverlayStyle.enterCurve),
-          ),
+          opacity: animation.drive(CurveTween(curve: KonataOverlayStyle.enterCurve)),
           child: child,
         ),
       ),
@@ -172,8 +164,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
   static const double _minScale = 1.0;
   static const double _maxScale = 5.0;
 
-  final TransformationController _transformController =
-      TransformationController();
+  final TransformationController _transformController = TransformationController();
   static const _filmstripItemExtent = 66.0;
   static const _filmstripInset = 10.0;
   late final ScrollController _filmstripController = ScrollController(
@@ -200,8 +191,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
   bool _dependenciesInitialized = false;
 
   // 维护内存滑窗中已构造的绘制图像提供者，淘汰时同步驱逐解码帧缓存。
-  final Map<String, MemoryImage> _providersByVariantId =
-      <String, MemoryImage>{};
+  final Map<String, MemoryImage> _providersByVariantId = <String, MemoryImage>{};
 
   String? _selectedVolumeKey;
   late List<MediaVariant> _scopedScans;
@@ -220,9 +210,8 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
 
   bool _fullscreen = false;
 
-  bool get _isAndroid => widget.platform != null
-      ? widget.platform != KonataPlatform.windows
-      : KonataAdaptiveTokens.isAndroid;
+  bool get _isAndroid =>
+      widget.platform != null ? widget.platform != KonataPlatform.windows : KonataAdaptiveTokens.isAndroid;
   bool _enteredSystemFullscreen = false;
   bool _chromeVisible = true;
   bool _showFilmstrip = true;
@@ -251,29 +240,21 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
     super.initState();
     _fullscreen = _isAndroid;
     if (_fullscreen && KonataAdaptiveTokens.isAndroid) {
-      unawaited(
-        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky),
-      );
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
     }
     _ownsMemoryWindow = widget.memoryWindow == null;
     _memoryWindow = widget.memoryWindow ?? ScanLightboxMemoryWindow();
     _transformController.addListener(_handleTransformChanged);
-    _scanSummary =
-        widget.scanSummary ??
-        SupplementarySubclassifier.groupScanVariants(widget.scans);
+    _scanSummary = widget.scanSummary ?? SupplementarySubclassifier.groupScanVariants(widget.scans);
 
     final initKey = widget.initialVolumeKey;
-    if (initKey != null &&
-        _scanSummary.hasMultipleSubdirs &&
-        _scanSummary.chips.any((c) => c.key == initKey)) {
+    if (initKey != null && _scanSummary.hasMultipleSubdirs && _scanSummary.chips.any((c) => c.key == initKey)) {
       _selectedVolumeKey = initKey;
     } else {
       _selectedVolumeKey = null;
     }
     _scopedScans = _computeScopedScans(_selectedVolumeKey);
-    final found = _scopedScans.indexWhere(
-      (s) => s.id == widget.initialVariant.id,
-    );
+    final found = _scopedScans.indexWhere((s) => s.id == widget.initialVariant.id);
     _index = found >= 0 ? found : 0;
     _showFilmstrip = _scopedScans.length > 1;
   }
@@ -286,11 +267,9 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
 
     final container = _tryContainerOf(context);
     final deps = _tryReadDependencies(container);
-    _scanScheduler =
-        widget.scheduler ?? container!.read(scanThumbnailSchedulerProvider);
+    _scanScheduler = widget.scheduler ?? container!.read(scanThumbnailSchedulerProvider);
     _loader = widget.loader ?? container!.read(scanLightboxLoaderProvider);
-    _urlOpener =
-        widget.urlOpener ?? deps?.urlOpener ?? const NoopUrlOpenerPort();
+    _urlOpener = widget.urlOpener ?? deps?.urlOpener ?? const NoopUrlOpenerPort();
     _windowFullscreen = widget.windowFullscreen ?? deps?.windowFullscreen;
     _diagnosticLog = widget.diagnosticLog ?? deps?.diagnosticLog;
 
@@ -308,9 +287,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
     }
   }
 
-  FeatureScanViewerDependencies? _tryReadDependencies(
-    ProviderContainer? container,
-  ) {
+  FeatureScanViewerDependencies? _tryReadDependencies(ProviderContainer? container) {
     if (container == null) return null;
     try {
       return container.read(featureScanViewerDependenciesProvider);
@@ -342,17 +319,12 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
   List<MediaVariant> _computeScopedScans(String? volumeKey) {
     final all = widget.scans;
     if (volumeKey == null) return all;
-    final filtered = all
-        .where((v) => _scanSummary.byVariantId[v.id]?.volumeKey == volumeKey)
-        .toList(growable: false);
+    final filtered = all.where((v) => _scanSummary.byVariantId[v.id]?.volumeKey == volumeKey).toList(growable: false);
     return filtered.isEmpty ? all : filtered;
   }
 
   void _handleTransformChanged() {
-    final scale = _transformController.value.storage[0].clamp(
-      _minScale,
-      _maxScale,
-    );
+    final scale = _transformController.value.storage[0].clamp(_minScale, _maxScale);
     if ((scale - _currentScale).abs() > 0.005 && mounted) {
       setState(() => _currentScale = scale);
     }
@@ -485,9 +457,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
   }
 
   Future<void> _selectIndex(int nextIndex) async {
-    if (nextIndex < 0 ||
-        nextIndex >= _scopedScans.length ||
-        nextIndex == _index) {
+    if (nextIndex < 0 || nextIndex >= _scopedScans.length || nextIndex == _index) {
       return;
     }
     setState(() {
@@ -505,32 +475,19 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
     final position = _filmstripController.position;
     if (!position.hasContentDimensions) return;
     final center = _filmstripInset + (targetIndex + 0.5) * _filmstripItemExtent;
-    final targetOffset = (center - position.viewportDimension / 2).clamp(
-      0.0,
-      position.maxScrollExtent,
-    );
+    final targetOffset = (center - position.viewportDimension / 2).clamp(0.0, position.maxScrollExtent);
     if (position.pixels == targetOffset) return;
     if (jump || KonataTheme.reduceMotion(context)) {
       _filmstripController.jumpTo(targetOffset);
       return;
     }
     unawaited(
-      _filmstripController.animateTo(
-        targetOffset,
-        duration: KonataTheme.motionFast,
-        curve: Curves.easeOutCubic,
-      ),
+      _filmstripController.animateTo(targetOffset, duration: KonataTheme.motionFast, curve: Curves.easeOutCubic),
     );
   }
 
   // 解码可能在翻页后才失败。只移除出错帧，避免在构建期间改状态或误清新图。
-  void _reportImageDecodeFailure(
-    MemoryImage image,
-    MediaVariant variant,
-    int epoch,
-    Object error,
-    StackTrace? trace,
-  ) {
+  void _reportImageDecodeFailure(MemoryImage image, MediaVariant variant, int epoch, Object error, StackTrace? trace) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || epoch != _loadEpoch) return;
       if (identical(image, _placeholderProvider)) {
@@ -579,10 +536,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
 
     // 先同步交接句柄，再等待旧页退出。旧任务结束后不能误取消新页刚启动的预读。
     final retiring = _cancelActiveLoad();
-    final promoted =
-        _prefetchVariantId == current.id &&
-            source != null &&
-            !_memoryWindow.contains(current.id)
+    final promoted = _prefetchVariantId == current.id && source != null && !_memoryWindow.contains(current.id)
         ? _prefetchHandle
         : null;
     if (promoted != null) {
@@ -656,8 +610,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
 
     // 3. 单次流式拉取完整原图并无缝锐化替换（严格保留当前缩放与平移变换矩阵，零落盘）。
     try {
-      final handle =
-          promoted ?? _loader.startLoad(variant: current, source: source);
+      final handle = promoted ?? _loader.startLoad(variant: current, source: source);
       _activeLoadHandle = handle;
       final bytes = await handle.future.whenComplete(() {
         if (identical(_activeLoadHandle, handle)) {
@@ -681,13 +634,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
         );
       }
 
-      _putIntoMemoryWindow(
-        variant: current,
-        pageIndex: safeIdx,
-        bytes: bytes,
-        dims: dims,
-        pinnedVariantId: current.id,
-      );
+      _putIntoMemoryWindow(variant: current, pageIndex: safeIdx, bytes: bytes, dims: dims, pinnedVariantId: current.id);
       final provider = _providersByVariantId[current.id] ?? MemoryImage(bytes);
 
       if (!mounted || epoch != _loadEpoch) return;
@@ -722,24 +669,16 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
         if (!mounted || epoch != _loadEpoch) return;
         final targetVariant = _scopedScans[targetIdx];
         final pinned = _scopedScans[currentIndex].id;
-        if (!_memoryWindow.canStore(
-          targetVariant.id,
-          targetVariant.fileSize,
-          pinnedVariantId: pinned,
-        )) {
+        if (!_memoryWindow.canStore(targetVariant.id, targetVariant.fileSize, pinnedVariantId: pinned)) {
           continue;
         }
-        if (_memoryWindow.contains(targetVariant.id) ||
-            _prefetchVariantId == targetVariant.id) {
+        if (_memoryWindow.contains(targetVariant.id) || _prefetchVariantId == targetVariant.id) {
           continue;
         }
         final source = widget.sourcesById[targetVariant.sourceId];
         if (source == null) continue;
 
-        final handle = _loader.startLoad(
-          variant: targetVariant,
-          source: source,
-        );
+        final handle = _loader.startLoad(variant: targetVariant, source: source);
         _prefetchHandle = handle;
         _prefetchVariantId = targetVariant.id;
 
@@ -749,10 +688,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
             _prefetchHandle = null;
             _prefetchVariantId = null;
           }
-          if (!mounted ||
-              epoch != _loadEpoch ||
-              bytes == null ||
-              bytes.isEmpty) {
+          if (!mounted || epoch != _loadEpoch || bytes == null || bytes.isEmpty) {
             return;
           }
           final dims = ImageHeaderParser.parseDimensions(bytes);
@@ -848,9 +784,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
         !_memoryWindow.contains(id)) {
       return;
     }
-    _pendingFilmstripPreviews.removeWhere(
-      (candidate) => !_memoryWindow.contains(candidate),
-    );
+    _pendingFilmstripPreviews.removeWhere((candidate) => !_memoryWindow.contains(candidate));
     _pendingFilmstripPreviews.add(id);
     if (_drainingFilmstripPreviews) return;
     _drainingFilmstripPreviews = true;
@@ -865,9 +799,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
         final entry = _memoryWindow.peek(id);
         if (entry == null || _filmstripCache.containsKey(id)) continue;
         _activeFilmstripPreview = id;
-        final preview = await ScanThumbnailScheduler.createFilmstripPreview(
-          entry.bytes,
-        );
+        final preview = await ScanThumbnailScheduler.createFilmstripPreview(entry.bytes);
         if (!mounted) return;
         if (!identical(_memoryWindow.peek(id), entry)) {
           // 旧解码任务迟到时，允许同编号的新帧重新生成胶片。
@@ -913,10 +845,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
         ? imgW / imgH
         : (_scanScheduler.cachedAspectRatio(
                 current.id,
-                image: scanImageIdentity(
-                  current,
-                  widget.sourcesById[current.sourceId],
-                ),
+                image: scanImageIdentity(current, widget.sourcesById[current.sourceId]),
               ) ??
               (vw / vh));
 
@@ -951,10 +880,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
         final dpr = MediaQuery.devicePixelRatioOf(context);
         if (imgW != null && imgW > 0) {
           final logicalNativeW = imgW / math.max(1.0, dpr);
-          targetScale = (logicalNativeW / math.max(1.0, fittedW)).clamp(
-            _minScale,
-            _maxScale,
-          );
+          targetScale = (logicalNativeW / math.max(1.0, fittedW)).clamp(_minScale, _maxScale);
         } else {
           targetScale = 2.0;
         }
@@ -1002,54 +928,23 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
       return;
     }
     const targetScale = 2.5;
-    final focal =
-        _lastDoubleTapLocalPos ?? Offset(viewportWidth / 2, viewportHeight / 2);
+    final focal = _lastDoubleTapLocalPos ?? Offset(viewportWidth / 2, viewportHeight / 2);
     final minTx = viewportWidth * (1.0 - targetScale);
     final minTy = viewportHeight * (1.0 - targetScale);
-    final tx = (focal.dx * (1.0 - targetScale)).clamp(
-      minTx <= 0 ? minTx : 0.0,
-      0.0,
-    );
-    final ty = (focal.dy * (1.0 - targetScale)).clamp(
-      minTy <= 0 ? minTy : 0.0,
-      0.0,
-    );
-    _transformController.value = Matrix4(
-      targetScale,
-      0,
-      0,
-      0,
-      0,
-      targetScale,
-      0,
-      0,
-      0,
-      0,
-      1,
-      0,
-      tx,
-      ty,
-      0,
-      1,
-    );
+    final tx = (focal.dx * (1.0 - targetScale)).clamp(minTx <= 0 ? minTx : 0.0, 0.0);
+    final ty = (focal.dy * (1.0 - targetScale)).clamp(minTy <= 0 ? minTy : 0.0, 0.0);
+    _transformController.value = Matrix4(targetScale, 0, 0, 0, 0, targetScale, 0, 0, 0, 0, 1, 0, tx, ty, 0, 1);
   }
 
-  Future<void> _openInSystemViewer(
-    MediaVariant current,
-    MediaSourceView? source,
-  ) async {
-    if (source == null ||
-        !MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
+  Future<void> _openInSystemViewer(MediaVariant current, MediaSourceView? source) async {
+    if (source == null || !MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
       if (!mounted) return;
       showKonataToast(context, '远程媒体源不在本地写临时文件，请直接在当前浮层滚轮缩放查看原图');
       return;
     }
 
     final epoch = _loadEpoch;
-    final existingPath = await _loader.resolveExistingLocalPath(
-      variant: current,
-      source: source,
-    );
+    final existingPath = await _loader.resolveExistingLocalPath(variant: current, source: source);
     if (!mounted || epoch != _loadEpoch) return;
     if (existingPath == null) {
       showKonataToast(context, '本地原图文件不存在或不可访问', isError: true);
@@ -1066,11 +961,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
     }
   }
 
-  void _logError(
-    String message, {
-    required Object error,
-    StackTrace? stackTrace,
-  }) {
+  void _logError(String message, {required Object error, StackTrace? stackTrace}) {
     _diagnosticLog?.logError(
       subsystem: DiagnosticSubsystem.ui,
       code: 'SCAN_LIGHTBOX_ERROR',
@@ -1094,32 +985,23 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
     final size = MediaQuery.sizeOf(context);
     final safe = MediaQuery.paddingOf(context);
     final compact =
-        size.width < KonataAdaptiveTokens.tabletBreakpoint ||
-        size.height < KonataAdaptiveTokens.shortViewportHeight;
+        size.width < KonataAdaptiveTokens.tabletBreakpoint || size.height < KonataAdaptiveTokens.shortViewportHeight;
 
     final inset = _fullscreen ? 0.0 : (compact ? 10.0 : 24.0);
     final dialogWidth = _fullscreen
         ? size.width
         : (compact
                   ? math.max(240.0, size.width - safe.horizontal - inset * 2)
-                  : (size.width * 0.90).clamp(
-                      math.min(640.0, size.width - 48.0),
-                      1380.0,
-                    ))
+                  : (size.width * 0.90).clamp(math.min(640.0, size.width - 48.0), 1380.0))
               .toDouble();
     final dialogHeight = _fullscreen
         ? size.height
         : (compact
                   ? math.max(200.0, size.height - safe.vertical - inset * 2)
-                  : (size.height * 0.88).clamp(
-                      math.min(480.0, size.height - 48.0),
-                      920.0,
-                    ))
+                  : (size.height * 0.88).clamp(math.min(480.0, size.height - 48.0), 920.0))
               .toDouble();
 
-    final cornerRadius = _fullscreen
-        ? BorderRadius.zero
-        : KonataTheme.borderRadiusCapsule;
+    final cornerRadius = _fullscreen ? BorderRadius.zero : KonataTheme.borderRadiusCapsule;
 
     final shortcuts = <ShortcutActivator, VoidCallback>{
       const SingleActivator(LogicalKeyboardKey.escape): () {
@@ -1129,9 +1011,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
           Navigator.of(context).pop();
         }
       },
-      if (!_isAndroid)
-        const SingleActivator(LogicalKeyboardKey.keyF): () =>
-            unawaited(_setFullscreen(!_fullscreen)),
+      if (!_isAndroid) const SingleActivator(LogicalKeyboardKey.keyF): () => unawaited(_setFullscreen(!_fullscreen)),
       const SingleActivator(LogicalKeyboardKey.digit0): _resetZoom,
       if (_scopedScans.length > 1)
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () {
@@ -1158,9 +1038,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
                 ? KonataTheme.cinemaObsidian.withValues(alpha: 0.96)
                 : KonataTheme.lightboxDarkSurface.withValues(alpha: 0.86),
             borderRadius: cornerRadius,
-            border: _fullscreen
-                ? null
-                : Border.all(color: KonataTheme.overlayWhiteBorder),
+            border: _fullscreen ? null : Border.all(color: KonataTheme.overlayWhiteBorder),
           ),
           child: SafeArea(
             top: _fullscreen,
@@ -1185,9 +1063,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
                     fit: StackFit.expand,
                     children: [
                       _buildViewportBody(p, safeIdx),
-                      if (_chromeVisible &&
-                          _errorText != null &&
-                          _placeholderProvider != null)
+                      if (_chromeVisible && _errorText != null && _placeholderProvider != null)
                         Positioned(
                           right: 14,
                           bottom: 14,
@@ -1206,17 +1082,11 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
                           bottom: 14,
                           child: IgnorePointer(
                             child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                               decoration: BoxDecoration(
                                 color: KonataTheme.scrimBlackDense,
                                 borderRadius: KonataTheme.borderRadiusPill,
-                                border: Border.all(
-                                  color: KonataTheme.overlayWhiteBorder,
-                                  width: 0.8,
-                                ),
+                                border: Border.all(color: KonataTheme.overlayWhiteBorder, width: 0.8),
                               ),
                               child: const Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -1224,10 +1094,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
                                   SizedBox(
                                     width: 12,
                                     height: 12,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 1.8,
-                                      color: KonataTheme.pureWhite,
-                                    ),
+                                    child: CircularProgressIndicator(strokeWidth: 1.8, color: KonataTheme.pureWhite),
                                   ),
                                   SizedBox(width: 7),
                                   Text(
@@ -1246,9 +1113,7 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
                     ],
                   ),
                 ),
-                if (_chromeVisible &&
-                    _showFilmstrip &&
-                    _scopedScans.length > 1) ...[
+                if (_chromeVisible && _showFilmstrip && _scopedScans.length > 1) ...[
                   Divider(height: 1, color: p.hairline),
                   _buildFilmstrip(p, safeIdx),
                 ],
@@ -1320,14 +1185,11 @@ class _ScanLightboxDialogState extends State<ScanLightboxDialog> {
         await host.setFullScreen(false);
       }
     } else if (isAndroidPlatform) {
-      await SystemChrome.setEnabledSystemUIMode(
-        enable ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
-      );
+      await SystemChrome.setEnabledSystemUIMode(enable ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
     }
   }
 
   void _toggleFilmstrip() => setState(() => _showFilmstrip = !_showFilmstrip);
 
-  void _toggleChromeVisible() =>
-      setState(() => _chromeVisible = !_chromeVisible);
+  void _toggleChromeVisible() => setState(() => _chromeVisible = !_chromeVisible);
 }

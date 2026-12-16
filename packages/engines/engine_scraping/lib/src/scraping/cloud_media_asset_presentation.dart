@@ -7,9 +7,7 @@ import 'personal_filename_parser.dart';
 class CloudMediaAssetPresentation {
   /// 在剧集型目录清单中，为无集号主正片识别显式剧场版/电影标签。
   static bool isIndependentMovie(Map<String, Object?> asset) {
-    if (asset['category'] != 'main' ||
-        asset['episode'] != null ||
-        asset['manual_mapping'] == true) {
+    if (asset['category'] != 'main' || asset['episode'] != null || asset['manual_mapping'] == true) {
       return false;
     }
     final name = asset['name']?.toString() ?? '';
@@ -19,14 +17,8 @@ class CloudMediaAssetPresentation {
     return segments.take(segments.length - 1).any(_tvAndFilmFolder.hasMatch);
   }
 
-  static final _filmLabel = RegExp(
-    r'(?<![a-z0-9])(?:the[ ._-]+)?movie(?![a-z0-9])|劇場版|剧场版',
-    caseSensitive: false,
-  );
-  static final _tvAndFilmFolder = RegExp(
-    r'\b(?:tv\s*[+&＆]\s*movie|movie\s*[+&＆]\s*tv)\b',
-    caseSensitive: false,
-  );
+  static final _filmLabel = RegExp(r'(?<![a-z0-9])(?:the[ ._-]+)?movie(?![a-z0-9])|劇場版|剧场版', caseSensitive: false);
+  static final _tvAndFilmFolder = RegExp(r'\b(?:tv\s*[+&＆]\s*movie|movie\s*[+&＆]\s*tv)\b', caseSensitive: false);
 
   static final _technicalTag = RegExp(
     r'\b(?:\d{3,4}p|\d{3,4}x\d{3,4}|[248]k|ma10p|hi10p|(?:8|10|12)bits?|x26[45]|h[ .]?26[45]|hevc\d*|avc\d*|av1|yuv\w*|\d*aac(?:x\d+)?|\d*flac(?:x\d+)?|opus|dts(?:hd)?|ac3|eac3|ddp|truehd|atmos|l?pcm|alac|bdrip|bdremux|bdmv|bluray|blu-ray|web-?dl|webrip|hdr\d*|chs|cht|jpsc|jptc|jpchs|jpcht|raws)\b',
@@ -62,13 +54,10 @@ class CloudMediaAssetPresentation {
   /// 仅用于展示层的标签清洗：完整保留内容类型标识与原始编号。
   static String cleanedExtraFilename(Map<String, Object?> asset) {
     final original = asset['name']?.toString().trim();
-    final path =
-        (original?.isNotEmpty == true
-                ? original!
-                : asset['relative_path']?.toString() ?? '')
-            .replaceAll('\\', '/')
-            .split('/')
-            .last;
+    final path = (original?.isNotEmpty == true ? original! : asset['relative_path']?.toString() ?? '')
+        .replaceAll('\\', '/')
+        .split('/')
+        .last;
     final base = path.replaceFirst(_reHot3, '');
     var name = base.replaceAllMapped(_reHot4, (match) {
       final value = match.group(1) ?? match.group(2) ?? match.group(3)!;
@@ -124,13 +113,9 @@ class CloudMediaAssetPresentation {
     final rawSuffix = name.substring(group.end).replaceFirst(_reHot11, '');
     final bracketPattern = _reHot4;
     final bracketContents = <String>[
-      for (final m in bracketPattern.allMatches(rawSuffix))
-        (m.group(1) ?? m.group(2) ?? m.group(3) ?? '').trim(),
+      for (final m in bracketPattern.allMatches(rawSuffix)) (m.group(1) ?? m.group(2) ?? m.group(3) ?? '').trim(),
     ];
-    final outsideBrackets = rawSuffix
-        .replaceAll(bracketPattern, ' ')
-        .replaceAll(_reHot12, '')
-        .trim();
+    final outsideBrackets = rawSuffix.replaceAll(bracketPattern, ' ').replaceAll(_reHot12, '').trim();
     if (!_reHot13.hasMatch(outsideBrackets) &&
         bracketContents.isNotEmpty &&
         bracketContents.every(_isTechnicalOrReleaseSegment)) {
@@ -197,10 +182,7 @@ class CloudMediaAssetPresentation {
     if (fractional != null) return 'SP${fractional[1]}';
     final content = _groupedSpecialContent(original);
     final name = content ?? original;
-    final qualified = SupplementarySubclassifier.extractQualifiedExtraTitle(
-      name,
-      relativePath: relativePath,
-    );
+    final qualified = SupplementarySubclassifier.extractQualifiedExtraTitle(name, relativePath: relativePath);
     if (qualified != null) return qualified;
     if (CloudMediaFileClassifier.isPreview(name)) return null;
     final noCredit = _noCreditLabel(name);
@@ -246,10 +228,8 @@ class CloudMediaAssetPresentation {
     return '${type == 'INFORMATION' ? 'INFO' : type}$number';
   }
 
-  static String? extraTitle(Map<String, Object?> asset) => extraTitleFromName(
-    asset['name']?.toString() ?? '',
-    relativePath: asset['relative_path']?.toString(),
-  );
+  static String? extraTitle(Map<String, Object?> asset) =>
+      extraTitleFromName(asset['name']?.toString() ?? '', relativePath: asset['relative_path']?.toString());
 
   static String extraDisplayTitle(Map<String, Object?> asset) {
     final extracted = extraTitle(asset);
@@ -257,10 +237,7 @@ class CloudMediaAssetPresentation {
     final original = asset['name']?.toString();
     if (original != null && original.trim().isNotEmpty) return original;
     final path = asset['relative_path']?.toString().replaceAll('\\', '/');
-    return path
-            ?.split('/')
-            .lastWhere((part) => part.isNotEmpty, orElse: () => '未命名视频') ??
-        '未命名视频';
+    return path?.split('/').lastWhere((part) => part.isNotEmpty, orElse: () => '未命名视频') ?? '未命名视频';
   }
 
   static bool _isNarrativeSpecialDirAssetPath(String path, String name) {
@@ -269,8 +246,7 @@ class CloudMediaAssetPresentation {
     final parentDirs = segments.sublist(0, segments.length - 1);
     final inSpecialDir = parentDirs.any((seg) => _reHot21.hasMatch(seg));
     if (!inSpecialDir) return false;
-    if (CloudMediaFileClassifier.isPreview(name) ||
-        _noCreditLabel(name) != null) {
+    if (CloudMediaFileClassifier.isPreview(name) || _noCreditLabel(name) != null) {
       return false;
     }
     if (_alternateEndingPattern.hasMatch(name)) {
@@ -341,10 +317,8 @@ class CloudMediaAssetPresentation {
     return '其他';
   }
 
-  static String extraType(Map<String, Object?> asset) => extraTypeFromName(
-    asset['name']?.toString() ?? '',
-    relativePath: asset['relative_path']?.toString(),
-  );
+  static String extraType(Map<String, Object?> asset) =>
+      extraTypeFromName(asset['name']?.toString() ?? '', relativePath: asset['relative_path']?.toString());
 
   static String? _noCreditLabel(String name) {
     final match = _noCreditToken.firstMatch(name);
@@ -354,9 +328,7 @@ class CloudMediaAssetPresentation {
       'ending' => 'ED',
       final value => value.toUpperCase(),
     };
-    final rawSuffix = (match.group(2) ?? '')
-        .replaceAll(_reHot28, '')
-        .toLowerCase();
+    final rawSuffix = (match.group(2) ?? '').replaceAll(_reHot28, '').toLowerCase();
     return 'NC$type$rawSuffix';
   }
 
@@ -369,8 +341,7 @@ class CloudMediaAssetPresentation {
     return category == 'review' ? 'extra' : category;
   }
 
-  static int seasonNumber(Map<String, Object?> asset) =>
-      explicitSeasonNumber(asset) ?? 1;
+  static int seasonNumber(Map<String, Object?> asset) => explicitSeasonNumber(asset) ?? 1;
 
   static int? explicitSeasonNumber(Map<String, Object?> asset) {
     final explicit = int.tryParse('${asset['season_number'] ?? ''}');
@@ -378,12 +349,7 @@ class CloudMediaAssetPresentation {
     // 相对资源路径可能不含所选媒体库根目录，因此保留作品身份作为兜底；
     // 绝不能根据裸数字反推季号：该数字可能是集数、发行年份或分辨率。
     // 避免将集号、年份或清晰度误判为季度编号。
-    for (final value in [
-      asset['name'],
-      asset['relative_path'],
-      asset['work_key'],
-      asset['work_title'],
-    ]) {
+    for (final value in [asset['name'], asset['relative_path'], asset['work_key'], asset['work_title']]) {
       final season = _seasonFromText('$value');
       if (season != null) return season;
     }
@@ -395,11 +361,7 @@ class CloudMediaAssetPresentation {
     // 如 `S1+S2`、`S01-S02` 等合集标识涵盖多个季度，而非单文件所属季号；
     // 此处需继续检索其余线索，确保文件名中显式的 `S02E01` 仍能
     // 优先覆盖外层合集目录标记。
-    if (_reHot29
-        .allMatches(text)
-        .any(
-          (match) => int.parse(match.group(1)!) != int.parse(match.group(2)!),
-        )) {
+    if (_reHot29.allMatches(text).any((match) => int.parse(match.group(1)!) != int.parse(match.group(2)!))) {
       return null;
     }
     final patterns = [_reHot30, _reHot31, _reHot32, _reHot33];
@@ -408,18 +370,7 @@ class CloudMediaAssetPresentation {
       if (token == null) continue;
       final numeric = int.tryParse(token);
       if (numeric != null) return numeric;
-      const digits = {
-        '一': 1,
-        '二': 2,
-        '两': 2,
-        '三': 3,
-        '四': 4,
-        '五': 5,
-        '六': 6,
-        '七': 7,
-        '八': 8,
-        '九': 9,
-      };
+      const digits = {'一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9};
       if (digits.containsKey(token)) return digits[token];
       final parts = token.split('十');
       if (parts.length == 2) {
@@ -434,20 +385,12 @@ class CloudMediaAssetPresentation {
   /// 仅未标记季度的文件允许跨连续 TMDB 季度使用绝对集号；
   /// 当文件已通过 `SxxExx` 或目录锁定到 `K > 1` 季时，
   /// 需按季度偏移将累计集号对齐至当季局部集号。
-  static ({int season, int number})? episodeCoordinates(
-    Map<String, Object?> asset,
-    Map<String, dynamic> seasons,
-  ) {
-    final number = int.tryParse(
-      '${asset['episode_number'] ?? asset['episode'] ?? ''}',
-    );
+  static ({int season, int number})? episodeCoordinates(Map<String, Object?> asset, Map<String, dynamic> seasons) {
+    final number = int.tryParse('${asset['episode_number'] ?? asset['episode'] ?? ''}');
     if (number == null || number <= 0) return null;
-    final counts =
-        seasons['season_episode_counts'] ?? seasons['seasonEpisodeCounts'];
+    final counts = seasons['season_episode_counts'] ?? seasons['seasonEpisodeCounts'];
     int? alignCumulative(int targetSeason) {
-      if (targetSeason <= 1 ||
-          asset['manual_mapping'] == true ||
-          counts is! Map) {
+      if (targetSeason <= 1 || asset['manual_mapping'] == true || counts is! Map) {
         return null;
       }
       final targetCount = int.tryParse('${counts['$targetSeason'] ?? ''}');
@@ -486,10 +429,7 @@ class CloudMediaAssetPresentation {
     return (season: 1, number: number);
   }
 
-  static Map<Object?, Object?>? episode(
-    Map<String, Object?> asset,
-    Map<String, dynamic> seasons,
-  ) {
+  static Map<Object?, Object?>? episode(Map<String, Object?> asset, Map<String, dynamic> seasons) {
     if (category(asset) != 'episode') return null;
     final coordinates = episodeCoordinates(asset, seasons);
     if (coordinates == null) return null;
@@ -566,9 +506,8 @@ class CloudMediaAssetPresentation {
   static int? explicitSpecialNumber(Map<String, Object?> asset) =>
       explicitSpecialNumberFromName(asset['name']?.toString() ?? '');
 
-  static int? _specialAirYear(Map<String, dynamic> entry) => int.tryParse(
-    _reHot44.firstMatch(entry['air_date']?.toString() ?? '')?.group(1) ?? '',
-  );
+  static int? _specialAirYear(Map<String, dynamic> entry) =>
+      int.tryParse(_reHot44.firstMatch(entry['air_date']?.toString() ?? '')?.group(1) ?? '');
 
   /// 将英文与罗马篇章数字（`I..X`、`ONE..SIX`）归一化为阿拉伯数字，
   /// 同时保持词边界校验，使副标题比对能正确等价 `Stage I` 与 `Stage 1`。
@@ -576,31 +515,14 @@ class CloudMediaAssetPresentation {
     var text = PersonalFilenameParser.unifyIdentityPunctuation(
       value,
     ).replaceAll(_reHot45, ' ').replaceAll(_reHot46, ' ');
-    const multiRomans = {
-      'VIII': '8',
-      'VII': '7',
-      'III': '3',
-      'VI': '6',
-      'IV': '4',
-      'IX': '9',
-      'II': '2',
-    };
+    const multiRomans = {'VIII': '8', 'VII': '7', 'III': '3', 'VI': '6', 'IV': '4', 'IX': '9', 'II': '2'};
     for (final entry in multiRomans.entries) {
-      text = text.replaceAll(
-        RegExp('(?<![a-z0-9])${entry.key}(?![a-z0-9])', caseSensitive: false),
-        entry.value,
-      );
+      text = text.replaceAll(RegExp('(?<![a-z0-9])${entry.key}(?![a-z0-9])', caseSensitive: false), entry.value);
     }
     const singleMap = {'I': '1', 'V': '5', 'X': '10'};
     // 对紧跟在标题关键词后或位于末尾边界的罗马数字 `I/V/X` 做上下文保护归一化。
-    text = text.replaceAllMapped(
-      _reHot47,
-      (m) => '${m.group(1)} ${singleMap[m.group(2)!.toUpperCase()]!}',
-    );
-    text = text.replaceAllMapped(
-      _reHot48,
-      (m) => ' ${singleMap[m.group(1)!]!}',
-    );
+    text = text.replaceAllMapped(_reHot47, (m) => '${m.group(1)} ${singleMap[m.group(2)!.toUpperCase()]!}');
+    text = text.replaceAllMapped(_reHot48, (m) => ' ${singleMap[m.group(1)!]!}');
     text = text.toLowerCase();
     const wordNumerals = {
       'sixth': '6',
@@ -615,10 +537,7 @@ class CloudMediaAssetPresentation {
       'two': '2',
     };
     for (final entry in wordNumerals.entries) {
-      text = text.replaceAll(
-        RegExp('\\b${entry.key}\\b', caseSensitive: false),
-        entry.value,
-      );
+      text = text.replaceAll(RegExp('\\b${entry.key}\\b', caseSensitive: false), entry.value);
     }
     text = text.replaceAllMapped(_reHot49, (m) => '${m.group(1)} 1');
     text = text.replaceAll(_reHot50, '1');
@@ -657,16 +576,9 @@ class CloudMediaAssetPresentation {
     // 系列首作常省略编号 `1` / `I`（如 `Side Story I` 与 `Side Story` 视为同指）。
     if ((numsA.isNotEmpty && numsB.isEmpty && numsA.last == 1) ||
         (numsB.isNotEmpty && numsA.isEmpty && numsB.last == 1)) {
-      final strippedA = numsA.isNotEmpty
-          ? normA.replaceFirst(_reHot53, '').trim()
-          : normA;
-      final strippedB = numsB.isNotEmpty
-          ? normB.replaceFirst(_reHot53, '').trim()
-          : normB;
-      final stemSim = WorkMatcher.similarity(
-        strippedA.replaceAll(' ', ''),
-        strippedB.replaceAll(' ', ''),
-      );
+      final strippedA = numsA.isNotEmpty ? normA.replaceFirst(_reHot53, '').trim() : normA;
+      final strippedB = numsB.isNotEmpty ? normB.replaceFirst(_reHot53, '').trim() : normB;
+      final stemSim = WorkMatcher.similarity(strippedA.replaceAll(' ', ''), strippedB.replaceAll(' ', ''));
       if (stemSim >= 0.85) {
         final adjusted = (stemSim * 0.92).clamp(0.0, 0.94);
         if (adjusted > best) best = adjusted;
@@ -695,25 +607,14 @@ class CloudMediaAssetPresentation {
         'special',
         'extra',
       };
-      final tokensA = normA
-          .split(' ')
-          .where((t) => t.isNotEmpty && !stopWords.contains(t))
-          .toList();
-      final tokensB = normB
-          .split(' ')
-          .where((t) => t.isNotEmpty && !stopWords.contains(t))
-          .toList();
+      final tokensA = normA.split(' ').where((t) => t.isNotEmpty && !stopWords.contains(t)).toList();
+      final tokensB = normB.split(' ').where((t) => t.isNotEmpty && !stopWords.contains(t)).toList();
       if (tokensA.isNotEmpty && tokensB.isNotEmpty) {
         final shorter = tokensA.length <= tokensB.length ? tokensA : tokensB;
-        final longer = identical(shorter, tokensA)
-            ? tokensB.toSet()
-            : tokensA.toSet();
+        final longer = identical(shorter, tokensA) ? tokensB.toSet() : tokensA.toSet();
         final matched = shorter.where(longer.contains).length;
         final hasSubstantive = shorter.any(
-          (t) =>
-              t.length >= 2 ||
-              _reHot54.hasMatch(t) ||
-              (shorter.length >= 2 && matched == shorter.length),
+          (t) => t.length >= 2 || _reHot54.hasMatch(t) || (shorter.length >= 2 && matched == shorter.length),
         );
         if (hasSubstantive && matched == shorter.length) {
           final containScore = 0.76 + 0.19 * (shorter.length / longer.length);
@@ -832,19 +733,14 @@ class CloudMediaAssetPresentation {
   static Set<String> _tokensFromText(String text) =>
       normalizeWithNumerals(text).split(' ').where((t) => t.isNotEmpty).toSet();
 
-  static List<String> _exclusiveSubtitleTokens(
-    Map<String, Object?> asset,
-    Set<String> workBaseTokens,
-  ) {
+  static List<String> _exclusiveSubtitleTokens(Map<String, Object?> asset, Set<String> workBaseTokens) {
     final original = asset['name']?.toString() ?? '';
     final content = _groupedSpecialContent(original);
     final prefixStrip = <String>{...workBaseTokens};
     if (content != null) {
       final spGroup = _reHot55.firstMatch(original);
       if (spGroup != null) {
-        final prefix = cleanedExtraFilename({
-          'name': '${original.substring(0, spGroup.start)}.mkv',
-        });
+        final prefix = cleanedExtraFilename({'name': '${original.substring(0, spGroup.start)}.mkv'});
         prefixStrip.addAll(_tokensFromText(prefix));
       }
     }
@@ -869,11 +765,8 @@ class CloudMediaAssetPresentation {
   }
 
   static bool _hasExplicitOadOrOvaVolumeTag(Map<String, Object?> asset) {
-    final name =
-        (_groupedSpecialContent(asset['name']?.toString() ?? '') ??
-                asset['name']?.toString() ??
-                '')
-            .toLowerCase();
+    final name = (_groupedSpecialContent(asset['name']?.toString() ?? '') ?? asset['name']?.toString() ?? '')
+        .toLowerCase();
     return _reHot58.hasMatch(name);
   }
 
@@ -886,17 +779,13 @@ class CloudMediaAssetPresentation {
     final hasOvaInText = _reHot59.hasMatch(effective);
     final hasSpInText = _reHot60.hasMatch(effective);
     if (hasOvaInText && hasSpInText) return 'OVA_SP';
-    if (!hasSpInText &&
-        !_reHot41.hasMatch(effective) &&
-        _reHot61.hasMatch(effective)) {
+    if (!hasSpInText && !_reHot41.hasMatch(effective) && _reHot61.hasMatch(effective)) {
       return 'OVA';
     }
     if (family == 'SP') {
       final path = '${asset['relative_path'] ?? ''}'.replaceAll('\\', '/');
       final segments = path.split('/');
-      final parentDirs = segments.length > 1
-          ? segments.sublist(0, segments.length - 1)
-          : const <String>[];
+      final parentDirs = segments.length > 1 ? segments.sublist(0, segments.length - 1) : const <String>[];
       if (parentDirs.any((s) => _reHot62.hasMatch(s))) {
         return 'OVA_SP';
       }
@@ -924,10 +813,7 @@ class CloudMediaAssetPresentation {
   static int? _extractEpisodeClueFromSpecialAsset(Map<String, Object?> asset) {
     final original = asset['name']?.toString() ?? '';
     var text = _groupedSpecialContent(original) ?? cleanedExtraFilename(asset);
-    text = text
-        .replaceAll(_reHot64, ' ')
-        .replaceAll(_reHot65, ' ')
-        .replaceAll(_reHot66, ' ');
+    text = text.replaceAll(_reHot64, ' ').replaceAll(_reHot65, ' ').replaceAll(_reHot66, ' ');
     final match = _reHot67.firstMatch(text);
     final value = int.tryParse(match?.group(1) ?? '');
     if (value == null || value <= 0 || value >= 1900) return null;
@@ -968,11 +854,7 @@ class CloudMediaAssetPresentation {
     return found;
   }
 
-  static int _entrySeasonAffinity(
-    Map<String, dynamic> entry,
-    int? targetSeason,
-    String? seasonName,
-  ) {
+  static int _entrySeasonAffinity(Map<String, dynamic> entry, int? targetSeason, String? seasonName) {
     final name = entry['name']?.toString() ?? '';
     final overview = entry['overview']?.toString() ?? '';
     final combined = '$name $overview';
@@ -987,13 +869,9 @@ class CloudMediaAssetPresentation {
     }
     final rawSeasonName = seasonName?.trim() ?? '';
     if (rawSeasonName.isNotEmpty && !_reHot73.hasMatch(rawSeasonName)) {
-      final tokens = _tokensFromText(rawSeasonName)
-          .where(
-            (t) =>
-                !_genericSubtitleTokens.contains(t) &&
-                (t.length >= 3 || _reHot54.hasMatch(t)),
-          )
-          .toList();
+      final tokens = _tokensFromText(
+        rawSeasonName,
+      ).where((t) => !_genericSubtitleTokens.contains(t) && (t.length >= 3 || _reHot54.hasMatch(t))).toList();
       if (tokens.isNotEmpty) {
         final entryTokens = _tokensFromText(combined);
         final hits = tokens.where(entryTokens.contains).length;
@@ -1033,15 +911,11 @@ class CloudMediaAssetPresentation {
     String assetKey(Map<String, Object?> asset) =>
         asset['relative_path']?.toString() ?? asset['name']?.toString() ?? '';
 
-    final yearInt = int.tryParse(
-      _reHot78.firstMatch(yearHint ?? '')?.group(1) ?? '',
-    );
-    final effectiveSeason =
-        seasonNumber ?? _seasonFromText('${workTitle ?? ''} ${yearHint ?? ''}');
+    final yearInt = int.tryParse(_reHot78.firstMatch(yearHint ?? '')?.group(1) ?? '');
+    final effectiveSeason = seasonNumber ?? _seasonFromText('${workTitle ?? ''} ${yearHint ?? ''}');
 
     final workBaseTokens = <String>{
-      if (workTitle != null && workTitle.trim().isNotEmpty)
-        ..._tokensFromText(workTitle),
+      if (workTitle != null && workTitle.trim().isNotEmpty) ..._tokensFromText(workTitle),
       if (yearHint != null && yearHint.trim().isNotEmpty)
         ..._tokensFromText(
           yearHint
@@ -1052,8 +926,7 @@ class CloudMediaAssetPresentation {
         ),
     };
 
-    bool isRecap(Map<String, dynamic> entry) =>
-        _reHot81.hasMatch('${entry['name'] ?? ''}');
+    bool isRecap(Map<String, dynamic> entry) => _reHot81.hasMatch('${entry['name'] ?? ''}');
 
     bool inYearWindow(Map<String, dynamic> entry) {
       if (yearInt == null) return true;
@@ -1067,18 +940,13 @@ class CloudMediaAssetPresentation {
       ..sort((a, b) => assetKey(a).compareTo(assetKey(b)));
     for (final asset in allCandidates) {
       final exclusive = _exclusiveSubtitleTokens(asset, workBaseTokens);
-      final distinctive = exclusive
-          .where((t) => !_endingStopTokens.contains(t))
-          .toList();
+      final distinctive = exclusive.where((t) => !_endingStopTokens.contains(t)).toList();
       if (distinctive.isEmpty) continue;
-      final hasSubstantiveToken = distinctive.any(
-        (t) => t.length >= 3 || _reHot54.hasMatch(t),
-      );
+      final hasSubstantiveToken = distinctive.any((t) => t.length >= 3 || _reHot54.hasMatch(t));
       if (!hasSubstantiveToken) continue;
 
       final original = asset['name']?.toString() ?? '';
-      final assetSub =
-          _groupedSpecialContent(original) ?? cleanedExtraFilename(asset);
+      final assetSub = _groupedSpecialContent(original) ?? cleanedExtraFilename(asset);
       final subfamily = _specialAssetSubfamily(asset);
 
       Map<String, dynamic>? bestInYear;
@@ -1096,9 +964,7 @@ class CloudMediaAssetPresentation {
         final entryTokens = _tokensFromText(entryName);
         final hits = distinctive.where(entryTokens.contains).length;
         final hasSubstantiveHit = distinctive.any(
-          (t) =>
-              entryTokens.contains(t) &&
-              (t.length >= 3 || _reHot54.hasMatch(t)),
+          (t) => entryTokens.contains(t) && (t.length >= 3 || _reHot54.hasMatch(t)),
         );
         final sim = subtitleSimilarity(assetSub, entryName);
         final coverage = hits / distinctive.length;
@@ -1106,8 +972,7 @@ class CloudMediaAssetPresentation {
         if (coverage < 0.7 && sim < 0.72) continue;
 
         final combinedScore = coverage * 0.6 + sim * 0.4;
-        final affinityBonus =
-            _entrySeasonAffinity(entry, effectiveSeason, seasonName) * 0.002;
+        final affinityBonus = _entrySeasonAffinity(entry, effectiveSeason, seasonName) * 0.002;
         final totalScore = combinedScore + affinityBonus;
 
         if (inYearWindow(entry)) {
@@ -1123,8 +988,7 @@ class CloudMediaAssetPresentation {
         }
       }
 
-      final chosen =
-          bestInYear ?? (bestCrossYearScore >= 0.7 ? bestCrossYear : null);
+      final chosen = bestInYear ?? (bestCrossYearScore >= 0.7 ? bestCrossYear : null);
       if (chosen != null) {
         final key = assetKey(asset);
         claimed.add(_specialOrder(chosen));
@@ -1137,41 +1001,23 @@ class CloudMediaAssetPresentation {
     final assetsByType = <String, List<Map<String, Object?>>>{};
     for (final asset in allCandidates) {
       if (matchedPaths.contains(assetKey(asset))) continue;
-      assetsByType
-          .putIfAbsent(_specialAssetSubfamily(asset), () => [])
-          .add(asset);
+      assetsByType.putIfAbsent(_specialAssetSubfamily(asset), () => []).add(asset);
     }
 
-    int compareWithSeasonAffinity(
-      Map<String, dynamic> a,
-      Map<String, dynamic> b,
-    ) {
+    int compareWithSeasonAffinity(Map<String, dynamic> a, Map<String, dynamic> b) {
       final affA = _entrySeasonAffinity(a, effectiveSeason, seasonName);
       final affB = _entrySeasonAffinity(b, effectiveSeason, seasonName);
       if (affA != affB) return affB.compareTo(affA);
       return _compareSpecialEpisode(a, b);
     }
 
-    List<Map<String, dynamic>> narrowBySeasonAffinity(
-      List<Map<String, dynamic>> pool,
-      int minCount,
-    ) {
-      if (pool.length <= minCount ||
-          (effectiveSeason == null &&
-              (seasonName == null || seasonName.trim().isEmpty))) {
+    List<Map<String, dynamic>> narrowBySeasonAffinity(List<Map<String, dynamic>> pool, int minCount) {
+      if (pool.length <= minCount || (effectiveSeason == null && (seasonName == null || seasonName.trim().isEmpty))) {
         return pool;
       }
-      final preferred = pool
-          .where(
-            (e) => _entrySeasonAffinity(e, effectiveSeason, seasonName) > 0,
-          )
-          .toList();
+      final preferred = pool.where((e) => _entrySeasonAffinity(e, effectiveSeason, seasonName) > 0).toList();
       if (preferred.length >= minCount) return preferred;
-      final compatible = pool
-          .where(
-            (e) => _entrySeasonAffinity(e, effectiveSeason, seasonName) >= 0,
-          )
-          .toList();
+      final compatible = pool.where((e) => _entrySeasonAffinity(e, effectiveSeason, seasonName) >= 0).toList();
       if (compatible.length >= minCount) return compatible;
       return pool;
     }
@@ -1208,14 +1054,10 @@ class CloudMediaAssetPresentation {
         for (final entry in prefixBuckets.entries) {
           final byNum = entry.value;
           if (byNum.length < 3) continue;
-          final hasShiftedOrder = byNum.entries.any(
-            (kv) => kv.value.any((e) => _specialOrder(e) != kv.key),
-          );
+          final hasShiftedOrder = byNum.entries.any((kv) => kv.value.any((e) => _specialOrder(e) != kv.key));
           final overlap = assetExplicitNums.where(byNum.containsKey).length;
           if (hasShiftedOrder && overlap >= 3) {
-            subSeriesByNum = {
-              for (final kv in byNum.entries) kv.key: kv.value.first,
-            };
+            subSeriesByNum = {for (final kv in byNum.entries) kv.key: kv.value.first};
             break;
           }
         }
@@ -1227,9 +1069,7 @@ class CloudMediaAssetPresentation {
           !allowDirectEpisodeMatch &&
           group.any((a) => explicitSpecialNumber(a) != null) &&
           sortedPool.any((e) {
-            final rel = _relativeSpecialNumberFromTitle(
-              e['name']?.toString() ?? '',
-            );
+            final rel = _relativeSpecialNumberFromTitle(e['name']?.toString() ?? '');
             return rel != null && rel != _specialOrder(e);
           });
 
@@ -1247,18 +1087,14 @@ class CloudMediaAssetPresentation {
         if (selected < 0 && allowDirectEpisodeMatch && explicit != null) {
           selected = sortedPool.indexWhere(
             (entry) =>
-                int.tryParse('${entry['episode_number']}') == explicit &&
-                !claimed.contains(_specialOrder(entry)),
+                int.tryParse('${entry['episode_number']}') == explicit && !claimed.contains(_specialOrder(entry)),
           );
         } else if (useRelativeTitleNumbers && explicit != null) {
           final matches = <int>[];
           for (var i = 0; i < sortedPool.length; i++) {
             final entry = sortedPool[i];
             if (claimed.contains(_specialOrder(entry))) continue;
-            if (_relativeSpecialNumberFromTitle(
-                  entry['name']?.toString() ?? '',
-                ) ==
-                explicit) {
+            if (_relativeSpecialNumberFromTitle(entry['name']?.toString() ?? '') == explicit) {
               matches.add(i);
             }
           }
@@ -1267,8 +1103,7 @@ class CloudMediaAssetPresentation {
           }
         }
         if (selected < 0) {
-          while (nextIndex < sortedPool.length &&
-              claimed.contains(_specialOrder(sortedPool[nextIndex]))) {
+          while (nextIndex < sortedPool.length && claimed.contains(_specialOrder(sortedPool[nextIndex]))) {
             nextIndex++;
           }
           if (nextIndex < sortedPool.length) selected = nextIndex;
@@ -1281,34 +1116,22 @@ class CloudMediaAssetPresentation {
       }
     }
 
-    void assignUnnumberedWithSemantics(
-      List<Map<String, Object?>> group,
-      List<Map<String, dynamic>> pool,
-    ) {
+    void assignUnnumberedWithSemantics(List<Map<String, Object?>> group, List<Map<String, dynamic>> pool) {
       if (group.isEmpty || pool.isEmpty) return;
-      final remainingPool =
-          pool.where((e) => !claimed.contains(_specialOrder(e))).toList()
-            ..sort(compareWithSeasonAffinity);
+      final remainingPool = pool.where((e) => !claimed.contains(_specialOrder(e))).toList()
+        ..sort(compareWithSeasonAffinity);
       if (remainingPool.isEmpty) return;
 
-      double semanticScore(
-        Map<String, Object?> asset,
-        Map<String, dynamic> entry,
-      ) {
+      double semanticScore(Map<String, Object?> asset, Map<String, dynamic> entry) {
         final original = asset['name']?.toString() ?? '';
-        final assetText =
-            _groupedSpecialContent(original) ?? cleanedExtraFilename(asset);
+        final assetText = _groupedSpecialContent(original) ?? cleanedExtraFilename(asset);
         final epClue = _extractEpisodeClueFromSpecialAsset(asset);
         final isAltEnd = _alternateEndingPattern.hasMatch(assetText);
 
         final entryName = entry['name']?.toString() ?? '';
         final entryOverview = entry['overview']?.toString() ?? '';
         final entryCombined = '$entryName $entryOverview';
-        var score = _entrySeasonAffinity(
-          entry,
-          effectiveSeason,
-          seasonName,
-        ).toDouble();
+        var score = _entrySeasonAffinity(entry, effectiveSeason, seasonName).toDouble();
 
         if (epClue != null) {
           final strippedCombined = entryCombined.replaceAll(_reHot64, ' ');
@@ -1320,9 +1143,7 @@ class CloudMediaAssetPresentation {
             score += 80;
           } else {
             final otherEp = _reHot84.firstMatch(strippedCombined);
-            final foundEp = int.tryParse(
-              otherEp?.group(1) ?? otherEp?.group(2) ?? '',
-            );
+            final foundEp = int.tryParse(otherEp?.group(1) ?? otherEp?.group(2) ?? '');
             if (foundEp != null && foundEp != epClue) {
               score -= 60;
             }
@@ -1330,8 +1151,7 @@ class CloudMediaAssetPresentation {
         }
 
         if (isAltEnd) {
-          if (_alternateEndingPattern.hasMatch(entryCombined) ||
-              _reHot85.hasMatch(entryCombined)) {
+          if (_alternateEndingPattern.hasMatch(entryCombined) || _reHot85.hasMatch(entryCombined)) {
             score += 70;
           }
         }
@@ -1353,10 +1173,8 @@ class CloudMediaAssetPresentation {
       // 检查资源是否包含语义或集数线索，决定是否需按最高分最优配对。
       final hasClues = group.any((a) {
         final original = a['name']?.toString() ?? '';
-        final text =
-            _groupedSpecialContent(original) ?? cleanedExtraFilename(a);
-        return _extractEpisodeClueFromSpecialAsset(a) != null ||
-            _alternateEndingPattern.hasMatch(text);
+        final text = _groupedSpecialContent(original) ?? cleanedExtraFilename(a);
+        return _extractEpisodeClueFromSpecialAsset(a) != null || _alternateEndingPattern.hasMatch(text);
       });
 
       if (!hasClues) {
@@ -1368,27 +1186,20 @@ class CloudMediaAssetPresentation {
       final pairs = <({int assetIdx, int entryIdx, double score})>[];
       for (var i = 0; i < group.length; i++) {
         for (var j = 0; j < remainingPool.length; j++) {
-          pairs.add((
-            assetIdx: i,
-            entryIdx: j,
-            score: semanticScore(group[i], remainingPool[j]),
-          ));
+          pairs.add((assetIdx: i, entryIdx: j, score: semanticScore(group[i], remainingPool[j])));
         }
       }
       pairs.sort((a, b) {
         final cmp = b.score.compareTo(a.score);
         if (cmp != 0) return cmp;
-        final epCmp = _specialOrder(
-          remainingPool[a.entryIdx],
-        ).compareTo(_specialOrder(remainingPool[b.entryIdx]));
+        final epCmp = _specialOrder(remainingPool[a.entryIdx]).compareTo(_specialOrder(remainingPool[b.entryIdx]));
         if (epCmp != 0) return epCmp;
         return a.assetIdx.compareTo(b.assetIdx);
       });
 
       final matchedAssets = <int>{};
       for (final pair in pairs) {
-        if (matchedAssets.contains(pair.assetIdx) ||
-            usedEntries.contains(pair.entryIdx)) {
+        if (matchedAssets.contains(pair.assetIdx) || usedEntries.contains(pair.entryIdx)) {
           continue;
         }
         final asset = group[pair.assetIdx];
@@ -1408,17 +1219,9 @@ class CloudMediaAssetPresentation {
       int neededCount,
     ) {
       final combined = <Map<String, dynamic>>[];
-      for (final candidateYear in [
-        targetYear,
-        targetYear + 1,
-        targetYear - 1,
-      ]) {
+      for (final candidateYear in [targetYear, targetYear + 1, targetYear - 1]) {
         final bucket = allTypeSpecials
-            .where(
-              (entry) =>
-                  !claimed.contains(_specialOrder(entry)) &&
-                  _specialAirYear(entry) == candidateYear,
-            )
+            .where((entry) => !claimed.contains(_specialOrder(entry)) && _specialAirYear(entry) == candidateYear)
             .toList();
         if (bucket.isNotEmpty) {
           combined.addAll(bucket);
@@ -1452,18 +1255,10 @@ class CloudMediaAssetPresentation {
       if (typeAssets == null || typeAssets.isEmpty) continue;
 
       final allTypeSpecials = specials
-          .where(
-            (entry) =>
-                !claimed.contains(_specialOrder(entry)) &&
-                _specialEntrySubfamily(entry) == family,
-          )
+          .where((entry) => !claimed.contains(_specialOrder(entry)) && _specialEntrySubfamily(entry) == family)
           .toList();
-      if (family == 'OVA' &&
-          (hasMixedShortAndFullRuntime ||
-              allTypeSpecials.length < typeAssets.length)) {
-        final seenOrders = {
-          for (final entry in allTypeSpecials) _specialOrder(entry),
-        };
+      if (family == 'OVA' && (hasMixedShortAndFullRuntime || allTypeSpecials.length < typeAssets.length)) {
+        final seenOrders = {for (final entry in allTypeSpecials) _specialOrder(entry)};
         for (final entry in specials) {
           final order = _specialOrder(entry);
           final runtime = (entry['runtime'] as num?)?.toInt() ?? 0;
@@ -1478,9 +1273,7 @@ class CloudMediaAssetPresentation {
         }
         allTypeSpecials.sort(_compareSpecialEpisode);
       } else if (family == 'SP' && allTypeSpecials.length < typeAssets.length) {
-        final seenOrders = {
-          for (final entry in allTypeSpecials) _specialOrder(entry),
-        };
+        final seenOrders = {for (final entry in allTypeSpecials) _specialOrder(entry)};
         for (final entry in specials) {
           final order = _specialOrder(entry);
           final runtime = (entry['runtime'] as num?)?.toInt() ?? 0;
@@ -1496,17 +1289,15 @@ class CloudMediaAssetPresentation {
         allTypeSpecials.sort(_compareSpecialEpisode);
       }
 
-      final numberedAssets =
-          typeAssets.where((a) => explicitSpecialNumber(a) != null).toList()
-            ..sort((a, b) {
-              final x = explicitSpecialNumber(a) ?? 999999;
-              final y = explicitSpecialNumber(b) ?? 999999;
-              if (x != y) return x.compareTo(y);
-              return assetKey(a).compareTo(assetKey(b));
-            });
-      final unnumberedAssets =
-          typeAssets.where((a) => explicitSpecialNumber(a) == null).toList()
-            ..sort((a, b) => assetKey(a).compareTo(assetKey(b)));
+      final numberedAssets = typeAssets.where((a) => explicitSpecialNumber(a) != null).toList()
+        ..sort((a, b) {
+          final x = explicitSpecialNumber(a) ?? 999999;
+          final y = explicitSpecialNumber(b) ?? 999999;
+          if (x != y) return x.compareTo(y);
+          return assetKey(a).compareTo(assetKey(b));
+        });
+      final unnumberedAssets = typeAssets.where((a) => explicitSpecialNumber(a) == null).toList()
+        ..sort((a, b) => assetKey(a).compareTo(assetKey(b)));
 
       // 仅当 OVA 合集明确附带独立 `OAD/OVA` 卷标时，允许其优先占位数号槽位
       // （例如主 OVA 附带 OAD + OVA 01..06）；
@@ -1519,152 +1310,82 @@ class CloudMediaAssetPresentation {
           unnumberedAssets.any(_hasExplicitOadOrOvaVolumeTag);
 
       if (preemptStandaloneOad) {
-        final standaloneOads = unnumberedAssets
-            .where(_hasExplicitOadOrOvaVolumeTag)
-            .toList();
+        final standaloneOads = unnumberedAssets.where(_hasExplicitOadOrOvaVolumeTag).toList();
         final standalonePool = yearInt != null
-            ? unnumberedPoolForYear(
-                allTypeSpecials,
-                yearInt,
-                standaloneOads.length,
-              )
+            ? unnumberedPoolForYear(allTypeSpecials, yearInt, standaloneOads.length)
             : narrowBySeasonAffinity(allTypeSpecials, standaloneOads.length);
-        assignAssets(
-          standaloneOads,
-          standalonePool,
-          allowDirectEpisodeMatch: false,
-        );
+        assignAssets(standaloneOads, standalonePool, allowDirectEpisodeMatch: false);
       }
 
       if (numberedAssets.isNotEmpty) {
-        var numberedPool = allTypeSpecials
-            .where((e) => !claimed.contains(_specialOrder(e)))
-            .toList();
-        numberedPool = narrowBySeasonAffinity(
-          numberedPool,
-          numberedAssets.length,
-        );
+        var numberedPool = allTypeSpecials.where((e) => !claimed.contains(_specialOrder(e))).toList();
+        numberedPool = narrowBySeasonAffinity(numberedPool, numberedAssets.length);
         var allowDirect =
-            yearInt == null &&
-            numberedPool.length == allTypeSpecials.length &&
-            isUnshiftedOneBasedPrefix(numberedPool);
+            yearInt == null && numberedPool.length == allTypeSpecials.length && isUnshiftedOneBasedPrefix(numberedPool);
         if (yearInt != null) {
-          final exactYear = numberedPool
-              .where((e) => _specialAirYear(e) == yearInt)
-              .toList();
+          final exactYear = numberedPool.where((e) => _specialAirYear(e) == yearInt).toList();
           final nearYears = numberedPool
-              .where(
-                (e) =>
-                    _specialAirYear(e) == yearInt ||
-                    _specialAirYear(e) == yearInt + 1,
-              )
+              .where((e) => _specialAirYear(e) == yearInt || _specialAirYear(e) == yearInt + 1)
               .toList();
           if (exactYear.length >= numberedAssets.length) {
-            numberedPool = narrowBySeasonAffinity(
-              exactYear,
-              numberedAssets.length,
-            );
-            allowDirect =
-                exactYear.length == allTypeSpecials.length &&
-                isUnshiftedOneBasedPrefix(numberedPool);
+            numberedPool = narrowBySeasonAffinity(exactYear, numberedAssets.length);
+            allowDirect = exactYear.length == allTypeSpecials.length && isUnshiftedOneBasedPrefix(numberedPool);
           } else if (nearYears.length >= numberedAssets.length) {
-            numberedPool = narrowBySeasonAffinity(
-              nearYears,
-              numberedAssets.length,
-            );
-            allowDirect =
-                nearYears.length == allTypeSpecials.length &&
-                isUnshiftedOneBasedPrefix(numberedPool);
+            numberedPool = narrowBySeasonAffinity(nearYears, numberedAssets.length);
+            allowDirect = nearYears.length == allTypeSpecials.length && isUnshiftedOneBasedPrefix(numberedPool);
           } else if (numberedAssets.length >= 2) {
             final yearRun = specials
                 .where(
                   (e) =>
                       !claimed.contains(_specialOrder(e)) &&
-                      _specialEntrySubfamily(e) !=
-                          (family == 'OVA' ? 'SP' : 'OVA') &&
-                      (_specialAirYear(e) == yearInt ||
-                          _specialAirYear(e) == yearInt + 1) &&
+                      _specialEntrySubfamily(e) != (family == 'OVA' ? 'SP' : 'OVA') &&
+                      (_specialAirYear(e) == yearInt || _specialAirYear(e) == yearInt + 1) &&
                       !isRecap(e),
                 )
                 .toList();
             if (yearRun.length >= numberedAssets.length) {
-              numberedPool = narrowBySeasonAffinity(
-                yearRun,
-                numberedAssets.length,
-              );
+              numberedPool = narrowBySeasonAffinity(yearRun, numberedAssets.length);
               allowDirect = false;
             } else {
-              final explicitTypes = numberedAssets
-                  .map(specialType)
-                  .whereType<String>()
-                  .toSet();
+              final explicitTypes = numberedAssets.map(specialType).whereType<String>().toSet();
               final sameSubtype = numberedPool
-                  .where(
-                    (e) => explicitTypes.contains(
-                      specialTypeFromTitle(e['name']?.toString() ?? ''),
-                    ),
-                  )
+                  .where((e) => explicitTypes.contains(specialTypeFromTitle(e['name']?.toString() ?? '')))
                   .toList();
               if (sameSubtype.isNotEmpty) numberedPool = sameSubtype;
             }
           } else if (exactYear.isEmpty) {
-            final explicitTypes = numberedAssets
-                .map(specialType)
-                .whereType<String>()
-                .toSet();
+            final explicitTypes = numberedAssets.map(specialType).whereType<String>().toSet();
             final sameSubtype = numberedPool
-                .where(
-                  (e) => explicitTypes.contains(
-                    specialTypeFromTitle(e['name']?.toString() ?? ''),
-                  ),
-                )
+                .where((e) => explicitTypes.contains(specialTypeFromTitle(e['name']?.toString() ?? '')))
                 .toList();
             if (sameSubtype.isNotEmpty) numberedPool = sameSubtype;
           } else {
             numberedPool = exactYear;
           }
         }
-        assignAssets(
-          numberedAssets,
-          numberedPool,
-          allowDirectEpisodeMatch: allowDirect,
-        );
+        assignAssets(numberedAssets, numberedPool, allowDirectEpisodeMatch: allowDirect);
       }
 
       // 所有未编号资源统一安排在已编号资源锁定槽位之后再执行匹配。
-      final remainingUnnumbered = unnumberedAssets
-          .where((a) => !matchedPaths.contains(assetKey(a)))
-          .toList();
+      final remainingUnnumbered = unnumberedAssets.where((a) => !matchedPaths.contains(assetKey(a))).toList();
       if (remainingUnnumbered.isNotEmpty) {
         var unnumberedPool = yearInt != null
-            ? unnumberedPoolForYear(
-                allTypeSpecials,
-                yearInt,
-                remainingUnnumbered.length,
-              )
+            ? unnumberedPoolForYear(allTypeSpecials, yearInt, remainingUnnumbered.length)
             : narrowBySeasonAffinity(
-                allTypeSpecials
-                    .where((e) => !claimed.contains(_specialOrder(e)))
-                    .toList(),
+                allTypeSpecials.where((e) => !claimed.contains(_specialOrder(e))).toList(),
                 remainingUnnumbered.length,
               );
         // 对于带有分支结局或特典集线索的 SP，额外检索 `yearInt ± 1` 区间内
         // 尚未被认领且简介提及结局或对应话数的第 0 季条目。
-        if (family == 'SP' &&
-            unnumberedPool.length < remainingUnnumbered.length) {
+        if (family == 'SP' && unnumberedPool.length < remainingUnnumbered.length) {
           final extraCandidates = specials.where((e) {
             if (claimed.contains(_specialOrder(e)) || isRecap(e)) return false;
             final sub = _specialEntrySubfamily(e);
             if (sub == 'OVA') return false;
             if (!inYearWindow(e)) return false;
-            return !unnumberedPool.any(
-              (u) => _specialOrder(u) == _specialOrder(e),
-            );
+            return !unnumberedPool.any((u) => _specialOrder(u) == _specialOrder(e));
           }).toList();
-          unnumberedPool = narrowBySeasonAffinity([
-            ...unnumberedPool,
-            ...extraCandidates,
-          ], remainingUnnumbered.length);
+          unnumberedPool = narrowBySeasonAffinity([...unnumberedPool, ...extraCandidates], remainingUnnumbered.length);
         }
         assignUnnumberedWithSemantics(remainingUnnumbered, unnumberedPool);
       }
@@ -1672,9 +1393,7 @@ class CloudMediaAssetPresentation {
       // 混合特典兜底：若第 0 季专属条目缺失或已用尽，
       // 回退至未被占用的 SP 条目并结合年份/季度/简介线索匹配。
       if (family == 'OVA_SP') {
-        final leftOver = typeAssets
-            .where((a) => !matchedPaths.contains(assetKey(a)))
-            .toList();
+        final leftOver = typeAssets.where((a) => !matchedPaths.contains(assetKey(a))).toList();
         if (leftOver.isNotEmpty) {
           final fallbackPool =
               specials.where((e) {
@@ -1685,39 +1404,21 @@ class CloudMediaAssetPresentation {
                 if (sub != 'SP' && sub.isNotEmpty) return false;
                 return inYearWindow(e);
               }).toList()..sort((a, b) {
-                final ovaHintA =
-                    _reHot86.hasMatch(
-                      '${a['name'] ?? ''} ${a['overview'] ?? ''}',
-                    )
-                    ? 1
-                    : 0;
-                final ovaHintB =
-                    _reHot86.hasMatch(
-                      '${b['name'] ?? ''} ${b['overview'] ?? ''}',
-                    )
-                    ? 1
-                    : 0;
+                final ovaHintA = _reHot86.hasMatch('${a['name'] ?? ''} ${a['overview'] ?? ''}') ? 1 : 0;
+                final ovaHintB = _reHot86.hasMatch('${b['name'] ?? ''} ${b['overview'] ?? ''}') ? 1 : 0;
                 if (ovaHintA != ovaHintB) return ovaHintB.compareTo(ovaHintA);
                 return compareWithSeasonAffinity(a, b);
               });
-          assignAssets(
-            leftOver,
-            narrowBySeasonAffinity(fallbackPool, leftOver.length),
-            allowDirectEpisodeMatch: false,
-          );
+          assignAssets(leftOver, narrowBySeasonAffinity(fallbackPool, leftOver.length), allowDirectEpisodeMatch: false);
         }
       }
     }
     return result;
   }
 
-  static Map<Object?, Object?>? specialEpisode(
-    Map<String, Object?> asset,
-    Map<String, dynamic> seasons,
-  ) {
+  static Map<Object?, Object?>? specialEpisode(Map<String, Object?> asset, Map<String, dynamic> seasons) {
     if (!isSpecialMappingCandidate(asset)) return null;
-    final key =
-        asset['relative_path']?.toString() ?? asset['name']?.toString() ?? '';
+    final key = asset['relative_path']?.toString() ?? asset['name']?.toString() ?? '';
     final mapped = seasons['special_assets'];
     if (mapped is Map && mapped[key] is Map) {
       return Map<String, dynamic>.from(mapped[key] as Map);
@@ -1741,24 +1442,17 @@ class CloudMediaAssetPresentation {
 
   /// 压制组命名常将 TMDB 标注的 `OAD` 称为 `OVA`（反之亦然），
   /// 二者共享同一特别篇候选池，而 `SP` 序列保持独立。
-  static String _specialFamily(String? type) =>
-      type == 'OVA' || type == 'OAD' || type == 'EX' ? 'OVA' : type ?? '';
+  static String _specialFamily(String? type) => type == 'OVA' || type == 'OAD' || type == 'EX' ? 'OVA' : type ?? '';
 
-  static int _specialOrder(Map<String, dynamic> entry) =>
-      int.tryParse('${entry['episode_number']}') ?? 999999;
+  static int _specialOrder(Map<String, dynamic> entry) => int.tryParse('${entry['episode_number']}') ?? 999999;
 
-  static int _compareSpecialEpisode(
-    Map<String, dynamic> a,
-    Map<String, dynamic> b,
-  ) => _specialOrder(a).compareTo(_specialOrder(b));
+  static int _compareSpecialEpisode(Map<String, dynamic> a, Map<String, dynamic> b) =>
+      _specialOrder(a).compareTo(_specialOrder(b));
 
   /// 预编译热点正则表达式（避免在逐文件遍历与归组打分热路径中重复编译）。
   static final RegExp _reHot1 = RegExp(r'^[A-Fa-f0-9]{8}$');
   static final RegExp _reHot2 = RegExp(r'[\s_./,+&-]+');
-  static final RegExp _reHot3 = RegExp(
-    r'\.(?:mkv|mp4|avi|mov|m4v|ts|m2ts|webm)$',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot3 = RegExp(r'\.(?:mkv|mp4|avi|mov|m4v|ts|m2ts|webm)$', caseSensitive: false);
   static final RegExp _reHot4 = RegExp(r'\[([^\]]*)\]|【([^】]*)】|\(([^)]*)\)');
   static final RegExp _reHot5 = RegExp(
     r'(?:字幕组|字幕組|压制组|壓製組|VCB-Studio|SweetSub|sub(?:s)?\b|Encode|Rip)',
@@ -1768,40 +1462,16 @@ class CloudMediaAssetPresentation {
   static final RegExp _reHot7 = RegExp(r'\s+');
   static final RegExp _reHot8 = RegExp(r'^[\s-]+|[\s-]+$');
   static final RegExp _reHot9 = RegExp(r'\[SP\d{1,3}\]', caseSensitive: false);
-  static final RegExp _reHot10 = RegExp(
-    r'(?:^|[\s._\-–—])SP\d{1,3}\s*(?=\[)',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot11 = RegExp(
-    r'\.(?:mkv|mp4|avi|mov|m4v|ts|m2ts|webm|png|jpe?g)$',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot10 = RegExp(r'(?:^|[\s._\-–—])SP\d{1,3}\s*(?=\[)', caseSensitive: false);
+  static final RegExp _reHot11 = RegExp(r'\.(?:mkv|mp4|avi|mov|m4v|ts|m2ts|webm|png|jpe?g)$', caseSensitive: false);
   static final RegExp _reHot12 = RegExp(r'^[\s_-]+|[\s_-]+$');
-  static final RegExp _reHot13 = RegExp(
-    r'[a-z\u3040-\u9fff]',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot14 = RegExp(
-    r'\([^)]*(?:\bBD\b|1080|1920|x\.?26[45]|Flac)[^)]*\)',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot15 = RegExp(
-    r'\[\s*(?:PNG|JPEG)\s*\]',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot16 = RegExp(
-    r'\[(?:\d{3,4}p|HEVC\d*|FLAC\d*|Hi10p|x26[45])\]',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot13 = RegExp(r'[a-z\u3040-\u9fff]', caseSensitive: false);
+  static final RegExp _reHot14 = RegExp(r'\([^)]*(?:\bBD\b|1080|1920|x\.?26[45]|Flac)[^)]*\)', caseSensitive: false);
+  static final RegExp _reHot15 = RegExp(r'\[\s*(?:PNG|JPEG)\s*\]', caseSensitive: false);
+  static final RegExp _reHot16 = RegExp(r'\[(?:\d{3,4}p|HEVC\d*|FLAC\d*|Hi10p|x26[45])\]', caseSensitive: false);
   static final RegExp _reHot17 = RegExp(r'\[(\d{1,3}\.\d{1,2})(?=\]|\()');
-  static final RegExp _reHot18 = RegExp(
-    r'(^|[^a-z0-9])(IV)[ ._-]?(\d{1,3})(?=[^a-z0-9]|$)',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot19 = RegExp(
-    r'\[([a-z]{1,8})[ ._-]?(\d{1,3}[a-z]?)\]',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot18 = RegExp(r'(^|[^a-z0-9])(IV)[ ._-]?(\d{1,3})(?=[^a-z0-9]|$)', caseSensitive: false);
+  static final RegExp _reHot19 = RegExp(r'\[([a-z]{1,8})[ ._-]?(\d{1,3}[a-z]?)\]', caseSensitive: false);
   static final RegExp _reHot20 = RegExp(r'[ ._-]');
   static final RegExp _reHot21 = RegExp(r'^specials?$', caseSensitive: false);
   static final RegExp _reHot22 = RegExp(
@@ -1821,36 +1491,18 @@ class CloudMediaAssetPresentation {
     r'(?<![a-z])(?:ncop(?:ed)?|nced|opening|menu|pv|cm|tvcm|bdcm|pvcm|trailer|preview|teaser)(?![a-z])',
     caseSensitive: false,
   );
-  static final RegExp _reHot27 = RegExp(
-    r'(^|/)menus?(/|$)',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot27 = RegExp(r'(^|/)menus?(/|$)', caseSensitive: false);
   static final RegExp _reHot28 = RegExp(r'[ ._-]+');
   static final RegExp _reHot29 = RegExp(
     r'(?<![a-z0-9])S(\d{1,2})[ ._]*(?:[+&~～]|[-–—])[ ._]*S?(\d{1,2})(?![a-z0-9])',
     caseSensitive: false,
   );
-  static final RegExp _reHot30 = RegExp(
-    r'(?<![a-z0-9])S(\d{1,2})(?=E\d|[^a-z0-9]|$)',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot31 = RegExp(
-    r'(?<![a-z])Season[ ._-]*(\d{1,2})(?!\d)',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot32 = RegExp(
-    r'(?<![a-z0-9])(\d{1,2})(?:st|nd|rd|th)[ ._-]+Season\b',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot33 = RegExp(
-    r'第[ ._-]*([0-9一二三四五六七八九十两]+)[ ._-]*[季期]',
-  );
-  static final RegExp _reHot34 = RegExp(
-    r'(^|[^a-z0-9])(?:tvcm|bdcm|pvcm|cm|pv)(?:[\s._-]*\d+)?(?=[^a-z0-9]|$)',
-  );
-  static final RegExp _reHot35 = RegExp(
-    r'menu|trailer|preview|teaser|opening|ncop|nced',
-  );
+  static final RegExp _reHot30 = RegExp(r'(?<![a-z0-9])S(\d{1,2})(?=E\d|[^a-z0-9]|$)', caseSensitive: false);
+  static final RegExp _reHot31 = RegExp(r'(?<![a-z])Season[ ._-]*(\d{1,2})(?!\d)', caseSensitive: false);
+  static final RegExp _reHot32 = RegExp(r'(?<![a-z0-9])(\d{1,2})(?:st|nd|rd|th)[ ._-]+Season\b', caseSensitive: false);
+  static final RegExp _reHot33 = RegExp(r'第[ ._-]*([0-9一二三四五六七八九十两]+)[ ._-]*[季期]');
+  static final RegExp _reHot34 = RegExp(r'(^|[^a-z0-9])(?:tvcm|bdcm|pvcm|cm|pv)(?:[\s._-]*\d+)?(?=[^a-z0-9]|$)');
+  static final RegExp _reHot35 = RegExp(r'menu|trailer|preview|teaser|opening|ncop|nced');
   static final RegExp _reHot36 = RegExp(
     r'\b(?:OVA|OAD|SP)(?:[\s._]*[-–—][\s._]*|[\s._-]+|\s*)(\d{1,3})\b',
     caseSensitive: false,
@@ -1859,18 +1511,9 @@ class CloudMediaAssetPresentation {
     r'[\[(](?:OVA|OAD|SP)(?:[\s._]*[-–—][\s._]*|[\s._-]+|\s*)(\d{1,3})[\])]',
     caseSensitive: false,
   );
-  static final RegExp _reHot38 = RegExp(
-    r'[\[(]\d+\((?:OVA|OAD|SP)[\s._-]*(\d{1,3})\)[\])]',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot39 = RegExp(
-    r'\b(?:OVA|OAD)\b',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot40 = RegExp(
-    r'(?:Special|映像特典|特典)[\s._-]*(\d{1,3})(?![\d])',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot38 = RegExp(r'[\[(]\d+\((?:OVA|OAD|SP)[\s._-]*(\d{1,3})\)[\])]', caseSensitive: false);
+  static final RegExp _reHot39 = RegExp(r'\b(?:OVA|OAD)\b', caseSensitive: false);
+  static final RegExp _reHot40 = RegExp(r'(?:Special|映像特典|特典)[\s._-]*(\d{1,3})(?![\d])', caseSensitive: false);
   static final RegExp _reHot41 = RegExp(r'menu[._-]*ex', caseSensitive: false);
   static final RegExp _reHot42 = RegExp(
     r'[\[(（【]\s*ex(?:[\s._]*[-–—][\s._]*|[\s._-]+|\s*)0*(\d{1,2})\s*[\])）】]',
@@ -1887,9 +1530,7 @@ class CloudMediaAssetPresentation {
     r'\b(stage|part|pt|vol|volume|act|phase|chapter|season|series|ova|oad|sp|special|disc|disk|episode|ep|alternative|alter|story|arc|movie|film)\s+(I|V|X)\b',
     caseSensitive: false,
   );
-  static final RegExp _reHot48 = RegExp(
-    r'(?:^|\s)(I|V|X)(?=\s*(?:$|[:\-–—~()\[\]/／]))',
-  );
+  static final RegExp _reHot48 = RegExp(r'(?:^|\s)(I|V|X)(?=\s*(?:$|[:\-–—~()\[\]/／]))');
   static final RegExp _reHot49 = RegExp(
     r'\b(stage|part|pt|vol|volume|act|phase|chapter|season|series|ova|oad|sp|special|disc|disk|episode|ep|alternative|alter)\s+(?:one|first)\b',
   );
@@ -1898,20 +1539,11 @@ class CloudMediaAssetPresentation {
   static final RegExp _reHot52 = RegExp(r'(?<!\d)(\d{1,2})(?!\d)');
   static final RegExp _reHot53 = RegExp(r'\b1\b\s*$');
   static final RegExp _reHot54 = RegExp(r'[\u3040-\u9fff]');
-  static final RegExp _reHot55 = RegExp(
-    r'(?:\[SP\d{1,3}\]|(?:^|[\s._\-–—])SP\d{1,3}\s*(?=\[))',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot55 = RegExp(r'(?:\[SP\d{1,3}\]|(?:^|[\s._\-–—])SP\d{1,3}\s*(?=\[))', caseSensitive: false);
   static final RegExp _reHot56 = RegExp(r'^\d+$');
   static final RegExp _reHot57 = RegExp(r'^(?:ova|oad|sp|ex)\d+$');
-  static final RegExp _reHot58 = RegExp(
-    r'(?:^|[^a-z])(?:oad|ova)(?:[^a-z]|$)',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot59 = RegExp(
-    r'(?:^|[^a-z])(?:OVA|OAD)(?=[^a-z]|$)',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot58 = RegExp(r'(?:^|[^a-z])(?:oad|ova)(?:[^a-z]|$)', caseSensitive: false);
+  static final RegExp _reHot59 = RegExp(r'(?:^|[^a-z])(?:OVA|OAD)(?=[^a-z]|$)', caseSensitive: false);
   static final RegExp _reHot60 = RegExp(
     r'(?:^|[^a-z])(?:SP|Specials?)(?=[^a-z0-9]|$)|\bSP\d+\b|映像特典|特典',
     caseSensitive: false,
@@ -1920,64 +1552,30 @@ class CloudMediaAssetPresentation {
     r'(?:^|[^a-z0-9])ex(?:[\s._-]*0*\d{1,2})?(?=[^a-z0-9]|$)',
     caseSensitive: false,
   );
-  static final RegExp _reHot62 = RegExp(
-    r'(?:^|[^a-z])(?:OVA|OAD)(?=[^a-z]|$)',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot63 = RegExp(
-    r'(?:^|[^a-z])(?:OVA|OAD)(?=[^a-z]|$)',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot62 = RegExp(r'(?:^|[^a-z])(?:OVA|OAD)(?=[^a-z]|$)', caseSensitive: false);
+  static final RegExp _reHot63 = RegExp(r'(?:^|[^a-z])(?:OVA|OAD)(?=[^a-z]|$)', caseSensitive: false);
   static final RegExp _reHot64 = RegExp(r'\b(?:19|20)\d{2}\b');
-  static final RegExp _reHot65 = RegExp(
-    r'\b(?:OVA|OAD|SP)[ ._-]*\d+\b',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot65 = RegExp(r'\b(?:OVA|OAD|SP)[ ._-]*\d+\b', caseSensitive: false);
   static final RegExp _reHot66 = RegExp(r'\bv\d+\b', caseSensitive: false);
   static final RegExp _reHot67 = RegExp(r'(?<!\d)(\d{1,3})(?!\d)');
-  static final RegExp _reHot68 = RegExp(
-    r'\bSeason[ ._-]*(\d{1,2})\b',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot69 = RegExp(
-    r'(?<![a-z0-9])S(\d{1,2})(?![a-z0-9])',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot70 = RegExp(
-    r'\b(\d{1,2})(?:st|nd|rd|th)[ ._-]+Season\b',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot71 = RegExp(
-    r'第[ ._-]*([0-9一二三四五六七八九]+)[ ._-]*[期季]',
-  );
+  static final RegExp _reHot68 = RegExp(r'\bSeason[ ._-]*(\d{1,2})\b', caseSensitive: false);
+  static final RegExp _reHot69 = RegExp(r'(?<![a-z0-9])S(\d{1,2})(?![a-z0-9])', caseSensitive: false);
+  static final RegExp _reHot70 = RegExp(r'\b(\d{1,2})(?:st|nd|rd|th)[ ._-]+Season\b', caseSensitive: false);
+  static final RegExp _reHot71 = RegExp(r'第[ ._-]*([0-9一二三四五六七八九]+)[ ._-]*[期季]');
   static final RegExp _reHot72 = RegExp(r'(?<!\d)(\d{1,2})期(?![\d])');
   static final RegExp _reHot73 = RegExp(
     r'^(?:Season\s*\d+|第\s*[0-9一二三四五六七八九十]+\s*[季期]|Specials?|特別編)$',
     caseSensitive: false,
   );
-  static final RegExp _reHot74 = RegExp(
-    r'\bSeason[ ._-]*\d{1,2}\b',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot75 = RegExp(
-    r'\b\d{1,2}(?:st|nd|rd|th)[ ._-]+Season\b',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot74 = RegExp(r'\bSeason[ ._-]*\d{1,2}\b', caseSensitive: false);
+  static final RegExp _reHot75 = RegExp(r'\b\d{1,2}(?:st|nd|rd|th)[ ._-]+Season\b', caseSensitive: false);
   static final RegExp _reHot76 = RegExp(r'第[ ._-]*[0-9一二三四五六七八九]+[ ._-]*[期季]');
   static final RegExp _reHot77 = RegExp(r'\b\d{1,2}期\b');
   static final RegExp _reHot78 = RegExp(r'(?<!\d)((?:19|20)\d{2})(?!\d)');
-  static final RegExp _reHot79 = RegExp(
-    r'\bSeason[ ._-]*\d+\b',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot79 = RegExp(r'\bSeason[ ._-]*\d+\b', caseSensitive: false);
   static final RegExp _reHot80 = RegExp(r'第[ ._-]*[0-9一二三四五六七八九十]+[ ._-]*[季期]');
-  static final RegExp _reHot81 = RegExp(
-    r'総集編|总集篇|recap|summary|digest',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot82 = RegExp(
-    r'^(.+?)\s*[#＃第]?\s*0*([1-9]\d?)\s*[話话集]?$',
-  );
+  static final RegExp _reHot81 = RegExp(r'総集編|总集篇|recap|summary|digest', caseSensitive: false);
+  static final RegExp _reHot82 = RegExp(r'^(.+?)\s*[#＃第]?\s*0*([1-9]\d?)\s*[話话集]?$');
   static final RegExp _reHot83 = RegExp(r'[^a-z0-9\u3040-\u9fff]+');
   static final RegExp _reHot84 = RegExp(
     r'(?:\b(?:episode|ep|special)\s*0?(\d{1,3})\b|第\s*0?(\d{1,3})\s*[话話集])',
@@ -1987,12 +1585,6 @@ class CloudMediaAssetPresentation {
     r'(?:another|alter|alternative|true|別|アナザー).{0,16}(?:end|ending|結末|结局)|ending|結末|结局',
     caseSensitive: false,
   );
-  static final RegExp _reHot86 = RegExp(
-    r'OVA|OAD|映像特典|特典',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot87 = RegExp(
-    r'(^|[^a-z])(OVA|OAD|SP)(?=[^a-z]|$)',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot86 = RegExp(r'OVA|OAD|映像特典|特典', caseSensitive: false);
+  static final RegExp _reHot87 = RegExp(r'(^|[^a-z])(OVA|OAD|SP)(?=[^a-z]|$)', caseSensitive: false);
 }

@@ -11,29 +11,17 @@ void main() {
   setUp(() {
     db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
-    db.library.seriesGroups.upsert(
-      const SeriesGroupRecord(id: series, title: '同系列'),
-    );
+    db.library.seriesGroups.upsert(const SeriesGroupRecord(id: series, title: '同系列'));
     for (final owner in [current, other]) {
       db.library.works.upsert(
-        WorkRecord(
-          id: owner,
-          title: owner.value,
-          seriesId: series,
-          seriesOrder: owner == current ? 1 : 2,
-        ),
+        WorkRecord(id: owner, title: owner.value, seriesId: series, seriesOrder: owner == current ? 1 : 2),
       );
     }
   });
 
   void addSource(String id, MediaSourceKind kind, String location) {
     db.library.mediaSources.upsert(
-      MediaSourceRecord(
-        id: SourceId.trusted(id),
-        kind: kind,
-        label: id,
-        location: location,
-      ),
+      MediaSourceRecord(id: SourceId.trusted(id), kind: kind, label: id, location: location),
     );
   }
 
@@ -68,14 +56,8 @@ void main() {
       add('b', 'test', other, 'Book/scan.jpg');
       add('c', 'test', other, 'Book/Scan.JPG');
       final result = ScanGalleryRepository.loadWorkDataset(db, current);
-      expect(
-        result.scanVariants.map((v) => v.id),
-        unorderedEquals(['a', if (!fold) 'b']),
-      );
-      expect(
-        ScanGalleryRepository.countScansForWork(db, current),
-        fold ? 1 : 2,
-      );
+      expect(result.scanVariants.map((v) => v.id), unorderedEquals(['a', if (!fold) 'b']));
+      expect(ScanGalleryRepository.countScansForWork(db, current), fold ? 1 : 2);
       expect(ScanGalleryRepository.hasScansForWork(db, current), isTrue);
     });
   }
@@ -85,10 +67,7 @@ void main() {
     add('a', 'drive::a', current, 'book.jpg');
     add('b', 'drive', other, 'a::book.jpg');
     expect(ScanGalleryRepository.countScansForWork(db, current), 2);
-    expect(
-      ScanGalleryRepository.loadWorkDataset(db, current).scanVariants,
-      hasLength(2),
-    );
+    expect(ScanGalleryRepository.loadWorkDataset(db, current).scanVariants, hasLength(2));
   });
   test('保留云盘扫图的稳定远程文件编号', () {
     addSource('drive', MediaSourceKind.cloudDrive, 'drive://fixture');

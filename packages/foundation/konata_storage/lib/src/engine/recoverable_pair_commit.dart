@@ -32,17 +32,8 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
 ''';
 
   // 仅接收双库同步涉及的既有用户表；未支持的新表必须先明确恢复契约。
-  static const _replayTables = {
-    'playback_records',
-    'scoped_prefs',
-    'lyric_user_overrides',
-    'sync_meta',
-  };
-  static const _knownUserTables = {
-    ..._replayTables,
-    'tracker_sync_queue',
-    appliedTable,
-  };
+  static const _replayTables = {'playback_records', 'scoped_prefs', 'lyric_user_overrides', 'sync_meta'};
+  static const _knownUserTables = {..._replayTables, 'tracker_sync_queue', appliedTable};
 
   /// 在任何数据库迁移及宿主业务开放前，使用旧版本表结构完成未决提交。
   static void recoverExistingFiles(String libraryPath, String userPath) {
@@ -51,10 +42,7 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
     Database? user;
     try {
       _configureRecovery(library);
-      if (library.select(
-        "SELECT name FROM sqlite_schema WHERE type='table' AND name=?;",
-        [decisionTable],
-      ).isEmpty) {
+      if (library.select("SELECT name FROM sqlite_schema WHERE type='table' AND name=?;", [decisionTable]).isEmpty) {
         return;
       }
       library.execute('BEGIN IMMEDIATE;');
@@ -71,9 +59,7 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
       user.execute('BEGIN IMMEDIATE;');
       final schema = _validatedUserSchema(user);
       final changes = _decodeDecision(user, schema, pending);
-      final marker = user.select(
-        'SELECT token FROM $appliedTable WHERE slot=1;',
-      );
+      final marker = user.select('SELECT token FROM $appliedTable WHERE slot=1;');
       if (marker.isEmpty || marker.single['token'] != pending.token) {
         try {
           _apply(user, schema, changes);
@@ -121,10 +107,7 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
       user.execute('BEGIN IMMEDIATE;');
       _requireNoAttachedDatabases(library);
       _requireNoAttachedDatabases(user);
-      final userSchema = _validatedUserSchema(
-        user,
-        allowExistingTriggers: true,
-      );
+      final userSchema = _validatedUserSchema(user, allowExistingTriggers: true);
       final userVersion = _pragmaInt(user, 'user_version');
       final libraryVersion = _pragmaInt(library, 'schema_version');
       final libraryUserVersion = _pragmaInt(library, 'user_version');
@@ -132,8 +115,7 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
       user.execute('SAVEPOINT konata_pair_prepare;');
       session = Session(user);
       session.attach();
-      int userChanges() =>
-          user.select('SELECT total_changes();').single.columnAt(0) as int;
+      int userChanges() => user.select('SELECT total_changes();').single.columnAt(0) as int;
       final initialChanges = userChanges();
       final result = action();
       if (result is Future) {
@@ -153,8 +135,7 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
       }
       // 新拆出的作品可能还没有播放记录。持有双库写锁核实用户库没有写入后，
       // 回滚只读事务，仅提交媒体库，无需建立跨库决策和重放标记。
-      if (initialChanges == userChanges() &&
-          session.changeset().bytes.isEmpty) {
+      if (initialChanges == userChanges() && session.changeset().bytes.isEmpty) {
         session.delete();
         session = null;
         userSchema.closeStatements();
@@ -168,10 +149,7 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
       session = null;
       final changes = <_RowChange>[];
       try {
-        final after = {
-          for (final key in keys)
-            key: userSchema.tables[key.table]!.read(key.key),
-        };
+        final after = {for (final key in keys) key: userSchema.tables[key.table]!.read(key.key)};
 
         // 先在原写锁下撤销用户库原始操作，再走与崩溃恢复相同的重放路径。
         // 若变化集不可重放，媒体库决策尚未提交，两边都可完整回滚。
@@ -189,11 +167,7 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
       } finally {
         userSchema.closeStatements();
       }
-      final token =
-          library
-                  .select('SELECT lower(hex(randomblob(16))) AS token;')
-                  .single['token']
-              as String;
+      final token = library.select('SELECT lower(hex(randomblob(16))) AS token;').single['token'] as String;
       library.execute(
         'INSERT INTO $decisionTable(slot, token, user_version, user_schema, changeset) '
         'VALUES (1, ?, ?, ?, ?);',
@@ -256,34 +230,24 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
   }
 
   static void _requireNoAttachedDatabases(Database db) {
-    if (db
-        .select('PRAGMA database_list;')
-        .any((row) => row['name'] != 'main' && row['name'] != 'temp')) {
+    if (db.select('PRAGMA database_list;').any((row) => row['name'] != 'main' && row['name'] != 'temp')) {
       throw StateError('双库事务禁止附加其他数据库');
     }
   }
 
   static void _requireReplaySafeTriggers(Database user) {
-    if (user
-            .select("SELECT name FROM main.sqlite_schema WHERE type='trigger';")
-            .isNotEmpty ||
+    if (user.select("SELECT name FROM main.sqlite_schema WHERE type='trigger';").isNotEmpty ||
         user
-            .select(
-              "SELECT tbl_name FROM temp.sqlite_schema WHERE type='trigger';",
-            )
+            .select("SELECT tbl_name FROM temp.sqlite_schema WHERE type='trigger';")
             .any((row) => row['tbl_name'] != appliedTable)) {
       throw StateError('双库恢复暂不支持额外用户状态触发器');
     }
   }
 
-  static int _pragmaInt(Database db, String name) =>
-      db.select('PRAGMA $name;').single.columnAt(0) as int;
+  static int _pragmaInt(Database db, String name) => db.select('PRAGMA $name;').single.columnAt(0) as int;
 
   /// 变化集依赖主键与列顺序；恢复前检查受支持的真实表结构而非只比较版本号。
-  static _UserSchema _validatedUserSchema(
-    Database user, {
-    bool allowExistingTriggers = false,
-  }) {
+  static _UserSchema _validatedUserSchema(Database user, {bool allowExistingTriggers = false}) {
     final rows = user.select(
       "SELECT name, type, sql FROM sqlite_schema "
       "WHERE name NOT LIKE 'sqlite_%' AND type IN ('table','index','trigger') "
@@ -293,8 +257,7 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
       for (final row in rows)
         if (row['type'] == 'table') row['name'] as String,
     };
-    if (names.length != _knownUserTables.length ||
-        !names.containsAll(_knownUserTables)) {
+    if (names.length != _knownUserTables.length || !names.containsAll(_knownUserTables)) {
       throw StateError('用户状态库包含尚未支持的表');
     }
     if (!allowExistingTriggers) _requireReplaySafeTriggers(user);
@@ -305,17 +268,13 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
         throw StateError('双库恢复暂不支持隐藏列或生成列');
       }
       final primary = columns.where((row) => (row['pk'] as int) > 0).toList();
-      if (primary.length != 1 ||
-          primary.single['notnull'] != 1 ||
-          primary.single['type'] != 'TEXT') {
+      if (primary.length != 1 || primary.single['notnull'] != 1 || primary.single['type'] != 'TEXT') {
         throw StateError('用户状态表缺少可靠的非空文本主键');
       }
       tables[name] = _ReplayTable(
         user: user,
         name: name,
-        columns: columns
-            .map((row) => row['name'] as String)
-            .toList(growable: false),
+        columns: columns.map((row) => row['name'] as String).toList(growable: false),
         primaryIndex: primary.single['cid'] as int,
       );
     }
@@ -331,10 +290,7 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
   static Set<_RowKey> _changedKeys(_UserSchema schema, Uint8List bytes) {
     return SessionChangeKeys.read(bytes, {
       for (final name in _replayTables)
-        name: (
-          columns: schema.tables[name]!.columns.length,
-          primary: schema.tables[name]!.primaryIndex,
-        ),
+        name: (columns: schema.tables[name]!.columns.length, primary: schema.tables[name]!.primaryIndex),
     });
   }
 
@@ -372,35 +328,25 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
     throw const FormatException('无效的用户状态字段类型');
   }
 
-  static Uint8List _encodeChanges(List<_RowChange> changes) =>
-      Uint8List.fromList(
-        utf8.encode(
-          jsonEncode({
-            'format': 1,
-            'rows': [
-              for (final change in changes)
-                {
-                  'table': change.key.table,
-                  'key': change.key.key,
-                  'before': change.before
-                      ?.map(_encodeValue)
-                      .toList(growable: false),
-                  'after': change.after
-                      ?.map(_encodeValue)
-                      .toList(growable: false),
-                },
-            ],
-          }),
-        ),
-      );
+  static Uint8List _encodeChanges(List<_RowChange> changes) => Uint8List.fromList(
+    utf8.encode(
+      jsonEncode({
+        'format': 1,
+        'rows': [
+          for (final change in changes)
+            {
+              'table': change.key.table,
+              'key': change.key.key,
+              'before': change.before?.map(_encodeValue).toList(growable: false),
+              'after': change.after?.map(_encodeValue).toList(growable: false),
+            },
+        ],
+      }),
+    ),
+  );
 
-  static List<_RowChange> _decodeDecision(
-    Database user,
-    _UserSchema schema,
-    _PendingPair pending,
-  ) {
-    if (_pragmaInt(user, 'user_version') != pending.userVersion ||
-        schema.signature != pending.userSchema) {
+  static List<_RowChange> _decodeDecision(Database user, _UserSchema schema, _PendingPair pending) {
+    if (_pragmaInt(user, 'user_version') != pending.userVersion || schema.signature != pending.userSchema) {
       throw StateError('未决提交与用户状态库结构不匹配');
     }
     final decoded = jsonDecode(utf8.decode(pending.changes));
@@ -415,9 +361,7 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
       }
       final key = (table: item['table'] as String, key: item['key'] as String);
       final table = schema.tables[key.table];
-      if (table == null ||
-          !_replayTables.contains(key.table) ||
-          !seen.add(key)) {
+      if (table == null || !_replayTables.contains(key.table) || !seen.add(key)) {
         throw const FormatException('恢复记录包含不支持或重复的主键');
       }
       List<Object?>? image(Object? value) {
@@ -442,11 +386,7 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
     return changes;
   }
 
-  static void _apply(
-    Database user,
-    _UserSchema schema,
-    List<_RowChange> changes,
-  ) {
+  static void _apply(Database user, _UserSchema schema, List<_RowChange> changes) {
     for (final change in changes) {
       final table = schema.tables[change.key.table]!;
       final key = change.key.key;
@@ -480,9 +420,7 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
   }
 
   static _PendingPair? _readDecision(Database library) {
-    final rows = library.select(
-      'SELECT token,user_version,user_schema,changeset FROM $decisionTable WHERE slot=1;',
-    );
+    final rows = library.select('SELECT token,user_version,user_schema,changeset FROM $decisionTable WHERE slot=1;');
     if (rows.isEmpty) return null;
     final row = rows.single;
     return _PendingPair(
@@ -502,19 +440,12 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
   }
 
   static void _removeDecision(Database library, String token) {
-    library.execute('DELETE FROM $decisionTable WHERE slot=1 AND token=?;', [
-      token,
-    ]);
+    library.execute('DELETE FROM $decisionTable WHERE slot=1 AND token=?;', [token]);
   }
 }
 
 final class _PendingPair {
-  const _PendingPair({
-    required this.token,
-    required this.userVersion,
-    required this.userSchema,
-    required this.changes,
-  });
+  const _PendingPair({required this.token, required this.userVersion, required this.userSchema, required this.changes});
 
   final String token;
   final int userVersion;
@@ -525,11 +456,7 @@ final class _PendingPair {
 typedef _RowKey = ({String table, String key});
 
 final class _RowChange {
-  const _RowChange({
-    required this.key,
-    required this.before,
-    required this.after,
-  });
+  const _RowChange({required this.key, required this.before, required this.after});
   final _RowKey key;
   final List<Object?>? before;
   final List<Object?>? after;
@@ -548,12 +475,7 @@ final class _UserSchema {
 }
 
 final class _ReplayTable {
-  _ReplayTable({
-    required this.user,
-    required this.name,
-    required this.columns,
-    required this.primaryIndex,
-  });
+  _ReplayTable({required this.user, required this.name, required this.columns, required this.primaryIndex});
   final String name;
   final List<String> columns;
   final int primaryIndex;
@@ -579,9 +501,7 @@ final class _ReplayTable {
     }
   }
 
-  late final _select = _prepare(
-    'SELECT $columnList FROM $sqlName WHERE $sqlPrimary=?;',
-  );
+  late final _select = _prepare('SELECT $columnList FROM $sqlName WHERE $sqlPrimary=?;');
 
   List<Object?>? read(String key) {
     final rows = _select.select([key]).rows;

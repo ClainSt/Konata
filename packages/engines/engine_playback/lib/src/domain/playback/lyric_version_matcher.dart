@@ -1,16 +1,7 @@
 import 'dart:math' as math;
 
 /// 动漫音乐曲目版本标签（用于歌词候选版本消歧）。
-enum TrackVersionTag {
-  tvSize,
-  shortVer,
-  fullVer,
-  live,
-  acoustic,
-  remix,
-  characterVoice,
-  featuring,
-}
+enum TrackVersionTag { tvSize, shortVer, fullVer, live, acoustic, remix, characterVoice, featuring }
 
 /// 单个逐字/和声歌词片段（完整保留起始与结束时间，支持词间停顿与主唱/和声并行扫光）。
 class TimedLyricSpan {
@@ -38,8 +29,7 @@ class TimedLyricSpan {
   double sweepProgressAt(double positionSeconds) {
     if (positionSeconds <= startSeconds) return 0.0;
     if (positionSeconds >= endSeconds || endSeconds <= startSeconds) return 1.0;
-    return ((positionSeconds - startSeconds) / (endSeconds - startSeconds))
-        .clamp(0.0, 1.0);
+    return ((positionSeconds - startSeconds) / (endSeconds - startSeconds)).clamp(0.0, 1.0);
   }
 
   /// 判断当前时刻是否落在该时间跨度激活区间内。
@@ -68,9 +58,7 @@ class ActiveSpanLyricLine {
 
   /// 返回指定时刻同时激活的全部主唱与和声片段集合（支持并行重叠扫光）。
   List<TimedLyricSpan> activeSpansAt(double positionSeconds) {
-    return spans
-        .where((span) => span.isActiveAt(positionSeconds))
-        .toList(growable: false);
+    return spans.where((span) => span.isActiveAt(positionSeconds)).toList(growable: false);
   }
 }
 
@@ -90,46 +78,20 @@ class LyricVersionMatcher {
     r'\b(?:short[\s._-]*ver\.?|short[\s._-]*edit|radio[\s._-]*edit)\b',
     caseSensitive: false,
   );
-  static final RegExp _fullVerRegex = RegExp(
-    r'\b(?:full[\s._-]*ver\.?|full[\s._-]*size)\b',
-    caseSensitive: false,
-  );
-  static final RegExp _liveRegex = RegExp(
-    r'\b(?:live|concert|budokan|acoustic[\s._-]*live)\b',
-    caseSensitive: false,
-  );
-  static final RegExp _acousticRegex = RegExp(
-    r'\b(?:acoustic|unplugged|piano[\s._-]*ver\.?)\b',
-    caseSensitive: false,
-  );
-  static final RegExp _remixRegex = RegExp(
-    r'\b(?:remix|arrange|ver\.?\s*2|eurobeat)\b',
-    caseSensitive: false,
-  );
-  static final RegExp _cvRegex = RegExp(
-    r'(?:\bcv\.?\b|キャラクターソング|キャラソン)',
-    caseSensitive: false,
-  );
-  static final RegExp _featRegex = RegExp(
-    r'\b(?:feat\.?|ft\.?|featuring|with)\b',
-    caseSensitive: false,
-  );
+  static final RegExp _fullVerRegex = RegExp(r'\b(?:full[\s._-]*ver\.?|full[\s._-]*size)\b', caseSensitive: false);
+  static final RegExp _liveRegex = RegExp(r'\b(?:live|concert|budokan|acoustic[\s._-]*live)\b', caseSensitive: false);
+  static final RegExp _acousticRegex = RegExp(r'\b(?:acoustic|unplugged|piano[\s._-]*ver\.?)\b', caseSensitive: false);
+  static final RegExp _remixRegex = RegExp(r'\b(?:remix|arrange|ver\.?\s*2|eurobeat)\b', caseSensitive: false);
+  static final RegExp _cvRegex = RegExp(r'(?:\bcv\.?\b|キャラクターソング|キャラソン)', caseSensitive: false);
+  static final RegExp _featRegex = RegExp(r'\b(?:feat\.?|ft\.?|featuring|with)\b', caseSensitive: false);
 
   /// 匹配行内逐字时间标签：同时兼容标准 `<mm:ss.xx>` 与带精确结束时间的 `<mm:ss.xxx-mm:ss.xxx>`。
   static final RegExp _wordTagRegex = RegExp(
     r'<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?(?:-(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?)?>',
   );
-  static final RegExp _harmonyLineRegex = RegExp(
-    r'^\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]\s*bg:',
-    multiLine: true,
-  );
-  static final RegExp _offsetTagRegex = RegExp(
-    r'^\[offset\s*:\s*([+-]?\d+)\s*\]$',
-    caseSensitive: false,
-  );
-  static final RegExp _linePrefixRegex = RegExp(
-    r'^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\](.*)$',
-  );
+  static final RegExp _harmonyLineRegex = RegExp(r'^\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]\s*bg:', multiLine: true);
+  static final RegExp _offsetTagRegex = RegExp(r'^\[offset\s*:\s*([+-]?\d+)\s*\]$', caseSensitive: false);
+  static final RegExp _linePrefixRegex = RegExp(r'^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\](.*)$');
   static final RegExp _bracketPunctRegex = RegExp(r'[\(\)\[\]（）【】\-_]+');
   static final RegExp _spacesRegex = RegExp(r'\s+');
 
@@ -144,26 +106,18 @@ class LyricVersionMatcher {
   }
 
   /// 判断单行正文是否包含行内逐字标签。
-  static bool hasInlineWordTags(String body) =>
-      body.contains('<') && _wordTagRegex.hasMatch(body);
+  static bool hasInlineWordTags(String body) => body.contains('<') && _wordTagRegex.hasMatch(body);
 
   /// 移除单行正文中的全部行内逐字标签（同时支持含结束时间与不含结束时间格式）。
-  static String stripInlineWordTags(String body) =>
-      body.contains('<') ? body.replaceAll(_wordTagRegex, '') : body;
+  static String stripInlineWordTags(String body) => body.contains('<') ? body.replaceAll(_wordTagRegex, '') : body;
 
   /// 将单行正文中的全部行内逐字标签整体按 `[offset:]` 偏移平移（正值提前、负值延后，钳制非负）。
   static String shiftInlineWordTags(String body, double offsetSeconds) {
     if (offsetSeconds == 0.0 || !_wordTagRegex.hasMatch(body)) return body;
     return body.replaceAllMapped(_wordTagRegex, (m) {
-      final start = math.max(
-        0.0,
-        _parseMmSsFrac(m.group(1)!, m.group(2)!, m.group(3)) - offsetSeconds,
-      );
+      final start = math.max(0.0, _parseMmSsFrac(m.group(1)!, m.group(2)!, m.group(3)) - offsetSeconds);
       if (m.group(4) != null && m.group(5) != null) {
-        final end = math.max(
-          start,
-          _parseMmSsFrac(m.group(4)!, m.group(5)!, m.group(6)) - offsetSeconds,
-        );
+        final end = math.max(start, _parseMmSsFrac(m.group(4)!, m.group(5)!, m.group(6)) - offsetSeconds);
         return formatWordSpanTag(start, end);
       }
       return formatWordSpanTag(start);
@@ -174,24 +128,16 @@ class LyricVersionMatcher {
   ///
   /// 普通双语 LRC（仅原文行 + 同时间戳中文译文行）不含这两类标记，绝不能误并入主唱逐字分片。
   static bool hasExplicitEnhancedTags(String content) {
-    return _wordTagRegex.hasMatch(content) ||
-        _harmonyLineRegex.hasMatch(content);
+    return _wordTagRegex.hasMatch(content) || _harmonyLineRegex.hasMatch(content);
   }
 
   /// 判断曲目是否为伴奏/Off Vocal/纯音乐（命中时立即短路跳过远端歌词抓取）。
-  static bool isInstrumentalTrack({
-    required String title,
-    String fileName = '',
-  }) {
-    return _instrumentalRegex.hasMatch(title) ||
-        _instrumentalRegex.hasMatch(fileName);
+  static bool isInstrumentalTrack({required String title, String fileName = ''}) {
+    return _instrumentalRegex.hasMatch(title) || _instrumentalRegex.hasMatch(fileName);
   }
 
   /// 从曲目标题与歌手名中提取版本消歧标签集合（保留 `TV Size / Short Ver. / Live / feat. / CV`）。
-  static Set<TrackVersionTag> extractVersionTags({
-    required String title,
-    String artist = '',
-  }) {
+  static Set<TrackVersionTag> extractVersionTags({required String title, String artist = ''}) {
     final combined = '$title $artist';
     final tags = <TrackVersionTag>{};
     if (_tvSizeRegex.hasMatch(combined)) tags.add(TrackVersionTag.tvSize);
@@ -227,25 +173,13 @@ class LyricVersionMatcher {
     required bool isHarmony,
     double offsetSeconds = 0.0,
   }) {
-    final matches = body.contains('<')
-        ? _wordTagRegex.allMatches(body).iterator
-        : null;
+    final matches = body.contains('<') ? _wordTagRegex.allMatches(body).iterator : null;
     if (matches == null || !matches.moveNext()) {
-      return [
-        TimedLyricSpan(
-          startSeconds: lineStart,
-          endSeconds: lineStart + 3.0,
-          text: body,
-          isHarmony: isHarmony,
-        ),
-      ];
+      return [TimedLyricSpan(startSeconds: lineStart, endSeconds: lineStart + 3.0, text: body, isHarmony: isHarmony)];
     }
 
-    double startOf(RegExpMatch tag) => math.max(
-      0.0,
-      _parseMmSsFrac(tag.group(1)!, tag.group(2)!, tag.group(3)) -
-          offsetSeconds,
-    );
+    double startOf(RegExpMatch tag) =>
+        math.max(0.0, _parseMmSsFrac(tag.group(1)!, tag.group(2)!, tag.group(3)) - offsetSeconds);
 
     final spans = <TimedLyricSpan>[];
     var current = matches.current;
@@ -270,8 +204,7 @@ class LyricVersionMatcher {
         final endMinutes = current.group(4);
         final end = endMinutes == null
             ? nextStart
-            : _parseMmSsFrac(endMinutes, current.group(5)!, current.group(6)) -
-                  offsetSeconds;
+            : _parseMmSsFrac(endMinutes, current.group(5)!, current.group(6)) - offsetSeconds;
         spans.add(
           TimedLyricSpan(
             startSeconds: start,
@@ -304,25 +237,13 @@ class LyricVersionMatcher {
     final offsetSeconds = offsetMillis / 1000.0;
 
     final grouped =
-        <
-          double,
-          ({
-            List<TimedLyricSpan> spans,
-            bool hasWordLead,
-            String leadPlainText,
-            String translation,
-          })
-        >{};
+        <double, ({List<TimedLyricSpan> spans, bool hasWordLead, String leadPlainText, String translation})>{};
 
     for (final rawLine in rawLines) {
       final trimmed = rawLine.trim();
       final match = _linePrefixRegex.firstMatch(trimmed);
       if (match == null) continue;
-      final lineStart = math.max(
-        0.0,
-        _parseMmSsFrac(match.group(1)!, match.group(2)!, match.group(3)) -
-            offsetSeconds,
-      );
+      final lineStart = math.max(0.0, _parseMmSsFrac(match.group(1)!, match.group(2)!, match.group(3)) - offsetSeconds);
       var body = match.group(4)!.trim();
       if (body.isEmpty || body.startsWith('roma:')) continue;
 
@@ -365,13 +286,9 @@ class LyricVersionMatcher {
           spans: [...parsedSpans, ...harmonyOnly],
           hasWordLead: true,
           leadPlainText: plainText,
-          translation: existing.leadPlainText != plainText
-              ? existing.leadPlainText
-              : existing.translation,
+          translation: existing.leadPlainText != plainText ? existing.leadPlainText : existing.translation,
         );
-      } else if (existing.translation.isEmpty &&
-          plainText.isNotEmpty &&
-          plainText != existing.leadPlainText) {
+      } else if (existing.translation.isEmpty && plainText.isNotEmpty && plainText != existing.leadPlainText) {
         grouped[bucketKey] = (
           spans: existing.spans,
           hasWordLead: existing.hasWordLead,
@@ -424,11 +341,7 @@ class LyricVersionMatcher {
     }
     ActiveSpanLyricLine? best;
     var bestDelta = toleranceSeconds;
-    for (
-      var idx = math.max(0, low - 1);
-      idx <= math.min(lines.length - 1, low + 1);
-      idx++
-    ) {
+    for (var idx = math.max(0, low - 1); idx <= math.min(lines.length - 1, low + 1); idx++) {
       final candidate = lines[idx];
       final delta = (candidate.startSeconds - startSeconds).abs();
       if (delta <= bestDelta) {

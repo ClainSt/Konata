@@ -28,9 +28,7 @@ class LibraryPrefsState {
       orElse: () => LibrarySortOrder.ascending,
     );
     final rawYear = json['yearFilter'];
-    final yearFilter = rawYear is int
-        ? rawYear
-        : int.tryParse('${rawYear ?? ''}');
+    final yearFilter = rawYear is int ? rawYear : int.tryParse('${rawYear ?? ''}');
     final group = (json['releaseGroupFilter'] as String?)?.trim();
     final sourceId = (json['sourceIdFilter'] as String?)?.trim();
     return LibraryPrefsState(
@@ -84,12 +82,8 @@ class LibraryPrefsState {
       sortMode: sortMode ?? this.sortMode,
       sortOrder: sortOrder ?? this.sortOrder,
       yearFilter: clearYearFilter ? null : (yearFilter ?? this.yearFilter),
-      releaseGroupFilter: clearReleaseGroupFilter
-          ? null
-          : (releaseGroupFilter ?? this.releaseGroupFilter),
-      sourceIdFilter: clearSourceIdFilter
-          ? null
-          : (sourceIdFilter ?? this.sourceIdFilter),
+      releaseGroupFilter: clearReleaseGroupFilter ? null : (releaseGroupFilter ?? this.releaseGroupFilter),
+      sourceIdFilter: clearSourceIdFilter ? null : (sourceIdFilter ?? this.sourceIdFilter),
       onlyMultiSource: onlyMultiSource ?? this.onlyMultiSource,
     );
   }
@@ -118,13 +112,12 @@ class LibraryPrefsState {
 /// 媒体库视图偏好强类型配置切片注册器（零 `Riverpod`）。
 abstract final class LibraryFilterPrefs {
   /// 持久化海报墙排序与筛选偏好的 `TypedPrefsSlice` 定义。
-  static final TypedPrefsSlice<LibraryPrefsState> slice =
-      TypedPrefsSlice<LibraryPrefsState>(
-        namespace: 'feature_library.view_state',
-        schemaVersion: 1,
-        syncPolicy: SyncPolicy.portable,
-        defaultValue: const LibraryPrefsState(),
-        encode: (value) => value.toJson(),
-        decode: (json, schemaVersion) => LibraryPrefsState.fromJson(json),
-      );
+  static final TypedPrefsSlice<LibraryPrefsState> slice = TypedPrefsSlice<LibraryPrefsState>(
+    namespace: 'feature_library.view_state',
+    schemaVersion: 1,
+    syncPolicy: SyncPolicy.portable,
+    defaultValue: const LibraryPrefsState(),
+    encode: (value) => value.toJson(),
+    decode: (json, schemaVersion) => LibraryPrefsState.fromJson(json),
+  );
 }

@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:engine_playback/engine_playback.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
-import '../data/data.dart';
-import '../state/state.dart';
+import '../data/audio_playback_models.dart';
+import '../data/audio_playback_queue_builder.dart';
+import '../state/audio_playback_controller.dart';
 import 'audio_playing_bars.dart';
 
 /// 缺少组件时由用户明确确认不带进度同步的单向播放。
@@ -25,15 +27,9 @@ Future<bool?> confirmFoobarWithoutBeefweb(BuildContext context) {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              KonataPillButton.secondary(
-                label: '取消',
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-              ),
+              KonataPillButton.secondary(label: '取消', onPressed: () => Navigator.of(dialogContext).pop(false)),
               const SizedBox(width: 8),
-              KonataPillButton.primary(
-                label: '仅启动播放器',
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-              ),
+              KonataPillButton.primary(label: '仅启动播放器', onPressed: () => Navigator.of(dialogContext).pop(true)),
             ],
           ),
         ],
@@ -45,11 +41,7 @@ Future<bool?> confirmFoobarWithoutBeefweb(BuildContext context) {
 /// 专辑队列列表（支持普通曲目、`CUE` 分轨动态展开/折叠与激活高光）。
 class AudioQueueListView extends StatefulWidget {
   /// 创建队列列表。
-  const AudioQueueListView({
-    super.key,
-    required this.controller,
-    required this.snapshot,
-  });
+  const AudioQueueListView({super.key, required this.controller, required this.snapshot});
 
   final AudioPlaybackController controller;
   final AudioPlaybackSnapshot snapshot;
@@ -73,10 +65,7 @@ class _AudioQueueListViewState extends State<AudioQueueListView> {
     // 外部传入的可变列表可能原地改名或调序，不按长度或曲目标识猜测是否相同。
     final published = widget.controller.snapshot;
     if (!identical(snapshot.queue, published.queue) ||
-        !AudioPlaybackController.sharesQueueLayout(
-          snapshot.queue,
-          previous.queue,
-        )) {
+        !AudioPlaybackController.sharesQueueLayout(snapshot.queue, previous.queue)) {
       _rows = null;
       _body = null;
     } else if (!identical(widget.controller, oldWidget.controller) ||
@@ -112,21 +101,12 @@ class _AudioQueueListViewState extends State<AudioQueueListView> {
   }
 
   // 仅在当前曲目或列表结构改变时定位，普通滚动和播放进度不抢占用户操作。
-  void _revealActive(
-    List<AudioQueueDisplayRow> rows,
-    int index,
-    double extent,
-  ) {
+  void _revealActive(List<AudioQueueDisplayRow> rows, int index, double extent) {
     if (index < 0) {
       _lastTarget = null;
       return;
     }
-    final target = (
-      id: rows[index].item.itemId,
-      index: index,
-      count: rows.length,
-      extent: extent,
-    );
+    final target = (id: rows[index].item.itemId, index: index, count: rows.length, extent: extent);
     if (_lastTarget == target) return;
     _lastTarget = target;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -137,8 +117,7 @@ class _AudioQueueListViewState extends State<AudioQueueListView> {
       if (!position.hasContentDimensions) return;
       final start = 24 + index * extent;
       final end = start + extent;
-      if (start >= position.pixels + 12 &&
-          end <= position.pixels + position.viewportDimension - 12) {
+      if (start >= position.pixels + 12 && end <= position.pixels + position.viewportDimension - 12) {
         return;
       }
       final next = (start - (position.viewportDimension - extent) / 2)
@@ -150,20 +129,11 @@ class _AudioQueueListViewState extends State<AudioQueueListView> {
 
   @override
   Widget build(BuildContext context) {
-    final rows = _rows ??= AudioPlaybackQueueBuilder.buildDisplayRows(
-      queue: widget.snapshot.queue,
-      currentIndex: -1,
-    );
+    final rows = _rows ??= AudioPlaybackQueueBuilder.buildDisplayRows(queue: widget.snapshot.queue, currentIndex: -1);
     if (rows.isEmpty) {
       _lastTarget = null;
       return Center(
-        child: Text(
-          '当前播放队列为空',
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.56),
-            fontSize: 14,
-          ),
-        ),
+        child: Text('当前播放队列为空', style: TextStyle(color: Colors.white.withValues(alpha: 0.56), fontSize: 14)),
       );
     }
 
@@ -181,10 +151,7 @@ class _AudioQueueListViewState extends State<AudioQueueListView> {
     }
     return _QueueItems(
       queue: widget.snapshot.queue,
-      child: _ActiveQueueRow(
-        index: active,
-        child: _body ??= _buildList(rows, extent),
-      ),
+      child: _ActiveQueueRow(index: active, child: _body ??= _buildList(rows, extent)),
     );
   }
 
@@ -196,12 +163,7 @@ class _AudioQueueListViewState extends State<AudioQueueListView> {
         shaderCallback: (bounds) => const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            Colors.transparent,
-            Colors.white,
-            Colors.white,
-            Colors.transparent,
-          ],
+          colors: [Colors.transparent, Colors.white, Colors.white, Colors.transparent],
           stops: [0, 0.06, 0.94, 1],
         ).createShader(bounds),
         blendMode: BlendMode.dstIn,
@@ -217,17 +179,14 @@ class _AudioQueueListViewState extends State<AudioQueueListView> {
                 context,
                 aspect: row.queueIndex,
               )!.queue[row.queueIndex];
-              final isCueHeader =
-                  row.kind == AudioQueueDisplayRowKind.cueHeader;
+              final isCueHeader = row.kind == AudioQueueDisplayRowKind.cueHeader;
               final cuePath = item.cueSheetPath;
 
               if (isCueHeader && cuePath != null) {
                 final isCueExpanded =
                     item.isCueTrack &&
                     widget.snapshot.expandedCuePaths.contains(
-                      AudioPlaybackQueueBuilder.normalizeQueuePath(
-                        cuePath,
-                      ).toLowerCase(),
+                      AudioPlaybackQueueBuilder.normalizeQueuePath(cuePath).toLowerCase(),
                     );
                 return _QueueRowTile(
                   title: item.isCueTrack ? item.album : item.title,
@@ -236,12 +195,7 @@ class _AudioQueueListViewState extends State<AudioQueueListView> {
                   trailingText: isCueExpanded ? '收起' : '展开',
                   rowIndex: idx,
                   playing: widget.controller.playingListenable,
-                  onTap: () => unawaited(
-                    widget.controller.toggleCueExpansion(
-                      cuePath,
-                      queueIndex: row.queueIndex,
-                    ),
-                  ),
+                  onTap: () => unawaited(widget.controller.toggleCueExpansion(cuePath, queueIndex: row.queueIndex)),
                 );
               }
 
@@ -250,18 +204,11 @@ class _AudioQueueListViewState extends State<AudioQueueListView> {
                 title: item.title,
                 subtitle: item.artist.isNotEmpty ? item.artist : item.album,
                 leadingText: row.displayOrdinal?.toString().padLeft(2, '0'),
-                trailingText: durSec > 0
-                    ? PlaybackRecordHelper.formatClock(durSec)
-                    : null,
+                trailingText: durSec > 0 ? PlaybackRecordHelper.formatClock(durSec) : null,
                 rowIndex: idx,
                 playing: widget.controller.playingListenable,
                 indented: row.kind == AudioQueueDisplayRowKind.cueTrack,
-                onTap: () => unawaited(
-                  widget.controller.playQueueIndex(
-                    row.queueIndex,
-                    manualSelection: true,
-                  ),
-                ),
+                onTap: () => unawaited(widget.controller.playQueueIndex(row.queueIndex, manualSelection: true)),
               );
             },
           ),
@@ -314,10 +261,7 @@ Future<void> showAudiophileSafetyDialog(
                   plan.routeMode == AudioOutputRouteMode.exclusiveAudioOutput ||
                   plan.routeMode == AudioOutputRouteMode.androidBitPerfectUsb;
               final canUnlock =
-                  snap.isActive &&
-                  direct &&
-                  safety.isBackendMeterVerified &&
-                  !safety.allowFullScaleBypass;
+                  snap.isActive && direct && safety.isBackendMeterVerified && !safety.allowFullScaleBypass;
               final routeLabel = switch (plan.routeMode) {
                 AudioOutputRouteMode.sharedResampled => '系统共享重采样',
                 AudioOutputRouteMode.exclusiveAudioOutput => '桌面独占直通',
@@ -337,10 +281,7 @@ Future<void> showAudiophileSafetyDialog(
                         spacing: 8,
                         runSpacing: 6,
                         children: [
-                          KonataSpecBadge(
-                            label: routeLabel,
-                            icon: Icons.surround_sound_outlined,
-                          ),
+                          KonataSpecBadge(label: routeLabel, icon: Icons.surround_sound_outlined),
                           KonataSpecBadge(
                             label: !snap.isActive
                                 ? '未开始音频播放'
@@ -357,14 +298,8 @@ Future<void> showAudiophileSafetyDialog(
                       if (plan.fullScaleLockNotice != null) ...[
                         const SizedBox(height: 12),
                         Text(
-                          !direct
-                              ? '当前不是独占或逐位直通模式。满幅解锁不适用于此输出模式。'
-                              : '直通链路检测读取软件及系统后端状态，不代表外部物理电平仪测量。',
-                          style: TextStyle(
-                            color: p.textSecondary,
-                            fontSize: 12.5,
-                            height: 1.45,
-                          ),
+                          !direct ? '当前不是独占或逐位直通模式。满幅解锁不适用于此输出模式。' : '直通链路检测读取软件及系统后端状态，不代表外部物理电平仪测量。',
+                          style: TextStyle(color: p.textSecondary, fontSize: 12.5, height: 1.45),
                         ),
                       ],
                       const SizedBox(height: 16),
@@ -373,17 +308,14 @@ Future<void> showAudiophileSafetyDialog(
                         runSpacing: 8,
                         children: [
                           KonataPillButton.secondary(
-                            label: safety.isBackendMeterVerified
-                                ? '重新检测直通链路'
-                                : '检测当前硬件直通链路',
+                            label: safety.isBackendMeterVerified ? '重新检测直通链路' : '检测当前硬件直通链路',
                             compact: true,
                             icon: Icons.fact_check_outlined,
                             onPressed: busy
                                 ? null
                                 : () => unawaited(
                                     run(() async {
-                                      final result = await controller
-                                          .verifyAudiophileHardwareRoute();
+                                      final result = await controller.verifyAudiophileHardwareRoute();
                                       return result.detail;
                                     }),
                                   ),
@@ -397,10 +329,7 @@ Future<void> showAudiophileSafetyDialog(
                                 : () => unawaited(
                                     run(() async {
                                       await controller.confirmFullScaleUnlock();
-                                      return controller
-                                              .snapshot
-                                              .audiophileSafetyState
-                                              .allowFullScaleBypass
+                                      return controller.snapshot.audiophileSafetyState.allowFullScaleBypass
                                           ? '本次会话已解锁满幅输出。'
                                           : '解锁未成功，安全门锁保持开启。';
                                     }),
@@ -417,20 +346,15 @@ Future<void> showAudiophileSafetyDialog(
                             ? null
                             : () => unawaited(
                                 run(() async {
-                                  await controller
-                                      .setAudiophileSafetyLimiterEnabled(true);
+                                  await controller.setAudiophileSafetyLimiterEnabled(true);
                                   final latest = controller.snapshot;
-                                  if (latest
-                                      .audiophileSafetyState
-                                      .allowFullScaleBypass) {
+                                  if (latest.audiophileSafetyState.allowFullScaleBypass) {
                                     return '重锁未成功，请停止播放并重试。';
                                   }
                                   if (!latest.isActive) {
                                     return '安全门锁已恢复，将用于后续播放。';
                                   }
-                                  return latest
-                                          .audiophilePlan
-                                          .safetyLimiterEngaged
+                                  return latest.audiophilePlan.safetyLimiterEngaged
                                       ? '安全门锁已恢复，-12 dBFS 末级限幅已配置。'
                                       : '安全门锁已恢复，当前输出模式不挂接末级限幅。';
                                 }),
@@ -444,10 +368,7 @@ Future<void> showAudiophileSafetyDialog(
                               : !direct
                               ? '请先开启独占或逐位直通输出。'
                               : '请先完成直通链路检测。',
-                          style: TextStyle(
-                            color: p.textSecondary,
-                            fontSize: 12,
-                          ),
+                          style: TextStyle(color: p.textSecondary, fontSize: 12),
                         ),
                       ],
                       if (feedback != null) ...[
@@ -457,10 +378,7 @@ Future<void> showAudiophileSafetyDialog(
                           child: Text(
                             feedback!,
                             key: const ValueKey('audio_safety_action_feedback'),
-                            style: TextStyle(
-                              color: p.textPrimary,
-                              fontSize: 12.5,
-                            ),
+                            style: TextStyle(color: p.textPrimary, fontSize: 12.5),
                           ),
                         ),
                       ],
@@ -468,32 +386,21 @@ Future<void> showAudiophileSafetyDialog(
                         const SizedBox(height: 18),
                         Text(
                           '可用音频输出终端（切换设备会自动重置安全门锁）',
-                          style: TextStyle(
-                            color: p.textPrimary,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
+                          style: TextStyle(color: p.textPrimary, fontSize: 13, fontWeight: FontWeight.w600),
                         ),
                         const SizedBox(height: 8),
                         for (final dev in snap.availableAudioDevices.take(8))
                           Padding(
                             padding: const EdgeInsets.only(bottom: 4),
                             child: KonataListTile(
-                              title: dev.description.isNotEmpty
-                                  ? dev.description
-                                  : dev.name,
+                              title: dev.description.isNotEmpty ? dev.description : dev.name,
                               subtitle: dev.name,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
-                              ),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                               onTap: busy
                                   ? null
                                   : () => unawaited(
                                       run(() async {
-                                        await controller.selectAudioDevice(
-                                          dev.name,
-                                        );
+                                        await controller.selectAudioDevice(dev.name);
                                         return '已更新输出设备设置：${dev.description.isEmpty ? dev.name : dev.description}。安全门锁已重置。';
                                       }),
                                     ),
@@ -521,14 +428,10 @@ class _QueueItems extends InheritedModel<int> {
   final List<AudioQueueItem> queue;
 
   @override
-  bool updateShouldNotify(_QueueItems oldWidget) =>
-      !identical(queue, oldWidget.queue);
+  bool updateShouldNotify(_QueueItems oldWidget) => !identical(queue, oldWidget.queue);
 
   @override
-  bool updateShouldNotifyDependent(
-    _QueueItems oldWidget,
-    Set<int> dependencies,
-  ) {
+  bool updateShouldNotifyDependent(_QueueItems oldWidget, Set<int> dependencies) {
     for (final index in dependencies) {
       if (index >= queue.length ||
           index >= oldWidget.queue.length ||
@@ -547,14 +450,11 @@ class _ActiveQueueRow extends InheritedModel<int> {
   final int index;
 
   @override
-  bool updateShouldNotify(_ActiveQueueRow oldWidget) =>
-      oldWidget.index != index;
+  bool updateShouldNotify(_ActiveQueueRow oldWidget) => oldWidget.index != index;
 
   @override
-  bool updateShouldNotifyDependent(
-    _ActiveQueueRow oldWidget,
-    Set<int> dependencies,
-  ) => dependencies.contains(oldWidget.index) || dependencies.contains(index);
+  bool updateShouldNotifyDependent(_ActiveQueueRow oldWidget, Set<int> dependencies) =>
+      dependencies.contains(oldWidget.index) || dependencies.contains(index);
 }
 
 class _QueueRowTile extends StatelessWidget {
@@ -582,12 +482,7 @@ class _QueueRowTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isActive =
-        InheritedModel.inheritFrom<_ActiveQueueRow>(
-          context,
-          aspect: rowIndex,
-        )!.index ==
-        rowIndex;
+    final isActive = InheritedModel.inheritFrom<_ActiveQueueRow>(context, aspect: rowIndex)!.index == rowIndex;
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -600,17 +495,12 @@ class _QueueRowTile extends StatelessWidget {
               child: isActive && playing != null
                   ? Align(
                       alignment: Alignment.centerLeft,
-                      child: AudioPlayingBars(
-                        playing: playing!,
-                        color: Colors.white,
-                      ),
+                      child: AudioPlayingBars(playing: playing!, color: Colors.white),
                     )
                   : Text(
                       leadingText ?? '',
                       style: TextStyle(
-                        color: isActive
-                            ? Colors.white
-                            : Colors.white.withValues(alpha: 0.56),
+                        color: isActive ? Colors.white : Colors.white.withValues(alpha: 0.56),
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         fontFeatures: const [FontFeature.tabularFigures()],
@@ -626,9 +516,7 @@ class _QueueRowTile extends StatelessWidget {
                   EllipsisTextWithTooltip(
                     text: title,
                     style: TextStyle(
-                      color: isActive
-                          ? Colors.white
-                          : Colors.white.withValues(alpha: 0.90),
+                      color: isActive ? Colors.white : Colors.white.withValues(alpha: 0.90),
                       fontSize: isActive
                           ? KonataPlaybackTokens.queueRowTitleActiveFontSize
                           : KonataPlaybackTokens.queueRowTitleInactiveFontSize,
@@ -641,10 +529,7 @@ class _QueueRowTile extends StatelessWidget {
                       subtitle!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.56),
-                        fontSize: 11.5,
-                      ),
+                      style: TextStyle(color: Colors.white.withValues(alpha: 0.56), fontSize: 11.5),
                     ),
                   ],
                 ],

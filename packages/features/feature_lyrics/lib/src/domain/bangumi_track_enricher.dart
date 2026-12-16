@@ -59,8 +59,7 @@ abstract final class BangumiTrackEnricher {
     BangumiMusicTrack? matched;
     var bestScore = 0.0;
     var weakAmbiguous = false;
-    final singleSubject =
-        musicTracks.map((t) => t.subjectId).toSet().length == 1;
+    final singleSubject = musicTracks.map((t) => t.subjectId).toSet().length == 1;
 
     for (final track in musicTracks) {
       final candidateTitle = track.title.trim();
@@ -72,9 +71,7 @@ abstract final class BangumiTrackEnricher {
         if (trackNumber == null || track.trackNumber != trackNumber) continue;
         final albumSim = _albumSimilarity(album, track);
         // 仅在专辑信息缺失且关联专辑唯一时允许以轨号兜底。
-        final score = album.trim().isEmpty
-            ? (singleSubject ? 0.65 : 0.0)
-            : albumSim;
+        final score = album.trim().isEmpty ? (singleSubject ? 0.65 : 0.0) : albumSim;
         if (score < 0.60) continue;
         if (score > bestScore + 1e-6) {
           bestScore = score;
@@ -91,9 +88,7 @@ abstract final class BangumiTrackEnricher {
         final simOrig = candidateTitle.isEmpty
             ? 0.0
             : LyricTextSimilarity.titleSimilarity(cleanedTitle, candidateTitle);
-        final simCn = candidateCn.isEmpty
-            ? 0.0
-            : LyricTextSimilarity.titleSimilarity(cleanedTitle, candidateCn);
+        final simCn = candidateCn.isEmpty ? 0.0 : LyricTextSimilarity.titleSimilarity(cleanedTitle, candidateCn);
         var score = simOrig >= simCn ? simOrig : simCn;
         if (trackNumber != null && track.trackNumber == trackNumber) {
           score += 0.08;
@@ -108,9 +103,7 @@ abstract final class BangumiTrackEnricher {
     if (matched == null || weakAmbiguous) return const BangumiTrackEnrichment();
 
     final aliases = <String>[];
-    final seen = <String>{
-      if (!isWeak) WorkMatcherScoring.normalizeKey(cleanedTitle),
-    };
+    final seen = <String>{if (!isWeak) WorkMatcherScoring.normalizeKey(cleanedTitle)};
     void addAlias(String raw) {
       final t = raw.trim();
       if (t.isEmpty) return;
@@ -118,9 +111,7 @@ abstract final class BangumiTrackEnricher {
       if (k.isNotEmpty && seen.add(k)) aliases.add(t);
     }
 
-    final primaryRecovered = matched.title.trim().isNotEmpty
-        ? matched.title.trim()
-        : matched.titleCn.trim();
+    final primaryRecovered = matched.title.trim().isNotEmpty ? matched.title.trim() : matched.titleCn.trim();
     addAlias(matched.title);
     addAlias(matched.titleCn);
 
@@ -137,9 +128,7 @@ abstract final class BangumiTrackEnricher {
     addAlbumAlias(matched.subjectTitleCn);
 
     return BangumiTrackEnrichment(
-      recoveredTitle: isWeak && primaryRecovered.isNotEmpty
-          ? primaryRecovered
-          : null,
+      recoveredTitle: isWeak && primaryRecovered.isNotEmpty ? primaryRecovered : null,
       extraTitleAliases: List<String>.unmodifiable(aliases),
       extraAlbumAliases: List<String>.unmodifiable(albumAliases),
     );

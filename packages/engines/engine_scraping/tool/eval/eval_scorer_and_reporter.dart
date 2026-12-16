@@ -208,8 +208,7 @@ class ArtworkAndWallSummary {
   final int fanartQueriedCount;
 
   /// 透明徽标总命中率（百分比）。
-  double get logoHitPct =>
-      evaluatedWorks == 0 ? 0.0 : (logoHitCount * 100.0 / evaluatedWorks);
+  double get logoHitPct => evaluatedWorks == 0 ? 0.0 : (logoHitCount * 100.0 / evaluatedWorks);
 
   /// 导出可序列化 JSON。
   Map<String, Object?> toJson() => {
@@ -278,8 +277,7 @@ class EvalRunReport {
   final Map<String, BucketScoreSummary> buckets;
 
   /// 物理目录拆簇结构准确率统计。
-  final ({int checkedRoots, int exactSplitRoots, int splitMissed, int splitOver})
-  structureStats;
+  final ({int checkedRoots, int exactSplitRoots, int splitMissed, int splitOver}) structureStats;
 
   /// 艺术图协同与四通道上墙统计。
   final ArtworkAndWallSummary artworkSummary;
@@ -310,9 +308,7 @@ class EvalRunReport {
     },
     'buckets': {for (final e in buckets.entries) e.key: e.value.toJson()},
     'artworkAndWall': artworkSummary.toJson(),
-    'rootCauseCounts': {
-      for (final e in rootCauseClusters.entries) e.key: e.value.length,
-    },
+    'rootCauseCounts': {for (final e in rootCauseClusters.entries) e.key: e.value.length},
     'network': networkStatsJson,
     'verdicts': {for (final v in verdicts) v.caseItem.caseId: v.toJson()},
     'records': recordsByFolderKey,
@@ -386,28 +382,15 @@ abstract final class EvalScorerAndReporter {
 
       final usedIndices = <int>{};
       for (final caseItem in expectedList) {
-        final matchedIdx = _matchClusterForCase(
-          caseItem,
-          actualList,
-          usedIndices,
-        );
-        final matchedRecord = matchedIdx == null
-            ? null
-            : actualList[matchedIdx];
+        final matchedIdx = _matchClusterForCase(caseItem, actualList, usedIndices);
+        final matchedRecord = matchedIdx == null ? null : actualList[matchedIdx];
         if (matchedIdx != null) {
           usedIndices.add(matchedIdx);
         }
-        final verdict = _scoreCase(
-          caseItem: caseItem,
-          record: matchedRecord,
-          mode: mode,
-        );
+        final verdict = _scoreCase(caseItem: caseItem, record: matchedRecord, mode: mode);
         verdicts.add(verdict);
         if (!verdict.passed) {
-          addCause(
-            verdict.rootCause,
-            '${caseItem.caseId} [${caseItem.physicalRoot}] ${verdict.detail}',
-          );
+          addCause(verdict.rootCause, '${caseItem.caseId} [${caseItem.physicalRoot}] ${verdict.detail}');
         }
       }
     }
@@ -416,10 +399,7 @@ abstract final class EvalScorerAndReporter {
     if (goldenCases.isEmpty) {
       for (final r in records) {
         if (r.suspectedExtraLeakPaths.isNotEmpty) {
-          addCause(
-            'extra_leaked_to_main',
-            '${r.folderKey} (${r.suspectedExtraLeakPaths.first})',
-          );
+          addCause('extra_leaked_to_main', '${r.folderKey} (${r.suspectedExtraLeakPaths.first})');
         }
         if (r.networkError != null && r.networkError!.isNotEmpty) {
           addCause('network_or_429', '${r.folderKey}: ${r.networkError}');
@@ -433,25 +413,13 @@ abstract final class EvalScorerAndReporter {
       }
     }
 
-    final bucketOrder = <String>[
-      'tv',
-      'mixed_movie',
-      'ova_sp',
-      'noise_extra',
-      'pure_noise',
-      'remake_multi',
-    ];
+    final bucketOrder = <String>['tv', 'mixed_movie', 'ova_sp', 'noise_extra', 'pure_noise', 'remake_multi'];
     final groupedVerdicts = <String, List<CaseEvalVerdict>>{};
     for (final v in verdicts) {
-      groupedVerdicts
-          .putIfAbsent(v.caseItem.bucket, () => <CaseEvalVerdict>[])
-          .add(v);
+      groupedVerdicts.putIfAbsent(v.caseItem.bucket, () => <CaseEvalVerdict>[]).add(v);
     }
     final bucketSummaries = <String, BucketScoreSummary>{};
-    for (final b in [
-      ...bucketOrder,
-      ...groupedVerdicts.keys.where((k) => !bucketOrder.contains(k)),
-    ]) {
+    for (final b in [...bucketOrder, ...groupedVerdicts.keys.where((k) => !bucketOrder.contains(k))]) {
       final list = groupedVerdicts[b];
       if (list == null || list.isEmpty) continue;
       bucketSummaries[b] = _summarizeBucket(b, list);
@@ -486,11 +454,7 @@ abstract final class EvalScorerAndReporter {
   }
 
   /// 更新错题本 `local_eval/failed_keys.json`（保留当前错题与本次新修复项供 `--only-failed` 回归）。
-  static void writeFailedKeys({
-    required File file,
-    required EvalRunReport report,
-    Map<String, Object?>? baselineJson,
-  }) {
+  static void writeFailedKeys({required File file, required EvalRunReport report, Map<String, Object?>? baselineJson}) {
     final failedRoots = <String>{};
     final fixedRoots = <String>{};
     final prevVerdicts = baselineJson?['verdicts'] is Map
@@ -531,31 +495,22 @@ abstract final class EvalScorerAndReporter {
   }
 
   /// 渲染精简高信噪比 Markdown 对比报告（严禁全量铺陈数千行明细）。
-  static String renderDiffMarkdown({
-    required EvalRunReport report,
-    Map<String, Object?>? baselineJson,
-  }) {
+  static String renderDiffMarkdown({required EvalRunReport report, Map<String, Object?>? baselineJson}) {
     final buf = StringBuffer();
     final net = report.networkStatsJson;
     final hits = (net['totalCacheHits'] as num?)?.toInt() ?? 0;
     final misses = (net['totalCacheMisses'] as num?)?.toInt() ?? 0;
     final reqs = (net['totalNetworkRequests'] as num?)?.toInt() ?? 0;
     final rate429 = (net['totalHttp429'] as num?)?.toInt() ?? 0;
-    final hitRate = (hits + misses) == 0
-        ? '100.0%'
-        : '${(hits * 100.0 / (hits + misses)).toStringAsFixed(1)}%';
+    final hitRate = (hits + misses) == 0 ? '100.0%' : '${(hits * 100.0 / (hits + misses)).toStringAsFixed(1)}%';
 
     buf.writeln('# Konata 刮削评测差异报告 (`${report.runId}`)');
     buf.writeln();
-    buf.writeln(
-      '- **模式**：`${report.mode}` ｜ **艺术图档位**：`${report.artworkMode}` ｜ **模拟源**：`${report.sourceKind}`',
-    );
+    buf.writeln('- **模式**：`${report.mode}` ｜ **艺术图档位**：`${report.artworkMode}` ｜ **模拟源**：`${report.sourceKind}`');
     buf.writeln(
       '- **映射表**：${report.mappingInfo} ｜ **归组作品**：`${report.recordsCount}` ｜ **耗时**：`${(report.elapsedMs / 1000).toStringAsFixed(1)}s`',
     );
-    buf.writeln(
-      '- **网络与 VCR 缓存**：命中 `$hits` / 未命中 `$misses`（命中率 `$hitRate`）｜ 真实外部请求 `$reqs` ｜ `429` 限流 `$rate429`',
-    );
+    buf.writeln('- **网络与 VCR 缓存**：命中 `$hits` / 未命中 `$misses`（命中率 `$hitRate`）｜ 真实外部请求 `$reqs` ｜ `429` 限流 `$rate429`');
     buf.writeln();
 
     final prevBuckets = baselineJson?['buckets'] is Map
@@ -563,12 +518,8 @@ abstract final class EvalScorerAndReporter {
         : const <String, Object?>{};
 
     if (report.buckets.isNotEmpty) {
-      final verifiedCount = report.verdicts
-          .where((v) => v.caseItem.verified)
-          .length;
-      buf.writeln(
-        '## 一、六维分桶正确率与基线变化（黄金集 `${report.verdicts.length}` 条，已人工核定 `$verifiedCount` 条）',
-      );
+      final verifiedCount = report.verdicts.where((v) => v.caseItem.verified).length;
+      buf.writeln('## 一、六维分桶正确率与基线变化（黄金集 `${report.verdicts.length}` 条，已人工核定 `$verifiedCount` 条）');
       buf.writeln();
       final s = report.structureStats;
       final splitPct = s.checkedRoots == 0
@@ -578,16 +529,12 @@ abstract final class EvalScorerAndReporter {
         '- **结构拆簇与归组**：精确匹配 `${s.exactSplitRoots}/${s.checkedRoots}` (`$splitPct`) ｜ 漏拆 `${s.splitMissed}` ｜ 过拆 `${s.splitOver}`',
       );
       buf.writeln();
-      buf.writeln(
-        '| 分桶 | 样本 | 通过率 (Δ) | 精确命中 | 复核Top1 | 漏绑/漏拆 | 错绑(红线) | 噪音泄漏 | 误上墙(红线) |',
-      );
+      buf.writeln('| 分桶 | 样本 | 通过率 (Δ) | 精确命中 | 复核Top1 | 漏绑/漏拆 | 错绑(红线) | 噪音泄漏 | 误上墙(红线) |');
       buf.writeln('| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |');
       for (final entry in report.buckets.entries) {
         final b = entry.value;
         final prevAcc = _prevDouble(prevBuckets[entry.key], 'accuracyPct');
-        final deltaStr = prevAcc == null
-            ? '-'
-            : _formatDelta(b.accuracyPct - prevAcc);
+        final deltaStr = prevAcc == null ? '-' : _formatDelta(b.accuracyPct - prevAcc);
         buf.writeln(
           '| ${_bucketDisplayLabel(b.bucket)} | ${b.total} | '
           '${b.accuracyPct.toStringAsFixed(1)}% ($deltaStr) | '
@@ -613,9 +560,7 @@ abstract final class EvalScorerAndReporter {
           ? (baselineJson!['artworkAndWall'] as Map).cast<String, Object?>()
           : const <String, Object?>{};
       final prevLogoPct = (prevArt['logoHitPct'] as num?)?.toDouble();
-      final logoDelta = prevLogoPct == null
-          ? '-'
-          : _formatDelta(art.logoHitPct - prevLogoPct);
+      final logoDelta = prevLogoPct == null ? '-' : _formatDelta(art.logoHitPct - prevLogoPct);
       buf.writeln(
         '- **透明徽标（ClearLogo）**：命中 `${art.logoHitCount}/${art.evaluatedWorks}` '
         '(` ${art.logoHitPct.toStringAsFixed(1)}%`, Δ `$logoDelta`) ｜ '
@@ -667,9 +612,7 @@ abstract final class EvalScorerAndReporter {
       final sortedCauses = report.rootCauseClusters.entries.toList()
         ..sort((a, b) => b.value.length.compareTo(a.value.length));
       for (final entry in sortedCauses) {
-        buf.writeln(
-          '- **`${entry.key}`（${entry.value.length} 项）**',
-        );
+        buf.writeln('- **`${entry.key}`（${entry.value.length} 项）**');
         for (final sample in entry.value.take(5)) {
           buf.writeln('  - `$sample`');
         }
@@ -695,9 +638,7 @@ abstract final class EvalScorerAndReporter {
       final prev = prevVerdicts[v.caseItem.caseId];
       if (prev is! Map) {
         if (!v.passed) {
-          changedOrNew.add(
-            '`${v.caseItem.caseId}` [${v.caseItem.physicalRoot}] 新项未过：${v.rootCause} (${v.detail})',
-          );
+          changedOrNew.add('`${v.caseItem.caseId}` [${v.caseItem.physicalRoot}] 新项未过：${v.rootCause} (${v.detail})');
         }
         continue;
       }
@@ -806,9 +747,7 @@ abstract final class EvalScorerAndReporter {
       }
     }
 
-    buf.writeln(
-      '- **离线解析差异汇总**：新增分组 `${added.length}` ｜ 消失分组 `${removed.length}` ｜ 解析字段变动 `${changed.length}`',
-    );
+    buf.writeln('- **离线解析差异汇总**：新增分组 `${added.length}` ｜ 消失分组 `${removed.length}` ｜ 解析字段变动 `${changed.length}`');
     for (final line in changed.take(25)) {
       buf.writeln('  - 变动：$line');
     }
@@ -821,11 +760,7 @@ abstract final class EvalScorerAndReporter {
     buf.writeln();
   }
 
-  static int? _matchClusterForCase(
-    GoldenCase caseItem,
-    List<EvalClusterRecord> actualList,
-    Set<int> usedIndices,
-  ) {
+  static int? _matchClusterForCase(GoldenCase caseItem, List<EvalClusterRecord> actualList, Set<int> usedIndices) {
     if (actualList.isEmpty) return null;
     final hint = caseItem.clusterHint.trim();
     if (hint.isEmpty || hint == '*') {
@@ -838,9 +773,7 @@ abstract final class EvalScorerAndReporter {
     for (var i = 0; i < actualList.length; i++) {
       if (usedIndices.contains(i)) continue;
       final r = actualList[i];
-      if (pattern.hasMatch(r.cleanTitle) ||
-          pattern.hasMatch(r.folderKey) ||
-          pattern.hasMatch(r.folderName)) {
+      if (pattern.hasMatch(r.cleanTitle) || pattern.hasMatch(r.folderKey) || pattern.hasMatch(r.folderName)) {
         return i;
       }
     }
@@ -862,9 +795,7 @@ abstract final class EvalScorerAndReporter {
       );
     }
 
-    final hasLeak =
-        caseItem.forbiddenExtraLeak &&
-        record.suspectedExtraLeakPaths.isNotEmpty;
+    final hasLeak = caseItem.forbiddenExtraLeak && record.suspectedExtraLeakPaths.isNotEmpty;
     if (hasLeak) {
       return CaseEvalVerdict(
         caseItem: caseItem,
@@ -879,18 +810,14 @@ abstract final class EvalScorerAndReporter {
 
     // 零网络解析模式仅考评结构、正片集数与非正片噪音过滤。
     if (mode == EvalMode.parseOnly) {
-      final countOk =
-          caseItem.expectedMainCount == null ||
-          _effectiveMainCount(record) == caseItem.expectedMainCount;
+      final countOk = caseItem.expectedMainCount == null || _effectiveMainCount(record) == caseItem.expectedMainCount;
       return CaseEvalVerdict(
         caseItem: caseItem,
         passed: countOk,
         outcome: countOk ? 'auto_right' : 'noise_fail',
         rootCause: countOk ? '' : 'main_count_mismatch',
         record: record,
-        detail: countOk
-            ? ''
-            : '正片数期望 ${caseItem.expectedMainCount} 实际 ${_effectiveMainCount(record)}',
+        detail: countOk ? '' : '正片数期望 ${caseItem.expectedMainCount} 实际 ${_effectiveMainCount(record)}',
       );
     }
 
@@ -915,8 +842,7 @@ abstract final class EvalScorerAndReporter {
     final isReview = record.matchLevel == 'reviewRequired';
 
     if (acceptedTmdb.isNotEmpty) {
-      final expectNoneOnly =
-          acceptedTmdb.length == 1 && acceptedTmdb.contains('none');
+      final expectNoneOnly = acceptedTmdb.length == 1 && acceptedTmdb.contains('none');
       if (expectNoneOnly) {
         if (isAutoBind && actualTmdb != null) {
           return CaseEvalVerdict(
@@ -935,9 +861,7 @@ abstract final class EvalScorerAndReporter {
           if (actualTmdb == null || (!isAutoBind && !isReview)) {
             final cause = record.networkError != null
                 ? 'network_or_429'
-                : (record.primaryReason == 'no_candidates'
-                      ? 'no_candidates'
-                      : 'unmatched_miss');
+                : (record.primaryReason == 'no_candidates' ? 'no_candidates' : 'unmatched_miss');
             return CaseEvalVerdict(
               caseItem: caseItem,
               passed: false,
@@ -951,11 +875,8 @@ abstract final class EvalScorerAndReporter {
             for (final k in acceptedTmdb)
               if (k.contains(':')) k.substring(0, k.indexOf(':')),
           };
-          final gotType = actualTmdb.contains(':')
-              ? actualTmdb.substring(0, actualTmdb.indexOf(':'))
-              : '';
-          final cause =
-              (wantTypes.isNotEmpty && !wantTypes.contains(gotType))
+          final gotType = actualTmdb.contains(':') ? actualTmdb.substring(0, actualTmdb.indexOf(':')) : '';
+          final cause = (wantTypes.isNotEmpty && !wantTypes.contains(gotType))
               ? 'wrong_bind_type'
               : (isReview ? 'low_margin_ambiguous' : 'wrong_bind_work');
           return CaseEvalVerdict(
@@ -1005,11 +926,9 @@ abstract final class EvalScorerAndReporter {
     }
 
     // Bangumi 考评（无 TMDB 或期望 TMDB=none 时作为主考评，有 TMDB 时作跨源辅考评）。
-    final expectTmdbNoneOnly =
-        acceptedTmdb.length == 1 && acceptedTmdb.contains('none');
+    final expectTmdbNoneOnly = acceptedTmdb.length == 1 && acceptedTmdb.contains('none');
     final acceptedBgm = caseItem.acceptedBangumiKeys;
-    if (acceptedBgm.isNotEmpty &&
-        (acceptedTmdb.isEmpty || expectTmdbNoneOnly)) {
+    if (acceptedBgm.isNotEmpty && (acceptedTmdb.isEmpty || expectTmdbNoneOnly)) {
       final actualBgm = record.bestBangumiId?.toString();
       final expectNone = acceptedBgm.length == 1 && acceptedBgm.contains('none');
       if (expectNone && actualBgm != null && record.wallChannel != 'block') {
@@ -1063,14 +982,9 @@ abstract final class EvalScorerAndReporter {
   }
 
   static int _effectiveMainCount(EvalClusterRecord r) =>
-      r.mainEpisodeNumbers.isNotEmpty
-      ? r.mainEpisodeNumbers.toSet().length
-      : r.mainVideoCount;
+      r.mainEpisodeNumbers.isNotEmpty ? r.mainEpisodeNumbers.toSet().length : r.mainVideoCount;
 
-  static BucketScoreSummary _summarizeBucket(
-    String bucket,
-    List<CaseEvalVerdict> list,
-  ) {
+  static BucketScoreSummary _summarizeBucket(String bucket, List<CaseEvalVerdict> list) {
     var passed = 0;
     var autoRight = 0;
     var reviewHit = 0;
@@ -1116,30 +1030,11 @@ abstract final class EvalScorerAndReporter {
     );
   }
 
-  static ArtworkAndWallSummary _summarizeArtworkAndWall(
-    List<EvalClusterRecord> records,
-  ) {
-    final wallChannels = <String, int>{
-      'tmdb': 0,
-      'bgm_only': 0,
-      'cover_fallback': 0,
-      'block': 0,
-    };
+  static ArtworkAndWallSummary _summarizeArtworkAndWall(List<EvalClusterRecord> records) {
+    final wallChannels = <String, int>{'tmdb': 0, 'bgm_only': 0, 'cover_fallback': 0, 'block': 0};
     final logoSources = <String, int>{'tmdb': 0, 'fanart': 0, 'none': 0};
-    final logoLangs = <String, int>{
-      'zh_cn': 0,
-      'zh_tw': 0,
-      'ja': 0,
-      'en': 0,
-      'neutral': 0,
-      'other': 0,
-      'none': 0,
-    };
-    final tvdbSources = <String, int>{
-      'tmdb_external_ids': 0,
-      'offline_map_v2': 0,
-      'missing': 0,
-    };
+    final logoLangs = <String, int>{'zh_cn': 0, 'zh_tw': 0, 'ja': 0, 'en': 0, 'neutral': 0, 'other': 0, 'none': 0};
+    final tvdbSources = <String, int>{'tmdb_external_ids': 0, 'offline_map_v2': 0, 'missing': 0};
 
     var logoHit = 0;
     var logoUpgraded = 0;

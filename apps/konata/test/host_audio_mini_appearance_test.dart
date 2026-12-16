@@ -5,8 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:engine_playback/engine_playback.dart';
 import 'package:feature_player_audio/feature_player_audio.dart';
-import 'package:flutter/foundation.dart'
-    show debugDefaultTargetPlatformOverride, debugPrintSynchronously;
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride, debugPrintSynchronously;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter/widgets.dart';
@@ -37,10 +36,7 @@ final class _WindowPort implements PlaybackHostWindowPort {
   Future<bool> isFullScreen() async => false;
 
   @override
-  Future<void> enterDesktopMiniWindow({
-    required double width,
-    required double height,
-  }) async {
+  Future<void> enterDesktopMiniWindow({required double width, required double height}) async {
     final size = Size(width, height);
     sizes.add(size);
     setViewport(size);
@@ -66,11 +62,7 @@ final class _WindowPort implements PlaybackHostWindowPort {
 }
 
 // 只保留这一条内存测试媒体；任何字节读取都不能打开文件或网络。
-final class _MemorySource
-    implements
-        MediaSourceGatewayFactoryPort,
-        MediaSourceGateway,
-        ByteRangeReadableGateway {
+final class _MemorySource implements MediaSourceGatewayFactoryPort, MediaSourceGateway, ByteRangeReadableGateway {
   @override
   Future<MediaSourceGateway> create(
     MediaSourceView source, {
@@ -79,25 +71,17 @@ final class _MemorySource
   }) async => _MemorySource();
 
   @override
-  Future<List<RemoteEntry>> listDirectory(String relativePath) async =>
-      const [];
+  Future<List<RemoteEntry>> listDirectory(String relativePath) async => const [];
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) async => null;
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) async => null;
 
   @override
-  Future<int?> probeFileLength(String relativePath) async =>
-      relativePath == _trackPath ? 4096 : null;
+  Future<int?> probeFileLength(String relativePath) async => relativePath == _trackPath ? 4096 : null;
 
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async => const Stream<List<int>>.empty();
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async =>
+      const Stream<List<int>>.empty();
 
   @override
   Future<String?> testConnection() async => null;
@@ -133,11 +117,8 @@ final class _MemoryBridge implements LocalStreamBridgePort {
   }
 
   @override
-  Future<bool> prewarmSessionMetadata(
-    String token, {
-    int headBytes = 1024 * 1024,
-    int tailBytes = 512 * 1024,
-  }) async => _opened.containsKey(token);
+  Future<bool> prewarmSessionMetadata(String token, {int headBytes = 1024 * 1024, int tailBytes = 512 * 1024}) async =>
+      _opened.containsKey(token);
 
   @override
   Future<void> unregisterSession(String token) async {
@@ -152,8 +133,7 @@ final class _MemoryBridge implements LocalStreamBridgePort {
   }
 
   @override
-  Never noSuchMethod(Invocation invocation) =>
-      throw UnsupportedError('未允许的内存流操作：${invocation.memberName}');
+  Never noSuchMethod(Invocation invocation) => throw UnsupportedError('未允许的内存流操作：${invocation.memberName}');
 }
 
 // 真实引擎和控制器从公开注入口取得此端口，不能触达原生播放库。
@@ -179,12 +159,7 @@ final class _PlaybackPort implements LibMpvClient, LibMpvUnobservable {
   void position(double seconds) {
     _fields['time-pos'] = seconds;
     _events.add(
-      MpvPropertyChangeEvent(
-        name: 'time-pos',
-        replyUserdata: 10,
-        format: MpvFormat.double_,
-        doubleValue: seconds,
-      ),
+      MpvPropertyChangeEvent(name: 'time-pos', replyUserdata: 10, format: MpvFormat.double_, doubleValue: seconds),
     );
   }
 
@@ -236,8 +211,7 @@ final class _PlaybackPort implements LibMpvClient, LibMpvUnobservable {
   List<MpvTrackInfo> readTrackList() => const [];
 
   @override
-  List<PlaybackChapter> readChapterList({double? totalDurationSeconds}) =>
-      const [];
+  List<PlaybackChapter> readChapterList({double? totalDurationSeconds}) => const [];
 
   @override
   List<MpvAudioDevice> readAudioDeviceList() => const [];
@@ -305,9 +279,7 @@ Future<_Pixels> _raster(WidgetTester tester) async {
   return (await tester.runAsync(() async {
     final image = await node.toImage(pixelRatio: _viewScale);
     try {
-      final data = (await image.toByteData(
-        format: ui.ImageByteFormat.rawRgba,
-      ))!;
+      final data = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
       return _Pixels(data, image.width, image.height, origin);
     } finally {
       image.dispose();
@@ -325,10 +297,7 @@ void _expectInk(
 }) {
   // 同一行、紧邻原字形外部的空底作参照，避免把渐变或抗锯齿的微差当墨迹。
   final referenceX = box.right + 1.5;
-  expect(
-    surface.deflate(5).contains(Offset(referenceX, box.center.dy)),
-    isTrue,
-  );
+  expect(surface.deflate(5).contains(Offset(referenceX, box.center.dy)), isTrue);
   var readable = 0;
   var strongest = 1.0;
   for (var y = box.top + .75; y < box.bottom - .5; y += .5) {
@@ -344,18 +313,13 @@ void _expectInk(
       if (contrast >= threshold) readable++;
     }
   }
-  expect(
-    readable,
-    greaterThanOrEqualTo(8),
-    reason: '$label 必须有实际像素达到对比 $threshold，峰值 $strongest',
-  );
+  expect(readable, greaterThanOrEqualTo(8), reason: '$label 必须有实际像素达到对比 $threshold，峰值 $strongest');
 }
 
 Future<void> _loadBundledFont(String family, String path) async {
   final file = File(path);
   if (!file.existsSync()) throw StateError('缺少实际软件验收字体：$path');
-  final font = FontLoader(family)
-    ..addFont(file.readAsBytes().then(ByteData.sublistView));
+  final font = FontLoader(family)..addFont(file.readAsBytes().then(ByteData.sublistView));
   await font.load();
 }
 
@@ -369,16 +333,11 @@ void main() {
       final controller = await tester.runAsync(() async {
         final engine = UnifiedPlaybackEngine();
         final instance = AudioPlaybackController(
-          preferences: AudioPlaybackPreferences(
-            store: ScopedPrefsStore(database.userState),
-          ),
+          preferences: AudioPlaybackPreferences(store: ScopedPrefsStore(database.userState)),
           database: database,
           assets: AudioPlaybackAssets(),
           engine: engine,
-          safetyCoordinator: AudiophileSafetyCoordinator(
-            engine: engine,
-            isWindowsOverride: true,
-          ),
+          safetyCoordinator: AudiophileSafetyCoordinator(engine: engine, isWindowsOverride: true),
           gatewayFactory: _MemorySource(),
           streamBridge: bridge,
           isWindowsOverride: true,
@@ -405,20 +364,14 @@ void main() {
         database.library.works.upsert(album);
         database.library.mediaSources.upsert(origin);
         database.library.mediaVariants.upsert(file);
-        await instance.playCdCollection(
-          work: album,
-          variants: [file],
-          sources: [origin.toReadView()],
-        );
+        await instance.playCdCollection(work: album, variants: [file], sources: [origin.toReadView()]);
         return instance;
       });
       if (controller == null) fail('音频夹具未能启动');
       try {
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [
-              audioPlaybackControllerProvider.overrideWithValue(controller),
-            ],
+            overrides: [audioPlaybackControllerProvider.overrideWithValue(controller)],
             child: MaterialApp(
               theme: KonataTheme.lightTheme(),
               home: Scaffold(
@@ -441,20 +394,11 @@ void main() {
         );
         Future<void> leave() async {
           if (platform == KonataPlatform.windows) {
-            expect(
-              await tester.binding.handleRequestAppExit(),
-              ui.AppExitResponse.exit,
-            );
+            expect(await tester.binding.handleRequestAppExit(), ui.AppExitResponse.exit);
           } else {
-            tester.binding.handleAppLifecycleStateChanged(
-              AppLifecycleState.hidden,
-            );
-            tester.binding.handleAppLifecycleStateChanged(
-              AppLifecycleState.paused,
-            );
-            tester.binding.handleAppLifecycleStateChanged(
-              AppLifecycleState.resumed,
-            );
+            tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+            tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+            tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
           }
           await tester.pump();
         }
@@ -493,14 +437,8 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.runAsync(() async {
-      await _loadBundledFont(
-        'KonataNotoCJK',
-        'assets/fonts/KonataNotoCJK-VF.ttf',
-      );
-      await _loadBundledFont(
-        'MaterialIcons',
-        'build/unit_test_assets/fonts/MaterialIcons-Regular.otf',
-      );
+      await _loadBundledFont('KonataNotoCJK', 'assets/fonts/KonataNotoCJK-VF.ttf');
+      await _loadBundledFont('MaterialIcons', 'build/unit_test_assets/fonts/MaterialIcons-Regular.otf');
     });
 
     void setViewport(Size size) => tester.view.physicalSize = size * _viewScale;
@@ -524,13 +462,11 @@ void main() {
     Finder control(String label) => find.descendant(
       of: mini,
       matching: find.byWidgetPredicate(
-        (widget) =>
-            widget is KonataCapsuleIconButton && widget.tooltip == label,
+        (widget) => widget is KonataCapsuleIconButton && widget.tooltip == label,
         description: '真实小窗播控按钮「$label」',
       ),
     );
-    Finder glyph(String label) =>
-        find.descendant(of: control(label), matching: find.byType(Icon));
+    Finder glyph(String label) => find.descendant(of: control(label), matching: find.byType(Icon));
     Finder buttonSemantics(String label) => find.descendant(
       of: control(label),
       matching: find.byWidgetPredicate(
@@ -557,14 +493,9 @@ void main() {
         try {
           // 播放内核的串行 Future 从创建到首次播放都归真实事件循环。
           engine = UnifiedPlaybackEngine();
-          final safety = AudiophileSafetyCoordinator(
-            engine: engine,
-            isWindowsOverride: true,
-          );
+          final safety = AudiophileSafetyCoordinator(engine: engine, isWindowsOverride: true);
           final instance = AudioPlaybackController(
-            preferences: AudioPlaybackPreferences(
-              store: ScopedPrefsStore(database.userState),
-            ),
+            preferences: AudioPlaybackPreferences(store: ScopedPrefsStore(database.userState)),
             assets: AudioPlaybackAssets(),
             engine: engine,
             safetyCoordinator: safety,
@@ -624,9 +555,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            audioPlaybackControllerProvider.overrideWithValue(controller),
-          ],
+          overrides: [audioPlaybackControllerProvider.overrideWithValue(controller)],
           child: ValueListenableBuilder<ThemeMode>(
             valueListenable: themeMode,
             builder: (context, mode, child) => MaterialApp(
@@ -730,19 +659,8 @@ void main() {
         } else {
           expect(base.computeLuminance(), greaterThan(.72));
         }
-        for (final (label, rect, ratio) in [
-          ('曲名', title, 4.5),
-          ('主图标：暂停', primary, 3.0),
-          ('次图标：收起', secondary, 3.0),
-        ]) {
-          _expectInk(
-            raster,
-            rect,
-            bounds,
-            label: label,
-            dark: dark,
-            threshold: ratio,
-          );
+        for (final (label, rect, ratio) in [('曲名', title, 4.5), ('主图标：暂停', primary, 3.0), ('次图标：收起', secondary, 3.0)]) {
+          _expectInk(raster, rect, bounds, label: label, dark: dark, threshold: ratio);
         }
         expect(tester.takeException(), isNull);
       }
@@ -773,10 +691,7 @@ void main() {
         // 仅释放链走真实事件循环；保持原有的停止、销毁、关网桥、关库顺序。
         final released = await tester.runAsync(() async {
           const limit = Duration(seconds: 8);
-          Future<void> release(
-            String stage,
-            Future<void> Function() close,
-          ) async {
+          Future<void> release(String stage, Future<void> Function() close) async {
             try {
               await close().timeout(limit);
             } catch (error, stack) {
@@ -815,11 +730,7 @@ void main() {
           return cleanupFailure == null;
         });
         if (released != true && cleanupFailure == null) {
-          rememberCleanup(
-            '释放阶段未返回成功',
-            StateError('真实异步释放未完成'),
-            StackTrace.current,
-          );
+          rememberCleanup('释放阶段未返回成功', StateError('真实异步释放未完成'), StackTrace.current);
         }
       } catch (error, stack) {
         rememberCleanup('运行真实异步释放失败', error, stack);

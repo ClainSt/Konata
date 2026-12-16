@@ -10,11 +10,7 @@ import 'subtitle_matcher.dart';
 /// 详情页静默预热目标描述（与物理存储模型解耦）。
 class WarmupVariantTarget {
   /// 创建预热目标描述。
-  const WarmupVariantTarget({
-    required this.sourceId,
-    required this.relativePath,
-    this.assetKind = AssetKind.video,
-  });
+  const WarmupVariantTarget({required this.sourceId, required this.relativePath, this.assetKind = AssetKind.video});
 
   /// 所属媒体源主键文本。
   final String sourceId;
@@ -29,11 +25,8 @@ class WarmupVariantTarget {
 /// 同级字幕与外挂音轨目录内存表（基于有效期与最近最少使用淘汰，供详情页静默预热与起播零延迟查表）。
 class SubtitleDirectoryIndex {
   /// 创建内存目录索引表。
-  SubtitleDirectoryIndex({
-    this.ttl = const Duration(minutes: 5),
-    this.maxEntries = 64,
-    DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+  SubtitleDirectoryIndex({this.ttl = const Duration(minutes: 5), this.maxEntries = 64, DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
 
   /// 单次自动目录扫描允许深入的最大候选子目录数量。
   static const int maxAutoSubdirScanCount = 4;
@@ -48,9 +41,7 @@ class SubtitleDirectoryIndex {
   final _pending = <(String, String), Object>{};
 
   static (String, String) _buildKey(String sourceId, String normalizedDir) {
-    final norm = normalizedDir
-        .replaceAll('\\', '/')
-        .replaceAll(RegExp(r'^/+|/+$'), '');
+    final norm = normalizedDir.replaceAll('\\', '/').replaceAll(RegExp(r'^/+|/+$'), '');
     return (sourceId, norm);
   }
 
@@ -85,10 +76,8 @@ class SubtitleDirectoryIndex {
     Map<String, String> validatorsByPath = const <String, String>{},
   }) {
     final hasSimplifiedSub = siblingPaths.any(_isLikelySimplifiedSubtitlePath);
-    final effectiveHasUnscanned =
-        hasUnscannedSubdirs || unscannedSubdirs.isNotEmpty;
-    final incompleteForSimplified =
-        effectiveHasUnscanned && (failedSubdirs || !hasSimplifiedSub);
+    final effectiveHasUnscanned = hasUnscannedSubdirs || unscannedSubdirs.isNotEmpty;
+    final incompleteForSimplified = effectiveHasUnscanned && (failedSubdirs || !hasSimplifiedSub);
     final snapshot = SubtitleDirectorySnapshot(
       source: source,
       fontsDirectoryPath: fontsDirectoryPath,
@@ -122,9 +111,7 @@ class SubtitleDirectoryIndex {
     void Function(Object)? onSubdirError,
   }) async {
     if (isCancelled()) return null;
-    final prior = previous != null && previous.matchesSource(source)
-        ? previous
-        : null;
+    final prior = previous != null && previous.matchesSource(source) ? previous : null;
     final siblings = <String>[...?prior?.siblingPaths];
     final validators = <String, String>{...?prior?.validatorsByPath};
     final subdirs = <String>[...?prior?.unscannedSubdirs];
@@ -244,10 +231,7 @@ class SubtitleDirectoryIndex {
 /// 预热远程保活连接池、完成质询缓存，并单次列举同级字幕或音轨目录写入内存索引表。
 class WorkDetailWarmupService implements SubtitleDirectoryWarmupPort {
   /// 创建详情页预热服务。
-  WorkDetailWarmupService({
-    required this.gatewayFactory,
-    required this.directoryIndex,
-  });
+  WorkDetailWarmupService({required this.gatewayFactory, required this.directoryIndex});
 
   /// 媒体源网关构建端口。
   final MediaSourceGatewayFactoryPort gatewayFactory;
@@ -258,20 +242,13 @@ class WorkDetailWarmupService implements SubtitleDirectoryWarmupPort {
   final _inflight =
       <
         (String, String),
-        ({
-          Object token,
-          int generation,
-          MediaSourceView source,
-          Future<SubtitleDirectorySnapshot?> task,
-        })
+        ({Object token, int generation, MediaSourceView source, Future<SubtitleDirectorySnapshot?> task})
       >{};
   int _generation = 0;
 
   @override
-  SubtitleDirectorySnapshot? lookupDirectorySnapshot(
-    String sourceId,
-    String dirRelativePath,
-  ) => directoryIndex.lookup(sourceId, dirRelativePath);
+  SubtitleDirectorySnapshot? lookupDirectorySnapshot(String sourceId, String dirRelativePath) =>
+      directoryIndex.lookup(sourceId, dirRelativePath);
 
   /// 递增预热代数，取消过时详情页残留的后续排队与在途循环任务。
   @override
@@ -286,13 +263,11 @@ class WorkDetailWarmupService implements SubtitleDirectoryWarmupPort {
     bool Function()? isCancelled,
   }) async {
     final gen = _generation;
-    final dirTargets =
-        <(String, String), ({MediaSourceView source, String parentDir})>{};
+    final dirTargets = <(String, String), ({MediaSourceView source, String parentDir})>{};
     for (final target in targets) {
       if (target.assetKind != AssetKind.video) continue;
       final source = sourcesById[target.sourceId];
-      if (source == null ||
-          MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
+      if (source == null || MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
         continue;
       }
       final parentDir = SourcePathRules.parentDirOf(target.relativePath);
@@ -305,18 +280,10 @@ class WorkDetailWarmupService implements SubtitleDirectoryWarmupPort {
     for (final item in dirTargets.values) {
       if (gen != _generation || (isCancelled?.call() ?? false)) return;
       try {
-        await warmupDirectory(
-          source: item.source,
-          dirRelativePath: item.parentDir,
-          expectedGeneration: gen,
-        );
+        await warmupDirectory(source: item.source, dirRelativePath: item.parentDir, expectedGeneration: gen);
       } on Object catch (error) {
         // 静默预热失败严禁弹出干扰提示，点播时正常走主流程兜底。
-        developer.log(
-          '静默预热目录忽略异常',
-          name: 'konata.work_detail_warmup_service',
-          error: error,
-        );
+        developer.log('静默预热目录忽略异常', name: 'konata.work_detail_warmup_service', error: error);
       }
     }
   }
@@ -349,20 +316,14 @@ class WorkDetailWarmupService implements SubtitleDirectoryWarmupPort {
     // 后到的配置或显式清空会撤销旧任务的写入资格。结束时只移除自己的记录。
     final token = Object();
     directoryIndex._pending[key] = token;
-    bool cancelled() =>
-        gen != _generation || !identical(directoryIndex._pending[key], token);
+    bool cancelled() => gen != _generation || !identical(directoryIndex._pending[key], token);
     final task = _runWarmup(source, key.$2, cancelled).whenComplete(() {
       if (identical(_inflight[key]?.token, token)) _inflight.remove(key);
       if (identical(directoryIndex._pending[key], token)) {
         directoryIndex._pending.remove(key);
       }
     });
-    _inflight[key] = (
-      token: token,
-      generation: gen,
-      source: source,
-      task: task,
-    );
+    _inflight[key] = (token: token, generation: gen, source: source, task: task);
     return task;
   }
 

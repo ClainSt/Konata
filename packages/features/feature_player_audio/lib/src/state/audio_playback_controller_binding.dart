@@ -2,20 +2,12 @@ part of 'audio_playback_controller.dart';
 
 /// 保存建队时的文件归属。共享专辑允许展示作品与文件的实际归属作品不同。
 final class _AudioPlaybackBinding {
-  _AudioPlaybackBinding(
-    this.library,
-    this.workId,
-    List<MediaVariantRecord> files,
-  ) {
+  _AudioPlaybackBinding(this.library, this.workId, List<MediaVariantRecord> files) {
     for (final file in files) {
       if (file.isDeleted || file.assetKind != AssetKind.cdAlbum) continue;
       _files[file.id] = file;
       if (AudioPlaybackQueueBuilder.isCueManifestPath(file.relativePath)) {
-        _cues[(
-              file.sourceId,
-              AudioPlaybackQueueBuilder.normalizeQueuePath(file.relativePath),
-            )] =
-            file;
+        _cues[(file.sourceId, AudioPlaybackQueueBuilder.normalizeQueuePath(file.relativePath))] = file;
       }
     }
   }
@@ -54,14 +46,10 @@ final class _AudioPlaybackBinding {
       _revision = revision;
     }
     final original = _files[item.variantId];
-    if (original == null ||
-        original.sourceId != item.sourceId ||
-        !_live(workId)) {
+    if (original == null || original.sourceId != item.sourceId || !_live(workId)) {
       return false;
     }
-    final source = _sources[item.sourceId] ??= library.mediaSources.findById(
-      item.sourceId,
-    );
+    final source = _sources[item.sourceId] ??= library.mediaSources.findById(item.sourceId);
     if (source == null ||
         source.kind != item.source.kind ||
         source.location != item.source.location ||
@@ -79,11 +67,7 @@ final class _AudioPlaybackBinding {
     // 孤立清单的虚拟轨与索引共用编号，真实音频路径由清单提供。
     final path = item.cueSheetPath;
     if (path == null || !item.isCueTrack) return true;
-    final cue =
-        _cues[(
-          item.sourceId,
-          AudioPlaybackQueueBuilder.normalizeQueuePath(path),
-        )];
+    final cue = _cues[(item.sourceId, AudioPlaybackQueueBuilder.normalizeQueuePath(path))];
     return cue != null && (_checked[cue.id] ??= _sameFile(cue));
   }
 }

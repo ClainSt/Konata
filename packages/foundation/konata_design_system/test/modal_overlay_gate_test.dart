@@ -43,10 +43,7 @@ void main() {
       nav.currentState!.push(
         RawDialogRoute<void>(
           pageBuilder: (_, _, _) => Center(
-            child: GestureDetector(
-              onTap: () => nav.currentState!.pop(),
-              child: Text(title),
-            ),
+            child: GestureDetector(onTap: () => nav.currentState!.pop(), child: Text(title)),
           ),
         ),
       );

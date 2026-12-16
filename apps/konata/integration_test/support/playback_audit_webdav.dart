@@ -32,18 +32,11 @@ class PlaybackAuditWebDav {
 
   Uri get rootUri => Uri.parse('http://127.0.0.1:${_server.port}/dav/');
 
-  static Future<PlaybackAuditWebDav> start(
-    String fixture, {
-    bool includeVideo = false,
-  }) async {
+  static Future<PlaybackAuditWebDav> start(String fixture, {bool includeVideo = false}) async {
     final files = <String, List<int>>{};
     for (final entry in Directory('$fixture/CD').listSync(followLinks: false)) {
-      if (entry is File &&
-          RegExp(
-            r'^0[1-4]\.(flac|lrc)$',
-          ).hasMatch(entry.uri.pathSegments.last)) {
-        files['/dav/CD/${entry.uri.pathSegments.last}'] = await entry
-            .readAsBytes();
+      if (entry is File && RegExp(r'^0[1-4]\.(flac|lrc)$').hasMatch(entry.uri.pathSegments.last)) {
+        files['/dav/CD/${entry.uri.pathSegments.last}'] = await entry.readAsBytes();
       }
     }
     if (includeVideo) {
@@ -86,11 +79,7 @@ class PlaybackAuditWebDav {
     final samples = ByteData(rate * frameBytes);
     for (var frame = 0; frame < rate; frame++) {
       // 低电平双声道合成信号，保持原有播放安全链。
-      samples.setInt16(
-        frame * frameBytes,
-        (320 * math.sin(2 * math.pi * 997 * frame / rate)).round(),
-        Endian.little,
-      );
+      samples.setInt16(frame * frameBytes, (320 * math.sin(2 * math.pi * 997 * frame / rate)).round(), Endian.little);
       samples.setInt16(
         frame * frameBytes + 2,
         (320 * math.sin(2 * math.pi * 1703 * frame / rate)).round(),
@@ -99,19 +88,11 @@ class PlaybackAuditWebDav {
     }
     for (var second = 0; second < seconds; second++) {
       final offset = 44 + second * samples.lengthInBytes;
-      data.setRange(
-        offset,
-        offset + samples.lengthInBytes,
-        samples.buffer.asUint8List(),
-      );
+      data.setRange(offset, offset + samples.lengthInBytes, samples.buffer.asUint8List());
     }
     const path = '/dav/CD/05.wav';
     _files[path] = data;
-    return _stall = PlaybackAuditNetworkStall._(
-      path,
-      data.length,
-      2 * 1024 * 1024,
-    );
+    return _stall = PlaybackAuditNetworkStall._(path, data.length, 2 * 1024 * 1024);
   }
 
   /// 在停顿恢复后的同一物理文件上建立三段 CUE 索引。
@@ -142,23 +123,13 @@ class PlaybackAuditWebDav {
       if (request.method == 'PROPFIND') {
         await request.drain<void>();
         final children = switch (path) {
-          '/dav/' => [
-            '/dav/CD/',
-            ..._files.keys.where((key) => !key.startsWith('/dav/CD/')),
-          ],
-          '/dav/CD/' =>
-            _files.keys.where((key) => key.startsWith('/dav/CD/')).toList(),
+          '/dav/' => ['/dav/CD/', ..._files.keys.where((key) => !key.startsWith('/dav/CD/'))],
+          '/dav/CD/' => _files.keys.where((key) => key.startsWith('/dav/CD/')).toList(),
           _ => <String>[],
         };
         response.statusCode = 207;
-        response.headers.contentType = ContentType(
-          'application',
-          'xml',
-          charset: 'utf-8',
-        );
-        response.write(
-          '<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">',
-        );
+        response.headers.contentType = ContentType('application', 'xml', charset: 'utf-8');
+        response.write('<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">');
         for (final child in children) {
           final directory = child.endsWith('/');
           response.write(
@@ -205,18 +176,12 @@ class PlaybackAuditWebDav {
         }
         rangeRequests++;
         response.statusCode = 206;
-        response.headers.set(
-          HttpHeaders.contentRangeHeader,
-          'bytes $start-$end/${data.length}',
-        );
+        response.headers.set(HttpHeaders.contentRangeHeader, 'bytes $start-$end/${data.length}');
       }
       response.contentLength = end - start + 1;
       if (request.method == 'GET') {
         final stall = _stall;
-        if (stall != null &&
-            path == stall.path &&
-            !stall.isReleased &&
-            end >= stall.cutoff) {
+        if (stall != null && path == stall.path && !stall.isReleased && end >= stall.cutoff) {
           if (start < stall.cutoff) {
             response.add(data.sublist(start, stall.cutoff));
           }

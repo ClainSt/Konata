@@ -100,47 +100,13 @@ final class EpisodeDao {
 
   /// 在事务内写入一条逻辑剧集记录。
   void upsertInTx(SqliteTransaction tx, EpisodeRecord record) {
-    tx.execute(_upsertSql, _parameters(record), _tables);
+    tx.execute(EpisodesSchema.upsertSql, _parameters(record), _tables);
   }
 
   /// 在已有事务内按顺序写入分集，相同主键沿用单条写入的覆盖规则。
   void upsertBatchInTx(SqliteTransaction tx, Iterable<EpisodeRecord> records) {
-    tx.executeBatch(_upsertSql, records.map(_parameters), _tables);
+    tx.executeBatch(EpisodesSchema.upsertSql, records.map(_parameters), _tables);
   }
-
-  static const _upsertSql =
-      '''
-INSERT INTO ${EpisodesSchema.table} (
-  ${EpisodesSchema.colId},
-  ${EpisodesSchema.colCanonicalKey},
-  ${EpisodesSchema.colWorkId},
-  ${EpisodesSchema.colSeasonNumber},
-  ${EpisodesSchema.colEpisodeNumber},
-  ${EpisodesSchema.colEpisodeNumberEnd},
-  ${EpisodesSchema.colCategory},
-  ${EpisodesSchema.colExtraType},
-  ${EpisodesSchema.colTitle},
-  ${EpisodesSchema.colOverview},
-  ${EpisodesSchema.colStillPath},
-  ${EpisodesSchema.colUpdatedAtMs},
-  ${EpisodesSchema.colSourceDeviceId},
-  ${EpisodesSchema.colDeletedAtMs}
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
-  ${EpisodesSchema.colCanonicalKey} = excluded.${EpisodesSchema.colCanonicalKey},
-  ${EpisodesSchema.colWorkId} = excluded.${EpisodesSchema.colWorkId},
-  ${EpisodesSchema.colSeasonNumber} = excluded.${EpisodesSchema.colSeasonNumber},
-  ${EpisodesSchema.colEpisodeNumber} = excluded.${EpisodesSchema.colEpisodeNumber},
-  ${EpisodesSchema.colEpisodeNumberEnd} = excluded.${EpisodesSchema.colEpisodeNumberEnd},
-  ${EpisodesSchema.colCategory} = excluded.${EpisodesSchema.colCategory},
-  ${EpisodesSchema.colExtraType} = excluded.${EpisodesSchema.colExtraType},
-  ${EpisodesSchema.colTitle} = excluded.${EpisodesSchema.colTitle},
-  ${EpisodesSchema.colOverview} = excluded.${EpisodesSchema.colOverview},
-  ${EpisodesSchema.colStillPath} = excluded.${EpisodesSchema.colStillPath},
-  ${EpisodesSchema.colUpdatedAtMs} = excluded.${EpisodesSchema.colUpdatedAtMs},
-  ${EpisodesSchema.colSourceDeviceId} = excluded.${EpisodesSchema.colSourceDeviceId},
-  ${EpisodesSchema.colDeletedAtMs} = excluded.${EpisodesSchema.colDeletedAtMs};
-''';
 
   static List<Object?> _parameters(EpisodeRecord record) => <Object?>[
     record.id.value,
@@ -161,9 +127,7 @@ ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
 
   /// 按主键查询单条逻辑剧集记录。
   EpisodeRecord? findById(EpisodeId id, {bool includeDeleted = false}) {
-    final deletedClause = includeDeleted
-        ? ''
-        : ' AND ${EpisodesSchema.colDeletedAtMs} IS NULL';
+    final deletedClause = includeDeleted ? '' : ' AND ${EpisodesSchema.colDeletedAtMs} IS NULL';
     final rs = _engine.select(
       'SELECT * FROM ${EpisodesSchema.table} '
       'WHERE ${EpisodesSchema.colId} = ?$deletedClause LIMIT 1;',
@@ -174,19 +138,17 @@ ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
   }
 
   /// 按主键批量查询剧集，默认跳过软删除记录。
-  Map<EpisodeId, EpisodeRecord> findByIds(
-    Iterable<EpisodeId> ids, {
-    bool includeDeleted = false,
-  }) => SqlIdBatch.findByIds<EpisodeId, EpisodeRecord>(
-    _engine,
-    ids.map((id) => id.value),
-    table: EpisodesSchema.table,
-    idColumn: EpisodesSchema.colId,
-    deletedColumn: EpisodesSchema.colDeletedAtMs,
-    includeDeleted: includeDeleted,
-    decodeRows: (rows) => rows.map(_mapRow),
-    key: (record) => record.id,
-  );
+  Map<EpisodeId, EpisodeRecord> findByIds(Iterable<EpisodeId> ids, {bool includeDeleted = false}) =>
+      SqlIdBatch.findByIds<EpisodeId, EpisodeRecord>(
+        _engine,
+        ids.map((id) => id.value),
+        table: EpisodesSchema.table,
+        idColumn: EpisodesSchema.colId,
+        deletedColumn: EpisodesSchema.colDeletedAtMs,
+        includeDeleted: includeDeleted,
+        decodeRows: (rows) => rows.map(_mapRow),
+        key: (record) => record.id,
+      );
 
   /// 按作品统计正季有效正片数，零集作品不占条目。未知分类按读取模型回退为正片。
   Map<WorkId, int> countMainByWorkIds(Iterable<WorkId> ids) {
@@ -212,40 +174,26 @@ ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
 
   /// 批量读取全部剧集，供完整目录快照使用；可包含软删除墓碑。
   List<EpisodeRecord> listAll({bool includeDeleted = false}) {
-    final where = includeDeleted
-        ? ''
-        : ' WHERE ${EpisodesSchema.colDeletedAtMs} IS NULL';
+    final where = includeDeleted ? '' : ' WHERE ${EpisodesSchema.colDeletedAtMs} IS NULL';
     final rows = _engine.select('SELECT * FROM ${EpisodesSchema.table}$where;');
     return [for (final row in rows) _mapRow(row)];
   }
 
   /// 查询指定作品下的有效剧集列表。
   List<EpisodeRecord> listByWork(WorkId workId, {bool includeDeleted = false}) {
-    return _queryByWork(
-      _engine.selectRepeated,
-      workId,
-      includeDeleted: includeDeleted,
-    );
+    return _queryByWork(_engine.selectRepeated, workId, includeDeleted: includeDeleted);
   }
 
   /// 响应式监听指定作品的剧集列表变更。
-  Stream<List<EpisodeRecord>> watchByWork(
-    WorkId workId, {
-    bool includeDeleted = false,
-  }) {
+  Stream<List<EpisodeRecord>> watchByWork(WorkId workId, {bool includeDeleted = false}) {
     return _engine.watchQuery<List<EpisodeRecord>>(
       tables: _tables,
-      query: (db) =>
-          _queryByWork(db.select, workId, includeDeleted: includeDeleted),
+      query: (db) => _queryByWork(db.select, workId, includeDeleted: includeDeleted),
     );
   }
 
   /// 软删除单条剧集记录。
-  void softDelete(
-    EpisodeId id, {
-    required int deletedAtMs,
-    String sourceDeviceId = '',
-  }) {
+  void softDelete(EpisodeId id, {required int deletedAtMs, String sourceDeviceId = ''}) {
     _engine.runTransaction((tx) {
       tx.execute(
         '''
@@ -266,9 +214,7 @@ WHERE ${EpisodesSchema.colId} = ?;
     WorkId workId, {
     required bool includeDeleted,
   }) {
-    final deletedClause = includeDeleted
-        ? ''
-        : ' AND ${EpisodesSchema.colDeletedAtMs} IS NULL';
+    final deletedClause = includeDeleted ? '' : ' AND ${EpisodesSchema.colDeletedAtMs} IS NULL';
     final rs = selectFn(
       'SELECT * FROM ${EpisodesSchema.table} '
       'WHERE ${EpisodesSchema.colWorkId} = ?$deletedClause '
@@ -292,10 +238,7 @@ WHERE ${EpisodesSchema.colId} = ?;
         row[EpisodesSchema.colCategory],
         EpisodeCategory.main,
       ),
-      extraType: SqliteRowCodec.decodeNullableEnum(
-        ExtraKind.values,
-        row[EpisodesSchema.colExtraType],
-      ),
+      extraType: SqliteRowCodec.decodeNullableEnum(ExtraKind.values, row[EpisodesSchema.colExtraType]),
       title: row[EpisodesSchema.colTitle] as String?,
       overview: row[EpisodesSchema.colOverview] as String?,
       stillPath: row[EpisodesSchema.colStillPath] as String?,

@@ -68,35 +68,26 @@ class KonataSystemBars extends StatelessWidget {
             fit: StackFit.passthrough,
             children: [
               child,
-              if (padding.top > 0 &&
-                  statusTreatment == KonataStatusBarTreatment.solid)
+              if (padding.top > 0 && statusTreatment == KonataStatusBarTreatment.solid)
                 Positioned(
                   left: 0,
                   right: 0,
                   top: 0,
                   height: padding.top,
                   child: IgnorePointer(
-                    child: ColoredBox(
-                      key: const ValueKey('konata_status_bar_surface'),
-                      color: statusSurface,
-                    ),
+                    child: ColoredBox(key: const ValueKey('konata_status_bar_surface'), color: statusSurface),
                   ),
                 ),
-              if (padding.top > 0 &&
-                  statusTreatment == KonataStatusBarTreatment.artworkScrim)
+              if (padding.top > 0 && statusTreatment == KonataStatusBarTreatment.artworkScrim)
                 _ArtworkStatusScrim(inset: padding.top, foreground: status),
-              if (padding.bottom > 0 &&
-                  navigationTreatment == KonataNavigationBarTreatment.solid)
+              if (padding.bottom > 0 && navigationTreatment == KonataNavigationBarTreatment.solid)
                 Positioned(
                   left: 0,
                   right: 0,
                   bottom: 0,
                   height: padding.bottom,
                   child: IgnorePointer(
-                    child: ColoredBox(
-                      key: const ValueKey('konata_navigation_bar_surface'),
-                      color: navigationSurface,
-                    ),
+                    child: ColoredBox(key: const ValueKey('konata_navigation_bar_surface'), color: navigationSurface),
                   ),
                 ),
             ],
@@ -106,9 +97,7 @@ class KonataSystemBars extends StatelessWidget {
       value: SystemUiOverlayStyle(
         statusBarColor: const Color(0x00000000),
         statusBarIconBrightness: status,
-        statusBarBrightness: status == Brightness.light
-            ? Brightness.dark
-            : Brightness.light,
+        statusBarBrightness: status == Brightness.light ? Brightness.dark : Brightness.light,
         systemNavigationBarColor: const Color(0x00000000),
         systemNavigationBarDividerColor: const Color(0x00000000),
         systemNavigationBarIconBrightness: navigation,

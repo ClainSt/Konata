@@ -5,9 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
-import 'data/data.dart';
-import 'state/state.dart';
-import 'ui/ui.dart';
+import 'data/artwork_palette_service.dart';
+import 'data/audio_playback_assets.dart';
+import 'data/audio_playback_preferences.dart';
+import 'data/smart_cover_alignment.dart';
+import 'state/audio_playback_controller.dart';
+import 'ui/audio_lyrics_slot.dart';
 
 /// `feature_player_audio` 从宿主组装根获取全部底层端口与可选扩展依赖的不可变装配契约。
 ///
@@ -115,70 +118,60 @@ class FeaturePlayerAudioDependencies {
 }
 
 /// 音频垂直业务包核心外部依赖 Provider（由宿主应用组装根 `overrideWithValue` 注入）。
-final Provider<FeaturePlayerAudioDependencies>
-featurePlayerAudioDependenciesProvider =
+final Provider<FeaturePlayerAudioDependencies> featurePlayerAudioDependenciesProvider =
     Provider<FeaturePlayerAudioDependencies>((ref) {
-      throw UnimplementedError(
-        'featurePlayerAudioDependenciesProvider 必须在根 ProviderScope 覆盖注入后再读取。',
-      );
+      throw UnimplementedError('featurePlayerAudioDependenciesProvider 必须在根 ProviderScope 覆盖注入后再读取。');
     });
 
 /// 音频垂直设置仓库 Provider（隔离在 `playback_audio` 切片）。
-final Provider<AudioPlaybackPreferences> audioPlaybackPrefsRepoProvider =
-    Provider<AudioPlaybackPreferences>((ref) {
-      final deps = ref.watch(featurePlayerAudioDependenciesProvider);
-      return AudioPlaybackPreferences(
-        store: deps.prefsStore,
-        eventBus: deps.domainEventBus,
-      );
-    });
+final Provider<AudioPlaybackPreferences> audioPlaybackPrefsRepoProvider = Provider<AudioPlaybackPreferences>((ref) {
+  final deps = ref.watch(featurePlayerAudioDependenciesProvider);
+  return AudioPlaybackPreferences(store: deps.prefsStore, eventBus: deps.domainEventBus);
+});
 
 /// 音频内嵌与专辑封面资源缓存 Provider。
-final Provider<AudioPlaybackAssets> audioPlaybackAssetsProvider =
-    Provider<AudioPlaybackAssets>((ref) {
-      final deps = ref.watch(featurePlayerAudioDependenciesProvider);
-      return AudioPlaybackAssets(
-        posterLoader: deps.posterLoader,
-        legacyDecoder: deps.legacyCodePageDecoder,
-      );
-    });
+final Provider<AudioPlaybackAssets> audioPlaybackAssetsProvider = Provider<AudioPlaybackAssets>((ref) {
+  final deps = ref.watch(featurePlayerAudioDependenciesProvider);
+  return AudioPlaybackAssets(posterLoader: deps.posterLoader, legacyDecoder: deps.legacyCodePageDecoder);
+});
 
 /// 音频流光色板聚簇缓存 Provider。
-final Provider<ArtworkPaletteCache> artworkPaletteCacheProvider =
-    Provider<ArtworkPaletteCache>((ref) => ArtworkPaletteCache());
+final Provider<ArtworkPaletteCache> artworkPaletteCacheProvider = Provider<ArtworkPaletteCache>(
+  (ref) => ArtworkPaletteCache(),
+);
 
 /// 封面智能构图对齐重心缓存 Provider。
-final Provider<SmartCoverAlignmentCache> smartCoverAlignmentCacheProvider =
-    Provider<SmartCoverAlignmentCache>((ref) => SmartCoverAlignmentCache());
+final Provider<SmartCoverAlignmentCache> smartCoverAlignmentCacheProvider = Provider<SmartCoverAlignmentCache>(
+  (ref) => SmartCoverAlignmentCache(),
+);
 
 /// 全站唯一音频核心控制器 Provider（销毁时自动释放原生实例与计时器）。
-final Provider<AudioPlaybackController> audioPlaybackControllerProvider =
-    Provider<AudioPlaybackController>((ref) {
-      final deps = ref.watch(featurePlayerAudioDependenciesProvider);
-      final prefsRepo = ref.watch(audioPlaybackPrefsRepoProvider);
-      final assets = ref.watch(audioPlaybackAssetsProvider);
+final Provider<AudioPlaybackController> audioPlaybackControllerProvider = Provider<AudioPlaybackController>((ref) {
+  final deps = ref.watch(featurePlayerAudioDependenciesProvider);
+  final prefsRepo = ref.watch(audioPlaybackPrefsRepoProvider);
+  final assets = ref.watch(audioPlaybackAssetsProvider);
 
-      final controller = AudioPlaybackController(
-        preferences: prefsRepo,
-        assets: assets,
-        engine: deps.engine,
-        safetyCoordinator: deps.safetyCoordinator,
-        gatewayFactory: deps.gatewayFactory,
-        streamBridge: deps.streamBridge,
-        windowPort: deps.windowPort,
-        lyricPort: deps.lyricPort,
-        database: deps.database,
-        playbackRecordDao: deps.playbackRecordDao,
-        photosStorage: deps.photosStorage,
-        artworkCacheStore: deps.artworkCacheStore,
-        storageRoot: deps.storageRoot,
-        desktopRelayGateway: deps.desktopRelayGateway,
-        desktopMpvDelegate: deps.desktopMpvDelegate,
-        androidMediaSessionPort: deps.androidMediaSessionPort,
-        logPort: deps.logPort,
-        mpvClientFactoryOverride: deps.mpvClientFactoryOverride,
-        isWindowsOverride: deps.isWindowsOverride,
-      );
-      ref.onDispose(controller.dispose);
-      return controller;
-    });
+  final controller = AudioPlaybackController(
+    preferences: prefsRepo,
+    assets: assets,
+    engine: deps.engine,
+    safetyCoordinator: deps.safetyCoordinator,
+    gatewayFactory: deps.gatewayFactory,
+    streamBridge: deps.streamBridge,
+    windowPort: deps.windowPort,
+    lyricPort: deps.lyricPort,
+    database: deps.database,
+    playbackRecordDao: deps.playbackRecordDao,
+    photosStorage: deps.photosStorage,
+    artworkCacheStore: deps.artworkCacheStore,
+    storageRoot: deps.storageRoot,
+    desktopRelayGateway: deps.desktopRelayGateway,
+    desktopMpvDelegate: deps.desktopMpvDelegate,
+    androidMediaSessionPort: deps.androidMediaSessionPort,
+    logPort: deps.logPort,
+    mpvClientFactoryOverride: deps.mpvClientFactoryOverride,
+    isWindowsOverride: deps.isWindowsOverride,
+  );
+  ref.onDispose(controller.dispose);
+  return controller;
+});

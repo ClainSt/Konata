@@ -6,19 +6,16 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 /// 视频播放器强类型偏好设置切片定义（命名空间固定为 `playback_video`）。
-const TypedPrefsSlice<VideoPlaybackPreferences> videoPlaybackPrefsSlice =
-    TypedPrefsSlice<VideoPlaybackPreferences>(
-      namespace: VideoPlaybackPreferences.prefsNamespace,
-      schemaVersion: VideoPlaybackPreferences.currentSchemaVersion,
-      syncPolicy: SyncPolicy.portable,
-      defaultValue: VideoPlaybackPreferences(),
-      encode: _encodeVideoPlaybackPreferences,
-      decode: VideoPlaybackPreferences.fromJson,
-    );
+const TypedPrefsSlice<VideoPlaybackPreferences> videoPlaybackPrefsSlice = TypedPrefsSlice<VideoPlaybackPreferences>(
+  namespace: VideoPlaybackPreferences.prefsNamespace,
+  schemaVersion: VideoPlaybackPreferences.currentSchemaVersion,
+  syncPolicy: SyncPolicy.portable,
+  defaultValue: VideoPlaybackPreferences(),
+  encode: _encodeVideoPlaybackPreferences,
+  decode: VideoPlaybackPreferences.fromJson,
+);
 
-Map<String, Object?> _encodeVideoPlaybackPreferences(
-  VideoPlaybackPreferences value,
-) => value.toJson();
+Map<String, Object?> _encodeVideoPlaybackPreferences(VideoPlaybackPreferences value) => value.toJson();
 
 /// 内置视频播放、字幕渲染与音画输出偏好配置模型（纯领域值对象）。
 @immutable
@@ -49,14 +46,7 @@ class VideoPlaybackPreferences {
   /// 当前序列化结构版本号。
   static const int currentSchemaVersion = 2;
 
-  static const List<String> _defaultAudioLangs = <String>[
-    'jpn',
-    'ja',
-    'japanese',
-    'chi',
-    'zho',
-    'zh',
-  ];
+  static const List<String> _defaultAudioLangs = <String>['jpn', 'ja', 'japanese', 'chi', 'zho', 'zh'];
 
   static const List<String> _defaultSubtitleLangs = <String>[
     'chs',
@@ -122,18 +112,15 @@ class VideoPlaybackPreferences {
   final bool skipFoobarBeefwebGuidePrompt;
 
   /// 派生只读轨道偏好策略。
-  TrackPreferences get trackPreferences => TrackPreferences(
-    preferredAudioLangs: preferredAudioLangs,
-    preferredSubtitleLangs: preferredSubtitleLangs,
-  );
+  TrackPreferences get trackPreferences =>
+      TrackPreferences(preferredAudioLangs: preferredAudioLangs, preferredSubtitleLangs: preferredSubtitleLangs);
 
   /// 派生发烧音频路由协调偏好配置。
-  AudiophileAudioPreferences get audiophilePreferences =>
-      AudiophileAudioPreferences(
-        qualityConfig: qualityConfig,
-        bitstreamPassthrough: bitstreamPassthrough,
-        androidBitPerfectUsb: androidBitPerfectUsb,
-      );
+  AudiophileAudioPreferences get audiophilePreferences => AudiophileAudioPreferences(
+    qualityConfig: qualityConfig,
+    bitstreamPassthrough: bitstreamPassthrough,
+    androidBitPerfectUsb: androidBitPerfectUsb,
+  );
 
   /// 序列化为跨设备可同步的轻量字典载荷。
   Map<String, Object?> toJson() => <String, Object?>{
@@ -168,37 +155,24 @@ class VideoPlaybackPreferences {
     'autoEnterPip': autoEnterPip,
     'enableCloudSubset': enableCloudSubset,
     'fontInAssEndpoint': fontInAssEndpoint,
-    'authorizedCloudSubsetOrigins': List<String>.of(
-      authorizedCloudSubsetOrigins,
-    ),
+    'authorizedCloudSubsetOrigins': List<String>.of(authorizedCloudSubsetOrigins),
     'bitstreamPassthrough': bitstreamPassthrough,
     'androidBitPerfectUsb': androidBitPerfectUsb,
     'skipFoobarBeefwebGuidePrompt': skipFoobarBeefwebGuidePrompt,
   };
 
   /// 从持久化载荷还原强类型偏好配置（自动兼容缺省键与异常类型回退）。
-  static VideoPlaybackPreferences fromJson(
-    Map<String, Object?> json,
-    int storedSchemaVersion,
-  ) {
+  static VideoPlaybackPreferences fromJson(Map<String, Object?> json, int storedSchemaVersion) {
     final engine = _parseEnum(
       PreferredPlaybackEngine.values,
       json['preferredEngine'],
       PreferredPlaybackEngine.builtinLibmpv,
     );
     final rawQuality = json['qualityConfig'];
-    final qualityMap = rawQuality is Map<Object?, Object?>
-        ? rawQuality
-        : const <Object?, Object?>{};
+    final qualityMap = rawQuality is Map<Object?, Object?> ? rawQuality : const <Object?, Object?>{};
 
-    final preset = _parseEnum(
-      VideoQualityPreset.values,
-      qualityMap['preset'],
-      VideoQualityPreset.highFidelity,
-    );
-    final pipelineMode = VideoOutputPipelineMode.parse(
-      qualityMap['outputPipelineMode'],
-    );
+    final preset = _parseEnum(VideoQualityPreset.values, qualityMap['preset'], VideoQualityPreset.highFidelity);
+    final pipelineMode = VideoOutputPipelineMode.parse(qualityMap['outputPipelineMode']);
     final subOverride = _parseEnum(
       SubtitleAssOverrideMode.values,
       qualityMap['subOverrideMode'],
@@ -222,40 +196,19 @@ class VideoPlaybackPreferences {
         min: 2,
         max: 256,
       ),
-      cacheSecs: _readInt(
-        qualityMap['cacheSecs'],
-        PlaybackQualityConfig.defaultCacheSecs,
-        min: 10,
-        max: 600,
-      ),
+      cacheSecs: _readInt(qualityMap['cacheSecs'], PlaybackQualityConfig.defaultCacheSecs, min: 10, max: 600),
       audioResamplerPrecision: _readInt(
         qualityMap['audioResamplerPrecision'],
         PlaybackQualityConfig.defaultSoxrPrecision,
         min: 16,
         max: 32,
       ),
-      exclusiveAudioOutput: _readBool(
-        qualityMap['exclusiveAudioOutput'],
-        false,
-      ),
-      audioDevice: _readString(
-        qualityMap['audioDevice'],
-        PlaybackQualityConfig.defaultAudioDevice,
-      ),
+      exclusiveAudioOutput: _readBool(qualityMap['exclusiveAudioOutput'], false),
+      audioDevice: _readString(qualityMap['audioDevice'], PlaybackQualityConfig.defaultAudioDevice),
       activeShaderPaths: _readStringList(qualityMap['activeShaderPaths']),
-      defaultSpeed: _readDouble(
-        qualityMap['defaultSpeed'],
-        1.0,
-        min: 0.25,
-        max: 4.0,
-      ),
+      defaultSpeed: _readDouble(qualityMap['defaultSpeed'], 1.0, min: 0.25, max: 4.0),
       keepPitch: _readBool(qualityMap['keepPitch'], true),
-      subFontSize: _readInt(
-        qualityMap['subFontSize'],
-        PlaybackQualityConfig.defaultSubFontSize,
-        min: 12,
-        max: 140,
-      ),
+      subFontSize: _readInt(qualityMap['subFontSize'], PlaybackQualityConfig.defaultSubFontSize, min: 12, max: 140),
       subFontName: _readString(qualityMap['subFontName'], ''),
       subBottomMargin: _readInt(
         qualityMap['subBottomMargin'],
@@ -264,10 +217,7 @@ class VideoPlaybackPreferences {
         max: 200,
       ),
       subOverrideMode: subOverride,
-      subColorHex: _readString(
-        qualityMap['subColorHex'],
-        PlaybackQualityConfig.defaultSubColorHex,
-      ),
+      subColorHex: _readString(qualityMap['subColorHex'], PlaybackQualityConfig.defaultSubColorHex),
     );
 
     final subLangs = _readStringList(json['preferredSubtitleLangs']);
@@ -279,34 +229,21 @@ class VideoPlaybackPreferences {
       qualityConfig: _readBool(json['bitstreamPassthrough'], false)
           ? quality.copyWith(exclusiveAudioOutput: false)
           : quality,
-      preferredSubtitleLangs: subLangs.isEmpty
-          ? _defaultSubtitleLangs
-          : subLangs,
+      preferredSubtitleLangs: subLangs.isEmpty ? _defaultSubtitleLangs : subLangs,
       preferredAudioLangs: audioLangs.isEmpty ? _defaultAudioLangs : audioLangs,
       volume: _readDouble(json['volume'], 1.0, min: 0.0, max: 1.0),
       isMuted: _readBool(json['isMuted'], false),
       autoPlayNextEpisode: _readBool(json['autoPlayNextEpisode'], true),
       autoSkipChapters: _readBool(json['autoSkipChapters'], false),
       autoEnterPip: _readBool(json['autoEnterPip'], true),
-      backgroundAudioOnMinimize: _readBool(
-        json['backgroundAudioOnMinimize'],
-        true,
-      ),
+      backgroundAudioOnMinimize: _readBool(json['backgroundAudioOnMinimize'], true),
       // 空地址的旧配置此前不会上传字幕；补全默认值时不改变这一安全边界。
-      enableCloudSubset:
-          endpoint.isNotEmpty && _readBool(json['enableCloudSubset'], false),
-      fontInAssEndpoint: endpoint.isEmpty
-          ? FontInAssCloudClient.defaultEndpointUrl
-          : endpoint,
-      authorizedCloudSubsetOrigins: _readStringList(
-        json['authorizedCloudSubsetOrigins'],
-      ),
+      enableCloudSubset: endpoint.isNotEmpty && _readBool(json['enableCloudSubset'], false),
+      fontInAssEndpoint: endpoint.isEmpty ? FontInAssCloudClient.defaultEndpointUrl : endpoint,
+      authorizedCloudSubsetOrigins: _readStringList(json['authorizedCloudSubsetOrigins']),
       bitstreamPassthrough: _readBool(json['bitstreamPassthrough'], false),
       androidBitPerfectUsb: _readBool(json['androidBitPerfectUsb'], false),
-      skipFoobarBeefwebGuidePrompt: _readBool(
-        json['skipFoobarBeefwebGuidePrompt'],
-        false,
-      ),
+      skipFoobarBeefwebGuidePrompt: _readBool(json['skipFoobarBeefwebGuidePrompt'], false),
     );
   }
 
@@ -332,24 +269,20 @@ class VideoPlaybackPreferences {
     return VideoPlaybackPreferences(
       preferredEngine: preferredEngine ?? this.preferredEngine,
       qualityConfig: qualityConfig ?? this.qualityConfig,
-      preferredSubtitleLangs:
-          preferredSubtitleLangs ?? this.preferredSubtitleLangs,
+      preferredSubtitleLangs: preferredSubtitleLangs ?? this.preferredSubtitleLangs,
       preferredAudioLangs: preferredAudioLangs ?? this.preferredAudioLangs,
       volume: volume ?? this.volume,
       isMuted: isMuted ?? this.isMuted,
       autoPlayNextEpisode: autoPlayNextEpisode ?? this.autoPlayNextEpisode,
       autoSkipChapters: autoSkipChapters ?? this.autoSkipChapters,
-      backgroundAudioOnMinimize:
-          backgroundAudioOnMinimize ?? this.backgroundAudioOnMinimize,
+      backgroundAudioOnMinimize: backgroundAudioOnMinimize ?? this.backgroundAudioOnMinimize,
       autoEnterPip: autoEnterPip ?? this.autoEnterPip,
       enableCloudSubset: enableCloudSubset ?? this.enableCloudSubset,
       fontInAssEndpoint: fontInAssEndpoint ?? this.fontInAssEndpoint,
-      authorizedCloudSubsetOrigins:
-          authorizedCloudSubsetOrigins ?? this.authorizedCloudSubsetOrigins,
+      authorizedCloudSubsetOrigins: authorizedCloudSubsetOrigins ?? this.authorizedCloudSubsetOrigins,
       bitstreamPassthrough: bitstreamPassthrough ?? this.bitstreamPassthrough,
       androidBitPerfectUsb: androidBitPerfectUsb ?? this.androidBitPerfectUsb,
-      skipFoobarBeefwebGuidePrompt:
-          skipFoobarBeefwebGuidePrompt ?? this.skipFoobarBeefwebGuidePrompt,
+      skipFoobarBeefwebGuidePrompt: skipFoobarBeefwebGuidePrompt ?? this.skipFoobarBeefwebGuidePrompt,
     );
   }
 
@@ -359,24 +292,16 @@ class VideoPlaybackPreferences {
     return other is VideoPlaybackPreferences &&
         other.preferredEngine == preferredEngine &&
         other.qualityConfig.preset == qualityConfig.preset &&
-        other.qualityConfig.outputPipelineMode ==
-            qualityConfig.outputPipelineMode &&
+        other.qualityConfig.outputPipelineMode == qualityConfig.outputPipelineMode &&
         other.qualityConfig.hardwareDecode == qualityConfig.hardwareDecode &&
         other.qualityConfig.debandEnabled == qualityConfig.debandEnabled &&
-        other.qualityConfig.demuxerMaxBytesMiB ==
-            qualityConfig.demuxerMaxBytesMiB &&
-        other.qualityConfig.demuxerMaxBackBytesMiB ==
-            qualityConfig.demuxerMaxBackBytesMiB &&
+        other.qualityConfig.demuxerMaxBytesMiB == qualityConfig.demuxerMaxBytesMiB &&
+        other.qualityConfig.demuxerMaxBackBytesMiB == qualityConfig.demuxerMaxBackBytesMiB &&
         other.qualityConfig.cacheSecs == qualityConfig.cacheSecs &&
-        other.qualityConfig.audioResamplerPrecision ==
-            qualityConfig.audioResamplerPrecision &&
-        other.qualityConfig.exclusiveAudioOutput ==
-            qualityConfig.exclusiveAudioOutput &&
+        other.qualityConfig.audioResamplerPrecision == qualityConfig.audioResamplerPrecision &&
+        other.qualityConfig.exclusiveAudioOutput == qualityConfig.exclusiveAudioOutput &&
         other.qualityConfig.audioDevice == qualityConfig.audioDevice &&
-        listEquals(
-          other.qualityConfig.activeShaderPaths,
-          qualityConfig.activeShaderPaths,
-        ) &&
+        listEquals(other.qualityConfig.activeShaderPaths, qualityConfig.activeShaderPaths) &&
         other.qualityConfig.defaultSpeed == qualityConfig.defaultSpeed &&
         other.qualityConfig.keepPitch == qualityConfig.keepPitch &&
         other.qualityConfig.subFontSize == qualityConfig.subFontSize &&
@@ -394,10 +319,7 @@ class VideoPlaybackPreferences {
         other.autoEnterPip == autoEnterPip &&
         other.enableCloudSubset == enableCloudSubset &&
         other.fontInAssEndpoint == fontInAssEndpoint &&
-        listEquals(
-          other.authorizedCloudSubsetOrigins,
-          authorizedCloudSubsetOrigins,
-        ) &&
+        listEquals(other.authorizedCloudSubsetOrigins, authorizedCloudSubsetOrigins) &&
         other.bitstreamPassthrough == bitstreamPassthrough &&
         other.androidBitPerfectUsb == androidBitPerfectUsb &&
         other.skipFoobarBeefwebGuidePrompt == skipFoobarBeefwebGuidePrompt;
@@ -449,32 +371,20 @@ class VideoPlaybackPreferences {
     return fallback;
   }
 
-  static bool _readBool(Object? raw, bool fallback) =>
-      raw is bool ? raw : fallback;
+  static bool _readBool(Object? raw, bool fallback) => raw is bool ? raw : fallback;
 
-  static int _readInt(
-    Object? raw,
-    int fallback, {
-    required int min,
-    required int max,
-  }) {
+  static int _readInt(Object? raw, int fallback, {required int min, required int max}) {
     final parsed = raw is int ? raw : (raw is num ? raw.round() : fallback);
     return parsed.clamp(min, max);
   }
 
-  static double _readDouble(
-    Object? raw,
-    double fallback, {
-    required double min,
-    required double max,
-  }) {
+  static double _readDouble(Object? raw, double fallback, {required double min, required double max}) {
     final parsed = raw is num ? raw.toDouble() : fallback;
     if (!parsed.isFinite) return fallback;
     return parsed.clamp(min, max).toDouble();
   }
 
-  static String _readString(Object? raw, String fallback) =>
-      raw is String ? raw : fallback;
+  static String _readString(Object? raw, String fallback) => raw is String ? raw : fallback;
 
   static List<String> _readStringList(Object? raw) {
     if (raw is! List<Object?>) return const <String>[];
@@ -488,12 +398,8 @@ class VideoPlaybackPreferences {
 /// 基于 [ScopedPrefsStore] 的视频播放偏好自治存取仓储（完全解耦状态管理框架）。
 final class VideoPlaybackPreferencesStore {
   /// 创建视频偏好配置仓储实例。
-  VideoPlaybackPreferencesStore(
-    this._prefsStore, {
-    this.eventBus,
-    this.sourceDeviceId = '',
-    int Function()? nowMs,
-  }) : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
+  VideoPlaybackPreferencesStore(this._prefsStore, {this.eventBus, this.sourceDeviceId = '', int Function()? nowMs})
+    : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final ScopedPrefsStore _prefsStore;
   final DomainEventBus? eventBus;
@@ -504,30 +410,17 @@ final class VideoPlaybackPreferencesStore {
   VideoPlaybackPreferences read() => _prefsStore.read(videoPlaybackPrefsSlice);
 
   /// 响应式订阅视频播放偏好切片变化流。
-  Stream<VideoPlaybackPreferences> watch() =>
-      _prefsStore.watch(videoPlaybackPrefsSlice);
+  Stream<VideoPlaybackPreferences> watch() => _prefsStore.watch(videoPlaybackPrefsSlice);
 
   /// 覆盖写入完整偏好配置并向领域事件总线发布低频变更通知。
   void write(VideoPlaybackPreferences next) {
     final now = _nowMs();
-    _prefsStore.write(
-      videoPlaybackPrefsSlice,
-      next,
-      sourceDeviceId: sourceDeviceId,
-      updatedAtMs: now,
-    );
-    eventBus?.publish(
-      PrefsSliceChangedEvent(
-        namespace: VideoPlaybackPreferences.prefsNamespace,
-        occurredAtMs: now,
-      ),
-    );
+    _prefsStore.write(videoPlaybackPrefsSlice, next, sourceDeviceId: sourceDeviceId, updatedAtMs: now);
+    eventBus?.publish(PrefsSliceChangedEvent(namespace: VideoPlaybackPreferences.prefsNamespace, occurredAtMs: now));
   }
 
   /// 通过函数式更新器原子改写部分偏好配置并持久化。
-  VideoPlaybackPreferences update(
-    VideoPlaybackPreferences Function(VideoPlaybackPreferences current) updater,
-  ) {
+  VideoPlaybackPreferences update(VideoPlaybackPreferences Function(VideoPlaybackPreferences current) updater) {
     final current = read();
     final next = updater(current);
     if (next == current) {
@@ -543,13 +436,8 @@ final class VideoPlaybackPreferencesStore {
   }
 
   /// 批量替换内置画质与音画参数子模型。
-  void updateQualityConfig(
-    PlaybackQualityConfig Function(PlaybackQualityConfig current) updater,
-  ) {
-    update(
-      (current) =>
-          current.copyWith(qualityConfig: updater(current.qualityConfig)),
-    );
+  void updateQualityConfig(PlaybackQualityConfig Function(PlaybackQualityConfig current) updater) {
+    update((current) => current.copyWith(qualityConfig: updater(current.qualityConfig)));
   }
 
   /// 更新默认音量与静音状态。
@@ -575,9 +463,7 @@ final class VideoPlaybackPreferencesStore {
       } else {
         list.remove(trimmed);
       }
-      return quality.copyWith(
-        activeShaderPaths: List<String>.unmodifiable(list),
-      );
+      return quality.copyWith(activeShaderPaths: List<String>.unmodifiable(list));
     });
   }
 
@@ -643,31 +529,22 @@ final class VideoPlaybackPreferencesStore {
   }
 
   /// 使用单一互斥路由原子写入现有偏好字段，兼容旧备份与同步格式。
-  void setAudioOutputRoute(
-    AudioOutputRouteMode mode, {
-    required KonataPlatform platform,
-  }) {
+  void setAudioOutputRoute(AudioOutputRouteMode mode, {required KonataPlatform platform}) {
     final windows = platform == KonataPlatform.windows;
     if (windows && mode == AudioOutputRouteMode.androidBitPerfectUsb ||
         !windows &&
-            (mode == AudioOutputRouteMode.exclusiveAudioOutput ||
-                mode == AudioOutputRouteMode.bitstreamPassthrough)) {
+            (mode == AudioOutputRouteMode.exclusiveAudioOutput || mode == AudioOutputRouteMode.bitstreamPassthrough)) {
       throw ArgumentError('当前平台不支持所选音频输出模式');
     }
     update(
       (current) => windows
           ? current.copyWith(
               qualityConfig: current.qualityConfig.copyWith(
-                exclusiveAudioOutput:
-                    mode == AudioOutputRouteMode.exclusiveAudioOutput,
+                exclusiveAudioOutput: mode == AudioOutputRouteMode.exclusiveAudioOutput,
               ),
-              bitstreamPassthrough:
-                  mode == AudioOutputRouteMode.bitstreamPassthrough,
+              bitstreamPassthrough: mode == AudioOutputRouteMode.bitstreamPassthrough,
             )
-          : current.copyWith(
-              androidBitPerfectUsb:
-                  mode == AudioOutputRouteMode.androidBitPerfectUsb,
-            ),
+          : current.copyWith(androidBitPerfectUsb: mode == AudioOutputRouteMode.androidBitPerfectUsb),
     );
   }
 

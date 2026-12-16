@@ -80,9 +80,7 @@ class LrclibCandidateSource implements LyricCandidateSource {
       final ranked = <({LyricCandidate candidate, double score})>[];
       for (final c in firstBatch) {
         final score = LyricCandidateScorer.score(query, c);
-        if (c.isSynced &&
-            score != null &&
-            score >= LyricMatchThresholds.lowConfidence) {
+        if (c.isSynced && score != null && score >= LyricMatchThresholds.lowConfidence) {
           hasQualifiedSynced = true;
         }
         ranked.add((candidate: c, score: score ?? -1.0));
@@ -106,11 +104,7 @@ class LrclibCandidateSource implements LyricCandidateSource {
       final altTitle = aliases.length > 1 ? aliases[1] : query.title;
       final altArtist = artists.isNotEmpty ? artists.first : '';
       if (altTitle == query.title && altArtist == query.artist.trim()) return;
-      final retry = await _provider.search(
-        query,
-        titleOverride: altTitle,
-        artistOverride: altArtist,
-      );
+      final retry = await _provider.search(query, titleOverride: altTitle, artistOverride: altArtist);
       if (isCancelled()) return;
       for (final c in retry) {
         emit(c);
@@ -149,7 +143,7 @@ class NeteaseAmllCandidateSource implements LyricCandidateSource {
   Stream<LyricCandidate> candidates(LyricSearchQuery query) {
     return _guardCandidateStream((emit, emitError, isCancelled) async {
       if (!includeNetease && !includeAmll) return;
-      final rankedHits = await _searchWithFallback(query, isCancelled);
+      final rankedHits = await _searchRanked(query, isCancelled, _netease.searchSongs);
       if (rankedHits.isEmpty || isCancelled()) return;
 
       // 优先使用元数据得分最高的命中；若其歌词为占位或缺失，再顺延尝试次优命中。
@@ -157,70 +151,22 @@ class NeteaseAmllCandidateSource implements LyricCandidateSource {
       LyricCandidate? neteaseResult;
       final tasks = <Future<void>>[
         if (includeNetease)
-          _netease.fetchLyric(top).then<void>(
-            (c) {
-              neteaseResult = c;
-              if (c != null) emit(c);
-            },
-            onError: emitError,
-          ),
+          _netease.fetchLyric(top).then<void>((c) {
+            neteaseResult = c;
+            if (c != null) emit(c);
+          }, onError: emitError),
         if (includeAmll)
-          _amll.fetchByNeteaseHit(top).then<void>(
-            (c) {
-              if (c != null) emit(c);
-            },
-            onError: (Object e) => onAmllError?.call(e),
-          ),
+          _amll.fetchByNeteaseHit(top).then<void>((c) {
+            if (c != null) emit(c);
+          }, onError: (Object e) => onAmllError?.call(e)),
       ];
       await Future.wait<void>(tasks);
 
-      if (includeNetease &&
-          neteaseResult == null &&
-          rankedHits.length > 1 &&
-          !isCancelled()) {
+      if (includeNetease && neteaseResult == null && rankedHits.length > 1 && !isCancelled()) {
         final fallback = await _netease.fetchLyric(rankedHits[1]);
         if (fallback != null) emit(fallback);
       }
     });
-  }
-
-  Future<List<NeteaseSongHit>> _searchWithFallback(
-    LyricSearchQuery query,
-    bool Function() isCancelled,
-  ) async {
-    final keywords = query.buildSearchKeywords();
-    final maxSteps = keywords.length > 3 ? 3 : keywords.length;
-    for (var i = 0; i < maxSteps; i++) {
-      if (isCancelled()) return const [];
-      final hits = await _netease.searchSongs(
-        query,
-        keywordOverride: i == 0 ? null : keywords[i],
-      );
-      final ranked = _rankHits(query, hits);
-      if (ranked.isNotEmpty) return ranked;
-    }
-    return const [];
-  }
-
-  static List<NeteaseSongHit> _rankHits(
-    LyricSearchQuery query,
-    List<NeteaseSongHit> hits,
-  ) {
-    final scored = <({NeteaseSongHit hit, double score})>[];
-    for (final hit in hits) {
-      final score = LyricCandidateScorer.scoreMetadata(
-        query,
-        title: hit.title,
-        artist: hit.artist,
-        album: hit.album,
-        durationSeconds: hit.durationSeconds,
-      );
-      if (score != null && score >= LyricMatchThresholds.lowConfidence) {
-        scored.add((hit: hit, score: score));
-      }
-    }
-    scored.sort((a, b) => b.score.compareTo(a.score));
-    return [for (final s in scored.take(2)) s.hit];
   }
 }
 
@@ -237,18 +183,7 @@ class QqMusicCandidateSource implements LyricCandidateSource {
   @override
   Stream<LyricCandidate> candidates(LyricSearchQuery query) {
     return _guardCandidateStream((emit, _, isCancelled) async {
-      final keywords = query.buildSearchKeywords();
-      final maxSteps = keywords.length > 3 ? 3 : keywords.length;
-      List<QqMusicSongHit> ranked = const [];
-      for (var i = 0; i < maxSteps; i++) {
-        if (isCancelled()) return;
-        final hits = await _provider.searchSongs(
-          query,
-          keywordOverride: i == 0 ? null : keywords[i],
-        );
-        ranked = _rankHits(query, hits);
-        if (ranked.isNotEmpty) break;
-      }
+      final ranked = await _searchRanked(query, isCancelled, _provider.searchSongs);
       if (ranked.isEmpty || isCancelled()) return;
 
       for (final hit in ranked) {
@@ -261,12 +196,20 @@ class QqMusicCandidateSource implements LyricCandidateSource {
       }
     });
   }
+}
 
-  static List<QqMusicSongHit> _rankHits(
-    LyricSearchQuery query,
-    List<QqMusicSongHit> hits,
-  ) {
-    final scored = <({QqMusicSongHit hit, double score})>[];
+// 各平台保留自己的歌曲标识，最多尝试三组关键词，在首批有效结果中按元数据得分保留前两首。
+Future<List<T>> _searchRanked<T extends LyricSongMetadata>(
+  LyricSearchQuery query,
+  bool Function() isCancelled,
+  Future<List<T>> Function(LyricSearchQuery, {String? keywordOverride}) search,
+) async {
+  final keywords = query.buildSearchKeywords();
+  final maxSteps = keywords.length > 3 ? 3 : keywords.length;
+  for (var i = 0; i < maxSteps; i++) {
+    if (isCancelled()) return const [];
+    final hits = await search(query, keywordOverride: i == 0 ? null : keywords[i]);
+    final scored = <({T hit, double score})>[];
     for (final hit in hits) {
       final score = LyricCandidateScorer.scoreMetadata(
         query,
@@ -280,6 +223,8 @@ class QqMusicCandidateSource implements LyricCandidateSource {
       }
     }
     scored.sort((a, b) => b.score.compareTo(a.score));
-    return [for (final s in scored.take(2)) s.hit];
+
+    if (scored.isNotEmpty) return [for (final s in scored.take(2)) s.hit];
   }
+  return const [];
 }

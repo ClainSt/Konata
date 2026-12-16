@@ -16,17 +16,34 @@ enum LyricSource {
   qq,
 }
 
+/// 歌曲检索结果与歌词候选用于身份匹配的公共字段。
+abstract class LyricSongMetadata {
+  const LyricSongMetadata({required this.title, this.artist = '', this.album = '', this.durationSeconds});
+
+  /// 曲名。
+  final String title;
+
+  /// 歌手（多歌手以 `/` 连接）。
+  final String artist;
+
+  /// 专辑名。
+  final String album;
+
+  /// 时长（秒）。
+  final double? durationSeconds;
+}
+
 /// 单条在线歌词候选（元数据用于打分，`lrcContent` 为统一的增强 LRC 正文）。
-class LyricCandidate {
+class LyricCandidate extends LyricSongMetadata {
   /// 创建歌词候选。
   const LyricCandidate({
     required this.source,
     required this.sourceId,
-    required this.title,
+    required super.title,
     required this.lrcContent,
-    this.artist = '',
-    this.album = '',
-    this.durationSeconds,
+    super.artist,
+    super.album,
+    super.durationSeconds,
     this.hasTranslation = false,
     this.hasWordTiming = false,
     this.hasRomaji = false,
@@ -43,18 +60,6 @@ class LyricCandidate {
 
   /// 来源内部歌曲标识（用于缓存与换候选）。
   final String sourceId;
-
-  /// 候选曲名。
-  final String title;
-
-  /// 候选歌手（多歌手以 `/` 连接）。
-  final String artist;
-
-  /// 候选专辑名。
-  final String album;
-
-  /// 候选时长（秒）。
-  final double? durationSeconds;
 
   /// 增强 LRC 正文（可含同时间戳译文行、`roma:` 罗马音行、`<mm:ss.xx>` 逐字标签与 `bg:` 和声行）。
   final String lrcContent;
@@ -129,11 +134,7 @@ class LyricCandidate {
 /// 已打分的歌词候选。
 class ScoredLyricCandidate {
   /// 创建已打分候选。
-  const ScoredLyricCandidate(
-    this.candidate,
-    this.score, {
-    this.crossSourceAgreed = false,
-  });
+  const ScoredLyricCandidate(this.candidate, this.score, {this.crossSourceAgreed = false});
 
   /// 原始或跨源增强后的候选。
   final LyricCandidate candidate;

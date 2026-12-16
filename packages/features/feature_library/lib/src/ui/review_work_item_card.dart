@@ -68,8 +68,7 @@ class ReviewWorkItemCard extends StatefulWidget {
   State<ReviewWorkItemCard> createState() => _ReviewWorkItemCardState();
 }
 
-class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
-    with SingleTickerProviderStateMixin {
+class _ReviewWorkItemCardState extends State<ReviewWorkItemCard> with SingleTickerProviderStateMixin {
   late final AnimationController _expandController = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 220),
@@ -204,9 +203,7 @@ class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
                     label: '并入已有作品',
                     icon: Icons.merge_type_rounded,
                     compact: true,
-                    onPressed: widget.isBusy
-                        ? null
-                        : widget.onMergeIntoExisting,
+                    onPressed: widget.isBusy ? null : widget.onMergeIntoExisting,
                   ),
                   KonataPillButton.ghost(
                     label: '忽略复核',
@@ -233,10 +230,7 @@ class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
                 child: Align(
                   alignment: Alignment.topCenter,
                   heightFactor: _expandAnimation.value,
-                  child: FadeTransition(
-                    opacity: _expandAnimation,
-                    child: child,
-                  ),
+                  child: FadeTransition(opacity: _expandAnimation, child: child),
                 ),
               );
             },
@@ -257,10 +251,7 @@ class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
           work.title,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: KonataTheme.cardTitleStyle(
-            p,
-            fontSize: KonataTheme.fontSizeBodyMd,
-          ),
+          style: KonataTheme.cardTitleStyle(p, fontSize: KonataTheme.fontSizeBodyMd),
         ),
         const SizedBox(height: 5),
         Row(
@@ -272,10 +263,7 @@ class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
                 widget.folderLabel,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: KonataTheme.textStyle(
-                  color: p.textSecondary,
-                  fontSize: KonataTheme.fontSizeCaptionSm,
-                ),
+                style: KonataTheme.textStyle(color: p.textSecondary, fontSize: KonataTheme.fontSizeCaptionSm),
               ),
             ),
           ],
@@ -286,25 +274,10 @@ class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: <Widget>[
-            _MetaChip(
-              label: '${widget.variantCount} 个文件',
-              bg: p.softFill,
-              fg: p.textSecondary,
-              border: p.hairline,
-            ),
+            _MetaChip(label: '${widget.variantCount} 个文件', bg: p.softFill, fg: p.textSecondary, border: p.hairline),
             if (work.year != null)
-              _MetaChip(
-                label: '${work.year} 年',
-                bg: p.softFill,
-                fg: p.textSecondary,
-                border: p.hairline,
-              ),
-            _MetaChip(
-              label: reasonText,
-              bg: p.warningBadge.bg,
-              fg: p.warningBadge.fg,
-              border: p.warningBadge.border,
-            ),
+              _MetaChip(label: '${work.year} 年', bg: p.softFill, fg: p.textSecondary, border: p.hairline),
+            _MetaChip(label: reasonText, bg: p.warningBadge.bg, fg: p.warningBadge.fg, border: p.warningBadge.border),
           ],
         ),
       ],
@@ -315,11 +288,7 @@ class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
     if (_failed) {
       return Align(
         alignment: Alignment.centerLeft,
-        child: KonataPillButton.secondary(
-          label: '候选读取失败，点击重试',
-          compact: true,
-          onPressed: _readCandidates,
-        ),
+        child: KonataPillButton.secondary(label: '候选读取失败，点击重试', compact: true, onPressed: _readCandidates),
       );
     }
     if (_request != null) {
@@ -336,18 +305,10 @@ class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
             children: <Widget>[
               ClipRRect(
                 borderRadius: KonataTheme.borderRadiusPill,
-                child: LinearProgressIndicator(
-                  minHeight: 2,
-                  color: p.accent,
-                  backgroundColor: p.hairline,
-                ),
+                child: LinearProgressIndicator(minHeight: 2, color: p.accent, backgroundColor: p.hairline),
               ),
               const SizedBox(height: 10),
-              Text(
-                '正在读取候选条目…',
-                textAlign: TextAlign.center,
-                style: KonataTheme.captionStyle(p),
-              ),
+              Text('正在读取候选条目…', textAlign: TextAlign.center, style: KonataTheme.captionStyle(p)),
             ],
           ),
         ),
@@ -364,10 +325,7 @@ class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
             borderRadius: KonataTheme.borderRadiusControl,
             border: Border.all(color: p.hairline),
           ),
-          child: Text(
-            '暂无可自动采纳的高潜候选，建议点击「手动搜索」或检查源文件名',
-            style: KonataTheme.captionStyle(p),
-          ),
+          child: Text('暂无可自动采纳的高潜候选，建议点击「手动搜索」或检查源文件名', style: KonataTheme.captionStyle(p)),
         ),
       );
     }
@@ -383,12 +341,7 @@ class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
           for (final (i, item) in _candidates.indexed) ...<Widget>[
             if (i > 0) const SizedBox(height: 8),
             _ReviewCandidateRow(
-              key: ValueKey((
-                item.workId,
-                item.mediaType,
-                item.tmdbId,
-                item.rank,
-              )),
+              key: ValueKey((item.workId, item.mediaType, item.tmdbId, item.rank)),
               candidate: item,
               busy: widget.isBusy || !_expanded,
               onAccept: () => widget.onAcceptCandidate(item),
@@ -401,11 +354,7 @@ class _ReviewWorkItemCardState extends State<ReviewWorkItemCard>
 }
 
 class _CandidateToggleButton extends StatefulWidget {
-  const _CandidateToggleButton({
-    required this.expanded,
-    required this.candidateCount,
-    required this.onTap,
-  });
+  const _CandidateToggleButton({required this.expanded, required this.candidateCount, required this.onTap});
 
   final bool expanded;
   final int candidateCount;
@@ -439,15 +388,9 @@ class _CandidateToggleButtonState extends State<_CandidateToggleButton> {
           height: 30,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
-            color: widget.expanded
-                ? p.accentBadge.bg
-                : (_hovered ? p.surfaceHover : p.softFill),
+            color: widget.expanded ? p.accentBadge.bg : (_hovered ? p.surfaceHover : p.softFill),
             borderRadius: KonataTheme.borderRadiusPill,
-            border: Border.all(
-              color: widget.expanded
-                  ? p.accentBadge.border
-                  : (_hovered ? p.hoverBorder : p.hairline),
-            ),
+            border: Border.all(color: widget.expanded ? p.accentBadge.border : (_hovered ? p.hoverBorder : p.hairline)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -481,12 +424,7 @@ class _CandidateToggleButtonState extends State<_CandidateToggleButton> {
 
 /// 单个 TMDB 候选条目预览与一键采纳行组件。
 class _ReviewCandidateRow extends StatelessWidget {
-  const _ReviewCandidateRow({
-    super.key,
-    required this.candidate,
-    required this.busy,
-    required this.onAccept,
-  });
+  const _ReviewCandidateRow({super.key, required this.candidate, required this.busy, required this.onAccept});
 
   final ScrapeCandidateSummary candidate;
   final bool busy;
@@ -529,11 +467,7 @@ class _ReviewCandidateRow extends StatelessWidget {
                   path: candidate.posterPath,
                   targetWidth: 160,
                   fit: BoxFit.cover,
-                  errorWidget: Icon(
-                    Icons.movie_outlined,
-                    size: 20,
-                    color: p.textMuted,
-                  ),
+                  errorWidget: Icon(Icons.movie_outlined, size: 20, color: p.textMuted),
                 ),
               ),
             ),
@@ -544,29 +478,20 @@ class _ReviewCandidateRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                  candidate.year == null
-                      ? candidate.title
-                      : '${candidate.title}（${candidate.year}）',
+                  candidate.year == null ? candidate.title : '${candidate.title}（${candidate.year}）',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: KonataTheme.cardTitleStyle(
-                    p,
-                    fontSize: KonataTheme.fontSizeBody,
-                  ),
+                  style: KonataTheme.cardTitleStyle(p, fontSize: KonataTheme.fontSizeBody),
                 ),
                 if (candidate.originalTitle != null &&
                     candidate.originalTitle!.trim().isNotEmpty &&
-                    candidate.originalTitle!.trim() !=
-                        candidate.title) ...<Widget>[
+                    candidate.originalTitle!.trim() != candidate.title) ...<Widget>[
                   const SizedBox(height: 2),
                   Text(
                     candidate.originalTitle!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: KonataTheme.captionStyle(
-                      p,
-                      fontSize: KonataTheme.fontSizeCaptionSm,
-                    ),
+                    style: KonataTheme.captionStyle(p, fontSize: KonataTheme.fontSizeCaptionSm),
                   ),
                 ],
                 const SizedBox(height: 6),
@@ -580,20 +505,14 @@ class _ReviewCandidateRow extends StatelessWidget {
                       fg: p.accentBadge.fg,
                       border: p.accentBadge.border,
                     ),
-                    _MetaChip(
-                      label: '匹配度 $pct%',
-                      bg: scoreBadge.bg,
-                      fg: scoreBadge.fg,
-                      border: scoreBadge.border,
-                    ),
+                    _MetaChip(label: '匹配度 $pct%', bg: scoreBadge.bg, fg: scoreBadge.fg, border: scoreBadge.border),
                     _MetaChip(
                       label: typeLabel,
                       bg: KonataTheme.specNeutralBadgeBg(p),
                       fg: p.textSecondary,
                       border: KonataTheme.specNeutralBadgeBorder(p),
                     ),
-                    if (candidate.episodeCount != null &&
-                        candidate.episodeCount! > 0)
+                    if (candidate.episodeCount != null && candidate.episodeCount! > 0)
                       _MetaChip(
                         label: '${candidate.episodeCount} 话',
                         bg: KonataTheme.specNeutralBadgeBg(p),
@@ -601,23 +520,14 @@ class _ReviewCandidateRow extends StatelessWidget {
                         border: KonataTheme.specNeutralBadgeBorder(p),
                       ),
                     for (final label in reasonLabels.take(3))
-                      _MetaChip(
-                        label: label,
-                        bg: p.surface,
-                        fg: p.textMuted,
-                        border: p.hairline,
-                      ),
+                      _MetaChip(label: label, bg: p.surface, fg: p.textMuted, border: p.hairline),
                   ],
                 ),
               ],
             ),
           ),
           const SizedBox(width: 10),
-          KonataPillButton.primary(
-            label: '采纳',
-            compact: true,
-            onPressed: busy ? null : onAccept,
-          ),
+          KonataPillButton.primary(label: '采纳', compact: true, onPressed: busy ? null : onAccept),
         ],
       ),
     );
@@ -625,12 +535,7 @@ class _ReviewCandidateRow extends StatelessWidget {
 }
 
 class _MetaChip extends StatelessWidget {
-  const _MetaChip({
-    required this.label,
-    required this.bg,
-    required this.fg,
-    required this.border,
-  });
+  const _MetaChip({required this.label, required this.bg, required this.fg, required this.border});
 
   final String label;
   final Color bg;

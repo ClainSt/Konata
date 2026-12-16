@@ -19,17 +19,11 @@ Future<List<TrackerSyncResult?>> pushBangumiQueueBatch({
   final library = databases.library;
   final user = databases.userState;
   final bindings = <int, (WorkId, EpisodeId)>{};
-  const changed = TrackerSyncResult.failed(
-    errorMessage: '作品绑定或分集信息已变更，已暂停旧进度推送',
-    retryable: false,
-  );
+  const changed = TrackerSyncResult.failed(errorMessage: '作品绑定或分集信息已变更，已暂停旧进度推送', retryable: false);
   for (final i in pending) {
     final payload = payloads[items[i].queueKey];
     if (payload == null) {
-      results[i] = const TrackerSyncResult.failed(
-        errorMessage: '补推记录不完整或状态冲突，已暂停推送',
-        retryable: false,
-      );
+      results[i] = const TrackerSyncResult.failed(errorMessage: '补推记录不完整或状态冲突，已暂停推送', retryable: false);
       continue;
     }
     final meta = payload.extraMetadata;
@@ -37,10 +31,7 @@ Future<List<TrackerSyncResult?>> pushBangumiQueueBatch({
     final episode = meta['episodeId'];
     // 旧版仅存平台条目和集号，继续使用原有账号隔离规则。
     if (work == null && episode == null) continue;
-    if (work is! String ||
-        work.trim().isEmpty ||
-        episode is! String ||
-        episode.trim().isEmpty) {
+    if (work is! String || work.trim().isEmpty || episode is! String || episode.trim().isEmpty) {
       results[i] = changed;
       continue;
     }
@@ -58,20 +49,14 @@ Future<List<TrackerSyncResult?>> pushBangumiQueueBatch({
       userRevision = user.engine.changeBus.revision;
       pending.removeWhere((i) => !user.trackerSyncQueue.isCurrent(items[i]));
     }
-    if (bindings.isNotEmpty &&
-        libraryRevision != library.engine.changeBus.revision) {
+    if (bindings.isNotEmpty && libraryRevision != library.engine.changeBus.revision) {
       libraryRevision = library.engine.changeBus.revision;
-      final works = library.works.findByIds(
-        bindings.values.map((b) => b.$1).toSet(),
-      );
+      final works = library.works.findByIds(bindings.values.map((b) => b.$1).toSet());
       // 必须结合整部作品的编号判定分季与总号，不能只看本次离线队列中的单集。
       localByWork.clear();
       for (final work in works.values) {
         if (!work.isDeleted) {
-          localByWork[work.id.value] = BangumiLocalEpisodes(
-            work,
-            library.episodes.listByWork(work.id),
-          );
+          localByWork[work.id.value] = BangumiLocalEpisodes(work, library.episodes.listByWork(work.id));
         }
       }
       final episodes = {
@@ -90,14 +75,9 @@ Future<List<TrackerSyncResult?>> pushBangumiQueueBatch({
             !episode.isDeleted &&
             episode.workId == work.id &&
             episode.seasonNumber == item.seasonNumber &&
-            episode.episodeNumberEnd ==
-                payloads[item.queueKey]!.extraMetadata['episodeNumberEnd'] &&
+            episode.episodeNumberEnd == payloads[item.queueKey]!.extraMetadata['episodeNumberEnd'] &&
             resolveSubject(item.trackerId, work) == item.externalSubjectId &&
-            BangumiEpisodeAligner.resolveMainEpisodeNumberForPush(
-                  work: work,
-                  episode: episode,
-                ) ==
-                item.episodeNumber) {
+            BangumiEpisodeAligner.resolveMainEpisodeNumberForPush(work: work, episode: episode) == item.episodeNumber) {
           return false;
         }
         results[i] = changed;
@@ -116,12 +96,7 @@ Future<List<TrackerSyncResult?>> pushBangumiQueueBatch({
         [for (final i in selected) payloads[items[i].queueKey]!],
         canContinue: stillCurrent,
         isStillComplete: (local) =>
-            user.playbackRecords
-                .completedEpisodeIds(
-                  local.main.map((e) => e.id),
-                  workId: local.work.id,
-                )
-                .length ==
+            user.playbackRecords.completedEpisodeIds(local.main.map((e) => e.id), workId: local.work.id).length ==
             local.main.length,
         localByWork: localByWork,
       );

@@ -112,20 +112,11 @@ abstract final class TtmlLyricConverter {
 
     final lrc = out.toString();
     if (lrc.trim().isEmpty) return _empty;
-    return TtmlConversion(
-      lrc: lrc,
-      hasTranslation: hasTranslation,
-      hasWordTiming: hasWordTiming,
-      hasRomaji: hasRomaji,
-    );
+    return TtmlConversion(lrc: lrc, hasTranslation: hasTranslation, hasWordTiming: hasWordTiming, hasRomaji: hasRomaji);
   }
 
   /// 写入单个逐字片段（保留精确 `end` 结束时间以停顿词间空隙）；返回是否带有效起始时间。
-  static bool _writeWordSpan(
-    XmlElement span,
-    StringBuffer target, {
-    double? fallbackEnd,
-  }) {
+  static bool _writeWordSpan(XmlElement span, StringBuffer target, {double? fallbackEnd}) {
     final text = span.innerText;
     if (text.isEmpty) return false;
     final begin = parseTimestamp(_attr(span, 'begin'));
@@ -140,15 +131,9 @@ abstract final class TtmlLyricConverter {
   }
 
   /// 写入和声容器内的全部逐字片段（自动过滤嵌套在和声容器中的译文与罗马音标签）。
-  static bool _writeWordSpans(
-    XmlElement container,
-    StringBuffer target, {
-    double? fallbackEnd,
-  }) {
+  static bool _writeWordSpans(XmlElement container, StringBuffer target, {double? fallbackEnd}) {
     final containerEnd = parseTimestamp(_attr(container, 'end')) ?? fallbackEnd;
-    final childSpans = container.childElements
-        .where((e) => e.name.local == 'span')
-        .toList(growable: false);
+    final childSpans = container.childElements.where((e) => e.name.local == 'span').toList(growable: false);
     if (childSpans.isEmpty) {
       return _writeWordSpan(container, target, fallbackEnd: containerEnd);
     }
@@ -212,9 +197,7 @@ abstract final class TtmlLyricConverter {
   static String formatLrcTag(double seconds) {
     final totalMs = (seconds < 0 ? 0.0 : seconds * 1000.0).round();
     final ms = totalMs % 1000;
-    final fraction = ms % 10 == 0
-        ? (ms ~/ 10).toString().padLeft(2, '0')
-        : ms.toString().padLeft(3, '0');
+    final fraction = ms % 10 == 0 ? (ms ~/ 10).toString().padLeft(2, '0') : ms.toString().padLeft(3, '0');
     final totalSec = totalMs ~/ 1000;
     final sec = totalSec % 60;
     final min = totalSec ~/ 60;

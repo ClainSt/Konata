@@ -6,8 +6,11 @@ import 'package:konata_contracts/konata_contracts.dart';
 
 /// 扫图原始字节流与当前连接的释放操作。离线用例可以注入可控流。
 typedef ScanSourceStreamOpener =
-    Future<({Stream<List<int>> stream, Future<void> Function() close})>
-    Function(MediaSourceView source, MediaVariant variant, int maxBytes);
+    Future<({Stream<List<int>> stream, Future<void> Function() close})> Function(
+      MediaSourceView source,
+      MediaVariant variant,
+      int maxBytes,
+    );
 
 /// 缩略图和灯箱共用的单张图片读取。创建连接、等待首包、读取中均可取消。
 final class ScanImageStream {
@@ -39,12 +42,7 @@ final class ScanImageStream {
   void _watchProgress() {
     _idle?.cancel();
     _idle = Timer(_idleLimit, () {
-      unawaited(
-        _finish(
-          TimeoutException('读取图片长时间没有进展', _idleLimit),
-          StackTrace.current,
-        ),
-      );
+      unawaited(_finish(TimeoutException('读取图片长时间没有进展', _idleLimit), StackTrace.current));
     });
   }
 
@@ -82,18 +80,14 @@ final class ScanImageStream {
         stream = await (gateway as ByteRangeReadableGateway).openByteRange(
           variant.relativePath,
           start: 0,
-          endInclusive:
-              source.kind == MediaSourceKind.smb && variant.fileSize > 0
-              ? variant.fileSize - 1
-              : null,
+          endInclusive: source.kind == MediaSourceKind.smb && variant.fileSize > 0 ? variant.fileSize - 1 : null,
         );
       }
       if (!_stopped) _watchProgress();
       _cancelStream = stream
           .listen(
             _onChunk,
-            onError: (Object error, StackTrace trace) =>
-                unawaited(_finish(error, trace)),
+            onError: (Object error, StackTrace trace) => unawaited(_finish(error, trace)),
             onDone: () => unawaited(_finish()),
           )
           .cancel;
@@ -104,8 +98,7 @@ final class ScanImageStream {
     }
   }
 
-  StateError _limitError() =>
-      StateError('单张扫图超过读取上限 ${(maxBytes / (1024 * 1024)).round()} MiB，已中止加载');
+  StateError _limitError() => StateError('单张扫图超过读取上限 ${(maxBytes / (1024 * 1024)).round()} MiB，已中止加载');
 
   void _onChunk(List<int> chunk) {
     if (_stopped || chunk.isEmpty) return;

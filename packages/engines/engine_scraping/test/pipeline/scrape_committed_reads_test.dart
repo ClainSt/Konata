@@ -12,20 +12,9 @@ void main() {
         final db = openTestScrapeDatabase();
         final scanner = db.repository;
         final user = StorageScrapeRepository(db.bundle);
-        const src = MediaSource(
-          id: 's',
-          kind: MediaSourceKind.local,
-          label: '原来源',
-          location: 'D:/模拟',
-        );
+        const src = MediaSource(id: 's', kind: MediaSourceKind.local, label: '原来源', location: 'D:/模拟');
         const work = Work(id: 'a', title: '原作品');
-        const ep = Episode(
-          id: 'e',
-          workId: 'a',
-          seasonNumber: 1,
-          episodeNumber: 1,
-          title: '原集名',
-        );
+        const ep = Episode(id: 'e', workId: 'a', seasonNumber: 1, episodeNumber: 1, title: '原集名');
         const file = MediaVariant(
           id: 'v',
           workId: 'a',
@@ -99,15 +88,9 @@ void main() {
           expect(v.fileSize, rollback ? 100 : 200);
         }
         for (final k in [6, 7, 8]) {
-          expect(
-            (data[k] as List<Episode>).single.title,
-            rollback ? '原集名' : '新集名',
-          );
+          expect((data[k] as List<Episode>).single.title, rollback ? '原集名' : '新集名');
         }
-        for (final v in [
-          data[9] as MediaSource,
-          (data[10] as List<MediaSource>).single,
-        ]) {
+        for (final v in [data[9] as MediaSource, (data[10] as List<MediaSource>).single]) {
           expect(v.label, rollback ? '原来源' : '最新来源');
         }
         expect(data[11], rollback ? isEmpty : ['增加']);
@@ -133,11 +116,7 @@ void main() {
               .watchQuery<String>(
                 tables: const {'works'},
                 query: (db) {
-                  final value =
-                      db
-                              .select("SELECT title FROM works WHERE id='w'")
-                              .single['title']
-                          as String;
+                  final value = db.select("SELECT title FROM works WHERE id='w'").single['title'] as String;
                   reads.add(value);
                   return value;
                 },

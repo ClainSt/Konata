@@ -10,20 +10,14 @@ import 'package:material_ui/material_ui.dart';
 /// 使所有 [KonataAdaptiveBackdropBlur] 在缩放期间原地挂起离屏模糊、松手首帧无感恢复。
 class KonataWindowResizeScope extends InheritedWidget {
   /// 创建窗口实时缩放状态作用域。
-  const KonataWindowResizeScope({
-    super.key,
-    required this.resizingListenable,
-    required super.child,
-  });
+  const KonataWindowResizeScope({super.key, required this.resizingListenable, required super.child});
 
   /// 当前是否正处于实时拖拽窗口边框缩放状态。
   final ValueListenable<bool> resizingListenable;
 
   /// 查找祖先提供的缩放态通知器（未挂载作用域时返回 `null`）。
   static ValueListenable<bool>? maybeListenableOf(BuildContext context) {
-    return context
-        .dependOnInheritedWidgetOfExactType<KonataWindowResizeScope>()
-        ?.resizingListenable;
+    return context.dependOnInheritedWidgetOfExactType<KonataWindowResizeScope>()?.resizingListenable;
   }
 
   @override
@@ -85,9 +79,7 @@ class KonataAdaptiveBackdropBlur extends StatelessWidget {
     if (!enabled) {
       return child;
     }
-    final resizingListenable = KonataWindowResizeScope.maybeListenableOf(
-      context,
-    );
+    final resizingListenable = KonataWindowResizeScope.maybeListenableOf(context);
     if (resizingListenable == null) {
       return _buildFilter(context, active: true);
     }
@@ -95,20 +87,12 @@ class KonataAdaptiveBackdropBlur extends StatelessWidget {
       valueListenable: resizingListenable,
       child: child,
       builder: (context, resizing, stableChild) {
-        return _buildFilter(
-          context,
-          active: !resizing,
-          overrideChild: stableChild,
-        );
+        return _buildFilter(context, active: !resizing, overrideChild: stableChild);
       },
     );
   }
 
-  Widget _buildFilter(
-    BuildContext context, {
-    required bool active,
-    Widget? overrideChild,
-  }) {
+  Widget _buildFilter(BuildContext context, {required bool active, Widget? overrideChild}) {
     final targetChild = overrideChild ?? child;
     if (navigationRefraction) {
       return _DynamicHighlightLens(
@@ -121,11 +105,7 @@ class KonataAdaptiveBackdropBlur extends StatelessWidget {
       );
     }
     if (grouped && BackdropGroup.of(context) != null) {
-      return BackdropFilter.grouped(
-        filter: filter,
-        enabled: active,
-        child: targetChild,
-      );
+      return BackdropFilter.grouped(filter: filter, enabled: active, child: targetChild);
     }
     return BackdropFilter(filter: filter, enabled: active, child: targetChild);
   }
@@ -142,10 +122,7 @@ class KonataNavigationRefractionScope extends StatelessWidget {
   });
 
   /// 编译期折射全局开关，已完成多端验收并默认启用（仍保留 `--dart-define=KONATA_NAV_REFRACTION_PROTOTYPE=false` 回退）。
-  static const bool prototypeEnabled = bool.fromEnvironment(
-    'KONATA_NAV_REFRACTION_PROTOTYPE',
-    defaultValue: true,
-  );
+  static const bool prototypeEnabled = bool.fromEnvironment('KONATA_NAV_REFRACTION_PROTOTYPE', defaultValue: true);
 
   final bool enabled;
 
@@ -157,12 +134,7 @@ class KonataNavigationRefractionScope extends StatelessWidget {
 
   /// 查询祖先渲染域是否允许当前子树启用实时背层折射（无障碍/高对比/降动画/着色器不可用时返回 `false`）。
   static bool isOptedIn(BuildContext context) {
-    return context
-            .dependOnInheritedWidgetOfExactType<
-              _NavigationRefractionPolicyScope
-            >()
-            ?.allowed ??
-        false;
+    return context.dependOnInheritedWidgetOfExactType<_NavigationRefractionPolicyScope>()?.allowed ?? false;
   }
 
   static Future<ui.FragmentProgram?> _load() async {
@@ -193,9 +165,7 @@ class KonataNavigationRefractionScope extends StatelessWidget {
         initialData: allowed ? _resolvedProgram : null,
         future: allowed ? (_program ??= _load()) : null,
         builder: (context, snapshot) => _NavigationOpticsDomain(
-          program: allowed
-              ? (snapshot.data ?? _resolvedProgram)
-              : null,
+          program: allowed ? (snapshot.data ?? _resolvedProgram) : null,
           pixelRatio: ratio,
           demandActivated: demandActivated,
           child: child,
@@ -206,16 +176,12 @@ class KonataNavigationRefractionScope extends StatelessWidget {
 }
 
 class _NavigationRefractionPolicyScope extends InheritedWidget {
-  const _NavigationRefractionPolicyScope({
-    required this.allowed,
-    required super.child,
-  });
+  const _NavigationRefractionPolicyScope({required this.allowed, required super.child});
 
   final bool allowed;
 
   @override
-  bool updateShouldNotify(_NavigationRefractionPolicyScope oldWidget) =>
-      allowed != oldWidget.allowed;
+  bool updateShouldNotify(_NavigationRefractionPolicyScope oldWidget) => allowed != oldWidget.allowed;
 }
 
 class _NavigationOpticsDomain extends SingleChildRenderObjectWidget {
@@ -233,29 +199,19 @@ class _NavigationOpticsDomain extends SingleChildRenderObjectWidget {
       _RenderNavigationOpticsDomain(program, pixelRatio, demandActivated);
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) =>
-      (renderObject as _RenderNavigationOpticsDomain).update(
-        program,
-        pixelRatio,
-        demandActivated,
-      );
+      (renderObject as _RenderNavigationOpticsDomain).update(program, pixelRatio, demandActivated);
 }
 
-bool _opticsPixelAligned(double value) =>
-    value.isFinite && (value - value.roundToDouble()).abs() < .001;
+bool _opticsPixelAligned(double value) => value.isFinite && (value - value.roundToDouble()).abs() < .001;
 
 class _RenderNavigationOpticsDomain extends RenderClipRect {
-  _RenderNavigationOpticsDomain(
-    this.program,
-    this.dpr,
-    this.demandActivated,
-  ) : super(clipBehavior: Clip.none) {
+  _RenderNavigationOpticsDomain(this.program, this.dpr, this.demandActivated) : super(clipBehavior: Clip.none) {
     _sync();
   }
   ui.FragmentProgram? program;
   double dpr;
   bool demandActivated;
-  final Set<_RenderNavigationRefractionLens> _lenses =
-      <_RenderNavigationRefractionLens>{};
+  final Set<_RenderNavigationRefractionLens> _lenses = <_RenderNavigationRefractionLens>{};
 
   bool get active =>
       program != null &&
@@ -338,13 +294,7 @@ class _NavigationRefractionLens extends SingleChildRenderObjectWidget {
   final Offset highlightDir;
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderNavigationRefractionLens(
-        enabled,
-        fallback,
-        fallbackKey,
-        cornerRadius,
-        highlightDir,
-      );
+      _RenderNavigationRefractionLens(enabled, fallback, fallbackKey, cornerRadius, highlightDir);
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) =>
       (renderObject as _RenderNavigationRefractionLens).update(
@@ -356,14 +306,7 @@ class _NavigationRefractionLens extends SingleChildRenderObjectWidget {
       );
 }
 
-typedef _NavigationOpticsGeometry = (
-  ui.FragmentProgram,
-  Size,
-  Rect,
-  double,
-  double,
-  Offset,
-);
+typedef _NavigationOpticsGeometry = (ui.FragmentProgram, Size, Rect, double, double, Offset);
 
 class _RenderNavigationRefractionLens extends RenderProxyBox {
   _RenderNavigationRefractionLens(
@@ -446,30 +389,21 @@ class _RenderNavigationRefractionLens extends RenderProxyBox {
     RenderObject? ancestor = parent;
     while (ancestor != null && ancestor is! _RenderNavigationOpticsDomain) {
       // 剔除会独立开设离屏层或局部裁剪纹理坐标的祖先，保障采自同一渲染域的像素严格对齐。
-      if (ancestor is RenderBackdropFilter ||
-          ancestor is RenderShaderMask ||
-          ancestor is RenderAbstractViewport) {
+      if (ancestor is RenderBackdropFilter || ancestor is RenderShaderMask || ancestor is RenderAbstractViewport) {
         return null;
       }
-      if ((ancestor is RenderClipRect &&
-              ancestor.clipBehavior == Clip.antiAliasWithSaveLayer) ||
-          (ancestor is RenderClipRRect &&
-              ancestor.clipBehavior == Clip.antiAliasWithSaveLayer) ||
-          (ancestor is RenderClipOval &&
-              ancestor.clipBehavior == Clip.antiAliasWithSaveLayer) ||
-          (ancestor is RenderClipPath &&
-              ancestor.clipBehavior == Clip.antiAliasWithSaveLayer)) {
+      if ((ancestor is RenderClipRect && ancestor.clipBehavior == Clip.antiAliasWithSaveLayer) ||
+          (ancestor is RenderClipRRect && ancestor.clipBehavior == Clip.antiAliasWithSaveLayer) ||
+          (ancestor is RenderClipOval && ancestor.clipBehavior == Clip.antiAliasWithSaveLayer) ||
+          (ancestor is RenderClipPath && ancestor.clipBehavior == Clip.antiAliasWithSaveLayer)) {
         return null;
       }
-      if ((ancestor is RenderPhysicalModel &&
-              ancestor.clipBehavior != Clip.none) ||
-          (ancestor is RenderPhysicalShape &&
-              ancestor.clipBehavior != Clip.none)) {
+      if ((ancestor is RenderPhysicalModel && ancestor.clipBehavior != Clip.none) ||
+          (ancestor is RenderPhysicalShape && ancestor.clipBehavior != Clip.none)) {
         return null;
       }
       if ((ancestor is RenderOpacity && ancestor.opacity < 0.999) ||
-          (ancestor is RenderAnimatedOpacity &&
-              ancestor.opacity.value < 0.999)) {
+          (ancestor is RenderAnimatedOpacity && ancestor.opacity.value < 0.999)) {
         return null;
       }
       ancestor = ancestor.parent;
@@ -482,9 +416,7 @@ class _RenderNavigationRefractionLens extends RenderProxyBox {
     while (boundaryCheck != null && !identical(boundaryCheck, ancestor)) {
       if (boundaryCheck.isRepaintBoundary) {
         if (boundaryCheck is! RenderBox || !boundaryCheck.hasSize) return null;
-        final offsetToDomain = MatrixUtils.getAsTranslation(
-          boundaryCheck.getTransformTo(ancestor),
-        );
+        final offsetToDomain = MatrixUtils.getAsTranslation(boundaryCheck.getTransformTo(ancestor));
         if (offsetToDomain == null ||
             offsetToDomain.dx.abs() > 0.01 ||
             offsetToDomain.dy.abs() > 0.01 ||
@@ -505,14 +437,7 @@ class _RenderNavigationRefractionLens extends RenderProxyBox {
         rect.bottom > ancestor.size.height) {
       return null;
     }
-    return (
-      ancestor.program!,
-      ancestor.size,
-      rect,
-      ancestor.dpr,
-      _cornerRadius,
-      _highlightDir,
-    );
+    return (ancestor.program!, ancestor.size, rect, ancestor.dpr, _cornerRadius, _highlightDir);
   }
 
   void _retire() {
@@ -532,8 +457,7 @@ class _RenderNavigationRefractionLens extends RenderProxyBox {
     }
     if (_cached == geometry) return _filter;
     _retire();
-    final (program, scopeSize, rect, dpr, cornerRadius, highlightDir) =
-        geometry;
+    final (program, scopeSize, rect, dpr, cornerRadius, highlightDir) = geometry;
     ui.FragmentShader? shader;
     try {
       shader = program.fragmentShader();
@@ -633,9 +557,7 @@ class _DynamicHighlightLensState extends State<_DynamicHighlightLens> {
   Widget build(BuildContext context) {
     final disableMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final activeTracking = widget.enabled && !disableMotion;
-    final effectiveDir = activeTracking
-        ? (_hoverHighlightDir ?? widget.baseHighlightDir)
-        : widget.baseHighlightDir;
+    final effectiveDir = activeTracking ? (_hoverHighlightDir ?? widget.baseHighlightDir) : widget.baseHighlightDir;
 
     return _NavigationRefractionLens(
       enabled: widget.enabled,
@@ -649,10 +571,7 @@ class _DynamicHighlightLensState extends State<_DynamicHighlightLens> {
               onHover: (event) {
                 final box = context.findRenderObject() as RenderBox?;
                 if (box == null || !box.hasSize) return;
-                final nextDir = _computeHighlightDir(
-                  event.localPosition,
-                  box.size,
-                );
+                final nextDir = _computeHighlightDir(event.localPosition, box.size);
                 final prev = _hoverHighlightDir;
                 if (prev == null || (nextDir - prev).distanceSquared >= 0.002) {
                   setState(() => _hoverHighlightDir = nextDir);

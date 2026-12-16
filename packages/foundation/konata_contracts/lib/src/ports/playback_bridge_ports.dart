@@ -98,10 +98,7 @@ abstract interface class PlaybackHostWindowPort {
   Future<void> setAlwaysOnTop(bool enable);
 
   /// 进入桌面置顶迷你窗口形态并指定目标尺寸（移动端忽略）。
-  Future<void> enterDesktopMiniWindow({
-    required double width,
-    required double height,
-  });
+  Future<void> enterDesktopMiniWindow({required double width, required double height});
 
   /// 退出桌面置顶迷你窗口形态并恢复主窗口几何尺寸。
   Future<void> exitDesktopMiniWindow();
@@ -119,10 +116,7 @@ abstract interface class DesktopAudioMiniWindowPort {
   Stream<void> get desktopAudioMiniBlur;
 
   /// 按音频小窗视觉形态和外层预留边距调整真实窗口裁剪。
-  Future<void> enterDesktopAudioMiniWindow({
-    required double width,
-    required double height,
-  });
+  Future<void> enterDesktopAudioMiniWindow({required double width, required double height});
 }
 
 /// 桌面小窗所吸附的屏幕工作区水平边缘。
@@ -152,10 +146,7 @@ final class NoopPlaybackHostWindowPort implements PlaybackHostWindowPort {
   Future<void> setAlwaysOnTop(bool enable) async {}
 
   @override
-  Future<void> enterDesktopMiniWindow({
-    required double width,
-    required double height,
-  }) async {}
+  Future<void> enterDesktopMiniWindow({required double width, required double height}) async {}
 
   @override
   Future<void> exitDesktopMiniWindow() async {}
@@ -170,11 +161,7 @@ final class NoopPlaybackHostWindowPort implements PlaybackHostWindowPort {
 /// Android 原生音频焦点管理抽象端口（纯 Dart 契约，由宿主按平台注入）。
 abstract interface class AndroidAudioFocusPort {
   /// 请求媒体播放音频焦点并绑定失去/闪避/恢复回调。
-  Future<bool> requestAudioFocus({
-    void Function()? onLoss,
-    void Function()? onDuck,
-    void Function()? onGain,
-  });
+  Future<bool> requestAudioFocus({void Function()? onLoss, void Function()? onDuck, void Function()? onGain});
 
   /// 释放已持有的音频焦点并清理监听回调。
   Future<void> abandonAudioFocus();
@@ -189,11 +176,8 @@ final class NoopAndroidAudioFocusPort implements AndroidAudioFocusPort {
   const NoopAndroidAudioFocusPort();
 
   @override
-  Future<bool> requestAudioFocus({
-    void Function()? onLoss,
-    void Function()? onDuck,
-    void Function()? onGain,
-  }) async => true;
+  Future<bool> requestAudioFocus({void Function()? onLoss, void Function()? onDuck, void Function()? onGain}) async =>
+      true;
 
   @override
   Future<void> abandonAudioFocus() async {}
@@ -265,15 +249,8 @@ final class AndroidPipState {
           other.sourceRect == sourceRect;
 
   @override
-  int get hashCode => Object.hash(
-    eligible,
-    isPlaying,
-    canPrevious,
-    canNext,
-    aspectNumerator,
-    aspectDenominator,
-    sourceRect,
-  );
+  int get hashCode =>
+      Object.hash(eligible, isPlaying, canPrevious, canNext, aspectNumerator, aspectDenominator, sourceRect);
 }
 
 /// Android 原生画中画通道抽象端口（纯 Dart 契约，隔离平台通道实现）。

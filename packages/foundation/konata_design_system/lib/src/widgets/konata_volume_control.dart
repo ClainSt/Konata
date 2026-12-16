@@ -50,8 +50,7 @@ class KonataVolumeControl extends StatefulWidget {
 }
 
 class _KonataVolumeControlState extends State<KonataVolumeControl> {
-  static const Duration _kAdjustIdleAutoHideDelay =
-      KonataPlaybackTokens.volumeAdjustIdleAutoHideDelay;
+  static const Duration _kAdjustIdleAutoHideDelay = KonataPlaybackTokens.volumeAdjustIdleAutoHideDelay;
   static const double _kPopoverClearanceBridgeHeight = 24.0;
 
   final LayerLink _layerLink = LayerLink();
@@ -92,8 +91,7 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
       return;
     }
 
-    if (widget.externalRevealPulse != oldWidget.externalRevealPulse &&
-        widget.allowPopover) {
+    if (widget.externalRevealPulse != oldWidget.externalRevealPulse && widget.allowPopover) {
       _hideTimer?.cancel();
       _adjustIdleTimer?.cancel();
       _showVolumeNumber = true;
@@ -158,13 +156,8 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
   }
 
   void _adjustVolumeByWheel(double dy) {
-    final stepPct =
-        (dy < 0
-                ? KonataPlaybackTokens.wheelVolumeStep
-                : -KonataPlaybackTokens.wheelVolumeStep)
-            .round();
-    final currentPct =
-        ((widget.isMuted ? 0.0 : widget.volume.clamp(0.0, 1.0)) * 100).round();
+    final stepPct = (dy < 0 ? KonataPlaybackTokens.wheelVolumeStep : -KonataPlaybackTokens.wheelVolumeStep).round();
+    final currentPct = ((widget.isMuted ? 0.0 : widget.volume.clamp(0.0, 1.0)) * 100).round();
     final nextPct = (currentPct + stepPct).clamp(0, 100);
     widget.onVolumeChanged(nextPct / 100.0);
     _markVolumeAdjusting(holdOpen: true);
@@ -176,12 +169,7 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
   }
 
   void _notifyPopupActiveState() {
-    final active =
-        _overlayController.isShowing ||
-        _anchorHovered ||
-        _popoverHovered ||
-        _isDragging ||
-        _wheelHoldOpen;
+    final active = _overlayController.isShowing || _anchorHovered || _popoverHovered || _isDragging || _wheelHoldOpen;
     if (_lastNotifiedPopupActive == active) return;
     _lastNotifiedPopupActive = active;
     widget.onPopupActiveChanged?.call(active);
@@ -202,11 +190,7 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
     }
     _hideTimer?.cancel();
     _hideTimer = Timer(KonataPlaybackTokens.volumePopoverDismissDelay, () {
-      if (!mounted ||
-          _anchorHovered ||
-          _popoverHovered ||
-          _isDragging ||
-          _wheelHoldOpen) {
+      if (!mounted || _anchorHovered || _popoverHovered || _isDragging || _wheelHoldOpen) {
         return;
       }
       _adjustIdleTimer?.cancel();
@@ -250,9 +234,7 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
     const topPad = KonataPlaybackTokens.volumePopoverVerticalPadding;
     const trackHeight = KonataPlaybackTokens.volumePopoverHeight - topPad * 2;
     const safeTrackHeight = trackHeight > 0 ? trackHeight : 1.0;
-    final percent =
-        ((1.0 - (dy - topPad) / safeTrackHeight).clamp(0.0, 1.0) * 100)
-            .roundToDouble();
+    final percent = ((1.0 - (dy - topPad) / safeTrackHeight).clamp(0.0, 1.0) * 100).roundToDouble();
     widget.onVolumeChanged((percent / 100.0).clamp(0.0, 1.0));
   }
 
@@ -268,8 +250,7 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
         ? KonataPlaybackTokens.volumeKnobDraggingSize
         : KonataPlaybackTokens.volumeKnobRestSize;
     const trackHeight =
-        KonataPlaybackTokens.volumePopoverHeight -
-        KonataPlaybackTokens.volumePopoverVerticalPadding * 2;
+        KonataPlaybackTokens.volumePopoverHeight - KonataPlaybackTokens.volumePopoverVerticalPadding * 2;
 
     return Positioned.fill(
       child: Align(
@@ -283,8 +264,7 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
           child: Material(
             type: MaterialType.transparency,
             child: Listener(
-              onPointerSignal: (event) =>
-                  KonataWheel.vertical(event, _adjustVolumeByWheel),
+              onPointerSignal: (event) => KonataWheel.vertical(event, _adjustVolumeByWheel),
               child: MouseRegion(
                 onEnter: (_) {
                   setState(() => _popoverHovered = true);
@@ -331,29 +311,20 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
                                   curve: Curves.easeOutCubic,
                                   child: _showVolumeNumber
                                       ? Padding(
-                                          padding: const EdgeInsets.only(
-                                            top: 10,
-                                            bottom: 2,
-                                          ),
+                                          padding: const EdgeInsets.only(top: 10, bottom: 2),
                                           child: SizedBox(
-                                            width: KonataPlaybackTokens
-                                                .volumePopoverWidth,
+                                            width: KonataPlaybackTokens.volumePopoverWidth,
                                             child: Text(
                                               '$displayPct',
-                                              key: const ValueKey(
-                                                'konata_volume_popover_number',
-                                              ),
+                                              key: const ValueKey('konata_volume_popover_number'),
                                               textAlign: TextAlign.center,
                                               maxLines: 1,
                                               softWrap: false,
                                               style: TextStyle(
                                                 color: p.textPrimary,
-                                                fontSize: KonataTheme
-                                                    .fontSizeCaptionXs,
+                                                fontSize: KonataTheme.fontSizeCaptionXs,
                                                 fontWeight: FontWeight.w700,
-                                                fontFeatures:
-                                                    KonataPlaybackTokens
-                                                        .tabularNumbers,
+                                                fontFeatures: KonataPlaybackTokens.tabularNumbers,
                                                 height: 1.1,
                                                 decoration: TextDecoration.none,
                                               ),
@@ -363,47 +334,29 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
                                       : const SizedBox.shrink(),
                                 ),
                                 MouseRegion(
-                                  cursor: _isDragging
-                                      ? SystemMouseCursors.grabbing
-                                      : SystemMouseCursors.click,
+                                  cursor: _isDragging ? SystemMouseCursors.grabbing : SystemMouseCursors.click,
                                   child: RawGestureDetector(
                                     behavior: HitTestBehavior.opaque,
                                     gestures: {
                                       VerticalDragGestureRecognizer:
-                                          GestureRecognizerFactoryWithHandlers<
-                                            VerticalDragGestureRecognizer
-                                          >(
+                                          GestureRecognizerFactoryWithHandlers<VerticalDragGestureRecognizer>(
                                             () => VerticalDragGestureRecognizer()
-                                              ..dragStartBehavior =
-                                                  DragStartBehavior.down
-                                              ..gestureSettings =
-                                                  const DeviceGestureSettings(
-                                                    touchSlop: 1.0,
-                                                  ),
+                                              ..dragStartBehavior = DragStartBehavior.down
+                                              ..gestureSettings = const DeviceGestureSettings(touchSlop: 1.0),
                                             (instance) {
                                               instance
-                                                ..dragStartBehavior =
-                                                    DragStartBehavior.down
-                                                ..gestureSettings =
-                                                    const DeviceGestureSettings(
-                                                      touchSlop: 1.0,
-                                                    )
+                                                ..dragStartBehavior = DragStartBehavior.down
+                                                ..gestureSettings = const DeviceGestureSettings(touchSlop: 1.0)
                                                 ..onDown = (d) {
                                                   _setDragging(true);
-                                                  _updateFromPopoverDy(
-                                                    d.localPosition.dy,
-                                                  );
+                                                  _updateFromPopoverDy(d.localPosition.dy);
                                                 }
                                                 ..onStart = (d) {
                                                   _setDragging(true);
-                                                  _updateFromPopoverDy(
-                                                    d.localPosition.dy,
-                                                  );
+                                                  _updateFromPopoverDy(d.localPosition.dy);
                                                 }
                                                 ..onUpdate = (d) {
-                                                  _updateFromPopoverDy(
-                                                    d.localPosition.dy,
-                                                  );
+                                                  _updateFromPopoverDy(d.localPosition.dy);
                                                 }
                                                 ..onEnd = (_) {
                                                   _finishDrag();
@@ -411,42 +364,29 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
                                                 ..onCancel = _finishDrag;
                                             },
                                           ),
-                                      TapGestureRecognizer:
-                                          GestureRecognizerFactoryWithHandlers<
-                                            TapGestureRecognizer
-                                          >(
-                                            () => TapGestureRecognizer()
-                                              ..gestureSettings =
-                                                  const DeviceGestureSettings(
-                                                    touchSlop: 1.0,
-                                                  ),
-                                            (instance) {
-                                              instance
-                                                ..gestureSettings =
-                                                    const DeviceGestureSettings(
-                                                      touchSlop: 1.0,
-                                                    )
-                                                ..onTapDown = (d) {
-                                                  _setDragging(true);
-                                                  _updateFromPopoverDy(
-                                                    d.localPosition.dy,
-                                                  );
-                                                }
-                                                ..onTapUp = (_) {
-                                                  _finishDrag();
-                                                }
-                                                ..onTapCancel = _finishDrag;
-                                            },
-                                          ),
+                                      TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+                                        () =>
+                                            TapGestureRecognizer()
+                                              ..gestureSettings = const DeviceGestureSettings(touchSlop: 1.0),
+                                        (instance) {
+                                          instance
+                                            ..gestureSettings = const DeviceGestureSettings(touchSlop: 1.0)
+                                            ..onTapDown = (d) {
+                                              _setDragging(true);
+                                              _updateFromPopoverDy(d.localPosition.dy);
+                                            }
+                                            ..onTapUp = (_) {
+                                              _finishDrag();
+                                            }
+                                            ..onTapCancel = _finishDrag;
+                                        },
+                                      ),
                                     },
                                     child: Container(
-                                      width: KonataPlaybackTokens
-                                          .volumePopoverWidth,
-                                      height: KonataPlaybackTokens
-                                          .volumePopoverHeight,
+                                      width: KonataPlaybackTokens.volumePopoverWidth,
+                                      height: KonataPlaybackTokens.volumePopoverHeight,
                                       padding: const EdgeInsets.symmetric(
-                                        vertical: KonataPlaybackTokens
-                                            .volumePopoverVerticalPadding,
+                                        vertical: KonataPlaybackTokens.volumePopoverVerticalPadding,
                                       ),
                                       child: Center(
                                         child: Stack(
@@ -458,35 +398,24 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
                                               height: trackHeight,
                                               decoration: BoxDecoration(
                                                 color: trackColor,
-                                                borderRadius: KonataTheme
-                                                    .borderRadiusPill,
+                                                borderRadius: KonataTheme.borderRadiusPill,
                                               ),
                                             ),
                                             Container(
                                               width: 4,
-                                              height: (trackHeight * effective)
-                                                  .clamp(0.0, trackHeight),
+                                              height: (trackHeight * effective).clamp(0.0, trackHeight),
                                               decoration: BoxDecoration(
                                                 color: activeColor,
-                                                borderRadius: KonataTheme
-                                                    .borderRadiusPill,
+                                                borderRadius: KonataTheme.borderRadiusPill,
                                               ),
                                             ),
                                             Positioned(
-                                              bottom:
-                                                  (trackHeight * effective -
-                                                          knobSize / 2)
-                                                      .clamp(
-                                                        0.0,
-                                                        (trackHeight - knobSize)
-                                                            .clamp(
-                                                              0.0,
-                                                              trackHeight,
-                                                            ),
-                                                      ),
+                                              bottom: (trackHeight * effective - knobSize / 2).clamp(
+                                                0.0,
+                                                (trackHeight - knobSize).clamp(0.0, trackHeight),
+                                              ),
                                               child: AnimatedContainer(
-                                                duration: KonataPlaybackTokens
-                                                    .volumeKnobMotionDuration,
+                                                duration: KonataPlaybackTokens.volumeKnobMotionDuration,
                                                 width: knobSize,
                                                 height: knobSize,
                                                 decoration: BoxDecoration(
@@ -494,11 +423,7 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
                                                   shape: BoxShape.circle,
                                                   boxShadow: [
                                                     BoxShadow(
-                                                      color: KonataTheme
-                                                          .pureBlack
-                                                          .withValues(
-                                                            alpha: 0.28,
-                                                          ),
+                                                      color: KonataTheme.pureBlack.withValues(alpha: 0.28),
                                                       blurRadius: 4,
                                                     ),
                                                   ],
@@ -540,8 +465,7 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
 
     final touch = KonataAdaptiveTokens.isAndroid;
     final pill = Listener(
-      onPointerSignal: (event) =>
-          KonataWheel.vertical(event, _adjustVolumeByWheel),
+      onPointerSignal: (event) => KonataWheel.vertical(event, _adjustVolumeByWheel),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: touch
@@ -568,9 +492,7 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
               _markVolumeAdjusting();
             }
           },
-          onLongPress: touch
-              ? () => _markVolumeAdjusting(holdOpen: true)
-              : null,
+          onLongPress: touch ? () => _markVolumeAdjusting(holdOpen: true) : null,
           child: SizedBox(
             width: touch ? KonataAdaptiveTokens.touchTarget : null,
             height: touch ? KonataAdaptiveTokens.touchTarget : null,
@@ -584,11 +506,7 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
                       : Colors.transparent,
                   borderRadius: KonataTheme.borderRadiusPill,
                 ),
-                child: Icon(
-                  _resolveVolumeIcon(effective),
-                  size: touch ? 19 : 17,
-                  color: primary,
-                ),
+                child: Icon(_resolveVolumeIcon(effective), size: touch ? 19 : 17, color: primary),
               ),
             ),
           ),
@@ -602,11 +520,7 @@ class _KonataVolumeControlState extends State<KonataVolumeControl> {
 
     return CompositedTransformTarget(
       link: _layerLink,
-      child: OverlayPortal(
-        controller: _overlayController,
-        overlayChildBuilder: _buildPopover,
-        child: pill,
-      ),
+      child: OverlayPortal(controller: _overlayController, overlayChildBuilder: _buildPopover, child: pill),
     );
   }
 }

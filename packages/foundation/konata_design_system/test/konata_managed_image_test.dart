@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -6,15 +7,16 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
+// 每个图像测试都拿到独立的透明单像素图片字节。
+Uint8List _transparentPng() =>
+    base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==');
+
 void main() {
   testWidgets('同地址不同图像版本重新读取，迟到版本不能覆盖当前结果', (tester) async {
     final cache = KonataSmartCoverAlignmentCache();
     final requests = <Object?, Completer<Uint8List?>>{};
-    Future<Uint8List?> load(
-      String url, {
-      required int targetWidth,
-      Object? variantKey,
-    }) => requests.putIfAbsent(variantKey, Completer<Uint8List?>.new).future;
+    Future<Uint8List?> load(String url, {required int targetWidth, Object? variantKey}) =>
+        requests.putIfAbsent(variantKey, Completer<Uint8List?>.new).future;
     Alignment? shown;
     Widget cover(int version) => KonataCoverAlignmentBuilder(
       url: 'fixture-cover',
@@ -43,11 +45,7 @@ void main() {
   testWidgets('取景回退策略变化不能复用另一种策略的在途结果', (tester) async {
     final cache = KonataSmartCoverAlignmentCache();
     final pending = <Completer<Uint8List?>>[];
-    Future<Uint8List?> load(
-      String url, {
-      required int targetWidth,
-      Object? variantKey,
-    }) {
+    Future<Uint8List?> load(String url, {required int targetWidth, Object? variantKey}) {
       final next = Completer<Uint8List?>();
       pending.add(next);
       return next.future;
@@ -88,40 +86,24 @@ void main() {
       picture.dispose();
       final data = (await image.toByteData(format: ui.ImageByteFormat.png))!;
       image.dispose();
-      final bytes = data.buffer.asUint8List(
-        data.offsetInBytes,
-        data.lengthInBytes,
-      );
-      Future<Uint8List?> load(
-        String url, {
-        required int targetWidth,
-        Object? variantKey,
-      }) => url == 'fixture-old' ? pending.future : Future.value(null);
-      Widget cover(
-        String url,
-        double aspect,
-        KonataSmartCoverAlignmentCache cache,
-      ) => KonataCoverAlignmentBuilder(
+      final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      Future<Uint8List?> load(String url, {required int targetWidth, Object? variantKey}) =>
+          url == 'fixture-old' ? pending.future : Future.value(null);
+      Widget cover(String url, double aspect, KonataSmartCoverAlignmentCache cache) => KonataCoverAlignmentBuilder(
         url: url,
         cache: cache,
         targetAspectRatio: aspect,
         loader: load,
         builder: (_, _) => const SizedBox.shrink(),
       );
-      final oldKey = KonataSmartCoverFraming.managedCacheKey(
-        url: 'fixture-old',
-        targetAspectRatio: 0.5,
-      );
+      final oldKey = KonataSmartCoverFraming.managedCacheKey(url: 'fixture-old', targetAspectRatio: 0.5);
       await tester.pumpWidget(cover('fixture-old', 0.5, oldCache));
       final oldResult = oldCache.deduplicate(oldKey, () async {
         throw StateError('旧请求未登记');
       });
       await tester.pumpWidget(cover('fixture-new', 1.0, newCache));
       pending.complete(bytes);
-      expect(
-        await oldResult.timeout(const Duration(seconds: 5)),
-        Alignment.center,
-      );
+      expect(await oldResult.timeout(const Duration(seconds: 5)), Alignment.center);
       expect(oldCache.peek(oldKey), Alignment.center);
       expect(newCache.peek(oldKey), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -154,11 +136,7 @@ void main() {
     expect(lru.get('背景'), isNull);
   });
   test('缩略图按总字节预算淘汰，命中刷新顺序及替换计费准确', () {
-    final lru = KonataThumbnailByteLru(
-      maxEntries: 4,
-      maxBytesPerEntry: 8,
-      maxTotalBytes: 10,
-    );
+    final lru = KonataThumbnailByteLru(maxEntries: 4, maxBytesPerEntry: 8, maxTotalBytes: 10);
     final a = Uint8List(4);
     final b = Uint8List(4);
     final c = Uint8List(4);
@@ -221,87 +199,10 @@ void main() {
   });
 
   testWidgets('首帧观察器在异步读取结束后释放自己的图像引用', (tester) async {
-    final bytes = Uint8List.fromList([
-      0x89,
-      0x50,
-      0x4E,
-      0x47,
-      0x0D,
-      0x0A,
-      0x1A,
-      0x0A,
-      0x00,
-      0x00,
-      0x00,
-      0x0D,
-      0x49,
-      0x48,
-      0x44,
-      0x52,
-      0x00,
-      0x00,
-      0x00,
-      0x01,
-      0x00,
-      0x00,
-      0x00,
-      0x01,
-      0x08,
-      0x06,
-      0x00,
-      0x00,
-      0x00,
-      0x1F,
-      0x15,
-      0xC4,
-      0x89,
-      0x00,
-      0x00,
-      0x00,
-      0x0A,
-      0x49,
-      0x44,
-      0x41,
-      0x54,
-      0x78,
-      0x9C,
-      0x63,
-      0x00,
-      0x01,
-      0x00,
-      0x00,
-      0x05,
-      0x00,
-      0x01,
-      0x0D,
-      0x0A,
-      0x2D,
-      0xB4,
-      0x00,
-      0x00,
-      0x00,
-      0x00,
-      0x49,
-      0x45,
-      0x4E,
-      0x44,
-      0xAE,
-      0x42,
-      0x60,
-      0x82,
-    ]);
+    final bytes = _transparentPng();
     final token = Object();
-    Future<Uint8List?> load(
-      String url, {
-      required int targetWidth,
-      Object? variantKey,
-    }) async => bytes;
-    final base = KonataManagedImageProvider(
-      'isolated-observer',
-      loader: load,
-      targetWidth: 1,
-      loaderToken: token,
-    );
+    Future<Uint8List?> load(String url, {required int targetWidth, Object? variantKey}) async => bytes;
+    final base = KonataManagedImageProvider('isolated-observer', loader: load, targetWidth: 1, loaderToken: token);
     final provider = ResizeImage(base, width: 1);
     late ImageStream stream;
     late ImageStreamListener keeper;
@@ -358,75 +259,7 @@ void main() {
   testWidgets('清理期间进行的缩略图加载仍可解码但不回填旧字节', (tester) async {
     await tester.runAsync(() async {
       final lru = KonataThumbnailByteLru();
-      final bytes = Uint8List.fromList([
-        0x89,
-        0x50,
-        0x4E,
-        0x47,
-        0x0D,
-        0x0A,
-        0x1A,
-        0x0A,
-        0x00,
-        0x00,
-        0x00,
-        0x0D,
-        0x49,
-        0x48,
-        0x44,
-        0x52,
-        0x00,
-        0x00,
-        0x00,
-        0x01,
-        0x00,
-        0x00,
-        0x00,
-        0x01,
-        0x08,
-        0x06,
-        0x00,
-        0x00,
-        0x00,
-        0x1F,
-        0x15,
-        0xC4,
-        0x89,
-        0x00,
-        0x00,
-        0x00,
-        0x0A,
-        0x49,
-        0x44,
-        0x41,
-        0x54,
-        0x78,
-        0x9C,
-        0x63,
-        0x00,
-        0x01,
-        0x00,
-        0x00,
-        0x05,
-        0x00,
-        0x01,
-        0x0D,
-        0x0A,
-        0x2D,
-        0xB4,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x49,
-        0x45,
-        0x4E,
-        0x44,
-        0xAE,
-        0x42,
-        0x60,
-        0x82,
-      ]);
+      final bytes = _transparentPng();
       final entered = Completer<void>();
       final release = Completer<Uint8List>();
       var calls = 0;
@@ -490,75 +323,7 @@ void main() {
       await tester.runAsync(() async {
         final lru = KonataThumbnailByteLru();
         final broken = Uint8List.fromList([0, 1, 2, 3]);
-        final valid = Uint8List.fromList([
-          0x89,
-          0x50,
-          0x4E,
-          0x47,
-          0x0D,
-          0x0A,
-          0x1A,
-          0x0A,
-          0x00,
-          0x00,
-          0x00,
-          0x0D,
-          0x49,
-          0x48,
-          0x44,
-          0x52,
-          0x00,
-          0x00,
-          0x00,
-          0x01,
-          0x00,
-          0x00,
-          0x00,
-          0x01,
-          0x08,
-          0x06,
-          0x00,
-          0x00,
-          0x00,
-          0x1F,
-          0x15,
-          0xC4,
-          0x89,
-          0x00,
-          0x00,
-          0x00,
-          0x0A,
-          0x49,
-          0x44,
-          0x41,
-          0x54,
-          0x78,
-          0x9C,
-          0x63,
-          0x00,
-          0x01,
-          0x00,
-          0x00,
-          0x05,
-          0x00,
-          0x01,
-          0x0D,
-          0x0A,
-          0x2D,
-          0xB4,
-          0x00,
-          0x00,
-          0x00,
-          0x00,
-          0x49,
-          0x45,
-          0x4E,
-          0x44,
-          0xAE,
-          0x42,
-          0x60,
-          0x82,
-        ]);
+        final valid = _transparentPng();
         var calls = 0;
         final base = KonataManagedImageProvider(
           'isolated-decode-$resized',
@@ -570,9 +335,7 @@ void main() {
           byteLru: lru,
           applyDecodeWidthCap: !resized,
         );
-        final ImageProvider provider = resized
-            ? ResizeImage(base, width: 1)
-            : base;
+        final ImageProvider provider = resized ? ResizeImage(base, width: 1) : base;
         final key = await base.obtainKey(ImageConfiguration.empty);
         final other = Uint8List.fromList([42]);
         lru.put('unrelated', other);
@@ -599,10 +362,7 @@ void main() {
         try {
           final error = await resolve();
           expect(error, isA<KonataManagedImageFailure>());
-          expect(
-            (error as KonataManagedImageFailure).kind,
-            KonataManagedImageFailureKind.decode,
-          );
+          expect((error as KonataManagedImageFailure).kind, KonataManagedImageFailureKind.decode);
           expect(error.fromMemoryCache, isFalse);
           await Future<void>.delayed(Duration.zero);
           expect(calls, 1);
@@ -619,10 +379,7 @@ void main() {
           lru.put(key, broken);
           final cachedError = await resolve();
           expect(cachedError, isA<KonataManagedImageFailure>());
-          expect(
-            (cachedError as KonataManagedImageFailure).kind,
-            KonataManagedImageFailureKind.decode,
-          );
+          expect((cachedError as KonataManagedImageFailure).kind, KonataManagedImageFailureKind.decode);
           expect(cachedError.fromMemoryCache, isTrue);
           expect(calls, 2, reason: '命中损坏内存字节时未调用加载器');
           expect(lru.get(key), isNull);

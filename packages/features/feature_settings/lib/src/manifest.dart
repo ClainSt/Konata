@@ -26,8 +26,7 @@ final FeatureManifest featureSettingsManifest = FeatureManifest(
       viewBuilder: (ctx) => SettingsPage(
         initialSectionId: ctx.arguments['initialSectionId'] as String?,
         deepLinkPulse: (ctx.arguments['deepLinkPulse'] as int?) ?? 0,
-        onDetailVisibilityChanged:
-            ctx.arguments['onDetailVisibilityChanged'] as ValueChanged<bool>?,
+        onDetailVisibilityChanged: ctx.arguments['onDetailVisibilityChanged'] as ValueChanged<bool>?,
       ),
     ),
   ],

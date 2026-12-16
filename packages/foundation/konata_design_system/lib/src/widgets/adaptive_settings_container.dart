@@ -75,12 +75,10 @@ class AdaptiveSettingsContainer<T> extends StatefulWidget {
   final int deepLinkPulse;
 
   @override
-  State<AdaptiveSettingsContainer<T>> createState() =>
-      _AdaptiveSettingsContainerState<T>();
+  State<AdaptiveSettingsContainer<T>> createState() => _AdaptiveSettingsContainerState<T>();
 }
 
-class _AdaptiveSettingsContainerState<T>
-    extends State<AdaptiveSettingsContainer<T>> {
+class _AdaptiveSettingsContainerState<T> extends State<AdaptiveSettingsContainer<T>> {
   bool _detailOpen = false;
   bool _compactLayout = false;
 
@@ -137,10 +135,7 @@ class _AdaptiveSettingsContainerState<T>
         children: <Widget>[KonataPageHeader(title: '设置')],
       );
     }
-    final selected = categories.firstWhere(
-      (c) => c.value == widget.selected,
-      orElse: () => categories.first,
-    );
+    final selected = categories.firstWhere((c) => c.value == widget.selected, orElse: () => categories.first);
     return LayoutBuilder(
       builder: (context, constraints) {
         _compactLayout = !_settingsCanUseColumns(context, constraints);
@@ -185,8 +180,7 @@ class _SettingsDetailRoute<T> extends StatefulWidget {
   final double fallbackBottomClearance;
 
   @override
-  State<_SettingsDetailRoute<T>> createState() =>
-      _SettingsDetailRouteState<T>();
+  State<_SettingsDetailRoute<T>> createState() => _SettingsDetailRouteState<T>();
 }
 
 class _SettingsDetailRouteState<T> extends State<_SettingsDetailRoute<T>> {
@@ -194,23 +188,15 @@ class _SettingsDetailRouteState<T> extends State<_SettingsDetailRoute<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final clearance =
-        KonataBottomClearanceScope.maybeOf(context) ??
-        widget.fallbackBottomClearance;
-    final category = widget.categories.firstWhere(
-      (c) => c.value == _selected,
-      orElse: () => widget.categories.first,
-    );
+    final clearance = KonataBottomClearanceScope.maybeOf(context) ?? widget.fallbackBottomClearance;
+    final category = widget.categories.firstWhere((c) => c.value == _selected, orElse: () => widget.categories.first);
 
     return Scaffold(
-      backgroundColor: context.palette.isDark
-          ? KonataTheme.cinemaObsidian
-          : KonataTheme.themePreviewLightCanvas,
+      backgroundColor: context.palette.isDark ? KonataTheme.cinemaObsidian : KonataTheme.themePreviewLightCanvas,
       body: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          if (KonataAdaptiveTokens.isAndroid)
-            const Positioned.fill(child: KonataAmbientShellBackdrop()),
+          if (KonataAdaptiveTokens.isAndroid) const Positioned.fill(child: KonataAmbientShellBackdrop()),
           SafeArea(
             child: Column(
               children: <Widget>[
@@ -227,23 +213,14 @@ class _SettingsDetailRouteState<T> extends State<_SettingsDetailRoute<T>> {
                           icon: const Icon(Icons.arrow_back_rounded),
                         ),
                       ),
-                      Expanded(
-                        child: Text(
-                          category.title,
-                          style: KonataTheme.h2Style(context.palette),
-                        ),
-                      ),
+                      Expanded(child: Text(category.title, style: KonataTheme.h2Style(context.palette))),
                     ],
                   ),
                 ),
                 Expanded(
                   child: LayoutBuilder(
-                    builder: (context, constraints) =>
-                        !_settingsCanUseColumns(context, constraints)
-                        ? _SettingsPanel<T>(
-                            category: category,
-                            bottomClearance: clearance,
-                          )
+                    builder: (context, constraints) => !_settingsCanUseColumns(context, constraints)
+                        ? _SettingsPanel<T>(category: category, bottomClearance: clearance)
                         : _SettingsColumns<T>(
                             categories: widget.categories,
                             selected: category,
@@ -268,26 +245,15 @@ class _SettingsDetailRouteState<T> extends State<_SettingsDetailRoute<T>> {
 bool _settingsCanUseColumns(BuildContext context, BoxConstraints constraints) {
   final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
   final viewport = MediaQuery.sizeOf(context);
-  final space = KonataLayoutSpace.fromConstraints(
-    constraints,
-    fallback: viewport,
-  );
+  final space = KonataLayoutSpace.fromConstraints(constraints, fallback: viewport);
   final view = View.of(context);
   final ime = view.viewInsets.bottom / view.devicePixelRatio;
   // 父级 Scaffold 已消费的键盘高度不再存在于局部 MediaQuery 中。
-  final consumedIme = (ime - MediaQuery.viewInsetsOf(context).bottom).clamp(
-    0.0,
-    ime,
-  );
-  final stableHeight = (space.size.height + consumedIme).clamp(
-    0.0,
-    viewport.height,
-  );
-  return KonataLayoutSpace(Size(space.size.width, stableHeight)).fits(
-    minHeight: 420,
-    minWidth:
-        KonataAdaptiveTokens.settingsRailWidth + 360 * scale.clamp(1.0, 2.0),
-  );
+  final consumedIme = (ime - MediaQuery.viewInsetsOf(context).bottom).clamp(0.0, ime);
+  final stableHeight = (space.size.height + consumedIme).clamp(0.0, viewport.height);
+  return KonataLayoutSpace(
+    Size(space.size.width, stableHeight),
+  ).fits(minHeight: 420, minWidth: KonataAdaptiveTokens.settingsRailWidth + 360 * scale.clamp(1.0, 2.0));
 }
 
 class _SettingsColumns<T> extends StatelessWidget {
@@ -306,10 +272,7 @@ class _SettingsColumns<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final scale = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
-        1.0,
-        2.0,
-      );
+      final scale = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 2.0);
       // 分类栏可随净宽展开，始终为设置面板预留分栏阈值要求的宽度。
       final available = constraints.maxWidth - 360 * scale;
       final width = (constraints.maxWidth * 0.32).clamp(
@@ -329,10 +292,7 @@ class _SettingsColumns<T> extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: _SettingsPanel<T>(
-              category: selected,
-              bottomClearance: bottomClearance,
-            ),
+            child: _SettingsPanel<T>(category: selected, bottomClearance: bottomClearance),
           ),
         ],
       );
@@ -380,30 +340,20 @@ class _SettingsCategoriesState<T> extends State<_SettingsCategories<T>> {
         children: widget.categories
             .map((c) {
               // 窄屏入口打开独立页面，不表示当前列表中有选中的面板。
-              final selected =
-                  !widget.opensDetailRoute && c.value == widget.selected;
+              final selected = !widget.opensDetailRoute && c.value == widget.selected;
               return DecoratedBox(
                 decoration: BoxDecoration(
                   color: selected ? null : Colors.transparent,
                   gradient: selected
-                      ? KonataTheme.opticalSheenGradient(
-                          context.palette,
-                          baseColor: context.palette.softFill,
-                        )
+                      ? KonataTheme.opticalSheenGradient(context.palette, baseColor: context.palette.softFill)
                       : null,
-                  borderRadius: BorderRadius.circular(
-                    KonataAdaptiveTokens.settingsRadius,
-                  ),
-                  border: selected
-                      ? Border.all(color: context.palette.hairline, width: 0.9)
-                      : null,
+                  borderRadius: BorderRadius.circular(KonataAdaptiveTokens.settingsRadius),
+                  border: selected ? Border.all(color: context.palette.hairline, width: 0.9) : null,
                 ),
                 child: Semantics(
                   selected: widget.opensDetailRoute ? null : selected,
                   button: true,
-                  hint: c.summary.isNotEmpty && c.summary != c.title
-                      ? c.summary
-                      : null,
+                  hint: c.summary.isNotEmpty && c.summary != c.title ? c.summary : null,
                   child: KonataListTile(
                     key: ValueKey('settings_category_${c.value}'),
                     title: c.title,
@@ -412,10 +362,7 @@ class _SettingsCategoriesState<T> extends State<_SettingsCategories<T>> {
                     estimatedTrailingWidth: 24,
                     leading: Icon(c.icon, color: context.palette.textSecondary),
                     trailing: widget.opensDetailRoute
-                        ? Icon(
-                            Icons.chevron_right_rounded,
-                            color: context.palette.textSecondary,
-                          )
+                        ? Icon(Icons.chevron_right_rounded, color: context.palette.textSecondary)
                         : null,
                     onTap: () => widget.onTap(c),
                   ),
@@ -444,8 +391,7 @@ class _SettingsPanelState<T> extends State<_SettingsPanel<T>> {
   @override
   void didUpdateWidget(covariant _SettingsPanel<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.category.value != widget.category.value &&
-        _scroll.hasClients) {
+    if (oldWidget.category.value != widget.category.value && _scroll.hasClients) {
       _scroll.jumpTo(0);
     }
   }
@@ -462,13 +408,8 @@ class _SettingsPanelState<T> extends State<_SettingsPanel<T>> {
     balancedHorizontalInset: KonataAdaptiveTokens.horizontalInset,
     builder: (_, controller) => SingleChildScrollView(
       controller: controller,
-      padding: EdgeInsets.only(
-        bottom: KonataAdaptiveTokens.settingsGap + widget.bottomClearance,
-      ),
-      child: KeyedSubtree(
-        key: ValueKey<T>(widget.category.value),
-        child: widget.category.panel(context),
-      ),
+      padding: EdgeInsets.only(bottom: KonataAdaptiveTokens.settingsGap + widget.bottomClearance),
+      child: KeyedSubtree(key: ValueKey<T>(widget.category.value), child: widget.category.panel(context)),
     ),
   );
 }

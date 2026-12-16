@@ -1,10 +1,7 @@
 part of 'scrape_rules.dart';
 
 /// 当 `WorkMatcher` 未显式定季（如单文件显式 `{tmdb-N}` 绑定）时，回退使用 `WorkSeason.resolve` 定季。
-int? fallbackResolveSeason({
-  required GroupedWorkFolder folder,
-  required TmdbWorkDetail detail,
-}) {
+int? fallbackResolveSeason({required GroupedWorkFolder folder, required TmdbWorkDetail detail}) {
   if (detail.mediaType != TmdbMediaType.tv || detail.seasons.isEmpty) {
     return null;
   }
@@ -33,14 +30,7 @@ int? fallbackResolveSeason({
 /// - 单季独播年份与 Bangumi 年份协同确定；
 /// - 合并多季于 TMDB 单季的派生子作品（如 `OVA`/Split-cour/Season 0/重制版）优先使用 Bangumi 独立封面，
 ///   同时始终返回 `bangumiPosterPath` 与 TMDB 封面以便用户在详情页自由切换。
-({
-  String title,
-  int? year,
-  String? posterPath,
-  String? posterFallback,
-  String? bangumiPosterPath,
-  String? overview,
-})
+({String title, int? year, String? posterPath, String? posterFallback, String? bangumiPosterPath, String? overview})
 resolveSeasonPresentation({
   required GroupedWorkFolder folder,
   TmdbWorkDetail? detail,
@@ -67,11 +57,8 @@ resolveSeasonPresentation({
 
   final summary = matchedSeason == null
       ? null
-      : detail.seasons
-            .where((s) => s.seasonNumber == matchedSeason)
-            .firstOrNull;
-  final seasonPoster =
-      _nonEmpty(seasonDetail?.posterPath) ?? _nonEmpty(summary?.posterPath);
+      : detail.seasons.where((s) => s.seasonNumber == matchedSeason).firstOrNull;
+  final seasonPoster = _nonEmpty(seasonDetail?.posterPath) ?? _nonEmpty(summary?.posterPath);
   final effectiveTmdbPoster = ArtworkRanker.resolveEffectiveTmdbPoster(
     detail: detail,
     seasonDetail: seasonDetail,
@@ -87,46 +74,27 @@ resolveSeasonPresentation({
 
   final specificSubWork =
       bgmMatchCand != null &&
-      _isSpecificSubWork(
-        inventory: inv,
-        tmdbPick: tmdbCandidate,
-        resolvedSeason: matchedSeason,
-        bgmPick: bgmMatchCand,
-      );
+      _isSpecificSubWork(inventory: inv, tmdbPick: tmdbCandidate, resolvedSeason: matchedSeason, bgmPick: bgmMatchCand);
   final bangumiSeasonIdentity = _useBangumiSeasonIdentity(
     inventory: inv,
     tmdbPick: tmdbCandidate,
     bgmPick: bgmMatchCand,
   );
   final regularCount = detail.seasons.where((s) => s.seasonNumber > 0).length;
-  final mergedSequelSubWork =
-      specificSubWork &&
-      regularCount <= 1 &&
-      detail.mediaType == TmdbMediaType.tv;
-  final lacksDistinctSeasonPoster =
-      seasonPoster == null || regularCount <= 1 || matchedSeason == 0;
+  final mergedSequelSubWork = specificSubWork && regularCount <= 1 && detail.mediaType == TmdbMediaType.tv;
+  final lacksDistinctSeasonPoster = seasonPoster == null || regularCount <= 1 || matchedSeason == 0;
   final preferBgmPoster =
       bgmPoster != null &&
       (matchedSeason == 0 ||
           bangumiSeasonIdentity ||
           tmdbPosterSuboptimal ||
-          (specificSubWork &&
-              detail.mediaType == TmdbMediaType.tv &&
-              lacksDistinctSeasonPoster));
+          (specificSubWork && detail.mediaType == TmdbMediaType.tv && lacksDistinctSeasonPoster));
 
   final primaryPoster = preferBgmPoster ? bgmPoster : (tmdbPoster ?? bgmPoster);
-  final effectiveFallback = preferBgmPoster
-      ? tmdbPoster
-      : (posterFallback ?? bgmPoster);
+  final effectiveFallback = preferBgmPoster ? tmdbPoster : (posterFallback ?? bgmPoster);
 
-  final remasterIdentity = _isBangumiRemasterIdentity(
-    inv,
-    tmdbCandidate,
-    bgmMatchCand,
-  );
-  final seasonYear = matchedSeason == 0
-      ? null
-      : _parseYear(seasonDetail?.airDate ?? summary?.airDate);
+  final remasterIdentity = _isBangumiRemasterIdentity(inv, tmdbCandidate, bgmMatchCand);
+  final seasonYear = matchedSeason == 0 ? null : _parseYear(seasonDetail?.airDate ?? summary?.airDate);
   final resolvedYear = (remasterIdentity || mergedSequelSubWork)
       ? (bgmSubject?.year ?? seasonYear ?? detail.year ?? folder.year)
       : (seasonYear ?? bgmSubject?.year ?? detail.year ?? folder.year);
@@ -140,11 +108,9 @@ resolveSeasonPresentation({
     resolvedOverview = bgmOverview;
   } else if (seasonOverview != null) {
     resolvedOverview = seasonOverview;
-  } else if ((specificSubWork || bangumiSeasonIdentity) &&
-      bgmOverview != null) {
+  } else if ((specificSubWork || bangumiSeasonIdentity) && bgmOverview != null) {
     resolvedOverview = bgmOverview;
-  } else if (bgmOverview != null &&
-      (tmdbOverview == null || !_hasCjk(tmdbOverview))) {
+  } else if (bgmOverview != null && (tmdbOverview == null || !_hasCjk(tmdbOverview))) {
     resolvedOverview = bgmOverview;
   } else {
     resolvedOverview = tmdbOverview ?? bgmOverview;
@@ -182,11 +148,7 @@ Map<String, TmdbEpisodeDetail> mapSpecialEpisodes({
   if (extraVariants.isEmpty || seasonZeroEpisodes.isEmpty) return const {};
   final assets = [
     for (final v in extraVariants)
-      <String, Object?>{
-        'relative_path': v.relativePath,
-        'name': v.fileName,
-        'category': 'extra',
-      },
+      <String, Object?>{'relative_path': v.relativePath, 'name': v.fileName, 'category': 'extra'},
   ];
   final specials = [
     for (final ep in seasonZeroEpisodes)
@@ -209,9 +171,7 @@ Map<String, TmdbEpisodeDetail> mapSpecialEpisodes({
   );
   if (rawMap.isEmpty) return const {};
 
-  final epByNum = <int, TmdbEpisodeDetail>{
-    for (final ep in seasonZeroEpisodes) ep.episodeNumber: ep,
-  };
+  final epByNum = <int, TmdbEpisodeDetail>{for (final ep in seasonZeroEpisodes) ep.episodeNumber: ep};
   final out = <String, TmdbEpisodeDetail>{};
   for (final entry in rawMap.entries) {
     final numVal = int.tryParse('${entry.value['episode_number']}');
@@ -225,11 +185,7 @@ Map<String, TmdbEpisodeDetail> mapSpecialEpisodes({
 }
 
 /// 为当前 `GroupedWorkFolder` 计算正片内部未对齐的 `folderSeason -> tmdbSeason` 重映射表。
-Set<int> referencedSeasonsToFetch(
-  GroupedWorkFolder folder, {
-  int? matchedSeason,
-  TmdbWorkDetail? detail,
-}) {
+Set<int> referencedSeasonsToFetch(GroupedWorkFolder folder, {int? matchedSeason, TmdbWorkDetail? detail}) {
   final seasons = <int>{};
   if (matchedSeason != null && matchedSeason >= 0) {
     seasons.add(matchedSeason);
@@ -239,9 +195,7 @@ Set<int> referencedSeasonsToFetch(
     if (v.assetKind != AssetKind.video) continue;
     final slot = folder.slotAssignmentsByPath[v.relativePath];
     if (slot != null) {
-      if (slot.category == EpisodeCategory.main &&
-          slot.seasonNumber > 0 &&
-          matchedSeason != 0) {
+      if (slot.category == EpisodeCategory.main && slot.seasonNumber > 0 && matchedSeason != 0) {
         seasons.add(slot.seasonNumber);
       } else if (slot.category == EpisodeCategory.extra &&
           CloudMediaAssetPresentation.isSpecialMappingCandidate({
@@ -256,9 +210,7 @@ Set<int> referencedSeasonsToFetch(
   if (seasons.isEmpty) {
     seasons.add(folder.seasonHint ?? 1);
   }
-  final detailHasS0 =
-      detail?.seasons.any((s) => s.seasonNumber == 0 && s.episodeCount > 0) ??
-      true;
+  final detailHasS0 = detail?.seasons.any((s) => s.seasonNumber == 0 && s.episodeCount > 0) ?? true;
   if (hasSpecialCandidate && detailHasS0) {
     seasons.add(0);
   }
@@ -273,16 +225,12 @@ final RegExp _leadingSeasonPrefixPattern = RegExp(r'^第\s*\d+\s*季[\s:：\-—
 
 bool _isPreferredChineseTitle(String s) {
   final trimmed = s.trim();
-  return trimmed.isNotEmpty &&
-      _hasCjk(trimmed) &&
-      !_japaneseKanaPattern.hasMatch(trimmed);
+  return trimmed.isNotEmpty && _hasCjk(trimmed) && !_japaneseKanaPattern.hasMatch(trimmed);
 }
 
 bool _lacksChineseTitle(String s) {
   final trimmed = s.trim();
-  return trimmed.isEmpty ||
-      !_hasCjk(trimmed) ||
-      _japaneseKanaPattern.hasMatch(trimmed);
+  return trimmed.isEmpty || !_hasCjk(trimmed) || _japaneseKanaPattern.hasMatch(trimmed);
 }
 
 String _chooseDisplayTitle({
@@ -301,9 +249,7 @@ String _chooseDisplayTitle({
   final preferredBgmChinese = _isPreferredChineseTitle(bgmCnTitle)
       ? bgmCnTitle
       : (_isPreferredChineseTitle(bgmTitle) ? bgmTitle : '');
-  if (bangumiCandidate != null &&
-      bangumiCandidate.siblingIds.length >= 2 &&
-      folder.cleanTitle.trim().isNotEmpty) {
+  if (bangumiCandidate != null && bangumiCandidate.siblingIds.length >= 2 && folder.cleanTitle.trim().isNotEmpty) {
     return folder.cleanTitle.trim();
   }
   if (bangumiSeasonIdentity && bgmTitle.isNotEmpty) {
@@ -316,9 +262,7 @@ String _chooseDisplayTitle({
   // TMDB 缺少中文译名时会回退为日文假名原名或纯英文名；若 Bangumi 已具备有效中文名则优先采用中文名。
   if (_lacksChineseTitle(baseTitle) &&
       preferredBgmChinese.isNotEmpty &&
-      (detail.mediaType == TmdbMediaType.movie ||
-          matchedSeason == null ||
-          matchedSeason == 1)) {
+      (detail.mediaType == TmdbMediaType.movie || matchedSeason == null || matchedSeason == 1)) {
     baseTitle = preferredBgmChinese;
   }
   if (baseTitle.isEmpty) {
@@ -329,9 +273,7 @@ String _chooseDisplayTitle({
   }
 
   if (detail.mediaType != TmdbMediaType.tv || matchedSeason == null) {
-    if (bgmSubject == null &&
-        detail.mediaType == TmdbMediaType.tv &&
-        matchedSeason == null) {
+    if (bgmSubject == null && detail.mediaType == TmdbMediaType.tv && matchedSeason == null) {
       final normLocal = DirectoryAnalyzer.normalize(inv.title);
       final normTmdb = DirectoryAnalyzer.normalize(baseTitle);
       if (normTmdb.isNotEmpty &&
@@ -351,25 +293,16 @@ String _chooseDisplayTitle({
         .where((s) => s.trim().isNotEmpty)
         .lastOrNull;
     final isSpecialCollectionFolder =
-        DirectoryAnalyzer.extractSpecialCollectionTitle(folder.cleanTitle) !=
-            null ||
+        DirectoryAnalyzer.extractSpecialCollectionTitle(folder.cleanTitle) != null ||
         (rawFolderLeaf != null &&
-            DirectoryAnalyzer.extractSpecialCollectionTitle(
-                  DirectoryAnalyzer.cleanTitle(rawFolderLeaf),
-                ) !=
-                null);
+            DirectoryAnalyzer.extractSpecialCollectionTitle(DirectoryAnalyzer.cleanTitle(rawFolderLeaf)) != null);
     final bgmDuplicatesBase =
-        bgmTitle.isNotEmpty &&
-        DirectoryAnalyzer.normalize(bgmTitle) ==
-            DirectoryAnalyzer.normalize(baseTitle);
-    if (bgmTitle.isNotEmpty &&
-        !(isSpecialCollectionFolder && bgmDuplicatesBase)) {
+        bgmTitle.isNotEmpty && DirectoryAnalyzer.normalize(bgmTitle) == DirectoryAnalyzer.normalize(baseTitle);
+    if (bgmTitle.isNotEmpty && !(isSpecialCollectionFolder && bgmDuplicatesBase)) {
       return bgmTitle;
     }
     if (seasonName.isNotEmpty && !_genericSeasonName.hasMatch(seasonName)) {
-      return seasonName.contains(baseTitle)
-          ? seasonName
-          : '$baseTitle $seasonName';
+      return seasonName.contains(baseTitle) ? seasonName : '$baseTitle $seasonName';
     }
     if (isSpecialCollectionFolder) {
       return '$baseTitle 特别篇';
@@ -380,23 +313,17 @@ String _chooseDisplayTitle({
   if (matchedSeason > 1) {
     if (bgmTitle.isNotEmpty &&
         !_genericSeasonName.hasMatch(bgmTitle) &&
-        DirectoryAnalyzer.normalize(bgmTitle) !=
-            DirectoryAnalyzer.normalize(baseTitle)) {
+        DirectoryAnalyzer.normalize(bgmTitle) != DirectoryAnalyzer.normalize(baseTitle)) {
       return bgmTitle;
     }
     if (seasonName.isNotEmpty && !_genericSeasonName.hasMatch(seasonName)) {
-      final strippedSeasonName = seasonName
-          .replaceFirst(_leadingSeasonPrefixPattern, '')
-          .trim();
-      final effectiveSeasonName =
-          strippedSeasonName.isNotEmpty &&
-              !_genericSeasonName.hasMatch(strippedSeasonName)
+      final strippedSeasonName = seasonName.replaceFirst(_leadingSeasonPrefixPattern, '').trim();
+      final effectiveSeasonName = strippedSeasonName.isNotEmpty && !_genericSeasonName.hasMatch(strippedSeasonName)
           ? strippedSeasonName
           : seasonName;
       final normSeason = DirectoryAnalyzer.normalize(effectiveSeasonName);
       final normBase = DirectoryAnalyzer.normalize(baseTitle);
-      if (effectiveSeasonName.contains(baseTitle) ||
-          (normBase.isNotEmpty && normSeason.startsWith(normBase))) {
+      if (effectiveSeasonName.contains(baseTitle) || (normBase.isNotEmpty && normSeason.startsWith(normBase))) {
         return effectiveSeasonName;
       }
       return '$baseTitle $effectiveSeasonName';
@@ -416,11 +343,7 @@ String _chooseDisplayTitle({
   return baseTitle;
 }
 
-bool _isBangumiRemasterIdentity(
-  DirectoryInventory inventory,
-  MatchCandidate? tmdbPick,
-  MatchCandidate? bgmPick,
-) =>
+bool _isBangumiRemasterIdentity(DirectoryInventory inventory, MatchCandidate? tmdbPick, MatchCandidate? bgmPick) =>
     bgmPick != null &&
     _remasterPattern.hasMatch(inventory.title) &&
     _remasterPattern.hasMatch(bgmPick.title) &&
@@ -447,9 +370,7 @@ bool _useBangumiSeasonIdentity({
     return false;
   }
   final localToBgm = WorkMatcher.similarity(normLocal, normBgm);
-  final localToTmdb = normTmdb.isEmpty
-      ? 0.0
-      : WorkMatcher.similarity(normLocal, normTmdb);
+  final localToTmdb = normTmdb.isEmpty ? 0.0 : WorkMatcher.similarity(normLocal, normTmdb);
   return localToBgm >= 0.85 && localToBgm >= localToTmdb + 0.25;
 }
 
@@ -463,9 +384,7 @@ bool _isSpecificSubWork({
   final regular = tmdbPick.seasons.where((s) => s.number > 0).toList();
   var mergedSingleSeason = false;
   if (resolvedSeason != null && resolvedSeason > 0) {
-    final matched = regular
-        .where((s) => s.number == resolvedSeason)
-        .firstOrNull;
+    final matched = regular.where((s) => s.number == resolvedSeason).firstOrNull;
     mergedSingleSeason =
         regular.length <= 1 &&
         matched != null &&
@@ -487,16 +406,9 @@ bool _isSpecificSubWork({
     return false;
   }
   if (normBgm.startsWith(normTmdb) && normBgm.length >= normTmdb.length + 2) {
-    final suffix = bgmTitle.length > tmdbTitle.length
-        ? bgmTitle.substring(tmdbTitle.length).trim()
-        : '';
+    final suffix = bgmTitle.length > tmdbTitle.length ? bgmTitle.substring(tmdbTitle.length).trim() : '';
     if (suffix.isNotEmpty && _genericSeasonName.hasMatch(suffix)) {
-      final seqSeason =
-          DirectoryAnalyzer.splitSeasonSuffix(
-            bgmTitle,
-            isSeries: true,
-          ).season ??
-          inventory.season;
+      final seqSeason = DirectoryAnalyzer.splitSeasonSuffix(bgmTitle, isSeries: true).season ?? inventory.season;
       return mergedSingleSeason && (seqSeason ?? 0) >= 2;
     }
     return true;
@@ -504,8 +416,7 @@ bool _isSpecificSubWork({
   final normLocal = DirectoryAnalyzer.normalize(inventory.title);
   if (_hasCjk(bgmTitle) &&
       normLocal.length >= normTmdb.length + 2 &&
-      WorkMatcher.similarity(normLocal, normBgm) >
-          WorkMatcher.similarity(normLocal, normTmdb) + 0.15) {
+      WorkMatcher.similarity(normLocal, normBgm) > WorkMatcher.similarity(normLocal, normTmdb) + 0.15) {
     return true;
   }
   return false;

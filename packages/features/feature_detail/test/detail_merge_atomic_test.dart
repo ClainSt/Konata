@@ -13,26 +13,12 @@ void main() {
       final h = await DetailTestHarness.create();
       final repo = h.repository;
       await repo.upsertMediaSource(
-        MediaSource(
-          id: 's',
-          kind: MediaSourceKind.local,
-          label: '测试盘',
-          location: h.tempRoot.path,
-        ),
+        MediaSource(id: 's', kind: MediaSourceKind.local, label: '测试盘', location: h.tempRoot.path),
       );
       await repo.upsertWork(const Work(id: 'from', title: '源作品'));
-      await repo.upsertWork(
-        const Work(id: 'to', title: '目标作品', matchedSeason: 1),
-      );
+      await repo.upsertWork(const Work(id: 'to', title: '目标作品', matchedSeason: 1));
       for (final season in [1, 2]) {
-        await repo.upsertEpisode(
-          Episode(
-            id: 'a$season',
-            workId: 'from',
-            seasonNumber: season,
-            episodeNumber: 1,
-          ),
-        );
+        await repo.upsertEpisode(Episode(id: 'a$season', workId: 'from', seasonNumber: season, episodeNumber: 1));
         await repo.upsertMediaVariant(
           MediaVariant(
             id: 'v$season',
@@ -61,31 +47,16 @@ void main() {
         final result = await ctrl.mergeWorkIntoExisting(targetWorkId: 'to');
         expect(result.followUpComplete, isTrue);
         final eps = await repo.getEpisodesByWork('to');
-        expect(
-          eps.map((e) => (e.seasonNumber, e.episodeNumber)),
-          unorderedEquals([(1, 1), (2, 1)]),
-        );
+        expect(eps.map((e) => (e.seasonNumber, e.episodeNumber)), unorderedEquals([(1, 1), (2, 1)]));
       }
     });
   }
-  for (final mode in [
-    '优先预留合并集',
-    '目标季零',
-    '同一合并集',
-    '两个电影版本',
-    '旧编号已被改用',
-    '特典已占位',
-  ]) {
+  for (final mode in ['优先预留合并集', '目标季零', '同一合并集', '两个电影版本', '旧编号已被改用', '特典已占位']) {
     test('作品合并按现有映射和区间确定最终分集 $mode', () async {
       final h = await DetailTestHarness.create();
       final repo = h.repository;
       await repo.upsertMediaSource(
-        MediaSource(
-          id: 's',
-          kind: MediaSourceKind.local,
-          label: '测试盘',
-          location: h.tempRoot.path,
-        ),
+        MediaSource(id: 's', kind: MediaSourceKind.local, label: '测试盘', location: h.tempRoot.path),
       );
       await repo.upsertWork(const Work(id: 'from', title: '源作品'));
       final season = mode == '目标季零' ? 0 : 1;
@@ -94,9 +65,7 @@ void main() {
       final same = mode == '同一合并集';
       final oldId = mode == '旧编号已被改用';
       final extra = mode == '特典已占位';
-      final destId = oldId
-          ? ScrapeWorkPersister.deterministicId('to::main:1:1:')
-          : 'b';
+      final destId = oldId ? ScrapeWorkPersister.deterministicId('to::main:1:1:') : 'b';
       await repo.upsertWork(
         Work(
           id: 'to',
@@ -134,13 +103,7 @@ void main() {
       );
       if (reserve) {
         await insert(
-          const Episode(
-            id: 'a2',
-            workId: 'from',
-            seasonNumber: 1,
-            episodeNumber: 2,
-            episodeNumberEnd: 4,
-          ),
+          const Episode(id: 'a2', workId: 'from', seasonNumber: 1, episodeNumber: 2, episodeNumberEnd: 4),
           'v2',
         );
       }
@@ -166,9 +129,7 @@ void main() {
       final eps = await repo.getEpisodesByWork('to');
       final target = eps.singleWhere((e) => e.id == destId);
       expect(target.title, '保留标题');
-      final vids = {
-        for (final v in await repo.getVariantsByWork('to')) v.id: v.episodeId,
-      };
+      final vids = {for (final v in await repo.getVariantsByWork('to')) v.id: v.episodeId};
       expect(vids['v3'], destId);
       expect(
         eps,
@@ -200,17 +161,10 @@ void main() {
       final h = await DetailTestHarness.create();
       final repo = h.repository;
       await repo.upsertMediaSource(
-        MediaSource(
-          id: 's',
-          kind: MediaSourceKind.local,
-          label: '测试盘',
-          location: h.tempRoot.path,
-        ),
+        MediaSource(id: 's', kind: MediaSourceKind.local, label: '测试盘', location: h.tempRoot.path),
       );
       await repo.upsertWork(const Work(id: 'from', title: '源作品'));
-      await repo.upsertWork(
-        const Work(id: 'to', title: '目标作品', matchedSeason: 1),
-      );
+      await repo.upsertWork(const Work(id: 'to', title: '目标作品', matchedSeason: 1));
       final extra = mode == '特典多版本';
       final convert = mode == '特典转正片';
       final feature = mode == '正片多版本';
@@ -238,11 +192,7 @@ void main() {
           episodeNumberEnd: range ? 4 : null,
         ),
       );
-      for (final (id, w, ep) in [
-        ('v1', 'from', 'a'),
-        ('v2', 'from', 'a'),
-        ('v3', 'to', 'b'),
-      ]) {
+      for (final (id, w, ep) in [('v1', 'from', 'a'), ('v2', 'from', 'a'), ('v3', 'to', 'b')]) {
         await repo.upsertMediaVariant(
           MediaVariant(
             id: id,
@@ -255,10 +205,7 @@ void main() {
           ),
         );
       }
-      for (final (vid, w, ep, played) in [
-        ('v1', 'from', 'a', 67),
-        ('v3', 'to', 'b', 125),
-      ]) {
+      for (final (vid, w, ep, played) in [('v1', 'from', 'a', 67), ('v3', 'to', 'b', 125)]) {
         await repo.recordPlayback(
           PlaybackRecord(
             id: 'r_$vid',
@@ -290,19 +237,10 @@ void main() {
         expect(moved.episodeNumber, range ? 5 : 2);
       }
       final variants = await repo.getVariantsByWork('to');
-      expect(
-        variants.where((v) => v.id != 'v3').map((v) => v.episodeId).toSet(),
-        {moved.id},
-      );
+      expect(variants.where((v) => v.id != 'v3').map((v) => v.episodeId).toSet(), {moved.id});
       expect(variants.firstWhere((v) => v.id == 'v3').episodeId, 'b');
       final records = await repo.getPlaybacksByWork('to');
-      expect(
-        {
-          for (final record in records)
-            record.episodeId: record.positionSeconds,
-        },
-        {'b': 125, moved.id: 67},
-      );
+      expect({for (final record in records) record.episodeId: record.positionSeconds}, {'b': 125, moved.id: 67});
     });
   }
   for (final whole in [true, false]) {
@@ -320,22 +258,13 @@ void main() {
           ),
         );
         await repo.upsertWork(const Work(id: 'fixture_from', title: '源作品'));
-        await repo.upsertWork(
-          const Work(id: 'fixture_to', title: '目标作品', matchedSeason: 1),
-        );
+        await repo.upsertWork(const Work(id: 'fixture_to', title: '目标作品', matchedSeason: 1));
         final count = whole ? 2 : 3;
         for (var i = 1; i <= count; i++) {
           await repo.upsertEpisode(
-            Episode(
-              id: 'fixture_ep_$i',
-              workId: 'fixture_from',
-              seasonNumber: 1,
-              episodeNumber: i,
-              title: '第$i话',
-            ),
+            Episode(id: 'fixture_ep_$i', workId: 'fixture_from', seasonNumber: 1, episodeNumber: i, title: '第$i话'),
           );
-          final f = File('${harness.tempRoot.path}/$i.mkv')
-            ..writeAsBytesSync([i, 2, 3]);
+          final f = File('${harness.tempRoot.path}/$i.mkv')..writeAsBytesSync([i, 2, 3]);
           await repo.upsertMediaVariant(
             MediaVariant(
               id: 'fixture_var_$i',
@@ -389,29 +318,11 @@ void main() {
             reasons: ['title_exact'],
           ),
         ]);
-        final controller = harness.createController(
-          const WorkId.trusted('fixture_from'),
-        );
+        final controller = harness.createController(const WorkId.trusted('fixture_from'));
         final events = <LibraryWorkChangedEvent>[];
-        final sub = harness.domainEventBus.on<LibraryWorkChangedEvent>().listen(
-          events.add,
-        );
+        final sub = harness.domainEventBus.on<LibraryWorkChangedEvent>().listen(events.add);
         addTearDown(sub.cancel);
-        List<Map<String, Object?>> snapshot() => [
-          for (final table in ['works', 'episodes', 'media_variants'])
-            for (final row in db.library.engine.select(
-              'SELECT * FROM $table ORDER BY id',
-            ))
-              Map<String, Object?>.from(row),
-          for (final row in db.userState.engine.select(
-            'SELECT * FROM playback_records ORDER BY id',
-          ))
-            Map<String, Object?>.from(row),
-          for (final row in db.cache.engine.select(
-            'SELECT * FROM scrape_candidates ORDER BY work_id, rank',
-          ))
-            Map<String, Object?>.from(row),
-        ];
+        final snapshot = harness.snapshotWorkRelations;
         Future<WorkMergeOutcome> merge() => whole
             ? controller.mergeWorkIntoExisting(targetWorkId: 'fixture_to')
             : controller.moveVariantsToExistingWork(
@@ -425,12 +336,7 @@ void main() {
         WHEN NEW.id = 'fixture_var_2' AND NEW.work_id = 'fixture_to'
         BEGIN SELECT RAISE(ABORT, '注入详情归属写入失败'); END;
       """);
-        await expectLater(
-          merge(),
-          throwsA(
-            predicate((error) => error.toString().contains('注入详情归属写入失败')),
-          ),
-        );
+        await expectLater(merge(), throwsA(predicate((error) => error.toString().contains('注入详情归属写入失败'))));
         await Future<void>.delayed(Duration.zero);
         expect(snapshot(), before);
         expect(events, isEmpty);
@@ -441,21 +347,14 @@ void main() {
           WHEN NEW.id = 'fixture_from' AND NEW.deleted_at_ms IS NOT NULL
           BEGIN SELECT RAISE(ABORT, '注入详情源墓碑失败'); END;
         """);
-          await expectLater(
-            merge(),
-            throwsA(
-              predicate((error) => error.toString().contains('注入详情源墓碑失败')),
-            ),
-          );
+          await expectLater(merge(), throwsA(predicate((error) => error.toString().contains('注入详情源墓碑失败'))));
           await Future<void>.delayed(Duration.zero);
           expect(snapshot(), before);
           expect(events, isEmpty);
           db.library.engine.execute('DROP TRIGGER reject_detail_tombstone');
         }
         List<Map<String, Object?>> userSnapshot() => [
-          for (final row in db.userState.engine.select(
-            'SELECT * FROM playback_records ORDER BY id',
-          ))
+          for (final row in db.userState.engine.select('SELECT * FROM playback_records ORDER BY id'))
             Map<String, Object?>.from(row),
         ];
         final userBefore = userSnapshot();
@@ -468,17 +367,11 @@ void main() {
         }
         final result = await merge();
         expect(result.followUpComplete, !historyFailure);
-        expect(
-          result.followUpFailures.map((step) => step.name),
-          historyFailure ? ['playbackHistory'] : isEmpty,
-        );
+        expect(result.followUpFailures.map((step) => step.name), historyFailure ? ['playbackHistory'] : isEmpty);
         expect(result.movedVariantCount, 2);
         expect(result.sourceWorkDeleted, whole);
         expect(await repo.getVariantsByWork('fixture_to'), hasLength(2));
-        expect(
-          await repo.getVariantsByWork('fixture_from'),
-          hasLength(whole ? 0 : 1),
-        );
+        expect(await repo.getVariantsByWork('fixture_from'), hasLength(whole ? 0 : 1));
         final targetHistory = await repo.getPlaybacksByWork('fixture_to');
         if (historyFailure) {
           expect(targetHistory, isEmpty);
@@ -486,9 +379,7 @@ void main() {
           db.userState.engine.execute('DROP TRIGGER reject_history_transfer');
         } else {
           expect(targetHistory, hasLength(2));
-          final migrated = targetHistory.singleWhere(
-            (r) => r.variantId == 'fixture_var_1',
-          );
+          final migrated = targetHistory.singleWhere((r) => r.variantId == 'fixture_var_1');
           expect(migrated.positionSeconds, 67);
           expect(migrated.durationSeconds, 1441);
           expect(migrated.id, 'fixture_to::${migrated.episodeId}');
@@ -503,23 +394,13 @@ void main() {
         if (whole) {
           expect(await repo.getScrapeCandidates('fixture_from'), isEmpty);
         }
-        final sourceRow = db.library.works.findById(
-          const WorkId.trusted('fixture_from'),
-          includeDeleted: true,
-        );
+        final sourceRow = db.library.works.findById(const WorkId.trusted('fixture_from'), includeDeleted: true);
         expect(sourceRow, isNotNull);
         expect(sourceRow!.deletedAtMs, whole ? isNotNull : isNull);
         await Future<void>.delayed(Duration.zero);
-        expect(
-          events.map((event) => event.workId.value),
-          containsAll(['fixture_from', 'fixture_to']),
-        );
+        expect(events.map((event) => event.workId.value), containsAll(['fixture_from', 'fixture_to']));
         for (var i = 1; i <= count; i++) {
-          expect(File('${harness.tempRoot.path}/$i.mkv').readAsBytesSync(), [
-            i,
-            2,
-            3,
-          ]);
+          expect(File('${harness.tempRoot.path}/$i.mkv').readAsBytesSync(), [i, 2, 3]);
         }
       });
     }

@@ -35,25 +35,20 @@ final class _SourcesRuntime extends ConsumerStatefulWidget {
   ConsumerState<_SourcesRuntime> createState() => _SourcesRuntimeState();
 }
 
-final class _SourcesRuntimeState extends ConsumerState<_SourcesRuntime>
-    with WidgetsBindingObserver {
+final class _SourcesRuntimeState extends ConsumerState<_SourcesRuntime> with WidgetsBindingObserver {
   Timer? _startup;
 
   @override
   void initState() {
     super.initState();
-    if (!ref
-        .read(featureSourcesDependenciesProvider)
-        .autoStartOngoingWorksSync) {
+    if (!ref.read(featureSourcesDependenciesProvider).autoStartOngoingWorksSync) {
       return;
     }
     WidgetsBinding.instance.addObserver(this);
     _startup = Timer(const Duration(seconds: 5), _check);
   }
 
-  void _check() => unawaited(
-    ref.read(sourceScrapeControllerProvider).runOngoingWorksAutoSyncIfDue(),
-  );
+  void _check() => unawaited(ref.read(sourceScrapeControllerProvider).runOngoingWorksAutoSyncIfDue());
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {

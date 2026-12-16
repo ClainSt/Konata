@@ -59,8 +59,7 @@ class BangumiSubjectCandidate {
   final double? firstEpisodeSort;
 
   /// 首选展示标题（优先简体中文名）。
-  String get displayTitle =>
-      nameCn.trim().isNotEmpty ? nameCn.trim() : name.trim();
+  String get displayTitle => nameCn.trim().isNotEmpty ? nameCn.trim() : name.trim();
 
   /// 复制并补充最小正片起始话数。
   BangumiSubjectCandidate copyWith({double? firstEpisodeSort}) {
@@ -99,21 +98,14 @@ class BangumiSubjectCandidate {
       addAlias(a);
     }
     if (platform != null &&
-        RegExp(
-          r'剧场版|劇場版|映画|动画电影|movie|film',
-          caseSensitive: false,
-        ).hasMatch(platform!) &&
+        RegExp(r'剧场版|劇場版|映画|动画电影|movie|film', caseSensitive: false).hasMatch(platform!) &&
         displayTitle.isNotEmpty) {
       addAlias('$displayTitle 剧场版');
     }
 
     final effectiveIsSpecialFormat =
         isSpecialFormat ||
-        (platform != null &&
-            RegExp(
-              r'^(?:ova|oad)$',
-              caseSensitive: false,
-            ).hasMatch(platform!.trim()));
+        (platform != null && RegExp(r'^(?:ova|oad)$', caseSensitive: false).hasMatch(platform!.trim()));
 
     return MatchCandidate(
       provider: 'bangumi',
@@ -126,15 +118,7 @@ class BangumiSubjectCandidate {
       firstEpisodeSort: firstEpisodeSort,
       aliases: mergedAliases,
       seasons: totalEpisodes != null && totalEpisodes! > 0
-          ? [
-              SeasonInfo(
-                1,
-                totalEpisodes!,
-                year,
-                name: displayTitle,
-                airDate: airDate,
-              ),
-            ]
+          ? [SeasonInfo(1, totalEpisodes!, year, name: displayTitle, airDate: airDate)]
           : const [],
     );
   }
@@ -175,16 +159,9 @@ class BangumiEpisodeEntry {
   final String? airDate;
 
   /// 先登记本季的整数集号，再用跨季总序号补空位。小数特别篇不应挤占相邻正片。
-  static Map<int, BangumiEpisodeEntry> indexByNumber(
-    List<BangumiEpisodeEntry> entries,
-  ) {
+  static Map<int, BangumiEpisodeEntry> indexByNumber(List<BangumiEpisodeEntry> entries) {
     int? whole(double? number) =>
-        number != null &&
-            number.isFinite &&
-            number > 0 &&
-            number == number.truncateToDouble()
-        ? number.toInt()
-        : null;
+        number != null && number.isFinite && number > 0 && number == number.truncateToDouble() ? number.toInt() : null;
     final result = <int, BangumiEpisodeEntry>{};
     for (final item in entries) {
       final number = whole(item.ep);
@@ -199,8 +176,7 @@ class BangumiEpisodeEntry {
   }
 
   /// 首选集标题（优先中文）。
-  String get displayName =>
-      nameCn.trim().isNotEmpty ? nameCn.trim() : name.trim();
+  String get displayName => nameCn.trim().isNotEmpty ? nameCn.trim() : name.trim();
 }
 
 /// Bangumi 条目打分命中明细。
@@ -229,12 +205,7 @@ class ScoredBangumiCandidate {
 /// Bangumi 关联条目摘要（用于自动系列编组：前传 / 续集 / 剧场版 / 番外篇）。
 class BangumiRelatedSubject {
   /// 创建 Bangumi 关联条目实例。
-  const BangumiRelatedSubject({
-    required this.id,
-    required this.relation,
-    this.name = '',
-    this.nameCn = '',
-  });
+  const BangumiRelatedSubject({required this.id, required this.relation, this.name = '', this.nameCn = ''});
 
   /// 关联条目 ID。
   final int id;
@@ -249,6 +220,5 @@ class BangumiRelatedSubject {
   final String nameCn;
 
   /// 展示标题。
-  String get displayTitle =>
-      nameCn.trim().isNotEmpty ? nameCn.trim() : name.trim();
+  String get displayTitle => nameCn.trim().isNotEmpty ? nameCn.trim() : name.trim();
 }

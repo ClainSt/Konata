@@ -16,35 +16,15 @@ void main() {
       for (final rel in seasonTwoCases) {
         final groups = DirectoryGrouper.groupFiles(
           sourceId: 's1',
-          files: [
-            ScannedFileInput(
-              relativePath: rel,
-              fileName: '01.mkv',
-              fileSize: 1024,
-              assetKind: AssetKind.video,
-            ),
-          ],
+          files: [ScannedFileInput(relativePath: rel, fileName: '01.mkv', fileSize: 1024, assetKind: AssetKind.video)],
         );
         expect(groups.length, 1, reason: '路径 $rel 应折叠为 1 个作品组');
-        expect(
-          groups.first.seasonHint,
-          2,
-          reason: '路径 $rel 折叠后必须保留 seasonHint=2，不能落入第 1 季',
-        );
+        expect(groups.first.seasonHint, 2, reason: '路径 $rel 折叠后必须保留 seasonHint=2，不能落入第 1 季');
       }
 
       // 机体型号 Mk-II 绝不可误判为第 2 季
-      expect(
-        SeasonNumberParser.extractSeasonFromPath(
-          'Mobile Suit Zeta Gundam Mk-II/01.mkv',
-        ),
-        isNull,
-      );
-      expect(
-        SeasonNumberParser.splitSeasonSuffix('Mobile Suit Zeta Gundam Mk-II')
-            .seasonNumber,
-        isNull,
-      );
+      expect(SeasonNumberParser.extractSeasonFromPath('Mobile Suit Zeta Gundam Mk-II/01.mkv'), isNull);
+      expect(SeasonNumberParser.splitSeasonSuffix('Mobile Suit Zeta Gundam Mk-II').seasonNumber, isNull);
     });
 
     test('15 级集号正则、区间集、行首集号、无括号 Scene 规格与 12bit/HDR/DTS-HD/LPCM/FLACx2', () {
@@ -67,9 +47,7 @@ void main() {
       expect(rangeEp.episode, 1);
       expect(rangeEp.episodeEnd, 4);
 
-      final scene = BdripParser.parseFileName(
-        'Show.S02E07.2024.1080p.WEB-DL.H265.12bit.HDR.DTS-HD.mkv',
-      );
+      final scene = BdripParser.parseFileName('Show.S02E07.2024.1080p.WEB-DL.H265.12bit.HDR.DTS-HD.mkv');
       expect(scene.season, 2);
       expect(scene.episode, 7);
       expect(scene.resolution, '1080p');
@@ -104,17 +82,11 @@ void main() {
       expect(mvExtra.category, EpisodeCategory.extra);
       expect(mvExtra.extraType, ExtraKind.mv);
 
-      final opSubdir = BdripParser.parseFileName(
-        '01.mkv',
-        relativePath: 'Show/op/01.mkv',
-      );
+      final opSubdir = BdripParser.parseFileName('01.mkv', relativePath: 'Show/op/01.mkv');
       expect(opSubdir.category, EpisodeCategory.extra);
       expect(opSubdir.extraType, ExtraKind.ncop);
 
-      final edSubdir = BdripParser.parseFileName(
-        '01.mkv',
-        relativePath: 'Show/ed/01.mkv',
-      );
+      final edSubdir = BdripParser.parseFileName('01.mkv', relativePath: 'Show/ed/01.mkv');
       expect(edSubdir.category, EpisodeCategory.extra);
       expect(edSubdir.extraType, ExtraKind.nced);
 
@@ -122,13 +94,7 @@ void main() {
       final weakMainEp8 = BdripParser.parseFileName('Show 第08话 Special.mkv');
       expect(weakMainEp8.category, EpisodeCategory.extra);
       expect(weakMainEp8.isWeakExtra, isTrue);
-      expect(
-        shouldRestoreWeakExtraToMain(
-          weakMainEp8,
-          const {1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12},
-        ),
-        isTrue,
-      );
+      expect(shouldRestoreWeakExtraToMain(weakMainEp8, const {1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12}), isTrue);
     });
 
     test('WorkMatcher 季级集数/年份打分、2年容差与副标题冲突', () {
@@ -149,18 +115,8 @@ void main() {
         originalTitle: '呪術廻戦',
         year: 2020,
         seasons: [
-          TmdbSeasonSummary(
-            seasonNumber: 1,
-            name: '第 1 季',
-            episodeCount: 24,
-            airDate: '2020-10-03',
-          ),
-          TmdbSeasonSummary(
-            seasonNumber: 2,
-            name: '怀玉·玉折 / 涩谷事变',
-            episodeCount: 23,
-            airDate: '2023-07-06',
-          ),
+          TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 24, airDate: '2020-10-03'),
+          TmdbSeasonSummary(seasonNumber: 2, name: '怀玉·玉折 / 涩谷事变', episodeCount: 23, airDate: '2023-07-06'),
         ],
       );
 
@@ -170,35 +126,15 @@ void main() {
         title: '呪術廻戦：虚构副标题',
         originalTitle: '呪術廻戦',
         year: 2021,
-        seasons: [
-          TmdbSeasonSummary(
-            seasonNumber: 1,
-            name: '第 1 季',
-            episodeCount: 12,
-            airDate: '2021-01-01',
-          ),
-        ],
+        seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 12, airDate: '2021-01-01')],
       );
 
-      final decision = WorkMatcher.evaluate(
-        folder,
-        const [candidateWrongShow, candidateSeason2Match],
-      );
+      final decision = WorkMatcher.evaluate(folder, const [candidateWrongShow, candidateSeason2Match]);
       expect(decision.best?.detail.tmdbId, 95479);
-      expect(
-        decision.best?.reasons,
-        containsAll([
-          'season_year_match',
-          'season_episode_match',
-          'season_name_match',
-        ]),
-      );
+      expect(decision.best?.reasons, containsAll(['season_year_match', 'season_episode_match', 'season_name_match']));
 
       // 罗马音跨语言相似度（平假名そうそうのふりーれん vs 罗马音 Sousou no Frieren）
-      final romajiSim = TitleNormalizer.romajiKanaSimilarity(
-        'そうそうのふりーれん',
-        'Sousou no Frieren',
-      );
+      final romajiSim = TitleNormalizer.romajiKanaSimilarity('そうそうのふりーれん', 'Sousou no Frieren');
       expect(romajiSim, greaterThan(0.70));
 
       // 全量原因码中文映射校验，杜绝出现英文 snake_case 裸露

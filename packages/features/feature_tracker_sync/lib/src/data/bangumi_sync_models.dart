@@ -128,11 +128,7 @@ final class BangumiAuthException implements Exception {
 /// Bangumi 接口调用通用异常。
 final class BangumiApiException implements Exception {
   /// 创建接口异常实例。
-  const BangumiApiException({
-    required this.message,
-    this.statusCode,
-    this.retryable = true,
-  });
+  const BangumiApiException({required this.message, this.statusCode, this.retryable = true});
 
   /// HTTP 状态码，传输层失败时可为空。
   final int? statusCode;
@@ -144,19 +140,13 @@ final class BangumiApiException implements Exception {
   final bool retryable;
 
   @override
-  String toString() =>
-      'BangumiApiException($statusCode, retryable=$retryable): $message';
+  String toString() => 'BangumiApiException($statusCode, retryable=$retryable): $message';
 }
 
 /// 已验证的 Bangumi 用户资料摘要。
 final class BangumiUserProfile {
   /// 创建用户资料摘要。
-  const BangumiUserProfile({
-    required this.id,
-    required this.username,
-    required this.nickname,
-    this.avatarUrl,
-  });
+  const BangumiUserProfile({required this.id, required this.username, required this.nickname, this.avatarUrl});
 
   /// 用户数字编号。
   final int id;
@@ -243,17 +233,11 @@ final class BangumiSyncConfig {
   }) {
     return BangumiSyncConfig(
       enabled: enabled ?? this.enabled,
-      autoSyncOnEpisodeComplete:
-          autoSyncOnEpisodeComplete ?? this.autoSyncOnEpisodeComplete,
-      autoMarkCollectionCompleted:
-          autoMarkCollectionCompleted ?? this.autoMarkCollectionCompleted,
+      autoSyncOnEpisodeComplete: autoSyncOnEpisodeComplete ?? this.autoSyncOnEpisodeComplete,
+      autoMarkCollectionCompleted: autoMarkCollectionCompleted ?? this.autoMarkCollectionCompleted,
       syncMode: syncMode ?? this.syncMode,
-      verifiedProfile: clearVerifiedProfile
-          ? null
-          : (verifiedProfile ?? this.verifiedProfile),
-      lastFullSyncAtMs: clearLastFullSyncAt
-          ? null
-          : (lastFullSyncAtMs ?? this.lastFullSyncAtMs),
+      verifiedProfile: clearVerifiedProfile ? null : (verifiedProfile ?? this.verifiedProfile),
+      lastFullSyncAtMs: clearLastFullSyncAt ? null : (lastFullSyncAtMs ?? this.lastFullSyncAtMs),
     );
   }
 
@@ -273,9 +257,7 @@ final class BangumiSyncConfig {
       return const BangumiSyncConfig();
     }
     final lastMsRaw = raw['lastFullSyncAtMs'];
-    final lastMs = lastMsRaw is int
-        ? lastMsRaw
-        : int.tryParse(lastMsRaw?.toString() ?? '');
+    final lastMs = lastMsRaw is int ? lastMsRaw : int.tryParse(lastMsRaw?.toString() ?? '');
     return BangumiSyncConfig(
       enabled: raw['enabled'] is bool ? raw['enabled'] as bool : true,
       autoSyncOnEpisodeComplete: raw['autoSyncOnEpisodeComplete'] is bool
@@ -510,15 +492,10 @@ final class BangumiLocalEpisodes {
   BangumiLocalEpisodes(this.work, Iterable<EpisodeRecord> episodes)
     : main = episodes
           .where(
-            (ep) =>
-                !ep.isDeleted &&
-                ep.workId == work.id &&
-                ep.category == EpisodeCategory.main &&
-                ep.seasonNumber > 0,
+            (ep) => !ep.isDeleted && ep.workId == work.id && ep.category == EpisodeCategory.main && ep.seasonNumber > 0,
           )
           .toList() {
-    if (main.isNotEmpty &&
-        main.any((e) => e.seasonNumber != main.first.seasonNumber)) {
+    if (main.isNotEmpty && main.any((e) => e.seasonNumber != main.first.seasonNumber)) {
       main.removeWhere((ep) => ep.seasonNumber != work.matchedSeason);
     }
   }
@@ -530,10 +507,7 @@ final class BangumiLocalEpisodes {
   Set<int> _numbers(int remoteCount) {
     final numbers = <int>{};
     for (final episode in main) {
-      final start = BangumiEpisodeAligner.resolveMainEpisodeNumberForPush(
-        work: work,
-        episode: episode,
-      );
+      final start = BangumiEpisodeAligner.resolveMainEpisodeNumberForPush(work: work, episode: episode);
       if (start == null) continue;
       final last = episode.episodeNumberEnd ?? start;
       if (last < start) continue;
@@ -552,10 +526,7 @@ abstract final class BangumiEpisodeAligner {
   ///
   /// 规则：仅同步正片分集；第 0 季或特典不直接按正片集号推送，避免错配远端编号。
   /// 剧场版单正片在缺省集号时统一映射至第 1 集。
-  static int? resolveMainEpisodeNumberForPush({
-    required WorkRecord work,
-    required EpisodeRecord episode,
-  }) {
+  static int? resolveMainEpisodeNumberForPush({required WorkRecord work, required EpisodeRecord episode}) {
     if (episode.category != EpisodeCategory.main || episode.seasonNumber <= 0) {
       return null;
     }
@@ -574,14 +545,11 @@ abstract final class BangumiEpisodeAligner {
     BangumiLocalEpisodes? local,
   }) => _indexMain(_orderedMain(remoteEpisodes), local);
 
-  static List<BangumiRemoteEpisodeProgress> _orderedMain(
-    List<BangumiRemoteEpisodeProgress> episodes,
-  ) =>
-      episodes.where((ep) => ep.type == 0 && ep.episodeId > 0).toList()
-        ..sort((a, b) {
-          final order = a.sort.compareTo(b.sort);
-          return order != 0 ? order : a.episodeId.compareTo(b.episodeId);
-        });
+  static List<BangumiRemoteEpisodeProgress> _orderedMain(List<BangumiRemoteEpisodeProgress> episodes) =>
+      episodes.where((ep) => ep.type == 0 && ep.episodeId > 0).toList()..sort((a, b) {
+        final order = a.sort.compareTo(b.sort);
+        return order != 0 ? order : a.episodeId.compareTo(b.episodeId);
+      });
 
   static Map<int, BangumiRemoteEpisodeProgress> _indexMain(
     List<BangumiRemoteEpisodeProgress> main,
@@ -595,11 +563,7 @@ abstract final class BangumiEpisodeAligner {
     }
     // 常规单集全部命中本季编号时，无需再创建总号、区间和去重索引。
     if (local != null &&
-        local.main.every(
-          (e) =>
-              e.episodeNumberEnd == null &&
-              byEpisode.containsKey(e.episodeNumber),
-        )) {
+        local.main.every((e) => e.episodeNumberEnd == null && byEpisode.containsKey(e.episodeNumber))) {
       return byEpisode;
     }
     final bySort = <int, BangumiRemoteEpisodeProgress>{};
@@ -612,8 +576,7 @@ abstract final class BangumiEpisodeAligner {
     final preferSort =
         numbers != null &&
         bySort.length == main.length &&
-        bySort.keys.where(numbers.contains).length >
-            byEpisode.keys.where(numbers.contains).length;
+        bySort.keys.where(numbers.contains).length > byEpisode.keys.where(numbers.contains).length;
     final byNumber = preferSort ? bySort : byEpisode;
     final aliases = preferSort ? byEpisode : bySort;
     for (final entry in aliases.entries) {
@@ -622,8 +585,7 @@ abstract final class BangumiEpisodeAligner {
 
     // 只有连续的高位总集号才可推断分段顺序。例如 13、14 可映射到本季 1、2。
     // 遇到 1、3 等缺口时，绝不能按位置把 3 当作 2 推送或回写。
-    int? serial(BangumiRemoteEpisodeProgress item) =>
-        _wholeNumber(item.ep) ?? _wholeNumber(item.sort);
+    int? serial(BangumiRemoteEpisodeProgress item) => _wholeNumber(item.ep) ?? _wholeNumber(item.sort);
     final start = serial(main.first);
     var offsetSeason = start != null && start > main.length && main.length > 1;
     if (offsetSeason) {
@@ -637,26 +599,20 @@ abstract final class BangumiEpisodeAligner {
     for (var i = 0; i < main.length; i++) {
       if (byNumber.containsKey(i + 1)) continue;
       final remote = main[i];
-      final number =
-          _wholeNumber(remote.ep) ??
-          (remote.ep == 0 ? _wholeNumber(remote.sort) : null);
+      final number = _wholeNumber(remote.ep) ?? (remote.ep == 0 ? _wholeNumber(remote.sort) : null);
       // 两种编号都是小数的特别篇即使被来源标作正片，也不能按位置挤占下一话。
       if (serial(remote) == null && (remote.ep != 0 || remote.sort != 0)) {
         continue;
       }
       // 无有效集号或集号重复的旧数据才保留位置回退。
-      if (offsetSeason ||
-          number == null ||
-          byNumber[number]?.episodeId != remote.episodeId) {
+      if (offsetSeason || number == null || byNumber[number]?.episodeId != remote.episodeId) {
         byNumber[i + 1] = remote;
       }
     }
     if (numbers != null) {
       // 两种编号均存在于本地时，仅保留先选中的映射，避免同一远端进度覆盖两集。
       final used = <int>{};
-      byNumber.removeWhere(
-        (n, remote) => !numbers.contains(n) || !used.add(remote.episodeId),
-      );
+      byNumber.removeWhere((n, remote) => !numbers.contains(n) || !used.add(remote.episodeId));
     }
     return byNumber;
   }
@@ -668,11 +624,7 @@ abstract final class BangumiEpisodeAligner {
   ) => indexRemoteMainEpisodes(remoteEpisodes)[episodeNumber];
 
   /// 合并集必须完整对应多个不同的远端编号，不能把同一集的季内号和总号当成两集。
-  static int? firstMissingNumber(
-    Map<int, BangumiRemoteEpisodeProgress> byNumber,
-    int first,
-    int? end,
-  ) {
+  static int? firstMissingNumber(Map<int, BangumiRemoteEpisodeProgress> byNumber, int first, int? end) {
     if (first <= 0 || (end != null && end < first)) return first;
     if (end == null || end == first) {
       return byNumber.containsKey(first) ? null : first;
@@ -728,10 +680,7 @@ abstract final class BangumiEpisodeAligner {
     final pullEnabled = syncMode == BangumiSyncMode.autoCompleteAndPush;
     for (final localEp in localMain) {
       if (pendingCancellations.contains(localEp.id)) continue;
-      final first = resolveMainEpisodeNumberForPush(
-        work: work,
-        episode: localEp,
-      );
+      final first = resolveMainEpisodeNumberForPush(work: work, episode: localEp);
       if (first == null) continue;
       final last = localEp.episodeNumberEnd;
       if (firstMissingNumber(byNumber, first, last) != null) continue;
@@ -762,15 +711,9 @@ abstract final class BangumiEpisodeAligner {
 
     final allLocalDone =
         matched.length == localMain.length &&
-        localMain.every(
-          (ep) =>
-              completedLocalEpisodeIds.contains(ep.id) ||
-              pullSet.contains(ep.id),
-        );
+        localMain.every((ep) => completedLocalEpisodeIds.contains(ep.id) || pullSet.contains(ep.id));
     final allRemoteDone = remoteMain.every(
-      (ep) =>
-          ep.status == BangumiEpisodeWatchStatus.watched ||
-          pushSet.contains(ep.episodeId),
+      (ep) => ep.status == BangumiEpisodeWatchStatus.watched || pushSet.contains(ep.episodeId),
     );
 
     return BangumiAlignedEpisodePlan(

@@ -57,9 +57,7 @@ class ScrapeProgressBanner extends StatelessWidget {
         ScanProgressStatChip(label: '视频 ${phase.totalVideos}'),
       ],
       if (phase.totalWorks > 0 || !phase.isActive)
-        ScanProgressStatChip(
-          label: '作品 ${phase.processedWorks}/${phase.totalWorks}',
-        ),
+        ScanProgressStatChip(label: '作品 ${phase.processedWorks}/${phase.totalWorks}'),
       if (phase is ScrapeRunningPhase || !phase.isActive) ...[
         if (phase.performance != null && phase.processedWorks > 0)
           ScanProgressStatChip(
@@ -69,10 +67,7 @@ class ScrapeProgressBanner extends StatelessWidget {
             ),
           ),
         ScanProgressStatChip(label: '已匹配 ${phase.matchedWorks}'),
-        ScanProgressStatChip(
-          label: '待复核 ${phase.reviewWorks}',
-          badge: phase.reviewWorks > 0 ? p.warningBadge : null,
-        ),
+        ScanProgressStatChip(label: '待复核 ${phase.reviewWorks}', badge: phase.reviewWorks > 0 ? p.warningBadge : null),
         ScanProgressStatChip(label: '未识别 ${phase.unmatchedWorks}'),
       ],
     ];
@@ -102,10 +97,7 @@ class ScrapeProgressBanner extends StatelessWidget {
                           Text(
                             phase.sourceLabel,
                             key: const ValueKey('scan_result_source'),
-                            style: TextStyle(
-                              color: p.textSecondary,
-                              fontSize: KonataTypography.of(context).caption,
-                            ),
+                            style: TextStyle(color: p.textSecondary, fontSize: KonataTypography.of(context).caption),
                           ),
                         Text(
                           phase.statusLabel,
@@ -121,10 +113,7 @@ class ScrapeProgressBanner extends StatelessWidget {
                             phase.currentItemName,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: p.textSecondary,
-                              fontSize: KonataTypography.of(context).caption,
-                            ),
+                            style: TextStyle(color: p.textSecondary, fontSize: KonataTypography.of(context).caption),
                           ),
                       ],
                     ),
@@ -143,11 +132,7 @@ class ScrapeProgressBanner extends StatelessWidget {
             ClipRRect(
               borderRadius: KonataTheme.borderRadiusPill,
               child: LinearProgressIndicator(
-                value:
-                    phase.stage == ScrapeTaskStage.running &&
-                        phase.totalWorks > 0
-                    ? phase.progressRatio
-                    : null,
+                value: phase.stage == ScrapeTaskStage.running && phase.totalWorks > 0 ? phase.progressRatio : null,
                 minHeight: 3,
                 backgroundColor: p.progressTrack,
                 valueColor: AlwaysStoppedAnimation<Color>(p.progressFill),
@@ -156,12 +141,7 @@ class ScrapeProgressBanner extends StatelessWidget {
           ],
           if (stats.isNotEmpty) ...[
             const SizedBox(height: 8),
-            Wrap(
-              key: const ValueKey('scan_result_counts'),
-              spacing: 6,
-              runSpacing: 4,
-              children: stats,
-            ),
+            Wrap(key: const ValueKey('scan_result_counts'), spacing: 6, runSpacing: 4, children: stats),
           ],
           if (phase.errorMessage?.trim().isNotEmpty == true) ...[
             const SizedBox(height: 6),
@@ -178,12 +158,7 @@ class ScrapeProgressBanner extends StatelessWidget {
     );
   }
 
-  Widget _buildTerminalHeader(
-    BuildContext context,
-    KonataPalette p,
-    List<Widget> actions, {
-    required bool isFailed,
-  }) {
+  Widget _buildTerminalHeader(BuildContext context, KonataPalette p, List<Widget> actions, {required bool isFailed}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -191,10 +166,7 @@ class ScrapeProgressBanner extends StatelessWidget {
           Text(
             phase.sourceLabel,
             key: const ValueKey('scan_result_source'),
-            style: TextStyle(
-              color: p.textSecondary,
-              fontSize: KonataTypography.of(context).caption,
-            ),
+            style: TextStyle(color: p.textSecondary, fontSize: KonataTypography.of(context).caption),
           ),
           const SizedBox(height: 6),
         ],
@@ -223,12 +195,7 @@ class ScrapeProgressBanner extends StatelessWidget {
                   ),
                 ],
               ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: actions,
-              ),
+              Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: actions),
             ],
           ),
         ),
@@ -241,10 +208,7 @@ class ScrapeProgressBanner extends StatelessWidget {
       return SizedBox(
         width: 16,
         height: 16,
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation<Color>(p.progressFill),
-        ),
+        child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(p.progressFill)),
       );
     }
     return Icon(
@@ -287,16 +251,9 @@ class _BannerDismissButtonState extends State<_BannerDismissButton> {
       decoration: BoxDecoration(
         color: _hovered ? p.surfaceHover : p.softFill,
         shape: BoxShape.circle,
-        border: Border.all(
-          color: _hovered ? p.hoverBorder : p.hairline,
-          width: 1,
-        ),
+        border: Border.all(color: _hovered ? p.hoverBorder : p.hairline, width: 1),
       ),
-      child: Icon(
-        Icons.close_rounded,
-        size: 16,
-        color: _hovered ? p.textPrimary : p.textSecondary,
-      ),
+      child: Icon(Icons.close_rounded, size: 16, color: _hovered ? p.textPrimary : p.textSecondary),
     );
 
     final button = KonataAdaptiveTokens.isAndroid
@@ -315,11 +272,7 @@ class _BannerDismissButtonState extends State<_BannerDismissButton> {
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onPressed,
-          child: button,
-        ),
+        child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: widget.onPressed, child: button),
       ),
     );
   }

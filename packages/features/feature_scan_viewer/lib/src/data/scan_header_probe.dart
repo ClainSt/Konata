@@ -12,42 +12,35 @@ import 'scan_image_identity.dart';
 typedef ScanHeaderTarget = ({ScanImageIdentity image, MediaSourceView? source});
 
 /// 在同一后台线程内优先读缓存，仅允许直接路径回退到本地原图文件头。
-Future<Map<ScanImageIdentity, double>> probeScanHeaders(
-  String directory,
-  List<ScanHeaderTarget> targets,
-) => Isolate.run(() {
-  final result = <ScanImageIdentity, double>{};
-  final dir = Directory(directory);
-  final cacheExists = dir.existsSync();
-  for (final target in targets) {
-    final image = target.image;
-    final source = target.source;
-    double? ratio;
-    if (cacheExists) {
-      final cached = PhotosStorage.scanThumbnailIn(
-        dir,
-        variantId: image.id,
-        relativePath: image.relativePath,
-        fileSize: image.fileSize,
-        source: source,
-        remoteFileId: image.remoteFileId,
-        allowLegacyRead: true,
-      );
-      ratio = _readRatio(cached, 32);
-    }
-    if (ratio == null &&
-        source != null &&
-        MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
-      final path = LocalSourceGateway.resolveWithinRoot(
-        source.location,
-        image.relativePath,
-      );
-      if (path != null) ratio = _readRatio(File(path), 64 * 1024);
-    }
-    if (ratio != null) result[image] = ratio;
-  }
-  return result;
-});
+Future<Map<ScanImageIdentity, double>> probeScanHeaders(String directory, List<ScanHeaderTarget> targets) =>
+    Isolate.run(() {
+      final result = <ScanImageIdentity, double>{};
+      final dir = Directory(directory);
+      final cacheExists = dir.existsSync();
+      for (final target in targets) {
+        final image = target.image;
+        final source = target.source;
+        double? ratio;
+        if (cacheExists) {
+          final cached = PhotosStorage.scanThumbnailIn(
+            dir,
+            variantId: image.id,
+            relativePath: image.relativePath,
+            fileSize: image.fileSize,
+            source: source,
+            remoteFileId: image.remoteFileId,
+            allowLegacyRead: true,
+          );
+          ratio = _readRatio(cached, 32);
+        }
+        if (ratio == null && source != null && MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
+          final path = LocalSourceGateway.resolveWithinRoot(source.location, image.relativePath);
+          if (path != null) ratio = _readRatio(File(path), 64 * 1024);
+        }
+        if (ratio != null) result[image] = ratio;
+      }
+      return result;
+    });
 
 double? _readRatio(File file, int limit) {
   RandomAccessFile? handle;

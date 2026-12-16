@@ -45,10 +45,7 @@ enum VideoOutputPipelineMode {
   final String label;
 
   /// 按持久化键名或枚举名安全解析渲染后端（未知值回落默认 16-bit 共享纹理合成）。
-  static VideoOutputPipelineMode parse(
-    Object? raw, {
-    MpvPlatformProfileDelegate? delegate,
-  }) {
+  static VideoOutputPipelineMode parse(Object? raw, {MpvPlatformProfileDelegate? delegate}) {
     if (raw is String) {
       final normalized = delegate?.normalizeLegacyOutputModeKey(raw) ?? raw;
       for (final mode in values) {
@@ -79,9 +76,7 @@ abstract interface class MpvPlatformProfileDelegate {
   String normalizeLegacyOutputModeKey(String raw);
 
   /// 将桌面历史播放偏好 JSON 键无损迁移至跨端中立键名。
-  Map<Object?, Object?> normalizeLegacyPreferenceMap(
-    Map<Object?, Object?> raw,
-  );
+  Map<Object?, Object?> normalizeLegacyPreferenceMap(Map<Object?, Object?> raw);
 
   /// 识别桌面端硬件解码异常告警日志。
   bool isDesktopHardwareDecodeWarning(String lowerCaseMessage);
@@ -166,9 +161,7 @@ class PlaybackQualityConfig {
   static const Duration skipPillAutoFadeDuration = Duration(milliseconds: 4000);
 
   /// 自动连播下一集顶部轻提示显示时长（3 秒）。
-  static const Duration autoNextEpisodeToastDuration = Duration(
-    milliseconds: 3000,
-  );
+  static const Duration autoNextEpisodeToastDuration = Duration(milliseconds: 3000);
 
   final VideoQualityPreset preset;
   final VideoOutputPipelineMode outputPipelineMode;
@@ -216,11 +209,9 @@ class PlaybackQualityConfig {
       hardwareDecode: hardwareDecode ?? this.hardwareDecode,
       debandEnabled: debandEnabled ?? this.debandEnabled,
       demuxerMaxBytesMiB: demuxerMaxBytesMiB ?? this.demuxerMaxBytesMiB,
-      demuxerMaxBackBytesMiB:
-          demuxerMaxBackBytesMiB ?? this.demuxerMaxBackBytesMiB,
+      demuxerMaxBackBytesMiB: demuxerMaxBackBytesMiB ?? this.demuxerMaxBackBytesMiB,
       cacheSecs: cacheSecs ?? this.cacheSecs,
-      audioResamplerPrecision:
-          audioResamplerPrecision ?? this.audioResamplerPrecision,
+      audioResamplerPrecision: audioResamplerPrecision ?? this.audioResamplerPrecision,
       exclusiveAudioOutput: exclusiveAudioOutput ?? this.exclusiveAudioOutput,
       audioDevice: audioDevice ?? this.audioDevice,
       activeShaderPaths: activeShaderPaths ?? this.activeShaderPaths,

@@ -10,55 +10,29 @@ import 'package:test/test.dart';
 /// 仅评测匹配决策层准确度：若正确条目从未进入候选池，打分器至多维持未绑定。
 void main() {
   final fixture =
-      jsonDecode(
-            File(
-              'test/scraping_parity/fixtures/r7_scrape_benchmark.json',
-            ).readAsStringSync(),
-          )
+      jsonDecode(File('test/scraping_parity/fixtures/r7_scrape_benchmark.json').readAsStringSync())
           as Map<String, dynamic>;
   final works = (fixture['works'] as List).cast<Map<String, dynamic>>();
 
   test('r7 benchmark: locked accuracy and complete decision snapshot', () {
-    final stats = <String, Map<String, int>>{
-      'tmdb': {},
-      'bangumi': {},
-      'season': {},
-      'r7': {},
-    };
-    void count(String group, String key) =>
-        stats[group]!.update(key, (n) => n + 1, ifAbsent: () => 1);
+    final stats = <String, Map<String, int>>{'tmdb': {}, 'bangumi': {}, 'season': {}, 'r7': {}};
+    void count(String group, String key) => stats[group]!.update(key, (n) => n + 1, ifAbsent: () => 1);
     final failures = <String>[];
     // 单轮完整结果用于正确性锁定；多轮性能专项按阶段计划延后。
-    (
-      List<
-        (Map<String, dynamic>, DirectoryInventory, MatchResult, MatchResult)
-      >,
-      int,
-    )
-    runRound() {
+    (List<(Map<String, dynamic>, DirectoryInventory, MatchResult, MatchResult)>, int) runRound() {
       final clock = Stopwatch()..start();
-      final results =
-          <
-            (Map<String, dynamic>, DirectoryInventory, MatchResult, MatchResult)
-          >[];
+      final results = <(Map<String, dynamic>, DirectoryInventory, MatchResult, MatchResult)>[];
       for (final work in works) {
         final inventory = DirectoryAnalyzer.analyze(work['path'] as String, [
-          for (final file
-              in (work['files'] as List<Object?>).whereType<List<Object?>>())
+          for (final file in (work['files'] as List<Object?>).whereType<List<Object?>>())
             (path: file[0] as String, size: (file[1] as num?)?.toInt()),
         ]);
         List<MatchCandidate> candidates(String provider) => [
-          for (final row
-              in (work[provider] as List<Object?>)
-                  .whereType<Map<String, Object?>>())
+          for (final row in (work[provider] as List<Object?>).whereType<Map<String, Object?>>())
             MatchCandidate.fromJson(provider, row as Map<String, dynamic>),
         ];
         final bangumi = WorkMatcher.bangumi(inventory, candidates('bangumi'));
-        final tmdb = WorkMatcher.tmdb(
-          inventory,
-          candidates('tmdb'),
-          bangumi: bangumi,
-        );
+        final tmdb = WorkMatcher.tmdb(inventory, candidates('tmdb'), bangumi: bangumi);
         results.add((work, inventory, tmdb, bangumi));
       }
       clock.stop();
@@ -80,10 +54,7 @@ void main() {
           scored.reasons,
         ],
     ];
-    String digest(
-      List<(Map<String, dynamic>, DirectoryInventory, MatchResult, MatchResult)>
-      results,
-    ) {
+    String digest(List<(Map<String, dynamic>, DirectoryInventory, MatchResult, MatchResult)> results) {
       final snapshot = [
         for (final (work, inventory, tmdb, bangumi) in results)
           [
@@ -103,15 +74,7 @@ void main() {
             inventory.fileHints,
             [
               for (final item in inventory.main)
-                [
-                  item.key,
-                  item.title,
-                  item.episode,
-                  item.season,
-                  item.episodeEnd,
-                  item.files,
-                  item.titles,
-                ],
+                [item.key, item.title, item.episode, item.season, item.episodeEnd, item.files, item.titles],
             ],
             inventory.extras,
             matchSnapshot(tmdb),
@@ -125,11 +88,7 @@ void main() {
     final baselineDigest = digest(results);
     // 固定已验收的 182 部作品完整结果；算法变更须逐条复核后才可更新摘要。
     expect(works, hasLength(182));
-    expect(
-      baselineDigest,
-      'beaf0bacad314398d448c0ec519529194c7953ad50db9badaf593bbfa52226bd',
-      reason: '离线匹配结果偏离已锁定基线',
-    );
+    expect(baselineDigest, 'beaf0bacad314398d448c0ec519529194c7953ad50db9badaf593bbfa52226bd', reason: '离线匹配结果偏离已锁定基线');
     for (final (work, inventory, tmdb, bangumi) in results) {
       final expect = work['expect'] as Map<String, dynamic>;
       final r7 = work['r7'] as Map<String, dynamic>;
@@ -146,14 +105,13 @@ void main() {
             : 'anime:$want';
         final result = provider == 'tmdb' ? tmdb : bangumi;
         final got = result.candidate?.key;
-        final offered = (work[provider] as List<Object?>)
-            .whereType<Map<String, Object?>>()
-            .any((c) => '${c['type'] ?? 'anime'}:${c['id']}' == wantKey);
+        final offered = (work[provider] as List<Object?>).whereType<Map<String, Object?>>().any(
+          (c) => '${c['type'] ?? 'anime'}:${c['id']}' == wantKey,
+        );
         final r7Got = '${r7[provider] ?? ''}'.startsWith('confirmed')
             ? '${r7[provider]}'.split(':').skip(2).join(':')
             : null;
-        if (wantKey != null && r7Got == wantKey ||
-            wantKey == null && r7Got == null) {
+        if (wantKey != null && r7Got == wantKey || wantKey == null && r7Got == null) {
           count('r7', '$provider correct');
         } else if (r7Got != null) {
           count('r7', '$provider wrong');
@@ -175,10 +133,7 @@ void main() {
             '   want=$wantKey got=$got\n   $inventory\n   $result',
           );
         }
-        if (provider == 'tmdb' &&
-            got == wantKey &&
-            got != null &&
-            expect['season'] != null) {
+        if (provider == 'tmdb' && got == wantKey && got != null && expect['season'] != null) {
           final season = tmdb.season;
           count(
             'season',
@@ -189,9 +144,7 @@ void main() {
                 : 'WRONG',
           );
           if (season != null && season != expect['season']) {
-            failures.add(
-              'WRONG season ${work['path']} want=${expect['season']} got=$season\n   $tmdb',
-            );
+            failures.add('WRONG season ${work['path']} want=${expect['season']} got=$season\n   $tmdb');
           }
         }
       }
@@ -211,9 +164,7 @@ void main() {
   });
 
   DirectoryInventory inv(String folder, List<String> files) =>
-      DirectoryAnalyzer.analyze(folder, [
-        for (final f in files) (path: f, size: null),
-      ]);
+      DirectoryAnalyzer.analyze(folder, [for (final f in files) (path: f, size: null)]);
 
   test('1080p SDR and 2160p HDR encodes are one feature', () {
     final i = inv('机动战士高达 逆袭的夏亚 (1988) {tmdb-16157}', [
@@ -249,9 +200,7 @@ void main() {
   });
 
   test('a Sample folder has no main content', () {
-    final i = inv('圣斗士星矢 圣域传说/Sample', [
-      'Saint.Seiya.Legend.Of.Sanctuary.2014.1080p.BluRay.x264.DTS-WiKi.Sample.mkv',
-    ]);
+    final i = inv('圣斗士星矢 圣域传说/Sample', ['Saint.Seiya.Legend.Of.Sanctuary.2014.1080p.BluRay.x264.DTS-WiKi.Sample.mkv']);
     expect(i.shape, WorkShape.empty);
   });
 
@@ -290,11 +239,7 @@ void main() {
       title: '新妹魔王的契约者',
       year: 2015,
       aliases: ['Shinmai Maou no Testament', 'Shinmai Maou no Testament BURST'],
-      seasons: [
-        SeasonInfo(0, 13, 2015),
-        SeasonInfo(1, 12, 2015),
-        SeasonInfo(2, 10, 2015),
-      ],
+      seasons: [SeasonInfo(0, 13, 2015), SeasonInfo(1, 12, 2015), SeasonInfo(2, 10, 2015)],
     );
     final burst = inv('新妹魔王的契约者 BURST', [
       for (var e = 1; e <= 10; e++)
@@ -306,18 +251,11 @@ void main() {
   test('anthology folder is never bound to one movie', () {
     final i = inv('机动战士SD高达 (1988) {tmdb-508108}', [
       for (final part in ['Mk1', 'Mk2', 'Mk3', 'Mk4', 'Gaiden'])
-        for (var e = 1; e <= 3; e++)
-          '[Inka-Subs] Mobile Suit SD Gundam $part - Episode 0$e [1080p].mkv',
+        for (var e = 1; e <= 3; e++) '[Inka-Subs] Mobile Suit SD Gundam $part - Episode 0$e [1080p].mkv',
     ]);
     expect(i.shape, WorkShape.anthology);
     final result = WorkMatcher.tmdb(i, const [
-      MatchCandidate(
-        provider: 'tmdb',
-        id: 508108,
-        type: 'movie',
-        title: '机动战士SD高达',
-        year: 1988,
-      ),
+      MatchCandidate(provider: 'tmdb', id: 508108, type: 'movie', title: '机动战士SD高达', year: 1988),
     ]);
     expect(result.tier, MatchTier.none);
   });

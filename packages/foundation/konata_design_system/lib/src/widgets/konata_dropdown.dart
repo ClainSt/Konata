@@ -20,12 +20,7 @@ part 'konata_dropdown_overlay.dart';
 @immutable
 class KonataDropdownOption<T> {
   /// 创建一个下拉选项。
-  const KonataDropdownOption({
-    required this.value,
-    required this.label,
-    this.subtitle,
-    this.searchText,
-  });
+  const KonataDropdownOption({required this.value, required this.label, this.subtitle, this.searchText});
 
   /// 选项关联值。
   final T value;
@@ -145,30 +140,22 @@ mixin _KonataDropdownHostMixin<W extends StatefulWidget> on State<W> {
     final overlayBox = overlay.context.findRenderObject();
     if (overlayBox is! RenderBox || !overlayBox.hasSize) return;
     final triggerSize = renderBox.size;
-    final triggerOffset = renderBox.localToGlobal(
-      Offset.zero,
-      ancestor: overlayBox,
-    );
+    final triggerOffset = renderBox.localToGlobal(Offset.zero, ancestor: overlayBox);
     final view = MediaQueryData.fromView(View.of(context));
     // 系统切口和输入法取并集，再与根浮层实际绘制范围求交集。
     final safeWindow = Rect.fromLTRB(
       math.max(view.viewPadding.left, view.viewInsets.left),
       math.max(view.viewPadding.top, view.viewInsets.top),
       view.size.width - math.max(view.viewPadding.right, view.viewInsets.right),
-      view.size.height -
-          math.max(view.viewPadding.bottom, view.viewInsets.bottom),
+      view.size.height - math.max(view.viewPadding.bottom, view.viewInsets.bottom),
     );
     if (safeWindow.isEmpty) return;
     final safeViewport = (Offset.zero & overlayBox.size).intersect(
-      Rect.fromPoints(
-        overlayBox.globalToLocal(safeWindow.topLeft),
-        overlayBox.globalToLocal(safeWindow.bottomRight),
-      ),
+      Rect.fromPoints(overlayBox.globalToLocal(safeWindow.topLeft), overlayBox.globalToLocal(safeWindow.bottomRight)),
     );
     const viewportMargin = 12.0;
     const anchorGap = 6.0;
-    if (safeViewport.width <= 2 * viewportMargin ||
-        safeViewport.height <= 2 * viewportMargin) {
+    if (safeViewport.width <= 2 * viewportMargin || safeViewport.height <= 2 * viewportMargin) {
       return;
     }
     final maxViewportWidth = safeViewport.width - 2 * viewportMargin;
@@ -176,46 +163,25 @@ mixin _KonataDropdownHostMixin<W extends StatefulWidget> on State<W> {
       maxViewportWidth,
       clampExplicitWidth && menuWidth != null
           ? menuWidth
-          : math.max(
-              menuWidth ?? triggerSize.width,
-              math.min(minMenuWidth, maxViewportWidth),
-            ),
+          : math.max(menuWidth ?? triggerSize.width, math.min(minMenuWidth, maxViewportWidth)),
     );
     final safeTop = safeViewport.top + viewportMargin;
     final safeBottom = safeViewport.bottom - viewportMargin;
     final belowTop = triggerOffset.dy + triggerSize.height + anchorGap;
     final aboveBottom = triggerOffset.dy - anchorGap;
-    final spaceBelow = belowTop >= safeTop
-        ? math.max(0.0, safeBottom - belowTop)
-        : 0.0;
-    final spaceAbove = aboveBottom <= safeBottom
-        ? math.max(0.0, aboveBottom - safeTop)
-        : 0.0;
+    final spaceBelow = belowTop >= safeTop ? math.max(0.0, safeBottom - belowTop) : 0.0;
+    final spaceAbove = aboveBottom <= safeBottom ? math.max(0.0, aboveBottom - safeTop) : 0.0;
     final openUpward = spaceBelow < upwardThreshold && spaceAbove > spaceBelow;
     final sideSpace = openUpward ? spaceAbove : spaceBelow;
     if (effectiveWidth <= 0 || sideSpace <= 0) return;
-    final availableHeight = math.min(
-      sideSpace,
-      math.max(minAvailableHeight, math.min(maxMenuHeight, sideSpace)),
-    );
+    final availableHeight = math.min(sideSpace, math.max(minAvailableHeight, math.min(maxMenuHeight, sideSpace)));
     final minLeft = safeViewport.left + viewportMargin;
-    final maxLeft = math.max(
-      minLeft,
-      safeViewport.right - viewportMargin - effectiveWidth,
-    );
-    final anchoredLeft = centerAligned
-        ? triggerOffset.dx + (triggerSize.width - effectiveWidth) / 2
-        : triggerOffset.dx;
+    final maxLeft = math.max(minLeft, safeViewport.right - viewportMargin - effectiveWidth);
+    final anchoredLeft = centerAligned ? triggerOffset.dx + (triggerSize.width - effectiveWidth) / 2 : triggerOffset.dx;
     final horizontalShift = anchoredLeft.clamp(minLeft, maxLeft) - anchoredLeft;
 
     _entry = OverlayEntry(
-      builder: (_) => builder(
-        effectiveWidth,
-        availableHeight,
-        openUpward,
-        horizontalShift,
-        triggerSize.height,
-      ),
+      builder: (_) => builder(effectiveWidth, availableHeight, openUpward, horizontalShift, triggerSize.height),
     );
     overlay.insert(_entry!);
     setState(() {});
@@ -242,9 +208,7 @@ mixin _KonataDropdownHostMixin<W extends StatefulWidget> on State<W> {
           behavior: HitTestBehavior.opaque,
           onTap: enabled ? onTap : null,
           child: AnimatedContainer(
-            duration: KonataOverlayStyle.reduced(context)
-                ? Duration.zero
-                : KonataTheme.motionFast,
+            duration: KonataOverlayStyle.reduced(context) ? Duration.zero : KonataTheme.motionFast,
             height: height,
             padding: padding,
             decoration: BoxDecoration(
@@ -252,17 +216,13 @@ mixin _KonataDropdownHostMixin<W extends StatefulWidget> on State<W> {
               gradient: enabled
                   ? KonataTheme.controlSheenGradient(
                       p,
-                      baseColor: _isOpen || _hovered
-                          ? p.surfaceHover
-                          : p.softFill,
+                      baseColor: _isOpen || _hovered ? p.surfaceHover : p.softFill,
                       hovered: _isOpen || _hovered,
                     )
                   : null,
               borderRadius: borderRadius,
               border: Border.all(
-                color: _isOpen
-                    ? p.accent.withValues(alpha: 0.65)
-                    : (_hovered ? p.hoverBorder : p.hairline),
+                color: _isOpen ? p.accent.withValues(alpha: 0.65) : (_hovered ? p.hoverBorder : p.hairline),
                 width: _isOpen ? openBorderWidth : 1,
               ),
             ),
@@ -274,26 +234,15 @@ mixin _KonataDropdownHostMixin<W extends StatefulWidget> on State<W> {
   }
 
   /// 构建统一的展开旋转指示箭头。
-  Widget _buildChevron(
-    KonataPalette p, {
-    required bool enabled,
-    required double size,
-  }) => AnimatedRotation(
+  Widget _buildChevron(KonataPalette p, {required bool enabled, required double size}) => AnimatedRotation(
     turns: _isOpen ? 0.5 : 0.0,
-    duration: KonataOverlayStyle.reduced(context)
-        ? Duration.zero
-        : KonataTheme.motionMedium,
+    duration: KonataOverlayStyle.reduced(context) ? Duration.zero : KonataTheme.motionMedium,
     curve: Curves.easeOutCubic,
-    child: Icon(
-      Icons.keyboard_arrow_down_rounded,
-      size: size,
-      color: enabled ? p.textSecondary : p.textMuted,
-    ),
+    child: Icon(Icons.keyboard_arrow_down_rounded, size: size, color: enabled ? p.textSecondary : p.textMuted),
   );
 }
 
-class _KonataDropdownState<T> extends State<KonataDropdown<T>>
-    with _KonataDropdownHostMixin<KonataDropdown<T>> {
+class _KonataDropdownState<T> extends State<KonataDropdown<T>> with _KonataDropdownHostMixin<KonataDropdown<T>> {
   @override
   void dispose() {
     _closeMenu(notify: false);
@@ -305,33 +254,30 @@ class _KonataDropdownState<T> extends State<KonataDropdown<T>>
     menuWidth: widget.menuWidth,
     clampExplicitWidth: true,
     maxMenuHeight: widget.maxMenuHeight,
-    builder: (width, maxHeight, openUpward, horizontalShift, triggerHeight) =>
-        _FrostedDropdownOverlay<T>(
-          link: _link,
-          width: width,
-          maxHeight: maxHeight,
-          openUpward: openUpward,
-          horizontalShift: horizontalShift,
-          triggerHeight: triggerHeight,
-          options: widget.options,
-          selectedValue: widget.value,
-          searchable: false,
-          searchHint: '',
-          emptyText: '暂无选项',
-          onDismiss: _closeMenu,
-          onSelect: (val) {
-            _closeMenu();
-            widget.onChanged?.call(val);
-          },
-        ),
+    builder: (width, maxHeight, openUpward, horizontalShift, triggerHeight) => _FrostedDropdownOverlay<T>(
+      link: _link,
+      width: width,
+      maxHeight: maxHeight,
+      openUpward: openUpward,
+      horizontalShift: horizontalShift,
+      triggerHeight: triggerHeight,
+      options: widget.options,
+      selectedValue: widget.value,
+      searchable: false,
+      searchHint: '',
+      emptyText: '暂无选项',
+      onDismiss: _closeMenu,
+      onSelect: (val) {
+        _closeMenu();
+        widget.onChanged?.call(val);
+      },
+    ),
   );
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final activeOption = widget.options
-        .where((opt) => opt.value == widget.value)
-        .firstOrNull;
+    final activeOption = widget.options.where((opt) => opt.value == widget.value).firstOrNull;
     final height = KonataAdaptiveTokens.isAndroid
         ? KonataAdaptiveTokens.touchTarget
         : widget.dense
@@ -348,11 +294,7 @@ class _KonataDropdownState<T> extends State<KonataDropdown<T>>
       child: Row(
         children: [
           if (widget.leadingIcon != null) ...[
-            Icon(
-              widget.leadingIcon,
-              size: widget.dense ? 14 : 16,
-              color: p.textSecondary,
-            ),
+            Icon(widget.leadingIcon, size: widget.dense ? 14 : 16, color: p.textSecondary),
             const SizedBox(width: 6),
           ],
           Expanded(
@@ -361,22 +303,14 @@ class _KonataDropdownState<T> extends State<KonataDropdown<T>>
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: activeOption != null
-                    ? (widget.enabled ? p.textPrimary : p.textMuted)
-                    : p.textMuted,
+                color: activeOption != null ? (widget.enabled ? p.textPrimary : p.textMuted) : p.textMuted,
                 fontSize: widget.dense ? 12 : 12.5,
-                fontWeight: activeOption != null
-                    ? FontWeight.w500
-                    : FontWeight.w400,
+                fontWeight: activeOption != null ? FontWeight.w500 : FontWeight.w400,
               ),
             ),
           ),
           const SizedBox(width: 4),
-          _buildChevron(
-            p,
-            enabled: widget.enabled,
-            size: widget.dense ? 17 : 18,
-          ),
+          _buildChevron(p, enabled: widget.enabled, size: widget.dense ? 17 : 18),
         ],
       ),
     );
@@ -414,8 +348,7 @@ class KonataSearchableSelect<T> extends StatefulWidget {
   final IconData? leadingIcon;
 
   @override
-  State<KonataSearchableSelect<T>> createState() =>
-      _KonataSearchableSelectState<T>();
+  State<KonataSearchableSelect<T>> createState() => _KonataSearchableSelectState<T>();
 }
 
 class _KonataSearchableSelectState<T> extends State<KonataSearchableSelect<T>>
@@ -433,33 +366,30 @@ class _KonataSearchableSelectState<T> extends State<KonataSearchableSelect<T>>
     minMenuWidth: 260.0,
     upwardThreshold: 220.0,
     minAvailableHeight: 180.0,
-    builder: (width, maxHeight, openUpward, horizontalShift, triggerHeight) =>
-        _FrostedDropdownOverlay<T>(
-          link: _link,
-          width: width,
-          maxHeight: maxHeight,
-          openUpward: openUpward,
-          horizontalShift: horizontalShift,
-          triggerHeight: triggerHeight,
-          options: widget.options,
-          selectedValue: widget.value,
-          searchable: true,
-          searchHint: widget.searchHint,
-          emptyText: widget.emptyText,
-          onDismiss: _closeMenu,
-          onSelect: (val) {
-            _closeMenu();
-            widget.onChanged?.call(val);
-          },
-        ),
+    builder: (width, maxHeight, openUpward, horizontalShift, triggerHeight) => _FrostedDropdownOverlay<T>(
+      link: _link,
+      width: width,
+      maxHeight: maxHeight,
+      openUpward: openUpward,
+      horizontalShift: horizontalShift,
+      triggerHeight: triggerHeight,
+      options: widget.options,
+      selectedValue: widget.value,
+      searchable: true,
+      searchHint: widget.searchHint,
+      emptyText: widget.emptyText,
+      onDismiss: _closeMenu,
+      onSelect: (val) {
+        _closeMenu();
+        widget.onChanged?.call(val);
+      },
+    ),
   );
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final activeOption = widget.options
-        .where((opt) => opt.value == widget.value)
-        .firstOrNull;
+    final activeOption = widget.options.where((opt) => opt.value == widget.value).firstOrNull;
     final height = KonataAdaptiveTokens.isAndroid
         ? KonataAdaptiveTokens.touchTarget
         : widget.dense
@@ -489,9 +419,7 @@ class _KonataSearchableSelectState<T> extends State<KonataSearchableSelect<T>>
               style: TextStyle(
                 color: activeOption != null ? p.textPrimary : p.textMuted,
                 fontSize: KonataTheme.fontSizeBodyXs,
-                fontWeight: activeOption != null
-                    ? FontWeight.w500
-                    : FontWeight.w400,
+                fontWeight: activeOption != null ? FontWeight.w500 : FontWeight.w400,
               ),
             ),
           ),
@@ -555,21 +483,17 @@ class KonataMultiSelectDropdown<T> extends StatefulWidget {
   final bool centerAligned;
 
   @override
-  State<KonataMultiSelectDropdown<T>> createState() =>
-      _KonataMultiSelectDropdownState<T>();
+  State<KonataMultiSelectDropdown<T>> createState() => _KonataMultiSelectDropdownState<T>();
 }
 
-class _KonataMultiSelectDropdownState<T>
-    extends State<KonataMultiSelectDropdown<T>>
+class _KonataMultiSelectDropdownState<T> extends State<KonataMultiSelectDropdown<T>>
     with _KonataDropdownHostMixin<KonataMultiSelectDropdown<T>> {
   late final ValueNotifier<Set<T>> _selectedNotifier;
 
   @override
   void initState() {
     super.initState();
-    _selectedNotifier = ValueNotifier<Set<T>>(
-      Set<T>.from(widget.selectedValues),
-    );
+    _selectedNotifier = ValueNotifier<Set<T>>(Set<T>.from(widget.selectedValues));
   }
 
   @override
@@ -598,25 +522,24 @@ class _KonataMultiSelectDropdownState<T>
     maxMenuHeight: widget.maxMenuHeight,
     clampExplicitWidth: true,
     centerAligned: widget.centerAligned,
-    builder: (width, maxHeight, openUpward, horizontalShift, triggerHeight) =>
-        _FrostedDropdownOverlay<T>(
-          link: _link,
-          width: width,
-          maxHeight: maxHeight,
-          openUpward: openUpward,
-          horizontalShift: horizontalShift,
-          triggerHeight: triggerHeight,
-          options: widget.options,
-          selectedValue: null,
-          multiSelect: true,
-          selectedValuesListenable: _selectedNotifier,
-          searchable: false,
-          searchHint: '',
-          emptyText: '暂无选项',
-          centerAligned: widget.centerAligned,
-          onDismiss: _closeMenu,
-          onSelect: (val) => widget.onToggle?.call(val),
-        ),
+    builder: (width, maxHeight, openUpward, horizontalShift, triggerHeight) => _FrostedDropdownOverlay<T>(
+      link: _link,
+      width: width,
+      maxHeight: maxHeight,
+      openUpward: openUpward,
+      horizontalShift: horizontalShift,
+      triggerHeight: triggerHeight,
+      options: widget.options,
+      selectedValue: null,
+      multiSelect: true,
+      selectedValuesListenable: _selectedNotifier,
+      searchable: false,
+      searchHint: '',
+      emptyText: '暂无选项',
+      centerAligned: widget.centerAligned,
+      onDismiss: _closeMenu,
+      onSelect: (val) => widget.onToggle?.call(val),
+    ),
   );
 
   @override
@@ -627,9 +550,7 @@ class _KonataMultiSelectDropdownState<T>
         : widget.centerAligned
         ? 36.0
         : (widget.dense ? 32.0 : 38.0);
-    final label = widget.displayText.trim().isNotEmpty
-        ? widget.displayText
-        : widget.hintText;
+    final label = widget.displayText.trim().isNotEmpty ? widget.displayText : widget.hintText;
     final borderRadius = widget.centerAligned
         ? KonataTheme.borderRadiusPill
         : BorderRadius.circular(widget.dense ? 9 : 11);
@@ -660,20 +581,13 @@ class _KonataMultiSelectDropdownState<T>
                     ),
                   ),
                 ),
-                Positioned(
-                  right: 0,
-                  child: _buildChevron(p, enabled: widget.enabled, size: 17),
-                ),
+                Positioned(right: 0, child: _buildChevron(p, enabled: widget.enabled, size: 17)),
               ],
             )
           : Row(
               children: [
                 if (widget.leadingIcon != null) ...[
-                  Icon(
-                    widget.leadingIcon,
-                    size: widget.dense ? 14 : 16,
-                    color: p.textSecondary,
-                  ),
+                  Icon(widget.leadingIcon, size: widget.dense ? 14 : 16, color: p.textSecondary),
                   const SizedBox(width: 6),
                 ],
                 Expanded(
@@ -689,11 +603,7 @@ class _KonataMultiSelectDropdownState<T>
                   ),
                 ),
                 const SizedBox(width: 4),
-                _buildChevron(
-                  p,
-                  enabled: widget.enabled,
-                  size: widget.dense ? 17 : 18,
-                ),
+                _buildChevron(p, enabled: widget.enabled, size: widget.dense ? 17 : 18),
               ],
             ),
     );

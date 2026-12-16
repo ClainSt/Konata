@@ -28,11 +28,7 @@ class CdAlbumGroupingResult {
   final String? versionTag;
 
   /// 复制并更新消歧后的标签与版本标识。
-  CdAlbumGroupingResult copyWith({
-    String? chipLabel,
-    String? directSubdirShort,
-    String? versionTag,
-  }) {
+  CdAlbumGroupingResult copyWith({String? chipLabel, String? directSubdirShort, String? versionTag}) {
     return CdAlbumGroupingResult(
       albumKey: albumKey,
       chipLabel: chipLabel ?? this.chipLabel,
@@ -62,8 +58,7 @@ class CdAlbumGroupSummary {
   final Map<MediaVariant, String>? _albumKeyOverrides;
 
   /// 按本批音轨取筛选键，重复标识分属不同目录时与各专辑计数保持一致。
-  String? albumKeyFor(MediaVariant track) =>
-      _albumKeyOverrides?[track] ?? byVariantId[track.id]?.albumKey;
+  String? albumKeyFor(MediaVariant track) => _albumKeyOverrides?[track] ?? byVariantId[track.id]?.albumKey;
 
   /// 当前作品 CD 资产是否跨多个子目录/分碟存放。
   final bool hasMultipleSubdirs;
@@ -72,11 +67,7 @@ class CdAlbumGroupSummary {
 /// Scan 分卷二级标签提取结果。
 class ScanVolumeGroupingResult {
   /// 创建 Scan 分卷分组结果。
-  const ScanVolumeGroupingResult({
-    this.volumeKey,
-    this.chipLabel,
-    this.directSubdirShort,
-  });
+  const ScanVolumeGroupingResult({this.volumeKey, this.chipLabel, this.directSubdirShort});
 
   /// 规范化分卷键；若全部扫图平铺在单一根 `Scans/` 下则为 `null`。
   final String? volumeKey;
@@ -91,11 +82,7 @@ class ScanVolumeGroupingResult {
 /// Scan 扫图批量分组汇总。
 class ScanVolumeGroupSummary {
   /// 创建 Scan 分组汇总。
-  const ScanVolumeGroupSummary({
-    required this.chips,
-    required this.byVariantId,
-    required this.hasMultipleSubdirs,
-  });
+  const ScanVolumeGroupSummary({required this.chips, required this.byVariantId, required this.hasMultipleSubdirs});
 
   /// 按自然序排列的 `(volumeKey, chipLabel, count)` 列表。
   final List<({String key, String label, int count})> chips;
@@ -226,18 +213,9 @@ abstract final class SupplementarySubclassifier {
     r'^(?:mv|mvs|music[\s._-]*videos?|music[\s._-]*clips?|ミュージックビデオ)$',
     caseSensitive: false,
   );
-  static final RegExp _menuDirSeg = RegExp(
-    r'^(?:menus?|bd[\s._-]*menus?|dvd[\s._-]*menus?)$',
-    caseSensitive: false,
-  );
-  static final RegExp _ncopDirSeg = RegExp(
-    r'^(?:nc[\s._-]*op|op|opening|openings)$',
-    caseSensitive: false,
-  );
-  static final RegExp _ncedDirSeg = RegExp(
-    r'^(?:nc[\s._-]*ed|ed|ending|endings)$',
-    caseSensitive: false,
-  );
+  static final RegExp _menuDirSeg = RegExp(r'^(?:menus?|bd[\s._-]*menus?|dvd[\s._-]*menus?)$', caseSensitive: false);
+  static final RegExp _ncopDirSeg = RegExp(r'^(?:nc[\s._-]*op|op|opening|openings)$', caseSensitive: false);
+  static final RegExp _ncedDirSeg = RegExp(r'^(?:nc[\s._-]*ed|ed|ending|endings)$', caseSensitive: false);
   static final RegExp _ncGenericDirSeg = RegExp(
     r'^(?:nc|creditless|textless|creditless[\s._-]*op[\s._-]*eds?)$',
     caseSensitive: false,
@@ -246,10 +224,7 @@ abstract final class SupplementarySubclassifier {
     r'^(?:pv|pvs|cm|cms|previews?|web[\s._-]*previews?|trailers?|teasers?|予告|预告)$',
     caseSensitive: false,
   );
-  static final RegExp _ovaDirSeg = RegExp(
-    r'^(?:ova|ovas|oad|oads)$',
-    caseSensitive: false,
-  );
+  static final RegExp _ovaDirSeg = RegExp(r'^(?:ova|ovas|oad|oads)$', caseSensitive: false);
 
   static final RegExp _ncChildOpHint = RegExp(
     r'(?:^|[\s._\-\[\(【])(?:nc[\s._-]*)?(?:op|opening)(?:[\s._-]*\d+(?:[\s._-]*(?!v\d|ver\b)[a-z])?(?:[\s._-]*(?:ver|v\d+))?|[\s._-]*(?:ver|v\d+))?(?=$|[\s._\-\]\)】])',
@@ -279,21 +254,13 @@ abstract final class SupplementarySubclassifier {
   }
 
   /// 对特典视频执行标准 7 类二级归类（统一供扫描入库与详情页动态筛选调用）。
-  static ExtraKind classifyExtraVideo({
-    required String fileName,
-    String? relativePath,
-    ExtraKind? fallbackExtraType,
-  }) {
+  static ExtraKind classifyExtraVideo({required String fileName, String? relativePath, ExtraKind? fallbackExtraType}) {
     final explicitFromFile = detectExplicitExtraKindFromFileName(fileName);
     if (explicitFromFile != null) return explicitFromFile;
 
     final path = (relativePath ?? '').replaceAll('\\', '/').trim();
     if (path.isNotEmpty) {
-      final segs = path
-          .split('/')
-          .map((s) => s.trim())
-          .where((s) => s.isNotEmpty)
-          .toList(growable: false);
+      final segs = path.split('/').map((s) => s.trim()).where((s) => s.isNotEmpty).toList(growable: false);
       if (segs.length > 1) {
         final stem = _stripExtension(fileName);
         final parentSegs = segs.sublist(0, segs.length - 1);
@@ -349,8 +316,7 @@ abstract final class SupplementarySubclassifier {
   static bool _isCdVideoDiscOrAlbumSeg(String seg) {
     final trimmed = seg.trim();
     if (trimmed.isEmpty) return false;
-    return _cdRootContainerSeg.hasMatch(trimmed) ||
-        _cdAlbumWrapperHint.hasMatch(trimmed);
+    return _cdRootContainerSeg.hasMatch(trimmed) || _cdAlbumWrapperHint.hasMatch(trimmed);
   }
 
   /// 判断一个特典视频是否附属于某个 CD / 单曲 / OST 目录（决策点 2）。
@@ -360,9 +326,7 @@ abstract final class SupplementarySubclassifier {
   }) {
     return _isCdBundledExtraPath(
       relativePath.replaceAll('\\', '/'),
-      cdAlbumPaths: allWorkVariants
-          .where((v) => v.assetKind == AssetKind.cdAlbum)
-          .map((v) => v.relativePath),
+      cdAlbumPaths: allWorkVariants.where((v) => v.assetKind == AssetKind.cdAlbum).map((v) => v.relativePath),
     );
   }
 
@@ -386,9 +350,7 @@ abstract final class SupplementarySubclassifier {
             .where((v) => v.assetKind == AssetKind.video)
             .map((v) => (fileName: v.fileName, relativePath: v.relativePath)),
       ),
-      cdAlbumPaths: allWorkVariants
-          .where((v) => v.assetKind == AssetKind.cdAlbum)
-          .map((v) => v.relativePath),
+      cdAlbumPaths: allWorkVariants.where((v) => v.assetKind == AssetKind.cdAlbum).map((v) => v.relativePath),
       fallbackTitle: defaultFormattedTitle ?? (episode.title ?? '特典'),
     )!;
   }
@@ -423,9 +385,7 @@ abstract final class SupplementarySubclassifier {
       return fallbackTitle;
     }
 
-    final albumShort =
-        videoIndex?._albumLabel(relPath) ??
-        extractCdAlbumGroup(relativePath: relPath).chipLabel.trim();
+    final albumShort = videoIndex?._albumLabel(relPath) ?? extractCdAlbumGroup(relativePath: relPath).chipLabel.trim();
     if (albumShort.isEmpty || albumShort == 'CD') {
       return fallbackTitle;
     }
@@ -445,10 +405,7 @@ abstract final class SupplementarySubclassifier {
     return '$albumShort / $displayRight';
   }
 
-  static bool _isCdBundledExtraPath(
-    String relativePath, {
-    Iterable<String> cdAlbumPaths = const <String>[],
-  }) {
+  static bool _isCdBundledExtraPath(String relativePath, {Iterable<String> cdAlbumPaths = const <String>[]}) {
     final segs = _parentSegments(relativePath);
     if (segs.isEmpty) return false;
     if (segs.any(_isCdVideoDiscOrAlbumSeg)) {
@@ -466,21 +423,12 @@ abstract final class SupplementarySubclassifier {
   }
 
   /// 对单个 CD 路径提炼简洁可读的二级筛选专辑标签。
-  static String extractCdAlbumChipLabel(
-    String relativePath, {
-    Set<String>? duplicateBaseNames,
-  }) {
-    return extractCdAlbumGroup(
-      relativePath: relativePath,
-      duplicateBaseNames: duplicateBaseNames,
-    ).chipLabel;
+  static String extractCdAlbumChipLabel(String relativePath, {Set<String>? duplicateBaseNames}) {
+    return extractCdAlbumGroup(relativePath: relativePath, duplicateBaseNames: duplicateBaseNames).chipLabel;
   }
 
   /// 对单个 CD 路径提炼专辑键、精简展示标签、多碟分组名与直接子目录名。
-  static CdAlbumGroupingResult extractCdAlbumGroup({
-    required String relativePath,
-    Set<String>? duplicateBaseNames,
-  }) {
+  static CdAlbumGroupingResult extractCdAlbumGroup({required String relativePath, Set<String>? duplicateBaseNames}) {
     final segs = _parentSegments(relativePath);
     if (segs.isEmpty) {
       return const CdAlbumGroupingResult(albumKey: 'root', chipLabel: 'CD');
@@ -516,8 +464,7 @@ abstract final class SupplementarySubclassifier {
 
     // 剥离尾部纯视频流壳（仅在 CD 附带视频场景出现，例如 BDRip / BDMV / STREAM）
     final trimmedForAlbum = List<String>.of(albumChain);
-    while (trimmedForAlbum.length > 1 &&
-        _cdVideoContainerSubdirSeg.hasMatch(trimmedForAlbum.last)) {
+    while (trimmedForAlbum.length > 1 && _cdVideoContainerSubdirSeg.hasMatch(trimmedForAlbum.last)) {
       trimmedForAlbum.removeLast();
     }
 
@@ -532,9 +479,7 @@ abstract final class SupplementarySubclassifier {
         // 若上一级仅是纯季壳 `S1`，则无独立专辑包装层，合并为 `S1 · CD1`
         if (_seasonShellSeg.hasMatch(prev) && trimmedForAlbum.length == 2) {
           final seasonUpper = prev.trim().toUpperCase();
-          final cdTag = upperLast.startsWith('CD')
-              ? 'CD$discNum'
-              : 'Disc $discNum';
+          final cdTag = upperLast.startsWith('CD') ? 'CD$discNum' : 'Disc $discNum';
           final key = trimmedForAlbum.map((e) => e.toLowerCase()).join('/');
           return CdAlbumGroupingResult(
             albumKey: key,
@@ -550,10 +495,7 @@ abstract final class SupplementarySubclassifier {
 
     if (trimmedForAlbum.isEmpty) {
       final fallbackLabel = containerIdx >= 0
-          ? _cleanSingleAlbumLabel(
-              segs[containerIdx],
-              duplicateBaseNames: duplicateBaseNames,
-            )
+          ? _cleanSingleAlbumLabel(segs[containerIdx], duplicateBaseNames: duplicateBaseNames)
           : 'CD';
       return CdAlbumGroupingResult(
         albumKey: segs.map((e) => e.toLowerCase()).join('/'),
@@ -566,10 +508,7 @@ abstract final class SupplementarySubclassifier {
     // 若前段是季壳 `S1` 后接具体专辑文件夹，剥离季壳（仅以专辑名归并，保留完整 key 防串）
     final rawAlbumSeg = trimmedForAlbum.last;
     final albumKey = _buildStableAlbumKey(segs, trimmedForAlbum);
-    final label = _cleanSingleAlbumLabel(
-      rawAlbumSeg,
-      duplicateBaseNames: duplicateBaseNames,
-    );
+    final label = _cleanSingleAlbumLabel(rawAlbumSeg, duplicateBaseNames: duplicateBaseNames);
 
     final verTag = extractCdVersionTag(rawAlbumSeg);
     return CdAlbumGroupingResult(
@@ -581,14 +520,8 @@ abstract final class SupplementarySubclassifier {
     );
   }
 
-  static final RegExp _hiResSpecRegex = RegExp(
-    r'(\d{2})bit[_/\-\s]*(\d{2,3}(?:\.\d+)?)\s*khz',
-    caseSensitive: false,
-  );
-  static final RegExp _hiResWordRegex = RegExp(
-    r'\bhi-?res\b',
-    caseSensitive: false,
-  );
+  static final RegExp _hiResSpecRegex = RegExp(r'(\d{2})bit[_/\-\s]*(\d{2,3}(?:\.\d+)?)\s*khz', caseSensitive: false);
+  static final RegExp _hiResWordRegex = RegExp(r'\bhi-?res\b', caseSensitive: false);
   static final RegExp _editionLabelRegex = RegExp(
     r'[\[(（【]\s*('
     r'(?:期間生産限定|初回生産限定|完全生産限定|初回限定|期間限定|初回|通常|アニメ|限定)[^\]\)）】]{0,14}(?:盤|盘|版)|'
@@ -596,9 +529,7 @@ abstract final class SupplementarySubclassifier {
     r')\s*[\])）】]',
     caseSensitive: false,
   );
-  static final RegExp _catalogExtractRegex = RegExp(
-    r'\b([A-Z]{2,5}-\d{3,6}(?:~\d+)?)\b',
-  );
+  static final RegExp _catalogExtractRegex = RegExp(r'\b([A-Z]{2,5}-\d{3,6}(?:~\d+)?)\b');
   static final RegExp _formatPackExtractRegex = RegExp(
     r'[\[(（【]\s*((?:flac|aac|mp3|wav|ape|alac|m4a|opus)(?:\s*[+&]\s*(?:flac|aac|mp3|wav|webp|jpg|png|bk|scans?|cue|dvd|bd))+)\s*[\])）】]',
     caseSensitive: false,
@@ -630,11 +561,7 @@ abstract final class SupplementarySubclassifier {
     }
     final pack = _formatPackExtractRegex.firstMatch(text);
     if (pack != null) {
-      return pack
-          .group(1)!
-          .replaceAll(_reHot1, '')
-          .toUpperCase()
-          .replaceAll('WEBP', 'WebP');
+      return pack.group(1)!.replaceAll(_reHot1, '').toUpperCase().replaceAll('WEBP', 'WebP');
     }
     final singleFmt = _singleFormatParenRegex.firstMatch(text);
     if (singleFmt != null) {
@@ -644,9 +571,7 @@ abstract final class SupplementarySubclassifier {
   }
 
   /// 提取并剥离音频文件名开头的冗余轨号前缀（如 `01. 65535` -> `(1, '65535')`，保护纯数字歌名本身不被误删）。
-  static ({int? trackNumber, String cleanTitle}) stripAudioTrackNumberPrefix(
-    String rawStem,
-  ) {
+  static ({int? trackNumber, String cleanTitle}) stripAudioTrackNumberPrefix(String rawStem) {
     final trimmed = rawStem.trim();
     if (trimmed.isEmpty) return (trackNumber: null, cleanTitle: rawStem);
 
@@ -684,9 +609,7 @@ abstract final class SupplementarySubclassifier {
     final segs = _parentSegments(relativePath);
     if (segs.isEmpty) return '';
     var idx = segs.length - 1;
-    while (idx > 0 &&
-        (_cdVideoContainerSubdirSeg.hasMatch(segs[idx]) ||
-            _cdDiscSubdirSeg.hasMatch(segs[idx]))) {
+    while (idx > 0 && (_cdVideoContainerSubdirSeg.hasMatch(segs[idx]) || _cdDiscSubdirSeg.hasMatch(segs[idx]))) {
       idx--;
     }
     return segs[idx];
@@ -714,10 +637,7 @@ abstract final class SupplementarySubclassifier {
       if (group == null) {
         group = extractCdAlbumGroup(relativePath: v.relativePath);
         initialByParent[parent] = group;
-        samples[group.albumKey] ??= (
-          path: v.relativePath,
-          label: group.chipLabel,
-        );
+        samples[group.albumKey] ??= (path: v.relativePath, label: group.chipLabel);
         final base = _normalizedBaseTitleForDisambig(group.chipLabel);
         final first = firstKeyByBase[base] ??= group.albumKey;
         if (first != group.albumKey) duplicates.add(base);
@@ -732,11 +652,7 @@ abstract final class SupplementarySubclassifier {
     final chipCount = <String, int>{};
     // 只有重名专辑才需要重新提取带日期的标签，每个目录最多重算一次。
     if (duplicates.isNotEmpty) {
-      initialByParent.removeWhere(
-        (_, group) => duplicates.contains(
-          _normalizedBaseTitleForDisambig(group.chipLabel),
-        ),
-      );
+      initialByParent.removeWhere((_, group) => duplicates.contains(_normalizedBaseTitleForDisambig(group.chipLabel)));
     }
     for (final v in cdVariants) {
       final CdAlbumGroupingResult g;
@@ -781,17 +697,11 @@ abstract final class SupplementarySubclassifier {
       final firstKey = collidingKeys.first;
       final cleanBase = firstLabels[firstKey] ?? samples[firstKey]!.label;
       final extractedTags = <String, String?>{
-        for (final k in collidingKeys)
-          k: extractCdVersionTag(_rawAlbumFolderForPath(samples[k]!.path)),
+        for (final k in collidingKeys) k: extractCdVersionTag(_rawAlbumFolderForPath(samples[k]!.path)),
       };
       final hasHiResOrEditionSibling = extractedTags.values.any(
         (t) =>
-            t != null &&
-            (t.contains('bit') ||
-                t == 'Hi-Res' ||
-                t.contains('盤') ||
-                t.contains('盘') ||
-                t.contains('版')),
+            t != null && (t.contains('bit') || t == 'Hi-Res' || t.contains('盤') || t.contains('盘') || t.contains('版')),
       );
 
       bool isPureFormatTag(String? t) {
@@ -806,16 +716,12 @@ abstract final class SupplementarySubclassifier {
         String candidate;
         String effectiveVer = rawTag ?? '';
         // 当兄弟目录带有 24bit/48kHz 或限定盘标识时，纯格式普通版直接保持干净原专辑名，不加冗余编码后缀
-        if (hasHiResOrEditionSibling &&
-            isPureFormatTag(rawTag) &&
-            !usedLabels.contains(cleanBase)) {
+        if (hasHiResOrEditionSibling && isPureFormatTag(rawTag) && !usedLabels.contains(cleanBase)) {
           candidate = cleanBase;
           effectiveVer = '';
           usedLabels.add(candidate);
         } else {
-          final tag = (rawTag != null && rawTag.isNotEmpty)
-              ? rawTag
-              : '版本 $seq';
+          final tag = (rawTag != null && rawTag.isNotEmpty) ? rawTag : '版本 $seq';
           effectiveVer = tag;
           candidate = '$cleanBase · $tag';
           while (!usedLabels.add(candidate)) {
@@ -833,8 +739,7 @@ abstract final class SupplementarySubclassifier {
     }
 
     if (refinedLabelByKey.isNotEmpty) {
-      final refined =
-          Map<CdAlbumGroupingResult, CdAlbumGroupingResult>.identity();
+      final refined = Map<CdAlbumGroupingResult, CdAlbumGroupingResult>.identity();
       resolvedByVariantId.updateAll((_, g) {
         final label = refinedLabelByKey[g.albumKey];
         if (label == null) return g;
@@ -879,28 +784,16 @@ abstract final class SupplementarySubclassifier {
   );
 
   /// 对单个 Scan 路径提取分卷二级标签；平铺无子目录时返回 `null`。
-  static String? extractScanVolumeChipLabel(
-    String relativePath, {
-    bool keepSeasonShell = false,
-  }) {
-    return extractScanVolumeGroup(
-      relativePath,
-      keepSeasonShell: keepSeasonShell,
-    ).chipLabel;
+  static String? extractScanVolumeChipLabel(String relativePath, {bool keepSeasonShell = false}) {
+    return extractScanVolumeGroup(relativePath, keepSeasonShell: keepSeasonShell).chipLabel;
   }
 
   /// 对单个 Scan 路径提取分卷键、二级标签与直接子目录短名；平铺时 `chipLabel == null`。
-  static ScanVolumeGroupingResult extractScanVolumeGroup(
-    String relativePath, {
-    bool keepSeasonShell = false,
-  }) {
+  static ScanVolumeGroupingResult extractScanVolumeGroup(String relativePath, {bool keepSeasonShell = false}) {
     return _scanGroupFromParent(_parentSegments(relativePath), keepSeasonShell);
   }
 
-  static ScanVolumeGroupingResult _scanGroupFromParent(
-    List<String> segs,
-    bool keepSeasonShell,
-  ) {
+  static ScanVolumeGroupingResult _scanGroupFromParent(List<String> segs, bool keepSeasonShell) {
     if (segs.isEmpty) return const ScanVolumeGroupingResult();
 
     var containerIdx = -1;
@@ -944,23 +837,14 @@ abstract final class SupplementarySubclassifier {
     final after = segs.sublist(containerIdx + 1);
     // CD 专辑的 Scans 不是作品根目录的平铺扫图：保留所属专辑，
     // 防止不同专辑内同名 Scans/Booklet 被错误合并。
-    final cdRoot = segs.lastIndexWhere(
-      _cdRootContainerSeg.hasMatch,
-      containerIdx,
-    );
+    final cdRoot = segs.lastIndexWhere(_cdRootContainerSeg.hasMatch, containerIdx);
     if (cdRoot >= 0 && cdRoot + 1 < containerIdx) {
       final albumPath = segs.take(containerIdx).join('/');
-      final album = extractCdAlbumGroup(
-        relativePath: '$albumPath/placeholder.flac',
-      );
-      final suffix = after
-          .map(_cleanScanSegmentLabel)
-          .where((s) => s.isNotEmpty)
-          .toList();
+      final album = extractCdAlbumGroup(relativePath: '$albumPath/placeholder.flac');
+      final suffix = after.map(_cleanScanSegmentLabel).where((s) => s.isNotEmpty).toList();
       final label = [album.chipLabel, ...suffix].join(' · ');
       return ScanVolumeGroupingResult(
-        volumeKey:
-            'cd/${album.albumKey}/${suffix.map((s) => s.toLowerCase()).join('/')}',
+        volumeKey: 'cd/${album.albumKey}/${suffix.map((s) => s.toLowerCase()).join('/')}',
         chipLabel: label,
         directSubdirShort: suffix.isEmpty ? album.chipLabel : suffix.last,
       );
@@ -971,17 +855,12 @@ abstract final class SupplementarySubclassifier {
     }
 
     var filtered = after;
-    if (!keepSeasonShell &&
-        filtered.length >= 2 &&
-        _seasonShellSeg.hasMatch(filtered.first)) {
+    if (!keepSeasonShell && filtered.length >= 2 && _seasonShellSeg.hasMatch(filtered.first)) {
       filtered = filtered.sublist(1);
     }
     if (filtered.isEmpty) return const ScanVolumeGroupingResult();
 
-    final cleanParts = filtered
-        .map(_cleanScanSegmentLabel)
-        .where((s) => s.isNotEmpty)
-        .toList(growable: false);
+    final cleanParts = filtered.map(_cleanScanSegmentLabel).where((s) => s.isNotEmpty).toList(growable: false);
     if (cleanParts.isEmpty) return const ScanVolumeGroupingResult();
 
     final chipLabel = cleanParts.join(' · ');
@@ -994,9 +873,7 @@ abstract final class SupplementarySubclassifier {
   }
 
   /// 对作品下全部 Scan 变体分组：多季共存保留季前缀，单季自动剥离 `Scan S3` 外壳，全平铺返回空列表。
-  static ScanVolumeGroupSummary groupScanVariants(
-    List<MediaVariant> scanVariants,
-  ) {
+  static ScanVolumeGroupSummary groupScanVariants(List<MediaVariant> scanVariants) {
     if (scanVariants.isEmpty) {
       return const ScanVolumeGroupSummary(
         chips: <({String key, String label, int count})>[],
@@ -1034,10 +911,7 @@ abstract final class SupplementarySubclassifier {
 
     for (var i = 0; i < scanVariants.length; i++) {
       final parent = parents[i];
-      final g = parent.group ??= _scanGroupFromParent(
-        parent.segments,
-        keepSeason,
-      );
+      final g = parent.group ??= _scanGroupFromParent(parent.segments, keepSeason);
       byVariantId[scanVariants[i].id] = g;
       if (g.volumeKey != null && g.chipLabel != null) {
         chipMeta.putIfAbsent(g.volumeKey!, () => g.chipLabel!);
@@ -1052,17 +926,12 @@ abstract final class SupplementarySubclassifier {
     return ScanVolumeGroupSummary(
       chips: chips,
       byVariantId: byVariantId,
-      hasMultipleSubdirs:
-          byVariantId.values.map((group) => group.volumeKey).toSet().length >=
-          2,
+      hasMultipleSubdirs: byVariantId.values.map((group) => group.volumeKey).toSet().length >= 2,
     );
   }
 
   /// 从相对路径提取简洁的直接子目录短名（绝不返回最外层作品根路径）。
-  static String? resolveDirectSubdirShort(
-    String relativePath, {
-    required AssetKind kind,
-  }) {
+  static String? resolveDirectSubdirShort(String relativePath, {required AssetKind kind}) {
     if (kind == AssetKind.cdAlbum) {
       return extractCdAlbumGroup(relativePath: relativePath).directSubdirShort;
     }
@@ -1088,11 +957,7 @@ abstract final class SupplementarySubclassifier {
   static List<String> _parentSegments(String relativePath) {
     final norm = relativePath.replaceAll('\\', '/').trim();
     if (norm.isEmpty) return const <String>[];
-    final parts = norm
-        .split('/')
-        .map((s) => s.trim())
-        .where((s) => s.isNotEmpty)
-        .toList(growable: false);
+    final parts = norm.split('/').map((s) => s.trim()).where((s) => s.isNotEmpty).toList(growable: false);
     if (parts.length <= 1) return const <String>[];
     return parts.sublist(0, parts.length - 1);
   }
@@ -1111,21 +976,13 @@ abstract final class SupplementarySubclassifier {
     return null;
   }
 
-  static String _buildStableAlbumKey(
-    List<String> allParentSegs,
-    List<String> trimmedAlbumChain,
-  ) {
-    final prefixLen =
-        allParentSegs.length -
-        _countRemovedFromEnd(allParentSegs, trimmedAlbumChain);
+  static String _buildStableAlbumKey(List<String> allParentSegs, List<String> trimmedAlbumChain) {
+    final prefixLen = allParentSegs.length - _countRemovedFromEnd(allParentSegs, trimmedAlbumChain);
     final keyParts = allParentSegs.sublist(0, prefixLen > 0 ? prefixLen : 1);
     return keyParts.map((s) => s.toLowerCase()).join('/');
   }
 
-  static int _countRemovedFromEnd(
-    List<String> allParentSegs,
-    List<String> trimmedAlbumChain,
-  ) {
+  static int _countRemovedFromEnd(List<String> allParentSegs, List<String> trimmedAlbumChain) {
     if (trimmedAlbumChain.isEmpty) return 0;
     final lastKept = trimmedAlbumChain.last;
     final idx = allParentSegs.lastIndexOf(lastKept);
@@ -1137,9 +994,7 @@ abstract final class SupplementarySubclassifier {
     r'^\s*(?:\[(?:EAC|FLAC|HQCD|MP3|WAV|AAC|ALAC|BD|CD|DVD|Hi-?Res)\]\s*)+',
     caseSensitive: false,
   );
-  static final RegExp _dateBracket = RegExp(
-    r'[\[(（【]\s*((?:19|20)?\d{2}[01]\d[0-3]\d)\s*[\])）】]',
-  );
+  static final RegExp _dateBracket = RegExp(r'[\[(（【]\s*((?:19|20)?\d{2}[01]\d[0-3]\d)\s*[\])）】]');
   static final RegExp _editionSpecBracket = RegExp(
     r'[\[(（【]\s*(?:'
     r'(?:CD|DVD|BD|Blu-?Ray)[^\]\)）】]{0,24}(?:盤|盘|版|付き)|'
@@ -1150,9 +1005,7 @@ abstract final class SupplementarySubclassifier {
     r')\s*[\])）】]',
     caseSensitive: false,
   );
-  static final RegExp _catalogToken = RegExp(
-    r'[\[(（【]\s*[A-Z]{2,5}-\d{3,6}\s*[\])）】]|^\s*[A-Z]{2,5}-\d{3,6}[\s._-]+',
-  );
+  static final RegExp _catalogToken = RegExp(r'[\[(（【]\s*[A-Z]{2,5}-\d{3,6}\s*[\])）】]|^\s*[A-Z]{2,5}-\d{3,6}[\s._-]+');
   static final RegExp _trailingMediaFormatParen = RegExp(
     r'\s*[\[(（【]\s*(?:flac|aac|mp3|wav|ape|tta|tak|opus|alac|m4a|webp|jpg|png|mkv|mp4|cue|bk|scans?)(?:[^\]\)）】]*)\s*[\])）】]\s*$',
     caseSensitive: false,
@@ -1166,10 +1019,7 @@ abstract final class SupplementarySubclassifier {
     return low;
   }
 
-  static String _cleanSingleAlbumLabel(
-    String rawSegment, {
-    Set<String>? duplicateBaseNames,
-  }) {
+  static String _cleanSingleAlbumLabel(String rawSegment, {Set<String>? duplicateBaseNames}) {
     var text = rawSegment.trim();
     if (text.isEmpty) return 'CD';
 
@@ -1189,12 +1039,7 @@ abstract final class SupplementarySubclassifier {
       text = next;
     }
 
-    text = text
-        .replaceAll('｢', '「')
-        .replaceAll('｣', '」')
-        .replaceAll(_reHot1, ' ')
-        .replaceAll(_reHot6, '／')
-        .trim();
+    text = text.replaceAll('｢', '「').replaceAll('｣', '」').replaceAll(_reHot1, ' ').replaceAll(_reHot6, '／').trim();
 
     if (text.isEmpty) {
       text = dateToken != null ? 'CD ($dateToken)' : rawSegment.trim();
@@ -1203,8 +1048,7 @@ abstract final class SupplementarySubclassifier {
     final isOstExact = _reHot7.hasMatch(text);
 
     if (isOstExact) {
-      final hasDup =
-          duplicateBaseNames?.contains('original soundtrack') == true;
+      final hasDup = duplicateBaseNames?.contains('original soundtrack') == true;
       if (hasDup && dateToken != null) {
         return 'OST ($dateToken)';
       }
@@ -1271,9 +1115,7 @@ abstract final class SupplementarySubclassifier {
     return s;
   }
 
-  static final RegExp _leadingBracketGroupRegex = RegExp(
-    r'^\s*(?:\[([^\]]+)\]|【([^】]+)】)\s*(?=\S)',
-  );
+  static final RegExp _leadingBracketGroupRegex = RegExp(r'^\s*(?:\[([^\]]+)\]|【([^】]+)】)\s*(?=\S)');
 
   static final RegExp _mergeKeyProtectedBracketRegex = RegExp(
     r'^(?:vol(?:ume)?|disc|bd|dvd|cd|part|sp|ova|oad|\d+)\b',
@@ -1292,9 +1134,7 @@ abstract final class SupplementarySubclassifier {
       final m = _leadingBracketGroupRegex.firstMatch(working);
       if (m == null) break;
       final inner = (m.group(1) ?? m.group(2) ?? '').trim();
-      if (inner.isEmpty ||
-          _canonicalTokenRegex.hasMatch(inner) ||
-          _mergeKeyProtectedBracketRegex.hasMatch(inner)) {
+      if (inner.isEmpty || _canonicalTokenRegex.hasMatch(inner) || _mergeKeyProtectedBracketRegex.hasMatch(inner)) {
         break;
       }
       working = working.substring(m.end).trimLeft();
@@ -1303,12 +1143,8 @@ abstract final class SupplementarySubclassifier {
     var s = working.replaceAllMapped(_reHot10, (m) {
       final inner = (m.group(1) ?? m.group(2) ?? m.group(3) ?? '').trim();
       if (inner.isEmpty) return ' ';
-      final parts = inner
-          .split(_reHot12)
-          .where((p) => p.isNotEmpty)
-          .toList(growable: false);
-      final allTechOrRelease =
-          parts.isNotEmpty && parts.every(_techOrReleaseSegRegex.hasMatch);
+      final parts = inner.split(_reHot12).where((p) => p.isNotEmpty).toList(growable: false);
+      final allTechOrRelease = parts.isNotEmpty && parts.every(_techOrReleaseSegRegex.hasMatch);
       final isReleaseGroup =
           !_canonicalTokenRegex.hasMatch(inner) &&
           !_mergeKeyProtectedBracketRegex.hasMatch(inner) &&
@@ -1436,11 +1272,7 @@ abstract final class SupplementarySubclassifier {
     };
   }
 
-  static String? _formatQualifiedPromoMatch(
-    String rawPrefix,
-    String rawType,
-    String? rawNum,
-  ) {
+  static String? _formatQualifiedPromoMatch(String rawPrefix, String rawType, String? rawNum) {
     final prefixParts = rawPrefix
         .trim()
         .split(_reHot16)
@@ -1450,8 +1282,7 @@ abstract final class SupplementarySubclassifier {
     if (prefixParts.isEmpty) return null;
     final formattedType = _formatPromoMainType(rawType);
     // 防止同义词重复拼接（如 Teaser + Teaser）
-    if (prefixParts.length == 1 &&
-        prefixParts.first.toLowerCase() == formattedType.toLowerCase()) {
+    if (prefixParts.length == 1 && prefixParts.first.toLowerCase() == formattedType.toLowerCase()) {
       return null;
     }
     final cleanNum = (rawNum ?? '').replaceAll(_reHot15, '');
@@ -1469,10 +1300,7 @@ abstract final class SupplementarySubclassifier {
     for (final m in _reHot18.allMatches(stem)) {
       final raw = (m.group(1) ?? m.group(2) ?? m.group(3) ?? '').trim();
       if (raw.isEmpty) continue;
-      final parts = raw
-          .split(_reHot19)
-          .where((p) => p.isNotEmpty)
-          .toList(growable: false);
+      final parts = raw.split(_reHot19).where((p) => p.isNotEmpty).toList(growable: false);
       if (parts.isNotEmpty && parts.every(_techOrReleaseSegRegex.hasMatch)) {
         continue;
       }
@@ -1484,10 +1312,7 @@ abstract final class SupplementarySubclassifier {
   /// 提取带完整限定前缀或子变体字母的特典展示标题，例如：
   /// `Character PV 01`、`Teaser PV 01`、`Main PV`、`Climax PV`、`BD CM 01`、`TV CM 01`、`NCED1a`、`NCED1b`。
   /// 若不属于上述需要保留限定词/子变体的命名，返回 `null` 交由通用短标签逻辑处理。
-  static String? extractQualifiedExtraTitle(
-    String fileName, {
-    String? relativePath,
-  }) {
+  static String? extractQualifiedExtraTitle(String fileName, {String? relativePath}) {
     final stem = _stripExtension(fileName);
     if (stem.isEmpty) return null;
 
@@ -1497,11 +1322,7 @@ abstract final class SupplementarySubclassifier {
     for (final seg in brackets) {
       final m = _qualifiedPromoInBracketRegex.firstMatch(seg);
       if (m != null) {
-        final formatted = _formatQualifiedPromoMatch(
-          m.group(1)!,
-          m.group(2)!,
-          m.group(3),
-        );
+        final formatted = _formatQualifiedPromoMatch(m.group(1)!, m.group(2)!, m.group(3));
         if (formatted != null) return formatted;
       }
     }
@@ -1515,10 +1336,7 @@ abstract final class SupplementarySubclassifier {
         return 'NC$type${nc.group(3)!}${nc.group(4)!.toLowerCase()}';
       }
     }
-    final stemWithoutBrackets = stem
-        .replaceAll(_reHot20, ' ')
-        .replaceAll(_reHot1, ' ')
-        .trim();
+    final stemWithoutBrackets = stem.replaceAll(_reHot20, ' ').replaceAll(_reHot1, ' ').trim();
     final ncStem = _explicitNcSubVariantRegex.firstMatch(stemWithoutBrackets);
     if (ncStem != null) {
       final rawType = (ncStem.group(1) ?? ncStem.group(2))!.toLowerCase();
@@ -1532,12 +1350,7 @@ abstract final class SupplementarySubclassifier {
       final segs = normPath.split('/');
       final inNcDir = segs
           .take(segs.length > 1 ? segs.length - 1 : 0)
-          .any(
-            (s) =>
-                _ncopDirSeg.hasMatch(s) ||
-                _ncedDirSeg.hasMatch(s) ||
-                _ncGenericDirSeg.hasMatch(s),
-          );
+          .any((s) => _ncopDirSeg.hasMatch(s) || _ncedDirSeg.hasMatch(s) || _ncGenericDirSeg.hasMatch(s));
       if (inNcDir) {
         for (final candidate in [...brackets, stemWithoutBrackets]) {
           final bareNc = _bareNcSubVariantRegex.firstMatch(candidate);
@@ -1552,11 +1365,7 @@ abstract final class SupplementarySubclassifier {
     // 3. 回退扫描去掉括号后的词干中含语义限定词的 PV/CM（如 `Frieren Character PV 01.mkv`）
     final m = _qualifiedPromoBoundaryRegex.firstMatch(stemWithoutBrackets);
     if (m != null) {
-      final formatted = _formatQualifiedPromoMatch(
-        m.group(1)!,
-        m.group(2)!,
-        m.group(3),
-      );
+      final formatted = _formatQualifiedPromoMatch(m.group(1)!, m.group(2)!, m.group(3));
       if (formatted != null) return formatted;
     }
 
@@ -1593,30 +1402,20 @@ abstract final class SupplementarySubclassifier {
     String? workTitle,
   }) {
     final path = (relativePath ?? fileName).replaceAll('\\', '/');
-    final kind =
-        extraType ??
-        classifyExtraVideo(fileName: fileName, relativePath: relativePath);
+    final kind = extraType ?? classifyExtraVideo(fileName: fileName, relativePath: relativePath);
 
     final stem = _stripExtension(fileName);
     final cleanedHint = (titleHint ?? '').trim();
 
     if (_isCdBundledExtraPath(path)) {
       final albumGroup = extractCdAlbumGroup(relativePath: path);
-      final normAlbum = albumGroup.albumKey.toLowerCase().replaceAll(
-        _reHot22,
-        '_',
-      );
-      final normStem = _cleanStemForMergeKey(
-        stem,
-      ).toLowerCase().replaceAll(_reHot22, '_');
+      final normAlbum = albumGroup.albumKey.toLowerCase().replaceAll(_reHot22, '_');
+      final normStem = _cleanStemForMergeKey(stem).toLowerCase().replaceAll(_reHot22, '_');
       return '${kind.name}::cd::$normAlbum::$normStem';
     }
 
     // 1. 先检查提取出的带限定词/子变体完整标题（保留 `Character PV 01`、`Main PV`、`BD CM 01`、`NCED1a` 等）
-    final qualified = extractQualifiedExtraTitle(
-      fileName,
-      relativePath: relativePath,
-    );
+    final qualified = extractQualifiedExtraTitle(fileName, relativePath: relativePath);
     final candidateText = (qualified != null && qualified.isNotEmpty)
         ? qualified
         : (cleanedHint.isNotEmpty ? cleanedHint : _cleanStemForMergeKey(stem));
@@ -1670,9 +1469,7 @@ abstract final class SupplementarySubclassifier {
       // 无编号且无语义前缀（例如泛化 `Menu`、`Making`、`PV`）或带显式卷碟信息时附加卷碟/纯净词干消歧
       final hasQualifier = normalizedCore.contains('_');
       if (numPart.isNotEmpty || hasQualifier) {
-        final volSuffix = volTag.isNotEmpty && numPart.isEmpty
-            ? ':$volTag'
-            : '';
+        final volSuffix = volTag.isNotEmpty && numPart.isEmpty ? ':$volTag' : '';
         return '${kind.name}::$normalizedCore:$numPart:$subVar$volSuffix';
       }
 
@@ -1686,31 +1483,21 @@ abstract final class SupplementarySubclassifier {
     if (workTitle != null && workTitle.trim().isNotEmpty) {
       final normWork = workTitle.trim().toLowerCase();
       if (stripped.startsWith(normWork)) {
-        stripped = stripped
-            .substring(normWork.length)
-            .replaceFirst(_leadingWorkDelimTrim, '');
+        stripped = stripped.substring(normWork.length).replaceFirst(_leadingWorkDelimTrim, '');
       }
     }
-    final stemNorm = stripped
-        .replaceAll(_reHot22, '_')
-        .replaceAll(_reHot30, '_')
-        .replaceAll(_reHot28, '');
+    final stemNorm = stripped.replaceAll(_reHot22, '_').replaceAll(_reHot30, '_').replaceAll(_reHot28, '');
     final hintNorm = cleanedHint
         .toLowerCase()
         .replaceAll(_reHot22, '_')
         .replaceAll(_reHot30, '_')
         .replaceAll(_reHot28, '');
-    final effective = stemNorm.isNotEmpty
-        ? stemNorm
-        : (hintNorm.isNotEmpty ? hintNorm : path.toLowerCase());
+    final effective = stemNorm.isNotEmpty ? stemNorm : (hintNorm.isNotEmpty ? hintNorm : path.toLowerCase());
     return '${kind.name}::stem::$effective${volTag.isEmpty ? '' : '::$volTag'}';
   }
 
   /// 判断数据库中现有标题是否属于旧版截断生成的自动默认短名（可安全无感自愈刷新为 [resolvedTitle]）。
-  static bool isLikelyTruncatedAutoExtraTitle(
-    String? existingTitle,
-    String resolvedTitle,
-  ) {
+  static bool isLikelyTruncatedAutoExtraTitle(String? existingTitle, String resolvedTitle) {
     final existing = existingTitle?.trim() ?? '';
     final resolved = resolvedTitle.trim();
     if (resolved.isEmpty) return false;
@@ -1726,8 +1513,7 @@ abstract final class SupplementarySubclassifier {
     }
     // 例如旧标题被截断为 `PV01` / `CM 01` / `NCED1`，而新解析保留完整前缀/子变体 (`Character PV 01` / `BD CM 01` / `NCED1a`)
     if (compactResolved.length > compactExisting.length &&
-        (compactResolved.endsWith(compactExisting) ||
-            compactResolved.startsWith(compactExisting))) {
+        (compactResolved.endsWith(compactExisting) || compactResolved.startsWith(compactExisting))) {
       return _reHot31.hasMatch(compactExisting);
     }
     return false;
@@ -1741,15 +1527,9 @@ abstract final class SupplementarySubclassifier {
     caseSensitive: false,
   );
   static final RegExp _reHot4 = RegExp(r'^(0\d)\s+(.+)$');
-  static final RegExp _reHot5 = RegExp(
-    r'^(?:FLAC|AAC|MP3|WAV|APE|ALAC|M4A|OPUS|WEBP|\+)+$',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot5 = RegExp(r'^(?:FLAC|AAC|MP3|WAV|APE|ALAC|M4A|OPUS|WEBP|\+)+$', caseSensitive: false);
   static final RegExp _reHot6 = RegExp(r'\s*／\s*');
-  static final RegExp _reHot7 = RegExp(
-    r'^original[\s._-]*soundtrack$',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot7 = RegExp(r'^original[\s._-]*soundtrack$', caseSensitive: false);
   static final RegExp _reHot8 = RegExp(
     r'^(?:vol(?:ume)?[\s._-]*\d+|v\d{1,2}|bd[\s._-]*\d+|booklet|bk|box)',
     caseSensitive: false,
@@ -1766,17 +1546,11 @@ abstract final class SupplementarySubclassifier {
     caseSensitive: false,
   );
   static final RegExp _reHot12 = RegExp(r'[\s_/&+,]+');
-  static final RegExp _reHot13 = RegExp(
-    r'^\d+(?:st|nd|rd|th)$',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot13 = RegExp(r'^\d+(?:st|nd|rd|th)$', caseSensitive: false);
   static final RegExp _reHot14 = RegExp(r'^[a-z]+$');
   static final RegExp _reHot15 = RegExp(r'[\s._-]+');
   static final RegExp _reHot16 = RegExp(r'[\s._]+');
-  static final RegExp _reHot17 = RegExp(
-    r'^(\d+)([a-z])?$',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot17 = RegExp(r'^(\d+)([a-z])?$', caseSensitive: false);
   static final RegExp _reHot18 = RegExp(r'\[([^\]]*)\]|【([^】]*)】|\(([^)]*)\)');
   static final RegExp _reHot19 = RegExp(r'[\s_/]+');
   static final RegExp _reHot20 = RegExp(r'\[[^\]]*\]|【[^】]*】|\([^)]*\)');
@@ -1785,25 +1559,15 @@ abstract final class SupplementarySubclassifier {
     caseSensitive: false,
   );
   static final RegExp _reHot22 = RegExp(r'[^a-z0-9\u3040-\u9fff]+');
-  static final RegExp _reHot23 = RegExp(
-    r'^(?:creditless|textless|non[\s._-]*(?:telop|credit)|clean)[\s._-]*opening$',
-  );
-  static final RegExp _reHot24 = RegExp(
-    r'^(?:creditless|textless|non[\s._-]*(?:telop|credit)|clean)[\s._-]*ending$',
-  );
-  static final RegExp _reHot25 = RegExp(
-    r'^(?:creditless|textless|non[\s._-]*(?:telop|credit)|clean)[\s._-]*op$',
-  );
-  static final RegExp _reHot26 = RegExp(
-    r'^(?:creditless|textless|non[\s._-]*(?:telop|credit)|clean)[\s._-]*ed$',
-  );
+  static final RegExp _reHot23 = RegExp(r'^(?:creditless|textless|non[\s._-]*(?:telop|credit)|clean)[\s._-]*opening$');
+  static final RegExp _reHot24 = RegExp(r'^(?:creditless|textless|non[\s._-]*(?:telop|credit)|clean)[\s._-]*ending$');
+  static final RegExp _reHot25 = RegExp(r'^(?:creditless|textless|non[\s._-]*(?:telop|credit)|clean)[\s._-]*op$');
+  static final RegExp _reHot26 = RegExp(r'^(?:creditless|textless|non[\s._-]*(?:telop|credit)|clean)[\s._-]*ed$');
   static final RegExp _reHot27 = RegExp(r'music[\s._-]*(?:video|clip)');
   static final RegExp _reHot28 = RegExp(r'^_+|_+$');
   static final RegExp _reHot29 = RegExp(r'^char_');
   static final RegExp _reHot30 = RegExp(r'_+');
-  static final RegExp _reHot31 = RegExp(
-    r'^(?:pv|cm|teaser|trailer|preview|spot|ncop|nced|menu|sp)\d*$',
-  );
+  static final RegExp _reHot31 = RegExp(r'^(?:pv|cm|teaser|trailer|preview|spot|ncop|nced|menu|sp)\d*$');
   static final RegExp _leadingWorkDelimTrim = RegExp(r'^[\s._\-–—_:：]*');
 }
 
@@ -1826,24 +1590,17 @@ final class CdBundledVideoIndex {
   // 展示标签须保留大小写，不能复用忽略大小写的流计数键。
   String _albumLabel(String path) {
     final parent = SupplementarySubclassifier._groupParentKey(path);
-    return _albumLabels[parent] ??=
-        SupplementarySubclassifier.extractCdAlbumGroup(
-          relativePath: path,
-        ).chipLabel.trim();
+    return _albumLabels[parent] ??= SupplementarySubclassifier.extractCdAlbumGroup(relativePath: path).chipLabel.trim();
   }
 
   Map<String, int> _countStreams() {
     final counts = <String, int>{};
     for (final entry in _entries) {
       final stem = SupplementarySubclassifier._stripExtension(entry.fileName);
-      if (!SupplementarySubclassifier._meaninglessStreamStem.hasMatch(
-        stem.trim(),
-      )) {
+      if (!SupplementarySubclassifier._meaninglessStreamStem.hasMatch(stem.trim())) {
         continue;
       }
-      final dir = SupplementarySubclassifier._parentDirKey(
-        entry.relativePath.replaceAll('\\', '/'),
-      );
+      final dir = SupplementarySubclassifier._parentDirKey(entry.relativePath.replaceAll('\\', '/'));
       // 标题只区分单流和多流，保留重复记录的计数语义。
       final count = counts[dir] ?? 0;
       if (count < 2) counts[dir] = count + 1;

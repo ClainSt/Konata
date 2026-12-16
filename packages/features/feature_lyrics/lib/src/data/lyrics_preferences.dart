@@ -77,41 +77,38 @@ class LyricsPreferences {
       showTranslation: showTranslation ?? this.showTranslation,
       showRomaji: showRomaji ?? this.showRomaji,
       wiredOffsetMillis: wiredOffsetMillis ?? this.wiredOffsetMillis,
-      bluetoothOffsetMillis:
-          bluetoothOffsetMillis ?? this.bluetoothOffsetMillis,
+      bluetoothOffsetMillis: bluetoothOffsetMillis ?? this.bluetoothOffsetMillis,
     );
   }
 
   /// 持久化分命名空间偏好切片描述（参与跨设备配置同步）。
-  static const TypedPrefsSlice<LyricsPreferences> prefsSlice =
-      TypedPrefsSlice<LyricsPreferences>(
-        namespace: prefsNamespace,
-        schemaVersion: 1,
-        syncPolicy: SyncPolicy.portable,
-        defaultValue: LyricsPreferences(),
-        encode: encodeJson,
-        decode: decodeJson,
-      );
+  static const TypedPrefsSlice<LyricsPreferences> prefsSlice = TypedPrefsSlice<LyricsPreferences>(
+    namespace: prefsNamespace,
+    schemaVersion: 1,
+    syncPolicy: SyncPolicy.portable,
+    defaultValue: LyricsPreferences(),
+    encode: encodeJson,
+    decode: decodeJson,
+  );
 
   /// 旧歌词偏好由歌词切片解释，免责声明不迁入本机授权。
-  static final legacyPreferenceMigration =
-      LegacyPreferenceMigrationContribution(
-        namespace: prefsSlice.namespace,
-        schemaVersion: prefsSlice.schemaVersion,
-        syncPolicy: prefsSlice.syncPolicy,
-        section: LegacyPreferenceSection.playback,
-        keys: const {
-          'lyricSourceNeteaseEnabled',
-          'lyricSourceAmllEnabled',
-          'lyricSourceLrclibEnabled',
-          'lyricSourceQqEnabled',
-          'showLyricRomaji',
-          'lyricWiredOffsetMillis',
-          'lyricBluetoothOffsetMillis',
-          'qqLyricDisclaimerAccepted',
-        },
-        migrate: _migrateLegacy,
-      );
+  static final legacyPreferenceMigration = LegacyPreferenceMigrationContribution(
+    namespace: prefsSlice.namespace,
+    schemaVersion: prefsSlice.schemaVersion,
+    syncPolicy: prefsSlice.syncPolicy,
+    section: LegacyPreferenceSection.playback,
+    keys: const {
+      'lyricSourceNeteaseEnabled',
+      'lyricSourceAmllEnabled',
+      'lyricSourceLrclibEnabled',
+      'lyricSourceQqEnabled',
+      'showLyricRomaji',
+      'lyricWiredOffsetMillis',
+      'lyricBluetoothOffsetMillis',
+      'qqLyricDisclaimerAccepted',
+    },
+    migrate: _migrateLegacy,
+  );
 
   static Map<String, Object?>? _migrateLegacy(
     Map<String, Object?> values,
@@ -154,46 +151,34 @@ class LyricsPreferences {
                 value >= -LyricOffsetSnapshot.maxRouteOffsetMillis &&
                 value <= LyricOffsetSnapshot.maxRouteOffsetMillis,
           );
-          imported[key == 'lyricWiredOffsetMillis'
-                  ? 'wiredOffsetMillis'
-                  : 'bluetoothOffsetMillis'] =
-              value;
+          imported[key == 'lyricWiredOffsetMillis' ? 'wiredOffsetMillis' : 'bluetoothOffsetMillis'] = value;
         default:
           throw const FormatException('旧歌词偏好含未认领字段');
       }
     }
     if (imported.isEmpty) return null;
     if (previousSchemaVersion != null &&
-        (previousSchemaVersion < 1 ||
-            previousSchemaVersion > prefsSlice.schemaVersion)) {
+        (previousSchemaVersion < 1 || previousSchemaVersion > prefsSlice.schemaVersion)) {
       throw const FormatException('新版歌词偏好结构版本未知');
     }
     return {...?previous, ...imported};
   }
 
   /// 序列化为结构化字典。
-  static Map<String, Object?> encodeJson(LyricsPreferences value) =>
-      <String, Object?>{
-        'neteaseEnabled': value.neteaseEnabled,
-        'amllEnabled': value.amllEnabled,
-        'lrclibEnabled': value.lrclibEnabled,
-        'qqEnabled': value.qqEnabled,
-        'qqDisclaimerAccepted': value.qqDisclaimerAccepted,
-        'showTranslation': value.showTranslation,
-        'showRomaji': value.showRomaji,
-        'wiredOffsetMillis': LyricOffsetSnapshot.clampRoute(
-          value.wiredOffsetMillis,
-        ),
-        'bluetoothOffsetMillis': LyricOffsetSnapshot.clampRoute(
-          value.bluetoothOffsetMillis,
-        ),
-      };
+  static Map<String, Object?> encodeJson(LyricsPreferences value) => <String, Object?>{
+    'neteaseEnabled': value.neteaseEnabled,
+    'amllEnabled': value.amllEnabled,
+    'lrclibEnabled': value.lrclibEnabled,
+    'qqEnabled': value.qqEnabled,
+    'qqDisclaimerAccepted': value.qqDisclaimerAccepted,
+    'showTranslation': value.showTranslation,
+    'showRomaji': value.showRomaji,
+    'wiredOffsetMillis': LyricOffsetSnapshot.clampRoute(value.wiredOffsetMillis),
+    'bluetoothOffsetMillis': LyricOffsetSnapshot.clampRoute(value.bluetoothOffsetMillis),
+  };
 
   /// 从字典反序列化（对路由偏移自动钳制至安全边界）。
-  static LyricsPreferences decodeJson(
-    Map<String, Object?> json,
-    int storedSchemaVersion,
-  ) {
+  static LyricsPreferences decodeJson(Map<String, Object?> json, int storedSchemaVersion) {
     final wiredRaw = (json['wiredOffsetMillis'] as num?)?.toInt() ?? 0;
     final bluetoothRaw = (json['bluetoothOffsetMillis'] as num?)?.toInt() ?? 0;
     return LyricsPreferences(
@@ -241,11 +226,8 @@ class LyricsPreferences {
 /// 歌词设置偏好自治存储访问器（零状态框架依赖）。
 final class LyricsPreferencesStore {
   /// 使用分命名空间配置存储器构造访问器。
-  const LyricsPreferencesStore(
-    this._scopedPrefs, {
-    this._eventBus,
-    DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+  const LyricsPreferencesStore(this._scopedPrefs, {this._eventBus, DateTime Function()? now})
+    : _now = now ?? DateTime.now;
 
   final ScopedPrefsStore _scopedPrefs;
   final DomainEventBus? _eventBus;
@@ -255,8 +237,7 @@ final class LyricsPreferencesStore {
   LyricsPreferences read() => _scopedPrefs.read(LyricsPreferences.prefsSlice);
 
   /// 响应式监听歌词设置偏好变化流。
-  Stream<LyricsPreferences> watch() =>
-      _scopedPrefs.watch(LyricsPreferences.prefsSlice);
+  Stream<LyricsPreferences> watch() => _scopedPrefs.watch(LyricsPreferences.prefsSlice);
 
   /// 持久化更新歌词设置偏好并广播低频配置变更事件。
   void write(LyricsPreferences next) {
@@ -270,20 +251,16 @@ final class LyricsPreferencesStore {
   }
 
   /// 切换网易云歌词源启用状态。
-  void setNeteaseEnabled(bool enabled) =>
-      write(read().copyWith(neteaseEnabled: enabled));
+  void setNeteaseEnabled(bool enabled) => write(read().copyWith(neteaseEnabled: enabled));
 
   /// 切换逐字歌词开源库启用状态。
-  void setAmllEnabled(bool enabled) =>
-      write(read().copyWith(amllEnabled: enabled));
+  void setAmllEnabled(bool enabled) => write(read().copyWith(amllEnabled: enabled));
 
   /// 切换开源同步歌词源启用状态。
-  void setLrclibEnabled(bool enabled) =>
-      write(read().copyWith(lrclibEnabled: enabled));
+  void setLrclibEnabled(bool enabled) => write(read().copyWith(lrclibEnabled: enabled));
 
   /// 确认免责声明并开启非官方歌词源。
-  void acceptQqDisclaimerAndEnable() =>
-      write(read().copyWith(qqDisclaimerAccepted: true, qqEnabled: true));
+  void acceptQqDisclaimerAndEnable() => write(read().copyWith(qqDisclaimerAccepted: true, qqEnabled: true));
 
   /// 切换非官方歌词源启用状态（若已拒绝免责声明则不允许直接启用）。
   void setQqEnabled(bool enabled) {
@@ -293,12 +270,10 @@ final class LyricsPreferencesStore {
   }
 
   /// 切换双语翻译显示开关。
-  void setShowTranslation(bool enabled) =>
-      write(read().copyWith(showTranslation: enabled));
+  void setShowTranslation(bool enabled) => write(read().copyWith(showTranslation: enabled));
 
   /// 切换罗马音注音显示开关。
-  void setShowRomaji(bool enabled) =>
-      write(read().copyWith(showRomaji: enabled));
+  void setShowRomaji(bool enabled) => write(read().copyWith(showRomaji: enabled));
 
   /// 设置指定音频输出路由的全局歌词偏移（毫秒）。
   void setRouteOffsetMillis(LyricAudioRouteKind routeKind, int offsetMillis) {
@@ -306,9 +281,7 @@ final class LyricsPreferencesStore {
     final current = read();
     final next = switch (routeKind) {
       LyricAudioRouteKind.wired => current.copyWith(wiredOffsetMillis: clamped),
-      LyricAudioRouteKind.bluetooth => current.copyWith(
-        bluetoothOffsetMillis: clamped,
-      ),
+      LyricAudioRouteKind.bluetooth => current.copyWith(bluetoothOffsetMillis: clamped),
     };
     write(next);
   }

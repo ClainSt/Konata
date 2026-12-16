@@ -47,8 +47,7 @@ class _FakeCloudTreeGateway implements MediaSourceGateway {
     if (delay > Duration.zero) {
       await Future<void>.delayed(delay);
     }
-    final n = _listAttempts[relativePath] =
-        (_listAttempts[relativePath] ?? 0) + 1;
+    final n = _listAttempts[relativePath] = (_listAttempts[relativePath] ?? 0) + 1;
     final planned = listFailures[relativePath] ?? const [];
     if (n <= planned.length) {
       throw planned[n - 1];
@@ -57,13 +56,9 @@ class _FakeCloudTreeGateway implements MediaSourceGateway {
   }
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) async {
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) async {
     readNfos.add(relativePath);
-    final n = _nfoAttempts[relativePath] =
-        (_nfoAttempts[relativePath] ?? 0) + 1;
+    final n = _nfoAttempts[relativePath] = (_nfoAttempts[relativePath] ?? 0) + 1;
     final planned = nfoFailures[relativePath] ?? const [];
     if (n <= planned.length) {
       throw planned[n - 1];
@@ -78,18 +73,10 @@ class _FakeCloudTreeGateway implements MediaSourceGateway {
   Future<void> close() async {}
 }
 
-RemoteEntry _dirEntry(String path) => RemoteEntry(
-  name: path.split('/').last,
-  relativePath: path,
-  isDirectory: true,
-);
+RemoteEntry _dirEntry(String path) => RemoteEntry(name: path.split('/').last, relativePath: path, isDirectory: true);
 
-RemoteEntry _fileEntry(String path, {int size = 1024}) => RemoteEntry(
-  name: path.split('/').last,
-  relativePath: path,
-  isDirectory: false,
-  size: size,
-);
+RemoteEntry _fileEntry(String path, {int size = 1024}) =>
+    RemoteEntry(name: path.split('/').last, relativePath: path, isDirectory: false, size: size);
 
 void main() {
   group('BangumiTmdbIndex 双向 O(log N) 索引与随包四源 v2 快照契约', () {
@@ -138,77 +125,38 @@ void main() {
       expect(index.supportsTvdbId, isTrue);
 
       // O(log N) TVDB 反查
-      expect(
-        index.lookupTvdbIdByTmdb(mediaType: TmdbMediaType.tv, tmdbId: 88001),
-        77001,
-      );
-      expect(
-        index.lookupTvdbIdByTmdb(mediaType: TmdbMediaType.movie, tmdbId: 99001),
-        isNull,
-      );
-      expect(
-        index.lookupTvdbIdByTmdb(mediaType: TmdbMediaType.tv, tmdbId: 1234567),
-        isNull,
-      );
+      expect(index.lookupTvdbIdByTmdb(mediaType: TmdbMediaType.tv, tmdbId: 88001), 77001);
+      expect(index.lookupTvdbIdByTmdb(mediaType: TmdbMediaType.movie, tmdbId: 99001), isNull);
+      expect(index.lookupTvdbIdByTmdb(mediaType: TmdbMediaType.tv, tmdbId: 1234567), isNull);
 
       // 第 1 季精确命中且按来源可信度排序（open-ani 优先于 anime-lists）
-      final s1 = index.lookupBangumiIdsByTmdb(
-        mediaType: TmdbMediaType.tv,
-        tmdbId: 88001,
-        season: 1,
-      );
+      final s1 = index.lookupBangumiIdsByTmdb(mediaType: TmdbMediaType.tv, tmdbId: 88001, season: 1);
       expect(s1.map((e) => e.bangumiId).toList(), [5002, 5001]);
       expect(s1.first.isOpenAni, isTrue);
 
       // 第 2 季精确命中 bangumi-data 补全条目
-      final s2 = index.lookupBangumiIdsByTmdb(
-        mediaType: TmdbMediaType.tv,
-        tmdbId: 88001,
-        season: 2,
-      );
+      final s2 = index.lookupBangumiIdsByTmdb(mediaType: TmdbMediaType.tv, tmdbId: 88001, season: 2);
       expect(s2.map((e) => e.bangumiId).toList(), [5003]);
 
       // 严格季号模式下查询未收录的第 3 季必须返回空，绝不误绑 S1/S2
       expect(
-        index.lookupBangumiIdsByTmdb(
-          mediaType: TmdbMediaType.tv,
-          tmdbId: 88001,
-          season: 3,
-          strictSeason: true,
-        ),
+        index.lookupBangumiIdsByTmdb(mediaType: TmdbMediaType.tv, tmdbId: 88001, season: 3, strictSeason: true),
         isEmpty,
       );
 
       // 无季号作品级映射仅在查询第 1 季时兜底，查询第 2 季严格拒绝
       expect(
         index
-            .lookupBangumiIdsByTmdb(
-              mediaType: TmdbMediaType.tv,
-              tmdbId: 88002,
-              season: 1,
-            )
+            .lookupBangumiIdsByTmdb(mediaType: TmdbMediaType.tv, tmdbId: 88002, season: 1)
             .map((e) => e.bangumiId)
             .toList(),
         [6001],
       );
-      expect(
-        index.lookupBangumiIdsByTmdb(
-          mediaType: TmdbMediaType.tv,
-          tmdbId: 88002,
-          season: 2,
-        ),
-        isEmpty,
-      );
+      expect(index.lookupBangumiIdsByTmdb(mediaType: TmdbMediaType.tv, tmdbId: 88002, season: 2), isEmpty);
 
       // 电影不受季号过滤影响
       expect(
-        index
-            .lookupBangumiIdsByTmdb(
-              mediaType: TmdbMediaType.movie,
-              tmdbId: 99001,
-            )
-            .map((e) => e.bangumiId)
-            .toList(),
+        index.lookupBangumiIdsByTmdb(mediaType: TmdbMediaType.movie, tmdbId: 99001).map((e) => e.bangumiId).toList(),
         [7001],
       );
     });
@@ -223,16 +171,9 @@ void main() {
       expect(index.recordCount, greaterThanOrEqualTo(21100));
 
       // 验证《葬送的芙莉莲》(tv:209867) 可离线反查 Bangumi ID 与 TVDB ID
-      final frierenBgm = index.lookupBangumiIdsByTmdb(
-        mediaType: TmdbMediaType.tv,
-        tmdbId: 209867,
-        season: 1,
-      );
+      final frierenBgm = index.lookupBangumiIdsByTmdb(mediaType: TmdbMediaType.tv, tmdbId: 209867, season: 1);
       expect(frierenBgm.any((e) => e.bangumiId == 400602), isTrue);
-      expect(
-        index.lookupTvdbIdByTmdb(mediaType: TmdbMediaType.tv, tmdbId: 209867),
-        isNotNull,
-      );
+      expect(index.lookupTvdbIdByTmdb(mediaType: TmdbMediaType.tv, tmdbId: 209867), isNotNull);
     });
   });
 
@@ -243,7 +184,6 @@ void main() {
     setUp(() async {
       tempRoot = await Directory.systemTemp.createTemp('konata_r11_upd_');
       storageRoot = PortableStorageRootService(overrideRootPath: tempRoot.path);
-      
     });
 
     tearDown(() async {
@@ -254,38 +194,17 @@ void main() {
 
     test('首次落盘成功镜像会在下次检查时自动置顶，且请求显式声明 gzip 压缩', () async {
       final bundled = BangumiTmdbIndex.encode(const [
-        BangumiTmdbRecord(
-          bangumiId: 10,
-          type: TmdbMediaType.tv,
-          tmdbId: 1000,
-          season: 1,
-          tvdbId: 5000,
-        ),
+        BangumiTmdbRecord(bangumiId: 10, type: TmdbMediaType.tv, tmdbId: 1000, season: 1, tvdbId: 5000),
       ], snapshotDateYyyymmdd: 20261110);
       final remoteV2 = BangumiTmdbIndex.encode(const [
-        BangumiTmdbRecord(
-          bangumiId: 10,
-          type: TmdbMediaType.tv,
-          tmdbId: 1000,
-          season: 1,
-          tvdbId: 5000,
-        ),
-        BangumiTmdbRecord(
-          bangumiId: 20,
-          type: TmdbMediaType.tv,
-          tmdbId: 2000,
-          season: 1,
-          tvdbId: 6000,
-        ),
+        BangumiTmdbRecord(bangumiId: 10, type: TmdbMediaType.tv, tmdbId: 1000, season: 1, tvdbId: 5000),
+        BangumiTmdbRecord(bangumiId: 20, type: TmdbMediaType.tv, tmdbId: 2000, season: 1, tvdbId: 6000),
       ], snapshotDateYyyymmdd: 20261122);
       final sha = sha256.convert(remoteV2).toString();
       final requestLog = <({String host, String? acceptEncoding})>[];
 
       final client = MockClient((request) async {
-        requestLog.add((
-          host: request.url.host,
-          acceptEncoding: request.headers['Accept-Encoding'],
-        ));
+        requestLog.add((host: request.url.host, acceptEncoding: request.headers['Accept-Encoding']));
         if (request.url.host == 'slow-bad.example') {
           return http.Response('bad gateway', 502);
         }
@@ -318,18 +237,12 @@ void main() {
         stateStore: stateStore,
         bundledAssetLoader: (_) async => bundled,
         httpClient: client,
-        mirrorBases: const [
-          'https://slow-bad.example/mapping',
-          'https://fast-ok.example/mapping',
-        ],
+        mirrorBases: const ['https://slow-bad.example/mapping', 'https://fast-ok.example/mapping'],
       );
 
       final first = await updater.checkAndUpdateIfDue(force: true);
       expect(first.state, BangumiTmdbUpdateState.updated);
-      expect(
-        requestLog.every((r) => (r.acceptEncoding ?? '').contains('gzip')),
-        isTrue,
-      );
+      expect(requestLog.every((r) => (r.acceptEncoding ?? '').contains('gzip')), isTrue);
 
       // 第二次检查应直接首选上次成功的 fast-ok.example，不再撞 slow-bad.example
       requestLog.clear();
@@ -381,8 +294,7 @@ void main() {
         final host = request.url.host.toLowerCase();
         final path = request.url.path;
         if (host.contains('bgm.tv')) {
-          if (request.method == 'POST' &&
-              path.contains('/v0/search/subjects')) {
+          if (request.method == 'POST' && path.contains('/v0/search/subjects')) {
             final body = jsonDecode(request.body) as Map<String, dynamic>;
             final kw = (body['keyword'] ?? '').toString();
             bgmPostKeywords.add(kw);
@@ -396,9 +308,7 @@ void main() {
                     'date': '2024-04-01',
                     'eps': 12,
                     'platform': 'TV',
-                    'images': {
-                      'large': 'https://lain.bgm.tv/pic/cover/l/new.jpg',
-                    },
+                    'images': {'large': 'https://lain.bgm.tv/pic/cover/l/new.jpg'},
                   },
                 ],
               });
@@ -514,10 +424,7 @@ void main() {
 
       // 孤独摇滚命中离线反查：必须直拉 /v0/subjects/328609，且绝不触发模糊 POST 搜索
       expect(bgmDirectIds, contains(328609));
-      expect(
-        bgmPostKeywords.any((k) => k.contains('孤独摇滚') || k.contains('ぼっち')),
-        isFalse,
-      );
+      expect(bgmPostKeywords.any((k) => k.contains('孤独摇滚') || k.contains('ぼっち')), isFalse);
       // 未收录新作未命中离线反查：平滑回退至 POST 搜索并成功绑定
       expect(bgmPostKeywords.any((k) => k.contains('未收录新作')), isTrue);
 
@@ -535,9 +442,7 @@ void main() {
     test('Retry-After 头解析支持整型秒数与 HTTP-Date，且 429/503 识别为可重试限流错误', () {
       final now = DateTime.utc(2026, 11, 22, 10, 0, 0);
       expect(
-        SourceAccessErrorClassifier.parseRetryAfterHeader(const {
-          'Retry-After': '7',
-        }, now: now),
+        SourceAccessErrorClassifier.parseRetryAfterHeader(const {'Retry-After': '7'}, now: now),
         const Duration(seconds: 7),
       );
       expect(
@@ -547,22 +452,13 @@ void main() {
         const Duration(seconds: 12),
       );
       expect(
-        SourceAccessErrorClassifier.parseRetryAfterHeader(const {
-          'Retry-After': 'invalid-date',
-        }, now: now),
+        SourceAccessErrorClassifier.parseRetryAfterHeader(const {'Retry-After': 'invalid-date'}, now: now),
         isNull,
       );
 
-      const err = SourceRateLimitException(
-        statusCode: 429,
-        message: '限流',
-        retryAfter: Duration(seconds: 5),
-      );
+      const err = SourceRateLimitException(statusCode: 429, message: '限流', retryAfter: Duration(seconds: 5));
       expect(SourceAccessErrorClassifier.isRateLimitError(err), isTrue);
-      expect(
-        SourceAccessErrorClassifier.extractRetryAfter(err),
-        const Duration(seconds: 5),
-      );
+      expect(SourceAccessErrorClassifier.extractRetryAfter(err), const Duration(seconds: 5));
       expect(SourceAccessErrorClassifier.isNonTransientError(err), isFalse);
       expect(
         SourceAccessErrorClassifier.classify(err, MediaSourceKind.webdav).kind,
@@ -570,13 +466,9 @@ void main() {
       );
     });
 
-
     test('AdaptiveScanController 实现冷热 RTT 起搏切换、AIMD 加性增窗与 429 瞬间乘性降窗', () {
       final now = DateTime.utc(2026, 11, 22, 12, 0, 0);
-      final ctrl = AdaptiveScanController(
-        DirectoryScanProfile.webdav,
-        nowProvider: () => now,
-      );
+      final ctrl = AdaptiveScanController(DirectoryScanProfile.webdav, nowProvider: () => now);
       expect(ctrl.currentConcurrency, 2);
       expect(ctrl.currentPacing, DirectoryScanProfile.webdav.warmPacing);
 
@@ -591,24 +483,17 @@ void main() {
       for (var i = 0; i < 6; i++) {
         ctrl.recordSuccess(const Duration(milliseconds: 220));
       }
-      expect(
-        ctrl.currentPacing,
-        greaterThanOrEqualTo(DirectoryScanProfile.webdav.coldPacing),
-      );
+      expect(ctrl.currentPacing, greaterThanOrEqualTo(DirectoryScanProfile.webdav.coldPacing));
 
       // 遭遇 429 限流：瞬间乘性降窗至 1、起搏翻倍，并按上下界钳位冷静时长
-      final wait1 = ctrl.recordRateLimit(
-        retryAfter: const Duration(seconds: 6),
-      );
+      final wait1 = ctrl.recordRateLimit(retryAfter: const Duration(seconds: 6));
       expect(ctrl.currentConcurrency, 1);
       expect(ctrl.rateLimitHits, 1);
       expect(wait1, const Duration(seconds: 6));
       expect(ctrl.currentPacing.inMilliseconds, greaterThanOrEqualTo(180));
 
       // 极端超长 Retry-After 被安全上限钳位，防止永久卡死
-      final waitClamped = ctrl.recordRateLimit(
-        retryAfter: const Duration(minutes: 30),
-      );
+      final waitClamped = ctrl.recordRateLimit(retryAfter: const Duration(minutes: 30));
       expect(waitClamped, DirectoryScanProfile.webdav.maxRateLimitCooldown);
     });
 
@@ -638,18 +523,12 @@ void main() {
           _dirEntry('有编号作品 (2023) {tmdb-10001}/BDMV/CLIPINF'),
           _dirEntry('有编号作品 (2023) {tmdb-10001}/BDMV/PLAYLIST'),
         ],
-        '有编号作品 (2023) {tmdb-10001}/BDMV/STREAM': [
-          _fileEntry('有编号作品 (2023) {tmdb-10001}/BDMV/STREAM/00001.m2ts'),
-        ],
+        '有编号作品 (2023) {tmdb-10001}/BDMV/STREAM': [_fileEntry('有编号作品 (2023) {tmdb-10001}/BDMV/STREAM/00001.m2ts')],
         '番组编号作品 {bgm-328609}': [
           _fileEntry('番组编号作品 {bgm-328609}/tvshow.nfo'),
           _fileEntry('番组编号作品 {bgm-328609}/EP01.mkv'),
         ],
-        '无编号作品': [
-          _fileEntry('无编号作品/01.nfo'),
-          _fileEntry('无编号作品/tvshow.nfo'),
-          _fileEntry('无编号作品/EP01.mkv'),
-        ],
+        '无编号作品': [_fileEntry('无编号作品/01.nfo'), _fileEntry('无编号作品/tvshow.nfo'), _fileEntry('无编号作品/EP01.mkv')],
       };
 
       final gateway = _FakeCloudTreeGateway(
@@ -660,20 +539,12 @@ void main() {
         },
         listFailures: {
           '无编号作品': const [
-            SourceRateLimitException(
-              statusCode: 429,
-              message: '限流测试',
-              retryAfter: Duration(milliseconds: 20),
-            ),
+            SourceRateLimitException(statusCode: 429, message: '限流测试', retryAfter: Duration(milliseconds: 20)),
           ],
         },
         nfoFailures: {
           '无编号作品/tvshow.nfo': const [
-            SourceRateLimitException(
-              statusCode: 429,
-              message: 'NFO 限流测试',
-              retryAfter: Duration(milliseconds: 20),
-            ),
+            SourceRateLimitException(statusCode: 429, message: 'NFO 限流测试', retryAfter: Duration(milliseconds: 20)),
           ],
         },
       );
@@ -694,8 +565,7 @@ void main() {
         maxRateLimitCooldown: Duration(milliseconds: 80),
       );
 
-      final result = await const ScrapeDirectoryScanner(profile: testProfile)
-          .scan(gateway);
+      final result = await const ScrapeDirectoryScanner(profile: testProfile).scan(gateway);
 
       // 1) 显式 TMDB / Bangumi 编号目录及其子目录绝不发起任何 .nfo 下载
       expect(gateway.readNfos.every((p) => p.startsWith('无编号作品/')), isTrue);
@@ -707,12 +577,7 @@ void main() {
       expect(gateway.listedDirs, isNot(contains('#recycle')));
       expect(gateway.listedDirs, isNot(contains('__MACOSX')));
       expect(
-        gateway.listedDirs.any(
-          (d) =>
-              d.endsWith('/BACKUP') ||
-              d.endsWith('/CLIPINF') ||
-              d.endsWith('/PLAYLIST'),
-        ),
+        gateway.listedDirs.any((d) => d.endsWith('/BACKUP') || d.endsWith('/CLIPINF') || d.endsWith('/PLAYLIST')),
         isFalse,
       );
       expect(
@@ -730,23 +595,17 @@ void main() {
     test('ScrapeDirectoryScanner 在并发扫描期间收到取消信号能及时终止', () async {
       final tree = <String, List<RemoteEntry>>{
         '': [for (var i = 1; i <= 20; i++) _dirEntry('Show_$i')],
-        for (var i = 1; i <= 20; i++)
-          'Show_$i': [_fileEntry('Show_$i/EP01.mkv')],
+        for (var i = 1; i <= 20; i++) 'Show_$i': [_fileEntry('Show_$i/EP01.mkv')],
       };
-      final gateway = _FakeCloudTreeGateway(
-        tree,
-        delay: const Duration(milliseconds: 25),
-      );
+      final gateway = _FakeCloudTreeGateway(tree, delay: const Duration(milliseconds: 25));
       var cancelled = false;
-      final result =
-          await const ScrapeDirectoryScanner(profile: DirectoryScanProfile.local)
-              .scan(
-                gateway,
-                onProgress: (_, scanned, _) {
-                  if (scanned >= 3) cancelled = true;
-                },
-                isCancelled: () => cancelled,
-              );
+      final result = await const ScrapeDirectoryScanner(profile: DirectoryScanProfile.local).scan(
+        gateway,
+        onProgress: (_, scanned, _) {
+          if (scanned >= 3) cancelled = true;
+        },
+        isCancelled: () => cancelled,
+      );
 
       expect(result.cancelled, isTrue);
       expect(result.files, isEmpty);

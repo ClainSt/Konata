@@ -2,8 +2,7 @@ import 'dart:math' as math;
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:flutter/widgets.dart';
-import 'package:konata_contracts/konata_contracts.dart'
-    show EpisodeTitleFormatter;
+import 'package:konata_contracts/konata_contracts.dart' show EpisodeTitleFormatter;
 import 'package:konata_design_system/konata_design_system.dart';
 
 import '../data/detail_edit_models.dart';
@@ -39,8 +38,7 @@ class _SlotOption {
         isTmdbSpecial != row.isTmdbSpecial) {
       return false;
     }
-    final id =
-        row.targetEpisodeId ?? (row.isModified ? null : row.variant.episodeId);
+    final id = row.targetEpisodeId ?? (row.isModified ? null : row.variant.episodeId);
     if (id != null && episodeId != id) return false;
     return category != EpisodeCategory.extra || extraType == row.extraType;
   }
@@ -98,8 +96,7 @@ class EpisodeSlotPickerButton extends StatefulWidget {
   final List<EditableFileMappingRow> rows;
 
   /// 返回精确的目标身份和区间，保存时再次核对。
-  final void Function(EpisodeFileMappingEdit edit, bool special)?
-  onMappingPicked;
+  final void Function(EpisodeFileMappingEdit edit, bool special)? onMappingPicked;
 
   /// 用户点选槽位后的回调。
   final void Function(
@@ -112,20 +109,13 @@ class EpisodeSlotPickerButton extends StatefulWidget {
   onPicked;
 
   @override
-  State<EpisodeSlotPickerButton> createState() =>
-      _EpisodeSlotPickerButtonState();
+  State<EpisodeSlotPickerButton> createState() => _EpisodeSlotPickerButtonState();
 }
 
 class _EpisodeSlotPickerButtonState extends State<EpisodeSlotPickerButton> {
   final LayerLink _link = LayerLink();
   final OverlayPortalController _overlayController = OverlayPortalController();
-  late ({
-    bool openUpward,
-    double width,
-    double maxHeight,
-    double horizontalShift,
-  })
-  _geometry;
+  late ({bool openUpward, double width, double maxHeight, double horizontalShift}) _geometry;
 
   void _dismiss() {
     if (_overlayController.isShowing) _overlayController.hide();
@@ -140,10 +130,7 @@ class _EpisodeSlotPickerButtonState extends State<EpisodeSlotPickerButton> {
     final seen = <String>{};
     for (final ep in widget.referenceEpisodes) {
       final num = ep.episodeNumber;
-      if (ep.workId != row.variant.workId ||
-          num == null ||
-          num < 1 ||
-          !seen.add(ep.id)) {
+      if (ep.workId != row.variant.workId || num == null || num < 1 || !seen.add(ep.id)) {
         continue;
       }
       if (ep.category == EpisodeCategory.main) {
@@ -155,19 +142,12 @@ class _EpisodeSlotPickerButtonState extends State<EpisodeSlotPickerButton> {
         specials.add(ep);
       }
     }
-    final keep =
-        row.initialCategory == EpisodeCategory.extra &&
-        row.initialEpisodeNumber > 0;
+    final keep = row.initialCategory == EpisodeCategory.extra && row.initialEpisodeNumber > 0;
     final number = keep
         ? row.initialEpisodeNumber
-        : row.category == EpisodeCategory.extra &&
-              !row.isTmdbSpecial &&
-              row.episodeNumber > 0
+        : row.category == EpisodeCategory.extra && !row.isTmdbSpecial && row.episodeNumber > 0
         ? row.episodeNumber
-        : EditableFileMappingRow.nextSpecialNumber(
-            widget.referenceEpisodes,
-            widget.rows,
-          );
+        : EditableFileMappingRow.nextSpecialNumber(widget.referenceEpisodes, widget.rows);
     final kind = keep ? row.initialExtraType : ExtraKind.sp;
     final recognized = row.recognizedExtraLabel.trim();
     final label = keep && recognized.isNotEmpty
@@ -189,8 +169,7 @@ class _EpisodeSlotPickerButtonState extends State<EpisodeSlotPickerButton> {
     final mainLimit = reserved.fold<int>(12, math.max).clamp(12, 256);
     final mainOptions =
         [
-          for (final ep in mains)
-            _mainOption(ep.seasonNumber, ep.episodeNumber!, ep),
+          for (final ep in mains) _mainOption(ep.seasonNumber, ep.episodeNumber!, ep),
           for (var i = 1; i <= mainLimit; i++)
             if (!reserved.contains(i)) _mainOption(season, i),
           if (row.category == EpisodeCategory.main &&
@@ -260,14 +239,8 @@ class _EpisodeSlotPickerButtonState extends State<EpisodeSlotPickerButton> {
     final below = math.max(0.0, screen.height - pos.dy - box.size.height - 16);
     final openUpward = below < 320 && above > below;
     final maxHeight = math.min(320.0, openUpward ? above : below);
-    final shift =
-        pos.dx.clamp(12.0, math.max(12.0, screen.width - 12 - width)) - pos.dx;
-    _geometry = (
-      openUpward: openUpward,
-      width: width,
-      maxHeight: maxHeight,
-      horizontalShift: shift,
-    );
+    final shift = pos.dx.clamp(12.0, math.max(12.0, screen.width - 12 - width)) - pos.dx;
+    _geometry = (openUpward: openUpward, width: width, maxHeight: maxHeight, horizontalShift: shift);
     _overlayController.show();
   }
 
@@ -297,13 +270,7 @@ class _EpisodeSlotPickerButtonState extends State<EpisodeSlotPickerButton> {
         ),
         opt.isTmdbSpecial,
       );
-      widget.onPicked?.call(
-        opt.category,
-        opt.seasonNumber,
-        opt.episodeNumber,
-        opt.extraType,
-        opt.isTmdbSpecial,
-      );
+      widget.onPicked?.call(opt.category, opt.seasonNumber, opt.episodeNumber, opt.extraType, opt.isTmdbSpecial);
     },
   );
 
@@ -322,20 +289,14 @@ class _EpisodeSlotPickerButtonState extends State<EpisodeSlotPickerButton> {
         decoration: BoxDecoration(
           color: p.softFill,
           borderRadius: KonataTheme.borderRadiusSm,
-          border: Border.all(
-            color: widget.row.isModified ? p.accent : p.hairline,
-            width: 1,
-          ),
+          border: Border.all(color: widget.row.isModified ? p.accent : p.hairline, width: 1),
         ),
         child: Row(
           children: [
             Container(
               width: 6,
               height: 6,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: isMain ? p.accent : p.warning,
-              ),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: isMain ? p.accent : p.warning),
             ),
             const SizedBox(width: 7),
             Expanded(
@@ -350,11 +311,7 @@ class _EpisodeSlotPickerButtonState extends State<EpisodeSlotPickerButton> {
                 ),
               ),
             ),
-            Icon(
-              Icons.keyboard_arrow_down_rounded,
-              size: 16,
-              color: p.textSecondary,
-            ),
+            Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: p.textSecondary),
           ],
         ),
       ),
@@ -408,11 +365,7 @@ class _SlotPopoverOverlayState extends State<_SlotPopoverOverlay> {
     final query = _searchCtrl.text.trim().toLowerCase();
     if (query.isEmpty) return widget.options;
     final matches = widget.options
-        .where(
-          (o) =>
-              o.label.toLowerCase().contains(query) ||
-              o.groupHeader.toLowerCase().contains(query),
-        )
+        .where((o) => o.label.toLowerCase().contains(query) || o.groupHeader.toLowerCase().contains(query))
         .toList();
     final number = int.tryParse(query, radix: 10);
     if (number != null &&
@@ -432,8 +385,7 @@ class _SlotPopoverOverlayState extends State<_SlotPopoverOverlay> {
   @override
   void didUpdateWidget(_SlotPopoverOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.options != widget.options ||
-        oldWidget.season != widget.season) {
+    if (oldWidget.options != widget.options || oldWidget.season != widget.season) {
       _filtered = null;
     }
   }
@@ -461,20 +413,13 @@ class _SlotPopoverOverlayState extends State<_SlotPopoverOverlay> {
     return Stack(
       children: [
         Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTap: widget.onDismiss,
-          ),
+          child: GestureDetector(behavior: HitTestBehavior.translucent, onTap: widget.onDismiss),
         ),
         CompositedTransformFollower(
           link: widget.link,
           showWhenUnlinked: false,
-          targetAnchor: widget.openUpward
-              ? Alignment.topLeft
-              : Alignment.bottomLeft,
-          followerAnchor: widget.openUpward
-              ? Alignment.bottomLeft
-              : Alignment.topLeft,
+          targetAnchor: widget.openUpward ? Alignment.topLeft : Alignment.bottomLeft,
+          followerAnchor: widget.openUpward ? Alignment.bottomLeft : Alignment.topLeft,
           offset: Offset(widget.horizontalShift, widget.openUpward ? -4 : 4),
           child: KonataGlassPanel(
             corners: KonataTheme.borderRadiusCard,
@@ -505,9 +450,7 @@ class _SlotPopoverOverlayState extends State<_SlotPopoverOverlay> {
                       itemBuilder: (_, index) {
                         final opt = filtered[index];
                         final selected = opt.matches(widget.currentRow);
-                        final showHeader =
-                            index == 0 ||
-                            filtered[index - 1].groupHeader != opt.groupHeader;
+                        final showHeader = index == 0 || filtered[index - 1].groupHeader != opt.groupHeader;
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           mainAxisSize: MainAxisSize.min,
@@ -527,8 +470,7 @@ class _SlotPopoverOverlayState extends State<_SlotPopoverOverlay> {
                             KonataPopoverOptionTile(
                               hovered: _hoveredIndex == index,
                               selected: selected,
-                              onHoverEnter: () =>
-                                  setState(() => _hoveredIndex = index),
+                              onHoverEnter: () => setState(() => _hoveredIndex = index),
                               onHoverExit: () {
                                 if (_hoveredIndex == index) {
                                   setState(() => _hoveredIndex = null);
@@ -543,22 +485,13 @@ class _SlotPopoverOverlayState extends State<_SlotPopoverOverlay> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        color: selected
-                                            ? p.accent
-                                            : p.textPrimary,
+                                        color: selected ? p.accent : p.textPrimary,
                                         fontSize: KonataTheme.fontSizeCaption,
-                                        fontWeight: selected
-                                            ? FontWeight.w600
-                                            : FontWeight.w400,
+                                        fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                                       ),
                                     ),
                                   ),
-                                  if (selected)
-                                    Icon(
-                                      Icons.check_rounded,
-                                      size: 14,
-                                      color: p.accent,
-                                    ),
+                                  if (selected) Icon(Icons.check_rounded, size: 14, color: p.accent),
                                 ],
                               ),
                             ),

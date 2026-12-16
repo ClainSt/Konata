@@ -83,15 +83,11 @@ class ScrapeMatchResolver {
       networkError ??= err;
     }
 
-    bool tmdbBlocked() =>
-        !_fetcher.isTmdbConfigured || tmdbUnavailable || networkError != null;
+    bool tmdbBlocked() => !_fetcher.isTmdbConfigured || tmdbUnavailable || networkError != null;
 
     // 父系列目录上下文仅作为可选补充检索词；其瞬时网络波动不阻断后续主作品 TMDB 检索。
     final parentCtx = tmdbBlocked()
-        ? (
-            extraQueries: const <String>[],
-            parentDetail: null as TmdbWorkDetail?,
-          )
+        ? (extraQueries: const <String>[], parentDetail: null as TmdbWorkDetail?)
         : await _fetcher.fetchParentCollectionContext(folder);
     var bgmCandidates = await _fetcher.fetchBangumiCandidates(
       folder,
@@ -106,14 +102,11 @@ class ScrapeMatchResolver {
     final bgmBest = bgmEval.best;
     final expectsMovie = rules.expectsStandaloneMovie(folder, bgmBest?.subject);
     final preloadedMapped = <TmdbWorkDetail>[];
-    final orderedMappedTargets =
-        (!tmdbBlocked() && bgmBest != null && bgmEval.tier == MatchTier.high)
+    final orderedMappedTargets = (!tmdbBlocked() && bgmBest != null && bgmEval.tier == MatchTier.high)
         ? _orderedUniqueMappedTargets(bgmBest.subject)
         : const <({TmdbMediaType type, int id})>[];
 
-    if (!tmdbBlocked() &&
-        orderedMappedTargets.isNotEmpty &&
-        orderedMappedTargets.length <= _fastPathMaxTargets) {
+    if (!tmdbBlocked() && orderedMappedTargets.isNotEmpty && orderedMappedTargets.length <= _fastPathMaxTargets) {
       final fastDetails = await _fetcher.fetchDetailsByIds(
         orderedMappedTargets,
         // 唯一高置信映射直接携带图集，避免绑定时再下载相同详情。
@@ -133,10 +126,7 @@ class ScrapeMatchResolver {
           // 当本地目录或 Bangumi 明确指向剧场版、但映射仅返回母剧 TV 条目时，
           // 或非剧场版电视特别篇/OVA 被映射指向无横版背景图的低人气孤岛电影时，
           // 均不短路快通道，继续搜索正主条目参与同池竞争。
-          final movieHijackedByTv =
-              expectsMovie &&
-              fastBest != null &&
-              fastBest.detail.mediaType == TmdbMediaType.tv;
+          final movieHijackedByTv = expectsMovie && fastBest != null && fastBest.detail.mediaType == TmdbMediaType.tv;
           final nonMovieHijackedByOrphanMovie =
               !expectsMovie &&
               fastBest != null &&
@@ -173,8 +163,7 @@ class ScrapeMatchResolver {
               .fold<double>(0.0, (m, v) => v > m ? v : m);
     final trustedBgmForTmdb =
         bgmBest != null &&
-        (bgmEval.tier == MatchTier.high ||
-            (bgmEval.tier == MatchTier.medium && bgmTitleScore >= 32.0));
+        (bgmEval.tier == MatchTier.high || (bgmEval.tier == MatchTier.medium && bgmTitleScore >= 32.0));
 
     var candidates = tmdbBlocked()
         ? List<TmdbWorkDetail>.of(preloadedMapped)
@@ -196,24 +185,17 @@ class ScrapeMatchResolver {
     final supplementMappedTargets = (!tmdbBlocked() && trustedBgmForTmdb)
         ? (orderedMappedTargets.isNotEmpty
               ? orderedMappedTargets
-              : _orderedUniqueMappedTargets(
-                  bgmBest.subject,
-                ).take(2).toList(growable: false))
+              : _orderedUniqueMappedTargets(bgmBest.subject).take(2).toList(growable: false))
         : const <({TmdbMediaType type, int id})>[];
     if (!tmdbBlocked() && supplementMappedTargets.isNotEmpty) {
       final missing = <({TmdbMediaType type, int id})>[
         for (final m in supplementMappedTargets)
-          if (!candidates.any((c) => c.mediaType == m.type && c.tmdbId == m.id))
-            m,
+          if (!candidates.any((c) => c.mediaType == m.type && c.tmdbId == m.id)) m,
       ];
       if (missing.isNotEmpty) {
         candidates = [
           ...candidates,
-          ...await _fetcher.fetchDetailsByIds(
-            missing,
-            includeImages: false,
-            onNetworkError: recordError,
-          ),
+          ...await _fetcher.fetchDetailsByIds(missing, includeImages: false, onNetworkError: recordError),
         ];
       }
     }
@@ -253,12 +235,10 @@ class ScrapeMatchResolver {
 
     // 当初轮 TMDB 未命中、跨源不一致被清空、或优胜条目缺少 16:9 横版背景图时，
     // 使用已命中的可信 Bangumi 中/日文净化词干与年份进行二次 `/search/tv` 兜底救回。
-    final rescueBgmTarget =
-        decision.bestBangumi ?? (trustedBgmForTmdb ? bgmEval.best : null);
+    final rescueBgmTarget = decision.bestBangumi ?? (trustedBgmForTmdb ? bgmEval.best : null);
     if (!tmdbBlocked() &&
         rescueBgmTarget != null &&
-        (decision.best == null ||
-            (decision.best!.detail.backdropPath?.trim().isEmpty ?? true))) {
+        (decision.best == null || (decision.best!.detail.backdropPath?.trim().isEmpty ?? true))) {
       final rescued = await _fetcher.rescueTmdbByBangumi(
         folder,
         rescueBgmTarget.subject,
@@ -312,10 +292,7 @@ class ScrapeMatchResolver {
     // 首轮高置信命中作品零开销；通过深度去噪、文件名主干接管、增量补搜与安全门禁挽救高难目录。
     var rescuedByHardRules = false;
     if (!tmdbBlocked() && decision.level != MatchLevel.autoBind) {
-      final rescueEngine = HardWorkRescueEngine(
-        fetcher: _fetcher,
-        mappingIndex: _mappingIndex,
-      );
+      final rescueEngine = HardWorkRescueEngine(fetcher: _fetcher, mappingIndex: _mappingIndex);
       final rescueOutcome = await rescueEngine.rescue(
         originalFolder: folder,
         skipBangumi: bangumiNetworkError != null,
@@ -345,23 +322,14 @@ class ScrapeMatchResolver {
     );
   }
 
-  List<({TmdbMediaType type, int id})> _orderedUniqueMappedTargets(
-    BangumiSubjectCandidate subject,
-  ) {
+  List<({TmdbMediaType type, int id})> _orderedUniqueMappedTargets(BangumiSubjectCandidate subject) {
     final preferMovie = (subject.platform?.trim() ?? '') == '剧场版';
-    final raw = BangumiTmdbIndex.resolveTargets(
-      subject.id,
-      index: _mappingIndex,
-    );
+    final raw = BangumiTmdbIndex.resolveTargets(subject.id, index: _mappingIndex);
     if (raw.isEmpty) return const [];
     final sorted = List<BangumiTmdbTarget>.of(raw)
       ..sort((a, b) {
         int typeRank(BangumiTmdbTarget t) =>
-            (preferMovie
-                ? t.type == TmdbMediaType.movie
-                : t.type == TmdbMediaType.tv)
-            ? 0
-            : 1;
+            (preferMovie ? t.type == TmdbMediaType.movie : t.type == TmdbMediaType.tv) ? 0 : 1;
         final byType = typeRank(a).compareTo(typeRank(b));
         if (byType != 0) return byType;
         final aSeason = a.season != null && a.season! > 0 ? 0 : 1;

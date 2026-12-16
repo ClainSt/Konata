@@ -19,25 +19,14 @@ final class _FaultingArtworkCache implements ArtworkCacheStore {
   int writeCount = 0;
 
   @override
-  Future<Uint8List?> read(
-    String key, {
-    int minimumQuality = 0,
-    String? owner,
-    PhotoSubfolder? subfolder,
-  }) async {
+  Future<Uint8List?> read(String key, {int minimumQuality = 0, String? owner, PhotoSubfolder? subfolder}) async {
     readCount++;
     if (failRead) throw const FileSystemException('模拟缓存读取失败');
     return null;
   }
 
   @override
-  Future<void> write(
-    String key,
-    Uint8List bytes, {
-    String? owner,
-    int quality = 0,
-    PhotoSubfolder? subfolder,
-  }) async {
+  Future<void> write(String key, Uint8List bytes, {String? owner, int quality = 0, PhotoSubfolder? subfolder}) async {
     writeCount++;
     if (failWrite) throw const FileSystemException('模拟缓存写入失败');
   }
@@ -51,10 +40,7 @@ final class _FaultingArtworkCache implements ArtworkCacheStore {
 }
 
 void main() {
-  for (final path in [
-    '/candidate.jpg',
-    'https://lain.bgm.tv/pic/cover/l/candidate.jpg',
-  ]) {
+  for (final path in ['/candidate.jpg', 'https://lain.bgm.tv/pic/cover/l/candidate.jpg']) {
     test('缓存读取故障与图源终态分别保留，单图刷新不虚构缓存问题：$path', () async {
       final cache = _FaultingArtworkCache(failRead: true, failWrite: false);
       final client = TmdbHttpClient(
@@ -70,21 +56,13 @@ void main() {
           isA<ArtworkFetchFailure>()
               .having((e) => e.kind, '图源终态', ArtworkFetchFailureKind.notFound)
               .having((e) => e.statusCode, '状态码', 404)
-              .having(
-                (e) => e.cacheIssue,
-                '实际缓存异常',
-                ArtworkCacheReadIssue.readFailed,
-              ),
+              .having((e) => e.cacheIssue, '实际缓存异常', ArtworkCacheReadIssue.readFailed),
         ),
       );
       final reads = cache.readCount;
       expect(reads, greaterThan(0));
       await expectLater(
-        service.fetchImageBytes(
-          path,
-          size: TmdbImageSize.w500,
-          forceRefresh: true,
-        ),
+        service.fetchImageBytes(path, size: TmdbImageSize.w500, forceRefresh: true),
         throwsA(
           isA<ArtworkFetchFailure>()
               .having((e) => e.kind, '图源终态', ArtworkFetchFailureKind.notFound)
@@ -108,31 +86,16 @@ void main() {
     addTearDown(client.close);
     final service = TmdbService(httpClient: client);
     await expectLater(
-      service.fetchImageBytes(
-        '/aborted.jpg',
-        size: TmdbImageSize.original,
-        subfolder: PhotoSubfolder.backdrops,
-      ),
-      throwsA(
-        isA<ArtworkFetchFailure>().having(
-          (e) => e.kind,
-          '取消类型',
-          ArtworkFetchFailureKind.cancelled,
-        ),
-      ),
+      service.fetchImageBytes('/aborted.jpg', size: TmdbImageSize.original, subfolder: PhotoSubfolder.backdrops),
+      throwsA(isA<ArtworkFetchFailure>().having((e) => e.kind, '取消类型', ArtworkFetchFailureKind.cancelled)),
     );
     expect(requests, 1);
   });
 
-  for (final path in [
-    '/candidate.jpg',
-    'https://lain.bgm.tv/pic/cover/l/retry.jpg',
-  ]) {
+  for (final path in ['/candidate.jpg', 'https://lain.bgm.tv/pic/cover/l/retry.jpg']) {
     test('显式重试只回源目标图片并更新缓存：$path', () async {
       final cache = TestArtworkCacheStore();
-      final key = path.startsWith('https://')
-          ? 'url:$path'
-          : buildSizedArtworkCacheKey(TmdbImageSize.w500, path);
+      final key = path.startsWith('https://') ? 'url:$path' : buildSizedArtworkCacheKey(TmdbImageSize.w500, path);
       final corrupt = Uint8List.fromList([1, 2, 3]);
       final good = base64Decode(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6uoAAAAASUVORK5CYII=',
@@ -146,43 +109,21 @@ void main() {
         scheduler: PriorityHttpScheduler(maxRetries: 0),
         httpClient: MockClient((_) async {
           requests++;
-          return online
-              ? http.Response.bytes(good, 200)
-              : http.Response('not found', 404);
+          return online ? http.Response.bytes(good, 200) : http.Response('not found', 404);
         }),
       );
       addTearDown(client.close);
       final service = TmdbService(httpClient: client, artworkCache: cache);
-      expect(
-        await service.fetchImageBytes(path, size: TmdbImageSize.w500),
-        corrupt,
-      );
+      expect(await service.fetchImageBytes(path, size: TmdbImageSize.w500), corrupt);
       expect(requests, 0);
-      await expectLater(
-        service.fetchImageBytes(
-          path,
-          size: TmdbImageSize.w500,
-          forceRefresh: true,
-        ),
-        throwsStateError,
-      );
+      await expectLater(service.fetchImageBytes(path, size: TmdbImageSize.w500, forceRefresh: true), throwsStateError);
       expect(requests, greaterThan(0));
       final failedRequests = requests;
       online = true;
-      expect(
-        await service.fetchImageBytes(
-          path,
-          size: TmdbImageSize.w500,
-          forceRefresh: true,
-        ),
-        good,
-      );
+      expect(await service.fetchImageBytes(path, size: TmdbImageSize.w500, forceRefresh: true), good);
       expect(requests, greaterThan(failedRequests));
       final refreshedRequests = requests;
-      expect(
-        await service.fetchImageBytes(path, size: TmdbImageSize.w500),
-        good,
-      );
+      expect(await service.fetchImageBytes(path, size: TmdbImageSize.w500), good);
       expect(requests, refreshedRequests);
       expect(await cache.read('unrelated'), good);
     });
@@ -194,10 +135,7 @@ void main() {
   ]) {
     for (final readFailure in [false, true]) {
       test('缓存异常不阻断合法远程图片且不重复请求：$path / $readFailure', () async {
-        final cache = _FaultingArtworkCache(
-          failRead: readFailure,
-          failWrite: !readFailure,
-        );
+        final cache = _FaultingArtworkCache(failRead: readFailure, failWrite: !readFailure);
         final requests = <Uri>[];
         final png = base64Decode(
           'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6uoAAAAASUVORK5CYII=',
@@ -207,23 +145,12 @@ void main() {
           scheduler: PriorityHttpScheduler(maxRetries: 0),
           httpClient: MockClient((request) async {
             requests.add(request.url);
-            return http.Response.bytes(
-              png,
-              200,
-              headers: {'content-type': 'image/png'},
-            );
+            return http.Response.bytes(png, 200, headers: {'content-type': 'image/png'});
           }),
         );
         addTearDown(client.close);
         final service = TmdbService(httpClient: client, artworkCache: cache);
-        expect(
-          await service.fetchImageBytes(
-            path,
-            ownerWorkId: 'work',
-            subfolder: PhotoSubfolder.posters,
-          ),
-          png,
-        );
+        expect(await service.fetchImageBytes(path, ownerWorkId: 'work', subfolder: PhotoSubfolder.posters), png);
         expect(requests, hasLength(1));
         expect(cache.readCount, 1);
         expect(cache.writeCount, 1);
@@ -248,12 +175,7 @@ void main() {
       expect(await service.getWorkDetail(100565, TmdbMediaType.tv), isNull);
       expect(await service.getSeasonEpisodes(100565, 1), isEmpty);
       expect(requests, isEmpty);
-      expect(
-        await service.fetchImageBytes(
-          'https://image.tmdb.org/t/p/w500/test.jpg',
-        ),
-        [1, 2, 3],
-      );
+      expect(await service.fetchImageBytes('https://image.tmdb.org/t/p/w500/test.jpg'), [1, 2, 3]);
       expect(requests, hasLength(1));
     });
 
@@ -272,12 +194,7 @@ void main() {
           }),
         ),
       );
-      expect(
-        await service.fetchImageBytes(
-          'https://assets.fanart.tv/preview/tv/42/hdtvlogo/test.png',
-        ),
-        [9, 8, 7],
-      );
+      expect(await service.fetchImageBytes('https://assets.fanart.tv/preview/tv/42/hdtvlogo/test.png'), [9, 8, 7]);
       expect(requests.any((uri) => uri.path.contains('/fanart/')), isTrue);
     });
 
@@ -352,9 +269,7 @@ void main() {
 
       final service = TmdbService(
         httpClient: TmdbHttpClient(
-          config: const TmdbNetworkConfig(
-            credential: 'eyJhbGciOiJIUzI1NiJ9.payload.sig',
-          ),
+          config: const TmdbNetworkConfig(credential: 'eyJhbGciOiJIUzI1NiJ9.payload.sig'),
           scheduler: PriorityHttpScheduler(),
           httpClient: mockClient,
         ),
@@ -372,10 +287,7 @@ void main() {
     });
 
     test('双通道并发隔离：Background 队列受限流且同 URL 去重，Interactive 立即调度', () async {
-      final scheduler = PriorityHttpScheduler(
-        interactiveConcurrency: 4,
-        backgroundConcurrency: 1,
-      );
+      final scheduler = PriorityHttpScheduler(interactiveConcurrency: 4, backgroundConcurrency: 1);
 
       final gate = Completer<void>();
       var bgCalls = 0;
@@ -392,10 +304,7 @@ void main() {
       }, dedupeKey: 'same_url');
 
       // 此时 Background 队列已满，但 Interactive 通道必须能立即完成
-      final interactiveResult = await scheduler.schedule<String>(
-        RequestPriority.interactive,
-        () async => 'fast_ui',
-      );
+      final interactiveResult = await scheduler.schedule<String>(RequestPriority.interactive, () async => 'fast_ui');
       expect(interactiveResult, 'fast_ui');
 
       gate.complete();
@@ -419,11 +328,7 @@ void main() {
         if (request.url.path.contains('/tv/100/season/1')) {
           attempts++;
           if (attempts == 1) {
-            return http.Response(
-              'rate limited',
-              429,
-              headers: {'retry-after': '0'},
-            );
+            return http.Response('rate limited', 429, headers: {'retry-after': '0'});
           }
           return jsonResponse({
             'episodes': [
@@ -447,19 +352,14 @@ void main() {
       expect(attempts, 2);
       expect(episodes.single.title, '冒险的终点');
 
-      final bytes = await service.fetchImageBytes(
-        '/demo.jpg',
-        ownerWorkId: 'w1',
-      );
+      final bytes = await service.fetchImageBytes('/demo.jpg', ownerWorkId: 'w1');
       expect(bytes, [1, 2, 3, 4]);
     });
 
     test('官方接口超时/阻断时自动回退备用地址并进入10分钟冷却期', () async {
       final requestedHosts = <String>[];
       var fakeNow = DateTime(2026, 11, 15, 18, 0);
-      final cooldown = DomainCooldownRegistry(
-        cooldownDuration: const Duration(minutes: 10),
-      );
+      final cooldown = DomainCooldownRegistry(cooldownDuration: const Duration(minutes: 10));
 
       final mockClient = MockClient((request) async {
         requestedHosts.add('${request.url.host}${request.url.path}');
@@ -489,10 +389,7 @@ void main() {
 
       // 首次检索：先尝官方，失败后回退 api.tmdb.org，同时写入冷却表
       await service.searchAnime('Frieren');
-      expect(
-        requestedHosts.where((h) => h.startsWith('api.tmdb.org/')),
-        isNotEmpty,
-      );
+      expect(requestedHosts.where((h) => h.startsWith('api.tmdb.org/')), isNotEmpty);
       expect(cooldown.isCoolingDown('api.themoviedb.org', fakeNow), isTrue);
 
       requestedHosts.clear();
@@ -500,12 +397,8 @@ void main() {
       fakeNow = fakeNow.add(const Duration(minutes: 5));
       expect(await service.fetchImageBytes('/p1.jpg'), [9, 8, 7]);
       expect(await service.fetchImageBytes('/p2.jpg'), [9, 8, 7]);
-      final imagePrimaryHits = requestedHosts
-          .where((h) => h.startsWith('image.tmdb.org'))
-          .length;
-      final imageBackupHits = requestedHosts
-          .where((h) => h.startsWith('images.tmdb.org'))
-          .length;
+      final imagePrimaryHits = requestedHosts.where((h) => h.startsWith('image.tmdb.org')).length;
+      final imageBackupHits = requestedHosts.where((h) => h.startsWith('images.tmdb.org')).length;
       expect(imagePrimaryHits, 1, reason: '冷却期内第二张图片应直接命中备用域名');
       expect(imageBackupHits, 2);
 
@@ -519,9 +412,8 @@ void main() {
     test('备用链路瞬态握手异常自动重试一次且不因单次异常过早清除主域名冷却', () async {
       final requestedHosts = <String>[];
       final fakeNow = DateTime(2026, 11, 23, 5, 45);
-      final cooldown = DomainCooldownRegistry(
-        cooldownDuration: const Duration(minutes: 10),
-      )..markBlocked('api.themoviedb.org', fakeNow);
+      final cooldown = DomainCooldownRegistry(cooldownDuration: const Duration(minutes: 10))
+        ..markBlocked('api.themoviedb.org', fakeNow);
 
       var backupCalls = 0;
       final mockClient = MockClient((request) async {
@@ -529,9 +421,7 @@ void main() {
         if (request.url.host == 'api.tmdb.org') {
           backupCalls++;
           if (backupCalls == 1) {
-            throw const HandshakeException(
-              'Connection terminated during handshake',
-            );
+            throw const HandshakeException('Connection terminated during handshake');
           }
           if (backupCalls == 2) {
             return jsonResponse({'results': <Map<String, Object?>>[]});
@@ -572,70 +462,56 @@ void main() {
       expect(cooldown.isCoolingDown('api.themoviedb.org', fakeNow), isTrue);
     });
 
-    test(
-      'PriorityHttpScheduler 排队等待槽位的请求在 429 冷却后才发包，且支持 retryOnRateLimit=false 立即熔断',
-      () async {
-        final scheduler = PriorityHttpScheduler(
-          backgroundConcurrency: 1,
-          maxRetries: 2,
-        );
-        final events = <String>[];
-        DateTime? secondStartedAt;
-        DateTime? rateLimitedAt;
+    test('PriorityHttpScheduler 排队等待槽位的请求在 429 冷却后才发包，且支持 retryOnRateLimit=false 立即熔断', () async {
+      final scheduler = PriorityHttpScheduler(backgroundConcurrency: 1, maxRetries: 2);
+      final events = <String>[];
+      DateTime? secondStartedAt;
+      DateTime? rateLimitedAt;
 
-        final first = scheduler.schedule<String>(
+      final first = scheduler.schedule<String>(RequestPriority.background, () async {
+        if (rateLimitedAt == null) {
+          rateLimitedAt = DateTime.now();
+          events.add('first_429');
+          throw const RateLimitedHttpException(Duration(milliseconds: 220));
+        }
+        events.add('first_ok');
+        return 'ok1';
+      }, bucketKey: 'test_bucket');
+      // 第二个请求在首个请求触发 429 前已进入等待队列，放行时必须遵守新写入的冷却窗口
+      final second = scheduler.schedule<String>(RequestPriority.background, () async {
+        secondStartedAt = DateTime.now();
+        events.add('second_ok');
+        return 'ok2';
+      }, bucketKey: 'test_bucket');
+
+      expect(await first, 'ok1');
+      expect(await second, 'ok2');
+      expect(rateLimitedAt, isNotNull);
+      expect(secondStartedAt, isNotNull);
+      expect(
+        secondStartedAt!.difference(rateLimitedAt!).inMilliseconds,
+        greaterThanOrEqualTo(180),
+        reason: '队列中已有待发请求也必须等待 429 冷却结束再发包',
+      );
+
+      // retryOnRateLimit=false 应首次 429 即直接上抛，不触发退避休眠
+      var fastFailCalls = 0;
+      final sw = Stopwatch()..start();
+      await expectLater(
+        scheduler.schedule<void>(
           RequestPriority.background,
           () async {
-            if (rateLimitedAt == null) {
-              rateLimitedAt = DateTime.now();
-              events.add('first_429');
-              throw const RateLimitedHttpException(Duration(milliseconds: 220));
-            }
-            events.add('first_ok');
-            return 'ok1';
+            fastFailCalls++;
+            throw const RateLimitedHttpException(Duration(seconds: 30));
           },
-          bucketKey: 'test_bucket',
-        );
-        // 第二个请求在首个请求触发 429 前已进入等待队列，放行时必须遵守新写入的冷却窗口
-        final second = scheduler.schedule<String>(
-          RequestPriority.background,
-          () async {
-            secondStartedAt = DateTime.now();
-            events.add('second_ok');
-            return 'ok2';
-          },
-          bucketKey: 'test_bucket',
-        );
-
-        expect(await first, 'ok1');
-        expect(await second, 'ok2');
-        expect(rateLimitedAt, isNotNull);
-        expect(secondStartedAt, isNotNull);
-        expect(
-          secondStartedAt!.difference(rateLimitedAt!).inMilliseconds,
-          greaterThanOrEqualTo(180),
-          reason: '队列中已有待发请求也必须等待 429 冷却结束再发包',
-        );
-
-        // retryOnRateLimit=false 应首次 429 即直接上抛，不触发退避休眠
-        var fastFailCalls = 0;
-        final sw = Stopwatch()..start();
-        await expectLater(
-          scheduler.schedule<void>(
-            RequestPriority.background,
-            () async {
-              fastFailCalls++;
-              throw const RateLimitedHttpException(Duration(seconds: 30));
-            },
-            bucketKey: 'fast_fail_bucket',
-            retryOnRateLimit: false,
-          ),
-          throwsA(isA<RateLimitedHttpException>()),
-        );
-        sw.stop();
-        expect(fastFailCalls, 1);
-        expect(sw.elapsedMilliseconds, lessThan(200));
-      },
-    );
+          bucketKey: 'fast_fail_bucket',
+          retryOnRateLimit: false,
+        ),
+        throwsA(isA<RateLimitedHttpException>()),
+      );
+      sw.stop();
+      expect(fastFailCalls, 1);
+      expect(sw.elapsedMilliseconds, lessThan(200));
+    });
   });
 }

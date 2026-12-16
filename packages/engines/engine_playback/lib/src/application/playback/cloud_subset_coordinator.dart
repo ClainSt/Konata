@@ -7,10 +7,7 @@ import 'unified_playback_engine.dart';
 /// 关闭开关取消整个子集化域，撤销来源只中断该来源请求，不影响其余播放任务域。
 class CloudSubsetCoordinator {
   /// 创建云端子集化协调器。
-  CloudSubsetCoordinator({
-    required this.playbackEngine,
-    required this.cloudClient,
-  });
+  CloudSubsetCoordinator({required this.playbackEngine, required this.cloudClient});
 
   /// 统一播放四维代数引擎。
   final UnifiedPlaybackEngine playbackEngine;
@@ -18,8 +15,7 @@ class CloudSubsetCoordinator {
   /// FontInAss 纯净云端子集化客户端。
   final FontInAssCloudClient cloudClient;
 
-  final Map<CloudSubsetOrigin, Set<CloudSubsetCancellationHandle>>
-  _activeHandlesByOrigin = {};
+  final Map<CloudSubsetOrigin, Set<CloudSubsetCancellationHandle>> _activeHandlesByOrigin = {};
 
   /// 授权指定服务地址 Origin。
   CloudSubsetOrigin authorizeOrigin(Uri endpointUri) {
@@ -51,20 +47,13 @@ class CloudSubsetCoordinator {
   }
 
   /// 在 `PlaybackTaskDomain.cloudSubset` 独立分域内执行云端字体子集化。
-  Future<CloudSubsetResult> runCloudSubset({
-    required Uri endpointUri,
-    required String originalAssContent,
-  }) async {
+  Future<CloudSubsetResult> runCloudSubset({required Uri endpointUri, required String originalAssContent}) async {
     final origin = CloudSubsetOrigin.fromUri(endpointUri);
     // 新意图取代旧意图时同时断开在途连接，不等待下一段响应。
     cancelAllCloudSubsetTasks();
-    final token = playbackEngine.acquireTaskToken(
-      PlaybackTaskDomain.cloudSubset,
-    );
+    final token = playbackEngine.acquireTaskToken(PlaybackTaskDomain.cloudSubset);
     final handle = CloudSubsetCancellationHandle();
-    _activeHandlesByOrigin
-        .putIfAbsent(origin, () => <CloudSubsetCancellationHandle>{})
-        .add(handle);
+    _activeHandlesByOrigin.putIfAbsent(origin, () => <CloudSubsetCancellationHandle>{}).add(handle);
 
     try {
       return await cloudClient.requestSubset(

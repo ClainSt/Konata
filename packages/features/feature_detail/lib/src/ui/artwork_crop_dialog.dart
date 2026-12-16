@@ -7,12 +7,7 @@ import '../data/local_artwork_cropper.dart';
 /// 本地自定义封面（`2:3`）与背景图（`16:9`）交互式固定比例框选裁切弹窗。
 class ArtworkCropDialog extends StatefulWidget {
   /// 创建固定比例图片裁切弹窗。
-  const ArtworkCropDialog({
-    super.key,
-    required this.source,
-    required this.isPoster,
-    required this.onSaveCrop,
-  });
+  const ArtworkCropDialog({super.key, required this.source, required this.isPoster, required this.onSaveCrop});
 
   /// 已按完整分辨率解码的本地图片句柄。
   final LoadedLocalArtwork source;
@@ -35,9 +30,7 @@ class _ArtworkCropDialogState extends State<ArtworkCropDialog> {
   bool _draggingMove = false;
   bool _saving = false;
 
-  double get _aspectRatio => widget.isPoster
-      ? ArtworkCropMath.posterAspectRatio
-      : ArtworkCropMath.backdropAspectRatio;
+  double get _aspectRatio => widget.isPoster ? ArtworkCropMath.posterAspectRatio : ArtworkCropMath.backdropAspectRatio;
 
   @override
   void initState() {
@@ -142,12 +135,7 @@ class _ArtworkCropDialogState extends State<ArtworkCropDialog> {
                       imageWidth: widget.source.width,
                       imageHeight: widget.source.height,
                     );
-                    final displayRect = Rect.fromLTWH(
-                      fitted.left,
-                      fitted.top,
-                      fitted.width,
-                      fitted.height,
-                    );
+                    final displayRect = Rect.fromLTWH(fitted.left, fitted.top, fitted.width, fitted.height);
                     final cropCanvasRect = Rect.fromLTWH(
                       displayRect.left + _cropRect.left * displayRect.width,
                       displayRect.top + _cropRect.top * displayRect.height,
@@ -156,19 +144,18 @@ class _ArtworkCropDialogState extends State<ArtworkCropDialog> {
                     );
 
                     return Listener(
-                      onPointerSignal: (event) =>
-                          KonataWheel.vertical(event, (dy) {
-                            final scale = dy < 0 ? 0.92 : 1.08;
-                            setState(() {
-                              _cropRect = ArtworkCropMath.zoomAroundCenter(
-                                _cropRect,
-                                zoomScale: scale,
-                                imageWidth: widget.source.width,
-                                imageHeight: widget.source.height,
-                                aspectRatio: _aspectRatio,
-                              );
-                            });
-                          }),
+                      onPointerSignal: (event) => KonataWheel.vertical(event, (dy) {
+                        final scale = dy < 0 ? 0.92 : 1.08;
+                        setState(() {
+                          _cropRect = ArtworkCropMath.zoomAroundCenter(
+                            _cropRect,
+                            zoomScale: scale,
+                            imageWidth: widget.source.width,
+                            imageHeight: widget.source.height,
+                            aspectRatio: _aspectRatio,
+                          );
+                        });
+                      }),
                       child: GestureDetector(
                         key: const Key('artworkCropCanvas'),
                         behavior: HitTestBehavior.opaque,
@@ -186,17 +173,12 @@ class _ArtworkCropDialogState extends State<ArtworkCropDialog> {
                           }
                         },
                         onPanUpdate: (details) {
-                          if (displayRect.width <= 0 ||
-                              displayRect.height <= 0) {
+                          if (displayRect.width <= 0 || displayRect.height <= 0) {
                             return;
                           }
                           if (_activeCorner != null) {
-                            final normX =
-                                (details.localPosition.dx - displayRect.left) /
-                                displayRect.width;
-                            final normY =
-                                (details.localPosition.dy - displayRect.top) /
-                                displayRect.height;
+                            final normX = (details.localPosition.dx - displayRect.left) / displayRect.width;
+                            final normY = (details.localPosition.dy - displayRect.top) / displayRect.height;
                             setState(() {
                               _cropRect = ArtworkCropMath.resizeFromCorner(
                                 _cropRect,
@@ -210,14 +192,9 @@ class _ArtworkCropDialogState extends State<ArtworkCropDialog> {
                             });
                           } else if (_draggingMove) {
                             final dNormX = details.delta.dx / displayRect.width;
-                            final dNormY =
-                                details.delta.dy / displayRect.height;
+                            final dNormY = details.delta.dy / displayRect.height;
                             setState(() {
-                              _cropRect = ArtworkCropMath.moveRect(
-                                _cropRect,
-                                deltaNormX: dNormX,
-                                deltaNormY: dNormY,
-                              );
+                              _cropRect = ArtworkCropMath.moveRect(_cropRect, deltaNormX: dNormX, deltaNormY: dNormY);
                             });
                           }
                         },
@@ -265,18 +242,12 @@ class _ArtworkCropDialogState extends State<ArtworkCropDialog> {
             spacing: 8,
             runSpacing: 6,
             children: [
-              Text(
-                '拖拽框内移动位置，拖拽四角或使用滚轮等比缩放',
-                style: KonataTheme.captionStyle(
-                  p,
-                ).copyWith(color: p.textSecondary),
-              ),
+              Text('拖拽框内移动位置，拖拽四角或使用滚轮等比缩放', style: KonataTheme.captionStyle(p).copyWith(color: p.textSecondary)),
               Text(
                 '输出像素：${srcPx.width} × ${srcPx.height}（原图 ${widget.source.width} × ${widget.source.height}）',
-                style: KonataTheme.captionStyle(p).copyWith(
-                  color: p.textMuted,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+                style: KonataTheme.captionStyle(
+                  p,
+                ).copyWith(color: p.textMuted, fontFeatures: const [FontFeature.tabularFigures()]),
               ),
             ],
           ),
@@ -287,11 +258,7 @@ class _ArtworkCropDialogState extends State<ArtworkCropDialog> {
 }
 
 class _ArtworkCropOverlayPainter extends CustomPainter {
-  const _ArtworkCropOverlayPainter({
-    required this.displayRect,
-    required this.cropRect,
-    required this.accentColor,
-  });
+  const _ArtworkCropOverlayPainter({required this.displayRect, required this.cropRect, required this.accentColor});
 
   final Rect displayRect;
   final Rect cropRect;
@@ -302,11 +269,7 @@ class _ArtworkCropOverlayPainter extends CustomPainter {
     final dimPaint = Paint()..color = KonataTheme.scrimBlackHeavy;
     final outerPath = Path()..addRect(displayRect);
     final innerPath = Path()..addRect(cropRect);
-    final diffPath = Path.combine(
-      PathOperation.difference,
-      outerPath,
-      innerPath,
-    );
+    final diffPath = Path.combine(PathOperation.difference, outerPath, innerPath);
     canvas.drawPath(diffPath, dimPaint);
 
     final borderPaint = Paint()
@@ -322,16 +285,8 @@ class _ArtworkCropOverlayPainter extends CustomPainter {
     for (var i = 1; i <= 2; i++) {
       final gx = cropRect.left + cropRect.width * i / 3;
       final gy = cropRect.top + cropRect.height * i / 3;
-      canvas.drawLine(
-        Offset(gx, cropRect.top),
-        Offset(gx, cropRect.bottom),
-        gridPaint,
-      );
-      canvas.drawLine(
-        Offset(cropRect.left, gy),
-        Offset(cropRect.right, gy),
-        gridPaint,
-      );
+      canvas.drawLine(Offset(gx, cropRect.top), Offset(gx, cropRect.bottom), gridPaint);
+      canvas.drawLine(Offset(cropRect.left, gy), Offset(cropRect.right, gy), gridPaint);
     }
 
     final handlePaint = Paint()
@@ -341,12 +296,7 @@ class _ArtworkCropOverlayPainter extends CustomPainter {
       ..color = KonataTheme.pureWhite
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.6;
-    for (final corner in <Offset>[
-      cropRect.topLeft,
-      cropRect.topRight,
-      cropRect.bottomLeft,
-      cropRect.bottomRight,
-    ]) {
+    for (final corner in <Offset>[cropRect.topLeft, cropRect.topRight, cropRect.bottomLeft, cropRect.bottomRight]) {
       canvas.drawCircle(corner, 5.5, handlePaint);
       canvas.drawCircle(corner, 5.5, handleStroke);
     }

@@ -10,9 +10,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('Android 真机与 Windows 双向 WebDAV 磁盘同步', (tester) async {
     expect(Platform.isAndroid, isTrue);
-    final parent = Directory(
-      await (await createAndroidStorageRoot()).resolveAppRootPath(),
-    );
+    final parent = Directory(await (await createAndroidStorageRoot()).resolveAppRootPath());
     await parent.create(recursive: true);
     final dir = await parent.createTemp('konata-dual-webdav-');
     try {

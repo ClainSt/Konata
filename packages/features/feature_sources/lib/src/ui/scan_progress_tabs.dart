@@ -42,11 +42,7 @@ class ScanProgressStatChip extends StatelessWidget {
 /// 实时展示已勾选范围及每个已遍历目录视频统计的页签面板。
 class ScanVisitedFoldersPane extends StatelessWidget {
   /// 创建已扫描目录列表面板。
-  const ScanVisitedFoldersPane({
-    super.key,
-    required this.phase,
-    required this.visitedFolders,
-  });
+  const ScanVisitedFoldersPane({super.key, required this.phase, required this.visitedFolders});
 
   /// 当前实时扫描阶段快照。
   final ScrapeTaskPhase phase;
@@ -61,10 +57,7 @@ class ScanVisitedFoldersPane extends StatelessWidget {
       return Center(
         child: Text(
           phase.isActive ? '正在连接媒体源并读取目录...' : '暂无目录遍历记录',
-          style: TextStyle(
-            color: p.textSecondary,
-            fontSize: KonataTypography.of(context).bodySmall,
-          ),
+          style: TextStyle(color: p.textSecondary, fontSize: KonataTypography.of(context).bodySmall),
         ),
       );
     }
@@ -79,14 +72,8 @@ class ScanVisitedFoldersPane extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: p.softFill,
-                    borderRadius: KonataTheme.borderRadiusControl,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(color: p.softFill, borderRadius: KonataTheme.borderRadiusControl),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -104,10 +91,7 @@ class ScanVisitedFoldersPane extends StatelessWidget {
                         runSpacing: 6,
                         children: [
                           for (final root in phase.selectedRoots)
-                            ScanProgressStatChip(
-                              label:
-                                  '$root · ${phase.videosUnderRoot(root)} 视频',
-                            ),
+                            ScanProgressStatChip(label: '$root · ${phase.videosUnderRoot(root)} 视频'),
                         ],
                       ),
                     ],
@@ -121,10 +105,7 @@ class ScanVisitedFoldersPane extends StatelessWidget {
               child: Center(
                 child: Text(
                   '目录枚举等待中...',
-                  style: TextStyle(
-                    color: p.textSecondary,
-                    fontSize: KonataTypography.of(context).bodySmall,
-                  ),
+                  style: TextStyle(color: p.textSecondary, fontSize: KonataTypography.of(context).bodySmall),
                 ),
               ),
             )
@@ -138,16 +119,11 @@ class ScanVisitedFoldersPane extends StatelessWidget {
                 final count = phase.folderVideoCounts[folder] ?? 0;
                 final display = folder.isEmpty ? '根目录' : folder;
                 return Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 8,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
                   child: Row(
                     children: [
                       Icon(
-                        done
-                            ? Icons.check_circle_outline_rounded
-                            : Icons.sync_rounded,
+                        done ? Icons.check_circle_outline_rounded : Icons.sync_rounded,
                         size: 16,
                         color: done ? p.accent : p.textSecondary,
                       ),
@@ -251,10 +227,7 @@ class ScanPendingReviewTab extends StatelessWidget {
               Text(
                 '所有已扫描目录均已完成自动匹配或处于其他队列。',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: KonataTypography.of(context).caption,
-                  color: p.textSecondary,
-                ),
+                style: TextStyle(fontSize: KonataTypography.of(context).caption, color: p.textSecondary),
               ),
             ],
           ),
@@ -270,10 +243,7 @@ class ScanPendingReviewTab extends StatelessWidget {
           estimatedTrailingWidth: 120,
           leading: Text(
             '共 ${items.length} 部待确认条目，可打开详情核对或前往媒体库批量处置',
-            style: TextStyle(
-              fontSize: KonataTypography.of(context).caption,
-              color: p.textSecondary,
-            ),
+            style: TextStyle(fontSize: KonataTypography.of(context).caption, color: p.textSecondary),
           ),
           trailing: KonataPillButton.secondary(
             label: '去媒体库处理',
@@ -293,8 +263,7 @@ class ScanPendingReviewTab extends StatelessWidget {
               itemBuilder: (context, index) {
                 final item = items[index];
                 final rawReason = item.work.reviewReason;
-                final reasonText =
-                    item.work.scrapeStatus == ScrapeStatus.unmatched
+                final reasonText = item.work.scrapeStatus == ScrapeStatus.unmatched
                     ? '未识别，可手动匹配'
                     : rawReason != null && rawReason.trim().isNotEmpty
                     ? _formatReason(rawReason)
@@ -316,27 +285,18 @@ class ScanPendingReviewTab extends StatelessWidget {
                               child: EllipsisTextWithTooltip(
                                 text: item.work.title,
                                 maxLines: 1,
-                                style: KonataTheme.cardTitleStyle(
-                                  p,
-                                  fontSize: KonataTypography.of(context).body,
-                                ),
+                                style: KonataTheme.cardTitleStyle(p, fontSize: KonataTypography.of(context).body),
                               ),
                             ),
                             const SizedBox(width: 8),
-                            ScanProgressStatChip(
-                              label: '${item.variantCount} 个文件',
-                            ),
+                            ScanProgressStatChip(label: '${item.variantCount} 个文件'),
                           ],
                         ),
                         if (reasonText != null) ...[
                           const SizedBox(height: 6),
-                          ScanProgressStatChip(
-                            label: reasonText,
-                            badge: p.warningBadge,
-                          ),
+                          ScanProgressStatChip(label: reasonText, badge: p.warningBadge),
                         ],
-                        if (item.sampleRelativePath != null &&
-                            item.sampleRelativePath!.trim().isNotEmpty) ...[
+                        if (item.sampleRelativePath != null && item.sampleRelativePath!.trim().isNotEmpty) ...[
                           const SizedBox(height: 6),
                           EllipsisTextWithTooltip(
                             text: item.sampleRelativePath!,

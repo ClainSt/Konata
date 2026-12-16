@@ -51,22 +51,12 @@ void main() {
     );
     b.library.engine.runTransaction(
       (tx) => sb.applyMergePlan(
-        DatabaseBundleSyncTransactionContext(
-          localDeviceId: 'b',
-          appliedAtMs: 5000,
-          libraryTx: tx,
-        ),
+        DatabaseBundleSyncTransactionContext(localDeviceId: 'b', appliedAtMs: 5000, libraryTx: tx),
         plan,
       ),
     );
-    expect(
-      b.library.mediaVariants.listBySource(sourceId).single.remoteFileId,
-      remoteId,
-    );
-    expect(
-      jsonEncode((await sb.exportSlice(localDeviceId: 'b')).toJson()),
-      contains(remoteId),
-    );
+    expect(b.library.mediaVariants.listBySource(sourceId).single.remoteFileId, remoteId);
+    expect(jsonEncode((await sb.exportSlice(localDeviceId: 'b')).toJson()), contains(remoteId));
     final old = SyncSlicePayload(
       sliceId: payload.sliceId,
       schemaVersion: payload.schemaVersion,
@@ -75,11 +65,7 @@ void main() {
       data: {
         ...payload.data,
         'variants': [
-          {
-            ...SyncSanitizer.coerceStringKeyMap(
-              (payload.data['variants'] as List).single,
-            ),
-          }..remove('remoteFileId'),
+          {...SyncSanitizer.coerceStringKeyMap((payload.data['variants'] as List).single)}..remove('remoteFileId'),
         ],
       },
     );
@@ -87,12 +73,7 @@ void main() {
       local: await sb.exportSlice(localDeviceId: 'b'),
       remote: old,
     );
-    expect(
-      oldPlan.planData.variantsToUpsert.every(
-        (v) => v.remoteFileId == remoteId,
-      ),
-      isTrue,
-    );
+    expect(oldPlan.planData.variantsToUpsert.every((v) => v.remoteFileId == remoteId), isTrue);
     final conflict = SyncSlicePayload(
       sliceId: payload.sliceId,
       schemaVersion: payload.schemaVersion,
@@ -102,45 +83,26 @@ void main() {
         ...payload.data,
         'variants': [
           {
-            ...SyncSanitizer.coerceStringKeyMap(
-              (payload.data['variants'] as List).single,
-            ),
+            ...SyncSanitizer.coerceStringKeyMap((payload.data['variants'] as List).single),
             'remoteFileId': 'different-file',
           },
         ],
       },
     );
     final local = await sb.exportSlice(localDeviceId: 'b');
-    expect(
-      () => sb.planMerge(local: local, remote: conflict),
-      throwsFormatException,
-    );
-    expect(
-      b.library.mediaVariants.listBySource(sourceId).single.remoteFileId,
-      remoteId,
-    );
+    expect(() => sb.planMerge(local: local, remote: conflict), throwsFormatException);
+    expect(b.library.mediaVariants.listBySource(sourceId).single.remoteFileId, remoteId);
   });
 
   test('未知媒体源与携带凭据的云盘地址拒绝解析', () {
-    final source = <String, Object?>{
-      'id': 'source',
-      'kind': 'futureProvider',
-      'location': 'future://account',
-    };
-    expect(
-      () => SyncLibrarySourceItem.tryFromJson(source),
-      throwsFormatException,
-    );
+    final source = <String, Object?>{'id': 'source', 'kind': 'futureProvider', 'location': 'future://account'};
+    expect(() => SyncLibrarySourceItem.tryFromJson(source), throwsFormatException);
     for (final location in [
       'guangyapan://account_fixture/123?token=fixture',
       'guangyapan://user:secret@account_fixture/123',
     ]) {
       expect(
-        () => SyncLibrarySourceItem.tryFromJson({
-          ...source,
-          'kind': 'cloudDrive',
-          'location': location,
-        }),
+        () => SyncLibrarySourceItem.tryFromJson({...source, 'kind': 'cloudDrive', 'location': location}),
         throwsFormatException,
       );
     }

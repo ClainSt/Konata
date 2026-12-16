@@ -93,8 +93,7 @@ class ImmersiveLyricLineLeaf extends StatelessWidget {
     return 3;
   }
 
-  static String _normalizeCompare(String raw) =>
-      raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+  static String _normalizeCompare(String raw) => raw.trim().replaceAll(RegExp(r'\s+'), ' ');
 
   @override
   Widget build(BuildContext context) {
@@ -129,9 +128,7 @@ class ImmersiveLyricLineLeaf extends StatelessWidget {
         ? KonataPlaybackTokens.lyricCompactInactiveFontSize
         : KonataPlaybackTokens.lyricInactiveFontSize;
     final textAlign = centerAligned ? TextAlign.center : TextAlign.start;
-    final columnAlign = centerAligned
-        ? CrossAxisAlignment.center
-        : CrossAxisAlignment.start;
+    final columnAlign = centerAligned ? CrossAxisAlignment.center : CrossAxisAlignment.start;
 
     final List<TimedLyricSpan> leadSpans;
     final List<TimedLyricSpan> harmonySpans;
@@ -139,27 +136,19 @@ class ImmersiveLyricLineLeaf extends StatelessWidget {
       leadSpans = line.words;
       harmonySpans = line.harmonyWords;
     } else if (activeSpanLine != null) {
-      leadSpans = activeSpanLine!.spans
-          .where((s) => !s.isHarmony)
-          .toList(growable: false);
-      harmonySpans = activeSpanLine!.spans
-          .where((s) => s.isHarmony)
-          .toList(growable: false);
+      leadSpans = activeSpanLine!.spans.where((s) => !s.isHarmony).toList(growable: false);
+      harmonySpans = activeSpanLine!.spans.where((s) => s.isHarmony).toList(growable: false);
     } else {
       leadSpans = const <TimedLyricSpan>[];
       harmonySpans = const <TimedLyricSpan>[];
     }
 
     final hasSpanData = leadSpans.isNotEmpty || harmonySpans.isNotEmpty;
-    final effectiveLeadText = leadSpans.isNotEmpty
-        ? leadSpans.map((s) => s.text).join()
-        : line.primaryText;
+    final effectiveLeadText = leadSpans.isNotEmpty ? leadSpans.map((s) => s.text).join() : line.primaryText;
     final normalizedLead = _normalizeCompare(effectiveLeadText);
     final filteredSecondary = <String>[];
     if (showTranslation) {
-      final seenSecondary = <String>{
-        if (normalizedLead.isNotEmpty) normalizedLead,
-      };
+      final seenSecondary = <String>{if (normalizedLead.isNotEmpty) normalizedLead};
       for (final rawSec in line.secondaryLines) {
         final trimmed = rawSec.trim();
         if (trimmed.isEmpty) continue;
@@ -173,8 +162,7 @@ class ImmersiveLyricLineLeaf extends StatelessWidget {
 
     final Widget primaryBody;
     if (isActive) {
-      final resolvedMoraPace =
-          secondsPerMora ?? (estimatedSecondsPerChar * 0.78).clamp(0.10, 0.36);
+      final resolvedMoraPace = secondsPerMora ?? (estimatedSecondsPerChar * 0.78).clamp(0.10, 0.36);
       primaryBody = _ActiveKaraokeSweepLeaf(
         leadText: effectiveLeadText,
         romajiText: line.romajiText,
@@ -207,9 +195,7 @@ class ImmersiveLyricLineLeaf extends StatelessWidget {
               textAlign: textAlign,
               softWrap: true,
               style: TextStyle(
-                color: isScrubFocused
-                    ? pureWhite.withValues(alpha: 0.96)
-                    : standbyLeadColor,
+                color: isScrubFocused ? pureWhite.withValues(alpha: 0.96) : standbyLeadColor,
                 fontSize: activeSize,
                 fontWeight: FontWeight.w700,
                 height: 1.36,
@@ -243,9 +229,7 @@ class ImmersiveLyricLineLeaf extends StatelessWidget {
               textAlign: textAlign,
               softWrap: true,
               style: TextStyle(
-                color: pureWhite.withValues(
-                  alpha: isScrubFocused ? 0.96 : 0.94,
-                ),
+                color: pureWhite.withValues(alpha: isScrubFocused ? 0.96 : 0.94),
                 fontSize: inactiveSize,
                 fontWeight: isScrubFocused ? FontWeight.w600 : FontWeight.w500,
                 height: 1.38,
@@ -258,9 +242,7 @@ class ImmersiveLyricLineLeaf extends StatelessWidget {
               textAlign: textAlign,
               softWrap: true,
               style: TextStyle(
-                color: pureWhite.withValues(
-                  alpha: isScrubFocused ? 0.72 : 0.68,
-                ),
+                color: pureWhite.withValues(alpha: isScrubFocused ? 0.72 : 0.68),
                 fontSize: KonataPlaybackTokens.lyricSecondaryFontSize,
                 height: 1.28,
               ),
@@ -283,22 +265,13 @@ class ImmersiveLyricLineLeaf extends StatelessWidget {
     }
 
     final secondaryFontSize = isFocused
-        ? (compact
-              ? KonataPlaybackTokens.lyricSecondaryFontSize
-              : KonataPlaybackTokens.lyricActiveSecondaryFontSize)
+        ? (compact ? KonataPlaybackTokens.lyricSecondaryFontSize : KonataPlaybackTokens.lyricActiveSecondaryFontSize)
         : KonataPlaybackTokens.lyricSecondaryFontSize;
 
     final rowContent = ConstrainedBox(
-      constraints: BoxConstraints(
-        minHeight: KonataAdaptiveTokens.isAndroid
-            ? KonataAdaptiveTokens.touchTarget
-            : 0,
-      ),
+      constraints: BoxConstraints(minHeight: KonataAdaptiveTokens.isAndroid ? KonataAdaptiveTokens.touchTarget : 0),
       child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: 8,
-          vertical: isFocused ? (compact ? 9 : 13) : (compact ? 6 : 9),
-        ),
+        padding: EdgeInsets.symmetric(horizontal: 8, vertical: isFocused ? (compact ? 9 : 13) : (compact ? 6 : 9)),
         child: Column(
           crossAxisAlignment: columnAlign,
           mainAxisAlignment: MainAxisAlignment.center,
@@ -312,9 +285,7 @@ class ImmersiveLyricLineLeaf extends StatelessWidget {
                 textAlign: textAlign,
                 softWrap: true,
                 style: TextStyle(
-                  color: pureWhite.withValues(
-                    alpha: (isFocused || isScrubFocused) ? 0.64 : 0.56,
-                  ),
+                  color: pureWhite.withValues(alpha: (isFocused || isScrubFocused) ? 0.64 : 0.56),
                   fontSize: KonataTheme.fontSizeCaption,
                   fontWeight: FontWeight.w400,
                   height: 1.28,
@@ -328,13 +299,9 @@ class ImmersiveLyricLineLeaf extends StatelessWidget {
                 textAlign: textAlign,
                 softWrap: true,
                 style: TextStyle(
-                  color: pureWhite.withValues(
-                    alpha: (isFocused || isScrubFocused) ? 0.78 : 0.70,
-                  ),
+                  color: pureWhite.withValues(alpha: (isFocused || isScrubFocused) ? 0.78 : 0.70),
                   fontSize: secondaryFontSize,
-                  fontWeight: (isFocused || isScrubFocused)
-                      ? FontWeight.w500
-                      : FontWeight.w400,
+                  fontWeight: (isFocused || isScrubFocused) ? FontWeight.w500 : FontWeight.w400,
                   height: 1.34,
                 ),
               ),
@@ -353,10 +320,7 @@ class ImmersiveLyricLineLeaf extends StatelessWidget {
 
     return RepaintBoundary(
       child: blurSigma > 0.05
-          ? ImageFiltered(
-              imageFilter: KonataTheme.blurFilterOf(blurSigma),
-              child: fadedContent,
-            )
+          ? ImageFiltered(imageFilter: KonataTheme.blurFilterOf(blurSigma), child: fadedContent)
           : fadedContent,
     );
   }
@@ -401,12 +365,10 @@ class _ActiveKaraokeSweepLeaf extends StatefulWidget {
   final bool centerAligned;
 
   @override
-  State<_ActiveKaraokeSweepLeaf> createState() =>
-      _ActiveKaraokeSweepLeafState();
+  State<_ActiveKaraokeSweepLeaf> createState() => _ActiveKaraokeSweepLeafState();
 }
 
-class _ActiveKaraokeSweepLeafState extends State<_ActiveKaraokeSweepLeaf>
-    with SingleTickerProviderStateMixin {
+class _ActiveKaraokeSweepLeafState extends State<_ActiveKaraokeSweepLeaf> with SingleTickerProviderStateMixin {
   late final Ticker _ticker;
   late final ValueNotifier<double> _progressNotifier;
   final KaraokeClockExtrapolator _extrapolator = KaraokeClockExtrapolator();
@@ -418,8 +380,7 @@ class _ActiveKaraokeSweepLeafState extends State<_ActiveKaraokeSweepLeaf>
   bool _tickerVisible = true;
 
   double _currentEffectivePosSeconds() =>
-      (widget.positionListenable.value.inMicroseconds / 1000000.0) +
-      widget.lyricOffsetSeconds;
+      (widget.positionListenable.value.inMicroseconds / 1000000.0) + widget.lyricOffsetSeconds;
 
   double _progressForPosition(double posSeconds) {
     final durSec = math.max(0.10, _windowEnd - _windowStart);
@@ -452,11 +413,7 @@ class _ActiveKaraokeSweepLeafState extends State<_ActiveKaraokeSweepLeaf>
     _pendingMediaPosSeconds = null;
     final double pos;
     if (pendingMedia != null) {
-      pos = _extrapolator.reconcileFromMediaClock(
-        pendingMedia,
-        clockSeconds: clockSec,
-        isPlaying: true,
-      );
+      pos = _extrapolator.reconcileFromMediaClock(pendingMedia, clockSeconds: clockSec, isPlaying: true);
     } else {
       pos = _extrapolator.advanceTo(clockSec);
     }
@@ -473,26 +430,15 @@ class _ActiveKaraokeSweepLeafState extends State<_ActiveKaraokeSweepLeaf>
 
   void _onPositionTick() {
     if (!mounted) return;
-    _syncFromMediaClock(
-      _currentEffectivePosSeconds(),
-      widget.isPlayingListenable.value,
-    );
+    _syncFromMediaClock(_currentEffectivePosSeconds(), widget.isPlayingListenable.value);
   }
 
   void _onPlayingStateChanged() {
     if (!mounted) return;
-    _syncFromMediaClock(
-      _currentEffectivePosSeconds(),
-      widget.isPlayingListenable.value,
-      forceSnap: true,
-    );
+    _syncFromMediaClock(_currentEffectivePosSeconds(), widget.isPlayingListenable.value, forceSnap: true);
   }
 
-  void _syncFromMediaClock(
-    double posSeconds,
-    bool isPlaying, {
-    bool forceSnap = false,
-  }) {
+  void _syncFromMediaClock(double posSeconds, bool isPlaying, {bool forceSnap = false}) {
     if (!isPlaying || !_tickerVisible) {
       _pendingMediaPosSeconds = null;
       if (_ticker.isActive) _ticker.stop();
@@ -539,11 +485,7 @@ class _ActiveKaraokeSweepLeafState extends State<_ActiveKaraokeSweepLeaf>
     _recomputeWindow();
     widget.positionListenable.addListener(_onPositionTick);
     widget.isPlayingListenable.addListener(_onPlayingStateChanged);
-    _syncFromMediaClock(
-      _currentEffectivePosSeconds(),
-      widget.isPlayingListenable.value,
-      forceSnap: true,
-    );
+    _syncFromMediaClock(_currentEffectivePosSeconds(), widget.isPlayingListenable.value, forceSnap: true);
   }
 
   @override
@@ -552,11 +494,7 @@ class _ActiveKaraokeSweepLeafState extends State<_ActiveKaraokeSweepLeaf>
     final visible = TickerMode.valuesOf(context).enabled;
     if (visible != _tickerVisible) {
       _tickerVisible = visible;
-      _syncFromMediaClock(
-        _currentEffectivePosSeconds(),
-        widget.isPlayingListenable.value,
-        forceSnap: true,
-      );
+      _syncFromMediaClock(_currentEffectivePosSeconds(), widget.isPlayingListenable.value, forceSnap: true);
     }
   }
 
@@ -588,11 +526,7 @@ class _ActiveKaraokeSweepLeafState extends State<_ActiveKaraokeSweepLeaf>
 
     if (timingChanged) {
       _recomputeWindow();
-      _syncFromMediaClock(
-        _currentEffectivePosSeconds(),
-        widget.isPlayingListenable.value,
-        forceSnap: true,
-      );
+      _syncFromMediaClock(_currentEffectivePosSeconds(), widget.isPlayingListenable.value, forceSnap: true);
     }
   }
 
@@ -606,10 +540,7 @@ class _ActiveKaraokeSweepLeafState extends State<_ActiveKaraokeSweepLeaf>
   }
 
   void _recomputeWindow() {
-    final allSpans = <TimedLyricSpan>[
-      ...widget.leadSpans,
-      ...widget.harmonySpans,
-    ];
+    final allSpans = <TimedLyricSpan>[...widget.leadSpans, ...widget.harmonySpans];
     if (allSpans.isNotEmpty) {
       var minStart = allSpans.first.startSeconds;
       var maxEnd = allSpans.first.endSeconds;
@@ -649,10 +580,7 @@ class _ActiveKaraokeSweepLeafState extends State<_ActiveKaraokeSweepLeaf>
     final leadLitStyle = leadBaseStyle.copyWith(
       color: litLeadColor,
       shadows: [
-        Shadow(
-          color: pureWhite.withValues(alpha: 0.34),
-          blurRadius: KonataPlaybackTokens.lyricSweepGlowBlurRadius,
-        ),
+        Shadow(color: pureWhite.withValues(alpha: 0.34), blurRadius: KonataPlaybackTokens.lyricSweepGlowBlurRadius),
       ],
     );
 
@@ -664,21 +592,15 @@ class _ActiveKaraokeSweepLeafState extends State<_ActiveKaraokeSweepLeaf>
       fontWeight: FontWeight.w500,
       height: 1.28,
     );
-    final harmonyLitStyle = harmonyBaseStyle.copyWith(
-      color: pureWhite.withValues(alpha: 0.78),
-    );
+    final harmonyLitStyle = harmonyBaseStyle.copyWith(color: pureWhite.withValues(alpha: 0.78));
 
     return Column(
-      crossAxisAlignment: widget.centerAligned
-          ? CrossAxisAlignment.center
-          : CrossAxisAlignment.start,
+      crossAxisAlignment: widget.centerAligned ? CrossAxisAlignment.center : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         if (widget.leadText.isNotEmpty)
           ImmersiveKaraokeSweepText(
-            key: ValueKey(
-              hasLeadSpans ? 'active_lead_spans' : 'active_line_karaoke',
-            ),
+            key: ValueKey(hasLeadSpans ? 'active_lead_spans' : 'active_line_karaoke'),
             text: widget.leadText,
             baseStyle: leadBaseStyle,
             litStyle: leadLitStyle,
@@ -688,9 +610,7 @@ class _ActiveKaraokeSweepLeafState extends State<_ActiveKaraokeSweepLeaf>
             spans: widget.leadSpans,
             romajiText: widget.romajiText,
             isJapaneseSong: widget.isJapaneseSong,
-            textAlign: widget.centerAligned
-                ? TextAlign.center
-                : TextAlign.start,
+            textAlign: widget.centerAligned ? TextAlign.center : TextAlign.start,
           ),
         if (harmonyText.isNotEmpty) ...[
           const SizedBox(height: 5),
@@ -703,9 +623,7 @@ class _ActiveKaraokeSweepLeafState extends State<_ActiveKaraokeSweepLeaf>
             windowStartSeconds: _windowStart,
             windowEndSeconds: _windowEnd,
             spans: widget.harmonySpans,
-            textAlign: widget.centerAligned
-                ? TextAlign.center
-                : TextAlign.start,
+            textAlign: widget.centerAligned ? TextAlign.center : TextAlign.start,
           ),
         ],
       ],

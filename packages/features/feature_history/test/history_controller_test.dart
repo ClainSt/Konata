@@ -6,150 +6,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
-final class _FakeNavigator implements AppNavigator {
-  final List<({WorkId workId, EpisodeId? episodeId, VariantId? variantId})>
-  videoCalls =
-      <({WorkId workId, EpisodeId? episodeId, VariantId? variantId})>[];
-  final List<
-    ({
-      WorkId workId,
-      VariantId? variantId,
-      int? initialCueTrackIndex,
-      int? initialPositionSeconds,
-    })
-  >
-  audioCalls =
-      <
-        ({
-          WorkId workId,
-          VariantId? variantId,
-          int? initialCueTrackIndex,
-          int? initialPositionSeconds,
-        })
-      >[];
-  final List<WorkId> detailCalls = <WorkId>[];
-
-  @override
-  Future<void> openAudioPlayer({
-    required WorkId workId,
-    VariantId? variantId,
-    int? initialCueTrackIndex,
-    int? initialPositionSeconds,
-  }) async {
-    audioCalls.add((
-      workId: workId,
-      variantId: variantId,
-      initialCueTrackIndex: initialCueTrackIndex,
-      initialPositionSeconds: initialPositionSeconds,
-    ));
-  }
-
-  @override
-  Future<void> openSettings({String? sectionId}) async {}
-
-  @override
-  Future<void> openVideoPlayer({
-    required WorkId workId,
-    EpisodeId? episodeId,
-    VariantId? variantId,
-  }) async {
-    videoCalls.add((
-      workId: workId,
-      episodeId: episodeId,
-      variantId: variantId,
-    ));
-  }
-
-  @override
-  Future<void> openWorkDetail(WorkId workId, {String? initialTabId}) async {
-    detailCalls.add(workId);
-  }
-
-  @override
-  Future<bool> pop() async => true;
-
-  @override
-  Future<void> switchNavSection(String sectionId) async {}
-}
-
-final class _StubLog implements DiagnosticLogPort {
-  @override
-  void clear() {}
-
-  @override
-  Future<String> buildJsonBundle() async => '{}';
-
-  @override
-  Future<String> buildTextReport() async => '';
-
-  @override
-  void logError({
-    required DiagnosticSubsystem subsystem,
-    required String code,
-    required String message,
-    required Object error,
-    StackTrace? stackTrace,
-    DiagnosticSeverity severity = DiagnosticSeverity.error,
-    String? source,
-    Map<String, Object?> context = const <String, Object?>{},
-  }) {}
-
-  @override
-  void logEvent({
-    required DiagnosticSubsystem subsystem,
-    required String code,
-    required String message,
-    DiagnosticSeverity severity = DiagnosticSeverity.info,
-    String? source,
-    Map<String, Object?> context = const <String, Object?>{},
-    Object? error,
-    StackTrace? stackTrace,
-  }) {}
-
-  @override
-  void recordBreadcrumb({
-    required String category,
-    required String label,
-    String? source,
-    String? detail,
-  }) {}
-
-  @override
-  void Function() registerSnapshotContributor(
-    String sectionId,
-    DiagnosticSnapshotContributor contributor,
-  ) => () {};
-
-  @override
-  void setVerbose(bool enabled) {}
-
-  @override
-  List<DiagnosticEvent> snapshotEvents() => const <DiagnosticEvent>[];
-
-  @override
-  List<DiagnosticFaultSummary> summarizeFaults() =>
-      const <DiagnosticFaultSummary>[];
-
-  @override
-  DiagnosticSummaryCounts get summaryCounts => const DiagnosticSummaryCounts(
-    totalEvents: 0,
-    warningCount: 0,
-    errorCount: 0,
-    breadcrumbCount: 0,
-  );
-
-  @override
-  bool get verboseEnabled => false;
-}
+import 'history_test_navigator.dart';
 
 void main() {
   late KonataDatabaseBundle db;
-  late _FakeNavigator navigator;
+  late HistoryTestNavigator navigator;
   late DateTime fixedNow;
 
   setUp(() {
     db = KonataDatabaseBundle.openInMemory();
-    navigator = _FakeNavigator();
+    navigator = HistoryTestNavigator();
     fixedNow = DateTime(2026, 7, 10, 20, 0);
 
     db.library.mediaSources.upsert(
@@ -228,13 +94,7 @@ void main() {
 
     final today1 = DateTime(2026, 7, 10, 19, 30).toUtc().millisecondsSinceEpoch;
     final today2 = DateTime(2026, 7, 10, 18, 10).toUtc().millisecondsSinceEpoch;
-    final yesterday = DateTime(
-      2026,
-      7,
-      9,
-      22,
-      15,
-    ).toUtc().millisecondsSinceEpoch;
+    final yesterday = DateTime(2026, 7, 9, 22, 15).toUtc().millisecondsSinceEpoch;
     final older = DateTime(2026, 7, 3, 14, 0).toUtc().millisecondsSinceEpoch;
 
     db.userState.playbackRecords.upsert(
@@ -324,13 +184,12 @@ void main() {
     final controller = HistoryController(
       databases: db,
       navigator: navigator,
-      diagnosticLog: _StubLog(),
+      diagnosticLog: DiagnosticLogStore(),
       clock: () => fixedNow,
       recentLimit: 1,
     );
     addTearDown(controller.dispose);
-    HistoryEntryView first() =>
-        controller.dayGroups.first.works.first.items.first;
+    HistoryEntryView first() => controller.dayGroups.first.works.first.items.first;
     expect(first().stillPath, isNull);
     controller.loadOlderRecords();
     expect(controller.audioCount, 1);
@@ -357,7 +216,7 @@ void main() {
     final controller = HistoryController(
       databases: db,
       navigator: navigator,
-      diagnosticLog: _StubLog(),
+      diagnosticLog: DiagnosticLogStore(),
       clock: () => fixedNow,
       initialFilter: HistoryMediaFilter.audio,
     );
@@ -372,7 +231,7 @@ void main() {
     final ctrl = HistoryController(
       databases: db,
       navigator: navigator,
-      diagnosticLog: _StubLog(),
+      diagnosticLog: DiagnosticLogStore(),
       clock: () => fixedNow,
     );
     addTearDown(ctrl.dispose);
@@ -402,17 +261,14 @@ void main() {
       ),
     );
     await Future<void>.delayed(Duration.zero);
-    expect(
-      ctrl.dayGroups.first.works.first.items.first.variant?.fileName,
-      'updated.mkv',
-    );
+    expect(ctrl.dayGroups.first.works.first.items.first.variant?.fileName, 'updated.mkv');
   });
 
   test('同步首屏只构建一次，作品变更与新记录沿用当前窗口大小', () async {
     final controller = HistoryController(
       databases: db,
       navigator: navigator,
-      diagnosticLog: _StubLog(),
+      diagnosticLog: DiagnosticLogStore(),
       clock: () => fixedNow,
       recentLimit: 2,
     );
@@ -425,14 +281,10 @@ void main() {
     controller.refresh(limit: 1);
     expect(() => controller.refresh(limit: -1), throwsRangeError);
     expect(controller.totalCount, 1);
-    HistoryEntryView first() =>
-        controller.dayGroups.single.works.single.items.single;
+    HistoryEntryView first() => controller.dayGroups.single.works.single.items.single;
     expect(first().episode?.title, '冒险的终点');
     expect(first().variant?.fileName, 'Frieren.E01.mkv');
-    db.library.works.softDelete(
-      const WorkId.trusted('w_frieren'),
-      deletedAtMs: 1,
-    );
+    db.library.works.softDelete(const WorkId.trusted('w_frieren'), deletedAtMs: 1);
     await Future<void>.delayed(Duration.zero);
     expect(first().work?.isDeleted, isTrue);
     expect(first().workTitle, '葬送的芙莉莲');
@@ -477,7 +329,7 @@ void main() {
     final controller = HistoryController(
       databases: db,
       navigator: navigator,
-      diagnosticLog: _StubLog(),
+      diagnosticLog: DiagnosticLogStore(),
       clock: () => fixedNow,
       sourceDeviceId: 'local',
     );
@@ -498,10 +350,7 @@ void main() {
     expect(controller.totalCount, 0);
     expect(controller.isSelectionMode, isFalse);
     final all = records.listAllWithTombstones();
-    expect(
-      all.where((r) => r.isDeleted && r.sourceDeviceId == 'local'),
-      hasLength(3),
-    );
+    expect(all.where((r) => r.isDeleted && r.sourceDeviceId == 'local'), hasLength(3));
     final other = all.singleWhere((r) => r.id == 'rec_1');
     expect(other.deletedAtMs, 90);
     expect(other.sourceDeviceId, 'other');
@@ -535,7 +384,7 @@ void main() {
       final controller = HistoryController(
         databases: db,
         navigator: navigator,
-        diagnosticLog: _StubLog(),
+        diagnosticLog: DiagnosticLogStore(),
         recentLimit: limit,
         clock: () => fixedNow,
         sourceDeviceId: 'local',
@@ -557,21 +406,12 @@ void main() {
         expect(count, 2);
         expect(controller.isSelectionMode, isFalse);
         expect(
-          controller.dayGroups.single.works.single.items.map(
-            (e) => e.record.id,
-          ),
+          controller.dayGroups.single.works.single.items.map((e) => e.record.id),
           List.generate(limit, (i) => 'batch-${limit - i - 1}'),
         );
-        final deleted = records.listAllWithTombstones().where(
-          (r) => r.isDeleted,
-        );
+        final deleted = records.listAllWithTombstones().where((r) => r.isDeleted);
         expect(deleted, hasLength(limit));
-        expect(
-          deleted.every(
-            (r) => r.deletedAtMs == now && r.sourceDeviceId == 'local',
-          ),
-          isTrue,
-        );
+        expect(deleted.every((r) => r.deletedAtMs == now && r.sourceDeviceId == 'local'), isTrue);
       } finally {
         controller.dispose();
       }
@@ -590,12 +430,7 @@ void main() {
           final episode = EpisodeId.trusted('episode_$index');
           db.library.episodes.upsertInTx(
             tx,
-            EpisodeRecord(
-              id: episode,
-              workId: work,
-              seasonNumber: 1,
-              episodeNumber: j + 1,
-            ),
+            EpisodeRecord(id: episode, workId: work, seasonNumber: 1, episodeNumber: j + 1),
           );
           db.library.mediaVariants.upsertInTx(
             tx,
@@ -631,7 +466,7 @@ void main() {
     final controller = HistoryController(
       databases: db,
       navigator: navigator,
-      diagnosticLog: _StubLog(),
+      diagnosticLog: DiagnosticLogStore(),
       clock: () => fixedNow,
     );
     addTearDown(controller.dispose);
@@ -652,10 +487,7 @@ void main() {
       stdout.writeln('历史刷新 $limit 条耗时（微秒）$samples');
     }
     controller.setSearchQuery('视频2398.mkv');
-    expect(
-      controller.dayGroups.single.works.single.items.single.record.id,
-      'record_2398',
-    );
+    expect(controller.dayGroups.single.works.single.items.single.record.id, 'record_2398');
   });
 
   test('五百条历史从折叠到完整展开保持时间、标题与进度', () {
@@ -691,23 +523,14 @@ void main() {
       final summary = group.collapsedSummary;
       if (i > 0) collapsed.add(timer.elapsedMicroseconds);
       final rows = [
-        for (final row in group.items)
-          (
-            row.playedTimeLabel,
-            row.episodeSubtitle,
-            row.progressLabel,
-            row.progressRatio,
-          ),
+        for (final row in group.items) (row.playedTimeLabel, row.episodeSubtitle, row.progressLabel, row.progressRatio),
       ];
       if (i > 0) expanded.add(timer.elapsedMicroseconds);
       expect(summary, contains('20:00'));
       expect(rows.first.$1, '20:00');
       expect(rows.last.$1, '19:51');
       expect(rows.last.$2, contains('章节499'));
-      expect(
-        rows.every((r) => r.$3 == '看到 08:20 / 16:40' && r.$4 == 0.5),
-        isTrue,
-      );
+      expect(rows.every((r) => r.$3 == '看到 08:20 / 16:40' && r.$4 == 0.5), isTrue);
     }
     stdout.writeln('历史 500 条折叠与全部展开总耗时（微秒）$collapsed，$expanded');
   });
@@ -716,7 +539,7 @@ void main() {
     final controller = HistoryController(
       databases: db,
       navigator: navigator,
-      diagnosticLog: _StubLog(),
+      diagnosticLog: DiagnosticLogStore(),
       clock: () => fixedNow,
     );
     addTearDown(controller.dispose);
@@ -751,11 +574,7 @@ void main() {
     await controller.resumePlayback(yesterdayAudioItem);
     expect(navigator.audioCalls.length, equals(1));
     expect(navigator.audioCalls.single.workId.value, equals('w_bocchi'));
-    expect(
-      navigator.audioCalls.single.initialPositionSeconds,
-      95,
-      reason: '历史音频续播必须传递已保存断点',
-    );
+    expect(navigator.audioCalls.single.initialPositionSeconds, 95, reason: '历史音频续播必须传递已保存断点');
     expect(navigator.audioCalls.single.initialCueTrackIndex, 2);
     for (final (id, episode, completed, seconds, track) in [
       ('ordinary', 'cd::v_b_ost', false, 12, null),
@@ -795,10 +614,7 @@ void main() {
     const physicalId = VariantId.trusted('v_b_ost');
     const cueId = VariantId.trusted('legacy-cue');
     const otherWorkCueId = VariantId.trusted('other-work-cue');
-    for (final (variantId, owner) in [
-      (cueId, workId),
-      (otherWorkCueId, const WorkId.trusted('w_frieren')),
-    ]) {
+    for (final (variantId, owner) in [(cueId, workId), (otherWorkCueId, const WorkId.trusted('w_frieren'))]) {
       db.library.mediaVariants.upsert(
         MediaVariantRecord(
           id: variantId,
@@ -811,11 +627,7 @@ void main() {
         ),
       );
     }
-    final controller = HistoryController(
-      databases: db,
-      navigator: navigator,
-      diagnosticLog: _StubLog(),
-    );
+    final controller = HistoryController(databases: db, navigator: navigator, diagnosticLog: DiagnosticLogStore());
     addTearDown(controller.dispose);
 
     Future<void> resume(String episodeId, VariantId expectedId) async {
@@ -846,37 +658,21 @@ void main() {
     await resume('cd::legacy-cue::track_3', cueId);
     await resume('cd::other-work-cue::track_3', physicalId);
     await resume('cd::legacy-cue#cue:3', physicalId);
-    db.library.mediaVariants.softDelete(
-      cueId,
-      deletedAtMs: fixedNow.millisecondsSinceEpoch,
-    );
+    db.library.mediaVariants.softDelete(cueId, deletedAtMs: fixedNow.millisecondsSinceEpoch);
     await resume('cd::legacy-cue::track_3', physicalId);
   });
 
   test('并发软删除后标记已完成应保留墓碑', () {
-    final controller = HistoryController(
-      databases: db,
-      navigator: navigator,
-      diagnosticLog: _StubLog(),
-    );
+    final controller = HistoryController(databases: db, navigator: navigator, diagnosticLog: DiagnosticLogStore());
     addTearDown(controller.dispose);
-    db.userState.playbackRecords.softDelete(
-      'rec_old',
-      deletedAtMs: 1770000000010,
-    );
+    db.userState.playbackRecords.softDelete('rec_old', deletedAtMs: 1770000000010);
     expect(
-      db.userState.playbackRecords
-          .listAllWithTombstones()
-          .singleWhere((r) => r.id == 'rec_old')
-          .isDeleted,
+      db.userState.playbackRecords.listAllWithTombstones().singleWhere((r) => r.id == 'rec_old').isDeleted,
       isTrue,
     );
     controller.markRecordCompleted('rec_old');
     expect(
-      db.userState.playbackRecords
-          .listAllWithTombstones()
-          .singleWhere((r) => r.id == 'rec_old')
-          .isDeleted,
+      db.userState.playbackRecords.listAllWithTombstones().singleWhere((r) => r.id == 'rec_old').isDeleted,
       isTrue,
       reason: '另一写入方提交的墓碑须保留',
     );
@@ -887,20 +683,16 @@ void main() {
     final controller = HistoryController(
       databases: db,
       navigator: navigator,
-      diagnosticLog: _StubLog(),
+      diagnosticLog: DiagnosticLogStore(),
       sourceDeviceId: 'win_selected',
       clock: () => fixedNow,
       recentLimit: 1,
     );
     addTearDown(controller.dispose);
 
-    String visibleRecordId() =>
-        controller.dayGroups.single.works.single.latestItem.record.id;
+    String visibleRecordId() => controller.dayGroups.single.works.single.latestItem.record.id;
     expect(visibleRecordId(), 'rec_1');
-    controller.enterSelectionMode(
-      action: HistorySelectionAction.markCompleted,
-      initialRecordId: visibleRecordId(),
-    );
+    controller.enterSelectionMode(action: HistorySelectionAction.markCompleted, initialRecordId: visibleRecordId());
     final currentWindowUpdated = Completer<void>();
     void onHistoryChanged() {
       if (!currentWindowUpdated.isCompleted && visibleRecordId() == 'rec_new') {
@@ -934,27 +726,15 @@ void main() {
     expect(controller.isSelectionMode, isFalse);
     expect(controller.totalCount, 1);
     expect(visibleRecordId(), 'rec_new');
-    final rows = {
-      for (final row in records.listAllWithTombstones()) row.id: row,
-    };
+    final rows = {for (final row in records.listAllWithTombstones()) row.id: row};
     expect(rows['rec_1']!.isCompleted, isTrue, reason: '移出显示窗口的仍有效已选记录必须持久化');
     expect(rows['rec_1']!.positionSeconds, 1440);
     expect(rows['rec_1']!.updatedAtMs, fixedNow.millisecondsSinceEpoch);
     expect(rows['rec_1']!.sourceDeviceId, 'win_selected');
     final newer = rows['rec_new']!;
     expect(
-      (
-        newer.isCompleted,
-        newer.positionSeconds,
-        newer.updatedAtMs,
-        newer.sourceDeviceId,
-      ),
-      (
-        false,
-        latest.positionSeconds,
-        latest.updatedAtMs,
-        latest.sourceDeviceId,
-      ),
+      (newer.isCompleted, newer.positionSeconds, newer.updatedAtMs, newer.sourceDeviceId),
+      (false, latest.positionSeconds, latest.updatedAtMs, latest.sourceDeviceId),
     );
   });
 
@@ -963,15 +743,12 @@ void main() {
     final controller = HistoryController(
       databases: db,
       navigator: navigator,
-      diagnosticLog: _StubLog(),
+      diagnosticLog: DiagnosticLogStore(),
       sourceDeviceId: 'win_selected',
       clock: () => fixedNow,
     );
     addTearDown(controller.dispose);
-    controller.enterSelectionMode(
-      initialRecordId: 'rec_1',
-      action: HistorySelectionAction.markCompleted,
-    );
+    controller.enterSelectionMode(initialRecordId: 'rec_1', action: HistorySelectionAction.markCompleted);
     for (final id in ['rec_cd', 'rec_old', 'rec_missing']) {
       controller.toggleRecordSelected(id);
     }
@@ -1005,17 +782,11 @@ void main() {
     );
     records.upsert(edited);
     records.upsert(unknownDuration);
-    records.softDelete(
-      'rec_old',
-      deletedAtMs: 1770000000030,
-      sourceDeviceId: 'sync_delete',
-    );
+    records.softDelete('rec_old', deletedAtMs: 1770000000030, sourceDeviceId: 'sync_delete');
 
     controller.markSelectedCompleted();
 
-    final rows = {
-      for (final row in records.listAllWithTombstones()) row.id: row,
-    };
+    final rows = {for (final row in records.listAllWithTombstones()) row.id: row};
     expect(rows.length, 4);
     expect(rows.containsKey('rec_missing'), isFalse);
     final updated = rows['rec_1']!;
@@ -1048,7 +819,7 @@ void main() {
     final controller = HistoryController(
       databases: db,
       navigator: navigator,
-      diagnosticLog: _StubLog(),
+      diagnosticLog: DiagnosticLogStore(),
       sourceDeviceId: 'win_dev_1',
       clock: () => fixedNow,
     );
@@ -1061,10 +832,7 @@ void main() {
         .where((r) => r.id == 'rec_old')
         .single;
     expect(tombstonesAfterSingle.isDeleted, isTrue);
-    expect(
-      tombstonesAfterSingle.deletedAtMs,
-      equals(fixedNow.toUtc().millisecondsSinceEpoch),
-    );
+    expect(tombstonesAfterSingle.deletedAtMs, equals(fixedNow.toUtc().millisecondsSinceEpoch));
     expect(tombstonesAfterSingle.sourceDeviceId, equals('win_dev_1'));
 
     controller.clearAllHistory();
@@ -1079,37 +847,25 @@ void main() {
     final controller = HistoryController(
       databases: db,
       navigator: navigator,
-      diagnosticLog: _StubLog(),
+      diagnosticLog: DiagnosticLogStore(),
       sourceDeviceId: 'win_dev_1',
       clock: () => fixedNow,
     );
     addTearDown(controller.dispose);
 
     controller.markRecordCompleted('rec_cd');
-    final bocchiRec = db.userState.playbackRecords
-        .listAllWithTombstones()
-        .where((r) => r.id == 'rec_cd')
-        .single;
+    final bocchiRec = db.userState.playbackRecords.listAllWithTombstones().where((r) => r.id == 'rec_cd').single;
     expect(bocchiRec.isCompleted, isTrue);
     expect(bocchiRec.positionSeconds, equals(bocchiRec.durationSeconds));
 
-    controller.enterSelectionMode(
-      action: HistorySelectionAction.markCompleted,
-      initialRecordId: 'rec_1',
-    );
+    controller.enterSelectionMode(action: HistorySelectionAction.markCompleted, initialRecordId: 'rec_1');
     expect(controller.isSelectionMode, isTrue);
-    expect(
-      controller.selectionAction,
-      equals(HistorySelectionAction.markCompleted),
-    );
+    expect(controller.selectionAction, equals(HistorySelectionAction.markCompleted));
     controller.toggleRecordSelected('rec_old');
     controller.markSelectedCompleted();
 
     expect(controller.isSelectionMode, isFalse);
-    final updatedToday1 = db.userState.playbackRecords
-        .listAllWithTombstones()
-        .where((r) => r.id == 'rec_1')
-        .single;
+    final updatedToday1 = db.userState.playbackRecords.listAllWithTombstones().where((r) => r.id == 'rec_1').single;
     final updatedYesterday = db.userState.playbackRecords
         .listAllWithTombstones()
         .where((r) => r.id == 'rec_old')

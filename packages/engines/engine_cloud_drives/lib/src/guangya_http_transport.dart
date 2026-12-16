@@ -20,11 +20,8 @@ final class _InterruptedHandshake extends SourceAccessException {
 
 /// 只向明确允许的光鸭账号及业务域发送认证数据，禁止重定向和非幂等请求重放。
 final class GuangYaHttpTransport {
-  GuangYaHttpTransport({
-    required this._config,
-    HttpClient Function()? clientFactory,
-    this._configureProxy,
-  }) : _clientFactory = clientFactory ?? HttpClient.new;
+  GuangYaHttpTransport({required this._config, HttpClient Function()? clientFactory, this._configureProxy})
+    : _clientFactory = clientFactory ?? HttpClient.new;
   final KonataNetworkConfig Function() _config;
   final HttpClient Function() _clientFactory;
   final void Function(HttpClient, Uri, Duration)? _configureProxy;
@@ -36,10 +33,7 @@ final class GuangYaHttpTransport {
   // 仅业务与认证接口复用连接；媒体流仍由各网关独立持有。
   HttpClient _clientForApi() {
     if (_closed) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.network,
-        '云盘传输已关闭',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.network, '云盘传输已关闭');
     }
     final config = _config();
     final key = (config.proxyMode, config.proxyUrl);
@@ -54,16 +48,10 @@ final class GuangYaHttpTransport {
   HttpClient createClient() => _createClient(_config());
 
   HttpClient _createClient(KonataNetworkConfig config) {
-    final proxy = config.proxyMode == ProxyMode.custom
-        ? config.customProxyEndpoint
-        : null;
+    final proxy = config.proxyMode == ProxyMode.custom ? config.customProxyEndpoint : null;
     if (config.proxyMode == ProxyMode.custom &&
-        (proxy == null ||
-            (_configureProxy == null && proxy.scheme != 'http'))) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.network,
-        '云盘自定义代理配置无效',
-      );
+        (proxy == null || (_configureProxy == null && proxy.scheme != 'http'))) {
+      throw const SourceAccessException(SourceAccessProblemKind.network, '云盘自定义代理配置无效');
     }
     final client = _clientFactory()
       ..autoUncompress = false
@@ -102,19 +90,11 @@ final class GuangYaHttpTransport {
         !uri.hasFragment;
     for (var attempt = 0; ; attempt++) {
       try {
-        return await _requestOnce(
-          method,
-          uri,
-          headers,
-          body,
-          allowOpenRecovery: !isListing,
-        );
+        return await _requestOnce(method, uri, headers, body, allowOpenRecovery: !isListing);
       } on _InterruptedHandshake {
         if (!isListing || attempt >= 2 || _closed) rethrow;
         // 上一次的失败连接池已释放；保持原代理和证书校验，以新连接重查。
-        await Future<void>.delayed(
-          Duration(milliseconds: attempt == 0 ? 650 : 1300),
-        );
+        await Future<void>.delayed(Duration(milliseconds: attempt == 0 ? 650 : 1300));
         if (_closed) rethrow;
       }
     }
@@ -132,10 +112,7 @@ final class GuangYaHttpTransport {
         uri.hasPort ||
         !{'account.guangyapan.com', 'api.guangyapan.com'}.contains(uri.host) ||
         !{'GET', 'POST'}.contains(method)) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.permission,
-        '云盘认证请求目标不合法',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.permission, '云盘认证请求目标不合法');
     }
     final http = _clientForApi();
     var completed = false;
@@ -151,30 +128,19 @@ final class GuangYaHttpTransport {
         request.write(jsonEncode(body));
       }
       final response = await request.close().timeout(_timeout);
-      final encoding = response.headers.value(
-        HttpHeaders.contentEncodingHeader,
-      );
+      final encoding = response.headers.value(HttpHeaders.contentEncodingHeader);
       if (encoding != null && encoding != 'identity') {
         await response.listen(null).cancel();
-        throw const SourceAccessException(
-          SourceAccessProblemKind.unknown,
-          '云盘接口返回了未支持的压缩响应',
-        );
+        throw const SourceAccessException(SourceAccessProblemKind.unknown, '云盘接口返回了未支持的压缩响应');
       }
       if (response.isRedirect) {
         await response.listen(null).cancel();
-        throw const SourceAccessException(
-          SourceAccessProblemKind.permission,
-          '云盘认证请求发生重定向',
-        );
+        throw const SourceAccessException(SourceAccessProblemKind.permission, '云盘认证请求发生重定向');
       }
       final bytes = BytesBuilder(copy: false);
       await for (final chunk in response.timeout(_timeout)) {
         if (bytes.length + chunk.length > 4 * 1024 * 1024) {
-          throw const SourceAccessException(
-            SourceAccessProblemKind.unknown,
-            '云盘接口响应超限',
-          );
+          throw const SourceAccessException(SourceAccessProblemKind.unknown, '云盘接口响应超限');
         }
         bytes.add(chunk);
       }
@@ -182,36 +148,20 @@ final class GuangYaHttpTransport {
       final retryAfter = response.headers.value('retry-after');
       if (retryAfter != null) safeHeaders['retry-after'] = retryAfter;
       completed = true;
-      return KonataHttpResponse(
-        statusCode: response.statusCode,
-        bodyBytes: bytes.takeBytes(),
-        headers: safeHeaders,
-      );
+      return KonataHttpResponse(statusCode: response.statusCode, bodyBytes: bytes.takeBytes(), headers: safeHeaders);
     } on SourceAccessException {
       rethrow;
     } on TimeoutException {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.timeout,
-        '云盘接口请求超时',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.timeout, '云盘接口请求超时');
     } on HandshakeException catch (error) {
       if (_isInterruptedHandshake(error)) {
         throw _InterruptedHandshake(uri.host, _config().proxyMode);
       }
-      throw SourceAccessException(
-        SourceAccessProblemKind.tls,
-        '云盘 HTTPS 证书或协议校验失败（${uri.host}），请检查系统时间、证书及代理',
-      );
+      throw SourceAccessException(SourceAccessProblemKind.tls, '云盘 HTTPS 证书或协议校验失败（${uri.host}），请检查系统时间、证书及代理');
     } on CertificateException {
-      throw SourceAccessException(
-        SourceAccessProblemKind.tls,
-        '云盘 HTTPS 证书校验失败（${uri.host}），请检查系统时间、证书及代理',
-      );
+      throw SourceAccessException(SourceAccessProblemKind.tls, '云盘 HTTPS 证书校验失败（${uri.host}），请检查系统时间、证书及代理');
     } catch (_) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.network,
-        '云盘接口连接或传输失败',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.network, '云盘接口连接或传输失败');
     } finally {
       // 异常请求可能残留未消费响应，废弃对应连接池，不自动重试。
       if (!completed) {
@@ -223,11 +173,7 @@ final class GuangYaHttpTransport {
 
   // 仅在尚未写入认证头和请求体时恢复一次明确的握手中断。
   // 不重放已发送请求，不接受无效证书，也不绕开用户配置的代理。
-  Future<HttpClientRequest> _openRequest(
-    HttpClient http,
-    String method,
-    Uri uri,
-  ) async {
+  Future<HttpClientRequest> _openRequest(HttpClient http, String method, Uri uri) async {
     try {
       return await http.openUrl(method, uri).timeout(_timeout);
     } on HandshakeException catch (error) {
@@ -239,8 +185,7 @@ final class GuangYaHttpTransport {
   }
 
   static bool _isInterruptedHandshake(HandshakeException error) {
-    final message = '${error.message} ${error.osError?.message ?? ''}'
-        .toLowerCase();
+    final message = '${error.message} ${error.osError?.message ?? ''}'.toLowerCase();
     if (message.contains('certificate') || message.contains('verify')) {
       return false;
     }

@@ -21,10 +21,7 @@ class _FakeWarmupGateway implements MediaSourceGateway {
   }
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 262144,
-  }) async => null;
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 262144}) async => null;
 
   @override
   Future<String?> testConnection() async => null;
@@ -68,19 +65,10 @@ void main() {
       },
     );
     expect(await factory.create(source), same(gateway));
-    expect(
-      MediaSourceLocation.usesDirectPath(source.kind, source.location),
-      isFalse,
-    );
+    expect(MediaSourceLocation.usesDirectPath(source.kind, source.location), isFalse);
     await expectLater(
       MediaSourceGatewayFactory().create(source),
-      throwsA(
-        isA<SourceAccessException>().having(
-          (e) => e.kind,
-          'kind',
-          SourceAccessProblemKind.permission,
-        ),
-      ),
+      throwsA(isA<SourceAccessException>().having((e) => e.kind, 'kind', SourceAccessProblemKind.permission)),
     );
     const direct = MediaSourceView(
       id: SourceId.trusted('direct'),
@@ -88,10 +76,7 @@ void main() {
       label: '目录',
       location: r'D:\Anime',
     );
-    expect(
-      MediaSourceLocation.usesDirectPath(direct.kind, direct.location),
-      isTrue,
-    );
+    expect(MediaSourceLocation.usesDirectPath(direct.kind, direct.location), isTrue);
     final local = await factory.create(direct);
     expect(local, isA<LocalSourceGateway>());
     await local.close();
@@ -114,85 +99,30 @@ void main() {
       }
     });
     test('支持本地路径、WebDAV HTTP(S) 与 SMB 445 端口及防穿越校验', () {
-      expect(
-        SourceLocationValidator.validate(MediaSourceKind.local, '').isValid,
-        isFalse,
-      );
-      expect(
-        SourceLocationValidator.validate(
-          MediaSourceKind.local,
-          ' D:\\Anime ',
-        ).normalizedLocation,
-        'D:\\Anime',
-      );
-      expect(
-        SourceLocationValidator.validate(
-          MediaSourceKind.webdav,
-          'ftp://nas.local/anime',
-        ).isValid,
-        isFalse,
-      );
-      expect(
-        SourceLocationValidator.validate(
-          MediaSourceKind.webdav,
-          'https://nas.local:5006/Anime',
-        ).isValid,
-        isTrue,
-      );
+      expect(SourceLocationValidator.validate(MediaSourceKind.local, '').isValid, isFalse);
+      expect(SourceLocationValidator.validate(MediaSourceKind.local, ' D:\\Anime ').normalizedLocation, 'D:\\Anime');
+      expect(SourceLocationValidator.validate(MediaSourceKind.webdav, 'ftp://nas.local/anime').isValid, isFalse);
+      expect(SourceLocationValidator.validate(MediaSourceKind.webdav, 'https://nas.local:5006/Anime').isValid, isTrue);
 
-      final smbUnc = SourceLocationValidator.validate(
-        MediaSourceKind.smb,
-        r'\\192.168.1.2\Anime',
-      );
+      final smbUnc = SourceLocationValidator.validate(MediaSourceKind.smb, r'\\192.168.1.2\Anime');
       expect(smbUnc.isValid, isTrue);
       expect(smbUnc.normalizedLocation, 'smb://192.168.1.2/Anime');
 
-      expect(
-        SourceLocationValidator.validate(
-          MediaSourceKind.smb,
-          'smb://192.168.1.2:4450/Anime',
-        ).isValid,
-        isFalse,
-      );
-      expect(
-        SourceLocationValidator.validate(
-          MediaSourceKind.smb,
-          'smb://192.168.1.2/../etc',
-        ).isValid,
-        isFalse,
-      );
-      expect(
-        SourceLocationValidator.validate(
-          MediaSourceKind.smb,
-          'smb://192.168.1.2/',
-        ).isValid,
-        isFalse,
-      );
+      expect(SourceLocationValidator.validate(MediaSourceKind.smb, 'smb://192.168.1.2:4450/Anime').isValid, isFalse);
+      expect(SourceLocationValidator.validate(MediaSourceKind.smb, 'smb://192.168.1.2/../etc').isValid, isFalse);
+      expect(SourceLocationValidator.validate(MediaSourceKind.smb, 'smb://192.168.1.2/').isValid, isFalse);
     });
   });
 
   group('SourceAccessErrorClassifier 与 SourceCredentialStore', () {
     test('连接超时只显示本次实际时限，未知原因也不泄露密钥', () {
-      String show(Object error) => SourceAccessErrorClassifier.toChineseMessage(
-        error,
-        MediaSourceKind.webdav,
-      );
-      expect(
-        show(TimeoutException('等数据', const Duration(seconds: 30))),
-        contains('30 秒'),
-      );
-      expect(
-        show(TimeoutException('等数据', const Duration(milliseconds: 950))),
-        contains('950 毫秒'),
-      );
+      String show(Object error) => SourceAccessErrorClassifier.toChineseMessage(error, MediaSourceKind.webdav);
+      expect(show(TimeoutException('等数据', const Duration(seconds: 30))), contains('30 秒'));
+      expect(show(TimeoutException('等数据', const Duration(milliseconds: 950))), contains('950 毫秒'));
       final unknown = show(TimeoutException('等待失败'));
       expect(unknown, contains('超时'));
       expect(unknown, isNot(contains('15 秒')));
-      final details = show(
-        StateError(
-          '响应无效 https://user:sample-pass@fixture.invalid/?api_key=sample-value',
-        ),
-      );
+      final details = show(StateError('响应无效 https://user:sample-pass@fixture.invalid/?api_key=sample-value'));
       expect(details, contains('响应无效'));
       expect(details, isNot(contains('sample-pass')));
       expect(details, isNot(contains('sample-value')));
@@ -200,10 +130,7 @@ void main() {
 
     test('精确归类常见连接故障并解析 Retry-After 头', () {
       expect(
-        SourceAccessErrorClassifier.classify(
-          const HttpException('HTTP 401'),
-          MediaSourceKind.webdav,
-        ).kind,
+        SourceAccessErrorClassifier.classify(const HttpException('HTTP 401'), MediaSourceKind.webdav).kind,
         SourceAccessProblemKind.authentication,
       );
       expect(
@@ -221,28 +148,19 @@ void main() {
         SourceAccessProblemKind.path,
       );
       expect(
-        SourceAccessErrorClassifier.classify(
-          const SocketException('Connection refused'),
-          MediaSourceKind.smb,
-        ).kind,
+        SourceAccessErrorClassifier.classify(const SocketException('Connection refused'), MediaSourceKind.smb).kind,
         SourceAccessProblemKind.network,
       );
 
       final now = DateTime.utc(2026, 11, 24, 10, 0, 0);
       expect(
-        SourceAccessErrorClassifier.parseRetryAfterHeader(
-          const <String, String>{'Retry-After': '15'},
-          now: now,
-        ),
+        SourceAccessErrorClassifier.parseRetryAfterHeader(const <String, String>{'Retry-After': '15'}, now: now),
         const Duration(seconds: 15),
       );
       expect(
-        SourceAccessErrorClassifier.parseRetryAfterHeader(
-          const <String, String>{
-            'retry-after': 'Tue, 24 Nov 2026 10:00:20 GMT',
-          },
-          now: now,
-        ),
+        SourceAccessErrorClassifier.parseRetryAfterHeader(const <String, String>{
+          'retry-after': 'Tue, 24 Nov 2026 10:00:20 GMT',
+        }, now: now),
         const Duration(seconds: 20),
       );
     });
@@ -269,9 +187,7 @@ void main() {
     setUp(() async {
       tempRoot = await Directory.systemTemp.createTemp('konata_local_gw_');
       Directory(p.join(tempRoot.path, 'Season 1')).createSync(recursive: true);
-      File(
-        p.join(tempRoot.path, 'Season 1', 'ep01.mkv'),
-      ).writeAsBytesSync(<int>[1, 2, 3, 4, 5, 6, 7, 8]);
+      File(p.join(tempRoot.path, 'Season 1', 'ep01.mkv')).writeAsBytesSync(<int>[1, 2, 3, 4, 5, 6, 7, 8]);
       File(p.join(tempRoot.path, 'tvshow.nfo')).writeAsStringSync('<tvshow/>');
       gateway = LocalSourceGateway(rootPath: tempRoot.path);
     });
@@ -285,10 +201,7 @@ void main() {
 
     test('列目录、防穿越、读取小文本、元数据探测与字节区间流读取均正常', () async {
       expect(await gateway.testConnection(), isNull);
-      expect(
-        () => gateway.resolveAbsolutePath('../secret'),
-        throwsArgumentError,
-      );
+      expect(() => gateway.resolveAbsolutePath('../secret'), throwsArgumentError);
 
       final rootEntries = await gateway.listDirectory('');
       expect(rootEntries, hasLength(2));
@@ -315,52 +228,18 @@ void main() {
   group('WorkDetailWarmupService 与 SubtitleDirectoryIndex', () {
     test('预热同级文件与最多 4 个附属子目录，标记简体完备性并支持代数取消', () async {
       var now = DateTime.utc(2026, 11, 24, 15, 0, 0);
-      final index = SubtitleDirectoryIndex(
-        ttl: const Duration(minutes: 5),
-        maxEntries: 2,
-        clock: () => now,
-      );
+      final index = SubtitleDirectoryIndex(ttl: const Duration(minutes: 5), maxEntries: 2, clock: () => now);
       final gw = _FakeWarmupGateway(<String, List<RemoteEntry>>{
         'Show': <RemoteEntry>[
-          const RemoteEntry(
-            name: '01.mkv',
-            relativePath: 'Show/01.mkv',
-            isDirectory: false,
-            size: 100,
-            etag: '"v1"',
-          ),
-          const RemoteEntry(
-            name: 'Subs',
-            relativePath: 'Show/Subs',
-            isDirectory: true,
-          ),
-          const RemoteEntry(
-            name: 'Subtitles',
-            relativePath: 'Show/Subtitles',
-            isDirectory: true,
-          ),
-          const RemoteEntry(
-            name: 'Subs2',
-            relativePath: 'Show/Subs2',
-            isDirectory: true,
-          ),
-          const RemoteEntry(
-            name: 'Audio',
-            relativePath: 'Show/Audio',
-            isDirectory: true,
-          ),
-          const RemoteEntry(
-            name: 'SP Audio',
-            relativePath: 'Show/SP Audio',
-            isDirectory: true,
-          ),
+          const RemoteEntry(name: '01.mkv', relativePath: 'Show/01.mkv', isDirectory: false, size: 100, etag: '"v1"'),
+          const RemoteEntry(name: 'Subs', relativePath: 'Show/Subs', isDirectory: true),
+          const RemoteEntry(name: 'Subtitles', relativePath: 'Show/Subtitles', isDirectory: true),
+          const RemoteEntry(name: 'Subs2', relativePath: 'Show/Subs2', isDirectory: true),
+          const RemoteEntry(name: 'Audio', relativePath: 'Show/Audio', isDirectory: true),
+          const RemoteEntry(name: 'SP Audio', relativePath: 'Show/SP Audio', isDirectory: true),
         ],
         'Show/Subs': const <RemoteEntry>[
-          RemoteEntry(
-            name: '01.jpn.ass',
-            relativePath: 'Show/Subs/01.jpn.ass',
-            isDirectory: false,
-          ),
+          RemoteEntry(name: '01.jpn.ass', relativePath: 'Show/Subs/01.jpn.ass', isDirectory: false),
         ],
       });
       final factory = _FakeGatewayFactory(gw);
@@ -376,10 +255,7 @@ void main() {
         location: 'https://nas.local/dav/',
       );
 
-      final snap = await warmup.warmupDirectory(
-        source: source,
-        dirRelativePath: 'Show',
-      );
+      final snap = await warmup.warmupDirectory(source: source, dirRelativePath: 'Show');
       expect(snap, isNotNull);
       expect(snap!.scannedSubdirCount, 4);
       expect(snap.hasUnscannedSubdirs, isTrue);
@@ -396,11 +272,7 @@ void main() {
 
       // 代数切换后过时预期代数的预热任务立即放弃。
       warmup.cancelPending();
-      final stale = await warmup.warmupDirectory(
-        source: source,
-        dirRelativePath: 'Other',
-        expectedGeneration: 0,
-      );
+      final stale = await warmup.warmupDirectory(source: source, dirRelativePath: 'Other', expectedGeneration: 0);
       expect(stale, isNull);
 
       // 超过有效期自动失效。
@@ -424,26 +296,23 @@ void main() {
       expect(ctrl.rateLimitHits, 1);
     });
 
-    test(
-      'AdaptiveScanController 冷热切换、限流乘性降窗与 DirectoryScanner 跳过 NFO',
-      () async {
-        final ctrl = AdaptiveScanController(DirectoryScanProfile.webdav);
-        expect(ctrl.currentConcurrency, 2);
-        for (var i = 0; i < 12; i++) {
-          ctrl.recordSuccess(const Duration(milliseconds: 10));
-        }
-        expect(ctrl.currentConcurrency, 3);
-        ctrl.recordRateLimit(retryAfter: const Duration(seconds: 5));
-        expect(ctrl.currentConcurrency, 1);
-        expect(ctrl.rateLimitHits, 1);
+    test('AdaptiveScanController 冷热切换、限流乘性降窗与 DirectoryScanner 跳过 NFO', () async {
+      final ctrl = AdaptiveScanController(DirectoryScanProfile.webdav);
+      expect(ctrl.currentConcurrency, 2);
+      for (var i = 0; i < 12; i++) {
+        ctrl.recordSuccess(const Duration(milliseconds: 10));
+      }
+      expect(ctrl.currentConcurrency, 3);
+      ctrl.recordRateLimit(retryAfter: const Duration(seconds: 5));
+      expect(ctrl.currentConcurrency, 1);
+      expect(ctrl.rateLimitHits, 1);
 
-        var readNfoCalled = false;
-        final gw = _NfoCheckGateway(onReadText: (_) => readNfoCalled = true);
-        final result = await const DirectoryScanner().scan(gw);
-        expect(readNfoCalled, isFalse);
-        expect(result.files.single.relativePath, 'Anime {tmdb-12345}/01.mkv');
-      },
-    );
+      var readNfoCalled = false;
+      final gw = _NfoCheckGateway(onReadText: (_) => readNfoCalled = true);
+      final result = await const DirectoryScanner().scan(gw);
+      expect(readNfoCalled, isFalse);
+      expect(result.files.single.relativePath, 'Anime {tmdb-12345}/01.mkv');
+    });
   });
 }
 
@@ -456,32 +325,17 @@ class _NfoCheckGateway implements MediaSourceGateway {
   Future<List<RemoteEntry>> listDirectory(String relativePath) async {
     if (relativePath.isEmpty) {
       return const <RemoteEntry>[
-        RemoteEntry(
-          name: 'Anime {tmdb-12345}',
-          relativePath: 'Anime {tmdb-12345}',
-          isDirectory: true,
-        ),
+        RemoteEntry(name: 'Anime {tmdb-12345}', relativePath: 'Anime {tmdb-12345}', isDirectory: true),
       ];
     }
     return const <RemoteEntry>[
-      RemoteEntry(
-        name: 'tvshow.nfo',
-        relativePath: 'Anime {tmdb-12345}/tvshow.nfo',
-        isDirectory: false,
-      ),
-      RemoteEntry(
-        name: '01.mkv',
-        relativePath: 'Anime {tmdb-12345}/01.mkv',
-        isDirectory: false,
-      ),
+      RemoteEntry(name: 'tvshow.nfo', relativePath: 'Anime {tmdb-12345}/tvshow.nfo', isDirectory: false),
+      RemoteEntry(name: '01.mkv', relativePath: 'Anime {tmdb-12345}/01.mkv', isDirectory: false),
     ];
   }
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 262144,
-  }) async {
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 262144}) async {
     onReadText(relativePath);
     return null;
   }

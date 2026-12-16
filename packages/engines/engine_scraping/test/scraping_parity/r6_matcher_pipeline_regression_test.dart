@@ -16,8 +16,7 @@ void main() {
             id: 'v1',
             workId: 'w1',
             sourceId: 's1',
-            relativePath:
-                'Kuroko no Basket OAD/[Group] Kuroko no Basket OAD [01][1080p].mkv',
+            relativePath: 'Kuroko no Basket OAD/[Group] Kuroko no Basket OAD [01][1080p].mkv',
             fileName: '[Group] Kuroko no Basket OAD [01][1080p].mkv',
             fileSize: 100,
             assetKind: AssetKind.video,
@@ -55,48 +54,35 @@ void main() {
       final files = <ScannedFileInput>[
         for (var i = 1; i <= 24; i++)
           ScannedFileInput(
-            relativePath:
-                '$folder/[ANK-Raws] Accel World - ${i.toString().padLeft(2, '0')} [BDRip].mkv',
-            fileName:
-                '[ANK-Raws] Accel World - ${i.toString().padLeft(2, '0')} [BDRip].mkv',
+            relativePath: '$folder/[ANK-Raws] Accel World - ${i.toString().padLeft(2, '0')} [BDRip].mkv',
+            fileName: '[ANK-Raws] Accel World - ${i.toString().padLeft(2, '0')} [BDRip].mkv',
             fileSize: 100,
             assetKind: AssetKind.video,
           ),
         const ScannedFileInput(
-          relativePath:
-              '$folder/[VCB-Studio] Accel World [EX01][Ma10p_1080p].mkv',
+          relativePath: '$folder/[VCB-Studio] Accel World [EX01][Ma10p_1080p].mkv',
           fileName: '[VCB-Studio] Accel World [EX01][Ma10p_1080p].mkv',
           fileSize: 100,
           assetKind: AssetKind.video,
         ),
         const ScannedFileInput(
-          relativePath:
-              '$folder/[VCB-Studio] Accel World [EX02][Ma10p_1080p].mkv',
+          relativePath: '$folder/[VCB-Studio] Accel World [EX02][Ma10p_1080p].mkv',
           fileName: '[VCB-Studio] Accel World [EX02][Ma10p_1080p].mkv',
           fileSize: 100,
           assetKind: AssetKind.video,
         ),
         const ScannedFileInput(
-          relativePath:
-              '$folder/[VCB-Studio] Accel World - Infinite Burst [Ma10p_1080p].mkv',
-          fileName:
-              '[VCB-Studio] Accel World - Infinite Burst [Ma10p_1080p].mkv',
+          relativePath: '$folder/[VCB-Studio] Accel World - Infinite Burst [Ma10p_1080p].mkv',
+          fileName: '[VCB-Studio] Accel World - Infinite Burst [Ma10p_1080p].mkv',
           fileSize: 100,
           assetKind: AssetKind.video,
         ),
       ];
 
-      final groups = groupAndSplitFiles(
-        sourceId: 's1',
-        files: files,
-      );
+      final groups = groupAndSplitFiles(sourceId: 's1', files: files);
       expect(groups.length, greaterThanOrEqualTo(2));
-      final tvGroup = groups.firstWhere(
-        (g) => g.mainEpisodeNumbers.length == 24,
-      );
-      final movieGroup = groups.firstWhere(
-        (g) => g.cleanTitle.toLowerCase().contains('infinite burst'),
-      );
+      final tvGroup = groups.firstWhere((g) => g.mainEpisodeNumbers.length == 24);
+      final movieGroup = groups.firstWhere((g) => g.cleanTitle.toLowerCase().contains('infinite burst'));
       expect(tvGroup.isSplitCluster, isTrue);
       expect(movieGroup.isMovieHint, isTrue);
 
@@ -124,11 +110,7 @@ void main() {
     test('WorkMatcher 硬性阻止《弹丸论破3》匹配无 3 的 2013 第 1 部', () {
       final inv = DirectoryAnalyzer.analyze('弹丸论破3', [
         for (var i = 1; i <= 12; i++)
-          (
-            path:
-                '[Group] Danganronpa 3 - Mirai Hen [${i.toString().padLeft(2, '0')}].mkv',
-            size: 100,
-          ),
+          (path: '[Group] Danganronpa 3 - Mirai Hen [${i.toString().padLeft(2, '0')}].mkv', size: 100),
       ]);
       const wrongBangumi = MatchCandidate(
         provider: 'bangumi',
@@ -179,18 +161,14 @@ void main() {
         ],
         {
           'id': 'k1',
-          'relative_path':
-              '弹丸论破3/[Group] Danganronpa 3 - The End of Kibougamine Gakuen - Kibou Hen [1080p].mkv',
-          'name':
-              '[Group] Danganronpa 3 - The End of Kibougamine Gakuen - Kibou Hen [1080p].mkv',
+          'relative_path': '弹丸论破3/[Group] Danganronpa 3 - The End of Kibougamine Gakuen - Kibou Hen [1080p].mkv',
+          'name': '[Group] Danganronpa 3 - The End of Kibougamine Gakuen - Kibou Hen [1080p].mkv',
           'size': 100,
         },
       ]);
       expect(splitter.length, 3);
 
-      final queries = WorkMatcher.expandRomajiArcQueries(
-        'Danganronpa 3 Mirai Hen',
-      );
+      final queries = WorkMatcher.expandRomajiArcQueries('Danganronpa 3 Mirai Hen');
       expect(queries.any((String q) => q.contains('未来篇') || q.contains('未来編')), isTrue);
     });
 
@@ -216,60 +194,34 @@ void main() {
             assetKind: AssetKind.video,
           ),
         const ScannedFileInput(
-          relativePath:
-              '$root/[LoliHouse] Danganronpa 3 - Kibou Hen [BDRip 1080p HEVC-10bit FLAC].mkv',
-          fileName:
-              '[LoliHouse] Danganronpa 3 - Kibou Hen [BDRip 1080p HEVC-10bit FLAC].mkv',
+          relativePath: '$root/[LoliHouse] Danganronpa 3 - Kibou Hen [BDRip 1080p HEVC-10bit FLAC].mkv',
+          fileName: '[LoliHouse] Danganronpa 3 - Kibou Hen [BDRip 1080p HEVC-10bit FLAC].mkv',
           fileSize: 1127 * 1024 * 1024,
           assetKind: AssetKind.video,
         ),
         const ScannedFileInput(
-          relativePath:
-              '$root/SPs/[LoliHouse] Danganronpa 3 - NCOP01 [BDRip 1080p HEVC-10bit FLAC].mkv',
-          fileName:
-              '[LoliHouse] Danganronpa 3 - NCOP01 [BDRip 1080p HEVC-10bit FLAC].mkv',
+          relativePath: '$root/SPs/[LoliHouse] Danganronpa 3 - NCOP01 [BDRip 1080p HEVC-10bit FLAC].mkv',
+          fileName: '[LoliHouse] Danganronpa 3 - NCOP01 [BDRip 1080p HEVC-10bit FLAC].mkv',
           fileSize: 120 * 1024 * 1024,
           assetKind: AssetKind.video,
         ),
       ];
 
-      final grouped = groupAndSplitFiles(
-        sourceId: 'src_test',
-        files: files,
-      );
+      final grouped = groupAndSplitFiles(sourceId: 'src_test', files: files);
       expect(grouped, hasLength(3));
 
-      final mirai = grouped.singleWhere(
-        (g) => g.cleanTitle.toLowerCase().contains('mirai'),
-      );
-      final zetsubou = grouped.singleWhere(
-        (g) => g.cleanTitle.toLowerCase().contains('zetsubou'),
-      );
-      final kibou = grouped.singleWhere(
-        (g) => g.cleanTitle.toLowerCase().contains('kibou'),
-      );
+      final mirai = grouped.singleWhere((g) => g.cleanTitle.toLowerCase().contains('mirai'));
+      final zetsubou = grouped.singleWhere((g) => g.cleanTitle.toLowerCase().contains('zetsubou'));
+      final kibou = grouped.singleWhere((g) => g.cleanTitle.toLowerCase().contains('kibou'));
       expect(mirai.mainEpisodeNumbers, [for (var i = 1; i <= 12; i++) i]);
       expect(zetsubou.mainEpisodeNumbers, [for (var i = 1; i <= 11; i++) i]);
       expect(kibou.variants.where((v) => v.fileName.contains('Kibou Hen')), hasLength(1));
 
       // 验证离线映射与 TMDB 季级消歧：未来篇 -> 弹丸论破(49471) 第 2 季；绝望篇 -> 独立条目(65951) 第 1 季
-      final mappingBytes = BangumiTmdbIndex.encode(
-        const [
-          BangumiTmdbRecord(
-            bangumiId: 158415,
-            type: TmdbMediaType.tv,
-            tmdbId: 49471,
-            season: 2,
-          ),
-          BangumiTmdbRecord(
-            bangumiId: 163046,
-            type: TmdbMediaType.tv,
-            tmdbId: 65951,
-            season: 1,
-          ),
-        ],
-        snapshotDateYyyymmdd: 20261123,
-      );
+      final mappingBytes = BangumiTmdbIndex.encode(const [
+        BangumiTmdbRecord(bangumiId: 158415, type: TmdbMediaType.tv, tmdbId: 49471, season: 2),
+        BangumiTmdbRecord(bangumiId: 163046, type: TmdbMediaType.tv, tmdbId: 65951, season: 1),
+      ], snapshotDateYyyymmdd: 20261123);
       final mappingIndex = BangumiTmdbIndex.fromBytes(mappingBytes);
       const tmdbMain = TmdbWorkDetail(
         tmdbId: 49471,
@@ -280,24 +232,9 @@ void main() {
         voteCount: 500,
         aliases: ['弹丸论破', 'Danganronpa'],
         seasons: [
-          TmdbSeasonSummary(
-            seasonNumber: 0,
-            name: '特别篇',
-            episodeCount: 3,
-            airDate: '2016-07-07',
-          ),
-          TmdbSeasonSummary(
-            seasonNumber: 1,
-            name: '希望的学园与绝望的高中生',
-            episodeCount: 13,
-            airDate: '2013-07-05',
-          ),
-          TmdbSeasonSummary(
-            seasonNumber: 2,
-            name: '-The End of 希望之峰学园-未来篇',
-            episodeCount: 12,
-            airDate: '2016-07-11',
-          ),
+          TmdbSeasonSummary(seasonNumber: 0, name: '特别篇', episodeCount: 3, airDate: '2016-07-07'),
+          TmdbSeasonSummary(seasonNumber: 1, name: '希望的学园与绝望的高中生', episodeCount: 13, airDate: '2013-07-05'),
+          TmdbSeasonSummary(seasonNumber: 2, name: '-The End of 希望之峰学园-未来篇', episodeCount: 12, airDate: '2016-07-11'),
         ],
       );
       const tmdbZetsubou = TmdbWorkDetail(
@@ -308,14 +245,7 @@ void main() {
         year: 2016,
         voteCount: 300,
         aliases: ['Danganronpa 3: The End of Hope\'s Peak High School - Despair Arc'],
-        seasons: [
-          TmdbSeasonSummary(
-            seasonNumber: 1,
-            name: '第 1 季',
-            episodeCount: 11,
-            airDate: '2016-07-14',
-          ),
-        ],
+        seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 11, airDate: '2016-07-14')],
       );
       const bgmMirai = BangumiSubjectCandidate(
         id: 158415,
@@ -360,18 +290,15 @@ void main() {
         files: [
           for (var i = 1; i <= 6; i++) ...[
             ScannedFileInput(
-              relativePath:
-                  '葬送的芙莉莲/[VCB-Studio] Sousou no Frieren - ${i.toString().padLeft(2, '0')} [1080p].mkv',
-              fileName:
-                  '[VCB-Studio] Sousou no Frieren - ${i.toString().padLeft(2, '0')} [1080p].mkv',
+              relativePath: '葬送的芙莉莲/[VCB-Studio] Sousou no Frieren - ${i.toString().padLeft(2, '0')} [1080p].mkv',
+              fileName: '[VCB-Studio] Sousou no Frieren - ${i.toString().padLeft(2, '0')} [1080p].mkv',
               fileSize: 900 * 1024 * 1024,
               assetKind: AssetKind.video,
             ),
             ScannedFileInput(
               relativePath:
                   '葬送的芙莉莲/[LoliHouse] Frieren Beyond Journeys End - ${i.toString().padLeft(2, '0')} [1080p].mkv',
-              fileName:
-                  '[LoliHouse] Frieren Beyond Journeys End - ${i.toString().padLeft(2, '0')} [1080p].mkv',
+              fileName: '[LoliHouse] Frieren Beyond Journeys End - ${i.toString().padLeft(2, '0')} [1080p].mkv',
               fileSize: 850 * 1024 * 1024,
               assetKind: AssetKind.video,
             ),
@@ -394,8 +321,7 @@ void main() {
             id: 'v1',
             workId: 'w1',
             sourceId: 's1',
-            relativePath:
-                '侦探歌剧 少女福尔摩斯 Alternative/[Group] Tantei Opera Milky Holmes Alternative [01].mkv',
+            relativePath: '侦探歌剧 少女福尔摩斯 Alternative/[Group] Tantei Opera Milky Holmes Alternative [01].mkv',
             fileName: '[Group] Tantei Opera Milky Holmes Alternative [01].mkv',
             fileSize: 100,
             assetKind: AssetKind.video,
@@ -404,8 +330,7 @@ void main() {
             id: 'v2',
             workId: 'w1',
             sourceId: 's1',
-            relativePath:
-                '侦探歌剧 少女福尔摩斯 Alternative/[Group] Tantei Opera Milky Holmes Alternative [02].mkv',
+            relativePath: '侦探歌剧 少女福尔摩斯 Alternative/[Group] Tantei Opera Milky Holmes Alternative [02].mkv',
             fileName: '[Group] Tantei Opera Milky Holmes Alternative [02].mkv',
             fileSize: 100,
             assetKind: AssetKind.video,
@@ -413,11 +338,7 @@ void main() {
         ],
       );
       final queries = buildSearchQueries(folder);
-      expect(
-        queries.any((q) => q.contains('ONE')) &&
-            queries.any((q) => q.contains('TWO')),
-        isTrue,
-      );
+      expect(queries.any((q) => q.contains('ONE')) && queries.any((q) => q.contains('TWO')), isTrue);
     });
 
     test('Unicode 罗马数字 Ⅴ 自动展开 ASCII V 与阿拉伯 5 变体', () {
@@ -434,8 +355,7 @@ void main() {
             sourceId: 's1',
             relativePath:
                 '剧场版 高达Reconguista in G Ⅴ 越过死线 (2022)/[Group] Gundam Reconguista in G V - Shisen wo Koete [1080p].mkv',
-            fileName:
-                '[Group] Gundam Reconguista in G V - Shisen wo Koete [1080p].mkv',
+            fileName: '[Group] Gundam Reconguista in G V - Shisen wo Koete [1080p].mkv',
             fileSize: 100,
             assetKind: AssetKind.video,
           ),

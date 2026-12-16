@@ -93,43 +93,30 @@ typedef Win32CloseHandleDart = int Function(int hObject);
 /// Win32 `EnumWindows` 原生回调签名。
 typedef Win32EnumWindowsProcNative = Int32 Function(IntPtr hWnd, IntPtr lParam);
 typedef _EnumWindowsNative =
-    Int32 Function(
-      Pointer<NativeFunction<Win32EnumWindowsProcNative>> lpEnumFunc,
-      IntPtr lParam,
-    );
+    Int32 Function(Pointer<NativeFunction<Win32EnumWindowsProcNative>> lpEnumFunc, IntPtr lParam);
 
 /// Win32 `EnumWindows` Dart 函数签名。
-typedef Win32EnumWindowsDart =
-    int Function(
-      Pointer<NativeFunction<Win32EnumWindowsProcNative>> lpEnumFunc,
-      int lParam,
-    );
+typedef Win32EnumWindowsDart = int Function(Pointer<NativeFunction<Win32EnumWindowsProcNative>> lpEnumFunc, int lParam);
 
-typedef _GetWindowThreadProcessIdNative =
-    Uint32 Function(IntPtr hWnd, Pointer<Uint32> lpdwProcessId);
+typedef _GetWindowThreadProcessIdNative = Uint32 Function(IntPtr hWnd, Pointer<Uint32> lpdwProcessId);
 
 /// Win32 `GetWindowThreadProcessId` Dart 函数签名。
-typedef Win32GetWindowThreadProcessIdDart =
-    int Function(int hWnd, Pointer<Uint32> lpdwProcessId);
+typedef Win32GetWindowThreadProcessIdDart = int Function(int hWnd, Pointer<Uint32> lpdwProcessId);
 
-typedef _GetClassNameWNative =
-    Int32 Function(IntPtr hWnd, Pointer<Utf16> lpClassName, Int32 nMaxCount);
+typedef _GetClassNameWNative = Int32 Function(IntPtr hWnd, Pointer<Utf16> lpClassName, Int32 nMaxCount);
 
 /// Win32 `GetClassNameW` Dart 函数签名。
-typedef Win32GetClassNameWDart =
-    int Function(int hWnd, Pointer<Utf16> lpClassName, int nMaxCount);
+typedef Win32GetClassNameWDart = int Function(int hWnd, Pointer<Utf16> lpClassName, int nMaxCount);
 
 typedef _IsWindowNative = Int32 Function(IntPtr hWnd);
 
 /// Win32 `IsWindow` Dart 函数签名。
 typedef Win32IsWindowDart = int Function(int hWnd);
 
-typedef _SendMessageWNative =
-    IntPtr Function(IntPtr hWnd, Uint32 msg, IntPtr wParam, IntPtr lParam);
+typedef _SendMessageWNative = IntPtr Function(IntPtr hWnd, Uint32 msg, IntPtr wParam, IntPtr lParam);
 
 /// Win32 `SendMessageW` Dart 函数签名。
-typedef Win32SendMessageWDart =
-    int Function(int hWnd, int msg, int wParam, int lParam);
+typedef Win32SendMessageWDart = int Function(int hWnd, int msg, int wParam, int lParam);
 
 /// `EnumWindows` 单次遍历的原生局部上下文结构体（经 `lParam` 指针传入回调，零全局可变静态状态）。
 final class _Win32EnumWindowsContext extends Struct {
@@ -182,51 +169,23 @@ int _win32EnumWindowsCallback(int hWnd, int lParam) {
 /// 仅在 Windows 平台按需打开 `kernel32.dll` 与 `user32.dll`，保持其余平台零原生崩溃。
 class Win32FfiBindings {
   Win32FfiBindings._(DynamicLibrary kernel32, DynamicLibrary user32)
-    : createFileW = kernel32
-          .lookupFunction<_CreateFileWNative, Win32CreateFileWDart>(
-            'CreateFileW',
-          ),
-      peekNamedPipe = kernel32
-          .lookupFunction<_PeekNamedPipeNative, Win32PeekNamedPipeDart>(
-            'PeekNamedPipe',
-          ),
-      readFile = kernel32.lookupFunction<_ReadFileNative, Win32ReadFileDart>(
-        'ReadFile',
-      ),
-      writeFile = kernel32.lookupFunction<_WriteFileNative, Win32WriteFileDart>(
-        'WriteFile',
-      ),
-      closeHandle = kernel32
-          .lookupFunction<_CloseHandleNative, Win32CloseHandleDart>(
-            'CloseHandle',
-          ),
-      enumWindows = user32
-          .lookupFunction<_EnumWindowsNative, Win32EnumWindowsDart>(
-            'EnumWindows',
-          ),
+    : createFileW = kernel32.lookupFunction<_CreateFileWNative, Win32CreateFileWDart>('CreateFileW'),
+      peekNamedPipe = kernel32.lookupFunction<_PeekNamedPipeNative, Win32PeekNamedPipeDart>('PeekNamedPipe'),
+      readFile = kernel32.lookupFunction<_ReadFileNative, Win32ReadFileDart>('ReadFile'),
+      writeFile = kernel32.lookupFunction<_WriteFileNative, Win32WriteFileDart>('WriteFile'),
+      closeHandle = kernel32.lookupFunction<_CloseHandleNative, Win32CloseHandleDart>('CloseHandle'),
+      enumWindows = user32.lookupFunction<_EnumWindowsNative, Win32EnumWindowsDart>('EnumWindows'),
       getWindowThreadProcessId = user32
-          .lookupFunction<
-            _GetWindowThreadProcessIdNative,
-            Win32GetWindowThreadProcessIdDart
-          >('GetWindowThreadProcessId'),
-      getClassNameW = user32
-          .lookupFunction<_GetClassNameWNative, Win32GetClassNameWDart>(
-            'GetClassNameW',
+          .lookupFunction<_GetWindowThreadProcessIdNative, Win32GetWindowThreadProcessIdDart>(
+            'GetWindowThreadProcessId',
           ),
-      isWindow = user32.lookupFunction<_IsWindowNative, Win32IsWindowDart>(
-        'IsWindow',
-      ),
-      sendMessageW = user32
-          .lookupFunction<_SendMessageWNative, Win32SendMessageWDart>(
-            'SendMessageW',
-          );
+      getClassNameW = user32.lookupFunction<_GetClassNameWNative, Win32GetClassNameWDart>('GetClassNameW'),
+      isWindow = user32.lookupFunction<_IsWindowNative, Win32IsWindowDart>('IsWindow'),
+      sendMessageW = user32.lookupFunction<_SendMessageWNative, Win32SendMessageWDart>('SendMessageW');
 
   /// 当前平台惰性只读 Win32 FFI 绑定（非 Windows 平台返回 `null`）。
   static final Win32FfiBindings? instance = Platform.isWindows
-      ? Win32FfiBindings._(
-          DynamicLibrary.open('kernel32.dll'),
-          DynamicLibrary.open('user32.dll'),
-        )
+      ? Win32FfiBindings._(DynamicLibrary.open('kernel32.dll'), DynamicLibrary.open('user32.dll'))
       : null;
 
   /// Win32 `GENERIC_READ | GENERIC_WRITE` 访问权限掩码。
@@ -247,10 +206,7 @@ class Win32FfiBindings {
   final Win32SendMessageWDart sendMessageW;
 
   static final Pointer<NativeFunction<Win32EnumWindowsProcNative>> _enumPtr =
-      Pointer.fromFunction<Win32EnumWindowsProcNative>(
-        _win32EnumWindowsCallback,
-        0,
-      );
+      Pointer.fromFunction<Win32EnumWindowsProcNative>(_win32EnumWindowsCallback, 0);
 
   /// 读取给定窗口句柄对应的宿主进程 PID。
   int getWindowProcessId(int hWnd) {
@@ -292,22 +248,14 @@ class Win32FfiBindings {
         ctx.ref.count = 0;
         enumWindows(_enumPtr, ctx.address);
         if (ctx.ref.count > 0) {
-          return List<int>.generate(
-            ctx.ref.count,
-            (i) => handlesBuf[i],
-            growable: false,
-          );
+          return List<int>.generate(ctx.ref.count, (i) => handlesBuf[i], growable: false);
         }
       }
 
       ctx.ref.targetPid = 0;
       ctx.ref.count = 0;
       enumWindows(_enumPtr, ctx.address);
-      return List<int>.generate(
-        ctx.ref.count,
-        (i) => handlesBuf[i],
-        growable: false,
-      );
+      return List<int>.generate(ctx.ref.count, (i) => handlesBuf[i], growable: false);
     } finally {
       calloc.free(ctx);
       calloc.free(handlesBuf);

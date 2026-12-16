@@ -92,8 +92,7 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
   void initState() {
     super.initState();
     _prefsStream = widget.controller.env.preferencesStore.watch();
-    if (widget.initialContributionId != null &&
-        widget.initialContributionId!.isNotEmpty) {
+    if (widget.initialContributionId != null && widget.initialContributionId!.isNotEmpty) {
       _selectedKey = '$_contribPrefix${widget.initialContributionId}';
     } else {
       _selectedKey = widget.initialTab.name;
@@ -107,8 +106,7 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
       _episodesSection = null;
       _prefsStream = widget.controller.env.preferencesStore.watch();
     }
-    if (oldWidget.initialTab != widget.initialTab &&
-        widget.initialContributionId == null) {
+    if (oldWidget.initialTab != widget.initialTab && widget.initialContributionId == null) {
       _selectedKey = widget.initialTab.name;
     }
   }
@@ -120,11 +118,8 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
     final mq = MediaQuery.of(context);
     final isTouch = widget.controller.env.platform != KonataPlatform.windows;
     // 宽屏避让播控胶囊，矮屏由侧栏直接按真实安全区铺满。
-    final capsuleBottomMargin = isTouch
-        ? math.max(mq.padding.bottom, 14.0)
-        : KonataPlaybackTokens.capsuleBottomOffset;
-    final desiredBottomInset =
-        capsuleBottomMargin + VideoPlaybackCapsule.capsuleHeight + 14.0;
+    final capsuleBottomMargin = isTouch ? math.max(mq.padding.bottom, 14.0) : KonataPlaybackTokens.capsuleBottomOffset;
+    final desiredBottomInset = capsuleBottomMargin + VideoPlaybackCapsule.capsuleHeight + 14.0;
 
     return ListenableBuilder(
       listenable: widget.controller,
@@ -133,10 +128,8 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
 
         final prioritizeTracks =
             isTouch &&
-            (_selectedKey == VideoSideSheetTab.subtitles.name ||
-                _selectedKey == VideoSideSheetTab.audio.name);
-        final keyboardVisible =
-            mq.viewInsets.bottom > 0 || View.of(context).viewInsets.bottom > 0;
+            (_selectedKey == VideoSideSheetTab.subtitles.name || _selectedKey == VideoSideSheetTab.audio.name);
+        final keyboardVisible = mq.viewInsets.bottom > 0 || View.of(context).viewInsets.bottom > 0;
         return KonataGlassSideSheet(
           key: const ValueKey('video_side_sheet'),
           prioritizeBodyOnKeyboard: prioritizeTracks,
@@ -145,24 +138,20 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
             compact: true,
             selected: _selectedKey,
             options: [
-              for (final tab in VideoSideSheetTab.values)
-                KonataSegmentOption(value: tab.name, label: tab.label),
+              for (final tab in VideoSideSheetTab.values) KonataSegmentOption(value: tab.name, label: tab.label),
             ],
             onChanged: (key) => setState(() => _selectedKey = key),
           ),
           width: KonataPlaybackTokens.videoSideSheetWidth,
           fillSafeHeight:
-              widget.controller.env.platform == KonataPlatform.androidPhone &&
-              mq.orientation == Orientation.landscape,
+              widget.controller.env.platform == KonataPlatform.androidPhone && mq.orientation == Orientation.landscape,
           bottomInset: desiredBottomInset,
           onClose: widget.onClose,
           child: LayoutBuilder(
             builder: (context, constraints) {
               // 极矮键盘视口的有限空间留给搜索和完整轨道，不缩减触控高度。
               final compactTracks =
-                  prioritizeTracks &&
-                  keyboardVisible &&
-                  constraints.maxHeight < 220 * (mq.textScaler.scale(12) / 12);
+                  prioritizeTracks && keyboardVisible && constraints.maxHeight < 220 * (mq.textScaler.scale(12) / 12);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -177,20 +166,11 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
                               Padding(
                                 padding: const EdgeInsets.only(right: 6),
                                 child: _SheetTabButton(
-                                  key: ValueKey(
-                                    'side_sheet_tab_contrib_${panel.id}',
-                                  ),
+                                  key: ValueKey('side_sheet_tab_contrib_${panel.id}'),
                                   label: panel.label,
-                                  icon: KonataIconRegistry.resolve(
-                                    panel.iconKey,
-                                  ),
-                                  selected:
-                                      _selectedKey ==
-                                      '$_contribPrefix${panel.id}',
-                                  onTap: () => setState(
-                                    () => _selectedKey =
-                                        '$_contribPrefix${panel.id}',
-                                  ),
+                                  icon: KonataIconRegistry.resolve(panel.iconKey),
+                                  selected: _selectedKey == '$_contribPrefix${panel.id}',
+                                  onTap: () => setState(() => _selectedKey = '$_contribPrefix${panel.id}'),
                                 ),
                               ),
                           ],
@@ -201,12 +181,7 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
                   Expanded(
                     key: const ValueKey('video_side_sheet_content'),
                     child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        16,
-                        0,
-                        8,
-                        compactTracks ? 0 : 8,
-                      ),
+                      padding: EdgeInsets.fromLTRB(16, 0, 8, compactTracks ? 0 : 8),
                       child: StreamBuilder<VideoPlaybackPreferences>(
                         key: ObjectKey(_prefsStream),
                         stream: _prefsStream,
@@ -214,8 +189,7 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
                           context,
                           p,
                           state,
-                          snapshot.data ??
-                              widget.controller.env.preferencesStore.read(),
+                          snapshot.data ?? widget.controller.env.preferencesStore.read(),
                           panels,
                         ),
                       ),
@@ -250,10 +224,7 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
               workId: state.currentWork?.id,
               episodeId: state.currentEpisode.id,
               variantId: state.currentVariant.id,
-              arguments: <String, Object?>{
-                'mediaMode': PlayerMediaMode.video.name,
-                'controller': widget.controller,
-              },
+              arguments: <String, Object?>{'mediaMode': PlayerMediaMode.video.name, 'controller': widget.controller},
             ),
           );
           return KeyedSubtree(
@@ -269,24 +240,13 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
         // 播放进度与短暂提示不改变分集行，保留当前列表和滚动位置。
         final current = _episodesSection;
         if (current != null && current.matches(state)) return current;
-        return _episodesSection = _EpisodesSection(
-          controller: widget.controller,
-          state: state,
-        );
+        return _episodesSection = _EpisodesSection(controller: widget.controller, state: state);
       case 'chapters':
         return _ChaptersSection(controller: widget.controller, state: state);
       case 'subtitles':
-        return _SubtitlesSection(
-          controller: widget.controller,
-          state: state,
-          prefs: prefs,
-        );
+        return _SubtitlesSection(controller: widget.controller, state: state, prefs: prefs);
       case 'audio':
-        return _AudioSection(
-          controller: widget.controller,
-          state: state,
-          prefs: prefs,
-        );
+        return _AudioSection(controller: widget.controller, state: state, prefs: prefs);
       case 'video':
       default:
         return _VideoAndShadersSection(
@@ -300,13 +260,7 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
 }
 
 class _SheetTabButton extends StatelessWidget {
-  const _SheetTabButton({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.icon,
-  });
+  const _SheetTabButton({super.key, required this.label, required this.selected, required this.onTap, this.icon});
 
   final String label;
   final bool selected;
@@ -322,24 +276,15 @@ class _SheetTabButton extends StatelessWidget {
         duration: KonataTheme.motionDuration(context, KonataTheme.motionFast),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: selected
-              ? p.accent.withValues(alpha: 0.22)
-              : p.softFill.withValues(alpha: 0.35),
+          color: selected ? p.accent.withValues(alpha: 0.22) : p.softFill.withValues(alpha: 0.35),
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected ? p.accent.withValues(alpha: 0.65) : p.hairline,
-            width: 1,
-          ),
+          border: Border.all(color: selected ? p.accent.withValues(alpha: 0.65) : p.hairline, width: 1),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
-              Icon(
-                icon,
-                size: 14,
-                color: selected ? p.textPrimary : p.textSecondary,
-              ),
+              Icon(icon, size: 14, color: selected ? p.textPrimary : p.textSecondary),
               const SizedBox(width: 5),
             ],
             Text(

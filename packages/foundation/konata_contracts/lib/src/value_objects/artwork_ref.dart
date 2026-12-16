@@ -35,17 +35,10 @@ sealed class ArtworkRef {
   const ArtworkRef({required this.locked});
 
   /// 创建远程艺术图来源引用。
-  const factory ArtworkRef.remote({
-    required ArtworkSource source,
-    required String uri,
-    bool locked,
-  }) = RemoteArtworkRef;
+  const factory ArtworkRef.remote({required ArtworkSource source, required String uri, bool locked}) = RemoteArtworkRef;
 
   /// 创建本机自定义图片引用。
-  const factory ArtworkRef.localCustom({
-    required String localPath,
-    bool locked,
-  }) = LocalCustomArtworkRef;
+  const factory ArtworkRef.localCustom({required String localPath, bool locked}) = LocalCustomArtworkRef;
 
   /// 是否已被用户人工锁定（锁定后自动刮削不得覆盖）。
   final bool locked;
@@ -91,11 +84,7 @@ sealed class ArtworkRef {
 /// 远程来源艺术图引用（支持按轻量引用跨设备同步并自动按需拉取缓存）。
 final class RemoteArtworkRef extends ArtworkRef {
   /// 创建远程来源艺术图引用。
-  const RemoteArtworkRef({
-    required this.source,
-    required this.uri,
-    super.locked = false,
-  });
+  const RemoteArtworkRef({required this.source, required this.uri, super.locked = false});
 
   /// 远端图片提供方。
   final ArtworkSource source;
@@ -104,16 +93,8 @@ final class RemoteArtworkRef extends ArtworkRef {
   final String uri;
 
   /// 返回修改锁定态或地址后的副本。
-  RemoteArtworkRef copyWith({
-    ArtworkSource? source,
-    String? uri,
-    bool? locked,
-  }) {
-    return RemoteArtworkRef(
-      source: source ?? this.source,
-      uri: uri ?? this.uri,
-      locked: locked ?? this.locked,
-    );
+  RemoteArtworkRef copyWith({ArtworkSource? source, String? uri, bool? locked}) {
+    return RemoteArtworkRef(source: source ?? this.source, uri: uri ?? this.uri, locked: locked ?? this.locked);
   }
 
   @override
@@ -130,17 +111,13 @@ final class RemoteArtworkRef extends ArtworkRef {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is RemoteArtworkRef &&
-          source == other.source &&
-          uri == other.uri &&
-          locked == other.locked;
+      other is RemoteArtworkRef && source == other.source && uri == other.uri && locked == other.locked;
 
   @override
   int get hashCode => Object.hash(source, uri, locked);
 
   @override
-  String toString() =>
-      'RemoteArtworkRef(source: ${source.name}, uri: $uri, locked: $locked)';
+  String toString() => 'RemoteArtworkRef(source: ${source.name}, uri: $uri, locked: $locked)';
 }
 
 /// 本机自定义图片引用（仅本机有效，绝不参与跨设备路径同步）。
@@ -153,10 +130,7 @@ final class LocalCustomArtworkRef extends ArtworkRef {
 
   /// 返回修改路径或锁定态后的副本。
   LocalCustomArtworkRef copyWith({String? localPath, bool? locked}) {
-    return LocalCustomArtworkRef(
-      localPath: localPath ?? this.localPath,
-      locked: locked ?? this.locked,
-    );
+    return LocalCustomArtworkRef(localPath: localPath ?? this.localPath, locked: locked ?? this.locked);
   }
 
   @override
@@ -172,14 +146,11 @@ final class LocalCustomArtworkRef extends ArtworkRef {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is LocalCustomArtworkRef &&
-          localPath == other.localPath &&
-          locked == other.locked;
+      other is LocalCustomArtworkRef && localPath == other.localPath && locked == other.locked;
 
   @override
   int get hashCode => Object.hash(localPath, locked);
 
   @override
-  String toString() =>
-      'LocalCustomArtworkRef(localPath: $localPath, locked: $locked)';
+  String toString() => 'LocalCustomArtworkRef(localPath: $localPath, locked: $locked)';
 }

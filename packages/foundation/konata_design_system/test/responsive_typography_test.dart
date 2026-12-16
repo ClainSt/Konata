@@ -24,10 +24,7 @@ void main() {
       expect(type.pageTitle, greaterThan(type.categoryTitle));
       expect(type.categoryTitle, greaterThan(type.body));
       expect(type.body, greaterThan(type.caption));
-      expect(
-        type.control(compact: true),
-        lessThan(type.control(compact: false)),
-      );
+      expect(type.control(compact: true), lessThan(type.control(compact: false)));
     }
   });
 
@@ -49,19 +46,9 @@ void main() {
             children: [
               KonataPageHeader(
                 title: '媒体源管理',
-                actions: [
-                  KonataPillButton.primary(
-                    label: '添加媒体源',
-                    icon: Icons.add,
-                    onPressed: () {},
-                  ),
-                ],
+                actions: [KonataPillButton.primary(label: '添加媒体源', icon: Icons.add, onPressed: () {})],
               ),
-              KonataSoftTextField(
-                label: '网络接口地址',
-                controller: input,
-                focusNode: focus,
-              ),
+              KonataSoftTextField(label: '网络接口地址', controller: input, focusNode: focus),
             ],
           ),
         ),
@@ -83,10 +70,7 @@ void main() {
       await tester.pumpAndSettle();
       final type = KonataTypography.forSpace(size);
       expect(tester.widget<Text>(title).style?.fontSize, type.pageTitle);
-      expect(
-        tester.widget<Text>(action).style?.fontSize,
-        type.control(compact: false),
-      );
+      expect(tester.widget<Text>(action).style?.fontSize, type.control(compact: false));
       expect(tester.widget<EditableText>(field).style.fontSize, type.body);
       expect(tester.getRect(title).overlaps(tester.getRect(action)), isFalse);
       expect(tester.getRect(title).right, lessThanOrEqualTo(size.width));

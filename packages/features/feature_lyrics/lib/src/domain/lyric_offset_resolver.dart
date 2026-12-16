@@ -48,19 +48,16 @@ class LyricOffsetSnapshot {
   final bool userOffsetLocked;
 
   /// 三级叠加后的总偏移（毫秒）。
-  int get totalOffsetMillis =>
-      trackOffsetMillis + albumOffsetMillis + routeOffsetMillis;
+  int get totalOffsetMillis => trackOffsetMillis + albumOffsetMillis + routeOffsetMillis;
 
   /// 三级叠加后的总偏移（秒，正值使歌词提前展示）。
   double get totalOffsetSeconds => totalOffsetMillis / 1000.0;
 
   /// 钳制单曲或专辑偏移至安全区间。
-  static int clampTrackOrAlbum(int millis) =>
-      millis.clamp(-maxTrackOrAlbumOffsetMillis, maxTrackOrAlbumOffsetMillis);
+  static int clampTrackOrAlbum(int millis) => millis.clamp(-maxTrackOrAlbumOffsetMillis, maxTrackOrAlbumOffsetMillis);
 
   /// 钳制输出路由级全局偏移至安全区间。
-  static int clampRoute(int millis) =>
-      millis.clamp(-maxRouteOffsetMillis, maxRouteOffsetMillis);
+  static int clampRoute(int millis) => millis.clamp(-maxRouteOffsetMillis, maxRouteOffsetMillis);
 
   /// 复制并覆盖局部字段。
   LyricOffsetSnapshot copyWith({
@@ -90,13 +87,8 @@ class LyricOffsetSnapshot {
   }
 
   @override
-  int get hashCode => Object.hash(
-    trackOffsetMillis,
-    albumOffsetMillis,
-    routeOffsetMillis,
-    activeRouteKind,
-    userOffsetLocked,
-  );
+  int get hashCode =>
+      Object.hash(trackOffsetMillis, albumOffsetMillis, routeOffsetMillis, activeRouteKind, userOffsetLocked);
 }
 
 /// 歌词三级偏移解析与格式化工具（纯领域无状态算法）。
@@ -107,15 +99,10 @@ abstract final class LyricOffsetResolver {
   );
 
   /// 根据当前音频输出设备名称与外设指纹归类输出路由（蓝牙 vs 有线/扬声器）。
-  static LyricAudioRouteKind classifyAudioRoute({
-    String? deviceName,
-    String? deviceFingerprint,
-  }) {
+  static LyricAudioRouteKind classifyAudioRoute({String? deviceName, String? deviceFingerprint}) {
     final combined = '${deviceName ?? ''} ${deviceFingerprint ?? ''}'.trim();
     if (combined.isEmpty) return LyricAudioRouteKind.wired;
-    return _bluetoothRouteRegex.hasMatch(combined)
-        ? LyricAudioRouteKind.bluetooth
-        : LyricAudioRouteKind.wired;
+    return _bluetoothRouteRegex.hasMatch(combined) ? LyricAudioRouteKind.bluetooth : LyricAudioRouteKind.wired;
   }
 
   /// 将毫秒偏移格式化为面向用户的简明秒数文本（如 `+0.3s`、`-0.5s`、`0.0s`）。

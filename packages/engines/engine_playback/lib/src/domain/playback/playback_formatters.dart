@@ -5,10 +5,7 @@ class PlaybackFormatters {
   PlaybackFormatters._();
 
   /// 将秒数格式化为 `MM:SS` 或 `HH:MM:SS`。
-  static String formatMediaDuration(
-    double rawSeconds, {
-    bool alwaysShowHours = false,
-  }) {
+  static String formatMediaDuration(double rawSeconds, {bool alwaysShowHours = false}) {
     if (!rawSeconds.isFinite || rawSeconds <= 0) {
       return alwaysShowHours ? '00:00:00' : '00:00';
     }
@@ -26,14 +23,8 @@ class PlaybackFormatters {
   }
 
   /// 将 `Duration` 格式化为 `MM:SS` 或 `HH:MM:SS`。
-  static String formatDuration(
-    Duration duration, {
-    bool alwaysShowHours = false,
-  }) {
-    return formatMediaDuration(
-      duration.inMilliseconds / 1000.0,
-      alwaysShowHours: alwaysShowHours,
-    );
+  static String formatDuration(Duration duration, {bool alwaysShowHours = false}) {
+    return formatMediaDuration(duration.inMilliseconds / 1000.0, alwaysShowHours: alwaysShowHours);
   }
 
   /// 格式化毫秒时长为 `MM:SS`。
@@ -127,23 +118,12 @@ class PlaybackFormatters {
       final depth = semiPlanar.group(1);
       if (const {'10', '12', '16'}.contains(depth)) return '${depth}bit';
     }
-    final planar = RegExp(
-      r'^(?:yuv[a-z]*\d{3}p|gbrap?|gray|ya)(9|10|12|14|16)(?:le|be)?$',
-    ).firstMatch(raw);
+    final planar = RegExp(r'^(?:yuv[a-z]*\d{3}p|gbrap?|gray|ya)(9|10|12|14|16)(?:le|be)?$').firstMatch(raw);
     if (planar != null) return '${planar.group(1)}bit';
-    if (RegExp(
-      r'^(?:rgb|bgr)48(?:le|be)?$|^(?:rgba|bgra)64(?:le|be)?$',
-    ).hasMatch(raw)) {
+    if (RegExp(r'^(?:rgb|bgr)48(?:le|be)?$|^(?:rgba|bgra)64(?:le|be)?$').hasMatch(raw)) {
       return '16bit';
     }
-    if (const {
-      'x2rgb10le',
-      'x2bgr10le',
-      'y210',
-      'y410',
-      'rgb30',
-      'bgr30',
-    }.contains(raw)) {
+    if (const {'x2rgb10le', 'x2bgr10le', 'y210', 'y410', 'rgb30', 'bgr30'}.contains(raw)) {
       return '10bit';
     }
     if (RegExp(
@@ -209,11 +189,7 @@ class PlaybackFormatters {
       parts.add('24-bit');
     } else if (fmt == 's16' || fmt == 's16p') {
       parts.add('16-bit');
-    } else if (fmt == 's32' ||
-        fmt == 's32p' ||
-        fmt == 'float' ||
-        fmt == 'flt' ||
-        fmt == 'fltp') {
+    } else if (fmt == 's32' || fmt == 's32p' || fmt == 'float' || fmt == 'flt' || fmt == 'fltp') {
       parts.add('32-bit');
     }
     final rateLabel = formatSampleRate(sampleRateHz);

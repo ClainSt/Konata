@@ -33,12 +33,8 @@ void main() {
       decode: _decode,
     );
     final sourcePrefs = ScopedPrefsStore(source.userState);
-    sourcePrefs.write(appearance, {
-      'themeMode': 'dark',
-    }, sourceDeviceId: 'fixture_source');
-    source.library.works.upsert(
-      const WorkRecord(id: WorkId.trusted('fixture'), title: '恢复作品'),
-    );
+    sourcePrefs.write(appearance, {'themeMode': 'dark'}, sourceDeviceId: 'fixture_source');
+    source.library.works.upsert(const WorkRecord(id: WorkId.trusted('fixture'), title: '恢复作品'));
     final archive = await KonataBackupService(
       databases: source,
       scopedPrefs: sourcePrefs,
@@ -63,19 +59,12 @@ void main() {
     );
     await expectLater(
       service().restoreFromArchiveBytes(archive),
-      throwsA(
-        predicate<Object>(
-          (e) => e.toString().contains('fixture metadata failure'),
-        ),
-      ),
+      throwsA(predicate<Object>((e) => e.toString().contains('fixture metadata failure'))),
     );
     await Future<void>.delayed(Duration.zero);
     expect(target.library.works.listVisible(), isEmpty);
     expect(ScopedPrefsStore(target.userState).read(appearance), isEmpty);
-    expect(
-      target.userState.syncMeta.get(SyncDeviceStore.metaKeyLocalBackupLastAtMs),
-      isNull,
-    );
+    expect(target.userState.syncMeta.get(SyncDeviceStore.metaKeyLocalBackupLastAtMs), isNull);
     expect(events.whereType<SyncCompletedEvent>(), isEmpty);
     target.userState.engine.execute('DROP TRIGGER fail_backup_meta;');
 
@@ -84,40 +73,19 @@ void main() {
       'CREATE TEMP TRIGGER fail_marker BEFORE INSERT ON main.konata_pair_applied '
       "BEGIN SELECT RAISE(ABORT,'fixture marker failure'); END;",
     );
-    await expectLater(
-      service().restoreFromArchiveBytes(archive),
-      throwsStateError,
-    );
+    await expectLater(service().restoreFromArchiveBytes(archive), throwsStateError);
     expect(() => target.library.works.listVisible(), throwsStateError);
     await Future<void>.delayed(Duration.zero);
     expect(events.whereType<SyncCompletedEvent>(), isEmpty);
     await target.close();
     target = await KonataDatabaseBundle.openFromStorageRoot(paths);
     expect(target.library.works.listVisible().single.title, '恢复作品');
-    expect(
-      ScopedPrefsStore(target.userState).read(appearance)['themeMode'],
-      'dark',
-    );
-    expect(
-      target.userState.syncMeta
-          .get(SyncDeviceStore.metaKeyLocalBackupLastAtMs)
-          ?.value,
-      '12345',
-    );
-    expect(
-      target.userState.syncMeta
-          .get(SyncDeviceStore.metaKeyLocalBackupLastSummary)
-          ?.value,
-      isNotEmpty,
-    );
-    expect(
-      target.library.engine.select('SELECT * FROM konata_pair_decision;'),
-      isEmpty,
-    );
+    expect(ScopedPrefsStore(target.userState).read(appearance)['themeMode'], 'dark');
+    expect(target.userState.syncMeta.get(SyncDeviceStore.metaKeyLocalBackupLastAtMs)?.value, '12345');
+    expect(target.userState.syncMeta.get(SyncDeviceStore.metaKeyLocalBackupLastSummary)?.value, isNotEmpty);
+    expect(target.library.engine.select('SELECT * FROM konata_pair_decision;'), isEmpty);
     expect(target.isCacheOpen, isFalse);
-    final recoveredArchive = await service().exportArchiveBytes(
-      compressGzip: false,
-    );
+    final recoveredArchive = await service().exportArchiveBytes(compressGzip: false);
     final json = utf8.decode(recoveredArchive);
     expect(json, isNot(contains('konata_pair_')));
     expect(json, isNot(contains('local_backup_last_at_ms')));

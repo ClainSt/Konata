@@ -11,11 +11,7 @@ import 'artwork_crop_math.dart';
 /// 按原始像素分辨率完整解码后的本地图片句柄。
 class LoadedLocalArtwork {
   /// 创建本地图片解码句柄。
-  const LoadedLocalArtwork({
-    required this.image,
-    required this.width,
-    required this.height,
-  });
+  const LoadedLocalArtwork({required this.image, required this.width, required this.height});
 
   /// 原始分辨率 GPU 图像句柄（使用完毕须释放）。
   final ui.Image image;
@@ -50,11 +46,7 @@ abstract final class LocalArtworkCropper {
     final codec = await ui.instantiateImageCodec(bytes);
     try {
       final frame = await codec.getNextFrame();
-      return LoadedLocalArtwork(
-        image: frame.image,
-        width: frame.image.width,
-        height: frame.image.height,
-      );
+      return LoadedLocalArtwork(image: frame.image, width: frame.image.width, height: frame.image.height);
     } finally {
       codec.dispose();
     }
@@ -74,9 +66,7 @@ abstract final class LocalArtworkCropper {
     final lower = sourceFilePath.toLowerCase();
     final ext = lower.endsWith('.webp')
         ? '.webp'
-        : (lower.endsWith('.jpg') || lower.endsWith('.jpeg')
-              ? '.jpg'
-              : '.png');
+        : (lower.endsWith('.jpg') || lower.endsWith('.jpeg') ? '.jpg' : '.png');
     return photosStorage.saveCustomArtwork(
       workId: workId,
       subfolder: subfolder,
@@ -96,18 +86,10 @@ abstract final class LocalArtworkCropper {
     required LoadedLocalArtwork source,
     required ArtworkNormalizedCropRect cropRect,
   }) async {
-    final resolvedSubfolder =
-        subfolder ?? (isPoster ? PhotoSubfolder.posters : PhotoSubfolder.backdrops);
-    final srcPx = ArtworkCropMath.toSourcePixelRect(
-      cropRect,
-      imageWidth: source.width,
-      imageHeight: source.height,
-    );
+    final resolvedSubfolder = subfolder ?? (isPoster ? PhotoSubfolder.posters : PhotoSubfolder.backdrops);
+    final srcPx = ArtworkCropMath.toSourcePixelRect(cropRect, imageWidth: source.width, imageHeight: source.height);
 
-    final scaleDown = math.min(
-      1.0,
-      maxTargetEdgePixels / math.max(srcPx.width, srcPx.height),
-    );
+    final scaleDown = math.min(1.0, maxTargetEdgePixels / math.max(srcPx.width, srcPx.height));
     final outW = math.max(1, (srcPx.width * scaleDown).round());
     final outH = math.max(1, (srcPx.height * scaleDown).round());
 
@@ -133,11 +115,7 @@ abstract final class LocalArtworkCropper {
       if (byteData == null) {
         throw StateError('无法导出裁剪后的 PNG 图片数据');
       }
-      final pngBytes = Uint8List.view(
-        byteData.buffer,
-        byteData.offsetInBytes,
-        byteData.lengthInBytes,
-      );
+      final pngBytes = Uint8List.view(byteData.buffer, byteData.offsetInBytes, byteData.lengthInBytes);
       return await photosStorage.saveCustomArtwork(
         workId: workId,
         subfolder: resolvedSubfolder,

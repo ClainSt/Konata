@@ -16,15 +16,7 @@ final class _VideoRelay implements DesktopRelayGateway {
   bool configured = true;
   @override
   Future<List<RelayTargetDescriptor>> listVideoTargets() async => configured
-      ? [
-          const RelayTargetDescriptor(
-            id: 'test',
-            name: '测试播放器',
-            kindKey: 'mpv',
-            isDefault: true,
-            configured: true,
-          ),
-        ]
+      ? [const RelayTargetDescriptor(id: 'test', name: '测试播放器', kindKey: 'mpv', isDefault: true, configured: true)]
       : [];
 
   @override
@@ -39,11 +31,7 @@ final class _VideoRelay implements DesktopRelayGateway {
     int? mainEpisodeCount,
     PlaybackProgressCallback? onProgressUpdate,
   }) async {
-    requests.add((
-      episode: episode.id,
-      variant: variant.id,
-      position: startSeconds,
-    ));
+    requests.add((episode: episode.id, variant: variant.id, position: startSeconds));
     return const LaunchPlaybackResult(launched: true, message: '测试外部播放器已启动');
   }
 
@@ -84,21 +72,9 @@ void main() {
     const src = SourceId.trusted('route-src');
     final library = boot.databases.library;
     library.works.upsert(const WorkRecord(id: work, title: '路由测试'));
-    library.episodes.upsert(
-      const EpisodeRecord(
-        id: ep,
-        workId: work,
-        seasonNumber: 1,
-        episodeNumber: 1,
-      ),
-    );
+    library.episodes.upsert(const EpisodeRecord(id: ep, workId: work, seasonNumber: 1, episodeNumber: 1));
     library.mediaSources.upsert(
-      MediaSourceRecord(
-        id: src,
-        kind: MediaSourceKind.local,
-        label: '测试',
-        location: temp.path,
-      ),
+      MediaSourceRecord(id: src, kind: MediaSourceKind.local, label: '测试', location: temp.path),
     );
     library.mediaVariants.upsert(
       const MediaVariantRecord(
@@ -123,65 +99,34 @@ void main() {
         durationSeconds: 100,
       ),
     );
-    await tester.pumpWidget(
-      KonataBootstrapApp(bootstrap: boot, platformLabel: 'Windows'),
-    );
+    await tester.pumpWidget(KonataBootstrapApp(bootstrap: boot, platformLabel: 'Windows'));
     Future<void> frames() async {
       for (var i = 0; i < 12; i++) {
         await tester.pump(const Duration(milliseconds: 100));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
       }
     }
 
     await frames();
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(KonataAdaptiveShell)),
-    );
+    final container = ProviderScope.containerOf(tester.element(find.byType(KonataAdaptiveShell)));
     final prefs = container.read(videoPlaybackPreferencesStoreProvider);
-    final navigator =
-        container.read(featurePlayerVideoDependenciesProvider).navigator
-            as HostAppNavigator;
+    final navigator = container.read(featurePlayerVideoDependenciesProvider).navigator as HostAppNavigator;
     prefs.setPreferredEngine(PreferredPlaybackEngine.desktopRelay);
     final manager = container.read(activeVideoSessionManagerProvider);
-    unawaited(
-      navigator.openVideoPlayer(
-        workId: work,
-        episodeId: ep,
-        variantId: variant,
-        initialPositionSeconds: 18,
-      ),
-    );
+    unawaited(navigator.openVideoPlayer(workId: work, episodeId: ep, variantId: variant, initialPositionSeconds: 18));
     await frames();
-    expect(relay.requests.single, (
-      episode: ep,
-      variant: variant,
-      position: 18,
-    ));
+    expect(relay.requests.single, (episode: ep, variant: variant, position: 18));
     expect(manager.hasActiveSession, isFalse);
     unawaited(navigator.openVideoPlayer(workId: work));
     await frames();
     expect(relay.requests.last.position, 44);
     expect(relay.requests.length, 2);
-    unawaited(
-      navigator.openVideoPlayer(
-        workId: work,
-        episodeId: ep,
-        variantId: const VariantId.trusted('missing'),
-      ),
-    );
+    unawaited(navigator.openVideoPlayer(workId: work, episodeId: ep, variantId: const VariantId.trusted('missing')));
     await frames();
     expect(relay.requests.length, 2);
     expect(manager.hasActiveSession, isFalse);
     relay.configured = false;
-    unawaited(
-      navigator.openVideoPlayer(
-        workId: work,
-        episodeId: ep,
-        variantId: variant,
-      ),
-    );
+    unawaited(navigator.openVideoPlayer(workId: work, episodeId: ep, variantId: variant));
     await frames();
     expect(relay.requests.length, 2);
     expect(manager.hasActiveSession, isFalse);

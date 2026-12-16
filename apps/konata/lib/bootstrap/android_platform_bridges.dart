@@ -5,8 +5,7 @@ import 'dart:io';
 import 'package:engine_playback/engine_playback.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart'
-    show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
+import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
 import 'package:konata_contracts/konata_contracts.dart';
 
 /// Android 根窗口底层硬件表面控制器（仅在 Android 入口按需装配，零桌面插件依赖）。
@@ -49,8 +48,7 @@ final class AndroidVideoSurfaceAdapter implements AndroidVideoSurfacePort {
   }
 
   @override
-  Stream<AndroidSurfaceDescriptor?> get surfaceChanges =>
-      _surfaceChanges.stream;
+  Stream<AndroidSurfaceDescriptor?> get surfaceChanges => _surfaceChanges.stream;
 
   @override
   bool get isDisposed => _disposed;
@@ -69,12 +67,7 @@ final class AndroidVideoSurfaceAdapter implements AndroidVideoSurfacePort {
             return null;
           }
           _current = (wid > 0 && width > 0 && height > 0)
-              ? AndroidSurfaceDescriptor(
-                  wid: wid,
-                  width: width,
-                  height: height,
-                  hdrPeak: hdrPeak,
-                )
+              ? AndroidSurfaceDescriptor(wid: wid, width: width, height: height, hdrPeak: hdrPeak)
               : null;
           if (!_surfaceChanges.isClosed) {
             _surfaceChanges.add(_current);
@@ -98,8 +91,7 @@ final class AndroidVideoSurfaceAdapter implements AndroidVideoSurfacePort {
     double cornerRadiusPx = 0.0,
   }) async {
     if (_disposed || rightPx <= leftPx || bottomPx <= topPx) return;
-    final radiusChanged =
-        _lastRadiusPx == null || (cornerRadiusPx - _lastRadiusPx!).abs() > 0.25;
+    final radiusChanged = _lastRadiusPx == null || (cornerRadiusPx - _lastRadiusPx!).abs() > 0.25;
     if (_shown &&
         _lastLeftPx == leftPx &&
         _lastTopPx == topPx &&
@@ -126,11 +118,7 @@ final class AndroidVideoSurfaceAdapter implements AndroidVideoSurfacePort {
     } on MissingPluginException {
       // 无 Android 原生表面通道时静默忽略。
     } on PlatformException catch (error) {
-      developer.log(
-        'Android 表面视口同步异常',
-        name: 'konata.android_surface',
-        error: error,
-      );
+      developer.log('Android 表面视口同步异常', name: 'konata.android_surface', error: error);
     }
   }
 
@@ -231,11 +219,9 @@ final class AndroidVideoSurfaceAdapter implements AndroidVideoSurfacePort {
 /// Android 原生音频路由监听与外接 USB DAC 逐位直通协商适配器。
 final class AndroidAudioRouteAdapter implements AndroidAudioRoutePort {
   /// 创建 Android 音频路由通道适配器。
-  AndroidAudioRouteAdapter({
-    MethodChannel? channel,
-    bool Function()? isSupported,
-  }) : _channel = channel ?? const MethodChannel(_channelName),
-       _isSupported = isSupported ?? (() => Platform.isAndroid);
+  AndroidAudioRouteAdapter({MethodChannel? channel, bool Function()? isSupported})
+    : _channel = channel ?? const MethodChannel(_channelName),
+      _isSupported = isSupported ?? (() => Platform.isAndroid);
 
   static const String _channelName = 'konata/audio_route';
 
@@ -243,8 +229,7 @@ final class AndroidAudioRouteAdapter implements AndroidAudioRoutePort {
   final bool Function() _isSupported;
 
   bool _handlerRegistered = false;
-  final Map<Object, void Function(String reason)> _removedListeners =
-      <Object, void Function(String reason)>{};
+  final Map<Object, void Function(String reason)> _removedListeners = <Object, void Function(String reason)>{};
   final Map<Object, void Function(String deviceFingerprint)> _addedListeners =
       <Object, void Function(String deviceFingerprint)>{};
 
@@ -267,11 +252,7 @@ final class AndroidAudioRouteAdapter implements AndroidAudioRoutePort {
     if (!_isSupported() || _handlerRegistered) return;
     _handlerRegistered = true;
     _channel.setMethodCallHandler(_handlePlatformCall);
-    unawaited(
-      _channel
-          .invokeMethod<Object?>('startMonitoring')
-          .catchError((Object _) => null),
-    );
+    unawaited(_channel.invokeMethod<Object?>('startMonitoring').catchError((Object _) => null));
   }
 
   @override
@@ -284,16 +265,12 @@ final class AndroidAudioRouteAdapter implements AndroidAudioRoutePort {
     switch (call.method) {
       case 'outputDeviceRemoved':
         final reason = (call.arguments as String?) ?? 'device_removed';
-        for (final cb in List<void Function(String)>.of(
-          _removedListeners.values,
-        )) {
+        for (final cb in List<void Function(String)>.of(_removedListeners.values)) {
           cb(reason);
         }
       case 'outputDeviceAdded':
         final fingerprint = (call.arguments as String?) ?? 'external_audio';
-        for (final cb in List<void Function(String)>.of(
-          _addedListeners.values,
-        )) {
+        for (final cb in List<void Function(String)>.of(_addedListeners.values)) {
           cb(fingerprint);
         }
     }
@@ -313,18 +290,12 @@ final class AndroidAudioRouteAdapter implements AndroidAudioRoutePort {
       );
     }
     try {
-      final raw = await _channel.invokeMapMethod<String, dynamic>(
-        'negotiateBitPerfectUsb',
-        <String, Object>{
-          'sampleRateHz': preferredSampleRateHz ?? 48000,
-          'enable': enable,
-        },
-      );
+      final raw = await _channel.invokeMapMethod<String, dynamic>('negotiateBitPerfectUsb', <String, Object>{
+        'sampleRateHz': preferredSampleRateHz ?? 48000,
+        'enable': enable,
+      });
       if (raw == null) {
-        return const AndroidBitPerfectNegotiationResult(
-          supported: false,
-          engaged: false,
-        );
+        return const AndroidBitPerfectNegotiationResult(supported: false, engaged: false);
       }
       return AndroidBitPerfectNegotiationResult(
         supported: raw['supported'] == true,
@@ -335,11 +306,7 @@ final class AndroidAudioRouteAdapter implements AndroidAudioRoutePort {
         detail: (raw['detail'] as String?) ?? '',
       );
     } catch (error) {
-      return AndroidBitPerfectNegotiationResult(
-        supported: false,
-        engaged: false,
-        detail: error.toString(),
-      );
+      return AndroidBitPerfectNegotiationResult(supported: false, engaged: false, detail: error.toString());
     }
   }
 
@@ -357,18 +324,13 @@ final class AndroidAudioRouteAdapter implements AndroidAudioRoutePort {
 /// Android 锁屏与通知栏媒体会话双向桥接适配器。
 final class AndroidMediaSessionAdapter implements AndroidMediaSessionPort {
   /// 创建 Android 媒体会话通道适配器。
-  AndroidMediaSessionAdapter({
-    MethodChannel? channel,
-    bool Function()? isSupported,
-  }) : _channel = channel ?? const MethodChannel('konata/media_session'),
-       _isSupported =
-           isSupported ??
-           (() => !kIsWeb && defaultTargetPlatform == TargetPlatform.android);
+  AndroidMediaSessionAdapter({MethodChannel? channel, bool Function()? isSupported})
+    : _channel = channel ?? const MethodChannel('konata/media_session'),
+      _isSupported = isSupported ?? (() => !kIsWeb && defaultTargetPlatform == TargetPlatform.android);
 
   final MethodChannel _channel;
   final bool Function() _isSupported;
-  final AndroidMediaSessionSyncFilter _syncFilter =
-      AndroidMediaSessionSyncFilter();
+  final AndroidMediaSessionSyncFilter _syncFilter = AndroidMediaSessionSyncFilter();
   Future<void> _deliveryTail = Future<void>.value();
 
   // 更新与停止按请求顺序送达，失败不会让旧载荷覆盖新会话。
@@ -472,21 +434,14 @@ final class AndroidMediaSessionAdapter implements AndroidMediaSessionPort {
     );
     if (payload == null) return;
     try {
-      final artworkAccepted = await _channel.invokeMethod<bool>(
-        'update',
-        payload,
-      );
+      final artworkAccepted = await _channel.invokeMethod<bool>('update', payload);
       if (artworkAccepted != true) {
         _syncFilter.invalidateCoverDelivery();
         developer.log('系统媒体封面未确认送达', name: 'konata.media_session');
       }
     } catch (error) {
       _syncFilter.invalidateDelivery();
-      developer.log(
-        '同步系统通知栏媒体卡片失败',
-        name: 'konata.media_session',
-        error: error,
-      );
+      developer.log('同步系统通知栏媒体卡片失败', name: 'konata.media_session', error: error);
     }
   });
 
@@ -503,11 +458,7 @@ final class AndroidMediaSessionAdapter implements AndroidMediaSessionPort {
       await _channel.invokeMethod<void>('stop');
       _syncFilter.markStopped();
     } catch (error) {
-      developer.log(
-        '停止系统通知栏媒体卡片失败',
-        name: 'konata.media_session',
-        error: error,
-      );
+      developer.log('停止系统通知栏媒体卡片失败', name: 'konata.media_session', error: error);
     }
   }
 
@@ -547,13 +498,12 @@ final class AndroidMediaStorePublisher implements MediaStorePublisherPort {
     String mimeType = 'image/png',
   }) async {
     try {
-      return await _channel
-          .invokeMethod<String>('saveImageToGallery', <String, Object?>{
-            'sourcePath': tempFile.path,
-            'displayName': displayName,
-            'albumName': albumName,
-            'mimeType': mimeType,
-          });
+      return await _channel.invokeMethod<String>('saveImageToGallery', <String, Object?>{
+        'sourcePath': tempFile.path,
+        'displayName': displayName,
+        'albumName': albumName,
+        'mimeType': mimeType,
+      });
     } on MissingPluginException {
       return null;
     } on PlatformException {
@@ -565,13 +515,9 @@ final class AndroidMediaStorePublisher implements MediaStorePublisherPort {
 /// Android 全屏沉浸系统栏与横竖屏方向控制适配器（直连原生 `konata/playback_window` 通道）。
 final class AndroidPlaybackWindowAdapter implements PlaybackHostWindowPort {
   /// 创建移动端窗口播控适配器。
-  AndroidPlaybackWindowAdapter({
-    MethodChannel? channel,
-    bool Function()? isSupported,
-  }) : _channel = channel ?? const MethodChannel('konata/playback_window'),
-       _isSupported =
-           isSupported ??
-           (() => !kIsWeb && defaultTargetPlatform == TargetPlatform.android);
+  AndroidPlaybackWindowAdapter({MethodChannel? channel, bool Function()? isSupported})
+    : _channel = channel ?? const MethodChannel('konata/playback_window'),
+      _isSupported = isSupported ?? (() => !kIsWeb && defaultTargetPlatform == TargetPlatform.android);
 
   final MethodChannel _channel;
   final bool Function() _isSupported;
@@ -595,9 +541,7 @@ final class AndroidPlaybackWindowAdapter implements PlaybackHostWindowPort {
       await _channel.invokeMethod<void>('fullscreen', enable);
       return;
     }
-    await SystemChrome.setEnabledSystemUIMode(
-      enable ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
-    );
+    await SystemChrome.setEnabledSystemUIMode(enable ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
     _frameworkFullscreen = enable;
   }
 
@@ -607,10 +551,7 @@ final class AndroidPlaybackWindowAdapter implements PlaybackHostWindowPort {
   }
 
   @override
-  Future<void> enterDesktopMiniWindow({
-    required double width,
-    required double height,
-  }) async {
+  Future<void> enterDesktopMiniWindow({required double width, required double height}) async {
     // 移动端不启用桌面置顶迷你窗口。
   }
 
@@ -630,12 +571,9 @@ final class AndroidPlaybackWindowAdapter implements PlaybackHostWindowPort {
     }
     // 后台或失焦时交回系统息屏策略，只有仍在播放的视频才随前台恢复。
     _screenLifecycle ??= AppLifecycleListener(
-      onStateChange: (state) =>
-          unawaited(_setScreenFlag(state == AppLifecycleState.resumed)),
+      onStateChange: (state) => unawaited(_setScreenFlag(state == AppLifecycleState.resumed)),
     );
-    await _setScreenFlag(
-      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
-    );
+    await _setScreenFlag(WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed);
   }
 
   Future<void> _setScreenFlag(bool enable) async {
@@ -645,12 +583,7 @@ final class AndroidPlaybackWindowAdapter implements PlaybackHostWindowPort {
       await _channel.invokeMethod<void>('setKeepScreenOn', enable);
     } catch (error, stack) {
       if (_screenOn == enable) _screenOn = !enable;
-      developer.log(
-        '更新 Android 视频屏幕常亮状态失败',
-        name: 'konata.android_playback_window',
-        error: error,
-        stackTrace: stack,
-      );
+      developer.log('更新 Android 视频屏幕常亮状态失败', name: 'konata.android_playback_window', error: error, stackTrace: stack);
     }
   }
 
@@ -662,10 +595,7 @@ final class AndroidPlaybackWindowAdapter implements PlaybackHostWindowPort {
     }
     await SystemChrome.setPreferredOrientations(
       landscape
-          ? const <DeviceOrientation>[
-              DeviceOrientation.landscapeLeft,
-              DeviceOrientation.landscapeRight,
-            ]
+          ? const <DeviceOrientation>[DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
           : const <DeviceOrientation>[],
     );
   }
@@ -674,13 +604,9 @@ final class AndroidPlaybackWindowAdapter implements PlaybackHostWindowPort {
 /// Android 原生音频焦点管理适配器（直连 `MainActivity.kt` 的 `konata/audio_focus` 通道）。
 final class AndroidAudioFocusAdapter implements AndroidAudioFocusPort {
   /// 创建 Android 音频焦点适配器。
-  AndroidAudioFocusAdapter({
-    MethodChannel? channel,
-    bool Function()? isSupported,
-  }) : _channel = channel ?? const MethodChannel('konata/audio_focus'),
-       _isSupported =
-           isSupported ??
-           (() => !kIsWeb && defaultTargetPlatform == TargetPlatform.android);
+  AndroidAudioFocusAdapter({MethodChannel? channel, bool Function()? isSupported})
+    : _channel = channel ?? const MethodChannel('konata/audio_focus'),
+      _isSupported = isSupported ?? (() => !kIsWeb && defaultTargetPlatform == TargetPlatform.android);
 
   final MethodChannel _channel;
   final bool Function() _isSupported;
@@ -691,11 +617,7 @@ final class AndroidAudioFocusAdapter implements AndroidAudioFocusPort {
   void Function()? _onGain;
 
   @override
-  Future<bool> requestAudioFocus({
-    void Function()? onLoss,
-    void Function()? onDuck,
-    void Function()? onGain,
-  }) async {
+  Future<bool> requestAudioFocus({void Function()? onLoss, void Function()? onDuck, void Function()? onGain}) async {
     _onLoss = onLoss;
     _onDuck = onDuck;
     _onGain = onGain;
@@ -706,11 +628,7 @@ final class AndroidAudioFocusAdapter implements AndroidAudioFocusPort {
     } on MissingPluginException {
       // 无原生通道时静默忽略。
     } on PlatformException catch (error) {
-      developer.log(
-        '请求 Android 音频焦点失败',
-        name: 'konata.android_audio_focus',
-        error: error,
-      );
+      developer.log('请求 Android 音频焦点失败', name: 'konata.android_audio_focus', error: error);
     }
     return false;
   }
@@ -726,11 +644,7 @@ final class AndroidAudioFocusAdapter implements AndroidAudioFocusPort {
     } on MissingPluginException {
       // 无原生通道时静默忽略。
     } on PlatformException catch (error) {
-      developer.log(
-        '释放 Android 音频焦点失败',
-        name: 'konata.android_audio_focus',
-        error: error,
-      );
+      developer.log('释放 Android 音频焦点失败', name: 'konata.android_audio_focus', error: error);
     }
   }
 
@@ -780,9 +694,7 @@ final class AndroidPipAdapter implements AndroidPipPort {
   /// 创建 Android 画中画适配器。
   AndroidPipAdapter({MethodChannel? channel, bool Function()? isSupported})
     : _channel = channel ?? const MethodChannel('konata/pip'),
-      _isSupported =
-          isSupported ??
-          (() => !kIsWeb && defaultTargetPlatform == TargetPlatform.android);
+      _isSupported = isSupported ?? (() => !kIsWeb && defaultTargetPlatform == TargetPlatform.android);
 
   final MethodChannel _channel;
   final bool Function() _isSupported;
@@ -867,12 +779,7 @@ final class AndroidPipAdapter implements AndroidPipPort {
           _lastSyncedState = next;
         } catch (error, stack) {
           _lastSyncedState = null;
-          developer.log(
-            '同步 Android 画中画状态失败',
-            name: 'konata.android_pip',
-            error: error,
-            stackTrace: stack,
-          );
+          developer.log('同步 Android 画中画状态失败', name: 'konata.android_pip', error: error, stackTrace: stack);
           // 无新状态时等待下一次通知重试，不对持续故障自旋。
           if (_desiredPipState == next) break;
         }

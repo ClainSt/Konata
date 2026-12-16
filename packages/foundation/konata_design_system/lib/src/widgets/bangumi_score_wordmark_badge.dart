@@ -51,9 +51,7 @@ class BangumiScoreWordmarkBadge extends StatelessWidget {
           SizedBox(
             width: wordmarkHeight * 3.88,
             height: wordmarkHeight,
-            child: CustomPaint(
-              painter: _BangumiWordmarkPainter(color: fgColor),
-            ),
+            child: CustomPaint(painter: _BangumiWordmarkPainter(color: fgColor)),
           ),
           const SizedBox(width: 4.5),
           Transform(
@@ -83,9 +81,7 @@ class BangumiScoreWordmarkBadge extends StatelessWidget {
         borderRadius: KonataTheme.borderRadiusPill,
         boxShadow: [
           BoxShadow(
-            color: KonataTheme.pureBlack.withValues(
-              alpha: p.isDark ? 0.30 : 0.14,
-            ),
+            color: KonataTheme.pureBlack.withValues(alpha: p.isDark ? 0.30 : 0.14),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -93,11 +89,7 @@ class BangumiScoreWordmarkBadge extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: KonataTheme.borderRadiusPill,
-        child: KonataAdaptiveBackdropBlur(
-          grouped: false,
-          filter: KonataTheme.blurFilterSubtle,
-          child: badgeSurface,
-        ),
+        child: KonataAdaptiveBackdropBlur(grouped: false, filter: KonataTheme.blurFilterSubtle, child: badgeSurface),
       ),
     );
   }
@@ -223,29 +215,16 @@ class _BangumiWordmarkPainter extends CustomPainter {
     // 标志性小电视天线 v（从 m 顶部中右处向左上/右上张开）
     const antennaBaseX = mx + 17.5;
     const antennaBaseY = xTop - 3.0;
-    canvas.drawLine(
-      const Offset(antennaBaseX, antennaBaseY),
-      const Offset(antennaBaseX - 9.0, 4.5),
-      roundStroke,
-    );
-    canvas.drawLine(
-      const Offset(antennaBaseX, antennaBaseY),
-      const Offset(antennaBaseX + 9.5, 4.5),
-      roundStroke,
-    );
+    canvas.drawLine(const Offset(antennaBaseX, antennaBaseY), const Offset(antennaBaseX - 9.0, 4.5), roundStroke);
+    canvas.drawLine(const Offset(antennaBaseX, antennaBaseY), const Offset(antennaBaseX + 9.5, 4.5), roundStroke);
 
     // 7. 无点几何斜体 i
     const ix = 224.0;
-    canvas.drawLine(
-      const Offset(ix, xTop - 2),
-      const Offset(ix, xBot + 2),
-      stroke,
-    );
+    canvas.drawLine(const Offset(ix, xTop - 2), const Offset(ix, xBot + 2), stroke);
 
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_BangumiWordmarkPainter oldDelegate) =>
-      oldDelegate.color != color;
+  bool shouldRepaint(_BangumiWordmarkPainter oldDelegate) => oldDelegate.color != color;
 }

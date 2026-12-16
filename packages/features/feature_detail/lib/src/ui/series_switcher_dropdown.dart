@@ -63,32 +63,19 @@ class SeriesSwitcherDropdown extends StatelessWidget {
       seriesGroup: seriesGroup,
       compact: compact,
     );
-    final foreground = onDarkBackdrop
-        ? KonataTheme.overlayWhiteTextPeak
-        : p.textPrimary;
-    final muted = onDarkBackdrop
-        ? KonataTheme.overlayWhiteTextSub
-        : p.textSecondary;
+    final foreground = onDarkBackdrop ? KonataTheme.overlayWhiteTextPeak : p.textPrimary;
+    final muted = onDarkBackdrop ? KonataTheme.overlayWhiteTextSub : p.textSecondary;
     final fillColor = onDarkBackdrop ? const Color(0x36141820) : p.glassOverlay;
-    final borderColor = onDarkBackdrop
-        ? KonataTheme.overlayWhiteBorderStrong
-        : p.hoverBorder;
+    final borderColor = onDarkBackdrop ? KonataTheme.overlayWhiteBorderStrong : p.hoverBorder;
 
     Widget pill = ConstrainedBox(
-      constraints: BoxConstraints(
-        minHeight: height,
-        maxHeight: height,
-        maxWidth: compact ? 186 : 280,
-      ),
+      constraints: BoxConstraints(minHeight: height, maxHeight: height, maxWidth: compact ? 186 : 280),
       child: KonataGlassPanel(
         corners: KonataTheme.borderRadiusPill,
         backdropFilter: KonataTheme.blurFilterControl,
         surfaceColor: fillColor,
         borderColor: borderColor,
-        padding: EdgeInsets.symmetric(
-          horizontal: compact ? 12 : 16,
-          vertical: 0,
-        ),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 16, vertical: 0),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -99,9 +86,7 @@ class SeriesSwitcherDropdown extends StatelessWidget {
                 summaryLabel,
                 style: TextStyle(
                   color: foreground,
-                  fontSize: compact
-                      ? KonataTheme.fontSizeCaption
-                      : KonataTheme.fontSizeBody,
+                  fontSize: compact ? KonataTheme.fontSizeCaption : KonataTheme.fontSizeBody,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.1,
                 ),

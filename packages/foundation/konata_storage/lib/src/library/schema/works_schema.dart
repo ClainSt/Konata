@@ -1,3 +1,4 @@
+import '../../engine/sql_upsert.dart';
 import 'series_groups_schema.dart';
 
 /// `works` 表结构与列名常量（作品核心资产主表）。
@@ -97,6 +98,44 @@ abstract final class WorksSchema {
 
   /// 软删除墓碑时间戳（UTC 毫秒）。
   static const String colDeletedAtMs = 'deleted_at_ms';
+
+  /// 写入时按键列和数据列的声明顺序绑定参数，冲突时只更新数据列。
+  static final upsertSql = buildUpsertSql(
+    table,
+    keys: const [colId],
+    fields: const [
+      colCanonicalKey,
+      colTmdbId,
+      colTmdbMediaType,
+      colBangumiId,
+      colTvdbId,
+      colMatchedSeason,
+      colTitle,
+      colOriginalTitle,
+      colYear,
+      colOverview,
+      colPosterRefJson,
+      colPosterFallback,
+      colBangumiPosterPath,
+      colBackdropRefJson,
+      colPortraitBackdropRefJson,
+      colLogoRefJson,
+      colVoteAverage,
+      colBangumiScore,
+      colFolderTmdbHint,
+      colIsManualLocked,
+      colMetadataLocked,
+      colScrapeStatus,
+      colReviewReason,
+      colSeriesId,
+      colSeriesOrder,
+      colSeriesLabel,
+      colSeriesLocked,
+      colUpdatedAtMs,
+      colSourceDeviceId,
+      colDeletedAtMs,
+    ],
+  );
 
   /// 建表 DDL 语句。
   static const String createTableSql =

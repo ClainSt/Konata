@@ -43,9 +43,7 @@ class DetailStylizedTitlePlan {
 /// 根据可用舞台宽度与标题长度（`rune` 与中/英/日宽窄差异）通过真实 `TextPainter`
 /// 测量收敛到最佳字号，确保短片名气场充沛、超长轻小说/剧场版长副标题不裁断且不遮挡主动作栏。
 abstract final class DetailTitleTypographyResolver {
-  static final RegExp _wideCjkPattern = RegExp(
-    r'[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]',
-  );
+  static final RegExp _wideCjkPattern = RegExp(r'[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]');
 
   /// 估算显示宽度权重（CJK 全角字符计 `1.8`，ASCII/窄标点计 `1.0`）。
   static double estimateDisplayUnits(String text) {
@@ -70,15 +68,10 @@ abstract final class DetailTitleTypographyResolver {
   }) {
     final cleanTitle = title.trim().isEmpty ? '未命名作品' : title.trim();
     final rawOrig = originalTitle?.trim() ?? '';
-    final secondary =
-        rawOrig.isNotEmpty && rawOrig.toLowerCase() != cleanTitle.toLowerCase()
-        ? rawOrig
-        : null;
+    final secondary = rawOrig.isNotEmpty && rawOrig.toLowerCase() != cleanTitle.toLowerCase() ? rawOrig : null;
 
     final safeMaxWidth = math.max(140.0, maxWidth);
-    final baseMaxFont = isCompactViewport
-        ? 30.0
-        : (safeMaxWidth >= 520 ? 34.0 : 32.0);
+    final baseMaxFont = isCompactViewport ? 30.0 : (safeMaxWidth >= 520 ? 34.0 : 32.0);
     final baseMinFont = isCompactViewport ? 20.0 : 24.0;
     final units = estimateDisplayUnits(cleanTitle);
     final maxLines = isCompactViewport ? 2 : 2;

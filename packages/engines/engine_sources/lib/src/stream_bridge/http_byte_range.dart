@@ -1,11 +1,7 @@
 /// HTTP `Range` 字节区间请求解析模型。
 class HttpByteRange {
   /// 创建合法闭区间（总长度为 [totalLength]）。
-  const HttpByteRange({
-    required this.start,
-    required this.endInclusive,
-    required this.totalLength,
-  });
+  const HttpByteRange({required this.start, required this.endInclusive, required this.totalLength});
 
   /// 起始字节偏移（含）。
   final int start;
@@ -29,10 +25,7 @@ class HttpByteRange {
   ///
   /// - 未携带 `Range` 头时返回 `(hasHeader: false, valid: true, range: null)`；
   /// - 语法非法或越界时返回 `(hasHeader: true, valid: false, range: null)`。
-  static ({bool hasHeader, bool valid, HttpByteRange? range}) parse(
-    String? header,
-    int totalLength,
-  ) {
+  static ({bool hasHeader, bool valid, HttpByteRange? range}) parse(String? header, int totalLength) {
     if (header == null || header.trim().isEmpty) {
       return (hasHeader: false, valid: true, range: null);
     }
@@ -64,11 +57,7 @@ class HttpByteRange {
       return (
         hasHeader: true,
         valid: true,
-        range: HttpByteRange(
-          start: start,
-          endInclusive: totalLength - 1,
-          totalLength: totalLength,
-        ),
+        range: HttpByteRange(start: start, endInclusive: totalLength - 1, totalLength: totalLength),
       );
     }
 
@@ -91,11 +80,7 @@ class HttpByteRange {
     return (
       hasHeader: true,
       valid: true,
-      range: HttpByteRange(
-        start: start,
-        endInclusive: endInclusive,
-        totalLength: totalLength,
-      ),
+      range: HttpByteRange(start: start, endInclusive: endInclusive, totalLength: totalLength),
     );
   }
 }

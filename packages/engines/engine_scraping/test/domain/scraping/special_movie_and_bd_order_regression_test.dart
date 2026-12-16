@@ -12,36 +12,24 @@ void main() {
       repo = openTestScrapeDatabase().repository;
       persister = ScrapeWorkPersister(repo);
       await repo.upsertMediaSource(
-        const MediaSource(
-          id: 'src_1',
-          kind: MediaSourceKind.local,
-          label: '测试源',
-          location: '/anime',
-        ),
+        const MediaSource(id: 'src_1', kind: MediaSourceKind.local, label: '测试源', location: '/anime'),
       );
     });
 
-    tearDown(() async {
-    });
+    tearDown(() async {});
 
-    ScannedFileInput videoFile(
-      String folderPath,
-      String fileName, {
-      int fileSize = 1500 * 1024 * 1024,
-    }) => ScannedFileInput(
-      relativePath: '$folderPath/$fileName',
-      fileName: fileName,
-      fileSize: fileSize,
-      assetKind: AssetKind.video,
-    );
+    ScannedFileInput videoFile(String folderPath, String fileName, {int fileSize = 1500 * 1024 * 1024}) =>
+        ScannedFileInput(
+          relativePath: '$folderPath/$fileName',
+          fileName: fileName,
+          fileSize: fileSize,
+          assetKind: AssetKind.video,
+        );
 
     test('1. 少女福尔摩斯 Alternative 01/02 精准落位至 Season 0 第 2/3 集且绝不串入第 1 季', () async {
       const folderPath = '未添加TMDB ID/少女福尔摩斯系列/侦探歌剧 少女福尔摩斯 Alternative';
       final files = [
-        videoFile(
-          folderPath,
-          '[ReinForce] Tantei Opera Milky Holmes Alternative - 01 (BDRip 1920x1080 x264 FLAC).mkv',
-        ),
+        videoFile(folderPath, '[ReinForce] Tantei Opera Milky Holmes Alternative - 01 (BDRip 1920x1080 x264 FLAC).mkv'),
         videoFile(
           folderPath,
           '[ReinForce] Tantei Opera Milky Holmes Alternative - 02 (BDRip 1920x1080 x264 FLAC).mkv',
@@ -49,10 +37,7 @@ void main() {
         ),
       ];
 
-      final grouped = groupAndSplitFiles(
-        sourceId: 'src_1',
-        files: files,
-      );
+      final grouped = groupAndSplitFiles(sourceId: 'src_1', files: files);
       expect(grouped, hasLength(2));
 
       const tmdbEpisodes = <TmdbEpisodeDetail>[
@@ -88,12 +73,8 @@ void main() {
         ),
       ];
 
-      final alt1Folder = grouped.firstWhere(
-        (g) => g.variants.any((v) => v.fileName.contains('- 01')),
-      );
-      final alt2Folder = grouped.firstWhere(
-        (g) => g.variants.any((v) => v.fileName.contains('- 02')),
-      );
+      final alt1Folder = grouped.firstWhere((g) => g.variants.any((v) => v.fileName.contains('- 01')));
+      final alt2Folder = grouped.firstWhere((g) => g.variants.any((v) => v.fileName.contains('- 02')));
 
       // 确认拉取季集合在 matchedSeason == 0 时不会附带拉取第 1 季。
       const parentDetail = TmdbWorkDetail(
@@ -107,14 +88,7 @@ void main() {
           TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 12),
         ],
       );
-      expect(
-        referencedSeasonsToFetch(
-          alt1Folder,
-          matchedSeason: 0,
-          detail: parentDetail,
-        ),
-        equals({0}),
-      );
+      expect(referencedSeasonsToFetch(alt1Folder, matchedSeason: 0, detail: parentDetail), equals({0}));
 
       // 验证即便同时传入 Season 1 剧集（例如旧记录重绑定场景），Alternative 01 也绝不串入 S01E01。
       const workAlt1 = Work(
@@ -203,10 +177,8 @@ void main() {
             id: 'alt2_v2',
             workId: 'work_alt2_mv',
             sourceId: 'src_1',
-            relativePath:
-                '$folderPath/[VCB-Studio] Tantei Opera Milky Holmes Alternative - 02 [Ma10p_1080p].mkv',
-            fileName:
-                '[VCB-Studio] Tantei Opera Milky Holmes Alternative - 02 [Ma10p_1080p].mkv',
+            relativePath: '$folderPath/[VCB-Studio] Tantei Opera Milky Holmes Alternative - 02 [Ma10p_1080p].mkv',
+            fileName: '[VCB-Studio] Tantei Opera Milky Holmes Alternative - 02 [Ma10p_1080p].mkv',
             fileSize: 1200 * 1024 * 1024,
           ),
         ],
@@ -221,11 +193,7 @@ void main() {
         scrapeStatus: ScrapeStatus.matched,
       );
       await repo.upsertWork(workAlt2Mv);
-      await persister.syncEpisodesAndVariants(
-        work: workAlt2Mv,
-        folder: multiVerAlt2Folder,
-        tmdbEpisodes: tmdbEpisodes,
-      );
+      await persister.syncEpisodesAndVariants(work: workAlt2Mv, folder: multiVerAlt2Folder, tmdbEpisodes: tmdbEpisodes);
       final mvEps = await repo.getEpisodesByWork(workAlt2Mv.id);
       final mvVars = await repo.getVariantsByWork(workAlt2Mv.id);
       expect(mvEps, hasLength(1));
@@ -262,11 +230,7 @@ void main() {
         ],
       );
       await repo.upsertWork(mysteryWork);
-      await persister.syncEpisodesAndVariants(
-        work: mysteryWork,
-        folder: mysteryFolder,
-        tmdbEpisodes: tmdbEpisodes,
-      );
+      await persister.syncEpisodesAndVariants(work: mysteryWork, folder: mysteryFolder, tmdbEpisodes: tmdbEpisodes);
       final mysEps = await repo.getEpisodesByWork(mysteryWork.id);
       expect(mysEps, hasLength(1));
       expect(mysEps.single.seasonNumber, 0);
@@ -276,8 +240,7 @@ void main() {
     });
 
     test('2. 派对之夜电视特别篇不被无背景孤岛电影劫持，归入母剧 Season 0 并继承横版背景与 S00E04', () async {
-      const folderPath =
-          '未添加TMDB ID/少女福尔摩斯系列/侦探歌剧 少女福尔摩斯 派对之夜 & 侦探歌剧 少女福尔摩斯 亚森 华丽的欲望';
+      const folderPath = '未添加TMDB ID/少女福尔摩斯系列/侦探歌剧 少女福尔摩斯 派对之夜 & 侦探歌剧 少女福尔摩斯 亚森 华丽的欲望';
       final files = [
         videoFile(
           folderPath,
@@ -291,10 +254,7 @@ void main() {
         ),
       ];
 
-      final grouped = groupAndSplitFiles(
-        sourceId: 'src_1',
-        files: files,
-      );
+      final grouped = groupAndSplitFiles(sourceId: 'src_1', files: files);
       expect(grouped, hasLength(2));
       final pearlyFolder = grouped.firstWhere(
         (g) => g.variants.any((v) => v.fileName.contains('Fun Fun Pearly Night')),
@@ -311,20 +271,11 @@ void main() {
         posterUrl: 'https://bgm.example/pearly.jpg',
       );
       // 仅凭单文件形态推演的弱 isMovieHint 不应覆盖 Bangumi 的 TV 平台标记。
-      expect(
-        expectsStandaloneMovie(pearlyFolder, bgmPearly),
-        isFalse,
-      );
+      expect(expectsStandaloneMovie(pearlyFolder, bgmPearly), isFalse);
       expect(
         expectsStandaloneMovie(
           pearlyFolder,
-          const BangumiSubjectCandidate(
-            id: 999999,
-            name: '劇場版 テスト',
-            nameCn: '剧场版 测试',
-            year: 2021,
-            platform: '剧场版',
-          ),
+          const BangumiSubjectCandidate(id: 999999, name: '劇場版 テスト', nameCn: '剧场版 测试', year: 2021, platform: '剧场版'),
         ),
         isTrue,
       );
@@ -351,18 +302,8 @@ void main() {
         backdropPath: '/mh_horizontal_backdrop.jpg',
         logoPath: '/mh_clearlogo.png',
         seasons: [
-          TmdbSeasonSummary(
-            seasonNumber: 0,
-            name: '特别篇',
-            episodeCount: 6,
-            airDate: '2011-08-26',
-          ),
-          TmdbSeasonSummary(
-            seasonNumber: 1,
-            name: '第 1 季',
-            episodeCount: 12,
-            airDate: '2010-10-07',
-          ),
+          TmdbSeasonSummary(seasonNumber: 0, name: '特别篇', episodeCount: 6, airDate: '2011-08-26'),
+          TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 12, airDate: '2010-10-07'),
         ],
       );
 
@@ -406,12 +347,7 @@ void main() {
             overview: '一个甜蜜的圣诞特辑，模仿欧亨利的麦琪的礼物。',
             airDate: '2016-12-30',
           ),
-          TmdbEpisodeDetail(
-            seasonNumber: 0,
-            episodeNumber: 5,
-            title: 'アルセーヌ 華麗なる欲望',
-            airDate: '2017-12-31',
-          ),
+          TmdbEpisodeDetail(seasonNumber: 0, episodeNumber: 5, title: 'アルセーヌ 華麗なる欲望', airDate: '2017-12-31'),
         ],
         bangumiEpisodes: const [
           BangumiEpisodeEntry(
@@ -433,8 +369,7 @@ void main() {
     });
 
     test('3. BanG Dream! Episode of Roselia I & II 锚定目录下拆分为两部独立电影且不误传 TMDB ID', () {
-      const folderPath =
-          '动画-多作品/BanG Dream! 作品集/剧场版 BanG Dream! Episode of Roselia (2021) {tmdb-852743}';
+      const folderPath = '动画-多作品/BanG Dream! 作品集/剧场版 BanG Dream! Episode of Roselia (2021) {tmdb-852743}';
       final files = [
         videoFile(
           folderPath,
@@ -448,28 +383,14 @@ void main() {
         ),
       ];
 
-      final grouped = groupAndSplitFiles(
-        sourceId: 'src_1',
-        files: files,
-      );
+      final grouped = groupAndSplitFiles(sourceId: 'src_1', files: files);
       expect(grouped, hasLength(2));
       expect(grouped.every((g) => g.isMovieHint), isTrue);
       // 两部独立剧场版均不得把目录级 {tmdb-852743} 强制锁死到第二部电影上。
       expect(grouped.every((g) => g.explicitTmdbId == null), isTrue);
+      expect(grouped.any((g) => g.variants.length == 1 && g.variants.single.fileName.contains('I: Promise')), isTrue);
       expect(
-        grouped.any(
-          (g) =>
-              g.variants.length == 1 &&
-              g.variants.single.fileName.contains('I: Promise'),
-        ),
-        isTrue,
-      );
-      expect(
-        grouped.any(
-          (g) =>
-              g.variants.length == 1 &&
-              g.variants.single.fileName.contains('II: Song I am.'),
-        ),
+        grouped.any((g) => g.variants.length == 1 && g.variants.single.fileName.contains('II: Song I am.')),
         isTrue,
       );
 
@@ -486,12 +407,8 @@ void main() {
         ],
       );
       expect(groupedWithMultiVer, hasLength(2));
-      final part1 = groupedWithMultiVer.firstWhere(
-        (g) => g.variants.any((v) => v.fileName.contains('I: Promise')),
-      );
-      final part2 = groupedWithMultiVer.firstWhere(
-        (g) => g.variants.any((v) => v.fileName.contains('II: Song I am.')),
-      );
+      final part1 = groupedWithMultiVer.firstWhere((g) => g.variants.any((v) => v.fileName.contains('I: Promise')));
+      final part2 = groupedWithMultiVer.firstWhere((g) => g.variants.any((v) => v.fileName.contains('II: Song I am.')));
       expect(part1.variants, hasLength(2));
       expect(part2.variants, hasLength(1));
 
@@ -538,8 +455,7 @@ void main() {
               sourceId: 'src_1',
               relativePath:
                   '$folderPath/[VCB-Studio] Full Metal Panic Fumoffu [${'$i'.padLeft(2, '0')}][Ma10p_1080p].mkv',
-              fileName:
-                  '[VCB-Studio] Full Metal Panic Fumoffu [${'$i'.padLeft(2, '0')}][Ma10p_1080p].mkv',
+              fileName: '[VCB-Studio] Full Metal Panic Fumoffu [${'$i'.padLeft(2, '0')}][Ma10p_1080p].mkv',
               fileSize: 900 * 1024 * 1024,
             ),
         ],
@@ -552,37 +468,21 @@ void main() {
       ];
 
       // 预热阶段即可识别 12 > 11 的集数分歧并自动请求 Season 0 与 Bangumi 分集。
-      final preRemap = EpisodeRemapper.buildPlan(
-        folder: fumoffuFolder,
-        tmdbSeasons: tmdbSeasons,
-        matchedSeason: 2,
-      );
+      final preRemap = EpisodeRemapper.buildPlan(folder: fumoffuFolder, tmdbSeasons: tmdbSeasons, matchedSeason: 2);
       expect(preRemap.hasInterspersedSpecialCandidate, isTrue);
       expect(preRemap.referencedSeasons, containsAll([0, 2]));
       expect(
         EpisodeRemapper.shouldFetchBangumiEpisodes(
           matchedSeason: 2,
-          tmdbEpisodes: const [
-            TmdbEpisodeDetail(seasonNumber: 2, episodeNumber: 1, title: '占位'),
-          ],
+          tmdbEpisodes: const [TmdbEpisodeDetail(seasonNumber: 2, episodeNumber: 1, title: '占位')],
           preRemap: preRemap,
         ),
         isTrue,
       );
 
       const tmdbEpisodes = <TmdbEpisodeDetail>[
-        TmdbEpisodeDetail(
-          seasonNumber: 0,
-          episodeNumber: 1,
-          title: '无须妥协的人质危机',
-          stillPath: '/s0e1_hostage.jpg',
-        ),
-        TmdbEpisodeDetail(
-          seasonNumber: 0,
-          episodeNumber: 2,
-          title: '擦身而过的敌意',
-          stillPath: '/s0e2_hostility.jpg',
-        ),
+        TmdbEpisodeDetail(seasonNumber: 0, episodeNumber: 1, title: '无须妥协的人质危机', stillPath: '/s0e1_hostage.jpg'),
+        TmdbEpisodeDetail(seasonNumber: 0, episodeNumber: 2, title: '擦身而过的敌意', stillPath: '/s0e2_hostility.jpg'),
         TmdbEpisodeDetail(
           seasonNumber: 2,
           episodeNumber: 1,
@@ -597,60 +497,20 @@ void main() {
           stillPath: '/s2e2_summer.jpg',
           airDate: '2003-09-02',
         ),
-        TmdbEpisodeDetail(
-          seasonNumber: 2,
-          episodeNumber: 3,
-          title: '艺术的汉堡山/执着的监视',
-          stillPath: '/s2e3_burger.jpg',
-        ),
+        TmdbEpisodeDetail(seasonNumber: 2, episodeNumber: 3, title: '艺术的汉堡山/执着的监视', stillPath: '/s2e3_burger.jpg'),
         TmdbEpisodeDetail(
           seasonNumber: 2,
           episodeNumber: 4,
           title: '纯洁而不纯洁的格斗家/善意的入侵',
           stillPath: '/s2e4_grappler.jpg',
         ),
-        TmdbEpisodeDetail(
-          seasonNumber: 2,
-          episodeNumber: 5,
-          title: '强买强卖的恋物癖/黑暗中的病人',
-          stillPath: '/s2e5_fetish.jpg',
-        ),
-        TmdbEpisodeDetail(
-          seasonNumber: 2,
-          episodeNumber: 6,
-          title: '过火的战吼',
-          stillPath: '/s2e6_warcry.jpg',
-        ),
-        TmdbEpisodeDetail(
-          seasonNumber: 2,
-          episodeNumber: 7,
-          title: '女神的来日（受难篇）',
-          stillPath: '/s2e7_goddess1.jpg',
-        ),
-        TmdbEpisodeDetail(
-          seasonNumber: 2,
-          episodeNumber: 8,
-          title: '女神的来日（温泉篇）',
-          stillPath: '/s2e8_goddess2.jpg',
-        ),
-        TmdbEpisodeDetail(
-          seasonNumber: 2,
-          episodeNumber: 9,
-          title: '无仁义的幻想',
-          stillPath: '/s2e9_fancy.jpg',
-        ),
-        TmdbEpisodeDetail(
-          seasonNumber: 2,
-          episodeNumber: 10,
-          title: '不如意的青鸟',
-          stillPath: '/s2e10_bluebird.jpg',
-        ),
-        TmdbEpisodeDetail(
-          seasonNumber: 2,
-          episodeNumber: 11,
-          title: '第五堂课的危险区域',
-          stillPath: '/s2e11_hotspot.jpg',
-        ),
+        TmdbEpisodeDetail(seasonNumber: 2, episodeNumber: 5, title: '强买强卖的恋物癖/黑暗中的病人', stillPath: '/s2e5_fetish.jpg'),
+        TmdbEpisodeDetail(seasonNumber: 2, episodeNumber: 6, title: '过火的战吼', stillPath: '/s2e6_warcry.jpg'),
+        TmdbEpisodeDetail(seasonNumber: 2, episodeNumber: 7, title: '女神的来日（受难篇）', stillPath: '/s2e7_goddess1.jpg'),
+        TmdbEpisodeDetail(seasonNumber: 2, episodeNumber: 8, title: '女神的来日（温泉篇）', stillPath: '/s2e8_goddess2.jpg'),
+        TmdbEpisodeDetail(seasonNumber: 2, episodeNumber: 9, title: '无仁义的幻想', stillPath: '/s2e9_fancy.jpg'),
+        TmdbEpisodeDetail(seasonNumber: 2, episodeNumber: 10, title: '不如意的青鸟', stillPath: '/s2e10_bluebird.jpg'),
+        TmdbEpisodeDetail(seasonNumber: 2, episodeNumber: 11, title: '第五堂课的危险区域', stillPath: '/s2e11_hotspot.jpg'),
       ];
 
       const bgmEpisodes = <BangumiEpisodeEntry>[
@@ -704,54 +564,12 @@ void main() {
           name: '押し売りのフェティッシュ / 暗闇のペイシェント',
           nameCn: '强买强卖的恋物癖 / 黑暗中的病人',
         ),
-        BangumiEpisodeEntry(
-          id: 7,
-          type: 0,
-          ep: 7,
-          sort: 7,
-          name: 'やりすぎのウォークライ',
-          nameCn: '过火的战吼',
-        ),
-        BangumiEpisodeEntry(
-          id: 8,
-          type: 0,
-          ep: 8,
-          sort: 8,
-          name: '女神の来日(受難編)',
-          nameCn: '女神的来日（受难篇）',
-        ),
-        BangumiEpisodeEntry(
-          id: 9,
-          type: 0,
-          ep: 9,
-          sort: 9,
-          name: '女神の来日(温泉編)',
-          nameCn: '女神的来日（温泉篇）',
-        ),
-        BangumiEpisodeEntry(
-          id: 10,
-          type: 0,
-          ep: 10,
-          sort: 10,
-          name: '仁義なきファンシー',
-          nameCn: '无仁义的幻想',
-        ),
-        BangumiEpisodeEntry(
-          id: 11,
-          type: 0,
-          ep: 11,
-          sort: 11,
-          name: 'ままならないブルーバード',
-          nameCn: '不如意的青鸟',
-        ),
-        BangumiEpisodeEntry(
-          id: 12,
-          type: 0,
-          ep: 12,
-          sort: 12,
-          name: '五時間目のホット・スポット',
-          nameCn: '第五堂课的危险区域',
-        ),
+        BangumiEpisodeEntry(id: 7, type: 0, ep: 7, sort: 7, name: 'やりすぎのウォークライ', nameCn: '过火的战吼'),
+        BangumiEpisodeEntry(id: 8, type: 0, ep: 8, sort: 8, name: '女神の来日(受難編)', nameCn: '女神的来日（受难篇）'),
+        BangumiEpisodeEntry(id: 9, type: 0, ep: 9, sort: 9, name: '女神の来日(温泉編)', nameCn: '女神的来日（温泉篇）'),
+        BangumiEpisodeEntry(id: 10, type: 0, ep: 10, sort: 10, name: '仁義なきファンシー', nameCn: '无仁义的幻想'),
+        BangumiEpisodeEntry(id: 11, type: 0, ep: 11, sort: 11, name: 'ままならないブルーバード', nameCn: '不如意的青鸟'),
+        BangumiEpisodeEntry(id: 12, type: 0, ep: 12, sort: 12, name: '五時間目のホット・スポット', nameCn: '第五堂课的危险区域'),
       ];
 
       final fullPlan = EpisodeRemapper.buildPlan(
@@ -794,13 +612,8 @@ void main() {
       final persisted = (await repo.getEpisodesByWork(workFumoffu.id))
         ..sort((a, b) => (a.episodeNumber ?? 0).compareTo(b.episodeNumber ?? 0));
       expect(persisted, hasLength(12));
-      expect(
-        persisted.every((e) => e.category == EpisodeCategory.main && e.seasonNumber == 2),
-        isTrue,
-      );
-      expect(persisted.map((e) => e.episodeNumber).toList(), [
-        for (var i = 1; i <= 12; i++) i,
-      ]);
+      expect(persisted.every((e) => e.category == EpisodeCategory.main && e.seasonNumber == 2), isTrue);
+      expect(persisted.map((e) => e.episodeNumber).toList(), [for (var i = 1; i <= 12; i++) i]);
       // 每集均有唯一标题与剧照，彻底消除第 11/12 话重名与第 12 话缺图。
       expect(persisted.map((e) => e.title).toSet(), hasLength(12));
       expect(persisted.every((e) => e.stillPath != null), isTrue);
@@ -817,9 +630,7 @@ void main() {
       expect(persisted[11].stillPath, '/s2e11_hotspot.jpg');
 
       // 模拟旧数据错位重刷且 TMDB Season 0 缺失第 2 集：Ep 02 的旧错位剧照必须清空，不得残留 S02E02 剧照。
-      final tmdbWithoutS0 = tmdbEpisodes
-          .where((e) => e.seasonNumber != 0)
-          .toList(growable: false);
+      final tmdbWithoutS0 = tmdbEpisodes.where((e) => e.seasonNumber != 0).toList(growable: false);
       final planWithoutS0 = EpisodeRemapper.buildPlan(
         folder: fumoffuFolder,
         tmdbSeasons: tmdbSeasons,
@@ -844,11 +655,7 @@ void main() {
       // 防误触发护栏：TMDB 全英文标题对照 Bangumi 全中文标题时，相似度不足必须返回空覆写表。
       final englishOnlyTmdb = [
         for (var i = 1; i <= 11; i++)
-          TmdbEpisodeDetail(
-            seasonNumber: 2,
-            episodeNumber: i,
-            title: 'English Episode Title Number $i',
-          ),
+          TmdbEpisodeDetail(seasonNumber: 2, episodeNumber: i, title: 'English Episode Title Number $i'),
       ];
       final guardPlan = EpisodeRemapper.buildPlan(
         folder: fumoffuFolder,

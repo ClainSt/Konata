@@ -29,9 +29,7 @@ abstract final class LibraryMigrations {
       targetVersion: 2,
       migrate: (db) {
         final columns = db.select('PRAGMA table_info(${WorksSchema.table});');
-        final hasPortraitBackdrop = columns.any(
-          (row) => row['name'] == WorksSchema.colPortraitBackdropRefJson,
-        );
+        final hasPortraitBackdrop = columns.any((row) => row['name'] == WorksSchema.colPortraitBackdropRefJson);
         if (!hasPortraitBackdrop) {
           db.execute(
             'ALTER TABLE ${WorksSchema.table} '
@@ -43,12 +41,8 @@ abstract final class LibraryMigrations {
     SqliteMigration(
       targetVersion: 3,
       migrate: (db) {
-        final columns = db.select(
-          'PRAGMA table_info(${MediaVariantsSchema.table});',
-        );
-        if (!columns.any(
-          (row) => row['name'] == MediaVariantsSchema.colRemoteFileId,
-        )) {
+        final columns = db.select('PRAGMA table_info(${MediaVariantsSchema.table});');
+        if (!columns.any((row) => row['name'] == MediaVariantsSchema.colRemoteFileId)) {
           db.execute(
             'ALTER TABLE ${MediaVariantsSchema.table} '
             'ADD COLUMN ${MediaVariantsSchema.colRemoteFileId} TEXT;',
@@ -69,10 +63,7 @@ abstract final class LibraryMigrations {
         }
       },
     ),
-    SqliteMigration(
-      targetVersion: 5,
-      migrate: (db) => db.execute(RecoverablePairCommit.createDecisionSql),
-    ),
+    SqliteMigration(targetVersion: 5, migrate: (db) => db.execute(RecoverablePairCommit.createDecisionSql)),
   ];
 
   /// 每次打开后幂等校验的覆盖索引语句集合。

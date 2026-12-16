@@ -19,12 +19,7 @@ class KonataUnderlayViewport extends LeafRenderObjectWidget {
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderUnderlayViewport(
-        owner,
-        onGeometryChanged,
-        MediaQuery.devicePixelRatioOf(context),
-        cornerRadius,
-      );
+      _RenderUnderlayViewport(owner, onGeometryChanged, MediaQuery.devicePixelRatioOf(context), cornerRadius);
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) {
@@ -38,12 +33,7 @@ class KonataUnderlayViewport extends LeafRenderObjectWidget {
 }
 
 class _RenderUnderlayViewport extends RenderBox {
-  _RenderUnderlayViewport(
-    this._owner,
-    this._onGeometryChanged,
-    this._dpr,
-    this._radius,
-  );
+  _RenderUnderlayViewport(this._owner, this._onGeometryChanged, this._dpr, this._radius);
   static final Paint _clear = Paint()..blendMode = BlendMode.clear;
   Object _owner;
   ValueChanged<KonataUnderlayGeometry?> _onGeometryChanged;
@@ -100,10 +90,7 @@ class _RenderUnderlayViewport extends RenderBox {
     }
     context.setWillChangeHint();
     final local = offset & size;
-    context.canvas.drawRRect(
-      RRect.fromRectAndRadius(local, Radius.circular(_radius)),
-      _clear,
-    );
+    context.canvas.drawRRect(RRect.fromRectAndRadius(local, Radius.circular(_radius)), _clear);
     final a = localToGlobal(Offset.zero);
     final b = localToGlobal(size.bottomRight(Offset.zero));
     final rect = Rect.fromLTRB(

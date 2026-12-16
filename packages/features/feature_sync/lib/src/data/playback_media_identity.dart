@@ -10,18 +10,14 @@ import 'sync_models.dart';
 /// 在播放键中区分同号特典、不同专辑同名曲目。只同步摘要，不写入原始目录。
 abstract final class PlaybackMediaIdentity {
   static final _suffix = RegExp(r'::(?:album|extra)=[a-f0-9]{32}$');
-  static final _disc = RegExp(
-    r'^(?:disc|cd|disk)\s*\d+$',
-    caseSensitive: false,
-  );
+  static final _disc = RegExp(r'^(?:disc|cd|disk)\s*\d+$', caseSensitive: false);
 
   static String suffix(String? key) {
     if (key == null || !key.contains('=')) return '';
     return _suffix.firstMatch(key)?.group(0) ?? '';
   }
 
-  static String _digest(String value) =>
-      sha256.convert(utf8.encode(value)).toString().substring(0, 32);
+  static String _digest(String value) => sha256.convert(utf8.encode(value)).toString().substring(0, 32);
 
   static String audio(String relativePath) {
     final path = relativePath.replaceAll('\\', '/');

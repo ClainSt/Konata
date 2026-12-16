@@ -48,14 +48,7 @@ void main() {
   });
 
   group('ClearLogoLegibility 透明徽标自适应可读性评估', () {
-    Uint8List buildSolidRgba(
-      int width,
-      int height,
-      int r,
-      int g,
-      int b,
-      int a,
-    ) {
+    Uint8List buildSolidRgba(int width, int height, int r, int g, int b, int a) {
       final out = Uint8List(width * height * 4);
       for (var i = 0; i < width * height; i++) {
         final offset = i * 4;
@@ -70,10 +63,7 @@ void main() {
     test('纯白透明徽标在亮灰背景上开启暗角强化衬底', () {
       final rgba = buildSolidRgba(8, 8, 250, 250, 250, 255);
       final stats = ClearLogoLegibility.analyzeRgbaBytes(rgba, 8, 8);
-      final result = ClearLogoLegibility.evaluateForSurface(
-        stats: stats,
-        estimatedBackground: const Color(0xFFCCCCCC),
-      );
+      final result = ClearLogoLegibility.evaluateForSurface(stats: stats, estimatedBackground: const Color(0xFFCCCCCC));
 
       expect(stats.opaquePixelCount, 64);
       expect(stats.brightPixelRatio, closeTo(1.0, 0.01));
@@ -85,14 +75,8 @@ void main() {
     test('深墨黑透明徽标在暗黑背景上开启柔光托底并返回预览浅色光晕', () {
       final rgba = buildSolidRgba(8, 8, 12, 12, 16, 255);
       final stats = ClearLogoLegibility.analyzeRgbaBytes(rgba, 8, 8);
-      final result = ClearLogoLegibility.evaluateForSurface(
-        stats: stats,
-        estimatedBackground: const Color(0xFF0B0C10),
-      );
-      final glow = ClearLogoLegibility.resolvePreviewGlowTint(
-        stats: stats,
-        isDarkSurface: true,
-      );
+      final result = ClearLogoLegibility.evaluateForSurface(stats: stats, estimatedBackground: const Color(0xFF0B0C10));
+      final glow = ClearLogoLegibility.resolvePreviewGlowTint(stats: stats, isDarkSurface: true);
 
       expect(stats.darkPixelRatio, closeTo(1.0, 0.01));
       expect(result.needsLightScrim, isTrue);
@@ -108,21 +92,10 @@ void main() {
         imageHeight: 1080,
         aspectRatio: ArtworkCropMath.posterAspectRatio,
       );
-      final pxPoster = ArtworkCropMath.toSourcePixelRect(
-        posterCrop,
-        imageWidth: 1920,
-        imageHeight: 1080,
-      );
-      expect(
-        pxPoster.width / pxPoster.height,
-        closeTo(ArtworkCropMath.posterAspectRatio, 0.01),
-      );
+      final pxPoster = ArtworkCropMath.toSourcePixelRect(posterCrop, imageWidth: 1920, imageHeight: 1080);
+      expect(pxPoster.width / pxPoster.height, closeTo(ArtworkCropMath.posterAspectRatio, 0.01));
 
-      final moved = ArtworkCropMath.moveRect(
-        posterCrop,
-        deltaNormX: 2.0,
-        deltaNormY: -1.0,
-      );
+      final moved = ArtworkCropMath.moveRect(posterCrop, deltaNormX: 2.0, deltaNormY: -1.0);
       expect(moved.left, closeTo(1.0 - moved.width, 1e-6));
       expect(moved.top, 0.0);
 
@@ -135,15 +108,8 @@ void main() {
         imageHeight: 1080,
         aspectRatio: ArtworkCropMath.posterAspectRatio,
       );
-      final pxResized = ArtworkCropMath.toSourcePixelRect(
-        resized,
-        imageWidth: 1920,
-        imageHeight: 1080,
-      );
-      expect(
-        pxResized.width / pxResized.height,
-        closeTo(ArtworkCropMath.posterAspectRatio, 0.02),
-      );
+      final pxResized = ArtworkCropMath.toSourcePixelRect(resized, imageWidth: 1920, imageHeight: 1080);
+      expect(pxResized.width / pxResized.height, closeTo(ArtworkCropMath.posterAspectRatio, 0.02));
 
       final zoomed = ArtworkCropMath.zoomAroundCenter(
         resized,
@@ -161,10 +127,7 @@ void main() {
     test('正确格式化字节大小、版本技术徽章与媒体源短名', () {
       expect(MediaDisplayFormatter.formatBytes(1536 * 1024 * 1024), '1.5 GB');
       expect(MediaDisplayFormatter.fileExtensionUpper('ep01.flac'), 'FLAC');
-      expect(
-        MediaDisplayFormatter.formatSourceKindShort(MediaSourceKind.webdav),
-        'WebDAV',
-      );
+      expect(MediaDisplayFormatter.formatSourceKindShort(MediaSourceKind.webdav), 'WebDAV');
       const variant = MediaVariant(
         id: 'v1',
         workId: 'w1',
@@ -269,28 +232,10 @@ void main() {
         '系列 26部',
       );
 
+      expect(SeriesMemberLabelResolver.resolveMemberLabel(ovaWork, members: gundamWorks, seriesGroup: group), 'OVA');
+      expect(SeriesMemberLabelResolver.resolveMemberLabel(movieWork, members: gundamWorks, seriesGroup: group), '剧场版');
       expect(
-        SeriesMemberLabelResolver.resolveMemberLabel(
-          ovaWork,
-          members: gundamWorks,
-          seriesGroup: group,
-        ),
-        'OVA',
-      );
-      expect(
-        SeriesMemberLabelResolver.resolveMemberLabel(
-          movieWork,
-          members: gundamWorks,
-          seriesGroup: group,
-        ),
-        '剧场版',
-      );
-      expect(
-        SeriesMemberLabelResolver.resolveMemberLabel(
-          gundamWorks[0],
-          members: gundamWorks,
-          seriesGroup: group,
-        ),
+        SeriesMemberLabelResolver.resolveMemberLabel(gundamWorks[0], members: gundamWorks, seriesGroup: group),
         isNot(contains('第 1 季')),
       );
     });
@@ -299,38 +244,16 @@ void main() {
       const ova = Work(id: 'ova', title: '作品 OVA', seriesLabel: '特别篇');
       const oad = Work(id: 'oad', title: '作品 OAD');
       const special = Work(id: 'sp', title: '作品 特别篇');
-      const movie = Work(
-        id: 'movie',
-        title: '作品剧场版',
-        tmdbMediaType: TmdbMediaType.movie,
-      );
+      const movie = Work(id: 'movie', title: '作品剧场版', tmdbMediaType: TmdbMediaType.movie);
       expect(SeriesMemberLabelResolver.mediaKindBadge(ova), 'OVA');
       expect(SeriesMemberLabelResolver.mediaKindBadge(oad), 'OAD');
       expect(SeriesMemberLabelResolver.mediaKindBadge(special), '特别篇');
       expect(SeriesMemberLabelResolver.mediaKindBadge(movie), '剧场版');
-      expect(
-        SeriesMemberLabelResolver.shouldShowExtraLabel('特别篇', 'OVA'),
-        isFalse,
-      );
-      expect(
-        SeriesMemberLabelResolver.shouldShowExtraLabel('OVA · 特别篇', 'OVA'),
-        isFalse,
-      );
-      expect(
-        SeriesMemberLabelResolver.shouldShowExtraLabel('特别篇 2', 'OVA'),
-        isTrue,
-      );
-      expect(
-        SeriesMemberLabelResolver.shouldShowExtraLabel('OAD', 'OVA'),
-        isTrue,
-      );
-      expect(
-        SeriesMemberLabelResolver.resolveMemberLabel(
-          oad,
-          members: const [ova, oad, special, movie],
-        ),
-        'OAD',
-      );
+      expect(SeriesMemberLabelResolver.shouldShowExtraLabel('特别篇', 'OVA'), isFalse);
+      expect(SeriesMemberLabelResolver.shouldShowExtraLabel('OVA · 特别篇', 'OVA'), isFalse);
+      expect(SeriesMemberLabelResolver.shouldShowExtraLabel('特别篇 2', 'OVA'), isTrue);
+      expect(SeriesMemberLabelResolver.shouldShowExtraLabel('OAD', 'OVA'), isTrue);
+      expect(SeriesMemberLabelResolver.resolveMemberLabel(oad, members: const [ova, oad, special, movie]), 'OAD');
     });
 
     test('系列卡片只补充分季与有效标签，不重复完整作品名和年份', () {
@@ -341,19 +264,10 @@ void main() {
         matchedSeason: 1,
         year: 2017,
       );
-      const second = Work(
-        id: 'long-tv-second',
-        title: '少女终末旅行 第二季',
-        tmdbMediaType: TmdbMediaType.tv,
-        matchedSeason: 2,
-      );
+      const second = Work(id: 'long-tv-second', title: '少女终末旅行 第二季', tmdbMediaType: TmdbMediaType.tv, matchedSeason: 2);
       const unnumbered = Work(id: 'tv-other', title: '其他完整作品名', year: 2025);
       const custom = Work(id: 'tv-custom', title: '作品名', seriesLabel: '纪念收藏版');
-      const duplicate = Work(
-        id: 'tv-duplicate',
-        title: '作品名',
-        seriesLabel: '作品名',
-      );
+      const duplicate = Work(id: 'tv-duplicate', title: '作品名', seriesLabel: '作品名');
       const members = [first, second, unnumbered, custom, duplicate];
       for (final (work, label) in [
         (first, '第 1 季'),
@@ -362,11 +276,7 @@ void main() {
         (custom, '纪念收藏版'),
         (duplicate, 'TV'),
       ]) {
-        expect(
-          SeriesMemberLabelResolver.resolveMemberLabel(work, members: members),
-          label,
-          reason: work.title,
-        );
+        expect(SeriesMemberLabelResolver.resolveMemberLabel(work, members: members), label, reason: work.title);
       }
     });
     test('同质多季 TV 保留规范季号标签，并正确执行全部/TV/剧场版/OVA 筛选与搜索', () {
@@ -388,18 +298,9 @@ void main() {
         title: '某番剧 第二季',
         scrapeStatus: ScrapeStatus.matched,
       );
+      expect(SeriesMemberLabelResolver.isHeterogeneousSeries(const [season1, season2]), isFalse);
       expect(
-        SeriesMemberLabelResolver.isHeterogeneousSeries(const [
-          season1,
-          season2,
-        ]),
-        isFalse,
-      );
-      expect(
-        SeriesMemberLabelResolver.resolveMemberLabel(
-          season1,
-          members: const [season1, season2],
-        ),
+        SeriesMemberLabelResolver.resolveMemberLabel(season1, members: const [season1, season2]),
         startsWith('第 1 季'),
       );
 

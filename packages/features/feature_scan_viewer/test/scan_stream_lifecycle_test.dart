@@ -10,11 +10,8 @@ final class _Factory implements MediaSourceGatewayFactoryPort {
   _Factory(this.open);
   final Future<MediaSourceGateway> Function() open;
   @override
-  Future<MediaSourceGateway> create(
-    MediaSourceView source, {
-    String? passwordOverride,
-    bool clearPassword = false,
-  }) => open();
+  Future<MediaSourceGateway> create(MediaSourceView source, {String? passwordOverride, bool clearPassword = false}) =>
+      open();
 }
 
 final class _Gateway implements MediaSourceGateway, ByteRangeReadableGateway {
@@ -23,11 +20,7 @@ final class _Gateway implements MediaSourceGateway, ByteRangeReadableGateway {
   final opening = Completer<void>();
   int closes = 0;
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) {
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) {
     if (!opening.isCompleted) opening.complete();
     return this.start();
   }
@@ -64,15 +57,8 @@ void main() {
     addTearDown(() => root.delete(recursive: true));
     storage = PhotosStorage(overrideRoot: root);
   });
-  ScanThumbnailScheduler scheduler(
-    MediaSourceGatewayFactoryPort factory, {
-    int max = 1024,
-  }) {
-    final s = ScanThumbnailScheduler(
-      photosStorage: storage,
-      gatewayFactory: factory,
-      maxSourceBytes: max,
-    );
+  ScanThumbnailScheduler scheduler(MediaSourceGatewayFactoryPort factory, {int max = 1024}) {
+    final s = ScanThumbnailScheduler(photosStorage: storage, gatewayFactory: factory, maxSourceBytes: max);
     addTearDown(s.dispose);
     return s;
   }
@@ -94,9 +80,7 @@ void main() {
         cancelled++;
       };
       final gateway = _Gateway(() => opened.future);
-      final loader = ScanLightboxLoader(
-        gatewayFactory: _Factory(() => start.future),
-      );
+      final loader = ScanLightboxLoader(gatewayFactory: _Factory(() => start.future));
       final active = loader.startLoad(variant: _file('page'), source: _source);
       Object? error;
       var received = false;
@@ -255,20 +239,14 @@ void main() {
     );
     final pending = [
       for (final index in Iterable<int>.generate(24))
-        s.schedule(
-          workId: 'work',
-          variant: _file('old$index'),
-          source: _source,
-        ),
+        s.schedule(workId: 'work', variant: _file('old$index'), source: _source),
     ];
     s.cancelAll();
     await Future.wait([for (final job in pending) job.future]);
     await Future<void>.delayed(Duration.zero);
     expect(attempts, 0);
     expect(s.pendingRemoteCount + s.activeRemoteCount, 0);
-    await s
-        .schedule(workId: 'work', variant: _file('fresh'), source: _source)
-        .future;
+    await s.schedule(workId: 'work', variant: _file('fresh'), source: _source).future;
     expect(attempts, 1);
   });
   test('打开区间失败仍关闭网关且不占用下一张图的位置', () async {
@@ -276,15 +254,8 @@ void main() {
     final second = _Gateway(() async => const Stream.empty());
     var starts = 0;
     final s = scheduler(_Factory(() async => starts++ == 0 ? first : second));
-    expect(
-      await s
-          .schedule(workId: 'work', variant: _file('a'), source: _source)
-          .future,
-      isEmpty,
-    );
-    await s
-        .schedule(workId: 'work', variant: _file('b'), source: _source)
-        .future;
+    expect(await s.schedule(workId: 'work', variant: _file('a'), source: _source).future, isEmpty);
+    await s.schedule(workId: 'work', variant: _file('b'), source: _source).future;
     expect([first.closes, second.closes], [1, 1]);
   });
   test('网关仍在创建时取消，迟到的网关不再请求图片', () async {
@@ -297,11 +268,7 @@ void main() {
         return pending.future;
       }),
     );
-    final item = s.schedule(
-      workId: 'work',
-      variant: _file('a'),
-      source: _source,
-    );
+    final item = s.schedule(workId: 'work', variant: _file('a'), source: _source);
     await entered.future;
     item.ticket.cancel();
     pending.complete(gw);
@@ -314,11 +281,7 @@ void main() {
     final pending = Completer<Stream<List<int>>>();
     final gw = _Gateway(() => pending.future);
     final s = scheduler(_Factory(() async => gw));
-    final item = s.schedule(
-      workId: 'work',
-      variant: _file('a'),
-      source: _source,
-    );
+    final item = s.schedule(workId: 'work', variant: _file('a'), source: _source);
     await gw.opening.future;
     item.ticket.cancel();
     await item.future;
@@ -337,11 +300,7 @@ void main() {
       final next = _Gateway(() async => const Stream.empty());
       var starts = 0;
       final s = scheduler(_Factory(() async => starts++ == 0 ? gw : next));
-      final item = s.schedule(
-        workId: 'work',
-        variant: _file('a'),
-        source: _source,
-      );
+      final item = s.schedule(workId: 'work', variant: _file('a'), source: _source);
       await entered.future;
       if (pause) {
         s.pauseRemote(abortActive: true);
@@ -365,19 +324,12 @@ void main() {
       }),
       max: 3,
     );
-    expect(
-      await s
-          .schedule(workId: 'work', variant: _file('too-big'), source: _source)
-          .future,
-      isEmpty,
-    );
+    expect(await s.schedule(workId: 'work', variant: _file('too-big'), source: _source).future, isEmpty);
     expect(starts, 0);
   });
   test('原图在网关还未创建时可立即取消，迟到错误不会交付给已离开的页面', () async {
     final opening = Completer<MediaSourceGateway>();
-    final loader = ScanLightboxLoader(
-      gatewayFactory: _Factory(() => opening.future),
-    );
+    final loader = ScanLightboxLoader(gatewayFactory: _Factory(() => opening.future));
     final handle = loader.startLoad(variant: _file('a'), source: _source);
     var finished = false;
     final result = handle.future.then<Object?>(

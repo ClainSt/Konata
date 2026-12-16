@@ -40,11 +40,7 @@ final class DetailBackgroundTasks {
   }
 
   /// 目录发生变化时才分析文件和分集，单独修改展示选项也能启停相应任务。
-  void refresh(
-    WorkDetailBundle? current,
-    DetailDisplayPreferences prefs, {
-    required bool selectingFrames,
-  }) {
+  void refresh(WorkDetailBundle? current, DetailDisplayPreferences prefs, {required bool selectingFrames}) {
     if (current == null) {
       cancel();
       return;
@@ -59,15 +55,10 @@ final class DetailBackgroundTasks {
         () => _warmup.warmupForTargets(
           targets: [
             for (final v in current.variants)
-              WarmupVariantTarget(
-                sourceId: v.sourceId,
-                relativePath: v.relativePath,
-                assetKind: v.assetKind,
-              ),
+              WarmupVariantTarget(sourceId: v.sourceId, relativePath: v.relativePath, assetKind: v.assetKind),
           ],
           sourcesById: {
-            for (final entry in current.sourcesById.entries)
-              entry.key: projectMediaSourceView(entry.value),
+            for (final entry in current.sourcesById.entries) entry.key: projectMediaSourceView(entry.value),
           },
           isCancelled: () => !identical(_warmupCatalog, current.variants),
         ),
@@ -91,13 +82,7 @@ final class DetailBackgroundTasks {
       _scoreTarget = null;
     } else if (_scoreTarget != target) {
       _scoreTarget = target;
-      _guard(
-        '补充作品评分',
-        () => _actions.ensureWorkBangumiScore(
-          work.id,
-          isCancelled: () => _scoreTarget != target,
-        ),
-      );
+      _guard('补充作品评分', () => _actions.ensureWorkBangumiScore(work.id, isCancelled: () => _scoreTarget != target));
     }
 
     if (selectingFrames || !prefs.showEpisodeStillThumbnails) {
@@ -115,22 +100,13 @@ final class DetailBackgroundTasks {
         work.backdropLocked,
         MainEpisodeFrameBackfillService.hasOfficialPoster(work),
         MainEpisodeFrameBackfillService.hasOfficialLandscapeBackdrop(work),
-        MainEpisodeFrameBackfillService.isLegacyAutoBackdropPath(
-          work.backdropPath,
-        ),
+        MainEpisodeFrameBackfillService.isLegacyAutoBackdropPath(work.backdropPath),
       ),
-      for (final item in DetailFrameSource.select(
-        work,
-        current.episodes,
-        current.variants,
-        current.sourcesById,
-      ))
+      for (final item in DetailFrameSource.select(work, current.episodes, current.variants, current.sourcesById))
         (
           item.cacheKey,
           // 自己写入的自动剧照不应取消同批剩余剧集。
-          MainEpisodeFrameBackfillService.isAutoExtractedEpisodeStillPath(
-                item.episode.stillPath,
-              )
+          MainEpisodeFrameBackfillService.isAutoExtractedEpisodeStillPath(item.episode.stillPath)
               ? null
               : item.episode.stillPath,
         ),
@@ -169,10 +145,6 @@ final class DetailBackgroundTasks {
   }
 
   static void _log(String task, Object error, StackTrace trace) {
-    developer.log(
-      '$task失败（${error.runtimeType}）',
-      name: 'konata.detail_background',
-      stackTrace: trace,
-    );
+    developer.log('$task失败（${error.runtimeType}）', name: 'konata.detail_background', stackTrace: trace);
   }
 }

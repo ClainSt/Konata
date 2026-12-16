@@ -21,9 +21,7 @@ Future<List<Map<String, Object>>> auditDecodedPcm(Directory root) async {
           for (var channel = 0; channel < 2; channel++) {
             final index = frame * 2 + channel;
             final frequency = channel == 0 ? 997 : 1703;
-            final value =
-                (amplitude * math.sin(2 * math.pi * frequency * frame / rate))
-                    .round();
+            final value = (amplitude * math.sin(2 * math.pi * frequency * frame / rate)).round();
             if (bits == 16) {
               data.setInt16(index * 2, value, Endian.little);
               decoded.setInt16(index * 2, value, Endian.little);
@@ -56,10 +54,7 @@ Future<List<Map<String, Object>>> auditDecodedPcm(Directory root) async {
         tag(36, 'data');
         header.setUint32(40, data.lengthInBytes, Endian.little);
         final fixture = File('${dir.path}/$rate-$bits.wav');
-        await fixture.writeAsBytes([
-          ...header.buffer.asUint8List(),
-          ...data.buffer.asUint8List(),
-        ]);
+        await fixture.writeAsBytes([...header.buffer.asUint8List(), ...data.buffer.asUint8List()]);
         final expected = decoded.buffer.asUint8List();
         final sampleTimes = <int>[];
         for (var round = 0; round < 6; round++) {
@@ -128,9 +123,7 @@ Future<void> _auditOne({
       client,
       config: const PlaybackQualityConfig(),
       mpvConfigDir: configDir,
-      desktopDelegate: Platform.isWindows
-          ? const WindowsMpvProfileDelegate()
-          : null,
+      desktopDelegate: Platform.isWindows ? const WindowsMpvProfileDelegate() : null,
     );
     // 隔离数字校验，不在物理扬声器播放测试信号，也不改变用户安全链。
     for (final entry in {
@@ -161,8 +154,7 @@ Future<void> _auditOne({
                 int.parse(match[3]!) != rate ||
                 frames <= 0 ||
                 next > expected.length ||
-                _adler32(expected, cursor, next) !=
-                    int.parse(match[5]!, radix: 16)) {
+                _adler32(expected, cursor, next) != int.parse(match[5]!, radix: 16)) {
               throw StateError('PCM 不一致：$rate Hz $format，偏移 $cursor');
             }
             cursor = next;
@@ -182,9 +174,7 @@ Future<void> _auditOne({
     check(client.command(['loadfile', fixture.path, 'replace']), '装载合成音频');
     await done.future.timeout(
       const Duration(seconds: 15),
-      onTimeout: () => throw StateError(
-        'PCM 校验未收齐：$rate Hz $format，$cursor/${expected.length} 字节',
-      ),
+      onTimeout: () => throw StateError('PCM 校验未收齐：$rate Hz $format，$cursor/${expected.length} 字节'),
     );
   } finally {
     await subscription?.cancel();

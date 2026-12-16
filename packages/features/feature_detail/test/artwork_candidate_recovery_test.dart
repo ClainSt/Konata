@@ -9,9 +9,7 @@ import 'support/detail_test_fixtures.dart';
 
 Future<void> _until(WidgetTester tester, bool Function() ready) async {
   for (var i = 0; i < 50 && !ready(); i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 20)),
-    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pump(const Duration(milliseconds: 20));
   }
   expect(ready(), isTrue);
@@ -21,11 +19,7 @@ void main() {
   testWidgets('预览解码失败回退同一候选原图而非改变选择身份', (tester) async {
     final requests = <String>[];
     final resolved = <String>[];
-    Future<Uint8List> loader(
-      String url, {
-      int? targetWidth,
-      TmdbImageSize? imageSize,
-    }) async {
+    Future<Uint8List> loader(String url, {int? targetWidth, TmdbImageSize? imageSize}) async {
       requests.add(url);
       if (url == 'preview') return Uint8List.fromList([1, 2, 3, 4]);
       return kMinimalValidPngBytes;
@@ -64,11 +58,7 @@ void main() {
   testWidgets('明确取消不自动回退原图，手动重试仍可恢复同一候选', (tester) async {
     final requests = <String>[];
     var decoded = 0;
-    Future<Uint8List> loader(
-      String url, {
-      int? targetWidth,
-      TmdbImageSize? imageSize,
-    }) async {
+    Future<Uint8List> loader(String url, {int? targetWidth, TmdbImageSize? imageSize}) async {
       requests.add(url);
       if (requests.length == 1) {
         throw ArtworkFetchFailure(ArtworkFetchFailureKind.cancelled);
@@ -129,9 +119,7 @@ void main() {
       expect(artwork, ManagedArtwork.poster);
       refreshes.add(forceRefresh ?? false);
       attempts++;
-      return forceRefresh == true
-          ? kMinimalValidPngBytes
-          : Uint8List.fromList([1, 2, 3, 4]);
+      return forceRefresh == true ? kMinimalValidPngBytes : Uint8List.fromList([1, 2, 3, 4]);
     }
 
     final hostKey = GlobalKey();
@@ -163,9 +151,7 @@ void main() {
     final retry = find.text('图片解码失败，点击重试');
     await _until(tester, () => retry.evaluate().isNotEmpty);
     final sentinel = MemoryImage(kMinimalValidPngBytes);
-    await tester.runAsync(
-      () => precacheImage(sentinel, hostKey.currentContext!),
-    );
+    await tester.runAsync(() => precacheImage(sentinel, hostKey.currentContext!));
     await tester.pump();
     final cache = PaintingBinding.instance.imageCache;
     expect(cache.containsKey(sentinel), isTrue);

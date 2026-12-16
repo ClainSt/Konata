@@ -31,9 +31,7 @@ Future<void> runWindowsKonataApp() async {
     secureStorage: const FlutterSecureStorageAdapter(),
     filePicker: filePicker,
     backupFilePort: filePicker,
-    hostWindow: WindowsPlaybackWindowAdapter(
-      materialController: materialController,
-    ),
+    hostWindow: WindowsPlaybackWindowAdapter(materialController: materialController),
     desktopSurfaceBridge: WindowsD3d11VideoBridge(),
     externalPlayerStoreBuilder: createWindowsExternalPlayerStore,
     desktopRelayGatewayBuilder: createWindowsDesktopRelayGateway,
@@ -62,17 +60,14 @@ Future<void> runWindowsKonataApp() async {
           error: error,
           stackTrace: stackTrace,
           severity: DiagnosticSeverity.warn,
-          source:
-              'apps/konata/lib/bootstrap/windows_app.dart:runWindowsKonataApp',
+          source: 'apps/konata/lib/bootstrap/windows_app.dart:runWindowsKonataApp',
         );
       }
 
       if (nativeWin != null) {
         nativeWin.titleBarStyle = wm.TitleBarStyle.hidden;
         nativeWin.isWindowControlButtonsVisible = false;
-        nativeWin.backgroundColor = wm.ColorToNative(
-          Colors.transparent,
-        ).toNative();
+        nativeWin.backgroundColor = wm.ColorToNative(Colors.transparent).toNative();
         if (nativeWin.isFullScreen) {
           nativeWin.isFullScreen = false;
         }
@@ -82,21 +77,15 @@ Future<void> runWindowsKonataApp() async {
         if (nativeWin.isMinimized) {
           nativeWin.restore();
         }
-        nativeWin.setSize(
-          wm.SizeToNative(const Size(1360, 820)).toNative(),
-          false,
-        );
-        nativeWin.minimumSize = wm.SizeToNative(
-          KonataPlaybackTokens.desktopNormalWindowMinSize,
-        ).toNative();
+        nativeWin.setSize(wm.SizeToNative(const Size(1360, 820)).toNative(), false);
+        nativeWin.minimumSize = wm.SizeToNative(KonataPlaybackTokens.desktopNormalWindowMinSize).toNative();
         nativeWin.center();
         nativeWin.title = title;
       }
 
       await windowHost.applyMaterial(
         themeMode: initialAppearance.themeMode,
-        platformBrightness:
-            WidgetsBinding.instance.platformDispatcher.platformBrightness,
+        platformBrightness: WidgetsBinding.instance.platformDispatcher.platformBrightness,
         material: initialAppearance.windowMaterial,
         force: true,
       );
@@ -114,17 +103,10 @@ Future<void> runWindowsKonataApp() async {
         error: error,
         stackTrace: stackTrace,
         severity: DiagnosticSeverity.warn,
-        source:
-            'apps/konata/lib/bootstrap/windows_app.dart:runWindowsKonataApp',
+        source: 'apps/konata/lib/bootstrap/windows_app.dart:runWindowsKonataApp',
       );
     }
   }
 
-  runApp(
-    KonataBootstrapApp(
-      bootstrap: bootstrap,
-      platformLabel: 'Windows',
-      windowHost: windowHost,
-    ),
-  );
+  runApp(KonataBootstrapApp(bootstrap: bootstrap, platformLabel: 'Windows', windowHost: windowHost));
 }

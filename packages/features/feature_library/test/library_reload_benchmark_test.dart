@@ -1,7 +1,6 @@
 import 'dart:io';
 
-import 'package:engine_scraping/engine_scraping.dart'
-    show StorageScrapeRepository;
+import 'package:engine_scraping/engine_scraping.dart' show StorageScrapeRepository;
 import 'package:feature_library/feature_library.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_contracts/konata_contracts.dart';
@@ -18,13 +17,7 @@ void main() {
     const c = WorkId.trusted('other');
     for (final id in [a, b, c]) {
       db.library.works.upsert(
-        WorkRecord(
-          id: id,
-          title: id.value,
-          scrapeStatus: id == b
-              ? ScrapeStatus.needsReview
-              : ScrapeStatus.matched,
-        ),
+        WorkRecord(id: id, title: id.value, scrapeStatus: id == b ? ScrapeStatus.needsReview : ScrapeStatus.matched),
       );
     }
     final controller = LibraryController(
@@ -70,10 +63,7 @@ void main() {
     expect(updated.variants, same(results.single.variants));
     expect(controller.allVisibleItems, contains(same(other)));
     expect(controller.reviewWorks.single.logoNegativeMask, 1);
-    expect(
-      controller.reviewWorks.single.logoNegativeUntil?.millisecondsSinceEpoch,
-      2222,
-    );
+    expect(controller.reviewWorks.single.logoNegativeUntil?.millisecondsSinceEpoch, 2222);
     expect(controller.reviewWorks.clear, throwsUnsupportedError);
     expect(controller.allVisibleItems.clear, throwsUnsupportedError);
 
@@ -104,24 +94,15 @@ void main() {
   });
 
   test('另一连接提交后海报墙失效，未提交和回滚不污染当前快照', () async {
-    final parent = Directory('.dart_tool/konata_wall_tests').absolute
-      ..createSync(recursive: true);
+    final parent = Directory('.dart_tool/konata_wall_tests').absolute..createSync(recursive: true);
     final dir = parent.createTempSync('reader_');
     addTearDown(() => dir.deleteSync(recursive: true));
     final root = PortableStorageRootService(overrideRootPath: dir.path);
     final db = await KonataDatabaseBundle.openFromStorageRoot(root);
     addTearDown(db.close);
     const id = WorkId.trusted('other-connection');
-    db.library.works.upsert(
-      const WorkRecord(
-        id: id,
-        title: '已提交',
-        scrapeStatus: ScrapeStatus.matched,
-      ),
-    );
-    final other = LibraryDatabase.openFile(
-      await root.resolveDatabaseFilePath(StoragePathNames.libraryDbFile),
-    );
+    db.library.works.upsert(const WorkRecord(id: id, title: '已提交', scrapeStatus: ScrapeStatus.matched));
+    final other = LibraryDatabase.openFile(await root.resolveDatabaseFilePath(StoragePathNames.libraryDbFile));
     addTearDown(other.close);
     final bus = InMemoryDomainEventBus();
     addTearDown(bus.dispose);
@@ -166,14 +147,7 @@ void main() {
     const c = WorkId.trusted('work-c');
     library.engine.runTransaction((tx) {
       for (final work in [a, b, c]) {
-        library.works.upsertInTx(
-          tx,
-          WorkRecord(
-            id: work,
-            title: work.value,
-            scrapeStatus: ScrapeStatus.matched,
-          ),
-        );
+        library.works.upsertInTx(tx, WorkRecord(id: work, title: work.value, scrapeStatus: ScrapeStatus.matched));
       }
       for (final (work, id, season, number, category) in [
         (a, 'special', 0, 1, EpisodeCategory.main),
@@ -201,10 +175,7 @@ void main() {
         const {EpisodesSchema.table},
       );
     });
-    library.episodes.softDelete(
-      const EpisodeId.trusted('deleted'),
-      deletedAtMs: 50,
-    );
+    library.episodes.softDelete(const EpisodeId.trusted('deleted'), deletedAtMs: 50);
     final full = <String, Set<String>>{};
     for (final e in await repo.getAllEpisodes()) {
       if (e.category == EpisodeCategory.main) {
@@ -216,10 +187,7 @@ void main() {
       'work-b': {'unknown'},
     });
     expect(await repo.getMainEpisodeIdsByWork(), full);
-    library.episodes.softDelete(
-      const EpisodeId.trusted('unknown'),
-      deletedAtMs: 60,
-    );
+    library.episodes.softDelete(const EpisodeId.trusted('unknown'), deletedAtMs: 60);
     expect(await repo.getMainEpisodeIdsByWork(), {
       'work-a': {'special', 'multi'},
     });
@@ -231,9 +199,7 @@ void main() {
     final bus = InMemoryDomainEventBus();
     addTearDown(bus.dispose);
     const id = WorkId.trusted('work-a');
-    db.library.works.upsert(
-      const WorkRecord(id: id, title: '原名', scrapeStatus: ScrapeStatus.matched),
-    );
+    db.library.works.upsert(const WorkRecord(id: id, title: '原名', scrapeStatus: ScrapeStatus.matched));
     final controller = LibraryController(
       databases: db,
       scopedPrefs: ScopedPrefsStore(db.userState),
@@ -300,23 +266,11 @@ void main() {
     library.engine.runTransaction((tx) {
       library.mediaSources.upsertInTx(
         tx,
-        const MediaSourceRecord(
-          id: source,
-          kind: MediaSourceKind.local,
-          label: '本地',
-          location: 'D:/Fixture',
-        ),
+        const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '本地', location: 'D:/Fixture'),
       );
       for (var i = 0; i < works; i++) {
         final work = WorkId.trusted('work-$i');
-        library.works.upsertInTx(
-          tx,
-          WorkRecord(
-            id: work,
-            title: '测试作品 $i',
-            scrapeStatus: ScrapeStatus.matched,
-          ),
-        );
+        library.works.upsertInTx(tx, WorkRecord(id: work, title: '测试作品 $i', scrapeStatus: ScrapeStatus.matched));
         for (var n = 1; n <= episodes; n++) {
           final episode = EpisodeId.trusted('episode-$i-$n');
           library.episodes.upsertInTx(
@@ -331,12 +285,8 @@ void main() {
             ),
           );
           final files = [
-            if (n % 3 == 0)
-              'Series.$i.S01E$n.mkv'
-            else
-              '[VCB-Studio] Series $i [$n][Ma10p_1080p][x265_flac].mkv',
-            if (i.isEven && n == 1)
-              '[SweetSub&UHA-WINGS] Series $i [$n][HEVC 10bit][2160p].mkv',
+            if (n % 3 == 0) 'Series.$i.S01E$n.mkv' else '[VCB-Studio] Series $i [$n][Ma10p_1080p][x265_flac].mkv',
+            if (i.isEven && n == 1) '[SweetSub&UHA-WINGS] Series $i [$n][HEVC 10bit][2160p].mkv',
           ];
           for (final (index, name) in files.indexed) {
             library.mediaVariants.upsertInTx(

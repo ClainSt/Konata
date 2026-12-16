@@ -16,12 +16,7 @@ void main() {
   late FakeVideoRelay relay;
   late PlaybackRecordDao records;
   const work = Work(id: 'current', title: '原作品', bangumiId: 73);
-  const episode = Episode(
-    id: 'ep',
-    workId: 'current',
-    seasonNumber: 1,
-    episodeNumber: 1,
-  );
+  const episode = Episode(id: 'ep', workId: 'current', seasonNumber: 1, episodeNumber: 1);
   const video = MediaVariant(
     id: 'video',
     workId: 'current',
@@ -38,12 +33,7 @@ void main() {
     relay = FakeVideoRelay()..configured = true;
     final repo = h.repository;
     await repo.upsertMediaSource(
-      const MediaSource(
-        id: 'src',
-        kind: MediaSourceKind.local,
-        label: '隔离源',
-        location: 'D:/fixture',
-      ),
+      const MediaSource(id: 'src', kind: MediaSourceKind.local, label: '隔离源', location: 'D:/fixture'),
     );
     await repo.upsertWork(work);
     await repo.upsertEpisode(episode);
@@ -58,35 +48,21 @@ void main() {
       case '调整映射':
         await repo.upsertEpisode(episode.copyWith(episodeNumber: 6));
       case '换视频':
-        await repo.upsertMediaVariant(
-          video.copyWith(relativePath: '另一部/01.mkv'),
-        );
+        await repo.upsertMediaVariant(video.copyWith(relativePath: '另一部/01.mkv'));
       case '切换源':
         await repo.upsertMediaSource(
-          const MediaSource(
-            id: 'src',
-            kind: MediaSourceKind.local,
-            label: '测试',
-            location: 'D:/new',
-          ),
+          const MediaSource(id: 'src', kind: MediaSourceKind.local, label: '测试', location: 'D:/new'),
         );
       case '转移归属':
         await repo.upsertWork(const Work(id: 'other', title: '另一部'));
-        await repo.upsertMediaVariant(
-          video.copyWith(workId: 'other', clearEpisodeId: true),
-        );
+        await repo.upsertMediaVariant(video.copyWith(workId: 'other', clearEpisodeId: true));
       case '改名':
         await repo.upsertWork(work.copyWith(title: '新名称'));
     }
   }
 
   DetailExternalVideoService service({Future<void> Function()? prepare}) =>
-      DetailExternalVideoService(
-        databases: h.databases,
-        gateway: relay,
-        events: h.domainEventBus,
-        prepare: prepare,
-      );
+      DetailExternalVideoService(databases: h.databases, gateway: relay, events: h.domainEventBus, prepare: prepare);
   for (final mode in ['删除作品', '调整映射', '换视频', '切换源', '转移归属', '改名']) {
     test('外部接力准备期间$mode', () async {
       final result = await service(
@@ -96,17 +72,10 @@ void main() {
       expect(relay.calls, mode == '改名' ? 1 : 0);
     });
     test('外部接力播放期间$mode', () async {
-      final result = await service().launch(
-        workId: _work,
-        episodeId: _ep,
-        variantId: _video,
-      );
+      final result = await service().launch(workId: _work, episodeId: _ep, variantId: _video);
       expect(result.launched, isTrue);
       await relay.progress!(42, 500, isFinal: false);
-      expect(
-        records.findLatestByEpisode(_ep, workId: _work)?.positionSeconds,
-        42,
-      );
+      expect(records.findLatestByEpisode(_ep, workId: _work)?.positionSeconds, 42);
       await change(mode);
       await relay.progress!(498, 500, isFinal: true);
       final latest = records.findLatestByEpisode(_ep, workId: _work);
@@ -136,16 +105,8 @@ void main() {
       await service().launch(workId: _work, episodeId: _ep, variantId: _video);
       expect(relay.start, 0);
       await relay.progress!(44, 500, isFinal: true);
-      expect(
-        records.findLatestByEpisode(_ep, workId: _work)?.positionSeconds,
-        44,
-      );
-      expect(
-        records
-            .findLatestByEpisode(sameEpisode ? _ep : old, workId: owner)
-            ?.positionSeconds,
-        123,
-      );
+      expect(records.findLatestByEpisode(_ep, workId: _work)?.positionSeconds, 44);
+      expect(records.findLatestByEpisode(sameEpisode ? _ep : old, workId: owner)?.positionSeconds, 123);
     });
   }
 
@@ -159,10 +120,7 @@ void main() {
         expect(records.findLatestByEpisode(_ep), isNull);
       };
       await service().launch(workId: _work, episodeId: _ep, variantId: _video);
-      expect(
-        records.findLatestByEpisode(_ep)?.positionSeconds,
-        success ? 81 : null,
-      );
+      expect(records.findLatestByEpisode(_ep)?.positionSeconds, success ? 81 : null);
     });
   }
   test('第二次启动失败不打断原播放器的回报，后续启动成功后才忽略旧进度', () async {
@@ -180,11 +138,7 @@ void main() {
   });
   test('外部接力失败后的迟到回调无效', () async {
     relay.succeeds = false;
-    final result = await service().launch(
-      workId: _work,
-      episodeId: _ep,
-      variantId: _video,
-    );
+    final result = await service().launch(workId: _work, episodeId: _ep, variantId: _video);
     expect(result.launched, isFalse);
     await relay.progress!(498, 500, isFinal: true);
     expect(records.findLatestByEpisode(_ep), isNull);

@@ -36,9 +36,7 @@ class WorkDetailTopBar extends StatelessWidget {
     final bg = forceLightChrome
         ? KonataTheme.cinemaObsidian.withValues(alpha: 0.42)
         : p.surface.withValues(alpha: 0.78);
-    final border = forceLightChrome
-        ? KonataTheme.overlayWhiteBorderStrong
-        : p.hairline;
+    final border = forceLightChrome ? KonataTheme.overlayWhiteBorderStrong : p.hairline;
 
     final desktopControls = showDesktopChrome
         ? KonataDesktopWindowChromeScope.buildWindowControls(
@@ -71,17 +69,9 @@ class WorkDetailTopBar extends StatelessWidget {
             ),
           ),
         ),
-        Expanded(
-          child: KonataDesktopWindowChromeScope.wrapDragToMove(
-            context,
-            child: const SizedBox(height: 40),
-          ),
-        ),
+        Expanded(child: KonataDesktopWindowChromeScope.wrapDragToMove(context, child: const SizedBox(height: 40))),
         ?trailing,
-        if (desktopControls != null) ...[
-          if (trailing != null) const SizedBox(width: 8),
-          desktopControls,
-        ],
+        if (desktopControls != null) ...[if (trailing != null) const SizedBox(width: 8), desktopControls],
       ],
     );
   }
@@ -122,33 +112,22 @@ class MissingWorkFallbackView extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                isError
-                    ? Icons.error_outline_rounded
-                    : Icons.auto_stories_outlined,
+                isError ? Icons.error_outline_rounded : Icons.auto_stories_outlined,
                 size: 48,
                 color: isError ? p.danger : p.textMuted,
               ),
               const SizedBox(height: 14),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: KonataTheme.h2Style(p),
-              ),
+              Text(title, textAlign: TextAlign.center, style: KonataTheme.h2Style(p)),
               const SizedBox(height: 8),
               Text(
                 subtitle,
                 textAlign: TextAlign.center,
-                style: KonataTheme.captionStyle(p).copyWith(
-                  color: p.textSecondary,
-                  fontSize: KonataTheme.fontSizeBodySm,
-                ),
+                style: KonataTheme.captionStyle(
+                  p,
+                ).copyWith(color: p.textSecondary, fontSize: KonataTheme.fontSizeBodySm),
               ),
               const SizedBox(height: 22),
-              KonataPillButton.primary(
-                label: '返回媒体库',
-                icon: Icons.arrow_back_rounded,
-                onPressed: onReturnToLibrary,
-              ),
+              KonataPillButton.primary(label: '返回媒体库', icon: Icons.arrow_back_rounded, onPressed: onReturnToLibrary),
             ],
           ),
         ),
@@ -158,12 +137,7 @@ class MissingWorkFallbackView extends StatelessWidget {
 }
 
 /// 宽舞台的真实暗幕快照；未稳定时前景不能借这份渐变。
-typedef DetailWideScrimPlan = ({
-  BoxDecoration corner,
-  BoxDecoration drawer,
-  bool settled,
-  bool Function() isCurrent,
-});
+typedef DetailWideScrimPlan = ({BoxDecoration corner, BoxDecoration drawer, bool settled, bool Function() isCurrent});
 
 /// 宽舞台原有定向角暗幕，供背景和已确认的单按钮材质共享。
 BoxDecoration detailWideCornerScrim() => BoxDecoration(
@@ -256,9 +230,7 @@ class DetailWideBackdropStage extends StatelessWidget {
     KonataManagedImageSceneFrameBuilder? sceneFrameBuilder,
   }) {
     final trimmedFallback = fallbackPosterPath.trim();
-    final primaryOwner = (backdropOwnerWorkId?.trim().isNotEmpty ?? false)
-        ? backdropOwnerWorkId!.trim()
-        : workId;
+    final primaryOwner = (backdropOwnerWorkId?.trim().isNotEmpty ?? false) ? backdropOwnerWorkId!.trim() : workId;
     return DetailManagedImage(
       bgPath,
       loader: imageLoader,
@@ -270,8 +242,7 @@ class DetailWideBackdropStage extends StatelessWidget {
       imageSize: TmdbImageSize.original,
       fit: BoxFit.cover,
       alignment: Alignment.center,
-      errorBuilder: (_, _, _) =>
-          trimmedFallback.isNotEmpty && trimmedFallback != bgPath
+      errorBuilder: (_, _, _) => trimmedFallback.isNotEmpty && trimmedFallback != bgPath
           ? _BlurredPosterBackdrop(
               posterPath: trimmedFallback,
               workId: workId,
@@ -285,11 +256,8 @@ class DetailWideBackdropStage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-
     // 只有见证路径不能保留独立背景栅格，默认布局仍保原边界。
-    Widget retainWhenUnobserved(Widget child) => paintedFrameFeed == null
-        ? RepaintBoundary(child: child)
-        : child;
+    Widget retainWhenUnobserved(Widget child) => paintedFrameFeed == null ? RepaintBoundary(child: child) : child;
 
     return retainWhenUnobserved(
       Stack(
@@ -324,17 +292,11 @@ class DetailWideBackdropStage extends StatelessWidget {
           IgnorePointer(
             child: scrimPlan == null
                 ? AnimatedContainer(
-                    duration: KonataTheme.motionDuration(
-                      context,
-                      KonataTheme.motionNormal,
-                    ),
+                    duration: KonataTheme.motionDuration(context, KonataTheme.motionNormal),
                     curve: KonataTheme.interactionCurve,
                     decoration: detailWideDrawerScrim(isDrawerExpanded),
                   )
-                : DecoratedBox(
-                    key: const ValueKey<String>('detail_wide_drawer_scrim'),
-                    decoration: scrimPlan!.drawer,
-                  ),
+                : DecoratedBox(key: const ValueKey<String>('detail_wide_drawer_scrim'), decoration: scrimPlan!.drawer),
           ),
         ],
       ),
@@ -349,26 +311,18 @@ abstract final class DetailPortraitHeroGeometry {
   /// 统一解析竖版原画与海报回退候选。
   static (String, String) artworkPaths(Work work) => (
     (work.portraitBackdropPath ?? '').trim(),
-    (work.posterPath?.trim().isNotEmpty ?? false)
-        ? work.posterPath!.trim()
-        : (work.bangumiPosterPath?.trim() ?? ''),
+    (work.posterPath?.trim().isNotEmpty ?? false) ? work.posterPath!.trim() : (work.bangumiPosterPath?.trim() ?? ''),
   );
 
   static double heightFor(double width, double height) =>
-      width >= widePortraitWidth
-      ? (height * 0.46).clamp(300.0, 520.0)
-      : (height * 0.48).clamp(290.0, 420.0);
+      width >= widePortraitWidth ? (height * 0.46).clamp(300.0, 520.0) : (height * 0.48).clamp(290.0, 420.0);
 }
 
 /// 流式详情头图当前使用的艺术图槽位。
 enum DetailPortraitHeroKind { landscape, portrait, poster }
 
 /// 当前头图的实际来源，系列横图保留其原作品归属。
-typedef DetailPortraitHeroArtwork = ({
-  DetailPortraitHeroKind kind,
-  String path,
-  String ownerWorkId,
-});
+typedef DetailPortraitHeroArtwork = ({DetailPortraitHeroKind kind, String path, String ownerWorkId});
 
 /// 流式详情页的单一头图表面，由实际上屏的艺术图决定构图。
 class DetailPortraitHeroHeader extends StatelessWidget {
@@ -405,8 +359,7 @@ class DetailPortraitHeroHeader extends StatelessWidget {
         key: ValueKey<String>(switch (stage.kind) {
           DetailPortraitHeroKind.landscape => 'detail_portrait_hero_landscape',
           DetailPortraitHeroKind.portrait => 'detail_portrait_hero_artwork',
-          DetailPortraitHeroKind.poster =>
-            'detail_portrait_hero_poster_fallback',
+          DetailPortraitHeroKind.poster => 'detail_portrait_hero_poster_fallback',
         }),
         loader: imageLoader,
         owner: stage.ownerWorkId,
@@ -477,9 +430,7 @@ class DetailPortraitHeroHeader extends StatelessWidget {
                   end: Alignment.bottomCenter,
                   stops: const [0, 0.16],
                   colors: [
-                    KonataTheme.cinemaObsidian.withValues(
-                      alpha: poster ? 0.36 : 0.34,
-                    ),
+                    KonataTheme.cinemaObsidian.withValues(alpha: poster ? 0.36 : 0.34),
                     const Color(0x00000000),
                   ],
                 ),
@@ -527,8 +478,7 @@ class _BlurredPosterBackdrop extends StatelessWidget {
                 artwork: ManagedArtwork.poster,
                 decodeWidth: 480,
                 fit: BoxFit.cover,
-                errorBuilder: (_, _, _) =>
-                    const ColoredBox(color: KonataTheme.cinemaObsidian),
+                errorBuilder: (_, _, _) => const ColoredBox(color: KonataTheme.cinemaObsidian),
               ),
             ),
             ColoredBox(color: scrimColor),

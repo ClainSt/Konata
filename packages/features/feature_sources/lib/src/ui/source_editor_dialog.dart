@@ -8,10 +8,7 @@ import '../state/sources_controller.dart';
 import 'cloud_account_signin_dialog.dart';
 
 /// 打开新建或编辑媒体源毛玻璃弹窗；保存成功时返回落库后的 `MediaSource` 实例。
-Future<MediaSource?> showSourceEditorDialog(
-  BuildContext context, {
-  MediaSource? existingSource,
-}) {
+Future<MediaSource?> showSourceEditorDialog(BuildContext context, {MediaSource? existingSource}) {
   return showKonataGlassDialog<MediaSource>(
     context: context,
     builder: (_) => _SourceEditorDialog(existingSource: existingSource),
@@ -24,8 +21,7 @@ class _SourceEditorDialog extends ConsumerStatefulWidget {
   final MediaSource? existingSource;
 
   @override
-  ConsumerState<_SourceEditorDialog> createState() =>
-      _SourceEditorDialogState();
+  ConsumerState<_SourceEditorDialog> createState() => _SourceEditorDialogState();
 }
 
 class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
@@ -58,10 +54,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
       _authorizing = true;
     });
     try {
-      final location = await showCloudAccountSignInDialog(
-        context,
-        create(widget.existingSource?.location),
-      );
+      final location = await showCloudAccountSignInDialog(context, create(widget.existingSource?.location));
       if (!mounted || location == null) return;
       setState(() {
         if (widget.existingSource == null) {
@@ -99,9 +92,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
       if (!mounted) return;
       final boundCount = sources
           .where(
-            (source) =>
-                source.kind == MediaSourceKind.cloudDrive &&
-                Uri.tryParse(source.location)?.host == account,
+            (source) => source.kind == MediaSourceKind.cloudDrive && Uri.tryParse(source.location)?.host == account,
           )
           .length;
       final confirmed = await showKonataGlassDialog<bool>(
@@ -110,14 +101,8 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
           title: '解除账号授权？',
           width: 440,
           actions: [
-            KonataPillButton.ghost(
-              label: '取消',
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-            ),
-            KonataPillButton.danger(
-              label: '确认解除授权',
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-            ),
+            KonataPillButton.ghost(label: '取消', onPressed: () => Navigator.of(dialogContext).pop(false)),
+            KonataPillButton.danger(label: '确认解除授权', onPressed: () => Navigator.of(dialogContext).pop(true)),
           ],
           child: Text(
             boundCount == 0
@@ -159,9 +144,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
     _locationCtrl = TextEditingController(text: src?.location ?? '');
     _usernameCtrl = TextEditingController(text: src?.username ?? '');
     _passwordCtrl = TextEditingController();
-    if (src != null &&
-        src.kind != MediaSourceKind.local &&
-        src.kind != MediaSourceKind.cloudDrive) {
+    if (src != null && src.kind != MediaSourceKind.local && src.kind != MediaSourceKind.cloudDrive) {
       _loadingSavedPassword = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _loadSavedPasswordFlag(src.id);
@@ -173,9 +156,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
     if (!mounted) return;
     setState(() => _loadingSavedPassword = true);
     try {
-      final pwd = await ref
-          .read(sourcesControllerProvider)
-          .readSavedPassword(sourceId);
+      final pwd = await ref.read(sourcesControllerProvider).readSavedPassword(sourceId);
       if (!mounted) return;
       setState(() {
         _hasSavedPassword = pwd != null && pwd.isNotEmpty;
@@ -226,11 +207,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
     try {
       final picker = ref.read(featureSourcesDependenciesProvider).filePicker;
       final picked = await picker.pickDirectory(dialogTitle: '选择本地动画媒体目录');
-      if (!mounted ||
-          _saving ||
-          _kind != MediaSourceKind.local ||
-          picked == null ||
-          picked.trim().isEmpty) {
+      if (!mounted || _saving || _kind != MediaSourceKind.local || picked == null || picked.trim().isEmpty) {
         return;
       }
       _connectionRevision++;
@@ -258,9 +235,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
       setState(() {
         _testResult = SourceTestResult(
           success: false,
-          message: _loadingSavedPassword
-              ? '正在读取已存密码，请稍后重试'
-              : '请重新输入密码或明确清除后再测试连通',
+          message: _loadingSavedPassword ? '正在读取已存密码，请稍后重试' : '请重新输入密码或明确清除后再测试连通',
         );
         _formError = null;
       });
@@ -347,14 +322,10 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
     final isCloud = _kind == MediaSourceKind.cloudDrive;
     final deps = ref.watch(featureSourcesDependenciesProvider);
     final accountLoader = deps.listCloudAccountLocations;
-    final lockedCloud =
-        widget.existingSource?.kind == MediaSourceKind.cloudDrive;
+    final lockedCloud = widget.existingSource?.kind == MediaSourceKind.cloudDrive;
     final allowCloud = (accountLoader != null && !isEdit) || lockedCloud;
     void changeKind(MediaSourceKind next) {
-      if (_saving ||
-          _testing ||
-          lockedCloud ||
-          (isEdit && next == MediaSourceKind.cloudDrive)) {
+      if (_saving || _testing || lockedCloud || (isEdit && next == MediaSourceKind.cloudDrive)) {
         return;
       }
       setState(() {
@@ -382,13 +353,8 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
     final dialog = KonataGlassDialog(
       width: 484,
       title: isEdit ? '编辑媒体源' : '添加媒体源',
-      onClose: (_saving || _testing)
-          ? () {}
-          : () => Navigator.of(context).pop(),
-      actionsLeading:
-          isCloud &&
-              ref.watch(featureSourcesDependenciesProvider).createCloudSignIn !=
-                  null
+      onClose: (_saving || _testing) ? () {} : () => Navigator.of(context).pop(),
+      actionsLeading: isCloud && ref.watch(featureSourcesDependenciesProvider).createCloudSignIn != null
           ? KonataPillButton.secondary(
               label: '登录账号',
               compact: true,
@@ -404,9 +370,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
         KonataPillButton.ghost(
           label: '取消',
           compact: true,
-          onPressed: (_saving || _testing)
-              ? null
-              : () => Navigator.of(context).pop(),
+          onPressed: (_saving || _testing) ? null : () => Navigator.of(context).pop(),
         ),
         KonataPillButton.primary(
           label: _saving ? '保存中...' : '保存',
@@ -427,22 +391,10 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                   value: _kind,
                   enabled: !_saving && !_testing && !lockedCloud,
                   options: const [
-                    KonataDropdownOption(
-                      value: MediaSourceKind.local,
-                      label: '本地目录',
-                    ),
-                    KonataDropdownOption(
-                      value: MediaSourceKind.webdav,
-                      label: 'WebDAV',
-                    ),
-                    KonataDropdownOption(
-                      value: MediaSourceKind.smb,
-                      label: 'SMB 共享',
-                    ),
-                    KonataDropdownOption(
-                      value: MediaSourceKind.cloudDrive,
-                      label: '光鸭云盘（实验性）',
-                    ),
+                    KonataDropdownOption(value: MediaSourceKind.local, label: '本地目录'),
+                    KonataDropdownOption(value: MediaSourceKind.webdav, label: 'WebDAV'),
+                    KonataDropdownOption(value: MediaSourceKind.smb, label: 'SMB 共享'),
+                    KonataDropdownOption(value: MediaSourceKind.cloudDrive, label: '光鸭云盘（实验性）'),
                   ],
                   onChanged: changeKind,
                 )
@@ -451,21 +403,9 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                   selected: _kind,
                   expand: true,
                   options: const [
-                    KonataSegmentOption(
-                      value: MediaSourceKind.local,
-                      label: '本地目录',
-                      icon: Icons.folder_outlined,
-                    ),
-                    KonataSegmentOption(
-                      value: MediaSourceKind.webdav,
-                      label: 'WebDAV',
-                      icon: Icons.cloud_outlined,
-                    ),
-                    KonataSegmentOption(
-                      value: MediaSourceKind.smb,
-                      label: 'SMB 共享',
-                      icon: Icons.dns_outlined,
-                    ),
+                    KonataSegmentOption(value: MediaSourceKind.local, label: '本地目录', icon: Icons.folder_outlined),
+                    KonataSegmentOption(value: MediaSourceKind.webdav, label: 'WebDAV', icon: Icons.cloud_outlined),
+                    KonataSegmentOption(value: MediaSourceKind.smb, label: 'SMB 共享', icon: Icons.dns_outlined),
                   ],
                   onChanged: changeKind,
                 ),
@@ -488,32 +428,17 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                       if (lockedCloud)
                         Text('已绑定云盘媒体源：${widget.existingSource!.label}')
                       else
-                        FutureBuilder<
-                          List<({String location, String? maskedPhone})>
-                        >(
+                        FutureBuilder<List<({String location, String? maskedPhone})>>(
                           future: _cloudAccounts,
                           builder: (context, snapshot) {
-                            if (snapshot.connectionState ==
-                                ConnectionState.waiting) {
+                            if (snapshot.connectionState == ConnectionState.waiting) {
                               return const Text('正在读取本机授权状态…');
                             }
-                            final locations =
-                                snapshot.data ??
-                                const <
-                                  ({String location, String? maskedPhone})
-                                >[];
+                            final locations = snapshot.data ?? const <({String location, String? maskedPhone})>[];
                             if (locations.isEmpty) {
-                              return Text(
-                                snapshot.hasError
-                                    ? '读取本机授权失败，请检查安全存储'
-                                    : '本机尚无已授权光鸭账号，请先完成客户端授权',
-                              );
+                              return Text(snapshot.hasError ? '读取本机授权失败，请检查安全存储' : '本机尚无已授权光鸭账号，请先完成客户端授权');
                             }
-                            final selected =
-                                locations.any(
-                                  (account) =>
-                                      account.location == _locationCtrl.text,
-                                )
+                            final selected = locations.any((account) => account.location == _locationCtrl.text)
                                 ? _locationCtrl.text
                                 : null;
                             return Row(
@@ -538,18 +463,14 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                                     }),
                                   ),
                                 ),
-                                if (deps.removeCloudAccountLocation !=
-                                    null) ...[
+                                if (deps.removeCloudAccountLocation != null) ...[
                                   const SizedBox(width: 8),
                                   KonataPillButton.secondary(
-                                    key: const ValueKey(
-                                      'source_remove_cloud_account',
-                                    ),
+                                    key: const ValueKey('source_remove_cloud_account'),
                                     label: '解除授权',
                                     icon: Icons.delete_outline_rounded,
                                     compact: true,
-                                    onPressed:
-                                        _saving || _testing || selected == null
+                                    onPressed: _saving || _testing || selected == null
                                         ? null
                                         : () => _removeCloudAccount(selected),
                                   ),
@@ -574,18 +495,12 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                               },
                               hintText: switch (_kind) {
                                 MediaSourceKind.local =>
-                                  KonataAdaptiveTokens.isAndroid
-                                      ? '/storage/emulated/0/Anime'
-                                      : r'D:\Anime',
-                                MediaSourceKind.webdav =>
-                                  KonataNetworkConfig.defaultWebDavHint,
-                                MediaSourceKind.smb =>
-                                  'smb://192.168.1.2/Anime',
+                                  KonataAdaptiveTokens.isAndroid ? '/storage/emulated/0/Anime' : r'D:\Anime',
+                                MediaSourceKind.webdav => KonataNetworkConfig.defaultWebDavHint,
+                                MediaSourceKind.smb => 'smb://192.168.1.2/Anime',
                                 MediaSourceKind.cloudDrive => '由云盘登录生成',
                               },
-                              prefixIcon: isRemote
-                                  ? Icons.link_rounded
-                                  : Icons.folder_open_rounded,
+                              prefixIcon: isRemote ? Icons.link_rounded : Icons.folder_open_rounded,
                             ),
                           ),
                           if (!isRemote) ...[
@@ -595,9 +510,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                               child: KonataPillButton.secondary(
                                 label: '浏览',
                                 icon: Icons.folder_open_rounded,
-                                onPressed: _testing
-                                    ? null
-                                    : _pickLocalDirectory,
+                                onPressed: _testing ? null : _pickLocalDirectory,
                               ),
                             ),
                           ],
@@ -609,9 +522,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                         controller: _usernameCtrl,
                         onChanged: _connectionChanged,
                         label: '用户名（可选）',
-                        hintText: _kind == MediaSourceKind.smb
-                            ? '匿名共享可留空或填 guest'
-                            : '账号名',
+                        hintText: _kind == MediaSourceKind.smb ? '匿名共享可留空或填 guest' : '账号名',
                         prefixIcon: Icons.person_outline_rounded,
                       ),
                       const SizedBox(height: 12),
@@ -628,9 +539,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                                 ? '密码（读取失败，留空保持原记录）'
                                 : _loadingSavedPassword
                                 ? '密码（正在读取本机凭据）'
-                                : (_hasSavedPassword
-                                      ? '密码（已加密存储，留空保持不变）'
-                                      : '密码（安全加密存储）'),
+                                : (_hasSavedPassword ? '密码（已加密存储，留空保持不变）' : '密码（安全加密存储）'),
                             prefixIcon: Icons.lock_outline_rounded,
                             onChanged: (v) {
                               _connectionChanged(v);
@@ -643,24 +552,17 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                       ),
                       if (isEdit && _passwordUnreadable) ...[
                         const SizedBox(height: 8),
-                        const _StatusCallout(
-                          isSuccess: false,
-                          text: '无法读取已存密码。留空保留原记录，重新输入可恢复。',
-                        ),
+                        const _StatusCallout(isSuccess: false, text: '无法读取已存密码。留空保留原记录，重新输入可恢复。'),
                         const SizedBox(height: 6),
                         KonataPillButton.ghost(
                           label: '重新读取密码',
                           compact: true,
-                          onPressed:
-                              (_saving || _testing || _loadingSavedPassword)
+                          onPressed: (_saving || _testing || _loadingSavedPassword)
                               ? null
-                              : () => _loadSavedPasswordFlag(
-                                  widget.existingSource!.id,
-                                ),
+                              : () => _loadSavedPasswordFlag(widget.existingSource!.id),
                         ),
                       ],
-                      if (isEdit &&
-                          (_hasSavedPassword || _passwordUnreadable)) ...[
+                      if (isEdit && (_hasSavedPassword || _passwordUnreadable)) ...[
                         const SizedBox(height: 6),
                         MouseRegion(
                           cursor: SystemMouseCursors.click,
@@ -673,8 +575,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                                 children: [
                                   Checkbox(
                                     value: _clearPassword,
-                                    onChanged: (v) =>
-                                        _setClearPassword(v ?? false),
+                                    onChanged: (v) => _setClearPassword(v ?? false),
                                     visualDensity: VisualDensity.compact,
                                   ),
                                   const SizedBox(width: 4),
@@ -683,10 +584,7 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                                       '清除已存储的登录密码',
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: p.textSecondary,
-                                        fontSize: KonataTheme.fontSizeBodyXs,
-                                      ),
+                                      style: TextStyle(color: p.textSecondary, fontSize: KonataTheme.fontSizeBodyXs),
                                     ),
                                   ),
                                 ],
@@ -706,28 +604,20 @@ class _SourceEditorDialogState extends ConsumerState<_SourceEditorDialog> {
                             height: 14,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                p.progressFill,
-                              ),
+                              valueColor: AlwaysStoppedAnimation<Color>(p.progressFill),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Text(
                             '正在检测媒体源连通性…',
-                            style: TextStyle(
-                              fontSize: KonataTheme.fontSizeBodyXs,
-                              color: p.textSecondary,
-                            ),
+                            style: TextStyle(fontSize: KonataTheme.fontSizeBodyXs, color: p.textSecondary),
                           ),
                         ],
                       ),
                     ],
                     if (_testResult != null) ...[
                       const SizedBox(height: 12),
-                      _StatusCallout(
-                        isSuccess: _testResult!.success,
-                        text: _testResult!.message,
-                      ),
+                      _StatusCallout(isSuccess: _testResult!.success, text: _testResult!.message),
                     ],
                     if (_formError != null) ...[
                       const SizedBox(height: 12),
@@ -772,22 +662,12 @@ class _StatusCallout extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            isSuccess
-                ? Icons.check_circle_outline_rounded
-                : Icons.error_outline_rounded,
-            size: 16,
-            color: badge.fg,
-          ),
+          Icon(isSuccess ? Icons.check_circle_outline_rounded : Icons.error_outline_rounded, size: 16, color: badge.fg),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               text,
-              style: TextStyle(
-                fontSize: KonataTheme.fontSizeBodyXs,
-                color: badge.fg,
-                height: 1.4,
-              ),
+              style: TextStyle(fontSize: KonataTheme.fontSizeBodyXs, color: badge.fg, height: 1.4),
             ),
           ),
         ],

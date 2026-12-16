@@ -3,8 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
-import '../data/data.dart';
-import '../state/state.dart';
+import '../data/audio_playback_models.dart';
+import '../data/smart_cover_alignment.dart';
+import '../state/audio_playback_controller.dart';
 import 'audio_aurora_backdrop.dart';
 import 'audio_lyrics_slot.dart';
 import 'immersive_audio_queue_and_safety.dart';
@@ -68,11 +69,7 @@ class AudioLyricsSlotPane extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                Icons.music_note_rounded,
-                size: compact ? 30 : 38,
-                color: Colors.white.withValues(alpha: 0.42),
-              ),
+              Icon(Icons.music_note_rounded, size: compact ? 30 : 38, color: Colors.white.withValues(alpha: 0.42)),
               const SizedBox(height: 12),
               Text(
                 current?.title ?? '等待音频曲目装填',
@@ -85,8 +82,7 @@ class AudioLyricsSlotPane extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              if (current != null &&
-                  (current.artist.isNotEmpty || current.album.isNotEmpty)) ...[
+              if (current != null && (current.artist.isNotEmpty || current.album.isNotEmpty)) ...[
                 const SizedBox(height: 6),
                 Text(
                   [
@@ -96,20 +92,14 @@ class AudioLyricsSlotPane extends StatelessWidget {
                   textAlign: TextAlign.center,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.60),
-                    fontSize: compact ? 12.5 : 13.5,
-                  ),
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.60), fontSize: compact ? 12.5 : 13.5),
                 ),
               ],
               const SizedBox(height: 14),
               Text(
                 '当前处于纯音频独立舞台（未接入实时歌词视图插件）',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.42),
-                  fontSize: 12,
-                ),
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.42), fontSize: 12),
               ),
             ],
           ),
@@ -153,10 +143,7 @@ class DesktopAudioDualStage extends StatelessWidget {
         final hPad = (constraints.maxWidth * 0.038).clamp(24.0, 52.0);
         final coverWidth = (constraints.maxWidth - hPad * 2 - hGap) * .46;
         final coverHeight = math.max(0.0, constraints.maxHeight - 20) / 1.24;
-        final fittedCoverSize = math.max(
-          0.0,
-          math.min(460.0, math.min(coverWidth, coverHeight)),
-        );
+        final fittedCoverSize = math.max(0.0, math.min(460.0, math.min(coverWidth, coverHeight)));
         final coverSize = fittedCoverSize * _stageCoverScale;
         final reflectionH = coverSize * .24;
         return Padding(
@@ -198,17 +185,13 @@ class DesktopAudioDualStage extends StatelessWidget {
                         switchOutCurve: Curves.easeInCubic,
                         child: rightTab == AudioStageRightTab.lyrics
                             ? AudioLyricsSlotPane(
-                                key: const ValueKey(
-                                  'audio_desktop_lyrics_stage',
-                                ),
+                                key: const ValueKey('audio_desktop_lyrics_stage'),
                                 controller: controller,
                                 snapshot: snapshot,
                                 lyricsViewportBuilder: lyricsViewportBuilder,
                               )
                             : AudioQueueListView(
-                                key: const ValueKey(
-                                  'audio_desktop_queue_stage',
-                                ),
+                                key: const ValueKey('audio_desktop_queue_stage'),
                                 controller: controller,
                                 snapshot: snapshot,
                               ),
@@ -269,10 +252,7 @@ class PortraitPhoneAudioStage extends StatelessWidget {
           0.0,
           math.min(
             isTabletPortrait ? 460.0 : 380.0,
-            math.min(
-              constraints.maxWidth - pad * 2,
-              (constraints.maxHeight - 16) / 1.2,
-            ),
+            math.min(constraints.maxWidth - pad * 2, (constraints.maxHeight - 16) / 1.2),
           ),
         );
         final coverSize = fittedCoverSize * _stageCoverScale;
@@ -284,10 +264,7 @@ class PortraitPhoneAudioStage extends StatelessWidget {
           child: showingLyrics
               ? Padding(
                   key: const ValueKey('portrait_lyrics'),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: isTabletPortrait ? 44 : 18,
-                    vertical: 4,
-                  ),
+                  padding: EdgeInsets.symmetric(horizontal: isTabletPortrait ? 44 : 18, vertical: 4),
                   child: AudioLyricsSlotPane(
                     controller: controller,
                     snapshot: snapshot,
@@ -303,10 +280,7 @@ class PortraitPhoneAudioStage extends StatelessWidget {
                   child: Center(
                     child: SingleChildScrollView(
                       child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: isTabletPortrait ? 48 : 24,
-                          vertical: 8,
-                        ),
+                        padding: EdgeInsets.symmetric(horizontal: isTabletPortrait ? 48 : 24, vertical: 8),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -357,10 +331,7 @@ class AudioTrackHeading extends StatelessWidget {
               ),
               child: KonataTooltip(
                 message: title,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 constraints: const BoxConstraints(maxWidth: 420),
                 textStyle: theme.textTheme.bodyMedium?.copyWith(
                   color: KonataTheme.tooltipTextColor(context.palette),
@@ -371,9 +342,7 @@ class AudioTrackHeading extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: KonataTheme.tooltipSurface(context.palette),
                   borderRadius: KonataTheme.borderRadiusSm,
-                  border: Border.all(
-                    color: KonataTheme.tooltipBorder(context.palette),
-                  ),
+                  border: Border.all(color: KonataTheme.tooltipBorder(context.palette)),
                   boxShadow: [
                     BoxShadow(
                       color: KonataTheme.tooltipShadow(context.palette),

@@ -80,12 +80,7 @@ class _RegisteredStreamSession {
         try {
           await cancel();
         } catch (error, stack) {
-          developer.log(
-            '撤销传输租约失败',
-            name: 'konata.local_stream_bridge',
-            error: error,
-            stackTrace: stack,
-          );
+          developer.log('撤销传输租约失败', name: 'konata.local_stream_bridge', error: error, stackTrace: stack);
         }
       }),
     );
@@ -106,13 +101,10 @@ class _RegisteredStreamSession {
 /// 并在下游中断请求时即时取消上游流；同时将远程外挂字幕原子落盘至便携临时缓存目录。
 class LocalStreamBridge implements LocalStreamBridgePort {
   /// 创建流网桥实例。
-  LocalStreamBridge({
-    StorageRootPort? storageRoot,
-    Duration? idleTimeout,
-    Duration? reaperInterval,
-  }) : _storageRoot = storageRoot ?? const PortableStorageRootService(),
-       _idleTimeout = idleTimeout ?? StreamBridgeConfig.sessionIdleTimeout,
-       _reaperInterval = reaperInterval ?? StreamBridgeConfig.reaperInterval;
+  LocalStreamBridge({StorageRootPort? storageRoot, Duration? idleTimeout, Duration? reaperInterval})
+    : _storageRoot = storageRoot ?? const PortableStorageRootService(),
+      _idleTimeout = idleTimeout ?? StreamBridgeConfig.sessionIdleTimeout,
+      _reaperInterval = reaperInterval ?? StreamBridgeConfig.reaperInterval;
 
   final StorageRootPort _storageRoot;
   final _subtitleTransfers = _SubtitleTransfers();
@@ -122,26 +114,19 @@ class LocalStreamBridge implements LocalStreamBridgePort {
   HttpServer? _server;
   Future<HttpServer>? _starting;
   Timer? _reaperTimer;
-  final Map<String, _RegisteredStreamSession> _sessions =
-      <String, _RegisteredStreamSession>{};
-  final Map<String, _VirtualAlbumDirectorySession> _albumSessions =
-      <String, _VirtualAlbumDirectorySession>{};
+  final Map<String, _RegisteredStreamSession> _sessions = <String, _RegisteredStreamSession>{};
+  final Map<String, _VirtualAlbumDirectorySession> _albumSessions = <String, _VirtualAlbumDirectorySession>{};
   final Map<String, String> _recentErrorsByPath = <String, String>{};
   final Map<String, String> _recentErrorsByToken = <String, String>{};
-  final Map<String, SourceAccessProblemKind> _recentKindsByPath =
-      <String, SourceAccessProblemKind>{};
-  final Map<String, SourceAccessProblemKind> _recentKindsByToken =
-      <String, SourceAccessProblemKind>{};
+  final Map<String, SourceAccessProblemKind> _recentKindsByPath = <String, SourceAccessProblemKind>{};
+  final Map<String, SourceAccessProblemKind> _recentKindsByToken = <String, SourceAccessProblemKind>{};
   String _newSessionToken() {
     final random = Random.secure();
     return base64UrlEncode(List<int>.generate(24, (_) => random.nextInt(256)));
   }
 
   void _recordDiagnostic(_RegisteredStreamSession session, Object error) {
-    final classified = SourceAccessErrorClassifier.classify(
-      error,
-      session.sourceKind,
-    );
+    final classified = SourceAccessErrorClassifier.classify(error, session.sourceKind);
     final message = classified.kind == SourceAccessProblemKind.path
         ? '媒体文件不存在或源路径已变更（${session.relativePath}），请前往「媒体源」重新扫描同步'
         : classified.message;
@@ -184,10 +169,7 @@ class LocalStreamBridge implements LocalStreamBridgePort {
   }
 
   @override
-  SourceAccessProblemKind? lastErrorKind({
-    String? token,
-    String? relativePath,
-  }) {
+  SourceAccessProblemKind? lastErrorKind({String? token, String? relativePath}) {
     if (token != null && token.isNotEmpty) {
       final live = _sessions[token]?.lastDiagnosticKind;
       if (live != null) return live;
@@ -219,10 +201,7 @@ class LocalStreamBridge implements LocalStreamBridgePort {
           server.idleTimeout = StreamBridgeConfig.socketIdleTimeout;
           _server = server;
           _starting = null;
-          _reaperTimer ??= Timer.periodic(
-            _reaperInterval,
-            (_) => unawaited(pruneIdleSessions()),
-          );
+          _reaperTimer ??= Timer.periodic(_reaperInterval, (_) => unawaited(pruneIdleSessions()));
           server.listen(_handleRequest);
           return server;
         })
@@ -246,9 +225,7 @@ class LocalStreamBridge implements LocalStreamBridgePort {
     final server = await ensureStarted();
     final token = _newSessionToken();
 
-    final sanitizedLength = (knownLength != null && knownLength > 0)
-        ? knownLength
-        : null;
+    final sanitizedLength = (knownLength != null && knownLength > 0) ? knownLength : null;
     final etagDigest = sha1
         .convert(utf8.encode('$relativePath#${sanitizedLength ?? 0}#$token'))
         .toString()
@@ -279,11 +256,7 @@ class LocalStreamBridge implements LocalStreamBridgePort {
   }
 
   @override
-  Future<bool> prewarmSessionMetadata(
-    String token, {
-    int headBytes = 1024 * 1024,
-    int tailBytes = 512 * 1024,
-  }) async {
+  Future<bool> prewarmSessionMetadata(String token, {int headBytes = 1024 * 1024, int tailBytes = 512 * 1024}) async {
     final session = _sessions[token];
     if (session == null) return false;
     var canceled = false;
@@ -297,11 +270,7 @@ class LocalStreamBridge implements LocalStreamBridgePort {
       }
     };
 
-    Future<bool> drainRange(
-      RemoteWindowReader reader,
-      int start,
-      int endInclusive,
-    ) async {
+    Future<bool> drainRange(RemoteWindowReader reader, int start, int endInclusive) async {
       if (canceled || _sessions[token] != session || endInclusive < start) {
         return false;
       }
@@ -330,10 +299,7 @@ class LocalStreamBridge implements LocalStreamBridgePort {
       session.activeStreams += 1;
       session.lastAccessedAt = DateTime.now();
       final totalLength = await _resolveTotalLength(session);
-      if (canceled ||
-          _sessions[token] != session ||
-          totalLength == null ||
-          totalLength <= 0) {
+      if (canceled || _sessions[token] != session || totalLength == null || totalLength <= 0) {
         return false;
       }
       final reader = session.windowReader ??= RemoteWindowReader(
@@ -345,19 +311,12 @@ class LocalStreamBridge implements LocalStreamBridgePort {
       final headOk = await drainRange(reader, 0, headEnd);
       if (!headOk) return false;
       if (tailBytes > 0 && totalLength > headEnd + 1) {
-        final tailStart = (totalLength - tailBytes).clamp(
-          headEnd + 1,
-          totalLength - 1,
-        );
+        final tailStart = (totalLength - tailBytes).clamp(headEnd + 1, totalLength - 1);
         await drainRange(reader, tailStart, totalLength - 1);
       }
       return !canceled && _sessions[token] == session;
     } catch (error) {
-      developer.log(
-        '静默预热流会话元数据忽略',
-        name: 'konata.local_stream_bridge',
-        error: error,
-      );
+      developer.log('静默预热流会话元数据忽略', name: 'konata.local_stream_bridge', error: error);
       return false;
     } finally {
       session.prewarmCancel = null;
@@ -375,11 +334,7 @@ class LocalStreamBridge implements LocalStreamBridgePort {
       try {
         await session.prewarmCancel!();
       } catch (error) {
-        developer.log(
-          '取消会话预热任务忽略',
-          name: 'konata.local_stream_bridge',
-          error: error,
-        );
+        developer.log('取消会话预热任务忽略', name: 'konata.local_stream_bridge', error: error);
       }
     }
     await session.revokeTransfers();
@@ -387,11 +342,7 @@ class LocalStreamBridge implements LocalStreamBridgePort {
       try {
         await session.gateway.close();
       } catch (error) {
-        developer.log(
-          '释放网关异常已忽略',
-          name: 'konata.local_stream_bridge',
-          error: error,
-        );
+        developer.log('释放网关异常已忽略', name: 'konata.local_stream_bridge', error: error);
       }
     }
   }
@@ -411,10 +362,7 @@ class LocalStreamBridge implements LocalStreamBridgePort {
     for (final token in expiredTokens) {
       await unregisterSession(token);
     }
-    final expiredAlbums = _collectExpiredAlbumTokens(
-      threshold: threshold,
-      current: current,
-    );
+    final expiredAlbums = _collectExpiredAlbumTokens(threshold: threshold, current: current);
     for (final albumToken in expiredAlbums) {
       await unregisterAlbumSession(albumToken);
     }
@@ -423,18 +371,11 @@ class LocalStreamBridge implements LocalStreamBridgePort {
 
   /// 规范化字幕相对路径（统一斜杠与首尾分隔符，作为缓存定位键组成部分）。
   static String canonicalizeSubtitleRelativePath(String rawPath) {
-    return rawPath
-        .replaceAll('\\', '/')
-        .replaceAll(RegExp(r'/+'), '/')
-        .replaceAll(RegExp(r'^/|/$'), '');
+    return rawPath.replaceAll('\\', '/').replaceAll(RegExp(r'/+'), '/').replaceAll(RegExp(r'^/|/$'), '');
   }
 
   /// 构造绑定媒体源、规范路径与源版本验证器的原始字幕缓存定位键。
-  static String buildSubtitleCacheKey({
-    required String sourceId,
-    required String relativePath,
-    String validator = '',
-  }) {
+  static String buildSubtitleCacheKey({required String sourceId, required String relativePath, String validator = ''}) {
     final canonical = canonicalizeSubtitleRelativePath(relativePath);
     return '$sourceId\x00$canonical\x00$validator';
   }
@@ -514,21 +455,14 @@ class LocalStreamBridge implements LocalStreamBridgePort {
   );
 
   /// 在应用便携缓存目录原子写入带字符编码前缀的本地影子分轨清单文件。
-  Future<String> writeLocalShadowCue({
-    required String seedKey,
-    required String normalizedCueText,
-  }) => _writeLocalShadowCueImpl(
-    seedKey: seedKey,
-    normalizedCueText: normalizedCueText,
-  );
+  Future<String> writeLocalShadowCue({required String seedKey, required String normalizedCueText}) =>
+      _writeLocalShadowCueImpl(seedKey: seedKey, normalizedCueText: normalizedCueText);
 
   /// 刷新指定虚拟专辑会话及子流心跳时间，避免空闲回收断流。
-  void touchAlbumSession(String albumToken) =>
-      _touchAlbumSessionImpl(albumToken);
+  void touchAlbumSession(String albumToken) => _touchAlbumSessionImpl(albumToken);
 
   @override
-  Future<void> unregisterAlbumSession(String albumToken) =>
-      _unregisterAlbumSessionImpl(albumToken);
+  Future<void> unregisterAlbumSession(String albumToken) => _unregisterAlbumSessionImpl(albumToken);
 
   Future<int?> _resolveTotalLength(_RegisteredStreamSession session) {
     final cached = session.cachedLength;
@@ -577,11 +511,7 @@ class LocalStreamBridge implements LocalStreamBridgePort {
     await _serveStreamSession(request, response, session);
   }
 
-  Future<void> _serveStreamSession(
-    HttpRequest request,
-    HttpResponse response,
-    _RegisteredStreamSession session,
-  ) async {
+  Future<void> _serveStreamSession(HttpRequest request, HttpResponse response, _RegisteredStreamSession session) async {
     _RegisteredStreamSession? trackedSession;
     try {
       trackedSession = session;
@@ -604,23 +534,15 @@ class LocalStreamBridge implements LocalStreamBridgePort {
       response.bufferOutput = false;
       response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
       response.headers.set(HttpHeaders.etagHeader, session.etag);
-      response.headers.set(
-        HttpHeaders.contentTypeHeader,
-        _guessMimeType(session.fileName),
-      );
-      response.headers.set(
-        'Content-Disposition',
-        "inline; filename*=UTF-8''${Uri.encodeComponent(session.fileName)}",
-      );
+      response.headers.set(HttpHeaders.contentTypeHeader, _guessMimeType(session.fileName));
+      response.headers.set('Content-Disposition', "inline; filename*=UTF-8''${Uri.encodeComponent(session.fileName)}");
       response.headers.set('Cache-Control', 'no-store');
 
       final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
       final ifRangeHeader = request.headers.value(HttpHeaders.ifRangeHeader);
       final allowPartial = _matchesIfRange(ifRangeHeader, session.etag);
 
-      if (allowPartial &&
-          rangeHeader != null &&
-          rangeHeader.trim().isNotEmpty) {
+      if (allowPartial && rangeHeader != null && rangeHeader.trim().isNotEmpty) {
         if (totalLength == null || totalLength <= 0) {
           response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
           await response.close();
@@ -631,19 +553,13 @@ class LocalStreamBridge implements LocalStreamBridgePort {
         final parsedRange = parsed.range;
         if (!parsed.valid || parsedRange == null) {
           response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
-          response.headers.set(
-            HttpHeaders.contentRangeHeader,
-            'bytes */$totalLength',
-          );
+          response.headers.set(HttpHeaders.contentRangeHeader, 'bytes */$totalLength');
           await response.close();
           return;
         }
 
         response.statusCode = HttpStatus.partialContent;
-        response.headers.set(
-          HttpHeaders.contentRangeHeader,
-          parsedRange.toContentRangeHeader(),
-        );
+        response.headers.set(HttpHeaders.contentRangeHeader, parsedRange.toContentRangeHeader());
         response.headers.contentLength = parsedRange.length;
 
         if (request.method == 'HEAD') {
@@ -651,15 +567,11 @@ class LocalStreamBridge implements LocalStreamBridgePort {
           return;
         }
 
-        final stream =
-            (session.windowReader ??= RemoteWindowReader(
-              gateway: session.gateway,
-              relativePath: session.relativePath,
-              totalLength: totalLength,
-            )).read(
-              start: parsedRange.start,
-              endInclusive: parsedRange.endInclusive,
-            );
+        final stream = (session.windowReader ??= RemoteWindowReader(
+          gateway: session.gateway,
+          relativePath: session.relativePath,
+          totalLength: totalLength,
+        )).read(start: parsedRange.start, endInclusive: parsedRange.endInclusive);
         await _streamChunksWithAbort(stream, response, session: session);
         return;
       }
@@ -697,18 +609,11 @@ class LocalStreamBridge implements LocalStreamBridgePort {
         }
         await response.close();
       } catch (closeErr) {
-        developer.log(
-          '回写网桥错误响应忽略',
-          name: 'konata.local_stream_bridge',
-          error: closeErr,
-        );
+        developer.log('回写网桥错误响应忽略', name: 'konata.local_stream_bridge', error: closeErr);
       }
     } finally {
       if (trackedSession != null) {
-        trackedSession.activeStreams = (trackedSession.activeStreams - 1).clamp(
-          0,
-          100000,
-        );
+        trackedSession.activeStreams = (trackedSession.activeStreams - 1).clamp(0, 100000);
         trackedSession.lastAccessedAt = DateTime.now();
       }
     }
@@ -773,11 +678,7 @@ class LocalStreamBridge implements LocalStreamBridgePort {
       try {
         socket.setOption(SocketOption.tcpNoDelay, true);
       } catch (error) {
-        developer.log(
-          '设置套接字低延迟选项忽略',
-          name: 'konata.local_stream_bridge',
-          error: error,
-        );
+        developer.log('设置套接字低延迟选项忽略', name: 'konata.local_stream_bridge', error: error);
       }
       peerSub = socket.listen(
         (_) {},
@@ -785,12 +686,7 @@ class LocalStreamBridge implements LocalStreamBridgePort {
         onError: (_) => markDisconnected(),
         cancelOnError: false,
       );
-      unawaited(
-        socket.done.then(
-          (_) => markDisconnected(),
-          onError: (_) => markDisconnected(),
-        ),
-      );
+      unawaited(socket.done.then((_) => markDisconnected(), onError: (_) => markDisconnected()));
 
       if (!hasFirstChunk) {
         completedNormally = !disconnected.isCompleted;
@@ -810,10 +706,7 @@ class LocalStreamBridge implements LocalStreamBridgePort {
 
       var nextMove = iterator.moveNext();
       while (true) {
-        final hasNext = await Future.any<bool>(<Future<bool>>[
-          nextMove,
-          disconnected.future,
-        ]);
+        final hasNext = await Future.any<bool>(<Future<bool>>[nextMove, disconnected.future]);
         if (!hasNext) {
           completedNormally = !disconnected.isCompleted;
           break;
@@ -840,50 +733,30 @@ class LocalStreamBridge implements LocalStreamBridgePort {
       if (!session.revoked && !disconnected.isCompleted) {
         _recordDiagnostic(session, error);
       }
-      developer.log(
-        '流传输连接异常已记录',
-        name: 'konata.local_stream_bridge',
-        error: error,
-      );
+      developer.log('流传输连接异常已记录', name: 'konata.local_stream_bridge', error: error);
     } on HttpException catch (error) {
       if (detachedSocket == null) rethrow;
       if (!session.revoked && !disconnected.isCompleted) {
         _recordDiagnostic(session, error);
       }
-      developer.log(
-        '流传输协议异常已记录',
-        name: 'konata.local_stream_bridge',
-        error: error,
-      );
+      developer.log('流传输协议异常已记录', name: 'konata.local_stream_bridge', error: error);
     } catch (error) {
       if (detachedSocket == null) rethrow;
       if (!session.revoked && !disconnected.isCompleted) {
         _recordDiagnostic(session, error);
       }
-      developer.log(
-        '流传输上游异常已记录',
-        name: 'konata.local_stream_bridge',
-        error: error,
-      );
+      developer.log('流传输上游异常已记录', name: 'konata.local_stream_bridge', error: error);
     } finally {
       try {
         await (cancelFuture ??= iterator.cancel());
       } catch (error) {
-        developer.log(
-          '取消上游流迭代器忽略',
-          name: 'konata.local_stream_bridge',
-          error: error,
-        );
+        developer.log('取消上游流迭代器忽略', name: 'konata.local_stream_bridge', error: error);
       }
       session.transferCancels.remove(cancelTransfer);
       try {
         await peerSub?.cancel();
       } catch (error) {
-        developer.log(
-          '取消对端监听忽略',
-          name: 'konata.local_stream_bridge',
-          error: error,
-        );
+        developer.log('取消对端监听忽略', name: 'konata.local_stream_bridge', error: error);
       }
       final socket = detachedSocket;
       if (socket != null && completedNormally && !session.revoked) {
@@ -891,28 +764,19 @@ class LocalStreamBridge implements LocalStreamBridgePort {
           await socket.flush();
           await socket.close();
         } catch (error) {
-          developer.log(
-            '正常关闭传输套接字忽略',
-            name: 'konata.local_stream_bridge',
-            error: error,
-          );
+          developer.log('正常关闭传输套接字忽略', name: 'konata.local_stream_bridge', error: error);
         }
       } else if (socket != null) {
         try {
           socket.destroy();
         } catch (error) {
-          developer.log(
-            '强制销毁传输套接字忽略',
-            name: 'konata.local_stream_bridge',
-            error: error,
-          );
+          developer.log('强制销毁传输套接字忽略', name: 'konata.local_stream_bridge', error: error);
         }
       }
     }
   }
 
-  String _guessMimeType(String fileName) =>
-      KonataMediaExtensions.mimeTypeFor(fileName);
+  String _guessMimeType(String fileName) => KonataMediaExtensions.mimeTypeFor(fileName);
 
   @override
   Future<void> close() async {

@@ -24,11 +24,7 @@ class _Tmdb implements TmdbService {
     await Future<void>.value();
     events.add('hydrated');
     if (fail) throw StateError('图片不可用');
-    return TmdbWorkDetail(
-      tmdbId: tmdbId,
-      mediaType: mediaType,
-      title: 'Clannad',
-    );
+    return TmdbWorkDetail(tmdbId: tmdbId, mediaType: mediaType, title: 'Clannad');
   }
 
   @override
@@ -68,11 +64,7 @@ class _Bgm implements BangumiService {
     events.add('detail$subjectId');
     await Future<void>.value();
     events.add('done$subjectId');
-    return BangumiSubjectCandidate(
-      id: subjectId,
-      name: 'Clannad',
-      summary: 'full',
-    );
+    return BangumiSubjectCandidate(id: subjectId, name: 'Clannad', summary: 'full');
   }
 
   @override
@@ -84,13 +76,7 @@ class _Bgm implements BangumiService {
   }) async {
     events.add('episodes$subjectId');
 
-    return [
-      BangumiEpisodeEntry(
-        id: subjectId,
-        name: 'episode',
-        sort: subjectId.toDouble(),
-      ),
-    ];
+    return [BangumiEpisodeEntry(id: subjectId, name: 'episode', sort: subjectId.toDouble())];
   }
 
   @override
@@ -103,12 +89,7 @@ void main() {
       final tmdb = _Tmdb()..fail = fail;
       final result = await ScrapeCandidateFetcher(tmdb).fetchBindingMetadata(
         folder: folder,
-        detail: const TmdbWorkDetail(
-          tmdbId: 1,
-          mediaType: TmdbMediaType.tv,
-          title: 'Clannad',
-          imagesLoaded: false,
-        ),
+        detail: const TmdbWorkDetail(tmdbId: 1, mediaType: TmdbMediaType.tv, title: 'Clannad', imagesLoaded: false),
         seasons: {0, 1},
         matchedSeason: 1,
       );
@@ -122,35 +103,18 @@ void main() {
     final tmdb = _Tmdb();
     final result = await ScrapeCandidateFetcher(tmdb).fetchBindingMetadata(
       folder: folder,
-      detail: const TmdbWorkDetail(
-        tmdbId: 1,
-        mediaType: TmdbMediaType.tv,
-        title: 'Clannad',
-        imagesLoaded: false,
-      ),
+      detail: const TmdbWorkDetail(tmdbId: 1, mediaType: TmdbMediaType.tv, title: 'Clannad', imagesLoaded: false),
       seasons: {0, 2},
     );
     expect(result.seasonDetails.keys, [1, 2, 0]);
-    expect(tmdb.events, [
-      'images',
-      'season2',
-      'season0',
-      'hydrated',
-      'season1',
-    ]);
+    expect(tmdb.events, ['images', 'season2', 'season0', 'hydrated', 'season1']);
   });
   test('竞争候选详情与分集并行，先到的集号在补全详情后保留', () async {
     final bgm = _Bgm();
-    final results = await ScrapeCandidateFetcher(
-      _Tmdb(),
-      bangumiService: bgm,
-    ).fetchBangumiCandidates(folder);
+    final results = await ScrapeCandidateFetcher(_Tmdb(), bangumiService: bgm).fetchBangumiCandidates(folder);
     expect(results.map((e) => e.summary), ['full', 'full']);
     expect(results.map((e) => e.firstEpisodeSort), [1, 2]);
 
-    expect(
-      bgm.events.indexOf('episodes2'),
-      lessThan(bgm.events.indexOf('done1')),
-    );
+    expect(bgm.events.indexOf('episodes2'), lessThan(bgm.events.indexOf('done1')));
   });
 }

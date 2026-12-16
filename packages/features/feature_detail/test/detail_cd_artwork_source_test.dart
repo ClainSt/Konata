@@ -25,11 +25,7 @@ final class _SourceGatewayFactory implements MediaSourceGatewayFactoryPort {
     requests.add(source.location);
     await beforeCreate?.call(source);
     final cover = covers[source.location];
-    return FakeByteRangeGateway({
-      'CD/album/cover.png': ?cover,
-      'CD/album/track.flac': Uint8List(4096),
-      ...audio,
-    });
+    return FakeByteRangeGateway({'CD/album/cover.png': ?cover, 'CD/album/track.flac': Uint8List(4096), ...audio});
   }
 }
 
@@ -41,9 +37,7 @@ void main() {
     location: 'https://fixture-old.invalid/dav',
     username: 'fixture-user',
   );
-  final newSource = oldSource.copyWith(
-    location: 'https://fixture-new.invalid/dav',
-  );
+  final newSource = oldSource.copyWith(location: 'https://fixture-new.invalid/dav');
   const variant = MediaVariant(
     id: 'fixture-track',
     workId: 'fixture-work',
@@ -84,28 +78,19 @@ void main() {
 
   Future<DetailTestHarness> fixture() async {
     final harness = await DetailTestHarness.create();
-    harness.databases.library.works.upsert(
-      const WorkRecord(id: WorkId.trusted('fixture-work'), title: '合成专辑'),
-    );
+    harness.databases.library.works.upsert(const WorkRecord(id: WorkId.trusted('fixture-work'), title: '合成专辑'));
     storeSource(harness, oldSource);
     storeVariant(harness, variant);
     return harness;
   }
 
-  DetailCdArtworkService service(
-    DetailTestHarness fixture,
-    _SourceGatewayFactory gateway,
-  ) => DetailCdArtworkService(
+  DetailCdArtworkService service(DetailTestHarness fixture, _SourceGatewayFactory gateway) => DetailCdArtworkService(
     databases: fixture.databases,
     photosStorage: fixture.photosStorage,
     gatewayFactory: gateway,
   );
 
-  MediaSource configured({
-    int revision = 0,
-    String? id,
-    MediaSourceKind? kind,
-  }) => MediaSource(
+  MediaSource configured({int revision = 0, String? id, MediaSourceKind? kind}) => MediaSource(
     id: id ?? oldSource.id,
     location: oldSource.location,
     label: oldSource.label,
@@ -114,16 +99,15 @@ void main() {
     updatedAtMs: revision,
   );
 
-  MediaVariant other(int index, {bool sameAlbum = true, MediaSource? source}) =>
-      MediaVariant(
-        id: 'second-track-$index',
-        workId: variant.workId,
-        sourceId: source?.id ?? oldSource.id,
-        relativePath: 'CD/${sameAlbum ? 'album' : index}/$index.flac',
-        fileName: '$index.flac',
-        fileSize: 4096,
-        assetKind: AssetKind.cdAlbum,
-      );
+  MediaVariant other(int index, {bool sameAlbum = true, MediaSource? source}) => MediaVariant(
+    id: 'second-track-$index',
+    workId: variant.workId,
+    sourceId: source?.id ?? oldSource.id,
+    relativePath: 'CD/${sameAlbum ? 'album' : index}/$index.flac',
+    fileName: '$index.flac',
+    fileSize: 4096,
+    assetKind: AssetKind.cdAlbum,
+  );
 
   Uint8List embedded(Uint8List bytes) {
     final header = ByteData(40)
@@ -134,19 +118,13 @@ void main() {
     return Uint8List.fromList([...header.buffer.asUint8List(), ...bytes]);
   }
 
-  Future<void> cacheTrack(
-    DetailTestHarness harness,
-    MediaVariant track,
-    Uint8List bytes,
-  ) async {
+  Future<void> cacheTrack(DetailTestHarness harness, MediaVariant track, Uint8List bytes) async {
     final db = harness.databases.library;
     await harness.photosStorage.writeArtwork(
       workId: track.workId,
       subfolder: PhotoSubfolder.thumbnails,
       cacheKey: CdArtworkCacheKeys.track(
-        source: db.mediaSources
-            .findById(SourceId.trusted(track.sourceId))!
-            .toReadView(),
+        source: db.mediaSources.findById(SourceId.trusted(track.sourceId))!.toReadView(),
         variant: db.mediaVariants.findById(VariantId.trusted(track.id))!,
       ),
       bytes: bytes,
@@ -168,10 +146,7 @@ void main() {
       expect(await loader.load(variant, oldSource), firstBytes);
       final next = restart ? service(harness, gateway) : loader;
       expect(await next.load(second, oldSource), secondBytes);
-      expect(
-        await service(harness, gateway).load(variant, oldSource),
-        firstBytes,
-      );
+      expect(await service(harness, gateway).load(variant, oldSource), firstBytes);
       expect(gateway.requests, hasLength(2));
     });
   }
@@ -248,10 +223,7 @@ void main() {
     for (final track in batch) {
       storeVariant(harness, track);
     }
-    expect(
-      await Future.wait(batch.map((track) => loader.load(track, oldSource))),
-      everyElement(firstBytes),
-    );
+    expect(await Future.wait(batch.map((track) => loader.load(track, oldSource))), everyElement(firstBytes));
     expect(gateway.requests, hasLength(1));
   });
 
@@ -323,10 +295,7 @@ void main() {
       final next = reuseService ? previous : service(harness, gateway);
       expect(await next.load(variant, newSource), newBytes);
       expect(gateway.requests, [oldSource.location, newSource.location]);
-      expect(
-        await next.load(variant, newSource.copyWith(label: '重命名')),
-        newBytes,
-      );
+      expect(await next.load(variant, newSource.copyWith(label: '重命名')), newBytes);
       expect(gateway.requests, hasLength(2));
       // 即使旧请求已经缓存，过期的源快照也不能再次读出旧封面。
       expect(await previous.load(variant, oldSource), isNull);
@@ -337,12 +306,8 @@ void main() {
   test('详情优先读取播放器同身份轨道缓存，不命中旧版来源键', () async {
     final harness = await fixture();
     final gateway = _SourceGatewayFactory();
-    final source = harness.databases.library.mediaSources.findById(
-      const SourceId.trusted('fixture-source'),
-    )!;
-    final track = harness.databases.library.mediaVariants.findById(
-      const VariantId.trusted('fixture-track'),
-    )!;
+    final source = harness.databases.library.mediaSources.findById(const SourceId.trusted('fixture-source'))!;
+    final track = harness.databases.library.mediaVariants.findById(const VariantId.trusted('fixture-track'))!;
     final legacy = Uint8List.fromList([...kMinimalValidPngBytes, 1]);
     final actual = Uint8List.fromList([...kMinimalValidPngBytes, 2]);
     final network = Uint8List.fromList([...kMinimalValidPngBytes, 3]);
@@ -354,10 +319,7 @@ void main() {
       bytes: legacy,
     );
     expect(await service(harness, gateway).load(variant, oldSource), network);
-    final key = CdArtworkCacheKeys.track(
-      source: source.toReadView(),
-      variant: track,
-    );
+    final key = CdArtworkCacheKeys.track(source: source.toReadView(), variant: track);
     await harness.photosStorage.writeArtwork(
       workId: variant.workId,
       subfolder: PhotoSubfolder.thumbnails,

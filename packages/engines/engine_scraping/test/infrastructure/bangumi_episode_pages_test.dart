@@ -13,11 +13,7 @@ http.Response _ok(Object body) => http.Response.bytes(
 
 KonataHttpClient _client(MockClientHandler handle) {
   final client = KonataHttpClient(
-    config: const KonataNetworkConfig(
-      credential: 'fixture',
-      bangumiBackupApiBase: '',
-      tmdbBackupApiBase: '',
-    ),
+    config: const KonataNetworkConfig(credential: 'fixture', bangumiBackupApiBase: '', tmdbBackupApiBase: ''),
     scheduler: PriorityHttpScheduler(maxRetries: 0),
     httpClient: MockClient(handle),
   );
@@ -31,14 +27,7 @@ Map<String, Object> _page(int offset, int limit, {int? total = 237}) => {
   'limit': limit,
   'data': [
     for (var i = offset + 1; i <= offset + limit && i <= (total ?? 237); i++)
-      {
-        'id': 9000 + i,
-        'subject_id': 73,
-        'ep': i,
-        'sort': i,
-        'type': 0,
-        'name': '第$i集',
-      },
+      {'id': 9000 + i, 'subject_id': 73, 'ep': i, 'sort': i, 'type': 0, 'name': '第$i集'},
   ],
 };
 
@@ -59,13 +48,7 @@ void main() {
           final offset = int.parse(query['offset'] ?? '0');
           final take = int.parse(query['limit']!);
           offsets.add(offset);
-          return _ok(
-            _page(
-              offset,
-              take.clamp(1, actualPageSize),
-              total: declared ? 237 : null,
-            ),
-          );
+          return _ok(_page(offset, take.clamp(1, actualPageSize), total: declared ? 237 : null));
         }),
       );
       final results = await Future.wait([
@@ -73,9 +56,7 @@ void main() {
         service.getSubjectEpisodes(73, limit: 5),
         service.getSubjectEpisodes(73),
       ]);
-      expect(results.first.map((ep) => ep.id), [
-        for (var i = 1; i <= 237; i++) 9000 + i,
-      ]);
+      expect(results.first.map((ep) => ep.id), [for (var i = 1; i <= 237; i++) 9000 + i]);
       expect(results[1].last.name, '第5集');
       results.first.clear();
       expect(results.last, hasLength(237));
@@ -97,18 +78,10 @@ void main() {
       }),
     );
     expect(await service.getSubjectEpisodes(73, limit: 5), hasLength(5));
-    expect(
-      await service.getSubjectEpisodes(73, type: null, limit: 60),
-      hasLength(60),
-    );
+    expect(await service.getSubjectEpisodes(73, type: null, limit: 60), hasLength(60));
     expect(await service.getSubjectEpisodes(73, limit: 101), hasLength(101));
     expect(await service.getSubjectEpisodes(73, limit: 0), isEmpty);
-    expect(requests, [
-      (0, 5, '0'),
-      (0, 60, null),
-      (0, 100, '0'),
-      (100, 1, '0'),
-    ]);
+    expect(requests, [(0, 5, '0'), (0, 60, null), (0, 100, '0'), (100, 1, '0')]);
   });
 
   for (final glitch in ['缺失', '空页', '错位', '重复', '总数变化', '无效总数', '错误归属', '限流']) {
@@ -143,9 +116,7 @@ void main() {
       );
       await expectLater(
         service.getSubjectEpisodes(73),
-        throwsA(
-          glitch == '限流' ? isA<RateLimitedHttpException>() : isA<StateError>(),
-        ),
+        throwsA(glitch == '限流' ? isA<RateLimitedHttpException>() : isA<StateError>()),
       );
       expect(offsets, [0, 100]);
       expect(await service.getSubjectEpisodes(73), hasLength(237));

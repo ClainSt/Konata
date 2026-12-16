@@ -44,17 +44,11 @@ void main() {
   setUp(() async {
     h = await DetailTestHarness.create();
     MediaSource source(String name) {
-      final dir = Directory(p.join(h.tempRoot.path, name))
-        ..createSync(recursive: true);
+      final dir = Directory(p.join(h.tempRoot.path, name))..createSync(recursive: true);
       for (final file in ['1.mkv', '2.mkv']) {
         File(p.join(dir.path, file)).writeAsBytesSync(Uint8List(256));
       }
-      return MediaSource(
-        id: 'media',
-        kind: MediaSourceKind.local,
-        label: '本地',
-        location: dir.path,
-      );
+      return MediaSource(id: 'media', kind: MediaSourceKind.local, label: '本地', location: dir.path);
     }
 
     src = source('one');
@@ -78,10 +72,7 @@ void main() {
   }) {
     final service = MainEpisodeFrameBackfillService(
       repository: h.repository,
-      photosStorage: PhotosStorage(
-        storageRoot: h.storageRoot,
-        onEvictImageFile: afterFile,
-      ),
+      photosStorage: PhotosStorage(storageRoot: h.storageRoot, onEvictImageFile: afterFile),
       extractor: MainEpisodeFrameExtractor(
         streamBridge: h.streamBridge,
         gatewayFactory: h.gatewayFactory,
@@ -110,18 +101,8 @@ void main() {
     );
   }
 
-  Future<Episode> current() async =>
-      (await h.repository.getEpisodesByWork('item')).single;
-  for (final change in [
-    '源根目录',
-    '路径',
-    '云盘编号',
-    '文件大小',
-    '分集区间',
-    '作品换绑',
-    '只改标题',
-    '未变更',
-  ]) {
+  Future<Episode> current() async => (await h.repository.getEpisodesByWork('item')).single;
+  for (final change in ['源根目录', '路径', '云盘编号', '文件大小', '分集区间', '作品换绑', '只改标题', '未变更']) {
     test('同一分集恢复空剧照缓存时核对$change', () async {
       expect(await fill(), isTrue);
       final original = (await current()).stillPath;
@@ -143,34 +124,14 @@ void main() {
       await h.repository.upsertWork(secondWork);
       await h.repository.upsertEpisode(second);
       await h.repository.upsertMediaVariant(nextFile);
-      expect(
-        await fill(
-          work: secondWork,
-          episode: second,
-          source: nextSource,
-          variant: nextFile,
-        ),
-        isTrue,
-      );
+      expect(await fill(work: secondWork, episode: second, source: nextSource, variant: nextFile), isTrue);
       final same = change == '未变更' || change == '只改标题';
       expect(extracts, same ? 1 : 2);
-      expect(
-        (await current()).stillPath,
-        same ? equals(original) : isNot(original),
-      );
+      expect((await current()).stillPath, same ? equals(original) : isNot(original));
       expect((await current()).title, second.title);
     });
   }
-  for (final change in [
-    '官方剧照',
-    '解除映射',
-    '调整分集区间',
-    '重绑作品',
-    '更换来源',
-    '补齐标题',
-    '取消',
-    '清空作品',
-  ]) {
+  for (final change in ['官方剧照', '解除映射', '调整分集区间', '重绑作品', '更换来源', '补齐标题', '取消', '清空作品']) {
     test('剧照写完到提交前$change，不能把旧快照写回', () async {
       var triggered = false;
       final updated = await fill(
@@ -180,17 +141,11 @@ void main() {
           triggered = true;
           switch (change) {
             case '官方剧照':
-              await h.repository.upsertEpisode(
-                _episode.copyWith(stillPath: '/official.png'),
-              );
+              await h.repository.upsertEpisode(_episode.copyWith(stillPath: '/official.png'));
             case '解除映射':
-              await h.repository.upsertMediaVariant(
-                _variant.copyWith(clearEpisodeId: true),
-              );
+              await h.repository.upsertMediaVariant(_variant.copyWith(clearEpisodeId: true));
             case '调整分集区间':
-              await h.repository.upsertEpisode(
-                _episode.copyWith(episodeNumberEnd: 4),
-              );
+              await h.repository.upsertEpisode(_episode.copyWith(episodeNumberEnd: 4));
             case '重绑作品':
               await h.repository.upsertWork(_work.copyWith(tmdbId: 200));
             case '更换来源':
@@ -223,15 +178,7 @@ void main() {
     });
   }
 
-  for (final scenario in [
-    '正常缓存',
-    '更换文件',
-    '清理剧照',
-    '清理背景',
-    '缓存损坏',
-    '官方图替换',
-    '源目录变化',
-  ]) {
+  for (final scenario in ['正常缓存', '更换文件', '清理剧照', '清理背景', '缓存损坏', '官方图替换', '源目录变化']) {
     test('重新进入详情页时使用库中仍保存的图片路径 $scenario', () async {
       const movie = Work(id: 'item', title: '影片', tmdbId: 120);
       await h.repository.upsertWork(movie);
@@ -252,19 +199,9 @@ void main() {
           variant = _variant.copyWith(relativePath: '2.mkv', fileName: '2.mkv');
           await h.repository.upsertMediaVariant(variant);
         case '清理剧照':
-          expect(
-            await h.photosStorage.clearCategories({
-              PhotoStorageCategory.thumbnails,
-            }, workId: 'item'),
-            1,
-          );
+          expect(await h.photosStorage.clearCategories({PhotoStorageCategory.thumbnails}, workId: 'item'), 1);
         case '清理背景':
-          expect(
-            await h.photosStorage.clearCategories({
-              PhotoStorageCategory.backdrops,
-            }, workId: 'item'),
-            1,
-          );
+          expect(await h.photosStorage.clearCategories({PhotoStorageCategory.backdrops}, workId: 'item'), 1);
         case '缓存损坏':
           File(oldStill).writeAsBytesSync([2, 3]);
         case '官方图替换':
@@ -272,21 +209,14 @@ void main() {
           await h.repository.upsertEpisode(currentEpisode);
       }
       events.clear();
-      final check =
-          MainEpisodeFrameBackfillService.shouldBackfillMainEpisodeFrames(
-            work: currentWork,
-            episodes: [currentEpisode],
-            variants: [variant],
-            sourcesById: {source.id: source},
-          );
+      final check = MainEpisodeFrameBackfillService.shouldBackfillMainEpisodeFrames(
+        work: currentWork,
+        episodes: [currentEpisode],
+        variants: [variant],
+        sourcesById: {source.id: source},
+      );
       final didUpdate =
-          check &&
-          await fill(
-            work: currentWork,
-            episode: currentEpisode,
-            variant: variant,
-            source: source,
-          );
+          check && await fill(work: currentWork, episode: currentEpisode, variant: variant, source: source);
       final changed = scenario != '正常缓存' && scenario != '官方图替换';
       expect(didUpdate, changed);
       expect(extracts, changed ? 2 : 1);
@@ -300,23 +230,9 @@ void main() {
       final newSource = scenario == '更换文件' || scenario == '源目录变化';
       expect(currentWork.backdropPath, newSource ? isNot(oldBg) : oldBg);
       expect(currentEpisode.stillPath, newSource ? isNot(oldStill) : oldStill);
-      expect(
-        File(currentWork.backdropPath!).readAsBytesSync(),
-        kMinimalValidPngBytes,
-      );
-      expect(
-        File(currentEpisode.stillPath!).readAsBytesSync(),
-        kMinimalValidPngBytes,
-      );
-      expect(
-        await fill(
-          work: currentWork,
-          episode: currentEpisode,
-          variant: variant,
-          source: source,
-        ),
-        isFalse,
-      );
+      expect(File(currentWork.backdropPath!).readAsBytesSync(), kMinimalValidPngBytes);
+      expect(File(currentEpisode.stillPath!).readAsBytesSync(), kMinimalValidPngBytes);
+      expect(await fill(work: currentWork, episode: currentEpisode, variant: variant, source: source), isFalse);
       expect(extracts, changed ? 2 : 1);
     });
   }
@@ -324,9 +240,7 @@ void main() {
   test('命中本地缓存也不能覆盖刚下载的官方剧照', () async {
     expect(await fill(), isTrue);
     final before = extracts;
-    await h.repository.upsertEpisode(
-      _episode.copyWith(title: '官方', stillPath: '/now.png'),
-    );
+    await h.repository.upsertEpisode(_episode.copyWith(title: '官方', stillPath: '/now.png'));
     events.clear();
     expect(await fill(), isFalse);
     expect((await current()).stillPath, '/now.png');

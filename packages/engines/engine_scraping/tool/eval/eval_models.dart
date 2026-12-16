@@ -123,11 +123,7 @@ class GoldenCase {
   static Set<String> _splitAccepted(String raw) {
     final trimmed = raw.trim().toLowerCase();
     if (trimmed.isEmpty) return const {};
-    return trimmed
-        .split('|')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toSet();
+    return trimmed.split('|').map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
   }
 }
 
@@ -216,16 +212,12 @@ abstract final class GoldenSetCsvCodec {
           caseId: caseId.isEmpty ? 'G${result.length + 1}' : caseId,
           bucket: col(row, 'bucket').isEmpty ? 'tv' : col(row, 'bucket'),
           physicalRoot: physicalRoot,
-          clusterHint: col(row, 'cluster_hint').isEmpty
-              ? '*'
-              : col(row, 'cluster_hint'),
+          clusterHint: col(row, 'cluster_hint').isEmpty ? '*' : col(row, 'cluster_hint'),
           expectedTmdb: col(row, 'expected_tmdb'),
           expectedSeason: col(row, 'expected_season'),
           expectedBangumi: col(row, 'expected_bangumi'),
           expectedWall: col(row, 'expected_wall'),
-          expectedMainCount: mainCountRaw.isEmpty
-              ? null
-              : int.tryParse(mainCountRaw),
+          expectedMainCount: mainCountRaw.isEmpty ? null : int.tryParse(mainCountRaw),
           forbiddenExtraLeak: leakRaw != 'false' && leakRaw != '0',
           expectLogoMinTier: col(row, 'expect_logo_min_tier'),
           verified: verifiedRaw == '1' || verifiedRaw == 'true',
@@ -289,11 +281,7 @@ abstract final class GoldenSetCsvCodec {
   }
 
   static String _escapeCell(String value) {
-    final needsQuote =
-        value.contains(',') ||
-        value.contains('"') ||
-        value.contains('\n') ||
-        value.contains('\r');
+    final needsQuote = value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r');
     if (!needsQuote) return value;
     return '"${value.replaceAll('"', '""')}"';
   }
@@ -527,11 +515,12 @@ class EvalClusterRecord {
   /// 从 JSON Map 反序列化（供基线对比与错题恢复）。
   factory EvalClusterRecord.fromJson(Map<String, Object?> json) {
     List<int> intList(Object? raw) => raw is List
-        ? [for (final item in raw) if (item is num) item.toInt()]
+        ? [
+            for (final item in raw)
+              if (item is num) item.toInt(),
+          ]
         : const [];
-    List<String> strList(Object? raw) => raw is List
-        ? [for (final item in raw) item.toString()]
-        : const [];
+    List<String> strList(Object? raw) => raw is List ? [for (final item in raw) item.toString()] : const [];
     return EvalClusterRecord(
       folderKey: (json['folderKey'] ?? '').toString(),
       physicalRoot: (json['physicalRoot'] ?? '').toString(),
@@ -616,12 +605,7 @@ abstract final class GoldenSetSampler {
     final leaks = <String>[];
     final slots = folder.slotAssignmentsByPath;
     final titleWords = <String>{
-      for (final source in [
-        folder.cleanTitle,
-        folder.folderName,
-        ...folder.titleHints,
-        ...folder.fileHints,
-      ])
+      for (final source in [folder.cleanTitle, folder.folderName, ...folder.titleHints, ...folder.fileHints])
         for (final w in source.toLowerCase().split(_titleWordSplitter))
           if (w.length >= 4) w,
     };
@@ -739,8 +723,7 @@ abstract final class GoldenSetSampler {
     final untaggedQuota = (targetRootCount * 0.16).round();
     final untaggedPool = <({String root, String bucket})>[
       for (final root in sortedRoots)
-        if (!picked.containsKey(root) &&
-            byRoot[root]!.every((c) => c.explicitTmdbId == null))
+        if (!picked.containsKey(root) && byRoot[root]!.every((c) => c.explicitTmdbId == null))
           (root: root, bucket: _classifyRootStratum(root, byRoot[root]!)),
     ];
     for (final item in _evenlyPick(untaggedPool, untaggedQuota)) {
@@ -787,37 +770,27 @@ abstract final class GoldenSetSampler {
 
       for (var i = 0; i < clusters.length; i++) {
         final g = clusters[i];
-        final suffix = clusters.length == 1
-            ? ''
-            : String.fromCharCode('a'.codeUnitAt(0) + i);
+        final suffix = clusters.length == 1 ? '' : String.fromCharCode('a'.codeUnitAt(0) + i);
         final stats = inspectFolder(g);
         final isTruePureNoise = stats.mainVideoCount == 0;
         final pred = predictionsByFolderKey[g.folderRelativePath];
         final bucket = _caseBucketForCluster(stratum, g, !isTruePureNoise);
-        final hint = clusters.length == 1
-            ? '*'
-            : _buildClusterHint(g, i, clusters.length);
+        final hint = clusters.length == 1 ? '*' : _buildClusterHint(g, i, clusters.length);
 
-        final tmdbPred = pred?.bestTmdbKey ??
+        final tmdbPred =
+            pred?.bestTmdbKey ??
             (g.explicitTmdbId != null
                 ? '${g.explicitMediaType?.name ?? (g.isMovieHint ? 'movie' : 'tv')}:${g.explicitTmdbId}'
                 : '');
-        final seasonPred =
-            pred?.matchedSeason?.toString() ?? g.seasonHint?.toString() ?? '';
+        final seasonPred = pred?.matchedSeason?.toString() ?? g.seasonHint?.toString() ?? '';
         final bgmPred = pred?.bestBangumiId?.toString() ?? '';
-        final wallPred = isTruePureNoise
-            ? 'block'
-            : (pred?.wallChannel ?? (tmdbPred.isNotEmpty ? 'tmdb' : ''));
+        final wallPred = isTruePureNoise ? 'block' : (pred?.wallChannel ?? (tmdbPred.isNotEmpty ? 'tmdb' : ''));
         final titleNote = [
           if (pred?.bestTmdbTitle != null) pred!.bestTmdbTitle!,
           if (pred?.bestTmdbTitle == null) g.cleanTitle,
-          if ((pred?.bestTmdbYear ?? g.year) != null)
-            '(${pred?.bestTmdbYear ?? g.year})',
+          if ((pred?.bestTmdbYear ?? g.year) != null) '(${pred?.bestTmdbYear ?? g.year})',
         ].join(' ');
-        final links = _buildVerifyLinks(
-          tmdbKey: tmdbPred,
-          bangumiId: pred?.bestBangumiId,
-        );
+        final links = _buildVerifyLinks(tmdbKey: tmdbPred, bangumiId: pred?.bestBangumiId);
         final noteParts = <String>[
           if (clusters.length > 1) '合集拆簇(${i + 1}/${clusters.length})',
           if (stats.extraVideoCount > 0) '特典${stats.extraVideoCount}',
@@ -838,9 +811,7 @@ abstract final class GoldenSetSampler {
             expectedWall: wallPred,
             expectedMainCount: isTruePureNoise
                 ? 0
-                : (g.mainEpisodeNumbers.isNotEmpty
-                      ? g.mainEpisodeNumbers.toSet().length
-                      : stats.mainVideoCount),
+                : (g.mainEpisodeNumbers.isNotEmpty ? g.mainEpisodeNumbers.toSet().length : stats.mainVideoCount),
             forbiddenExtraLeak: true,
             verified: false,
             suggestedTitle: titleNote,
@@ -854,17 +825,12 @@ abstract final class GoldenSetSampler {
   }
 
   static String _normalizePhysicalRoot(GroupedWorkFolder g) {
-    final raw = (g.physicalRootFolder ?? g.folderRelativePath)
-        .trim()
-        .replaceAll('\\', '/');
+    final raw = (g.physicalRootFolder ?? g.folderRelativePath).trim().replaceAll('\\', '/');
     final idx = raw.indexOf('::');
     return idx > 0 ? raw.substring(0, idx) : raw;
   }
 
-  static String _classifyRootStratum(
-    String root,
-    List<GroupedWorkFolder> clusters,
-  ) {
+  static String _classifyRootStratum(String root, List<GroupedWorkFolder> clusters) {
     if (clusters.length >= 2 || clusters.any((c) => c.isSplitCluster)) {
       return 'mixed_movie';
     }
@@ -901,15 +867,10 @@ abstract final class GoldenSetSampler {
     return 'tv';
   }
 
-  static String _caseBucketForCluster(
-    String stratum,
-    GroupedWorkFolder g,
-    bool hasMainPlayable,
-  ) {
+  static String _caseBucketForCluster(String stratum, GroupedWorkFolder g, bool hasMainPlayable) {
     if (!hasMainPlayable) return 'pure_noise';
     if (g.isMovieHint) return 'mixed_movie';
-    if (_ovaSpPattern.hasMatch(g.folderName) ||
-        _ovaSpPattern.hasMatch(g.cleanTitle)) {
+    if (_ovaSpPattern.hasMatch(g.folderName) || _ovaSpPattern.hasMatch(g.cleanTitle)) {
       return 'ova_sp';
     }
     return switch (stratum) {
@@ -930,10 +891,7 @@ abstract final class GoldenSetSampler {
     return 'cluster_${idx + 1}_of_$total';
   }
 
-  static String _buildVerifyLinks({
-    required String tmdbKey,
-    required int? bangumiId,
-  }) {
+  static String _buildVerifyLinks({required String tmdbKey, required int? bangumiId}) {
     final links = <String>[];
     if (tmdbKey.startsWith('tv:')) {
       links.add('https://www.themoviedb.org/tv/${tmdbKey.substring(3)}');

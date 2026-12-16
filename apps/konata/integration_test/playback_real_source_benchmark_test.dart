@@ -8,21 +8,18 @@ import 'package:feature_player_audio/feature_player_audio.dart';
 import 'package:feature_player_video/feature_player_video.dart';
 import 'package:feature_scan_viewer/feature_scan_viewer.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_acrylic/flutter_acrylic.dart' as acrylic;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:konata/bootstrap/android_platform_bridges.dart';
 import 'package:konata/bootstrap/app_bootstrap.dart';
 import 'package:konata/bootstrap/host_storage_adapters.dart';
-import 'package:konata/bootstrap/windows_platform_bridges.dart';
 import 'package:konata/bootstrap/windows_window_host.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
-import 'package:window_manager/window_manager.dart' as wm;
 
 import 'support/floating_resize_benchmark.dart';
+import 'support/playback_benchmark_host.dart';
 import 'support/supplementary_asset_benchmark.dart';
 
 /// 真实媒体的只读扫描、首帧、跳转与音频进度采样。路径仅由测试参数指定。
@@ -32,35 +29,10 @@ void main() {
 
   testWidgets('实际媒体源扫描与播放基准', (tester) async {
     final windows = Platform.isWindows;
-    expect(windows || Platform.isAndroid, isTrue);
-    final view = binding.platformDispatcher.views.first;
-    final platform = windows
-        ? KonataPlatform.windows
-        : view.physicalSize.shortestSide / view.devicePixelRatio >= 600
-        ? KonataPlatform.androidTablet
-        : KonataPlatform.androidPhone;
-    final parent = windows
-        ? File(Platform.resolvedExecutable).parent
-        : Directory(
-            await (await createAndroidStorageRoot()).resolveAppRootPath(),
-          );
-    await parent.create(recursive: true);
-    final root = await parent.createTemp('konata-real-source-benchmark-');
-    final material = windows ? WindowMaterialController() : null;
-    final PlaybackHostWindowPort host;
-    if (windows) {
-      await acrylic.Window.initialize();
-      final window = wm.WindowManager.instance.getCurrent()!;
-      window.isFullScreen = false;
-      if (window.isMaximized) window.unmaximize();
-      window.titleBarStyle = wm.TitleBarStyle.hidden;
-      window.setSize(wm.SizeToNative(const Size(1280, 800)).toNative(), false);
-      window.center();
-      window.show();
-      host = WindowsPlaybackWindowAdapter(materialController: material!);
-    } else {
-      host = AndroidPlaybackWindowAdapter();
-    }
+    final (:root, :platform, :host, :material, :start) = await preparePlaybackBenchmark(
+      binding,
+      'konata-real-source-benchmark-',
+    );
     KonataBootstrapContext? boot;
     ActiveVideoSessionManager? manager;
     AudioPlaybackController? audio;
@@ -76,11 +48,7 @@ void main() {
         ? const ['local', 'webdav']
         : const ['webdav', 'local'];
 
-    Future<void> until(
-      bool Function() predicate,
-      String reason, {
-      int seconds = 45,
-    }) async {
+    Future<void> until(bool Function() predicate, String reason, {int seconds = 45}) async {
       final timeout = Stopwatch()..start();
       while (!predicate() && timeout.elapsed < Duration(seconds: seconds)) {
         await tester.pump();
@@ -90,11 +58,7 @@ void main() {
     }
 
     void fail(String source, String stage, Object error) {
-      final entry = {
-        'source': source,
-        'stage': stage,
-        'error': error.toString(),
-      };
+      final entry = {'source': source, 'stage': stage, 'error': error.toString()};
       failures.add(entry);
       debugPrint('REAL_SOURCE_FAILURE: $entry');
     }
@@ -107,9 +71,7 @@ void main() {
       if (!windows && !webdavOnly) {
         final expectedFolder = local.split('/').last;
         debugPrint('REAL_PICK_DIRECTORY: $expectedFolder');
-        final selected = await const HostFilePickerAdapter().pickDirectory(
-          dialogTitle: '选择动画测试目录（只读）',
-        );
+        final selected = await const HostFilePickerAdapter().pickDirectory(dialogTitle: '选择动画测试目录（只读）');
         expect(selected, isNotNull);
         final uri = Uri.parse(selected!);
         expect(uri.scheme, 'content');
@@ -119,28 +81,7 @@ void main() {
       expect(Uri.parse(dav).scheme, 'http');
       expect(scanRoot, isNotEmpty);
       expect(rounds, greaterThan(0));
-      final bootstrap = await KonataBootstrapContext.initialize(
-        platform: platform,
-        storageRoot: PortableStorageRootService(overrideRootPath: root.path),
-        secureStorage: InMemorySecureStorage(),
-        filePicker: const NoopFilePickerPort(),
-        backupFilePort: const NoopBackupFilePort(),
-        urlOpener: const NoopUrlOpenerPort(),
-        hostWindow: host,
-        desktopSurfaceBridge: windows ? WindowsD3d11VideoBridge() : null,
-        desktopProfileDelegate: windows
-            ? createWindowsMpvProfileDelegate()
-            : null,
-        legacyCodePageDecoder: windows ? windowsLegacyCodePageDecoder : null,
-        androidSurfacePort: windows ? null : AndroidVideoSurfaceAdapter(),
-        androidAudioRoutePort: windows ? null : AndroidAudioRouteAdapter(),
-        androidAudioFocusPort: windows ? null : AndroidAudioFocusAdapter(),
-        androidMediaSessionPort: windows ? null : AndroidMediaSessionAdapter(),
-        androidPipPort: windows ? null : AndroidPipAdapter(),
-        useInMemoryDatabases: true,
-        autoStartDetailWarmupAndBackfill: false,
-        autoStartOngoingWorksSync: false,
-      );
+      final bootstrap = await start();
       boot = bootstrap;
       final db = bootstrap.databases.library;
       // 独立媒体源记录，不修改用户真实媒体库或凭据。
@@ -164,15 +105,11 @@ void main() {
       final files = <String, List<ScannedFileEntry>>{};
       for (var round = 0; round < rounds; round++) {
         for (final name in sourceOrder(round)) {
-          if (failures.any(
-            (x) => x['source'] == name && x['stage'] == 'scan',
-          )) {
+          if (failures.any((x) => x['source'] == name && x['stage'] == 'scan')) {
             continue;
           }
           final source = sources[name]!;
-          final gateway = await bootstrap.gatewayFactory.create(
-            source.toReadView(),
-          );
+          final gateway = await bootstrap.gatewayFactory.create(source.toReadView());
           try {
             final watch = Stopwatch()..start();
             final result = await const DirectoryScanner().scan(
@@ -185,12 +122,8 @@ void main() {
             if (result.cancelled || result.files.isEmpty) {
               throw StateError('目录未产生可访问媒体：${result.scannedDirectories} 个目录');
             }
-            final video = result.files
-                .where((e) => e.assetKind == AssetKind.video)
-                .length;
-            final cds = result.files
-                .where((e) => e.assetKind == AssetKind.cdAlbum)
-                .length;
+            final video = result.files.where((e) => e.assetKind == AssetKind.video).length;
+            final cds = result.files.where((e) => e.assetKind == AssetKind.cdAlbum).length;
             samples.add({
               'source': name,
               'round': round,
@@ -221,9 +154,7 @@ void main() {
       localVideos.sort((a, b) => a.relativePath.compareTo(b.relativePath));
       remoteVideos.sort((a, b) => a.relativePath.compareTo(b.relativePath));
       for (final file in localVideos) {
-        final matches = remoteVideos.where(
-          (r) => r.fileName == file.fileName && r.fileSize == file.fileSize,
-        );
+        final matches = remoteVideos.where((r) => r.fileName == file.fileName && r.fileSize == file.fileSize);
         if (matches.isNotEmpty) {
           selected['local'] = file;
           selected['webdav'] = matches.first;
@@ -286,18 +217,13 @@ void main() {
             updatedAtMs: 1,
           ),
         );
-        debugPrint(
-          'REAL_SELECTED: $name ${file.fileName} ${file.fileSize} bytes',
-        );
+        debugPrint('REAL_SELECTED: $name ${file.fileName} ${file.fileSize} bytes');
       }
 
       final cds =
           (files['webdav'] ?? const <ScannedFileEntry>[])
               .where(
-                (f) =>
-                    f.assetKind == AssetKind.cdAlbum &&
-                    f.fileName.toLowerCase().endsWith('.flac') &&
-                    f.fileSize > 0,
+                (f) => f.assetKind == AssetKind.cdAlbum && f.fileName.toLowerCase().endsWith('.flac') && f.fileSize > 0,
               )
               .toList()
             ..sort((a, b) => a.relativePath.compareTo(b.relativePath));
@@ -315,26 +241,17 @@ void main() {
             updatedAtMs: 1,
           ),
         );
-        debugPrint(
-          'REAL_SELECTED_AUDIO: ${file.fileName} ${file.fileSize} bytes',
-        );
+        debugPrint('REAL_SELECTED_AUDIO: ${file.fileName} ${file.fileSize} bytes');
       }
       await tester.pumpWidget(
         KonataBootstrapApp(
           bootstrap: bootstrap,
           platformLabel: platform.name,
-          windowHost: windows
-              ? WindowsWindowHost(materialController: material!)
-              : null,
+          windowHost: windows ? WindowsWindowHost(materialController: material!) : null,
         ),
       );
-      await until(
-        () => find.byType(KonataAdaptiveShell).evaluate().isNotEmpty,
-        '主界面未就绪',
-      );
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(KonataAdaptiveShell)),
-      );
+      await until(() => find.byType(KonataAdaptiveShell).evaluate().isNotEmpty, '主界面未就绪');
+      final container = ProviderScope.containerOf(tester.element(find.byType(KonataAdaptiveShell)));
       final navigator = container.read(appNavigatorProvider);
       final sessions = container.read(activeVideoSessionManagerProvider);
       final player = container.read(audioPlaybackControllerProvider);
@@ -348,9 +265,7 @@ void main() {
         for (final name in sourceOrder(round)) {
           if (!selected.containsKey(name)) continue;
           // 每轮从零启播，不继承上一轮跳转断点。
-          bootstrap.databases.userState.playbackRecords.clearAll(
-            deletedAtMs: DateTime.now().millisecondsSinceEpoch,
-          );
+          bootstrap.databases.userState.playbackRecords.clearAll(deletedAtMs: DateTime.now().millisecondsSinceEpoch);
           final work = WorkId.trusted('startup-work-$name');
           final variant = VariantId.trusted('startup-video-$name');
           final frames = <FrameTiming>[];
@@ -376,24 +291,19 @@ void main() {
             await until(() => firstFrame.isCompleted, '视频首帧未就绪');
             final first = await firstFrame.future;
             await until(() {
-              final pos = bootstrap.playbackEngine.activeNativeClient
-                  ?.getPropertyDouble('time-pos');
+              final pos = bootstrap.playbackEngine.activeNativeClient?.getPropertyDouble('time-pos');
               return pos != null && pos > 0.1 && pos < 5;
             }, 'Video must start from zero and advance on the native clock');
             final ctl = sessions.controller!;
             expect(ctl.state.currentVariant.id, variant);
-            await until(
-              () => ctl.durationNotifier.value.inSeconds > 120,
-              '真实正片时长未就绪',
-            );
+            await until(() => ctl.durationNotifier.value.inSeconds > 120, '真实正片时长未就绪');
             final duration = ctl.durationNotifier.value.inSeconds;
             // 跳转必须由原生时钟确认推进，不能仅更新界面。
             const target = 60.0;
             final seekWatch = Stopwatch()..start();
             await ctl.seekToSeconds(target);
             await until(() {
-              final pos = bootstrap.playbackEngine.activeNativeClient
-                  ?.getPropertyDouble('time-pos');
+              final pos = bootstrap.playbackEngine.activeNativeClient?.getPropertyDouble('time-pos');
               return pos != null && pos > target + 0.1 && pos < target + 8;
             }, '实际解码时钟未确认跳转');
             final seekUs = seekWatch.elapsedMicroseconds;
@@ -409,17 +319,11 @@ void main() {
               'pipeline': pipeline,
               'bytes': selected[name]!.fileSize,
               'subtitle_count': selected[name]!.externalSubtitles.length,
-              'build_us': [
-                for (final f in frames) f.buildDuration.inMicroseconds,
-              ],
-              'raster_us': [
-                for (final f in frames) f.rasterDuration.inMicroseconds,
-              ],
+              'build_us': [for (final f in frames) f.buildDuration.inMicroseconds],
+              'raster_us': [for (final f in frames) f.rasterDuration.inMicroseconds],
             };
             samples.add(result);
-            debugPrint(
-              'REAL_VIDEO: $name round=$round first=$first seek=$seekUs duration=$duration',
-            );
+            debugPrint('REAL_VIDEO: $name round=$round first=$first seek=$seekUs duration=$duration');
           } catch (error) {
             fail(name, 'video', error);
           } finally {
@@ -429,15 +333,10 @@ void main() {
             await navigator.pop();
             await route;
             await until(
-              () =>
-                  !sessions.hasActiveSession &&
-                  find.byType(EmbeddedVideoPage).evaluate().isEmpty,
+              () => !sessions.hasActiveSession && find.byType(EmbeddedVideoPage).evaluate().isEmpty,
               '视频关闭失败',
             );
-            await until(
-              () => bootstrap.streamBridge.activeSessionCount == 0,
-              '流会话泄漏',
-            );
+            await until(() => bootstrap.streamBridge.activeSessionCount == 0, '流会话泄漏');
           }
 
           if (name != 'webdav' || cds.isEmpty) continue;
@@ -480,25 +379,17 @@ void main() {
             await navigator.pop();
             await audioRoute;
             await until(
-              () =>
-                  !player.activeListenable.value &&
-                  find.byType(ImmersiveAudioPage).evaluate().isEmpty,
+              () => !player.activeListenable.value && find.byType(ImmersiveAudioPage).evaluate().isEmpty,
               '音频关闭失败',
             );
-            await until(
-              () => bootstrap.streamBridge.activeSessionCount == 0,
-              '音频流会话泄漏',
-            );
+            await until(() => bootstrap.streamBridge.activeSessionCount == 0, '音频流会话泄漏');
           }
         }
       }
-      if (const bool.fromEnvironment('KONATA_REAL_MINI') &&
-          selected.containsKey('local')) {
+      if (const bool.fromEnvironment('KONATA_REAL_MINI') && selected.containsKey('local')) {
         const work = WorkId.trusted('startup-work-local');
         const variant = VariantId.trusted('startup-video-local');
-        bootstrap.databases.userState.playbackRecords.clearAll(
-          deletedAtMs: DateTime.now().millisecondsSinceEpoch,
-        );
+        bootstrap.databases.userState.playbackRecords.clearAll(deletedAtMs: DateTime.now().millisecondsSinceEpoch);
         final route = navigator.openVideoPlayer(
           workId: work,
           episodeId: const EpisodeId.trusted('startup-episode-local'),
@@ -509,27 +400,18 @@ void main() {
           await until(
             () =>
                 sessions.controller?.state.hasFirstFrame == true &&
-                (bootstrap.playbackEngine.activeNativeClient?.getPropertyDouble(
-                          'time-pos',
-                        ) ??
-                        0) >
-                    .1,
+                (bootstrap.playbackEngine.activeNativeClient?.getPropertyDouble('time-pos') ?? 0) > .1,
             '小窗实播首帧未就绪',
           );
           final ctl = sessions.controller!;
           final client = bootstrap.playbackEngine.activeNativeClient;
-          final collapse = find
-              .byKey(const ValueKey('video_collapse_button'))
-              .hitTestable();
+          final collapse = find.byKey(const ValueKey('video_collapse_button')).hitTestable();
           await until(() => collapse.evaluate().isNotEmpty, '小窗入口未出现');
           await tester.tap(collapse);
           await until(
             () =>
                 sessions.shouldShowFloatingMiniPlayer &&
-                find
-                    .byKey(const ValueKey('video_floating_mini_player'))
-                    .evaluate()
-                    .isNotEmpty,
+                find.byKey(const ValueKey('video_floating_mini_player')).evaluate().isNotEmpty,
             '应用内小窗未出现',
           );
           collapsed = true;
@@ -543,10 +425,7 @@ void main() {
                 controller: ctl,
                 touch: !windows,
                 nativeClient: () => bootstrap.playbackEngine.activeNativeClient,
-                nativePosition: () => bootstrap
-                    .playbackEngine
-                    .activeNativeClient
-                    ?.getPropertyDouble('time-pos'),
+                nativePosition: () => bootstrap.playbackEngine.activeNativeClient?.getPropertyDouble('time-pos'),
               ),
             );
           }
@@ -554,13 +433,8 @@ void main() {
           if (const bool.fromEnvironment('KONATA_PROFILE_SURFACE')) {
             EmbeddedMpvSession.drainAndroidSurfaceProfileSamples();
             await resize();
-            final events =
-                EmbeddedMpvSession.drainAndroidSurfaceProfileSamples();
-            expect(
-              events.any((e) => e['name'] == 'Konata.Surface.resize'),
-              isTrue,
-              reason: '未采集原生尺寸更新耗时',
-            );
+            final events = EmbeddedMpvSession.drainAndroidSurfaceProfileSamples();
+            expect(events.any((e) => e['name'] == 'Konata.Surface.resize'), isTrue, reason: '未采集原生尺寸更新耗时');
             binding.reportData = {'surface_trace': events};
           } else {
             await resize();
@@ -571,12 +445,7 @@ void main() {
           await sessions.closeActiveSession();
           if (!collapsed) await navigator.pop();
           await route;
-          await until(
-            () =>
-                !sessions.hasActiveSession &&
-                bootstrap.streamBridge.activeSessionCount == 0,
-            '小窗实播会话未释放',
-          );
+          await until(() => !sessions.hasActiveSession && bootstrap.streamBridge.activeSessionCount == 0, '小窗实播会话未释放');
         }
       }
       if (const bool.fromEnvironment('KONATA_REAL_ASSETS')) {
@@ -607,22 +476,17 @@ void main() {
         'failures': failures,
         'fixture': 'real_media_read_only',
         'selected_files': {
-          for (final e in selected.entries)
-            e.key: {'name': e.value.fileName, 'bytes': e.value.fileSize},
+          for (final e in selected.entries) e.key: {'name': e.value.fileName, 'bytes': e.value.fileSize},
         },
         'rounds_requested': rounds,
         'scan_scope': {'local': local, 'webdav': scanRoot},
       };
-      debugPrint(
-        'REAL_SOURCE_SUMMARY: samples=${samples.length} failures=${failures.length}',
-      );
+      debugPrint('REAL_SOURCE_SUMMARY: samples=${samples.length} failures=${failures.length}');
       expect(failures, isEmpty, reason: '真实媒体验证存在失败');
       if (webdavOnly) {
         for (final media in ['scan', 'video', 'audio', 'scan_image']) {
           expect(
-            samples.any(
-              (row) => row['source'] == 'webdav' && row['media'] == media,
-            ),
+            samples.any((row) => row['source'] == 'webdav' && row['media'] == media),
             isTrue,
             reason: '真实远程功能缺少 $media 实证',
           );

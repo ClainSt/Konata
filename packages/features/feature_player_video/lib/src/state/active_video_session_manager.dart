@@ -27,8 +27,7 @@ class ActiveVideoSessionManager extends ChangeNotifier {
   Object? _stageRouteOwner;
   VideoPlaybackController? _systemPipOwner;
   // 原生会话关闭与退出动画的通知器生命周期分离，旧路由回弹期间也可能重叠。
-  final _stageRouteControllers =
-      Map<Object, VideoPlaybackController>.identity();
+  final _stageRouteControllers = Map<Object, VideoPlaybackController>.identity();
   final _retiredControllers = <VideoPlaybackController>{};
 
   /// 当前活跃视频起播请求（无活跃会话时为 `null`）。
@@ -45,9 +44,7 @@ class ActiveVideoSessionManager extends ChangeNotifier {
 
   /// 当前是否应于应用根层展示跨页可拖拽 16:9 悬浮视频小窗。
   bool get shouldShowFloatingMiniPlayer =>
-      _controller != null &&
-      !_stageExpanded &&
-      _controller!.state.miniMode == VideoMiniMode.floating;
+      _controller != null && !_stageExpanded && _controller!.state.miniMode == VideoMiniMode.floating;
 
   /// 原生画中画操作只作用于已确认进入画中画且仍存活的会话。
   VideoPlaybackController? get systemPipController {
@@ -57,10 +54,7 @@ class ActiveVideoSessionManager extends ChangeNotifier {
 
   VideoPlaybackController? get _currentSystemPipOwner {
     final owner = _systemPipOwner;
-    return !_disposed &&
-            !_closeInProgress &&
-            identical(owner, _controller) &&
-            owner?.state.isClosing == false
+    return !_disposed && !_closeInProgress && identical(owner, _controller) && owner?.state.isClosing == false
         ? owner
         : null;
   }
@@ -102,18 +96,11 @@ class ActiveVideoSessionManager extends ChangeNotifier {
         !_closeInProgress &&
         _controller?.state.isClosing == false &&
         current != null &&
-        request.matchesTarget(
-          current.workId,
-          current.episodeId,
-          current.variantId,
-        );
+        request.matchesTarget(current.workId, current.episodeId, current.variantId);
   }
 
   /// 启动新的视频播放会话，或对同作品同分集同版本的既有会话原地回弹复用（零重新解码）。
-  Future<VideoPlaybackController> openOrReuseSession(
-    VideoLaunchRequest request, {
-    required Object routeOwner,
-  }) async {
+  Future<VideoPlaybackController> openOrReuseSession(VideoLaunchRequest request, {required Object routeOwner}) async {
     if (_disposed) throw StateError('视频会话管理器已关闭');
     if (_closeInProgress) throw StateError('原播放会话正在关闭');
     final existing = _controller;
@@ -126,10 +113,7 @@ class ActiveVideoSessionManager extends ChangeNotifier {
         if (existing.state.isMiniPlayer) throw StateError('无法恢复播放舞台');
       }
       // 等待原生窗口回弹时，旧会话可能已收到关闭请求。
-      if (_disposed ||
-          _closeInProgress ||
-          !identical(_controller, existing) ||
-          existing.state.isClosing) {
+      if (_disposed || _closeInProgress || !identical(_controller, existing) || existing.state.isClosing) {
         throw StateError('原播放会话正在关闭');
       }
       _stageRouteOwner = routeOwner;
@@ -170,9 +154,7 @@ class ActiveVideoSessionManager extends ChangeNotifier {
   void handleStageRoutePopped(Object routeOwner) {
     if (_disposed) return;
     final released = _stageRouteControllers.remove(routeOwner);
-    if (released != null &&
-        !_stageRouteControllers.containsValue(released) &&
-        _retiredControllers.remove(released)) {
+    if (released != null && !_stageRouteControllers.containsValue(released) && _retiredControllers.remove(released)) {
       released.dispose();
     }
     if (!identical(_stageRouteOwner, routeOwner)) return;

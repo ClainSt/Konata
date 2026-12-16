@@ -6,84 +6,49 @@ import 'package:flutter/widgets.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
-import '../data/detail_cd_artwork.dart';
-import '../data/detail_display_preferences.dart';
-import '../state/detail_supplementary_view_data.dart';
 import '../state/work_rescrape_state.dart';
 import 'detail_bottom_drawer.dart';
 import 'detail_gear_menu.dart';
 import 'detail_hero_info.dart';
+import 'detail_media_list_content.dart';
 import 'inline_expandable_synopsis.dart';
 import 'work_detail_sub_views.dart';
 
 /// 同一构建交给宽版前景的原画代次，不持有或借出像素资源。
-typedef DetailWideArtworkSceneEpoch = ({
-  Object generation,
-  int frameIndex,
-  double scale,
-});
+typedef DetailWideArtworkSceneEpoch = ({Object generation, int frameIndex, double scale});
 
-/// 桌面与平板横屏全幅 16:9 原画沉浸舞台布局。
-class DetailWideOverlayStageLayout extends StatelessWidget {
-  /// 创建宽屏沉浸详情舞台。
-  const DetailWideOverlayStageLayout({
-    super.key,
-    required this.bundle,
-    required this.displayPreferences,
+/// 横竖屏共用同一份作品数据和交互入口，布局只负责决定各区块的位置与外观。
+@immutable
+final class DetailStageContent extends DetailMediaListContent {
+  const DetailStageContent({
+    required super.bundle,
+    required super.displayPreferences,
     required this.rescrapeState,
-    required this.imageLoader,
-    this.cdCoverLoader,
-    required this.heroScrollController,
-    required this.safePad,
-    required this.bottomClearance,
+    required super.imageLoader,
+    super.cdCoverLoader,
     required this.drawerExpanded,
     required this.mergedExternalActions,
     required this.onBack,
-    required this.onCollapseDrawer,
     required this.onDrawerExpandedChanged,
     required this.onPlayPrimary,
     required this.onSelectSeriesWork,
     required this.onDismissRescrape,
     required this.onBuiltInAction,
     required this.onInvokeExternalAction,
-    required this.onTapEpisode,
-    required this.onTapCdVariant,
-    required this.onInspectEpisodeInfo,
-    this.onMarkEpisodeWatched,
-    this.onAdjustEpisodeMapping,
-    this.onPlayExternalEpisode,
+    required super.onTapEpisode,
+    required super.onTapCdVariant,
+    required super.onInspectEpisodeInfo,
+    super.onMarkEpisodeWatched,
+    super.onAdjustEpisodeMapping,
+    super.onPlayExternalEpisode,
     required this.onOpenFullList,
     required this.reviewBanner,
     this.initialTabId,
     this.drawerKey,
-    this.wideHeroPaintWitness,
-    this.wideSceneWitness,
-    this.wideInnerSurfaceWitness,
-    this.wideOwnedMaterialEnabled = false,
-    this.wideOwnedMaterialProgram,
   });
-
-  /// 作品详情聚合包。
-  final WorkDetailBundle bundle;
-
-  /// 展示偏好快照。
-  final DetailDisplayPreferences displayPreferences;
 
   /// 重刮状态机快照。
   final WorkRescrapeState rescrapeState;
-
-  /// 受管图片加载器。
-  final ManagedImageLoader imageLoader;
-  final DetailCdCoverLoader? cdCoverLoader;
-
-  /// 主舞台信息区滚动控制器。
-  final ScrollController heroScrollController;
-
-  /// 系统安全区边距。
-  final EdgeInsets safePad;
-
-  /// 底部避让高度。
-  final double bottomClearance;
 
   /// 底部抽屉当前是否展开。
   final bool drawerExpanded;
@@ -97,29 +62,11 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
   /// 跨舞台迁移时保留抽屉内的分类、筛选与滚动状态。
   final Key? drawerKey;
 
-  /// 仅显式注入的主按钮同场绘制见证，不改变按钮外观。
-  final DetailWideHeroPaintWitness? wideHeroPaintWitness;
-
-  /// 显式启用原画与前景同构建的试验；只观察代次，不在构建中修改状态。
-  final ValueChanged<DetailWideArtworkSceneEpoch?>? wideSceneWitness;
-
-  /// 默认关闭；仅见证主播放按钮的真实内层合成色和失败回退。
-  final ValueChanged<DetailWideInnerPaintObservation>? wideInnerSurfaceWitness;
-
-  /// 仅请求 Windows 宽舞台的一枚主视频按钮使用自有局部材质，默认关闭。
-  final bool wideOwnedMaterialEnabled;
-
-  /// 由宿主预载；未就绪时以原按钮材料绘制，不在绘制中触发加载。
-  final ui.FragmentProgram? wideOwnedMaterialProgram;
-
   /// 待复核横幅组件（无须显示时传 `null`）。
   final Widget? reviewBanner;
 
   /// 返回上一页回调。
   final VoidCallback onBack;
-
-  /// 点击背景原画收起选集抽屉回调。
-  final VoidCallback onCollapseDrawer;
 
   /// 抽屉展开状态变化回调。
   final ValueChanged<bool> onDrawerExpandedChanged;
@@ -139,38 +86,83 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
   /// 外部齿轮动作回调。
   final ValueChanged<DetailActionContribution> onInvokeExternalAction;
 
-  /// 点击单集卡片回调。
-  final ValueChanged<Episode> onTapEpisode;
-
-  /// 点击 CD 专辑卡片回调。
-  final ValueChanged<MediaVariant> onTapCdVariant;
-
-  /// 查看单集媒体详情回调。
-  final ValueChanged<Episode> onInspectEpisodeInfo;
-
-  /// 单集观看状态写入回调。
-  final Future<PlaybackRecord?> Function(Episode)? onMarkEpisodeWatched;
-
-  /// 编辑当前分集的文件映射。
-  final ValueChanged<Episode>? onAdjustEpisodeMapping;
-
-  /// 桌面外部视频播放入口。
-  final ValueChanged<Episode>? onPlayExternalEpisode;
-
   /// 打开完整列表弹窗回调。
   final ValueChanged<String> onOpenFullList;
 
+  DetailGearMenu _gear({required bool compact}) => DetailGearMenu(
+    externalActions: mergedExternalActions,
+    onBuiltInAction: onBuiltInAction,
+    onInvokeExternalAction: onInvokeExternalAction,
+    compact: compact,
+  );
+
+  DetailBottomDrawer _drawer({required bool inline, required bool compact, required bool onDarkBackdrop}) =>
+      DetailBottomDrawer(
+        key: drawerKey,
+        content: this,
+        initialTabId: initialTabId,
+        expanded: drawerExpanded,
+        onExpandedChanged: onDrawerExpandedChanged,
+        showGearButton: !inline,
+        gearButton: inline ? null : _gear(compact: compact),
+        onDarkBackdrop: onDarkBackdrop,
+        compact: compact,
+        inlineMode: inline,
+        onOpenFullList: onOpenFullList,
+      );
+}
+
+/// 桌面与平板横屏全幅 16:9 原画沉浸舞台布局。
+class DetailWideOverlayStageLayout extends StatelessWidget {
+  /// 创建宽屏沉浸详情舞台。
+  const DetailWideOverlayStageLayout({
+    super.key,
+    required this.content,
+    required this.heroScrollController,
+    required this.safePad,
+    required this.bottomClearance,
+    this.wideHeroPaintWitness,
+    this.wideSceneWitness,
+    this.wideInnerSurfaceWitness,
+    this.wideOwnedMaterialEnabled = false,
+    this.wideOwnedMaterialProgram,
+  });
+
+  /// 当前作品与各交互入口。
+  final DetailStageContent content;
+
+  /// 主舞台信息区滚动控制器。
+  final ScrollController heroScrollController;
+
+  /// 系统安全区边距。
+  final EdgeInsets safePad;
+
+  /// 底部避让高度。
+  final double bottomClearance;
+
+  /// 仅显式注入的主按钮同场绘制见证，不改变按钮外观。
+  final DetailWideHeroPaintWitness? wideHeroPaintWitness;
+
+  /// 显式启用原画与前景同构建的试验；只观察代次，不在构建中修改状态。
+  final ValueChanged<DetailWideArtworkSceneEpoch?>? wideSceneWitness;
+
+  /// 默认关闭；仅见证主播放按钮的真实内层合成色和失败回退。
+  final ValueChanged<DetailWideInnerPaintObservation>? wideInnerSurfaceWitness;
+
+  /// 仅请求 Windows 宽舞台的一枚主视频按钮使用自有局部材质，默认关闭。
+  final bool wideOwnedMaterialEnabled;
+
+  /// 由宿主预载；未就绪时以原按钮材料绘制，不在绘制中触发加载。
+  final ui.FragmentProgram? wideOwnedMaterialProgram;
+
   @override
   Widget build(BuildContext context) {
-    final work = bundle.work;
+    final work = content.bundle.work;
     final witness = wideHeroPaintWitness;
     final sceneWitness = witness == null ? wideSceneWitness : null;
     final innerWitness = witness == null ? wideInnerSurfaceWitness : null;
-    final materialEnabled =
-        witness == null &&
-        wideOwnedMaterialEnabled &&
-        KonataAdaptiveTokens.isWindows;
-    final effectiveBackdrop = bundle.effectiveHeroBackdrop;
+    final materialEnabled = witness == null && wideOwnedMaterialEnabled && KonataAdaptiveTokens.isWindows;
+    final effectiveBackdrop = content.bundle.effectiveHeroBackdrop;
     final hasBackdrop = effectiveBackdrop != null;
     final fallbackPoster = (work.posterPath?.trim().isNotEmpty ?? false)
         ? work.posterPath!.trim()
@@ -180,8 +172,7 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
     final padRight = math.max(36.0, safePad.right + 12);
     final padBottom = math.max(12.0, math.max(bottomClearance, safePad.bottom));
 
-    Widget observeHero(Widget hero, DetailWideArtworkSceneEpoch? epoch) =>
-        sceneWitness == null
+    Widget observeHero(Widget hero, DetailWideArtworkSceneEpoch? epoch) => sceneWitness == null
         ? hero
         : Builder(
             builder: (_) {
@@ -206,18 +197,16 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
             child: GestureDetector(
               key: const Key('detail_wide_backdrop_dismiss_area'),
               behavior: HitTestBehavior.translucent,
-              onTap: drawerExpanded ? onCollapseDrawer : null,
+              onTap: content.drawerExpanded ? () => content.onDrawerExpandedChanged(false) : null,
               child: DetailWideBackdropStage(
                 workId: work.id,
-                backdropOwnerWorkId: hasBackdrop
-                    ? effectiveBackdrop.ownerWorkId
-                    : work.id,
+                backdropOwnerWorkId: hasBackdrop ? effectiveBackdrop.ownerWorkId : work.id,
                 bgPath: bgPath,
                 hasBackdrop: hasBackdrop,
                 fallbackPosterPath: fallbackPoster,
-                showHeroBackdrop: displayPreferences.showMainHeroBackdrop,
-                isDrawerExpanded: drawerExpanded,
-                imageLoader: imageLoader,
+                showHeroBackdrop: content.displayPreferences.showMainHeroBackdrop,
+                isDrawerExpanded: content.drawerExpanded,
+                imageLoader: content.imageLoader,
                 paintedFrameFeed: witness?.feed,
                 sceneArtwork: sceneArtwork,
                 scrimPlan: scrimPlan,
@@ -243,27 +232,24 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
                         children: [
                           observeHero(
                             DetailHeroInfo(
-                              bundle: bundle,
-                              imageLoader: imageLoader,
-                              rescrapeState: rescrapeState,
-                              displayPreferences: displayPreferences,
+                              bundle: content.bundle,
+                              imageLoader: content.imageLoader,
+                              rescrapeState: content.rescrapeState,
+                              displayPreferences: content.displayPreferences,
                               compact: false,
                               showOverview: true,
                               onDarkBackdrop: true,
                               useSeriesBottomSheet: false,
                               wideHeroPaintWitness: witness,
                               wideInnerScene: innerScene,
-                              onPlayPrimary: onPlayPrimary,
-                              onSelectSeriesWork: onSelectSeriesWork,
-                              onDismissRescrape: onDismissRescrape,
-                              onBuiltInAction: onBuiltInAction,
+                              onPlayPrimary: content.onPlayPrimary,
+                              onSelectSeriesWork: content.onSelectSeriesWork,
+                              onDismissRescrape: content.onDismissRescrape,
+                              onBuiltInAction: content.onBuiltInAction,
                             ),
                             epoch,
                           ),
-                          if (reviewBanner != null) ...[
-                            const SizedBox(height: 12),
-                            reviewBanner!,
-                          ],
+                          if (content.reviewBanner != null) ...[const SizedBox(height: 12), content.reviewBanner!],
                         ],
                       ),
                     ),
@@ -271,33 +257,7 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
                 ),
                 Padding(
                   padding: EdgeInsets.fromLTRB(padLeft, 0, padRight, padBottom),
-                  child: DetailBottomDrawer(
-                    key: drawerKey,
-                    bundle: bundle,
-                    imageLoader: imageLoader,
-                    cdCoverLoader: cdCoverLoader,
-                    displayPreferences: displayPreferences,
-                    initialTabId: initialTabId,
-                    expanded: drawerExpanded,
-                    onExpandedChanged: onDrawerExpandedChanged,
-                    showGearButton: true,
-                    gearButton: DetailGearMenu(
-                      externalActions: mergedExternalActions,
-                      onBuiltInAction: onBuiltInAction,
-                      onInvokeExternalAction: onInvokeExternalAction,
-                      compact: false,
-                    ),
-                    onDarkBackdrop: true,
-                    compact: false,
-                    inlineMode: false,
-                    onTapEpisode: onTapEpisode,
-                    onTapCdVariant: onTapCdVariant,
-                    onInspectEpisodeInfo: onInspectEpisodeInfo,
-                    onMarkEpisodeWatched: onMarkEpisodeWatched,
-                    onAdjustEpisodeMapping: onAdjustEpisodeMapping,
-                    onPlayExternalEpisode: onPlayExternalEpisode,
-                    onOpenFullList: onOpenFullList,
-                  ),
+                  child: content._drawer(inline: false, compact: false, onDarkBackdrop: true),
                 ),
               ],
             ),
@@ -306,7 +266,7 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
             top: safePad.top + 12,
             left: math.max(16.0, safePad.left + 12),
             right: math.max(16.0, safePad.right + 12),
-            child: WorkDetailTopBar(onBack: onBack),
+            child: WorkDetailTopBar(onBack: content.onBack),
           ),
         ],
       ),
@@ -315,35 +275,28 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
         sceneWitness == null && innerWitness == null && !materialEnabled
         ? buildStage(null, null, null, null, null)
         : _WideBuiltScene(
-            buildStage: (key, artwork, epoch, inner) =>
-                buildStage(key, artwork, epoch, inner, scrimPlan),
+            buildStage: (key, artwork, epoch, inner) => buildStage(key, artwork, epoch, inner, scrimPlan),
             scroll: heroScrollController,
             observeInner: innerWitness,
             materialEnabled: materialEnabled,
             program: materialEnabled ? wideOwnedMaterialProgram : null,
             scrimPlan: scrimPlan,
             buildArtwork:
-                effectiveBackdrop != null &&
-                    displayPreferences.showMainHeroBackdrop &&
-                    bgPath.trim().isNotEmpty
-                ? (sceneFrameBuilder) =>
-                      DetailWideBackdropStage.originalArtwork(
-                        workId: work.id,
-                        backdropOwnerWorkId: effectiveBackdrop.ownerWorkId,
-                        bgPath: bgPath,
-                        fallbackPosterPath: fallbackPoster,
-                        imageLoader: imageLoader,
-                        sceneFrameBuilder: sceneFrameBuilder,
-                      )
+                effectiveBackdrop != null && content.displayPreferences.showMainHeroBackdrop && bgPath.trim().isNotEmpty
+                ? (sceneFrameBuilder) => DetailWideBackdropStage.originalArtwork(
+                    workId: work.id,
+                    backdropOwnerWorkId: effectiveBackdrop.ownerWorkId,
+                    bgPath: bgPath,
+                    fallbackPosterPath: fallbackPoster,
+                    imageLoader: content.imageLoader,
+                    sceneFrameBuilder: sceneFrameBuilder,
+                  )
                 : null,
           );
     final stage = materialEnabled
         ? _WideOwnedDrawerPlan(
-            target: detailWideDrawerScrim(drawerExpanded),
-            duration: KonataTheme.motionDuration(
-              context,
-              KonataTheme.motionNormal,
-            ),
+            target: detailWideDrawerScrim(content.drawerExpanded),
+            duration: KonataTheme.motionDuration(context, KonataTheme.motionNormal),
             builder: buildScene,
           )
         : buildScene(null);
@@ -351,19 +304,14 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
       statusSurface: KonataTheme.cinemaObsidian,
       statusTreatment: KonataStatusBarTreatment.artworkScrim,
       navigationSurface: KonataTheme.cinemaObsidian,
-      child: witness == null
-          ? stage
-          : KonataManagedImagePaintPass(feed: witness.feed, child: stage),
+      child: witness == null ? stage : KonataManagedImagePaintPass(feed: witness.feed, child: stage),
     );
   }
 }
 
 final class _WideOwnedDrawerPlan extends ImplicitlyAnimatedWidget {
-  const _WideOwnedDrawerPlan({
-    required this.target,
-    required this.builder,
-    required super.duration,
-  }) : super(curve: KonataTheme.interactionCurve);
+  const _WideOwnedDrawerPlan({required this.target, required this.builder, required super.duration})
+    : super(curve: KonataTheme.interactionCurve);
 
   final BoxDecoration target;
   final Widget Function(DetailWideScrimPlan) builder;
@@ -372,8 +320,7 @@ final class _WideOwnedDrawerPlan extends ImplicitlyAnimatedWidget {
   _WideOwnedDrawerPlanState createState() => _WideOwnedDrawerPlanState();
 }
 
-final class _WideOwnedDrawerPlanState
-    extends AnimatedWidgetBaseState<_WideOwnedDrawerPlan> {
+final class _WideOwnedDrawerPlanState extends AnimatedWidgetBaseState<_WideOwnedDrawerPlan> {
   DecorationTween? _drawer;
   Object _targetEpoch = Object();
 
@@ -386,12 +333,7 @@ final class _WideOwnedDrawerPlanState
   @override
   void forEachTween(TweenVisitor<dynamic> visitor) {
     _drawer =
-        visitor(
-              _drawer,
-              widget.target,
-              (value) => DecorationTween(begin: value as Decoration),
-            )
-            as DecorationTween?;
+        visitor(_drawer, widget.target, (value) => DecorationTween(begin: value as Decoration)) as DecorationTween?;
   }
 
   @override
@@ -425,13 +367,7 @@ final class _WideBuiltScene extends StatefulWidget {
     required this.scrimPlan,
   });
 
-  final Widget Function(
-    Key?,
-    Widget?,
-    DetailWideArtworkSceneEpoch?,
-    DetailWideInnerScene?,
-  )
-  buildStage;
+  final Widget Function(Key?, Widget?, DetailWideArtworkSceneEpoch?, DetailWideInnerScene?) buildStage;
   final Widget Function(KonataManagedImageSceneFrameBuilder)? buildArtwork;
   final ScrollController scroll;
   final ValueChanged<DetailWideInnerPaintObservation>? observeInner;
@@ -476,21 +412,14 @@ final class _WideBuiltSceneState extends State<_WideBuiltScene> {
       return;
     }
     final held = _owned;
-    if (held != null &&
-        identical(held.generation, frame.sourceGeneration) &&
-        held.frameIndex == frame.frameIndex) {
+    if (held != null && identical(held.generation, frame.sourceGeneration) && held.frameIndex == frame.frameIndex) {
       return;
     }
     _revokeArtwork();
     try {
       final clone = frame.cloneImage();
       if (clone != null) {
-        _owned = (
-          ticket: Object(),
-          generation: frame.sourceGeneration,
-          frameIndex: frame.frameIndex,
-          image: clone,
-        );
+        _owned = (ticket: Object(), generation: frame.sourceGeneration, frameIndex: frame.frameIndex, image: clone);
       }
     } on StateError {
       // 不能在当前构建借到已验证帧时，不复用前一个句柄。
@@ -516,10 +445,7 @@ final class _WideBuiltSceneState extends State<_WideBuiltScene> {
     final observe = widget.observeInner;
     final view = View.of(context);
 
-    DetailWideInnerScene? inner(
-      RawImage? raw,
-      DetailWideArtworkSceneEpoch? epoch,
-    ) {
+    DetailWideInnerScene? inner(RawImage? raw, DetailWideArtworkSceneEpoch? epoch) {
       if (observe == null && !widget.materialEnabled) return null;
       final image = raw?.image;
       final held = _owned;
@@ -544,9 +470,7 @@ final class _WideBuiltSceneState extends State<_WideBuiltScene> {
           artwork: _artworkSlot,
           borrowImage: () {
             final current = _owned;
-            return current != null && identical(current.ticket, ticket)
-                ? current.image
-                : null;
+            return current != null && identical(current.ticket, ticket) ? current.image : null;
           },
           isCurrentScrim: scrim.isCurrent,
           filterQuality: raw.filterQuality,
@@ -584,20 +508,11 @@ final class _WideBuiltSceneState extends State<_WideBuiltScene> {
       _keepArtwork(raw, frame);
       final epoch = frame == null
           ? null
-          : (
-              generation: frame.sourceGeneration,
-              frameIndex: frame.frameIndex,
-              scale: frame.scale,
-            );
+          : (generation: frame.sourceGeneration, frameIndex: frame.frameIndex, scale: frame.scale);
       final visibleArtwork = raw != null && widget.materialEnabled
           ? KeyedSubtree(key: _artworkSlot, child: artwork)
           : artwork;
-      return widget.buildStage(
-        _shell,
-        visibleArtwork,
-        epoch,
-        inner(raw, epoch),
-      );
+      return widget.buildStage(_shell, visibleArtwork, epoch, inner(raw, epoch));
     });
   }
 }
@@ -607,11 +522,7 @@ class DetailPortraitStageLayout extends StatelessWidget {
   /// 创建竖屏流式详情舞台。
   const DetailPortraitStageLayout({
     super.key,
-    required this.bundle,
-    required this.displayPreferences,
-    required this.rescrapeState,
-    required this.imageLoader,
-    this.cdCoverLoader,
+    required this.content,
     required this.scrollController,
     required this.viewport,
     required this.safePad,
@@ -621,39 +532,10 @@ class DetailPortraitStageLayout extends StatelessWidget {
     required this.landscapeBackdrop,
     required this.isPhone,
     required this.showDesktopChrome,
-    required this.drawerExpanded,
-    required this.mergedExternalActions,
-    required this.onBack,
-    required this.onDrawerExpandedChanged,
-    required this.onPlayPrimary,
-    required this.onSelectSeriesWork,
-    required this.onDismissRescrape,
-    required this.onBuiltInAction,
-    required this.onInvokeExternalAction,
-    required this.onTapEpisode,
-    required this.onTapCdVariant,
-    required this.onInspectEpisodeInfo,
-    this.onMarkEpisodeWatched,
-    this.onAdjustEpisodeMapping,
-    this.onPlayExternalEpisode,
-    required this.onOpenFullList,
-    required this.reviewBanner,
-    this.initialTabId,
-    this.drawerKey,
   });
 
-  /// 作品详情聚合包。
-  final WorkDetailBundle bundle;
-
-  /// 展示偏好快照。
-  final DetailDisplayPreferences displayPreferences;
-
-  /// 重刮状态机快照。
-  final WorkRescrapeState rescrapeState;
-
-  /// 受管图片加载器。
-  final ManagedImageLoader imageLoader;
-  final DetailCdCoverLoader? cdCoverLoader;
+  /// 当前作品与各交互入口。
+  final DetailStageContent content;
 
   /// 竖屏主滚动控制器。
   final ScrollController scrollController;
@@ -684,76 +566,14 @@ class DetailPortraitStageLayout extends StatelessWidget {
   /// 是否挂载桌面端窗口控制组件。
   final bool showDesktopChrome;
 
-  /// 底部抽屉当前是否展开。
-  final bool drawerExpanded;
-
-  /// 统一收口后的全部外部扩展动作列表。
-  final List<DetailActionContribution> mergedExternalActions;
-
-  /// 可选初始激活抽屉分类标识。
-  final String? initialTabId;
-
-  /// 跨舞台迁移时保留抽屉内的分类、筛选与滚动状态。
-  final Key? drawerKey;
-
-  /// 待复核横幅组件（无须显示时传 `null`）。
-  final Widget? reviewBanner;
-
-  /// 返回上一页回调。
-  final VoidCallback onBack;
-
-  /// 抽屉展开状态变化回调。
-  final ValueChanged<bool> onDrawerExpandedChanged;
-
-  /// 主播放按钮点击回调。
-  final VoidCallback onPlayPrimary;
-
-  /// 切换同系列成员回调。
-  final ValueChanged<String> onSelectSeriesWork;
-
-  /// 关闭重刮状态胶囊回调。
-  final VoidCallback onDismissRescrape;
-
-  /// 内置齿轮动作回调。
-  final ValueChanged<DetailBuiltInGearAction> onBuiltInAction;
-
-  /// 外部齿轮动作回调。
-  final ValueChanged<DetailActionContribution> onInvokeExternalAction;
-
-  /// 点击单集卡片回调。
-  final ValueChanged<Episode> onTapEpisode;
-
-  /// 点击 CD 专辑卡片回调。
-  final ValueChanged<MediaVariant> onTapCdVariant;
-
-  /// 查看单集媒体详情回调。
-  final ValueChanged<Episode> onInspectEpisodeInfo;
-
-  /// 单集观看状态写入回调。
-  final Future<PlaybackRecord?> Function(Episode)? onMarkEpisodeWatched;
-
-  /// 编辑当前分集的文件映射。
-  final ValueChanged<Episode>? onAdjustEpisodeMapping;
-
-  /// 桌面外部视频播放入口。
-  final ValueChanged<Episode>? onPlayExternalEpisode;
-
-  /// 打开完整列表弹窗回调。
-  final ValueChanged<String> onOpenFullList;
-
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final work = bundle.work;
-    final isCompactLayout =
-        isPhone ||
-        viewport.width < DetailPortraitHeroGeometry.widePortraitWidth;
-    final useBottomSheetSeries =
-        isPhone || viewport.width < KonataAdaptiveTokens.compactContentWidth;
+    final work = content.bundle.work;
+    final isCompactLayout = isPhone || viewport.width < DetailPortraitHeroGeometry.widePortraitWidth;
+    final useBottomSheetSeries = isPhone || viewport.width < KonataAdaptiveTokens.compactContentWidth;
     final hasOverview =
-        displayPreferences.showOverview &&
-        work.overview != null &&
-        work.overview!.trim().isNotEmpty;
+        content.displayPreferences.showOverview && work.overview != null && work.overview!.trim().isNotEmpty;
 
     final stage = Stack(
       fit: StackFit.expand,
@@ -761,67 +581,45 @@ class DetailPortraitStageLayout extends StatelessWidget {
         SingleChildScrollView(
           key: const ValueKey<String>('detail_scrollable_stage'),
           controller: scrollController,
-          padding: EdgeInsets.only(
-            bottom: 24 + math.max(bottomClearance, safePad.bottom),
-          ),
+          padding: EdgeInsets.only(bottom: 24 + math.max(bottomClearance, safePad.bottom)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _PortraitHeroSection(
                 work: work,
-                imageLoader: imageLoader,
+                imageLoader: content.imageLoader,
                 viewport: viewport,
                 safeTop: safePad.top,
                 dissolveColor: dissolveColor,
-                showArtwork: displayPreferences.showMainHeroBackdrop,
+                showArtwork: content.displayPreferences.showMainHeroBackdrop,
                 edgeToEdgePortrait: isPhone && viewport.height > viewport.width,
                 landscapeBackdrop: landscapeBackdrop,
                 info: Padding(
                   padding: horizontalPadding,
                   child: DetailHeroInfo(
-                    bundle: bundle,
-                    imageLoader: imageLoader,
-                    rescrapeState: rescrapeState,
-                    displayPreferences: displayPreferences,
+                    bundle: content.bundle,
+                    imageLoader: content.imageLoader,
+                    rescrapeState: content.rescrapeState,
+                    displayPreferences: content.displayPreferences,
                     compact: isCompactLayout,
                     showOverview: false,
                     onDarkBackdrop: p.isDark,
                     useSeriesBottomSheet: useBottomSheetSeries,
-                    onPlayPrimary: onPlayPrimary,
-                    onSelectSeriesWork: onSelectSeriesWork,
-                    onDismissRescrape: onDismissRescrape,
-                    onBuiltInAction: onBuiltInAction,
+                    onPlayPrimary: content.onPlayPrimary,
+                    onSelectSeriesWork: content.onSelectSeriesWork,
+                    onDismissRescrape: content.onDismissRescrape,
+                    onBuiltInAction: content.onBuiltInAction,
                   ),
                 ),
               ),
-              if (reviewBanner != null) ...[
+              if (content.reviewBanner != null) ...[
                 const SizedBox(height: 12),
-                Padding(padding: horizontalPadding, child: reviewBanner!),
+                Padding(padding: horizontalPadding, child: content.reviewBanner!),
               ],
               const SizedBox(height: 14),
               Padding(
                 padding: horizontalPadding,
-                child: DetailBottomDrawer(
-                  key: drawerKey,
-                  bundle: bundle,
-                  imageLoader: imageLoader,
-                  cdCoverLoader: cdCoverLoader,
-                  displayPreferences: displayPreferences,
-                  initialTabId: initialTabId,
-                  expanded: drawerExpanded,
-                  onExpandedChanged: onDrawerExpandedChanged,
-                  showGearButton: false,
-                  onDarkBackdrop: p.isDark,
-                  compact: isCompactLayout,
-                  inlineMode: true,
-                  onTapEpisode: onTapEpisode,
-                  onTapCdVariant: onTapCdVariant,
-                  onInspectEpisodeInfo: onInspectEpisodeInfo,
-                  onMarkEpisodeWatched: onMarkEpisodeWatched,
-                  onAdjustEpisodeMapping: onAdjustEpisodeMapping,
-                  onPlayExternalEpisode: onPlayExternalEpisode,
-                  onOpenFullList: onOpenFullList,
-                ),
+                child: content._drawer(inline: true, compact: isCompactLayout, onDarkBackdrop: p.isDark),
               ),
               if (hasOverview) ...[
                 const SizedBox(height: 12),
@@ -840,11 +638,7 @@ class DetailPortraitStageLayout extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      InlineExpandableSynopsis(
-                        text: work.overview!,
-                        collapsedMaxLines: 4,
-                        maxExpandedHeight: 220,
-                      ),
+                      InlineExpandableSynopsis(text: work.overview!, collapsedMaxLines: 4, maxExpandedHeight: 220),
                     ],
                   ),
                 ),
@@ -858,21 +652,14 @@ class DetailPortraitStageLayout extends StatelessWidget {
           right: horizontalPadding.right,
           child: WorkDetailTopBar(
             showDesktopChrome: showDesktopChrome,
-            onBack: onBack,
-            trailing: DetailGearMenu(
-              externalActions: mergedExternalActions,
-              onBuiltInAction: onBuiltInAction,
-              onInvokeExternalAction: onInvokeExternalAction,
-              compact: isCompactLayout,
-            ),
+            onBack: content.onBack,
+            trailing: content._gear(compact: isCompactLayout),
           ),
         ),
       ],
     );
     return KonataSystemBars(
-      statusSurface: displayPreferences.showMainHeroBackdrop
-          ? KonataTheme.cinemaObsidian
-          : dissolveColor,
+      statusSurface: content.displayPreferences.showMainHeroBackdrop ? KonataTheme.cinemaObsidian : dissolveColor,
       statusTreatment: KonataStatusBarTreatment.artworkScrim,
       navigationSurface: dissolveColor,
       child: stage,
@@ -928,29 +715,13 @@ class _PortraitHeroSectionState extends State<_PortraitHeroSection> {
 
   DetailPortraitHeroArtwork? _preferredArtwork() {
     if (!widget.showArtwork) return null;
-    final (portrait, poster) = DetailPortraitHeroGeometry.artworkPaths(
-      widget.work,
-    );
+    final (portrait, poster) = DetailPortraitHeroGeometry.artworkPaths(widget.work);
     final landscape = widget.landscapeBackdrop;
     final candidates = <DetailPortraitHeroArtwork>[
       if (landscape != null)
-        (
-          kind: DetailPortraitHeroKind.landscape,
-          path: landscape.path,
-          ownerWorkId: landscape.ownerWorkId,
-        ),
-      if (portrait.isNotEmpty)
-        (
-          kind: DetailPortraitHeroKind.portrait,
-          path: portrait,
-          ownerWorkId: widget.work.id,
-        ),
-      if (poster.isNotEmpty)
-        (
-          kind: DetailPortraitHeroKind.poster,
-          path: poster,
-          ownerWorkId: widget.work.id,
-        ),
+        (kind: DetailPortraitHeroKind.landscape, path: landscape.path, ownerWorkId: landscape.ownerWorkId),
+      if (portrait.isNotEmpty) (kind: DetailPortraitHeroKind.portrait, path: portrait, ownerWorkId: widget.work.id),
+      if (poster.isNotEmpty) (kind: DetailPortraitHeroKind.poster, path: poster, ownerWorkId: widget.work.id),
     ];
     return candidates.where((item) => !_failed.contains(item)).firstOrNull;
   }
@@ -970,8 +741,7 @@ class _PortraitHeroSectionState extends State<_PortraitHeroSection> {
     final artwork = _preferredArtwork();
     final edgeToEdge =
         widget.edgeToEdgePortrait &&
-        (artwork?.kind == DetailPortraitHeroKind.poster ||
-            artwork?.kind == DetailPortraitHeroKind.portrait);
+        (artwork?.kind == DetailPortraitHeroKind.poster || artwork?.kind == DetailPortraitHeroKind.portrait);
     final minimumClearance = widget.safeTop + 88.0;
     final heroHeight = switch (artwork?.kind) {
       DetailPortraitHeroKind.landscape => math.max(
@@ -980,23 +750,11 @@ class _PortraitHeroSectionState extends State<_PortraitHeroSection> {
       ),
       DetailPortraitHeroKind.portrait || DetailPortraitHeroKind.poster =>
         edgeToEdge
-            ? math.max(
-                minimumClearance,
-                math.min(
-                  widget.viewport.width * 1.35,
-                  widget.viewport.height * 0.66,
-                ),
-              )
-            : DetailPortraitHeroGeometry.heightFor(
-                widget.viewport.width,
-                widget.viewport.height,
-              ),
+            ? math.max(minimumClearance, math.min(widget.viewport.width * 1.35, widget.viewport.height * 0.66))
+            : DetailPortraitHeroGeometry.heightFor(widget.viewport.width, widget.viewport.height),
       null => minimumClearance,
     };
-    final clearance = math.max(
-      minimumClearance,
-      heroHeight * (edgeToEdge ? 0.88 : 0.62),
-    );
+    final clearance = math.max(minimumClearance, heroHeight * (edgeToEdge ? 0.88 : 0.62));
     final generation = _generation;
     return Stack(
       children: [
@@ -1006,9 +764,7 @@ class _PortraitHeroSectionState extends State<_PortraitHeroSection> {
           dissolveColor: widget.dissolveColor,
           height: heroHeight,
           edgeToEdgePortrait: edgeToEdge,
-          onArtworkFailed: artwork == null
-              ? null
-              : () => _onFailure(artwork, generation),
+          onArtworkFailed: artwork == null ? null : () => _onFailure(artwork, generation),
         ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1038,16 +794,8 @@ Future<({bool confirmed, bool addToIgnore})?> showConfirmDeleteWorkDialog(
           title: '移出媒体库 · $workTitle',
           onClose: () => Navigator.of(ctx).pop(false),
           actions: [
-            KonataPillButton.ghost(
-              label: '取消',
-              compact: true,
-              onPressed: () => Navigator.of(ctx).pop(false),
-            ),
-            KonataPillButton.danger(
-              label: '确认移出',
-              compact: true,
-              onPressed: () => Navigator.of(ctx).pop(true),
-            ),
+            KonataPillButton.ghost(label: '取消', compact: true, onPressed: () => Navigator.of(ctx).pop(false)),
+            KonataPillButton.danger(label: '确认移出', compact: true, onPressed: () => Navigator.of(ctx).pop(true)),
           ],
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1055,26 +803,17 @@ Future<({bool confirmed, bool addToIgnore})?> showConfirmDeleteWorkDialog(
             children: [
               Text(
                 '将移除作品索引并清理图片缓存。媒体源文件、播放记录和本机手选图片都会保留。',
-                style: KonataTheme.bodyLabelStyle(
-                  p,
-                  color: p.textSecondary,
-                  height: 1.5,
-                ),
+                style: KonataTheme.bodyLabelStyle(p, color: p.textSecondary, height: 1.5),
               ),
               const SizedBox(height: 12),
               Row(
                 children: [
-                  KonataSwitch(
-                    value: addToIgnore,
-                    onChanged: (v) => setDialogState(() => addToIgnore = v),
-                  ),
+                  KonataSwitch(value: addToIgnore, onChanged: (v) => setDialogState(() => addToIgnore = v)),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       '后续扫描时忽略所在目录。共享目录或源根目录只忽略本作品的文件。',
-                      style: KonataTheme.captionStyle(
-                        p,
-                      ).copyWith(color: p.textPrimary),
+                      style: KonataTheme.captionStyle(p).copyWith(color: p.textPrimary),
                     ),
                   ),
                 ],

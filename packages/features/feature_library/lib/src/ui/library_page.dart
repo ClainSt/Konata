@@ -53,8 +53,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final args = widget.slotContext?.arguments;
     if (args == null || !args.containsKey('searchQuery')) return false;
     final platform = ref.read(featureLibraryDependenciesProvider).platform;
-    return platform == KonataPlatform.windows &&
-        MediaQuery.sizeOf(context).width >= 840;
+    return platform == KonataPlatform.windows && MediaQuery.sizeOf(context).width >= 840;
   }
 
   @override
@@ -120,9 +119,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final value = _searchController.value;
     final previous = _lastSearchEdit;
     _lastSearchEdit = value;
-    if (_syncingSearchText ||
-        !_searchExpanded ||
-        _hasExternalDesktopSearchBar) {
+    if (_syncingSearchText || !_searchExpanded || _hasExternalDesktopSearchBar) {
       return;
     }
     if (value.text == previous.text && value.composing == previous.composing) {
@@ -131,9 +128,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     _searchDebounce?.cancel();
     _searchDebounce = null;
     // 拼音组合尚未提交时取消旧任务；同文本结束组合也要触发搜索。
-    if (value.text.isNotEmpty &&
-        value.composing.isValid &&
-        !value.composing.isCollapsed) {
+    if (value.text.isNotEmpty && value.composing.isValid && !value.composing.isCollapsed) {
       return;
     }
     final controller = ref.read(libraryControllerProvider);
@@ -172,8 +167,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
   bool _onScrollNotification(ScrollNotification notification) {
     if (notification.depth != 0) return false;
-    if (notification is ScrollStartNotification ||
-        notification is ScrollUpdateNotification) {
+    if (notification is ScrollStartNotification || notification is ScrollUpdateNotification) {
       _scrollSettleTimer?.cancel();
       _scrollSettleTimer = null;
       _isFastScrolling.value = true;
@@ -188,10 +182,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     return false;
   }
 
-  Future<void> _openCardContextMenu(
-    BuildContext anchorContext,
-    WorkLibraryItem item,
-  ) async {
+  Future<void> _openCardContextMenu(BuildContext anchorContext, WorkLibraryItem item) async {
     final deps = ref.read(featureLibraryDependenciesProvider);
     final libraryController = ref.read(libraryControllerProvider);
     final mgmt = ref.read(workManagementControllerProvider);
@@ -202,34 +193,14 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final action = await showKonataGlassMenu<String>(
       anchorContext: anchorContext,
       items: <KonataGlassMenuItem<String>>[
-        const KonataGlassMenuItem<String>(
-          value: 'detail',
-          label: '查看详情',
-          icon: Icons.open_in_new_rounded,
-        ),
-        const KonataGlassMenuItem<String>(
-          value: 'rematch',
-          label: '重新自动匹配',
-          icon: Icons.auto_awesome_outlined,
-        ),
+        const KonataGlassMenuItem<String>(value: 'detail', label: '查看详情', icon: Icons.open_in_new_rounded),
+        const KonataGlassMenuItem<String>(value: 'rematch', label: '重新自动匹配', icon: Icons.auto_awesome_outlined),
         if (dialogs != null)
-          const KonataGlassMenuItem<String>(
-            value: 'match',
-            label: '手动匹配元数据',
-            icon: Icons.search_rounded,
-          ),
+          const KonataGlassMenuItem<String>(value: 'match', label: '手动匹配元数据', icon: Icons.search_rounded),
         if (dialogs != null)
-          const KonataGlassMenuItem<String>(
-            value: 'files',
-            label: '查看源文件与拆分',
-            icon: Icons.video_library_outlined,
-          ),
+          const KonataGlassMenuItem<String>(value: 'files', label: '查看源文件与拆分', icon: Icons.video_library_outlined),
         if (dialogs != null)
-          const KonataGlassMenuItem<String>(
-            value: 'merge',
-            label: '并入其他作品',
-            icon: Icons.merge_type_rounded,
-          ),
+          const KonataGlassMenuItem<String>(value: 'merge', label: '并入其他作品', icon: Icons.merge_type_rounded),
         const KonataGlassMenuItem<String>(
           value: 'delete',
           label: '移出媒体库',
@@ -245,10 +216,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         await deps.navigator.openWorkDetail(WorkId.trusted(work.id));
       case 'rematch':
         try {
-          final result = await mgmt.rematchReviewWork(
-            work.id,
-            expectedWork: work,
-          );
+          final result = await mgmt.rematchReviewWork(work.id, expectedWork: work);
           await libraryController.reload();
           if (!mounted) return;
           switch (result.outcome) {
@@ -258,16 +226,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
             case RematchWorkOutcome.needsReview:
               showKonataToast(context, '已更新候选列表，建议前往待复核中心确认');
             case RematchWorkOutcome.unmatched:
-              showKonataToast(
-                context,
-                result.errorMessage ?? '未检索到更高置信候选，可使用手动匹配',
-              );
+              showKonataToast(context, result.errorMessage ?? '未检索到更高置信候选，可使用手动匹配');
             case RematchWorkOutcome.networkError:
-              showKonataToast(
-                context,
-                result.errorMessage ?? '网络波动导致自动匹配失败',
-                isError: true,
-              );
+              showKonataToast(context, result.errorMessage ?? '网络波动导致自动匹配失败', isError: true);
           }
         } on ScrapeWorkConflict {
           if (!mounted) return;
@@ -284,22 +245,13 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           showKonataToast(context, '重新匹配失败，请稍后重试', isError: true);
         }
       case 'files':
-        final changed = await dialogs?.showSourceFilesReviewDialog(
-          context,
-          workId: WorkId.trusted(work.id),
-        );
+        final changed = await dialogs?.showSourceFilesReviewDialog(context, workId: WorkId.trusted(work.id));
         if (changed == true && mounted) await libraryController.reload();
       case 'match':
-        final changed = await dialogs?.showManualMatchDialog(
-          context,
-          workId: WorkId.trusted(work.id),
-        );
+        final changed = await dialogs?.showManualMatchDialog(context, workId: WorkId.trusted(work.id));
         if (changed == true && mounted) await libraryController.reload();
       case 'merge':
-        final changed = await dialogs?.showWorkMergeDialog(
-          context,
-          sourceWorkId: WorkId.trusted(work.id),
-        );
+        final changed = await dialogs?.showWorkMergeDialog(context, sourceWorkId: WorkId.trusted(work.id));
         if (changed == true && mounted) await libraryController.reload();
       case 'delete':
         final confirm = await showDeleteWorkDialog(context, work: work);
@@ -308,11 +260,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         try {
           outcome = await mgmt.deleteWork(
             work.id,
-            expected: (
-              work: work,
-              variants: item.variants,
-              sources: {for (final source in sources) source.id: source},
-            ),
+            expected: (work: work, variants: item.variants, sources: {for (final source in sources) source.id: source}),
             ignoreFolderOnRescan: confirm.ignoreFolderOnRescan,
           );
         } on ScrapeWorkConflict {
@@ -330,11 +278,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         if (!mounted) return;
         if (!outcome.removed) return;
         if (!outcome.followUpComplete) {
-          showKonataToast(
-            context,
-            '作品索引已移除，原始媒体文件未受影响。部分本地缓存清理未完成。',
-            isError: true,
-          );
+          showKonataToast(context, '作品索引已移除，原始媒体文件未受影响。部分本地缓存清理未完成。', isError: true);
         } else {
           showKonataToast(context, '已从媒体库移除「${work.title}」（磁盘源文件已保留）');
         }
@@ -347,11 +291,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final controller = ref.watch(libraryControllerProvider);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact =
-            constraints.maxWidth < KonataAdaptiveTokens.compactContentWidth;
-        final horizontalPad = compact
-            ? KonataAdaptiveTokens.horizontalInset
-            : KonataTheme.pageHorizontalPadding;
+        final compact = constraints.maxWidth < KonataAdaptiveTokens.compactContentWidth;
+        final horizontalPad = compact ? KonataAdaptiveTokens.horizontalInset : KonataTheme.pageHorizontalPadding;
         const bottomHeaderPad = 10.0;
         final bottomClearance = KonataBottomClearanceScope.of(context);
         // 与黄金源一致：页面留白独立于导航胶囊或小窗避让高度。
@@ -362,9 +303,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           builder: (context, _) {
             final items = controller.displayedItems;
             final totalCount = controller.allVisibleItems.length;
-            final showFilterStrip =
-                totalCount > 0 &&
-                (_filtersExpanded || controller.prefs.hasActiveFilters);
+            final showFilterStrip = totalCount > 0 && (_filtersExpanded || controller.prefs.hasActiveFilters);
 
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -377,8 +316,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   hasQuery: controller.searchQuery.trim().isNotEmpty,
                   hasActiveFilters: controller.prefs.hasActiveFilters,
                   showSearchButton: !_hasExternalDesktopSearchBar,
-                  searchExpanded:
-                      _searchExpanded && !_hasExternalDesktopSearchBar,
+                  searchExpanded: _searchExpanded && !_hasExternalDesktopSearchBar,
                   filtersExpanded: showFilterStrip,
                   searchController: _searchController,
                   searchFocusNode: _searchFocusNode,
@@ -395,12 +333,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   alignment: Alignment.topCenter,
                   child: showFilterStrip
                       ? Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            horizontalPad,
-                            0,
-                            horizontalPad,
-                            bottomHeaderPad,
-                          ),
+                          padding: EdgeInsets.fromLTRB(horizontalPad, 0, horizontalPad, bottomHeaderPad),
                           child: LibraryFilterSortStrip(
                             controller: controller,
                             compact: compact,
@@ -415,16 +348,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 ),
                 if (controller.readFailure == LibraryReadFailure.refresh)
                   Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      horizontalPad,
-                      0,
-                      horizontalPad,
-                      bottomHeaderPad,
-                    ),
-                    child: _LibraryReadNotice(
-                      title: '媒体库刷新失败',
-                      onRetry: controller.retryRead,
-                    ),
+                    padding: EdgeInsets.fromLTRB(horizontalPad, 0, horizontalPad, bottomHeaderPad),
+                    child: _LibraryReadNotice(title: '媒体库刷新失败', onRetry: controller.retryRead),
                   ),
                 Expanded(
                   child: _buildWallBody(
@@ -458,16 +383,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     if (controller.readFailure == LibraryReadFailure.initial) {
       return Center(
         child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-            horizontalPad,
-            24,
-            horizontalPad,
-            gridBottomPad,
-          ),
-          child: _LibraryReadNotice(
-            title: '媒体库读取失败',
-            onRetry: controller.retryRead,
-          ),
+          padding: EdgeInsets.fromLTRB(horizontalPad, 24, horizontalPad, gridBottomPad),
+          child: _LibraryReadNotice(title: '媒体库读取失败', onRetry: controller.retryRead),
         ),
       );
     }
@@ -475,9 +392,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     // 仅在有序展示快照变化时重建映射，高频滚动和无关重建复用原索引。
     if (!identical(_indexedItems, items)) {
       _indexedItems = items;
-      _cardIndexes = {
-        for (final (index, item) in items.indexed) item.work.id: index,
-      };
+      _cardIndexes = {for (final (index, item) in items.indexed) item.work.id: index};
     }
     final indexes = _cardIndexes;
 
@@ -486,14 +401,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                color: p.accent,
-              ),
-            ),
+            SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.4, color: p.accent)),
             const SizedBox(height: 12),
             Text('正在加载媒体库…', style: KonataTheme.captionStyle(p)),
           ],
@@ -505,9 +413,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       final hasAnyVisible = controller.allVisibleItems.isNotEmpty;
       final reviewCount = controller.reviewWorks.length;
       return KonataPageEmptyState(
-        icon: hasAnyVisible
-            ? Icons.search_off_rounded
-            : Icons.movie_filter_outlined,
+        icon: hasAnyVisible ? Icons.search_off_rounded : Icons.movie_filter_outlined,
         title: hasAnyVisible ? '未找到匹配的作品' : '媒体库暂无作品',
         description: hasAnyVisible
             ? '请尝试调整搜索关键词、年份或压制组筛选条件'
@@ -547,12 +453,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         controller: _scrollController,
         builder: (context, scrollController) => AdaptiveCardGrid(
           controller: scrollController,
-          padding: EdgeInsets.fromLTRB(
-            horizontalPad,
-            0,
-            horizontalPad,
-            gridBottomPad,
-          ),
+          padding: EdgeInsets.fromLTRB(horizontalPad, 0, horizontalPad, gridBottomPad),
           minPhoneCardWidth: 108.0,
           minWideCardWidth: 158.0,
           coverAspectRatio: 2 / 3,
@@ -561,8 +462,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           crossAxisSpacing: compact ? 12.0 : 16.0,
           mainAxisSpacing: compact ? 16.0 : 20.0,
           itemCount: items.length,
-          findChildIndexCallback: (key) =>
-              key is ValueKey<String> ? indexes[key.value] : null,
+          findChildIndexCallback: (key) => key is ValueKey<String> ? indexes[key.value] : null,
           itemBuilder: (context, index, cardWidth) {
             final item = items[index];
             // 卡片形态取决于网格分配的净宽，不依赖宿主平台。
@@ -579,8 +479,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               scrollingListenable: _isFastScrolling,
               suppressHoverCheck: () => controller.videoPlaybackActive,
               imageLoaderOverride: widget.imageLoaderOverride,
-              onTap: () =>
-                  deps.navigator.openWorkDetail(WorkId.trusted(item.work.id)),
+              onTap: () => deps.navigator.openWorkDetail(WorkId.trusted(item.work.id)),
               onOpenMenu: (anchorCtx) => _openCardContextMenu(anchorCtx, item),
             );
           },
@@ -606,17 +505,9 @@ class _LibraryReadNotice extends StatelessWidget {
       children: [
         Semantics(
           liveRegion: true,
-          child: Text(
-            title,
-            textAlign: TextAlign.center,
-            style: KonataTheme.cardTitleStyle(context.palette),
-          ),
+          child: Text(title, textAlign: TextAlign.center, style: KonataTheme.cardTitleStyle(context.palette)),
         ),
-        KonataPillButton.secondary(
-          label: '重试',
-          icon: Icons.refresh_rounded,
-          onPressed: onRetry,
-        ),
+        KonataPillButton.secondary(label: '重试', icon: Icons.refresh_rounded, onPressed: onRetry),
       ],
     );
   }

@@ -37,48 +37,37 @@ final class BangumiOAuthSessionStore {
     return next;
   }
 
-  Future<bool> hasSession() =>
-      _serial(() async => (await _read()).active != null);
+  Future<bool> hasSession() => _serial(() async => (await _read()).active != null);
 
-  Future<int?> activeAccountId() =>
-      _serial(() async => (await _read()).active?.accountId);
+  Future<int?> activeAccountId() => _serial(() async => (await _read()).active?.accountId);
 
-  Future<bool> hasPendingAuthorization() =>
-      _serial(() async => (await _read()).pending != null);
+  Future<bool> hasPendingAuthorization() => _serial(() async => (await _read()).pending != null);
 
   /// 授权码交换完成后先保留待验证凭据，不覆盖当前账号。
-  Future<void> stageAuthorization(BangumiOAuthTokens tokens) =>
-      _serial(() async {
-        final current = await _read();
-        await _write((active: current.active, pending: tokens));
-      });
+  Future<void> stageAuthorization(BangumiOAuthTokens tokens) => _serial(() async {
+    final current = await _read();
+    await _write((active: current.active, pending: tokens));
+  });
 
   /// 账号验证失败时保留待验证令牌；禁止自动切换至其他账号。
-  Future<BangumiUserProfile> confirmAuthorization({int? expectedAccountId}) =>
-      _serial(() async {
-        final current = await _read();
-        final pending = current.pending;
-        if (pending == null) {
-          throw const BangumiOAuthException('尚无待验证的 Bangumi 授权');
-        }
-        final profile = await _oauth.verifyAccount(_api, pending);
-        if ((expectedAccountId != null && profile.id != expectedAccountId) ||
-            (current.active != null &&
-                current.active!.accountId != profile.id)) {
-          await _write((active: current.active, pending: null));
-          throw const BangumiOAuthException('授权账号与原绑定账号不一致');
-        }
-        await _write((
-          active: (accountId: profile.id, tokens: pending),
-          pending: null,
-        ));
-        return profile;
-      });
+  Future<BangumiUserProfile> confirmAuthorization({int? expectedAccountId}) => _serial(() async {
+    final current = await _read();
+    final pending = current.pending;
+    if (pending == null) {
+      throw const BangumiOAuthException('尚无待验证的 Bangumi 授权');
+    }
+    final profile = await _oauth.verifyAccount(_api, pending);
+    if ((expectedAccountId != null && profile.id != expectedAccountId) ||
+        (current.active != null && current.active!.accountId != profile.id)) {
+      await _write((active: current.active, pending: null));
+      throw const BangumiOAuthException('授权账号与原绑定账号不一致');
+    }
+    await _write((active: (accountId: profile.id, tokens: pending), pending: null));
+    return profile;
+  });
 
   /// 按需提前续期，同一会话的并发请求共享已持久化的新令牌。
-  Future<String?> accessToken({
-    required Future<String> Function() loadClientSecret,
-  }) => _serial(() async {
+  Future<String?> accessToken({required Future<String> Function() loadClientSecret}) => _serial(() async {
     final current = await _read();
     final active = current.active;
     if (active == null) return null;
@@ -89,19 +78,10 @@ final class BangumiOAuthSessionStore {
     } on BangumiOAuthException {
       rethrow;
     } catch (_, stack) {
-      Error.throwWithStackTrace(
-        const BangumiLocalCredentialUnavailable(),
-        stack,
-      );
+      Error.throwWithStackTrace(const BangumiLocalCredentialUnavailable(), stack);
     }
-    final next = await _oauth.refresh(
-      current: active.tokens,
-      clientSecret: secret,
-    );
-    await _write((
-      active: (accountId: active.accountId, tokens: next),
-      pending: current.pending,
-    ));
+    final next = await _oauth.refresh(current: active.tokens, clientSecret: secret);
+    await _write((active: (accountId: active.accountId, tokens: next), pending: current.pending));
     return next.accessToken;
   });
 
@@ -125,25 +105,14 @@ final class BangumiOAuthSessionStore {
       final pending = decoded['pending'];
       _Session? session;
       if (active != null) {
-        if (active is! Map<String, dynamic> ||
-            active['accountId'] is! int ||
-            (active['accountId'] as int) <= 0) {
+        if (active is! Map<String, dynamic> || active['accountId'] is! int || (active['accountId'] as int) <= 0) {
           throw const FormatException();
         }
-        session = (
-          accountId: active['accountId'] as int,
-          tokens: _decodeTokens(active['tokens']),
-        );
+        session = (accountId: active['accountId'] as int, tokens: _decodeTokens(active['tokens']));
       }
-      return (
-        active: session,
-        pending: pending == null ? null : _decodeTokens(pending),
-      );
+      return (active: session, pending: pending == null ? null : _decodeTokens(pending));
     } catch (_, stack) {
-      Error.throwWithStackTrace(
-        const BangumiLocalCredentialUnavailable(),
-        stack,
-      );
+      Error.throwWithStackTrace(const BangumiLocalCredentialUnavailable(), stack);
     }
   }
 
@@ -185,19 +154,12 @@ final class BangumiOAuthSessionStore {
         storageKey,
         jsonEncode({
           'version': 1,
-          if (active != null)
-            'active': {
-              'accountId': active.accountId,
-              'tokens': _encodeTokens(active.tokens),
-            },
+          if (active != null) 'active': {'accountId': active.accountId, 'tokens': _encodeTokens(active.tokens)},
           if (pending != null) 'pending': _encodeTokens(pending),
         }),
       );
     } catch (_, stack) {
-      Error.throwWithStackTrace(
-        const BangumiLocalCredentialUnavailable(),
-        stack,
-      );
+      Error.throwWithStackTrace(const BangumiLocalCredentialUnavailable(), stack);
     }
   }
 }

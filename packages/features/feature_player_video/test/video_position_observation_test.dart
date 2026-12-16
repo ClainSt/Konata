@@ -26,9 +26,7 @@ void main() {
   bool observing() => client.observedProperties.contains(201);
 
   Future<void> start(List<PlaybackChapter> chapters) async {
-    final harness = await VideoTestHarness.create();
-    addTearDown(harness.dispose);
-    final seeded = await harness.seedSampleAnime();
+    final (:harness, :seeded) = await seedVideoTest();
     original = seeded.v1;
     nextEpisode = seeded.ep2;
     alternate = MediaVariantRecord(
@@ -49,7 +47,6 @@ void main() {
         return native;
       },
     );
-    addTearDown(controller.dispose);
     await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
     client = clients.first;
     client.properties['duration'] = 1400.0;
@@ -85,10 +82,7 @@ void main() {
     client.properties['time-pos'] = 345.75;
     controller.setHudVisible(true);
     expect(observing(), isTrue);
-    expect(
-      controller.positionNotifier.value,
-      const Duration(milliseconds: 345750),
-    );
+    expect(controller.positionNotifier.value, const Duration(milliseconds: 345750));
     controller.setHudVisible(false);
     expect(observing(), isFalse);
   });
@@ -100,10 +94,7 @@ void main() {
     await updateChapters(_withOpening);
     expect(observing(), isTrue);
     expect(controller.state.activeSkipWindow?.kind, SkipActionKind.skipOp);
-    expect(
-      controller.positionNotifier.value,
-      const Duration(milliseconds: 26500),
-    );
+    expect(controller.positionNotifier.value, const Duration(milliseconds: 26500));
     await updateChapters(_ordinary);
     expect(controller.state.activeSkipWindow, isNull);
     expect(observing(), isFalse);
@@ -156,10 +147,7 @@ void main() {
     await updateChapters(_withOpening);
     expect(controller.positionNotifier.value.inSeconds, 320);
     expect(controller.state.activeSkipWindow, isNull);
-    expect(
-      client.commands.where((command) => command.first == 'seek'),
-      isEmpty,
-    );
+    expect(client.commands.where((command) => command.first == 'seek'), isEmpty);
     expect(observing(), isTrue);
   });
 
@@ -169,11 +157,7 @@ void main() {
       controller.handlePositionUpdate(22);
       expect(controller.state.activeSkipWindow, isNotNull);
       if (variant) {
-        await controller.switchVariant(
-          controller.state.currentVariant.id == original.id
-              ? alternate
-              : original,
-        );
+        await controller.switchVariant(controller.state.currentVariant.id == original.id ? alternate : original);
       } else {
         await controller.switchEpisode(nextEpisode);
       }
@@ -210,9 +194,7 @@ void main() {
         ),
       ),
     );
-    final rect = tester.getRect(
-      find.byKey(const ValueKey('video_touch_gesture_surface')),
-    );
+    final rect = tester.getRect(find.byKey(const ValueKey('video_touch_gesture_surface')));
     expect(reads, 0);
     final gesture = await tester.startGesture(rect.center);
     await gesture.moveBy(const Offset(40, 0));
@@ -243,10 +225,7 @@ void main() {
     client.properties['time-pos'] = 287.125;
     await controller.setPlaying(false);
     expect(observing(), isFalse);
-    expect(
-      controller.positionNotifier.value,
-      const Duration(milliseconds: 287125),
-    );
+    expect(controller.positionNotifier.value, const Duration(milliseconds: 287125));
     await controller.setPlaying(true);
     client.properties['time-pos'] = 29.0;
     client.properties['seeking'] = true;

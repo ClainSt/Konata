@@ -43,8 +43,7 @@ class SettingsPlayersPanel extends ConsumerStatefulWidget {
   final Future<List<ShaderImportSource>> Function()? pickShaderFiles;
 
   @override
-  ConsumerState<SettingsPlayersPanel> createState() =>
-      _SettingsPlayersPanelState();
+  ConsumerState<SettingsPlayersPanel> createState() => _SettingsPlayersPanelState();
 }
 
 class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
@@ -68,22 +67,16 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
   }
 
   VideoPlaybackPreferencesStore _resolvePrefsStore() =>
-      widget.preferencesStore ??
-      ref.watch(videoPlaybackPreferencesStoreProvider);
+      widget.preferencesStore ?? ref.watch(videoPlaybackPreferencesStoreProvider);
 
   ShaderDiscoveryService _resolveShaderService() =>
-      widget.shaderDiscoveryService ??
-      ref.watch(videoShaderDiscoveryServiceProvider);
+      widget.shaderDiscoveryService ?? ref.watch(videoShaderDiscoveryServiceProvider);
 
-  KonataPlatform _resolvePlatform() =>
-      widget.platform ??
-      ref.watch(featurePlayerVideoDependenciesProvider).platform;
+  KonataPlatform _resolvePlatform() => widget.platform ?? ref.watch(featurePlayerVideoDependenciesProvider).platform;
 
   Future<List<ShaderImportSource>> Function()? _resolveShaderPicker() =>
       widget.pickShaderFiles ??
-      (widget.preferencesStore == null
-          ? ref.read(featurePlayerVideoDependenciesProvider).pickShaderFiles
-          : null);
+      (widget.preferencesStore == null ? ref.read(featurePlayerVideoDependenciesProvider).pickShaderFiles : null);
 
   Future<void> _handleImportShaders(BuildContext context) async {
     final picker = _resolveShaderPicker();
@@ -96,10 +89,7 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
     if (!context.mounted || files.isEmpty) return;
     final result = await _resolveShaderService().importShaderFiles(files);
     if (!context.mounted) return;
-    showKonataToast(
-      context,
-      '已导入 ${result.imported.length} 个着色器（跳过 ${result.skippedUnsupported} 个）',
-    );
+    showKonataToast(context, '已导入 ${result.imported.length} 个着色器（跳过 ${result.skippedUnsupported} 个）');
   }
 
   @override
@@ -115,9 +105,7 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
     final cloud =
         widget.cloudSubsetCoordinator ??
         (widget.preferencesStore == null
-            ? ref
-                  .watch(featurePlayerVideoDependenciesProvider)
-                  .cloudSubsetCoordinator
+            ? ref.watch(featurePlayerVideoDependenciesProvider).cloudSubsetCoordinator
             : null);
 
     return StreamBuilder<VideoPlaybackPreferences>(
@@ -149,14 +137,8 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                         compact: true,
                         selected: prefs.preferredEngine,
                         options: const [
-                          KonataSegmentOption(
-                            value: PreferredPlaybackEngine.builtinLibmpv,
-                            label: '内置播放器',
-                          ),
-                          KonataSegmentOption(
-                            value: PreferredPlaybackEngine.desktopRelay,
-                            label: '外部播放器',
-                          ),
+                          KonataSegmentOption(value: PreferredPlaybackEngine.builtinLibmpv, label: '内置播放器'),
+                          KonataSegmentOption(value: PreferredPlaybackEngine.desktopRelay, label: '外部播放器'),
                         ],
                         onChanged: store.setPreferredEngine,
                       ),
@@ -177,8 +159,7 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                       onChanged: store.setAutoSkipChapters,
                     ),
                   ),
-                  if (platform == KonataPlatform.androidPhone ||
-                      platform == KonataPlatform.androidTablet)
+                  if (platform == KonataPlatform.androidPhone || platform == KonataPlatform.androidTablet)
                     AdaptiveSettingTile(
                       title: '自动进入画中画',
                       trailing: KonataSwitch(
@@ -195,14 +176,9 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                       menuWidth: presetWidth,
                       options: [
                         for (final preset in VideoQualityPreset.values)
-                          KonataDropdownOption(
-                            value: preset,
-                            label: preset.label,
-                          ),
+                          KonataDropdownOption(value: preset, label: preset.label),
                       ],
-                      onChanged: (next) => store.updateQualityConfig(
-                        (q) => q.copyWith(preset: next),
-                      ),
+                      onChanged: (next) => store.updateQualityConfig((q) => q.copyWith(preset: next)),
                     ),
                   ),
                   if (platform == KonataPlatform.windows)
@@ -217,14 +193,9 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                           menuWidth: pipelineWidth,
                           options: [
                             for (final mode in VideoOutputPipelineMode.values)
-                              KonataDropdownOption(
-                                value: mode,
-                                label: mode.label,
-                              ),
+                              KonataDropdownOption(value: mode, label: mode.label),
                           ],
-                          onChanged: (next) => store.updateQualityConfig(
-                            (q) => q.copyWith(outputPipelineMode: next),
-                          ),
+                          onChanged: (next) => store.updateQualityConfig((q) => q.copyWith(outputPipelineMode: next)),
                         ),
                       ),
                     ),
@@ -234,9 +205,7 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                     trailing: KonataSwitch(
                       key: const ValueKey('settings_hwdec_switch'),
                       value: quality.hardwareDecode,
-                      onChanged: (val) => store.updateQualityConfig(
-                        (q) => q.copyWith(hardwareDecode: val),
-                      ),
+                      onChanged: (val) => store.updateQualityConfig((q) => q.copyWith(hardwareDecode: val)),
                     ),
                   ),
                   AdaptiveSettingTile(
@@ -244,9 +213,7 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                     trailing: KonataSwitch(
                       key: const ValueKey('settings_deband_switch'),
                       value: quality.debandEnabled,
-                      onChanged: (val) => store.updateQualityConfig(
-                        (q) => q.copyWith(debandEnabled: val),
-                      ),
+                      onChanged: (val) => store.updateQualityConfig((q) => q.copyWith(debandEnabled: val)),
                     ),
                   ),
                 ],
@@ -261,9 +228,7 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                 coordinator:
                     widget.audiophileCoordinator ??
                     (widget.preferencesStore == null
-                        ? ref
-                              .watch(featurePlayerVideoDependenciesProvider)
-                              .audiophileCoordinator
+                        ? ref.watch(featurePlayerVideoDependenciesProvider).audiophileCoordinator
                         : null),
               ),
             ),
@@ -281,19 +246,13 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              '自定义渲染着色器脚本',
-                              style: KonataTheme.cardTitleStyle(p),
-                            ),
+                            Text('自定义渲染着色器脚本', style: KonataTheme.cardTitleStyle(p)),
                             if (shaderState.directoryPath != null)
                               Text(
                                 '目录: ${shaderState.directoryPath}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: p.textMuted,
-                                  fontSize: 12,
-                                ),
+                                style: TextStyle(color: p.textMuted, fontSize: 12),
                               ),
                           ],
                         ),
@@ -304,25 +263,20 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                               compact: true,
                               icon: Icons.refresh_rounded,
                               label: '刷新目录',
-                              onPressed: () =>
-                                  unawaited(shaderService.refresh()),
+                              onPressed: () => unawaited(shaderService.refresh()),
                             ),
                             KonataPillButton.secondary(
                               compact: true,
                               icon: Icons.add_rounded,
                               label: '导入着色器',
-                              onPressed: () =>
-                                  unawaited(_handleImportShaders(context)),
+                              onPressed: () => unawaited(_handleImportShaders(context)),
                             ),
                           ],
                         ),
                       ),
                       const SizedBox(height: 10),
                       if (shaderState.files.isEmpty)
-                        Text(
-                          '当前目录暂未扫描到可用着色器脚本文件。',
-                          style: TextStyle(color: p.textMuted, fontSize: 12.5),
-                        )
+                        Text('当前目录暂未扫描到可用着色器脚本文件。', style: TextStyle(color: p.textMuted, fontSize: 12.5))
                       else
                         for (final entry in shaderState.files)
                           AdaptiveSettingTile(
@@ -332,11 +286,8 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 KonataSwitch(
-                                  value: quality.activeShaderPaths.contains(
-                                    entry.path,
-                                  ),
-                                  onChanged: (enabled) => store
-                                      .toggleShaderPath(entry.path, enabled),
+                                  value: quality.activeShaderPaths.contains(entry.path),
+                                  onChanged: (enabled) => store.toggleShaderPath(entry.path, enabled),
                                 ),
                                 const SizedBox(width: 6),
                                 KonataCapsuleIconButton(
@@ -344,9 +295,7 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                                   tooltip: '删除着色器',
                                   size: 18,
                                   color: p.danger,
-                                  onTap: () => unawaited(
-                                    shaderService.deleteShaderFile(entry.path),
-                                  ),
+                                  onTap: () => unawaited(shaderService.deleteShaderFile(entry.path)),
                                 ),
                               ],
                             ),
@@ -361,10 +310,7 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '云端字幕字体子集化（可选按域授权）',
-                    style: KonataTheme.cardTitleStyle(p),
-                  ),
+                  Text('云端字幕字体子集化（可选按域授权）', style: KonataTheme.cardTitleStyle(p)),
                   const SizedBox(height: 12),
                   AdaptiveSettingTile(
                     title: '启用外挂字幕云端字体子集化',
@@ -390,9 +336,7 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                             if (val.trim() != store.read().fontInAssEndpoint) {
                               cloud?.cancelAllCloudSubsetTasks();
                             }
-                            store.updateCloudSubsetSettings(
-                              endpointUrl: val.trim(),
-                            );
+                            store.updateCloudSubsetSettings(endpointUrl: val.trim());
                           },
                         ),
                       ),
@@ -409,11 +353,7 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                               uri.userInfo.isNotEmpty ||
                               (uri.scheme != 'http' && uri.scheme != 'https') ||
                               cloud == null) {
-                            showKonataToast(
-                              context,
-                              '请输入有效的服务端网络地址',
-                              isError: true,
-                            );
+                            showKonataToast(context, '请输入有效的服务端网络地址', isError: true);
                             return;
                           }
                           final origin = CloudSubsetOrigin.fromUri(uri);
@@ -432,14 +372,11 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                   Align(
                     alignment: Alignment.centerRight,
                     child: KonataPillButton.ghost(
-                      key: const ValueKey(
-                        'settings_cloud_subset_reset_default_button',
-                      ),
+                      key: const ValueKey('settings_cloud_subset_reset_default_button'),
                       compact: true,
                       label: '恢复默认地址',
                       onPressed: () {
-                        const endpoint =
-                            FontInAssCloudClient.defaultEndpointUrl;
+                        const endpoint = FontInAssCloudClient.defaultEndpointUrl;
                         if (store.read().fontInAssEndpoint != endpoint) {
                           cloud?.cancelAllCloudSubsetTasks();
                         }
@@ -453,13 +390,7 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                     for (final origin in prefs.authorizedCloudSubsetOrigins)
                       AdaptiveSettingTile(
                         title: origin,
-                        subtitle:
-                            cloud
-                                    ?.cloudClient
-                                    .authorizationStore
-                                    .authorizedOriginKeys
-                                    .contains(origin) ==
-                                true
+                        subtitle: cloud?.cloudClient.authorizationStore.authorizedOriginKeys.contains(origin) == true
                             ? '本机已授权'
                             : '待本机授权',
                         trailing: KonataPillButton.ghost(
@@ -467,10 +398,7 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                           label: '撤销授权',
                           onPressed: () {
                             final uri = Uri.tryParse(origin);
-                            if (uri != null &&
-                                uri.host.isNotEmpty &&
-                                (uri.scheme == 'http' ||
-                                    uri.scheme == 'https')) {
+                            if (uri != null && uri.host.isNotEmpty && (uri.scheme == 'http' || uri.scheme == 'https')) {
                               cloud?.revokeOriginAndCancel(uri);
                             }
                             store.revokeCloudSubsetOrigin(origin);

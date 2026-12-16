@@ -32,10 +32,7 @@ enum _ClearLogoGalleryOrientation {
   portrait(4 / 5, 152),
   compact(4 / 3, 176);
 
-  const _ClearLogoGalleryOrientation(
-    this.tileAspectRatio,
-    this.maxCrossAxisExtent,
-  );
+  const _ClearLogoGalleryOrientation(this.tileAspectRatio, this.maxCrossAxisExtent);
 
   final double tileAspectRatio;
   final double maxCrossAxisExtent;
@@ -65,8 +62,7 @@ class WorkArtworkPickerDialog extends StatefulWidget {
   final WorkArtworkKind kind;
 
   @override
-  State<WorkArtworkPickerDialog> createState() =>
-      _WorkArtworkPickerDialogState();
+  State<WorkArtworkPickerDialog> createState() => _WorkArtworkPickerDialogState();
 }
 
 class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
@@ -93,8 +89,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     _initialAppliedPath = switch (widget.kind) {
       WorkArtworkKind.poster => widget.work.posterPath?.trim(),
       WorkArtworkKind.backdrop => widget.work.backdropPath?.trim(),
-      WorkArtworkKind.portraitBackdrop =>
-        widget.work.portraitBackdropPath?.trim(),
+      WorkArtworkKind.portraitBackdrop => widget.work.portraitBackdropPath?.trim(),
       WorkArtworkKind.logo => widget.work.logoPath?.trim(),
     };
     _selectedPath = _initialAppliedPath;
@@ -117,9 +112,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     if (_loading || _saving || _disposed) return;
     setState(() => _loading = true);
     try {
-      final options = await widget.controller.fetchArtworkOptions(
-        includeLogos: widget.kind == WorkArtworkKind.logo,
-      );
+      final options = await widget.controller.fetchArtworkOptions(includeLogos: widget.kind == WorkArtworkKind.logo);
       if (!mounted || ModalRoute.of(context)?.isActive == false) return;
       final list = switch (widget.kind) {
         WorkArtworkKind.poster => options.posters,
@@ -145,8 +138,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
   }) async {
     if (_pickerChildVisible) return null;
     final parentRoute = ModalRoute.of(context);
-    final previousFocus =
-        focusedBeforeOpening ?? FocusScope.of(context).focusedChild;
+    final previousFocus = focusedBeforeOpening ?? FocusScope.of(context).focusedChild;
     ModalRoute<bool>? childRoute;
     bool? saved;
     setState(() => _pickerChildVisible = true);
@@ -191,23 +183,15 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
         WorkArtworkKind.portraitBackdrop => '选择本地竖版无字原画图片',
         WorkArtworkKind.logo => '选择本地透明标题徽标 (PNG/WebP)',
       };
-      final picked = await widget.controller.pickLocalImageFile(
-        dialogTitle: dialogTitle,
-      );
-      if (!mounted ||
-          parentRoute?.isCurrent == false ||
-          picked == null ||
-          picked.trim().isEmpty) {
+      final picked = await widget.controller.pickLocalImageFile(dialogTitle: dialogTitle);
+      if (!mounted || parentRoute?.isCurrent == false || picked == null || picked.trim().isEmpty) {
         return;
       }
       final sourcePath = picked.trim();
 
       if (isLogo) {
         setState(() => _saving = true);
-        await widget.controller.saveLocalLogoArtwork(
-          sourcePath,
-          expected: widget.work,
-        );
+        await widget.controller.saveLocalLogoArtwork(sourcePath, expected: widget.work);
         if (mounted && parentRoute?.isActive != false) {
           PaintingBinding.instance.imageCache.clear();
           completeKonataDialog(context, true);
@@ -215,23 +199,18 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
         return;
       }
 
-      final loaded = await widget.controller.loadLocalArtworkForCrop(
-        sourcePath,
-      );
+      final loaded = await widget.controller.loadLocalArtworkForCrop(sourcePath);
       try {
         if (!mounted || parentRoute?.isCurrent == false) return;
         final savedFromCrop = await _openPickerChild(
           (_) => ArtworkCropDialog(
             source: loaded,
-            isPoster:
-                widget.kind == WorkArtworkKind.poster ||
-                widget.kind == WorkArtworkKind.portraitBackdrop,
+            isPoster: widget.kind == WorkArtworkKind.poster || widget.kind == WorkArtworkKind.portraitBackdrop,
             onSaveCrop: (rect) async {
               await widget.controller.cropAndSaveLocalArtwork(
                 expected: widget.work,
                 isPoster: widget.kind == WorkArtworkKind.poster,
-                isPortraitBackdrop:
-                    widget.kind == WorkArtworkKind.portraitBackdrop,
+                isPortraitBackdrop: widget.kind == WorkArtworkKind.portraitBackdrop,
                 source: loaded,
                 cropRect: rect,
               );
@@ -240,9 +219,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
           keepHiddenAfterSave: true,
           focusedBeforeOpening: focusedBeforeOpening,
         );
-        if (savedFromCrop == true &&
-            mounted &&
-            parentRoute?.isActive != false) {
+        if (savedFromCrop == true && mounted && parentRoute?.isActive != false) {
           PaintingBinding.instance.imageCache.clear();
           completeKonataDialog(context, true);
         }
@@ -252,11 +229,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     } catch (error) {
       if (mounted && parentRoute?.isActive != false) {
         if (isLogo) setState(() => _saving = false);
-        showKonataToast(
-          context,
-          '${isLogo ? '导入本地标题徽标失败' : '读取本地图片失败'}：$error',
-          isError: true,
-        );
+        showKonataToast(context, '${isLogo ? '导入本地标题徽标失败' : '读取本地图片失败'}：$error', isError: true);
       }
     } finally {
       if (mounted) setState(() => _localPickerBusy = false);
@@ -267,9 +240,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     final path = _selectedPath?.trim();
     if (path == null || path.isEmpty || _saving || _localPickerBusy) return;
     final candidateIndex = _findMatchedCandidateIndex(path, _candidates);
-    final originalPath = candidateIndex < 0
-        ? path
-        : _candidates[candidateIndex].filePath;
+    final originalPath = candidateIndex < 0 ? path : _candidates[candidateIndex].filePath;
     await _openPickerChild(
       (previewContext) => KonataGlassDialog(
         key: const ValueKey('detail_complete_poster_preview'),
@@ -277,11 +248,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
         width: 680,
         height: 620,
         actions: [
-          KonataPillButton.ghost(
-            compact: true,
-            label: '关闭预览',
-            onPressed: () => Navigator.of(previewContext).pop(),
-          ),
+          KonataPillButton.ghost(compact: true, label: '关闭预览', onPressed: () => Navigator.of(previewContext).pop()),
         ],
         child: SizedBox.expand(
           child: DetailArtworkCandidateImage(
@@ -336,9 +303,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
   Future<void> _applySelection() async {
     if (_saving || _localPickerBusy) return;
     final frameIdx = _selectedVideoFrameIndex;
-    if (frameIdx != null &&
-        frameIdx >= 0 &&
-        frameIdx < _extractedFrames.length) {
+    if (frameIdx != null && frameIdx >= 0 && frameIdx < _extractedFrames.length) {
       setState(() => _saving = true);
       try {
         await widget.controller.applyExtractedBackdropFrame(
@@ -366,22 +331,13 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     setState(() => _saving = true);
     try {
       await switch (widget.kind) {
-        WorkArtworkKind.poster => widget.controller.updateWorkArtwork(
-          expected: widget.work,
-          posterPath: raw,
-        ),
-        WorkArtworkKind.backdrop => widget.controller.updateWorkArtwork(
-          expected: widget.work,
-          backdropPath: raw,
-        ),
+        WorkArtworkKind.poster => widget.controller.updateWorkArtwork(expected: widget.work, posterPath: raw),
+        WorkArtworkKind.backdrop => widget.controller.updateWorkArtwork(expected: widget.work, backdropPath: raw),
         WorkArtworkKind.portraitBackdrop => widget.controller.updateWorkArtwork(
           expected: widget.work,
           portraitBackdropPath: raw,
         ),
-        WorkArtworkKind.logo => widget.controller.updateWorkArtwork(
-          expected: widget.work,
-          logoPath: raw,
-        ),
+        WorkArtworkKind.logo => widget.controller.updateWorkArtwork(expected: widget.work, logoPath: raw),
       };
       if (mounted) {
         PaintingBinding.instance.imageCache.clear();
@@ -418,10 +374,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     }
   }
 
-  int _findMatchedCandidateIndex(
-    String? path,
-    List<WorkArtworkOption> candidates,
-  ) {
+  int _findMatchedCandidateIndex(String? path, List<WorkArtworkOption> candidates) {
     final target = path?.trim();
     if (target == null || target.isEmpty) return -1;
     for (var i = 0; i < candidates.length; i++) {
@@ -448,9 +401,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
       }
     }
     if (portrait > landscape) return _ClearLogoGalleryOrientation.portrait;
-    return landscape > 0
-        ? _ClearLogoGalleryOrientation.landscape
-        : _ClearLogoGalleryOrientation.compact;
+    return landscape > 0 ? _ClearLogoGalleryOrientation.landscape : _ClearLogoGalleryOrientation.compact;
   }
 
   String _buildCandidateHeaderText() {
@@ -458,11 +409,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     final hasFanart = _candidates.any((e) => e.isFanart);
     final hasTmdb = _candidates.any((e) => !e.isBangumi && !e.isFanart);
     if (hasFanart) {
-      final sources = <String>[
-        if (hasBgm) 'Bangumi',
-        if (hasTmdb) 'TMDB',
-        'Fanart.tv',
-      ];
+      final sources = <String>[if (hasBgm) 'Bangumi', if (hasTmdb) 'TMDB', 'Fanart.tv'];
       return '${sources.join(' / ')} 候选图片 (${_candidates.length})';
     }
     if (hasBgm && hasTmdb) {
@@ -477,9 +424,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final isPoster =
-        widget.kind == WorkArtworkKind.poster ||
-        widget.kind == WorkArtworkKind.portraitBackdrop;
+    final isPoster = widget.kind == WorkArtworkKind.poster || widget.kind == WorkArtworkKind.portraitBackdrop;
     final isLogo = widget.kind == WorkArtworkKind.logo;
     final isLocked = switch (widget.kind) {
       WorkArtworkKind.poster => widget.work.posterLocked,
@@ -488,22 +433,11 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
       WorkArtworkKind.logo => widget.work.logoLocked,
     };
     final canResetToAuto =
-        (widget.work.tmdbId != null ||
-            widget.work.bangumiId != null ||
-            widget.work.tvdbId != null) &&
-        isLocked;
+        (widget.work.tmdbId != null || widget.work.bangumiId != null || widget.work.tvdbId != null) && isLocked;
 
-    final selectedIndex = _findMatchedCandidateIndex(
-      _selectedPath,
-      _candidates,
-    );
-    final currentSavedIndex = _findMatchedCandidateIndex(
-      _initialAppliedPath,
-      _candidates,
-    );
-    final logoOrientation = isLogo
-        ? _resolveLogoOrientation()
-        : _ClearLogoGalleryOrientation.landscape;
+    final selectedIndex = _findMatchedCandidateIndex(_selectedPath, _candidates);
+    final currentSavedIndex = _findMatchedCandidateIndex(_initialAppliedPath, _candidates);
+    final logoOrientation = isLogo ? _resolveLogoOrientation() : _ClearLogoGalleryOrientation.landscape;
     final relayHealth = widget.controller.fanartRelayHealth;
     final dialogTitle = switch (widget.kind) {
       WorkArtworkKind.poster => '编辑作品封面海报',
@@ -515,8 +449,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     final media = MediaQuery.of(context);
     final needsPosterPreview =
         widget.kind == WorkArtworkKind.poster &&
-        (media.size.width - media.padding.horizontal < 500 ||
-            media.size.height - media.padding.vertical < 500) &&
+        (media.size.width - media.padding.horizontal < 500 || media.size.height - media.padding.vertical < 500) &&
         (_selectedPath?.trim().isNotEmpty ?? false);
     final body = KonataGlassDialog(
       width: 680,
@@ -527,9 +460,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
               label: '查看完整海报',
               icon: Icons.fullscreen_rounded,
               compact: true,
-              onPressed: (_saving || _localPickerBusy)
-                  ? null
-                  : _showCompletePoster,
+              onPressed: (_saving || _localPickerBusy) ? null : _showCompletePoster,
             )
           : null,
       onClose: _saving ? null : () => Navigator.of(context).pop(false),
@@ -553,9 +484,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
       ],
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final scale =
-              MediaQuery.textScalerOf(context).scale(KonataTheme.fontSizeBody) /
-              KonataTheme.fontSizeBody;
+          final scale = MediaQuery.textScalerOf(context).scale(KonataTheme.fontSizeBody) / KonataTheme.fontSizeBody;
           // 矮视口或大字体时让表单随候选区滚动，避免固定表单挤占图片操作空间。
           final scrollForm = constraints.maxHeight < 180 + 140 * scale;
           final form = KeyedSubtree(
@@ -566,15 +495,11 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
               children: [
                 LayoutBuilder(
                   builder: (context, constraints) {
-                    final hasFrameAction =
-                        widget.kind == WorkArtworkKind.backdrop;
-                    final narrow =
-                        constraints.maxWidth < (hasFrameAction ? 480 : 320);
+                    final hasFrameAction = widget.kind == WorkArtworkKind.backdrop;
+                    final narrow = constraints.maxWidth < (hasFrameAction ? 480 : 320);
                     final pathField = KonataSoftTextField(
                       controller: _customPathCtrl,
-                      label: isLogo
-                          ? '透明徽标 URL、TMDB 路径或本地 PNG/WebP 路径'
-                          : '图片 URL、TMDB 路径或本地路径',
+                      label: isLogo ? '透明徽标 URL、TMDB 路径或本地 PNG/WebP 路径' : '图片 URL、TMDB 路径或本地路径',
                       hintText: 'https://... 或本地图片路径',
                       onChanged: (value) => setState(() {
                         _selectedVideoFrameIndex = null;
@@ -591,25 +516,15 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
                           label: '本地图片',
                           icon: Icons.folder_open_rounded,
                           compact: true,
-                          onPressed: (_saving || _localPickerBusy)
-                              ? null
-                              : _pickLocalImage,
+                          onPressed: (_saving || _localPickerBusy) ? null : _pickLocalImage,
                         ),
                         if (hasFrameAction)
                           KonataPillButton.secondary(
-                            key: const ValueKey(
-                              'artwork_picker_extract_video_frames_btn',
-                            ),
-                            label: _extractingFrames
-                                ? '抽帧中...'
-                                : (_extractedFrames.isEmpty ? '视频抽帧' : '换一批'),
-                            icon: _extractedFrames.isEmpty
-                                ? Icons.movie_filter_rounded
-                                : Icons.refresh_rounded,
+                            key: const ValueKey('artwork_picker_extract_video_frames_btn'),
+                            label: _extractingFrames ? '抽帧中...' : (_extractedFrames.isEmpty ? '视频抽帧' : '换一批'),
+                            icon: _extractedFrames.isEmpty ? Icons.movie_filter_rounded : Icons.refresh_rounded,
                             compact: true,
-                            onPressed: (_saving || _extractingFrames)
-                                ? null
-                                : _extractMainVideoFrames,
+                            onPressed: (_saving || _extractingFrames) ? null : _extractMainVideoFrames,
                           ),
                       ],
                     );
@@ -619,10 +534,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
                         children: [
                           pathField,
                           const SizedBox(height: 8),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: buttons,
-                          ),
+                          Align(alignment: Alignment.centerRight, child: buttons),
                         ],
                       );
                     }
@@ -639,37 +551,23 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
                 if (relayHealth.isDegraded && relayHealth.message != null) ...[
                   const SizedBox(height: 10),
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 7,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                     decoration: BoxDecoration(
                       color: p.warning.withValues(alpha: 0.14),
                       borderRadius: KonataTheme.borderRadiusSm,
-                      border: Border.all(
-                        color: p.warning.withValues(alpha: 0.35),
-                        width: 0.9,
-                      ),
+                      border: Border.all(color: p.warning.withValues(alpha: 0.35), width: 0.9),
                     ),
                     child: Text(
                       relayHealth.message!,
-                      style: KonataTheme.captionStyle(
-                        p,
-                      ).copyWith(color: p.warning, height: 1.4),
+                      style: KonataTheme.captionStyle(p).copyWith(color: p.warning, height: 1.4),
                     ),
                   ),
                 ],
                 const SizedBox(height: 14),
                 if (_extractedFrames.isNotEmpty || _candidates.isNotEmpty)
                   Text(
-                    _extractedFrames.isNotEmpty
-                        ? '正片视频抽帧候选 (${_extractedFrames.length})'
-                        : _buildCandidateHeaderText(),
-                    style: KonataTheme.bodyLabelStyle(
-                      p,
-                      color: p.textSecondary,
-                      fontSize: KonataTheme.fontSizeBodyXs,
-                    ),
+                    _extractedFrames.isNotEmpty ? '正片视频抽帧候选 (${_extractedFrames.length})' : _buildCandidateHeaderText(),
+                    style: KonataTheme.bodyLabelStyle(p, color: p.textSecondary, fontSize: KonataTheme.fontSizeBodyXs),
                   ),
                 if (!_loading && _candidates.isEmpty)
                   Wrap(
@@ -726,11 +624,9 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
   }
 
   double _minimumBadgeTileWidth(BuildContext context, double aspectRatio) {
-    final style = DefaultTextStyle.of(context).style.copyWith(
-      fontSize: KonataTheme.fontSizeBadge,
-      fontWeight: FontWeight.w700,
-      height: 1.2,
-    );
+    final style = DefaultTextStyle.of(
+      context,
+    ).style.copyWith(fontSize: KonataTheme.fontSizeBadge, fontWeight: FontWeight.w700, height: 1.2);
     Size badgeSize(String label) {
       final painter = TextPainter(
         text: TextSpan(text: label, style: style),
@@ -748,26 +644,14 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     for (final item in _candidates) {
       final source = badgeSize(item.sourceLabel);
       final language = item.langTag?.trim();
-      final lang = language == null || language.isEmpty
-          ? Size.zero
-          : badgeSize(language);
-      final topWidth =
-          source.width +
-          (lang.width > 0 ? 4 + lang.width : 0) +
-          4 +
-          selected.width;
+      final lang = language == null || language.isEmpty ? Size.zero : badgeSize(language);
+      final topWidth = source.width + (lang.width > 0 ? 4 + lang.width : 0) + 4 + selected.width;
       final resolution = badgeSize(item.resolutionLabel ?? '9999×9999');
-      final topHeight = math.max(
-        selected.height,
-        math.max(source.height, lang.height),
-      );
+      final topHeight = math.max(selected.height, math.max(source.height, lang.height));
       // 同时满足上下角标的横向内容宽度和纵向间隔，卡片画幅不变。
       final width = math.max(topWidth + 14, resolution.width + 14);
       final height = topHeight + resolution.height + 18;
-      requiredWidth = math.max(
-        requiredWidth,
-        math.max(width, height * aspectRatio),
-      );
+      requiredWidth = math.max(requiredWidth, math.max(width, height * aspectRatio));
     }
     return requiredWidth;
   }
@@ -780,9 +664,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     required _ClearLogoGalleryOrientation logoOrientation,
   }) {
     const spacing = 12.0;
-    final ratio = isPoster
-        ? 2 / 3
-        : (isLogo ? logoOrientation.tileAspectRatio : 16 / 9);
+    final ratio = isPoster ? 2 / 3 : (isLogo ? logoOrientation.tileAspectRatio : 16 / 9);
     final minBadgeWidth = _minimumBadgeTileWidth(context, ratio);
     if (!isPoster && !isLogo) {
       return KonataMinTileWidthGridDelegate(
@@ -792,13 +674,8 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
         childAspectRatio: ratio,
       );
     }
-    final preferredExtent = isPoster
-        ? 152.0
-        : logoOrientation.maxCrossAxisExtent;
-    final preferredColumns = math.max(
-      1,
-      (usableWidth / (preferredExtent + spacing)).ceil(),
-    );
+    final preferredExtent = isPoster ? 152.0 : logoOrientation.maxCrossAxisExtent;
+    final preferredColumns = math.max(1, (usableWidth / (preferredExtent + spacing)).ceil());
     final readableColumns = KonataLayoutSpace.columnsFor(
       usableWidth: usableWidth,
       minTileWidth: math.max(1, minBadgeWidth),
@@ -835,10 +712,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
       );
     }
 
-    if (_loading ||
-        (_extractingFrames &&
-            _extractedFrames.isEmpty &&
-            _candidates.isEmpty)) {
+    if (_loading || (_extractingFrames && _extractedFrames.isEmpty && _candidates.isEmpty)) {
       return wrapGalleryState(
         Center(
           child: Column(
@@ -849,11 +723,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
                 const SizedBox(height: 12),
                 Text(
                   '正在从正片视频抽取候选画面（严格跳过特典）...',
-                  style: KonataTheme.bodyLabelStyle(
-                    p,
-                    color: p.textSecondary,
-                    fontSize: KonataTheme.fontSizeBodyXs,
-                  ),
+                  style: KonataTheme.bodyLabelStyle(p, color: p.textSecondary, fontSize: KonataTheme.fontSizeBodyXs),
                 ),
               ],
             ],
@@ -863,9 +733,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     }
 
     if (_extractedFrames.isEmpty && _candidates.isEmpty) {
-      return wrapGalleryState(
-        _buildSinglePreview(p, isPoster: isPoster, isLogo: isLogo),
-      );
+      return wrapGalleryState(_buildSinglePreview(p, isPoster: isPoster, isLogo: isLogo));
     }
 
     return KonataDraggableScrollbar(
@@ -934,9 +802,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
                         kind: widget.kind,
                         workId: widget.work.id,
                         imageLoader: widget.imageLoader,
-                        selected:
-                            _selectedVideoFrameIndex == null &&
-                            index == selectedIndex,
+                        selected: _selectedVideoFrameIndex == null && index == selectedIndex,
                         isCurrentSaved: index == currentSavedIndex,
                         onTap: () => setState(() {
                           _selectedVideoFrameIndex = null;
@@ -955,11 +821,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     );
   }
 
-  Widget _buildSinglePreview(
-    KonataPalette p, {
-    required bool isPoster,
-    required bool isLogo,
-  }) {
+  Widget _buildSinglePreview(KonataPalette p, {required bool isPoster, required bool isLogo}) {
     final preview = _selectedPath ?? '';
     if (preview.isEmpty) {
       if (widget.kind != WorkArtworkKind.backdrop) {
@@ -990,11 +852,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
                   keyPrefix: 'single_preview',
                   loader: widget.imageLoader,
                   owner: widget.work.id,
-                  artwork: isLogo
-                      ? ManagedArtwork.logo
-                      : (isPoster
-                            ? ManagedArtwork.poster
-                            : ManagedArtwork.backdrop),
+                  artwork: isLogo ? ManagedArtwork.logo : (isPoster ? ManagedArtwork.poster : ManagedArtwork.backdrop),
                   decodeWidth: isLogo ? 1200 : 780,
                   fit: isLogo ? BoxFit.contain : BoxFit.cover,
                   compact: false,
@@ -1070,17 +928,11 @@ class _ArtworkGridTileState extends State<_ArtworkGridTile> {
     final option = widget.option;
     final selected = widget.selected;
     final isLogo = widget.kind == WorkArtworkKind.logo;
-    final isPoster =
-        widget.kind == WorkArtworkKind.poster ||
-        widget.kind == WorkArtworkKind.portraitBackdrop;
-    final previewUrl = option.previewPath?.trim().isNotEmpty == true
-        ? option.previewPath!.trim()
-        : option.filePath;
+    final isPoster = widget.kind == WorkArtworkKind.poster || widget.kind == WorkArtworkKind.portraitBackdrop;
+    final previewUrl = option.previewPath?.trim().isNotEmpty == true ? option.previewPath!.trim() : option.filePath;
     final resolutionText =
         option.resolutionLabel ??
-        (_resolvedSize != null
-            ? '${_resolvedSize!.width.round()}×${_resolvedSize!.height.round()}'
-            : null);
+        (_resolvedSize != null ? '${_resolvedSize!.width.round()}×${_resolvedSize!.height.round()}' : null);
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -1090,20 +942,13 @@ class _ArtworkGridTileState extends State<_ArtworkGridTile> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: KonataOverlayStyle.reduced(context)
-              ? Duration.zero
-              : KonataTheme.motionFast,
-          decoration: BoxDecoration(
-            borderRadius: KonataTheme.borderRadiusControl,
-            color: p.softFill,
-          ),
+          duration: KonataOverlayStyle.reduced(context) ? Duration.zero : KonataTheme.motionFast,
+          decoration: BoxDecoration(borderRadius: KonataTheme.borderRadiusControl, color: p.softFill),
           padding: const EdgeInsets.all(1),
           foregroundDecoration: BoxDecoration(
             borderRadius: KonataTheme.borderRadiusControl,
             border: Border.all(
-              color: selected
-                  ? p.accent
-                  : (_hovered ? p.hoverBorder : p.posterBorder),
+              color: selected ? p.accent : (_hovered ? p.hoverBorder : p.posterBorder),
               width: selected ? 2.2 : 1.0,
             ),
           ),
@@ -1123,15 +968,11 @@ class _ArtworkGridTileState extends State<_ArtworkGridTile> {
                     owner: widget.workId,
                     artwork: isLogo
                         ? ManagedArtwork.logo
-                        : (isPoster
-                              ? ManagedArtwork.poster
-                              : ManagedArtwork.backdrop),
+                        : (isPoster ? ManagedArtwork.poster : ManagedArtwork.backdrop),
                     decodeWidth: isLogo ? 720 : 480,
                     fit: isLogo ? BoxFit.contain : BoxFit.cover,
                     compact: true,
-                    onImageResolved: resolutionText == null
-                        ? _observeResolution
-                        : null,
+                    onImageResolved: resolutionText == null ? _observeResolution : null,
                   ),
                 ),
                 Positioned(
@@ -1150,8 +991,7 @@ class _ArtworkGridTileState extends State<_ArtworkGridTile> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 _buildSourceBadge(option),
-                                if (option.langTag != null &&
-                                    option.langTag!.trim().isNotEmpty) ...[
+                                if (option.langTag != null && option.langTag!.trim().isNotEmpty) ...[
                                   const SizedBox(width: 4),
                                   ArtworkOverlayMiniBadge(
                                     text: option.langTag!,
@@ -1167,12 +1007,8 @@ class _ArtworkGridTileState extends State<_ArtworkGridTile> {
                         const SizedBox(width: 4),
                         ArtworkOverlayMiniBadge(
                           text: selected ? '已选' : '当前',
-                          backgroundColor: selected
-                              ? p.accent
-                              : KonataTheme.scrimBlackDeep,
-                          borderColor: selected
-                              ? KonataTheme.overlayWhiteTextMid
-                              : null,
+                          backgroundColor: selected ? p.accent : KonataTheme.scrimBlackDeep,
+                          borderColor: selected ? KonataTheme.overlayWhiteTextMid : null,
                           fontWeight: FontWeight.w700,
                         ),
                       ],
@@ -1189,9 +1025,7 @@ class _ArtworkGridTileState extends State<_ArtworkGridTile> {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerRight,
-                        child: ArtworkOverlayMiniBadge.resolution(
-                          resolutionText,
-                        ),
+                        child: ArtworkOverlayMiniBadge.resolution(resolutionText),
                       ),
                     ),
                   ),
@@ -1205,8 +1039,7 @@ class _ArtworkGridTileState extends State<_ArtworkGridTile> {
 
   String _compactSourceLabel(String raw) {
     final trimmed = raw.trim();
-    if (trimmed == 'TMDB 第0季' ||
-        RegExp(r'^TMDB\s*第\s*0\s*季$').hasMatch(trimmed)) {
+    if (trimmed == 'TMDB 第0季' || RegExp(r'^TMDB\s*第\s*0\s*季$').hasMatch(trimmed)) {
       return 'TMDB·SP';
     }
     final seasonMatch = RegExp(r'^TMDB\s*第\s*(\d+)\s*季$').firstMatch(trimmed);
@@ -1244,9 +1077,6 @@ class _ArtworkGridTileState extends State<_ArtworkGridTile> {
         borderColor: KonataTheme.specReleaseBlue.withValues(alpha: 0.55),
       );
     }
-    return ArtworkOverlayMiniBadge(
-      text: displayLabel,
-      backgroundColor: KonataTheme.scrimBlackDense,
-    );
+    return ArtworkOverlayMiniBadge(text: displayLabel, backgroundColor: KonataTheme.scrimBlackDense);
   }
 }

@@ -15,16 +15,10 @@ abstract interface class KonataDesktopWindowHostPort {
   Future<void> hideWindowControls();
 
   /// 监听原生窗口拖拽缩放与最小化，返回解绑回调。
-  void Function() bindLiveResizeChannel(
-    ValueNotifier<bool> resizingNotifier, {
-    required VoidCallback onMinimized,
-  });
+  void Function() bindLiveResizeChannel(ValueNotifier<bool> resizingNotifier, {required VoidCallback onMinimized});
 
   /// 构建无框窗口控制三键（最小化 / 最大化还原 / 关闭）。
-  Widget buildWindowControls({
-    bool forceLightIcons = false,
-    bool showGlassPill = false,
-  });
+  Widget buildWindowControls({bool forceLightIcons = false, bool showGlassPill = false});
 
   /// 包裹桌面顶栏可拖拽移动与双击最大化区域。
   Widget buildDragToMoveArea({required Widget child});

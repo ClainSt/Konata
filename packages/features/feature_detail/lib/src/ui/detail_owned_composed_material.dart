@@ -25,8 +25,7 @@ typedef DetailOwnedComposedMaterialInput = ({
 /// 为横版详情的单枚播放按钮同步制作局部材质。
 abstract final class DetailOwnedComposedMaterial {
   /// 由宿主在绘制前加载并缓存，绘制过程中不启动异步加载。
-  static const assetKey =
-      'packages/feature_detail/shaders/detail_owned_canvas_composition.frag';
+  static const assetKey = 'packages/feature_detail/shaders/detail_owned_canvas_composition.frag';
 
   static const _bandDp = 8.0;
   static const _shiftDp = 2.0;
@@ -38,10 +37,7 @@ abstract final class DetailOwnedComposedMaterial {
     try {
       if (!_isAdmissible(input)) return null;
       final picture = _recordPicture(input);
-      return KonataPillSurfaceFill.picture(
-        picture: picture,
-        release: picture.dispose,
-      );
+      return KonataPillSurfaceFill.picture(picture: picture, release: picture.dispose);
     } on StateError {
       return null;
     } on ArgumentError {
@@ -91,12 +87,8 @@ abstract final class DetailOwnedComposedMaterial {
       crop.left + (position.dx - dst.left) * crop.width / dst.width,
       crop.top + (position.dy - dst.top) * crop.height / dst.height,
     );
-    final source = Rect.fromPoints(
-      sourceOf(sampling.topLeft),
-      sourceOf(sampling.bottomRight),
-    );
-    return _contains(crop.deflate(_tapInsetPx), source) &&
-        _contains(texture.deflate(0.5), source);
+    final source = Rect.fromPoints(sourceOf(sampling.topLeft), sourceOf(sampling.bottomRight));
+    return _contains(crop.deflate(_tapInsetPx), source) && _contains(texture.deflate(0.5), source);
   }
 
   static bool _validRect(Rect rect) =>
@@ -158,9 +150,7 @@ abstract final class DetailOwnedComposedMaterial {
     try {
       canvas.save();
       try {
-        canvas.clipRRect(
-          RRect.fromRectAndRadius(local, Radius.circular(local.height / 2)),
-        );
+        canvas.clipRRect(RRect.fromRectAndRadius(local, Radius.circular(local.height / 2)));
         canvas.saveLayer(local, Paint());
         try {
           _paintRefraction(canvas, local, input);
@@ -180,11 +170,7 @@ abstract final class DetailOwnedComposedMaterial {
     }
   }
 
-  static void _paintRefraction(
-    Canvas canvas,
-    Rect local,
-    DetailOwnedComposedMaterialInput input,
-  ) {
+  static void _paintRefraction(Canvas canvas, Rect local, DetailOwnedComposedMaterialInput input) {
     final shader = input.program.fragmentShader();
     try {
       final crop = input.sourceCropPx;
@@ -213,24 +199,14 @@ abstract final class DetailOwnedComposedMaterial {
       for (var index = 0; index < uniforms.length; index++) {
         shader.setFloat(index, uniforms[index]);
       }
-      shader.setImageSampler(
-        0,
-        input.artwork,
-        filterQuality: input.filterQuality,
-      );
+      shader.setImageSampler(0, input.artwork, filterQuality: input.filterQuality);
       canvas.drawRect(local, Paint()..shader = shader);
     } finally {
       shader.dispose();
     }
   }
 
-  static void _paintGradient(
-    Canvas canvas,
-    Rect stage,
-    Rect button,
-    LinearGradient gradient,
-    TextDirection direction,
-  ) {
+  static void _paintGradient(Canvas canvas, Rect stage, Rect button, LinearGradient gradient, TextDirection direction) {
     final shader = gradient.createShader(stage, textDirection: direction);
     try {
       canvas.drawRect(

@@ -92,47 +92,33 @@ class WorkDetailBundle {
 
   /// 可见扫图数量，按与画廊一致的路径与共享范围去重。
   int get visibleScanCount {
-    final keys = MediaSourcePathKeys(
-      sourcesById.values.map((s) => (s.id, s.kind, s.location)),
-    );
+    final keys = MediaSourcePathKeys(sourcesById.values.map((s) => (s.id, s.kind, s.location)));
     return {
       for (final item in editableSupplementaryItems)
         if (item.variant.assetKind == AssetKind.scanGallery &&
-            (item.variant.workId == work.id ||
-                item.variant.assetScope ==
-                    SupplementaryAssetScope.seriesShared))
+            (item.variant.workId == work.id || item.variant.assetScope == SupplementaryAssetScope.seriesShared))
           keys.key(item.variant.sourceId, item.variant.relativePath),
     }.length;
   }
 
   /// 取得指定逻辑分集的物理文件变体列表。
-  List<MediaVariant> variantsForEpisode(String episodeId) =>
-      variantsByEpisodeId[episodeId] ?? const <MediaVariant>[];
+  List<MediaVariant> variantsForEpisode(String episodeId) => variantsByEpisodeId[episodeId] ?? const <MediaVariant>[];
 
   /// 详情页实际展示的 `16:9` 横版背景来源（自身优先，缺失时借用同系列母剧横图）。
-  ({String path, String ownerWorkId, bool isShared})?
-  get effectiveHeroBackdrop =>
-      SeriesSeasonFormatter.resolveEffectiveHeroBackdrop(
-        work: work,
-        seriesMembers: seriesMembers,
-      );
+  ({String path, String ownerWorkId, bool isShared})? get effectiveHeroBackdrop =>
+      SeriesSeasonFormatter.resolveEffectiveHeroBackdrop(work: work, seriesMembers: seriesMembers);
 
   /// 详情页实际展示的 `16:9` 横版背景路径。
   String? get effectiveHeroBackdropPath => effectiveHeroBackdrop?.path;
 
   /// 详情页实际横版背景的缓存归属作品主键。
-  String get effectiveHeroBackdropOwnerId =>
-      effectiveHeroBackdrop?.ownerWorkId ?? work.id;
+  String get effectiveHeroBackdropOwnerId => effectiveHeroBackdrop?.ownerWorkId ?? work.id;
 }
 
 /// 正片多季筛选分组描述。
 class DetailMainSeasonGroup {
   /// 创建正片季号分组。
-  const DetailMainSeasonGroup({
-    required this.seasonNumber,
-    required this.label,
-    required this.episodes,
-  });
+  const DetailMainSeasonGroup({required this.seasonNumber, required this.label, required this.episodes});
 
   /// 季号。
   final int seasonNumber;
@@ -152,16 +138,13 @@ class DetailListIndex {
   late final mains = bundle.mainEpisodes;
   late final extras = bundle.extraEpisodes;
   late final seasonGroups = DetailSupplementaryHelper.groupMainBySeason(mains);
-  late final cdGroups = SupplementarySubclassifier.groupCdVariants(
-    bundle.cdVariants,
-  );
+  late final cdGroups = SupplementarySubclassifier.groupCdVariants(bundle.cdVariants);
   late final scanCount = bundle.visibleScanCount;
   late final extrasByKind = _groupExtras();
   late final _tracksByAlbum = _groupTracks();
 
   /// 只在选定某张专辑时分配曲目列表，保留原有播放顺序和同名音轨。
-  List<MediaVariant> tracksForAlbum(String key) =>
-      key == 'all' ? bundle.cdVariants : _tracksByAlbum[key] ?? const [];
+  List<MediaVariant> tracksForAlbum(String key) => key == 'all' ? bundle.cdVariants : _tracksByAlbum[key] ?? const [];
 
   Map<String, List<MediaVariant>> _groupTracks() {
     final groups = <String, List<MediaVariant>>{};
@@ -203,8 +186,7 @@ abstract final class DetailSupplementaryHelper {
   }
 
   /// 将特典细分类型映射为简洁中文标签。
-  static String extraKindLabel(ExtraKind kind) =>
-      SupplementarySubclassifier.extraKindLabel(kind);
+  static String extraKindLabel(ExtraKind kind) => SupplementarySubclassifier.extraKindLabel(kind);
 
   /// 按黄金源文件名、目录语义和原始类型分类特典。
   static ExtraKind resolvedExtraKind(WorkDetailBundle bundle, Episode episode) {

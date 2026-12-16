@@ -10,12 +10,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 
-class _Ports
-    implements
-        StorageRootPort,
-        DiagnosticLogPort,
-        AppNavigator,
-        KonataHttpClientPort {
+class _Ports implements StorageRootPort, DiagnosticLogPort, AppNavigator, KonataHttpClientPort {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -49,9 +44,7 @@ class _Queue extends ListBase<Work> {
           id: 'w_$i',
           title: '$prefix$i',
           scrapeStatus: ScrapeStatus.needsReview,
-          reviewReason: network && i.isEven
-              ? 'network_error:api_timeout'
-              : 'ambiguous',
+          reviewReason: network && i.isEven ? 'network_error:api_timeout' : 'ambiguous',
         ),
       );
 
@@ -91,25 +84,21 @@ class _Library extends ChangeNotifier implements LibraryController {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-ScrapeCandidateSummary _candidate(int id, [String workId = 'w_0']) =>
-    ScrapeCandidateSummary(
-      workId: workId,
-      tmdbId: id,
-      mediaType: TmdbMediaType.tv,
-      title: '候选$id',
-      rank: 1,
-      score: .93,
-    );
+ScrapeCandidateSummary _candidate(int id, [String workId = 'w_0']) => ScrapeCandidateSummary(
+  workId: workId,
+  tmdbId: id,
+  mediaType: TmdbMediaType.tv,
+  title: '候选$id',
+  rank: 1,
+  score: .93,
+);
 
 class _Management implements WorkManagementController {
   int loads = 0;
   final retries = <String>[];
   Completer<RematchWorkResult>? pending;
   @override
-  Future<RematchWorkResult> rematchReviewWork(
-    String workId, {
-    Work? expectedWork,
-  }) {
+  Future<RematchWorkResult> rematchReviewWork(String workId, {Work? expectedWork}) {
     expect(expectedWork?.id, workId);
     retries.add(workId);
     pending = Completer<RematchWorkResult>();
@@ -148,18 +137,14 @@ class _Management implements WorkManagementController {
   }
 
   @override
-  Future<Map<String, List<ReviewVariantPath>>> loadReviewPaths(
-    List<String> ids,
-  ) async {
+  Future<Map<String, List<ReviewVariantPath>>> loadReviewPaths(List<String> ids) async {
     variants += ids.length;
     if (variantGate != null) await variantGate!.future;
     return const {};
   }
 
   @override
-  Future<List<ScrapeCandidateSummary>> getScrapeCandidates(
-    String workId,
-  ) async {
+  Future<List<ScrapeCandidateSummary>> getScrapeCandidates(String workId) async {
     lookups.add(workId);
     if (failLoad) throw StateError('候选已失效');
     if (candidateGate != null) return candidateGate!.future;
@@ -221,23 +206,13 @@ void main() {
     for (final id in [ids[0], ids[399], ids[400], ids.last, 'other', "名称'/?"]) {
       final values = [
         for (var n = 1; n <= 3; n++)
-          ScrapeCandidateSummary(
-            workId: id,
-            tmdbId: n,
-            mediaType: TmdbMediaType.tv,
-            title: '候选$n',
-            rank: n,
-            score: .9,
-          ),
+          ScrapeCandidateSummary(workId: id, tmdbId: n, mediaType: TmdbMediaType.tv, title: '候选$n', rank: n, score: .9),
       ];
       await repo.saveScrapeCandidates(id, values);
       if (id != 'other') expected[id] = values.length;
     }
     expect(await repo.getReviewCandidateCounts([]), isEmpty);
-    expect(
-      await repo.getReviewCandidateCounts([...ids, ...ids, "名称'/?"]),
-      expected,
-    );
+    expect(await repo.getReviewCandidateCounts([...ids, ...ids, "名称'/?"]), expected);
     await repo.clearScrapeCandidates(ids[400]);
     expected.remove(ids[400]);
     expect(await repo.getReviewCandidateCounts(["名称'/?", ...ids]), expected);
@@ -284,12 +259,7 @@ void main() {
     await tester.tap(find.text('重新匹配'));
     await tester.pump();
     mgmt.candidateGate = null;
-    mgmt.pending!.complete(
-      const RematchWorkResult(
-        outcome: RematchWorkOutcome.needsReview,
-        candidateCount: 1,
-      ),
-    );
+    mgmt.pending!.complete(const RematchWorkResult(outcome: RematchWorkOutcome.needsReview, candidateCount: 1));
     await tester.pumpAndSettle();
     expect(find.text('TMDB #303'), findsOneWidget);
     gate.complete([_candidate(102)]);
@@ -359,12 +329,7 @@ void main() {
     final library = _Library(queue);
     addTearDown(library.dispose);
     await repo.upsertWork(queue.first);
-    const source = MediaSource(
-      id: 's',
-      kind: MediaSourceKind.local,
-      label: '影片',
-      location: 'D:/video',
-    );
+    const source = MediaSource(id: 's', kind: MediaSourceKind.local, label: '影片', location: 'D:/video');
     await repo.upsertMediaSource(source);
     await repo.saveScrapeCandidates('w_0', [_candidate(39)]);
     await _open(tester, library, management, dependencies: deps);
@@ -450,22 +415,9 @@ void main() {
       await repo.upsertWork(work);
     }
     for (final id in ['甲', '乙']) {
-      await repo.upsertMediaSource(
-        MediaSource(
-          id: id,
-          kind: MediaSourceKind.local,
-          label: id,
-          location: 'D:/$id',
-        ),
-      );
+      await repo.upsertMediaSource(MediaSource(id: id, kind: MediaSourceKind.local, label: id, location: 'D:/$id'));
     }
-    MediaVariant entry(
-      String id,
-      String source,
-      String work,
-      String path,
-      AssetKind kind,
-    ) => MediaVariant(
+    MediaVariant entry(String id, String source, String work, String path, AssetKind kind) => MediaVariant(
       id: id,
       sourceId: source,
       workId: work,
@@ -481,10 +433,7 @@ void main() {
       entry('v4', '乙', 'w_0', '短/02.mkv', AssetKind.video),
       entry('v5', '乙', 'w_2', '单曲.flac', AssetKind.cdAlbum),
     ]);
-    db.library.mediaVariants.softDelete(
-      const VariantId.trusted('v4'),
-      deletedAtMs: 50,
-    );
+    db.library.mediaVariants.softDelete(const VariantId.trusted('v4'), deletedAtMs: 50);
     final paths = await management.loadReviewPaths([
       'w_0',
       for (var i = 0; i < 401; i++) 'missing_$i',
@@ -496,12 +445,7 @@ void main() {
     for (final work in queue) {
       final original = await repo.getVariantsByWork(work.id);
       expect(paths[work.id] ?? const [], [
-        for (final v in original)
-          (
-            sourceId: v.sourceId,
-            relativePath: v.relativePath,
-            fileName: v.fileName,
-          ),
+        for (final v in original) (sourceId: v.sourceId, relativePath: v.relativePath, fileName: v.fileName),
       ]);
     }
     await _open(tester, library, management, dependencies: deps);

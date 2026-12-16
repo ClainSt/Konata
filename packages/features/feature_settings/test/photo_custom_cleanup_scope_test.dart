@@ -26,14 +26,8 @@ PhotosCleanupSnapshot _snapshot() => PhotosCleanupSnapshot(
         totalBytes: index * 10,
         totalFiles: 2,
         byCategory: {
-          PhotoStorageCategory.thumbnails: PhotoCategoryStat(
-            bytes: index * 4,
-            files: 1,
-          ),
-          PhotoStorageCategory.backdrops: PhotoCategoryStat(
-            bytes: index * 6,
-            files: 1,
-          ),
+          PhotoStorageCategory.thumbnails: PhotoCategoryStat(bytes: index * 4, files: 1),
+          PhotoStorageCategory.backdrops: PhotoCategoryStat(bytes: index * 6, files: 1),
         },
       ),
   ],
@@ -72,11 +66,7 @@ void main() {
     await tester.pump();
     expect(calls, 1);
     unawaited(
-      nav.currentState!.push(
-        PageRouteBuilder<void>(
-          pageBuilder: (_, _, _) => const Scaffold(body: Text('新页面')),
-        ),
-      ),
+      nav.currentState!.push(PageRouteBuilder<void>(pageBuilder: (_, _, _) => const Scaffold(body: Text('新页面')))),
     );
     await tester.pumpAndSettle();
     done.complete();
@@ -89,17 +79,10 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final size in const [
-    Size(1440, 900),
-    Size(1024, 700),
-    Size(390, 780),
-    Size(780, 390),
-  ]) {
+  for (final size in const [Size(1440, 900), Size(1024, 700), Size(390, 780), Size(780, 390)]) {
     testWidgets('图片清理预估和提交均排除隐藏作品，键盘收起后可操作 $size', (tester) async {
       tester.view.physicalSize = size;
-      debugDefaultTargetPlatformOverride = size.shortestSide < 600
-          ? TargetPlatform.android
-          : TargetPlatform.windows;
+      debugDefaultTargetPlatformOverride = size.shortestSide < 600 ? TargetPlatform.android : TargetPlatform.windows;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -111,10 +94,7 @@ void main() {
             body: Builder(
               builder: (context) => GestureDetector(
                 onTap: () async {
-                  selected = await showPhotoCustomCleanupDialog(
-                    context,
-                    snapshot: _snapshot(),
-                  );
+                  selected = await showPhotoCustomCleanupDialog(context, snapshot: _snapshot());
                 },
                 child: const Text('打开清理'),
               ),
@@ -141,15 +121,10 @@ void main() {
       await tester.enterText(input, '第2部');
       await tester.pumpAndSettle();
       if (size.shortestSide < 600) {
-        tester.view.viewInsets = FakeViewPadding(
-          bottom: size.width > size.height ? 188 : 312,
-        );
+        tester.view.viewInsets = FakeViewPadding(bottom: size.width > size.height ? 188 : 312);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        expect(
-          tester.getRect(input).bottom,
-          lessThanOrEqualTo(size.height - tester.view.viewInsets.bottom + 1),
-        );
+        expect(tester.getRect(input).bottom, lessThanOrEqualTo(size.height - tester.view.viewInsets.bottom + 1));
         expect(input.hitTestable(), findsOneWidget);
         tester.view.resetViewInsets();
         await tester.pumpAndSettle();

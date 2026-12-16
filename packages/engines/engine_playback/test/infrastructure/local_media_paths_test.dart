@@ -12,11 +12,8 @@ final class _SubtitleGateway implements ByteRangeReadableGateway {
   @override
   Future<int?> probeFileLength(String relativePath) async => text.length;
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async => Stream.value(Uint8List.fromList(text.codeUnits));
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async =>
+      Stream.value(Uint8List.fromList(text.codeUnits));
   @override
   Future<void> close() async {}
 }
@@ -25,9 +22,7 @@ void main() {
   test('同一编号换根目录、账号或修改时间后，不能命中原有磁盘字幕', () async {
     final rootDir = await Directory.systemTemp.createTemp('subtitle_scope_');
     addTearDown(() => rootDir.delete(recursive: true));
-    final bridge = LocalStreamBridge(
-      storageRoot: PortableStorageRootService(overrideRootPath: rootDir.path),
-    );
+    final bridge = LocalStreamBridge(storageRoot: PortableStorageRootService(overrideRootPath: rootDir.path));
     addTearDown(bridge.close);
     const media = MediaSourceView(
       id: SourceId.trusted('same'),
@@ -37,20 +32,18 @@ void main() {
       username: 'fixture-user',
       updatedAtMs: 1,
     );
-    String scope(MediaSourceView source) =>
-        PlaybackSidecarHelpers.subtitleCacheScope(source);
+    String scope(MediaSourceView source) => PlaybackSidecarHelpers.subtitleCacheScope(source);
     final original = scope(media);
     expect(original, isNot(contains('fixture-user')));
     expect(original, isNot(contains('old.invalid')));
     final gateway = _SubtitleGateway();
-    Future<String> read(String key) async =>
-        (await bridge.materializeRemoteSubtitles(
-          workId: 'w',
-          sourceId: key,
-          gateway: gateway,
-          subtitleRelativePaths: const ['Show/a.ass'],
-          validatorsByPath: const {'Show/a.ass': '"stable"'},
-        )).single;
+    Future<String> read(String key) async => (await bridge.materializeRemoteSubtitles(
+      workId: 'w',
+      sourceId: key,
+      gateway: gateway,
+      subtitleRelativePaths: const ['Show/a.ass'],
+      validatorsByPath: const {'Show/a.ass': '"stable"'},
+    )).single;
     final previous = await read(original);
     gateway.text = 'two';
     final scopes = <String>{original};
@@ -88,10 +81,7 @@ void main() {
   test('本地音视频、外挂字幕和本地扫图使用一致的根目录语义', () {
     final root = Directory.systemTemp.createTempSync('local_sidecar_paths_');
     addTearDown(() => root.deleteSync(recursive: true));
-    expect(
-      PlaybackSidecarHelpers.resolveLocalSafePath(root.path, ''),
-      root.path,
-    );
+    expect(PlaybackSidecarHelpers.resolveLocalSafePath(root.path, ''), root.path);
     for (final relative in [
       '/Film/sub.ass',
       r'\Film\sub.ass',
@@ -112,10 +102,7 @@ void main() {
     for (final name in [' episode.ass', 'episode.ass']) {
       await File(p.join(root.path, name)).writeAsString(name);
     }
-    final result = PlaybackSidecarHelpers.resolveLocalSafePath(
-      root.path,
-      ' episode.ass',
-    );
+    final result = PlaybackSidecarHelpers.resolveLocalSafePath(root.path, ' episode.ass');
     expect(await File(result).readAsString(), ' episode.ass');
   });
 }

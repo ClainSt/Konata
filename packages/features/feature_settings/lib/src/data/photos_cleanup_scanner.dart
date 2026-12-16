@@ -63,10 +63,7 @@ final class WorkPhotoStorageEntry {
 /// 图片存储全局及作品维度扫描快照。
 final class PhotosCleanupSnapshot {
   /// 创建图片占用扫描快照。
-  const PhotosCleanupSnapshot({
-    required this.globalStats,
-    required this.workEntries,
-  });
+  const PhotosCleanupSnapshot({required this.globalStats, required this.workEntries});
 
   /// 全局分类汇总统计。
   final PhotosStorageStats globalStats;
@@ -78,10 +75,7 @@ final class PhotosCleanupSnapshot {
 /// 本地图片存储扫描与精准清理辅助服务（零 Riverpod）。
 final class PhotosCleanupScanner {
   /// 创建图片存储扫描服务。
-  const PhotosCleanupScanner({
-    required this._photosStorage,
-    required this._workDao,
-  });
+  const PhotosCleanupScanner({required this._photosStorage, required this._workDao});
 
   final PhotosStorage _photosStorage;
   final WorkDao _workDao;
@@ -104,10 +98,7 @@ final class PhotosCleanupScanner {
   Future<PhotosCleanupSnapshot> scanSnapshot() async {
     final globalStats = await _photosStorage.computeStats();
     if (globalStats.workCaches.isEmpty) {
-      return PhotosCleanupSnapshot(
-        globalStats: globalStats,
-        workEntries: const [],
-      );
+      return PhotosCleanupSnapshot(globalStats: globalStats, workEntries: const []);
     }
     final worksByTag = <String, WorkRecord>{};
     for (final work in _workDao.listAll()) {
@@ -123,14 +114,8 @@ final class PhotosCleanupScanner {
       final tag = _extractWorkTag(dirName) ?? dirName;
       final matchedWork = worksByTag[tag];
       final categoryMap = entry.value.byCategory;
-      final workBytes = categoryMap.values.fold<int>(
-        0,
-        (sum, stat) => sum + stat.bytes,
-      );
-      final workFiles = categoryMap.values.fold<int>(
-        0,
-        (sum, stat) => sum + stat.files,
-      );
+      final workBytes = categoryMap.values.fold<int>(0, (sum, stat) => sum + stat.bytes);
+      final workFiles = categoryMap.values.fold<int>(0, (sum, stat) => sum + stat.files);
 
       final fallbackTitle = _stripTagFromDirName(dirName);
       entries.add(
@@ -156,10 +141,7 @@ final class PhotosCleanupScanner {
   }
 
   /// 执行指定图片分类或指定作品目录的精确删除，并返回删除文件数。
-  Future<int> clearCategories(
-    Set<PhotoStorageCategory> categories, {
-    String? workId,
-  }) {
+  Future<int> clearCategories(Set<PhotoStorageCategory> categories, {String? workId}) {
     return _photosStorage.clearCategories(categories, workId: workId);
   }
 
@@ -167,10 +149,7 @@ final class PhotosCleanupScanner {
   Future<({int removedFiles, int freedBytes})> clearCustomPhotos({
     required Set<String> workDirKeys,
     required Set<PhotoStorageCategory> categories,
-  }) => _photosStorage.clearSelectedCategories(
-    categories,
-    workDirKeys: workDirKeys,
-  );
+  }) => _photosStorage.clearSelectedCategories(categories, workDirKeys: workDirKeys);
 
   /// 一键清理全部可再生缓存（分集剧照与扫图微缩图）。
   Future<int> clearRegenerableCaches() {

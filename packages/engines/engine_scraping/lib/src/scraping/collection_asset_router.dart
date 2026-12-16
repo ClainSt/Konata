@@ -1,8 +1,10 @@
+import 'package:engine_sources/engine_sources.dart';
+
 import '../matching/directory_grouper.dart';
-import '../matching/supplementary_folder_rules.dart';
 import '../models/episode.dart';
 import '../models/media_variant.dart';
 import '../parsing/bdrip_parser.dart';
+import 'cloud_media_file_classifier.dart';
 import 'directory_analyzer.dart';
 
 /// 待分流目标子作品桶的匹配特征摘要。
@@ -163,16 +165,12 @@ abstract final class CollectionAssetRouter {
   ///
   /// 返回每个子桶应附加的父目录提示映射（`bucketKey -> physicalCollectionRoot`）
   /// 及每个物理文件的默认作用域（`relativePath -> SupplementaryAssetScope`）。
-  static ({
-    Map<String, String> physicalRootByBucket,
-    Map<String, SupplementaryAssetScope> assetScopeByPath,
-  })
+  static ({Map<String, String> physicalRootByBucket, Map<String, SupplementaryAssetScope> assetScopeByPath})
   foldParentCollectionExtras(Map<String, List<ScannedFileInput>> buckets) {
     final physicalRootByBucket = <String, String>{};
     final assetScopeByPath = <String, SupplementaryAssetScope>{};
 
-    final parentKeys = buckets.keys.where((k) => k.isNotEmpty).toList()
-      ..sort((a, b) => a.length.compareTo(b.length));
+    final parentKeys = buckets.keys.where((k) => k.isNotEmpty).toList()..sort((a, b) => a.length.compareTo(b.length));
 
     for (final parentKey in parentKeys) {
       final parentFiles = buckets[parentKey];
@@ -195,10 +193,7 @@ abstract final class CollectionAssetRouter {
         if (_hasSupplementaryAncestorSegment(f.relativePath, parentKey)) {
           return false;
         }
-        final parsed = BdripParser.parseFileName(
-          f.fileName,
-          relativePath: f.relativePath,
-        );
+        final parsed = BdripParser.parseFileName(f.fileName, relativePath: f.relativePath);
         return parsed.category == EpisodeCategory.main;
       });
       if (parentHasNonExtraMainVideo) continue;
@@ -224,10 +219,7 @@ abstract final class CollectionAssetRouter {
       buckets.remove(parentKey);
     }
 
-    return (
-      physicalRootByBucket: physicalRootByBucket,
-      assetScopeByPath: assetScopeByPath,
-    );
+    return (physicalRootByBucket: physicalRootByBucket, assetScopeByPath: assetScopeByPath);
   }
 
   /// 将单目录拆簇产生的非视频与附属文件按季/篇章标记分流至对应目标子簇或设为全系列共享。
@@ -240,15 +232,10 @@ abstract final class CollectionAssetRouter {
     required List<CollectionTargetDescriptor> targets,
     required List<ScannedFileInput> supplementaryFiles,
   }) {
-    final filesByClusterKey = <String, List<ScannedFileInput>>{
-      for (final t in targets) t.key: <ScannedFileInput>[],
-    };
+    final filesByClusterKey = <String, List<ScannedFileInput>>{for (final t in targets) t.key: <ScannedFileInput>[]};
     final assetScopeByPath = <String, SupplementaryAssetScope>{};
     if (targets.isEmpty || supplementaryFiles.isEmpty) {
-      return (
-        filesByClusterKey: filesByClusterKey,
-        assetScopeByPath: assetScopeByPath,
-      );
+      return (filesByClusterKey: filesByClusterKey, assetScopeByPath: assetScopeByPath);
     }
     final primaryKey = _selectPrimaryTargetKey(targets);
     final allowVolumeAsPart = _canTreatVolumeAsPart(
@@ -267,15 +254,11 @@ abstract final class CollectionAssetRouter {
       filesByClusterKey.putIfAbsent(routed.targetKey, () => []).add(file);
       assetScopeByPath[file.relativePath] = routed.scope;
     }
-    return (
-      filesByClusterKey: filesByClusterKey,
-      assetScopeByPath: assetScopeByPath,
-    );
+    return (filesByClusterKey: filesByClusterKey, assetScopeByPath: assetScopeByPath);
   }
 
   /// 判定单个附属文件（特典视频 / CD / Scan）的季/篇章归属与可见作用域。
-  static ({String targetKey, SupplementaryAssetScope scope})
-  routeSupplementaryFile({
+  static ({String targetKey, SupplementaryAssetScope scope}) routeSupplementaryFile({
     required ScannedFileInput file,
     required String collectionRoot,
     required List<CollectionTargetDescriptor> targets,
@@ -289,28 +272,17 @@ abstract final class CollectionAssetRouter {
     if (explicitSeason != null) {
       for (final target in targets) {
         if (target.seasonNumber == explicitSeason) {
-          return (
-            targetKey: target.key,
-            scope: SupplementaryAssetScope.workExclusive,
-          );
+          return (targetKey: target.key, scope: SupplementaryAssetScope.workExclusive);
         }
       }
     }
 
     // 1.5 多篇章/分部剧场版按篇章序位精准归属（如 `前編`/`zenpen`/`Vol.01` -> 前篇，`後編`/`kouhen`/`Vol.02` -> 后篇）。
-    final explicitPart = extractPartIndex(
-      relFromRoot,
-      allowVolume: allowVolumeAsPart,
-    );
+    final explicitPart = extractPartIndex(relFromRoot, allowVolume: allowVolumeAsPart);
     if (explicitPart != null) {
-      final partMatches = targets
-          .where((t) => t.partIndex == explicitPart)
-          .toList(growable: false);
+      final partMatches = targets.where((t) => t.partIndex == explicitPart).toList(growable: false);
       if (partMatches.length == 1) {
-        return (
-          targetKey: partMatches.single.key,
-          scope: SupplementaryAssetScope.workExclusive,
-        );
+        return (targetKey: partMatches.single.key, scope: SupplementaryAssetScope.workExclusive);
       }
     }
 
@@ -342,18 +314,12 @@ abstract final class CollectionAssetRouter {
     }
 
     if (bestMatch != null && bestScore >= 2 && bestScore > secondBestScore) {
-      return (
-        targetKey: bestMatch.key,
-        scope: SupplementaryAssetScope.workExclusive,
-      );
+      return (targetKey: bestMatch.key, scope: SupplementaryAssetScope.workExclusive);
     }
 
     // 3. 无明确季或特定篇章标识（如 `Extra/CD`、`Extra/Creditless`、`Extra/Menu`、`Extra/PV`、`Extra/MV`）
     // 自动标记为「系列共享」，挂载在首部作品下对全系列下拉切换开放共享查看。
-    return (
-      targetKey: primaryTargetKey,
-      scope: SupplementaryAssetScope.seriesShared,
-    );
+    return (targetKey: primaryTargetKey, scope: SupplementaryAssetScope.seriesShared);
   }
 
   /// 仅当全部目标子簇均为带唯一篇章序位的剧场版且待分派文件里的 `Vol.N` 均未超出最大分部数时，
@@ -395,21 +361,15 @@ abstract final class CollectionAssetRouter {
     for (final childKey in childKeys) {
       final files = buckets[childKey] ?? const [];
       final relLeaf = _stripPrefix(childKey, parentKey);
-      final videos = files
-          .where((f) => f.assetKind == AssetKind.video)
-          .toList(growable: false);
+      final videos = files.where((f) => f.assetKind == AssetKind.video).toList(growable: false);
       final relVideos = [
         for (final v in videos)
-          (
-            path: _stripPrefix(v.relativePath, childKey),
-            size: v.fileSize > 0 ? v.fileSize : null,
-          ),
+          (path: _stripPrefix(v.relativePath, childKey), size: v.fileSize > 0 ? v.fileSize : null),
       ];
       final inv = DirectoryAnalyzer.analyze(childKey, relVideos);
       final season = _extractSeasonNumber(relLeaf) ?? inv.season;
       final isMovie = inv.movieMarker || _movieToken.hasMatch(relLeaf);
-      final leafTokens = _extractMeaningfulTokens(relLeaf)
-        ..removeAll(parentTokens);
+      final leafTokens = _extractMeaningfulTokens(relLeaf)..removeAll(parentTokens);
 
       out.add(
         CollectionTargetDescriptor(
@@ -424,16 +384,10 @@ abstract final class CollectionAssetRouter {
     return out;
   }
 
-  static String _selectPrimaryTargetKey(
-    List<CollectionTargetDescriptor> targets,
-  ) {
-    final nonMovies = targets
-        .where((t) => !t.isMovie && (t.seasonNumber ?? 1) > 0)
-        .toList();
+  static String _selectPrimaryTargetKey(List<CollectionTargetDescriptor> targets) {
+    final nonMovies = targets.where((t) => !t.isMovie && (t.seasonNumber ?? 1) > 0).toList();
     if (nonMovies.isNotEmpty) {
-      nonMovies.sort(
-        (a, b) => (a.seasonNumber ?? 1).compareTo(b.seasonNumber ?? 1),
-      );
+      nonMovies.sort((a, b) => (a.seasonNumber ?? 1).compareTo(b.seasonNumber ?? 1));
       return nonMovies.first.key;
     }
     final indexed = targets.where((t) => t.partIndex != null).toList();
@@ -444,16 +398,13 @@ abstract final class CollectionAssetRouter {
     return targets.first.key;
   }
 
-  static bool _hasSupplementaryAncestorSegment(
-    String relativePath,
-    String parentKey,
-  ) {
+  static bool _hasSupplementaryAncestorSegment(String relativePath, String parentKey) {
     final rel = _stripPrefix(relativePath, parentKey);
     final parts = rel.split('/');
     if (parts.length <= 1) return false;
     for (var i = 0; i < parts.length - 1; i++) {
-      if (SupplementaryFolderRules.isSupplementarySegment(parts[i]) &&
-          !SupplementaryFolderRules.isSeasonOrVolumeSegment(parts[i])) {
+      if (CloudMediaFileClassifier.isSupplementarySegment(parts[i]) &&
+          !SourcePathRules.isSeasonOrVolumeSegment(parts[i])) {
         return true;
       }
     }
@@ -469,16 +420,11 @@ abstract final class CollectionAssetRouter {
 
   static final RegExp _squareBrackets = RegExp(r'\[[^\]]*\]');
   static final RegExp _curlyBrackets = RegExp(r'\{[^}]*\}');
-  static final RegExp _meaningfulTokenPattern = RegExp(
-    r'[a-z]{3,}|[\u4e00-\u9fff]{2,}',
-  );
+  static final RegExp _meaningfulTokenPattern = RegExp(r'[a-z]{3,}|[\u4e00-\u9fff]{2,}');
   static final RegExp _edgeSlashes = RegExp(r'^/+|/+$');
 
   static Set<String> _extractMeaningfulTokens(String raw) {
-    final cleaned = raw
-        .toLowerCase()
-        .replaceAll(_squareBrackets, ' ')
-        .replaceAll(_curlyBrackets, ' ');
+    final cleaned = raw.toLowerCase().replaceAll(_squareBrackets, ' ').replaceAll(_curlyBrackets, ' ');
     final matches = _meaningfulTokenPattern.allMatches(cleaned);
     final tokens = <String>{};
     for (final m in matches) {
@@ -492,9 +438,7 @@ abstract final class CollectionAssetRouter {
 
   static String _stripPrefix(String path, String prefix) {
     final normPath = path.replaceAll('\\', '/');
-    final normPrefix = prefix
-        .replaceAll('\\', '/')
-        .replaceAll(_edgeSlashes, '');
+    final normPrefix = prefix.replaceAll('\\', '/').replaceAll(_edgeSlashes, '');
     if (normPrefix.isEmpty) return normPath;
     if (normPath.startsWith('$normPrefix/')) {
       return normPath.substring(normPrefix.length + 1);

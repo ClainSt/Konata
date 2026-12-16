@@ -9,11 +9,7 @@ import '../state/settings_controller.dart';
 /// 外观设置面板（管理 暗色 / 亮色 / 跟随系统 主题预览卡与桌面流光氛围画布）。
 class SettingsAppearancePanel extends ConsumerWidget {
   /// 创建外观设置面板。
-  const SettingsAppearancePanel({
-    super.key,
-    this.controller,
-    this.isWindowsOverride,
-  });
+  const SettingsAppearancePanel({super.key, this.controller, this.isWindowsOverride});
 
   /// 可选直传设置控制器；为空时从 [settingsControllerProvider] 获取。
   final SettingsController? controller;
@@ -24,23 +20,19 @@ class SettingsAppearancePanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final direct = controller;
-    final SettingsController effectiveController =
-        direct ?? ref.watch(settingsControllerProvider);
+    final SettingsController effectiveController = direct ?? ref.watch(settingsControllerProvider);
     final bool showWindowsOptions =
         isWindowsOverride ??
         (direct != null
             ? KonataAdaptiveTokens.isWindows
-            : ref.watch(featureSettingsDependenciesProvider).currentPlatform ==
-                  KonataPlatform.windows);
+            : ref.watch(featureSettingsDependenciesProvider).currentPlatform == KonataPlatform.windows);
     final p = context.palette;
 
     return AnimatedBuilder(
       animation: effectiveController,
       builder: (context, _) {
         final currentMode = effectiveController.themeMode;
-        final ambientCanvasEnabled = showWindowsOptions
-            ? effectiveController.ambientBackdropEnabled
-            : true;
+        final ambientCanvasEnabled = showWindowsOptions ? effectiveController.ambientBackdropEnabled : true;
 
         final cards = [
           _ThemeOptionCard(
@@ -108,10 +100,7 @@ class SettingsAppearancePanel extends ConsumerWidget {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          for (var i = 0; i < cards.length; i++) ...[
-                            if (i > 0) const SizedBox(height: 10),
-                            cards[i],
-                          ],
+                          for (var i = 0; i < cards.length; i++) ...[if (i > 0) const SizedBox(height: 10), cards[i]],
                         ],
                       );
                     },
@@ -131,8 +120,7 @@ class SettingsAppearancePanel extends ConsumerWidget {
                   trailing: KonataSwitch(
                     key: const ValueKey('settings_ambient_canvas_switch'),
                     value: ambientCanvasEnabled,
-                    onChanged:
-                        effectiveController.setAmbientBackdropEnabled,
+                    onChanged: effectiveController.setAmbientBackdropEnabled,
                   ),
                 ),
               ),
@@ -166,11 +154,7 @@ class _ThemeOptionCard extends StatelessWidget {
   final VoidCallback onTap;
   final bool isSplitPreview;
 
-  Widget _buildThemePreviewTile({
-    required Color bg,
-    required Color pill,
-    required Color card,
-  }) {
+  Widget _buildThemePreviewTile({required Color bg, required Color pill, required Color card}) {
     return DecoratedBox(
       decoration: BoxDecoration(color: bg),
       child: Padding(
@@ -179,19 +163,13 @@ class _ThemeOptionCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             DecoratedBox(
-              decoration: BoxDecoration(
-                color: pill,
-                borderRadius: KonataTheme.borderRadiusPill,
-              ),
+              decoration: BoxDecoration(color: pill, borderRadius: KonataTheme.borderRadiusPill),
               child: const SizedBox(width: 28, height: 7),
             ),
             const SizedBox(height: 7),
             Expanded(
               child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: card,
-                  borderRadius: KonataTheme.borderRadiusChipSm,
-                ),
+                decoration: BoxDecoration(color: card, borderRadius: KonataTheme.borderRadiusChipSm),
                 child: const SizedBox.expand(),
               ),
             ),
@@ -212,15 +190,9 @@ class _ThemeOptionCard extends StatelessWidget {
         cursor: SystemMouseCursors.click,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            gradient: KonataTheme.opticalSheenGradient(
-              p,
-              baseColor: p.softFill,
-            ),
+            gradient: KonataTheme.opticalSheenGradient(p, baseColor: p.softFill),
             borderRadius: KonataTheme.borderRadiusCard,
-            border: Border.all(
-              color: selected ? p.textPrimary : p.hairline,
-              width: selected ? 1.5 : 1,
-            ),
+            border: Border.all(color: selected ? p.textPrimary : p.hairline, width: selected ? 1.5 : 1),
           ),
           child: Padding(
             padding: const EdgeInsets.all(12),
@@ -243,10 +215,7 @@ class _ThemeOptionCard extends StatelessWidget {
                                   card: KonataTheme.themePreviewDarkCard,
                                 ),
                               ),
-                              ColoredBox(
-                                color: p.hairline,
-                                child: const SizedBox(width: 1),
-                              ),
+                              ColoredBox(color: p.hairline, child: const SizedBox(width: 1)),
                               Expanded(
                                 child: _buildThemePreviewTile(
                                   bg: KonataTheme.themePreviewLightCanvas,
@@ -256,11 +225,7 @@ class _ThemeOptionCard extends StatelessWidget {
                               ),
                             ],
                           )
-                        : _buildThemePreviewTile(
-                            bg: previewBg,
-                            pill: previewPill,
-                            card: previewCard,
-                          ),
+                        : _buildThemePreviewTile(bg: previewBg, pill: previewPill, card: previewCard),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -276,21 +241,13 @@ class _ThemeOptionCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (selected)
-                      Icon(
-                        Icons.check_circle_rounded,
-                        size: 16,
-                        color: p.textPrimary,
-                      ),
+                    if (selected) Icon(Icons.check_circle_rounded, size: 16, color: p.textPrimary),
                   ],
                 ),
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: TextStyle(
-                    color: p.textMuted,
-                    fontSize: KonataTypography.of(context).caption,
-                  ),
+                  style: TextStyle(color: p.textMuted, fontSize: KonataTypography.of(context).caption),
                 ),
               ],
             ),

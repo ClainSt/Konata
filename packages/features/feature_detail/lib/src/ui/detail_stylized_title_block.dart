@@ -55,8 +55,7 @@ class DetailStylizedTitleBlock extends StatefulWidget {
   final bool onDarkBackdrop;
 
   @override
-  State<DetailStylizedTitleBlock> createState() =>
-      _DetailStylizedTitleBlockState();
+  State<DetailStylizedTitleBlock> createState() => _DetailStylizedTitleBlockState();
 }
 
 class _DetailStylizedTitleBlockState extends State<DetailStylizedTitleBlock> {
@@ -119,20 +118,15 @@ class _DetailStylizedTitleBlockState extends State<DetailStylizedTitleBlock> {
 
   Widget _buildLogoView(BuildContext context, String logoUrl) {
     final p = context.palette;
-    final maxH =
-        widget.maxLogoHeight ?? (widget.isCompactViewport ? 72.0 : 124.0);
-    final maxW =
-        widget.maxLogoWidth ?? (widget.isCompactViewport ? 280.0 : 520.0);
+    final maxH = widget.maxLogoHeight ?? (widget.isCompactViewport ? 72.0 : 124.0);
+    final maxW = widget.maxLogoWidth ?? (widget.isCompactViewport ? 280.0 : 520.0);
 
     final stats = _logoStats;
     final outline = _outlineImage;
     final darkSurface = widget.onDarkBackdrop || p.isDark;
     final tint = stats == null
         ? null
-        : ClearLogoLegibility.resolvePreviewGlowTint(
-            stats: stats,
-            isDarkSurface: darkSurface,
-          );
+        : ClearLogoLegibility.resolvePreviewGlowTint(stats: stats, isDarkSurface: darkSurface);
     final rawLogo = _buildRawLogoImage(logoUrl, maxW: maxW, maxH: maxH);
     // 轮廓只使用解码图像的透明通道，不改变原图像素或布局几何。
     final logo = Stack(
@@ -155,25 +149,14 @@ class _DetailStylizedTitleBlockState extends State<DetailStylizedTitleBlock> {
               ),
             ),
           ),
-        KeyedSubtree(
-          key: const ValueKey('detail_title_logo_image'),
-          child: rawLogo,
-        ),
+        KeyedSubtree(key: const ValueKey('detail_title_logo_image'), child: rawLogo),
       ],
     );
     if (widget.onTapEditLogo == null) return logo;
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onSecondaryTap: widget.onTapEditLogo,
-      child: logo,
-    );
+    return GestureDetector(behavior: HitTestBehavior.translucent, onSecondaryTap: widget.onTapEditLogo, child: logo);
   }
 
-  Widget _buildRawLogoImage(
-    String logoUrl, {
-    required double maxW,
-    required double maxH,
-  }) {
+  Widget _buildRawLogoImage(String logoUrl, {required double maxW, required double maxH}) {
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxW, maxHeight: maxH),
       child: DetailManagedImage(
@@ -187,10 +170,7 @@ class _DetailStylizedTitleBlockState extends State<DetailStylizedTitleBlock> {
         onImageResolved: (img, _) => _handleLogoResolved(img, logoUrl),
         errorBuilder: (_, _, _) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted &&
-                widget.showTitleLogo &&
-                widget.work.logoPath?.trim() == logoUrl &&
-                !_logoLoadFailed) {
+            if (mounted && widget.showTitleLogo && widget.work.logoPath?.trim() == logoUrl && !_logoLoadFailed) {
               setState(() {
                 _logoLoadFailed = true;
                 _analysisGeneration++;
@@ -235,9 +215,7 @@ class _DetailStylizedTitleBlockState extends State<DetailStylizedTitleBlock> {
               style: KonataTheme.detailTextStyle(
                 palette: p,
                 fontSize: plan.primaryFontSize,
-                fontWeight: plan.useCondensedWeight
-                    ? FontWeight.w700
-                    : FontWeight.w800,
+                fontWeight: plan.useCondensedWeight ? FontWeight.w700 : FontWeight.w800,
                 height: plan.primaryLineHeight,
                 letterSpacing: plan.primaryLetterSpacing,
                 color: (widget.onDarkBackdrop || p.isDark)
@@ -253,9 +231,7 @@ class _DetailStylizedTitleBlockState extends State<DetailStylizedTitleBlock> {
                 overflow: TextOverflow.ellipsis,
                 style: KonataTheme.detailTextStyle(
                   palette: p,
-                  fontSize: widget.isCompactViewport
-                      ? KonataTheme.fontSizeBodyXs
-                      : KonataTheme.fontSizeSubtitle,
+                  fontSize: widget.isCompactViewport ? KonataTheme.fontSizeBodyXs : KonataTheme.fontSizeSubtitle,
                   fontWeight: FontWeight.w500,
                   letterSpacing: 0.4,
                   color: (widget.onDarkBackdrop || p.isDark)

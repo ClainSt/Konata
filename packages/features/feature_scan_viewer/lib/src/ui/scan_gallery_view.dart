@@ -15,8 +15,7 @@ import '../data/scan_thumbnail_scheduler.dart';
 import 'scan_thumbnail_card.dart';
 
 /// 点击扫图条目打开灯箱时的回调签名（可选透传当前激活的二级分卷键）。
-typedef ScanTapCallback =
-    void Function(MediaVariant variant, {String? volumeKey});
+typedef ScanTapCallback = void Function(MediaVariant variant, {String? volumeKey});
 
 final class _JustifiedRowSpec {
   const _JustifiedRowSpec({
@@ -136,9 +135,7 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
   void didUpdateWidget(covariant ScanGalleryView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.scheduler, widget.scheduler)) {
-      oldWidget.scheduler.aspectRatioRevision.removeListener(
-        _onAspectRatioUpdated,
-      );
+      oldWidget.scheduler.aspectRatioRevision.removeListener(_onAspectRatioUpdated);
       widget.scheduler.aspectRatioRevision.addListener(_onAspectRatioUpdated);
     }
     final galleryChanged =
@@ -147,13 +144,10 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
         !identical(oldWidget.scheduler, widget.scheduler) ||
         !identical(oldWidget.items, widget.items) ||
         !identical(oldWidget.sourcesById, widget.sourcesById);
-    if (galleryChanged ||
-        oldWidget.mode != widget.mode ||
-        oldWidget.density != widget.density) {
+    if (galleryChanged || oldWidget.mode != widget.mode || oldWidget.density != widget.density) {
       _lockedJustifiedRatios.clear();
     }
-    if (widget.prewarmOnMount &&
-        (galleryChanged || !oldWidget.prewarmOnMount)) {
+    if (widget.prewarmOnMount && (galleryChanged || !oldWidget.prewarmOnMount)) {
       unawaited(_prewarmAspectRatios());
     }
   }
@@ -208,10 +202,7 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
   }
 
   double _resolveJustifiedRatio(MediaVariant variant, {required bool freeze}) {
-    final image = scanImageIdentity(
-      variant,
-      widget.sourcesById[variant.sourceId],
-    );
+    final image = scanImageIdentity(variant, widget.sourcesById[variant.sourceId]);
     final locked = _lockedJustifiedRatios[image];
     if (locked != null) return locked;
     final known = widget.scheduler.cachedAspectRatio(variant.id, image: image);
@@ -225,14 +216,9 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
     return _defaultFrameRatio;
   }
 
-  List<_JustifiedRowSpec> _buildJustifiedRows({
-    required double usableWidth,
-    required double targetRowHeight,
-  }) {
+  List<_JustifiedRowSpec> _buildJustifiedRows({required double usableWidth, required double targetRowHeight}) {
     final rows = <_JustifiedRowSpec>[];
-    final scrollOffset = widget.scrollController.hasClients
-        ? widget.scrollController.offset
-        : 0.0;
+    final scrollOffset = widget.scrollController.hasClients ? widget.scrollController.offset : 0.0;
     var cursorY = 0.0;
     var i = 0;
     final total = widget.items.length;
@@ -267,10 +253,7 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
       final isIncompleteLast = isLast && naturalFullWidth < usableWidth * 0.78;
       final rowHeight = isIncompleteLast
           ? targetRowHeight
-          : ((usableWidth - gaps) / math.max(0.25, ratioSum)).clamp(
-              targetRowHeight * 0.62,
-              targetRowHeight * 1.48,
-            );
+          : ((usableWidth - gaps) / math.max(0.25, ratioSum)).clamp(targetRowHeight * 0.62, targetRowHeight * 1.48);
 
       rows.add(
         _JustifiedRowSpec(
@@ -288,18 +271,13 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
 
   void _showItemInfo(MediaVariant v) {
     final sizeText = ScanDisplayFormatter.formatBytes(v.fileSize);
-    showKonataToast(
-      context,
-      '${v.fileName}${sizeText.isNotEmpty ? ' · $sizeText' : ''}',
-    );
+    showKonataToast(context, '${v.fileName}${sizeText.isNotEmpty ? ' · $sizeText' : ''}');
   }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final compact =
-        MediaQuery.sizeOf(context).width <
-        KonataAdaptiveTokens.tabletBreakpoint;
+    final compact = MediaQuery.sizeOf(context).width < KonataAdaptiveTokens.tabletBreakpoint;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -316,10 +294,7 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
                 compact: compact,
                 options: [
                   for (final m in ScanGalleryMode.values)
-                    KonataSegmentOption<ScanGalleryMode>(
-                      value: m,
-                      label: m.label,
-                    ),
+                    KonataSegmentOption<ScanGalleryMode>(value: m, label: m.label),
                 ],
                 selected: _effectiveMode,
                 onChanged: _setMode,
@@ -342,10 +317,7 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
                     compact: compact,
                     options: [
                       for (final d in ScanGalleryDensity.values)
-                        KonataSegmentOption<ScanGalleryDensity>(
-                          value: d,
-                          label: d.label,
-                        ),
+                        KonataSegmentOption<ScanGalleryDensity>(value: d, label: d.label),
                     ],
                     selected: _effectiveDensity,
                     onChanged: _setDensity,
@@ -365,23 +337,14 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
                   builder: (_, constraints) {
                     final usableWidth = constraints.maxWidth;
                     if (_effectiveMode == ScanGalleryMode.uniformFrame) {
-                      return _buildUniformFrameGrid(
-                        usableWidth: usableWidth,
-                        controller: ctrl,
-                      );
+                      return _buildUniformFrameGrid(usableWidth: usableWidth, controller: ctrl);
                     }
-                    return _buildJustifiedStream(
-                      usableWidth: usableWidth,
-                      controller: ctrl,
-                    );
+                    return _buildJustifiedStream(usableWidth: usableWidth, controller: ctrl);
                   },
                 ),
               ),
               // 在列表登记滚轮前优先处理组合键，透明命中保留普通滚动、点击与拖动。
-              Listener(
-                behavior: HitTestBehavior.translucent,
-                onPointerSignal: _handleCtrlWheelDensity,
-              ),
+              Listener(behavior: HitTestBehavior.translucent, onPointerSignal: _handleCtrlWheelDensity),
             ],
           ),
         ),
@@ -389,15 +352,9 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
     );
   }
 
-  Widget _buildUniformFrameGrid({
-    required double usableWidth,
-    required ScrollController controller,
-  }) {
+  Widget _buildUniformFrameGrid({required double usableWidth, required ScrollController controller}) {
     final maxExtent = _effectiveDensity.uniformMaxExtent;
-    final columns = math.max(
-      2,
-      ((usableWidth + _spacing) / (maxExtent + _spacing)).ceil(),
-    );
+    final columns = math.max(2, ((usableWidth + _spacing) / (maxExtent + _spacing)).ceil());
     final rowCount = (widget.items.length + columns - 1) ~/ columns;
 
     return ListView.separated(
@@ -416,10 +373,7 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
               if (col > 0) const SizedBox(width: _spacing),
               Expanded(
                 child: start + col < widget.items.length
-                    ? _buildScanTile(
-                        index: start + col,
-                        frameAspectRatio: _defaultFrameRatio,
-                      )
+                    ? _buildScanTile(index: start + col, frameAspectRatio: _defaultFrameRatio)
                     : const SizedBox.shrink(),
               ),
             ],
@@ -429,10 +383,7 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
     );
   }
 
-  Widget _buildJustifiedStream({
-    required double usableWidth,
-    required ScrollController controller,
-  }) {
+  Widget _buildJustifiedStream({required double usableWidth, required ScrollController controller}) {
     final rows = _buildJustifiedRows(
       usableWidth: usableWidth,
       targetRowHeight: _effectiveDensity.justifiedTargetHeight,
@@ -457,18 +408,12 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
                 if (row.isLastIncompleteRow)
                   SizedBox(
                     width: row.ratios[k] * row.height,
-                    child: _buildScanTile(
-                      index: row.indices[k],
-                      frameAspectRatio: row.ratios[k],
-                    ),
+                    child: _buildScanTile(index: row.indices[k], frameAspectRatio: row.ratios[k]),
                   )
                 else
                   Expanded(
                     flex: math.max(10, (row.ratios[k] * 1000).round()),
-                    child: _buildScanTile(
-                      index: row.indices[k],
-                      frameAspectRatio: row.ratios[k],
-                    ),
+                    child: _buildScanTile(index: row.indices[k], frameAspectRatio: row.ratios[k]),
                   ),
               ],
             ],
@@ -478,10 +423,7 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
     );
   }
 
-  Widget _buildScanTile({
-    required int index,
-    required double frameAspectRatio,
-  }) {
+  Widget _buildScanTile({required int index, required double frameAspectRatio}) {
     final v = widget.items[index];
     return ScanThumbnailCard(
       key: ValueKey('scan_gallery_tile_${v.id}'),
@@ -497,8 +439,7 @@ class _ScanGalleryViewState extends State<ScanGalleryView> {
       galleryOverlayCaption: true,
       pageIndex: index + 1,
       onLongPressInfo: () => _showItemInfo(v),
-      onTap: () =>
-          widget.onScanTap?.call(v, volumeKey: widget.selectedVolumeKey),
+      onTap: () => widget.onScanTap?.call(v, volumeKey: widget.selectedVolumeKey),
     );
   }
 }

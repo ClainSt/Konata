@@ -58,19 +58,13 @@ class PlaybackHistoryWorkGroup {
 /// 播放记录时间轴分组与摘要纯领域构造器。
 abstract final class PlaybackHistoryTimelineBuilder {
   /// 将平铺播放记录按「本地自然日 → 作品」二级结构聚合成日记式时间轴。
-  static List<PlaybackHistoryDaySection> build(
-    List<PlaybackRecordEntity> records,
-  ) {
+  static List<PlaybackHistoryDaySection> build(List<PlaybackRecordEntity> records) {
     if (records.isEmpty) {
       return const <PlaybackHistoryDaySection>[];
     }
 
     // 按插入顺序保留首次出现的日期和作品，每个自然日只构造一次本地零点。
-    final days =
-        <
-          (int, int, int),
-          Map<WorkId, List<({PlaybackRecordEntity record, DateTime localTime})>>
-        >{};
+    final days = <(int, int, int), Map<WorkId, List<({PlaybackRecordEntity record, DateTime localTime})>>>{};
     for (final rec in _newestFirst(records)) {
       final local = DateTime.fromMillisecondsSinceEpoch(rec.playedAtMs);
       final date = (local.year, local.month, local.day);
@@ -108,9 +102,7 @@ abstract final class PlaybackHistoryTimelineBuilder {
     return episode != 0 ? episode : b.id.compareTo(a.id);
   }
 
-  static List<PlaybackRecordEntity> _newestFirst(
-    List<PlaybackRecordEntity> records,
-  ) {
+  static List<PlaybackRecordEntity> _newestFirst(List<PlaybackRecordEntity> records) {
     // 数据库已按时间倒序返回，仍需检查同一毫秒内的集号和主键次序。
     for (var i = 1; i < records.length; i++) {
       if (_compare(records[i - 1], records[i]) > 0) {
@@ -204,8 +196,7 @@ abstract final class PlaybackHistoryTimelineBuilder {
 
     final effectiveType = work?.tmdbMediaType ?? workMediaType;
     final isSingleMain =
-        effectiveType == TmdbMediaType.movie ||
-        (mainEpisodeCount == 1 && record.episodeNumber == null);
+        effectiveType == TmdbMediaType.movie || (mainEpisodeCount == 1 && record.episodeNumber == null);
     if (isSingleMain) {
       return '正片';
     }

@@ -30,18 +30,11 @@ void main() {
     final sub = records.watchChanges().skip(1).listen((_) => notices++);
     addTearDown(sub.cancel);
     final marked = db.engine.runTransaction(
-      (tx) => records.markCompletedInTx(
-        tx,
-        recordIds: {...ids, '', 'missing'},
-        updatedAtMs: 60,
-        sourceDeviceId: 'local',
-      ),
+      (tx) =>
+          records.markCompletedInTx(tx, recordIds: {...ids, '', 'missing'}, updatedAtMs: 60, sourceDeviceId: 'local'),
     );
     expect(marked, 1000);
-    expect(
-      records.completedEpisodeIds(ids.map(EpisodeId.new)),
-      hasLength(1000),
-    );
+    expect(records.completedEpisodeIds(ids.map(EpisodeId.new)), hasLength(1000));
     expect(
       () => db.engine.runTransaction<void>((tx) {
         records.softDeleteActiveIds(ids, deletedAtMs: 70);
@@ -50,14 +43,7 @@ void main() {
       throwsStateError,
     );
     expect(records.listRecent(limit: 2000), hasLength(1000));
-    expect(
-      records.softDeleteActiveIds(
-        ids,
-        deletedAtMs: 80,
-        sourceDeviceId: 'local',
-      ),
-      1000,
-    );
+    expect(records.softDeleteActiveIds(ids, deletedAtMs: 80, sourceDeviceId: 'local'), 1000);
     expect(records.softDeleteActiveIds(ids, deletedAtMs: 90), 0);
     expect(records.softDeleteActiveIds({}, deletedAtMs: 90), 0);
     await Future<void>.delayed(Duration.zero);
@@ -71,12 +57,7 @@ void main() {
     expect(
       all
           .where((r) => r.id != other.id)
-          .every(
-            (r) =>
-                r.deletedAtMs == 80 &&
-                r.sourceDeviceId == 'local' &&
-                r.positionSeconds == 33,
-          ),
+          .every((r) => r.deletedAtMs == 80 && r.sourceDeviceId == 'local' && r.positionSeconds == 33),
       isTrue,
     );
   });
@@ -96,13 +77,7 @@ void main() {
     expect(records.findLatestByEpisodes([]), isEmpty);
     expect(records.completedEpisodeIds([]), isEmpty);
     db.engine.runTransaction((tx) {
-      void add(
-        String id,
-        EpisodeId episode,
-        int playedAt, {
-        bool completed = true,
-        int? deletedAt,
-      }) {
+      void add(String id, EpisodeId episode, int playedAt, {bool completed = true, int? deletedAt}) {
         records.upsertInTx(
           tx,
           PlaybackRecordEntity(
@@ -133,10 +108,7 @@ void main() {
     expect(rows.keys, unorderedEquals([tie, replay, migrated]));
     expect(rows[migrated]?.workId.value, '旧归属earlier');
     expect(rows[replay]?.positionSeconds, 5);
-    expect(records.completedEpisodeIds(ids), {
-      migrated,
-      if (records.findLatestByEpisode(tie)!.isCompleted) tie,
-    });
+    expect(records.completedEpisodeIds(ids), {migrated, if (records.findLatestByEpisode(tie)!.isCompleted) tie});
     for (final id in ids) {
       expect(rows[id]?.id, records.findLatestByEpisode(id)?.id);
     }
@@ -163,19 +135,14 @@ void main() {
           );
         }
       });
-      Map<EpisodeId, PlaybackRecordEntity> single() => {
-        for (final id in ids) id: ?records.findLatestByEpisode(id),
-      };
+      Map<EpisodeId, PlaybackRecordEntity> single() => {for (final id in ids) id: ?records.findLatestByEpisode(id)};
       final expected = single();
       final completed = {
         for (final r in expected.values)
           if (r.isCompleted) r.episodeId,
       };
       final withDuplicates = [...ids, ids.first, ids.last];
-      expect(
-        records.findLatestByEpisodes(withDuplicates).keys,
-        unorderedEquals(expected.keys),
-      );
+      expect(records.findLatestByEpisodes(withDuplicates).keys, unorderedEquals(expected.keys));
       expect(records.completedEpisodeIds(withDuplicates), completed);
       final times = [<int>[], <int>[], <int>[]];
       for (var i = 0; i < 5; i++) {
@@ -205,17 +172,9 @@ void main() {
     const gone = WorkId.trusted('已删除');
     db.works.upsert(const WorkRecord(id: work, title: '作品'));
     db.works.upsert(const WorkRecord(id: gone, title: '已删除', deletedAtMs: 9));
-    final wanted = [
-      work,
-      for (var i = 0; i < 1100; i++) WorkId('w$i'),
-      gone,
-      work,
-    ];
+    final wanted = [work, for (var i = 0; i < 1100; i++) WorkId('w$i'), gone, work];
     expect(db.works.findByIds(wanted).keys, [work]);
-    expect(
-      db.works.findByIds(wanted, includeDeleted: true)[gone]?.isDeleted,
-      isTrue,
-    );
+    expect(db.works.findByIds(wanted, includeDeleted: true)[gone]?.isDeleted, isTrue);
     for (var i = 0; i < 5; i++) {
       db.episodes.upsert(
         EpisodeRecord(
@@ -229,9 +188,7 @@ void main() {
       );
     }
     expect(db.episodes.countMainByWorkIds(wanted), {work: 2});
-    expect(db.episodes.findByIds([EpisodeId('e0'), EpisodeId('e4')]).keys, [
-      EpisodeId('e0'),
-    ]);
+    expect(db.episodes.findByIds([EpisodeId('e0'), EpisodeId('e4')]).keys, [EpisodeId('e0')]);
     expect(db.mediaVariants.findByIds([]), isEmpty);
   });
 }

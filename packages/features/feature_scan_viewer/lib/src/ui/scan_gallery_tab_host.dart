@@ -62,8 +62,7 @@ class _ScanGalleryTabHostState extends ConsumerState<ScanGalleryTabHost> {
   bool _initialized = false;
 
   ScrollController get _effectiveScrollController =>
-      widget.scrollController ??
-      (_ownedScrollController ??= ScrollController());
+      widget.scrollController ?? (_ownedScrollController ??= ScrollController());
 
   @override
   void initState() {
@@ -88,12 +87,7 @@ class _ScanGalleryTabHostState extends ConsumerState<ScanGalleryTabHost> {
         photosStorage: _deps.photosStorage,
         diagnosticLog: _deps.diagnosticLog,
       );
-      unawaited(
-        _controller!.loadWork(
-          widget.workId,
-          initialVolumeKey: widget.initialVolumeKey,
-        ),
-      );
+      unawaited(_controller!.loadWork(widget.workId, initialVolumeKey: widget.initialVolumeKey));
     }
   }
 
@@ -103,20 +97,14 @@ class _ScanGalleryTabHostState extends ConsumerState<ScanGalleryTabHost> {
     if (oldWidget.scrollController == null && widget.scrollController != null) {
       _ownedScrollController?.dispose();
       _ownedScrollController = null;
-    } else if (oldWidget.scrollController != null &&
-        widget.scrollController == null) {
+    } else if (oldWidget.scrollController != null && widget.scrollController == null) {
       _ownedScrollController ??= ScrollController();
     }
     if (_controller != null && oldWidget.workId != widget.workId) {
       if (_effectiveScrollController.hasClients) {
         _effectiveScrollController.jumpTo(0);
       }
-      unawaited(
-        _controller!.loadWork(
-          widget.workId,
-          initialVolumeKey: widget.initialVolumeKey,
-        ),
-      );
+      unawaited(_controller!.loadWork(widget.workId, initialVolumeKey: widget.initialVolumeKey));
     }
   }
 
@@ -128,11 +116,7 @@ class _ScanGalleryTabHostState extends ConsumerState<ScanGalleryTabHost> {
     super.dispose();
   }
 
-  Future<void> _openLightbox(
-    ScanGalleryState state,
-    MediaVariant variant, {
-    String? volumeKey,
-  }) {
+  Future<void> _openLightbox(ScanGalleryState state, MediaVariant variant, {String? volumeKey}) {
     if (widget.onScanTap != null) {
       widget.onScanTap!(variant, volumeKey: volumeKey);
       return Future<void>.value();
@@ -160,8 +144,7 @@ class _ScanGalleryTabHostState extends ConsumerState<ScanGalleryTabHost> {
       builder: (context, constraints) {
         final width = (constraints.maxHeight - 48).clamp(60.0, 186.0);
         return Listener(
-          onPointerSignal: (event) =>
-              KonataWheel.horizontalList(event, _effectiveScrollController),
+          onPointerSignal: (event) => KonataWheel.horizontalList(event, _effectiveScrollController),
           child: ListView.separated(
             key: const ValueKey('scan_gallery_inline_rail'),
             controller: _effectiveScrollController,
@@ -241,19 +224,9 @@ class _ScanGalleryTabHostState extends ConsumerState<ScanGalleryTabHost> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    Icons.photo_library_outlined,
-                    size: 36,
-                    color: p.textMuted,
-                  ),
+                  Icon(Icons.photo_library_outlined, size: 36, color: p.textMuted),
                   const SizedBox(height: 10),
-                  Text(
-                    '暂无扫图画册资产',
-                    style: KonataTheme.bodyLabelStyle(
-                      p,
-                      color: p.textSecondary,
-                    ),
-                  ),
+                  Text('暂无扫图画册资产', style: KonataTheme.bodyLabelStyle(p, color: p.textSecondary)),
                 ],
               ),
             ),
@@ -265,9 +238,7 @@ class _ScanGalleryTabHostState extends ConsumerState<ScanGalleryTabHost> {
             ? state.visibleScans
             : state.visibleScans
                   .where(
-                    (v) =>
-                        v.fileName.toLowerCase().contains(query) ||
-                        v.relativePath.toLowerCase().contains(query),
+                    (v) => v.fileName.toLowerCase().contains(query) || v.relativePath.toLowerCase().contains(query),
                   )
                   .toList();
         final volumeChips = state.scanSummary.chips;
@@ -280,8 +251,7 @@ class _ScanGalleryTabHostState extends ConsumerState<ScanGalleryTabHost> {
               KonataSecondaryFilterBar<String?>(
                 items: [
                   (value: null, label: '全部 (${state.allScans.length})'),
-                  for (final chip in volumeChips)
-                    (value: chip.key, label: '${chip.label} (${chip.count})'),
+                  for (final chip in volumeChips) (value: chip.key, label: '${chip.label} (${chip.count})'),
                 ],
                 selected: state.selectedVolumeKey,
                 onDarkBackdrop: widget.onDarkBackdrop,
@@ -312,9 +282,7 @@ class _ScanGalleryTabHostState extends ConsumerState<ScanGalleryTabHost> {
                       onModeChanged: controller.setMode,
                       onDensityChanged: controller.setDensity,
                       onScanTap: (variant, {volumeKey}) {
-                        unawaited(
-                          _openLightbox(state, variant, volumeKey: volumeKey),
-                        );
+                        unawaited(_openLightbox(state, variant, volumeKey: volumeKey));
                       },
                       bottomPadding: bottomClearance + 12.0,
                       prewarmOnMount: false,

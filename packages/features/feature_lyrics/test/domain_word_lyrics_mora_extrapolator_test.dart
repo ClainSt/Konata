@@ -20,9 +20,7 @@ void main() {
       expect(parsed.lrcContent, contains('<00:11.300-00:13.000>海'));
       expect(parsed.lrcContent, contains('<00:16.000-00:16.000>吹く'));
 
-      final spanLines = LyricVersionMatcher.parseActiveSpanLines(
-        parsed.lrcContent,
-      );
+      final spanLines = LyricVersionMatcher.parseActiveSpanLines(parsed.lrcContent);
       expect(spanLines.length, 3);
       expect(spanLines.first.spans.first.text, '光');
       expect(spanLines.first.spans.first.endSeconds, closeTo(10.5, 0.001));
@@ -95,13 +93,7 @@ void main() {
 
       final activeLines = LyricVersionMatcher.parseActiveSpanLines(conv.lrc);
       expect(activeLines.length, 3);
-      expect(
-        activeLines.first.spans
-            .where((s) => !s.isHarmony)
-            .map((s) => s.text)
-            .join(),
-        '青空',
-      );
+      expect(activeLines.first.spans.where((s) => !s.isHarmony).map((s) => s.text).join(), '青空');
       expect(activeLines.first.spans.where((s) => s.isHarmony).length, 1);
 
       final invalid = TtmlLyricConverter.convert('<tt>broken');
@@ -139,11 +131,7 @@ void main() {
       expect(t0, closeTo(10.0, 0.0001));
 
       // 前进 0.50 秒，外推位置到达 10.50，报告为 10.54（+40ms 偏差）应进入柔性追赶而非硬跳。
-      final afterSoft = extrapolator.reconcileFromMediaClock(
-        10.54,
-        clockSeconds: 1.5,
-        isPlaying: true,
-      );
+      final afterSoft = extrapolator.reconcileFromMediaClock(10.54, clockSeconds: 1.5, isPlaying: true);
       expect(afterSoft, closeTo(10.50, 0.0001));
       expect(extrapolator.isSoftCorrecting, isTrue);
 
@@ -155,20 +143,12 @@ void main() {
       expect(endSoft, closeTo(10.54 + 0.16, 0.01));
 
       // >= 60ms 偏差立即硬对齐。
-      final snapped = extrapolator.reconcileFromMediaClock(
-        25.0,
-        clockSeconds: 1.70,
-        isPlaying: true,
-      );
+      final snapped = extrapolator.reconcileFromMediaClock(25.0, clockSeconds: 1.70, isPlaying: true);
       expect(snapped, closeTo(25.0, 0.0001));
       expect(extrapolator.isSoftCorrecting, isFalse);
 
       // 暂停态即使偏差很小也直接硬对齐，不外推漂移。
-      final pausedSnap = extrapolator.reconcileFromMediaClock(
-        25.02,
-        clockSeconds: 2.0,
-        isPlaying: false,
-      );
+      final pausedSnap = extrapolator.reconcileFromMediaClock(25.02, clockSeconds: 2.0, isPlaying: false);
       expect(pausedSnap, closeTo(25.02, 0.0001));
 
       // 1.5 倍速推进。
@@ -177,24 +157,13 @@ void main() {
     });
 
     test('LyricOffsetResolver 蓝牙与有线路由归类及三级偏移叠加范围钳制', () {
+      expect(LyricOffsetResolver.classifyAudioRoute(deviceName: 'AirPods Pro'), LyricAudioRouteKind.bluetooth);
       expect(
-        LyricOffsetResolver.classifyAudioRoute(deviceName: 'AirPods Pro'),
+        LyricOffsetResolver.classifyAudioRoute(deviceFingerprint: 'sony_wh-1000xm5_a2dp'),
         LyricAudioRouteKind.bluetooth,
       );
-      expect(
-        LyricOffsetResolver.classifyAudioRoute(
-          deviceFingerprint: 'sony_wh-1000xm5_a2dp',
-        ),
-        LyricAudioRouteKind.bluetooth,
-      );
-      expect(
-        LyricOffsetResolver.classifyAudioRoute(deviceName: 'USB DAC Audio'),
-        LyricAudioRouteKind.wired,
-      );
-      expect(
-        LyricOffsetResolver.classifyAudioRoute(),
-        LyricAudioRouteKind.wired,
-      );
+      expect(LyricOffsetResolver.classifyAudioRoute(deviceName: 'USB DAC Audio'), LyricAudioRouteKind.wired);
+      expect(LyricOffsetResolver.classifyAudioRoute(), LyricAudioRouteKind.wired);
 
       const snapshot = LyricOffsetSnapshot(
         trackOffsetMillis: 200,
@@ -213,18 +182,8 @@ void main() {
 
     test('弱标题遇到不匹配专辑或重复轨号时拒绝猜测', () {
       const tracks = [
-        BangumiMusicTrack(
-          subjectId: 1,
-          subjectTitle: '专辑甲',
-          trackNumber: 1,
-          title: '曲目甲',
-        ),
-        BangumiMusicTrack(
-          subjectId: 1,
-          subjectTitle: '专辑甲',
-          trackNumber: 1,
-          title: '曲目乙',
-        ),
+        BangumiMusicTrack(subjectId: 1, subjectTitle: '专辑甲', trackNumber: 1, title: '曲目甲'),
+        BangumiMusicTrack(subjectId: 1, subjectTitle: '专辑甲', trackNumber: 1, title: '曲目乙'),
       ];
       expect(
         BangumiTrackEnricher.enrich(
@@ -236,12 +195,7 @@ void main() {
         isFalse,
       );
       expect(
-        BangumiTrackEnricher.enrich(
-          title: '01',
-          album: '专辑甲',
-          trackNumber: 1,
-          musicTracks: tracks,
-        ).hasEnhancement,
+        BangumiTrackEnricher.enrich(title: '01', album: '专辑甲', trackNumber: 1, musicTracks: tracks).hasEnhancement,
         isFalse,
       );
       expect(
@@ -289,11 +243,7 @@ void main() {
       expect(weakRes.recoveredTitle, '青春コンプレックス');
       expect(weakRes.extraTitleAliases, containsAll(['青春コンプレックス', '青春情结']));
 
-      final cnRes = BangumiTrackEnricher.enrich(
-        title: '青春情结',
-        album: '团结乐队',
-        musicTracks: tracks,
-      );
+      final cnRes = BangumiTrackEnricher.enrich(title: '青春情结', album: '团结乐队', musicTracks: tracks);
       expect(cnRes.recoveredTitle, isNull);
       expect(cnRes.extraTitleAliases, contains('青春コンプレックス'));
     });

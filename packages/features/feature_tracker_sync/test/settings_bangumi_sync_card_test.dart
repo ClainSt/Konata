@@ -12,76 +12,6 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 
-final class _FakeLog implements DiagnosticLogPort {
-  @override
-  void clear() {}
-
-  @override
-  Future<String> buildJsonBundle() async => '{}';
-
-  @override
-  Future<String> buildTextReport() async => '';
-
-  @override
-  void logError({
-    required DiagnosticSubsystem subsystem,
-    required String code,
-    required String message,
-    required Object error,
-    StackTrace? stackTrace,
-    DiagnosticSeverity severity = DiagnosticSeverity.error,
-    String? source,
-    Map<String, Object?> context = const <String, Object?>{},
-  }) {}
-
-  @override
-  void logEvent({
-    required DiagnosticSubsystem subsystem,
-    required String code,
-    required String message,
-    DiagnosticSeverity severity = DiagnosticSeverity.info,
-    String? source,
-    Map<String, Object?> context = const <String, Object?>{},
-    Object? error,
-    StackTrace? stackTrace,
-  }) {}
-
-  @override
-  void recordBreadcrumb({
-    required String category,
-    required String label,
-    String? source,
-    String? detail,
-  }) {}
-
-  @override
-  void Function() registerSnapshotContributor(
-    String sectionId,
-    DiagnosticSnapshotContributor contributor,
-  ) => () {};
-
-  @override
-  void setVerbose(bool enabled) {}
-
-  @override
-  List<DiagnosticEvent> snapshotEvents() => const <DiagnosticEvent>[];
-
-  @override
-  List<DiagnosticFaultSummary> summarizeFaults() =>
-      const <DiagnosticFaultSummary>[];
-
-  @override
-  DiagnosticSummaryCounts get summaryCounts => const DiagnosticSummaryCounts(
-    totalEvents: 0,
-    warningCount: 0,
-    errorCount: 0,
-    breadcrumbCount: 0,
-  );
-
-  @override
-  bool get verboseEnabled => false;
-}
-
 final class _FakeHttpClientPort implements KonataHttpClientPort {
   KonataNetworkConfig _config = const KonataNetworkConfig();
 
@@ -103,11 +33,7 @@ final class _FakeHttpClientPort implements KonataHttpClientPort {
     RequestPriority priority = RequestPriority.background,
     String? dedupeKey,
     String? bucketKey,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 
   @override
   Future<KonataHttpResponse> getWithFallback(
@@ -119,11 +45,7 @@ final class _FakeHttpClientPort implements KonataHttpClientPort {
     String? bucketKey,
     bool retryOnRateLimit = true,
     Duration? timeoutOverride,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 
   @override
   Future<KonataHttpResponse> post(
@@ -133,11 +55,7 @@ final class _FakeHttpClientPort implements KonataHttpClientPort {
     RequestPriority priority = RequestPriority.background,
     String? dedupeKey,
     String? bucketKey,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 
   @override
   Future<KonataHttpResponse> postWithFallback(
@@ -150,11 +68,7 @@ final class _FakeHttpClientPort implements KonataHttpClientPort {
     String? bucketKey,
     bool retryOnRateLimit = true,
     Duration? timeoutOverride,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 
   @override
   Future<KonataHttpResponse> sendWithFallback({
@@ -168,11 +82,7 @@ final class _FakeHttpClientPort implements KonataHttpClientPort {
     String? bucketKey,
     bool retryOnRateLimit = true,
     Duration? timeoutOverride,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 }
 
 final class _FakeUrlOpener implements UrlOpenerPort {
@@ -253,7 +163,7 @@ void main() {
         secureStorage: storage,
         scopedPrefs: ScopedPrefsStore(db.userState),
         domainEventBus: bus,
-        diagnosticLog: _FakeLog(),
+        diagnosticLog: DiagnosticLogStore(),
         httpClient: _FakeHttpClientPort(),
         urlOpener: _FakeUrlOpener(),
         platform: platform,
@@ -285,9 +195,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            featureTrackerSyncDependenciesProvider.overrideWithValue(deps),
-          ],
+          overrides: [featureTrackerSyncDependenciesProvider.overrideWithValue(deps)],
           child: MaterialApp(
             theme: KonataTheme.darkTheme(),
             home: KonataToastScope(
@@ -296,9 +204,7 @@ void main() {
                 body: SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
                   child:
-                      featureTrackerSyncManifest.settingsSections.single
-                              .viewBuilder(const ViewSlotContext())
-                          as Widget,
+                      featureTrackerSyncManifest.settingsSections.single.viewBuilder(const ViewSlotContext()) as Widget,
                 ),
               ),
             ),
@@ -328,13 +234,7 @@ void main() {
     addTearDown(eventBus.dispose);
     final urlOpener = _FakeUrlOpener();
 
-    db.library.works.upsert(
-      const WorkRecord(
-        id: WorkId.trusted('work_ui'),
-        title: '迷宫饭',
-        bangumiId: 404804,
-      ),
-    );
+    db.library.works.upsert(const WorkRecord(id: WorkId.trusted('work_ui'), title: '迷宫饭', bangumiId: 404804));
     db.library.episodes.upsert(
       const EpisodeRecord(
         id: EpisodeId.trusted('ep_ui_1'),
@@ -350,21 +250,12 @@ void main() {
     final mockHttp = MockClient((request) async {
       if (request.url.path == '/v0/me') {
         return http.Response.bytes(
-          utf8.encode(
-            jsonEncode(<String, Object?>{
-              'id': 77,
-              'username': 'laios',
-              'nickname': '莱欧斯',
-            }),
-          ),
+          utf8.encode(jsonEncode(<String, Object?>{'id': 77, 'username': 'laios', 'nickname': '莱欧斯'})),
           200,
         );
       }
       if (request.url.path == '/v0/users/-/collections/404804') {
-        return http.Response.bytes(
-          utf8.encode(jsonEncode(<String, Object?>{'type': 3})),
-          200,
-        );
+        return http.Response.bytes(utf8.encode(jsonEncode(<String, Object?>{'type': 3})), 200);
       }
       if (request.url.path == '/v0/users/-/collections/404804/episodes') {
         await waitForEpisodes?.future;
@@ -376,12 +267,7 @@ void main() {
               'data': <Map<String, Object?>>[
                 <String, Object?>{
                   'type': 0,
-                  'episode': <String, Object?>{
-                    'id': 9001,
-                    'type': 0,
-                    'sort': 1,
-                    'ep': 1,
-                  },
+                  'episode': <String, Object?>{'id': 9001, 'type': 0, 'sort': 1, 'ep': 1},
                 },
               ],
             }),
@@ -389,8 +275,7 @@ void main() {
           200,
         );
       }
-      if (request.method == 'PUT' &&
-          request.url.path == '/v0/users/-/collections/-/episodes/9001') {
+      if (request.method == 'PUT' && request.url.path == '/v0/users/-/collections/-/episodes/9001') {
         return http.Response('', 204);
       }
       return http.Response('{}', 404);
@@ -417,7 +302,7 @@ void main() {
       secureStorage: secureStorage,
       scopedPrefs: scopedPrefs,
       domainEventBus: eventBus,
-      diagnosticLog: _FakeLog(),
+      diagnosticLog: DiagnosticLogStore(),
       httpClient: _FakeHttpClientPort(),
       urlOpener: urlOpener,
       platform: KonataPlatform.windows,
@@ -433,9 +318,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          featureTrackerSyncDependenciesProvider.overrideWithValue(deps),
-        ],
+        overrides: [featureTrackerSyncDependenciesProvider.overrideWithValue(deps)],
         child: MaterialApp(
           theme: KonataTheme.darkTheme(),
           home: KonataToastScope(
@@ -444,9 +327,7 @@ void main() {
               body: SingleChildScrollView(
                 padding: const EdgeInsets.all(16),
                 child:
-                    featureTrackerSyncManifest.settingsSections.single
-                            .viewBuilder(const ViewSlotContext())
-                        as Widget,
+                    featureTrackerSyncManifest.settingsSections.single.viewBuilder(const ViewSlotContext()) as Widget,
               ),
             ),
           ),
@@ -475,10 +356,7 @@ void main() {
 
     expect(find.text('莱欧斯 (@laios)'), findsOneWidget);
     expect(find.text('已验证并绑定：莱欧斯 (@laios)'), findsOneWidget);
-    expect(
-      await secureStorage.read(BangumiSyncConfigStore.patStorageKey),
-      equals('bgm_widget_pat_test'),
-    );
+    expect(await secureStorage.read(BangumiSyncConfigStore.patStorageKey), equals('bgm_widget_pat_test'));
 
     await tester.tap(find.text('一键补推'));
     await tester.pumpAndSettle();
@@ -528,19 +406,12 @@ void main() {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
     final secureStorage = InMemorySecureStorage();
-    await secureStorage.write(
-      BangumiSyncConfigStore.patStorageKey,
-      'bgm_expired_ui_pat',
-    );
+    await secureStorage.write(BangumiSyncConfigStore.patStorageKey, 'bgm_expired_ui_pat');
     final scopedPrefs = ScopedPrefsStore(db.userState);
     final eventBus = InMemoryDomainEventBus();
     addTearDown(eventBus.dispose);
 
-    db.userState.syncMeta.put(
-      BangumiSyncConfigStore.authInvalidMetaKey,
-      '1',
-      updatedAtMs: 1000,
-    );
+    db.userState.syncMeta.put(BangumiSyncConfigStore.authInvalidMetaKey, '1', updatedAtMs: 1000);
     db.userState.syncMeta.put(
       BangumiSyncConfigStore.authErrorMetaKey,
       'Bangumi PAT 无效或已过期（401），请重新绑定',
@@ -552,7 +423,7 @@ void main() {
       secureStorage: secureStorage,
       scopedPrefs: scopedPrefs,
       domainEventBus: eventBus,
-      diagnosticLog: _FakeLog(),
+      diagnosticLog: DiagnosticLogStore(),
       httpClient: _FakeHttpClientPort(),
       urlOpener: _FakeUrlOpener(),
       platform: KonataPlatform.androidPhone,
@@ -568,18 +439,13 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          featureTrackerSyncDependenciesProvider.overrideWithValue(deps),
-        ],
+        overrides: [featureTrackerSyncDependenciesProvider.overrideWithValue(deps)],
         child: MaterialApp(
           theme: KonataTheme.darkTheme(),
           home: KonataToastScope(
             controller: toastController,
             child: const Scaffold(
-              body: SingleChildScrollView(
-                padding: EdgeInsets.all(12),
-                child: SettingsBangumiSyncCard(),
-              ),
+              body: SingleChildScrollView(padding: EdgeInsets.all(12), child: SettingsBangumiSyncCard()),
             ),
           ),
         ),
@@ -603,17 +469,14 @@ void main() {
       expect(request.url.path, '/v0/me');
       expect(request.headers['authorization'], 'Bearer access-test');
       verificationCalls++;
-      return http.Response(
-        jsonEncode({'id': 77, 'username': 'test', 'nickname': 'Tester'}),
-        profileStatus,
-      );
+      return http.Response(jsonEncode({'id': 77, 'username': 'test', 'nickname': 'Tester'}), profileStatus);
     });
     final deps = FeatureTrackerSyncDependencies(
       databases: db,
       secureStorage: storage,
       scopedPrefs: ScopedPrefsStore(db.userState),
       domainEventBus: eventBus,
-      diagnosticLog: _FakeLog(),
+      diagnosticLog: DiagnosticLogStore(),
       httpClient: _FakeHttpClientPort(),
       urlOpener: _FakeUrlOpener(),
       platform: KonataPlatform.androidPhone,
@@ -634,18 +497,13 @@ void main() {
     addTearDown(toast.dispose);
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          featureTrackerSyncDependenciesProvider.overrideWithValue(deps),
-        ],
+        overrides: [featureTrackerSyncDependenciesProvider.overrideWithValue(deps)],
         child: MaterialApp(
           theme: KonataTheme.darkTheme(),
           home: KonataToastScope(
             controller: toast,
             child: const Scaffold(
-              body: SingleChildScrollView(
-                padding: EdgeInsets.all(12),
-                child: SettingsBangumiSyncCard(),
-              ),
+              body: SingleChildScrollView(padding: EdgeInsets.all(12), child: SettingsBangumiSyncCard()),
             ),
           ),
         ),
@@ -695,7 +553,7 @@ void main() {
       secureStorage: storage,
       scopedPrefs: ScopedPrefsStore(db.userState),
       domainEventBus: eventBus,
-      diagnosticLog: _FakeLog(),
+      diagnosticLog: DiagnosticLogStore(),
       httpClient: _FakeHttpClientPort(),
       urlOpener: _FakeUrlOpener(),
       platform: KonataPlatform.androidPhone,
@@ -710,16 +568,12 @@ void main() {
     addTearDown(toast.dispose);
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          featureTrackerSyncDependenciesProvider.overrideWithValue(deps),
-        ],
+        overrides: [featureTrackerSyncDependenciesProvider.overrideWithValue(deps)],
         child: MaterialApp(
           theme: KonataTheme.darkTheme(),
           home: KonataToastScope(
             controller: toast,
-            child: const Scaffold(
-              body: SingleChildScrollView(child: SettingsBangumiSyncCard()),
-            ),
+            child: const Scaffold(body: SingleChildScrollView(child: SettingsBangumiSyncCard())),
           ),
         ),
       ),
@@ -735,12 +589,7 @@ void main() {
     await tester.tap(find.text('保存本机应用配置'));
     await tester.pumpAndSettle();
     expect(field, findsNothing);
-    expect(
-      await storage.read(
-        BangumiSyncConfigStore.localOAuthSecretKey('fixture-app'),
-      ),
-      'fixture-local-only',
-    );
+    expect(await storage.read(BangumiSyncConfigStore.localOAuthSecretKey('fixture-app')), 'fixture-local-only');
     await tester.tap(find.text('修改本机应用配置'));
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(field).controller?.text, isEmpty);

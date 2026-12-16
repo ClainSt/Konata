@@ -40,8 +40,7 @@ class NativeVideoSessionHandle {
   bool get isSoftwareFallback => backend == 'sw';
 
   /// 当前是否运行于底层挖空硬件直出模式（需由上层 `BlendMode.clear` 挖空同步视口）。
-  bool get isUnderlayMode =>
-      !isSoftwareFallback && (underlaySwapChainActive || textureId < 0);
+  bool get isUnderlayMode => !isSoftwareFallback && (underlaySwapChainActive || textureId < 0);
 
   /// 复制并更新热切换后的纹理与后端信息。
   NativeVideoSessionHandle copyWith({
@@ -59,8 +58,7 @@ class NativeVideoSessionHandle {
       backend: backend ?? this.backend,
       surfaceFormat: surfaceFormat ?? this.surfaceFormat,
       colorBitDepth: colorBitDepth ?? this.colorBitDepth,
-      underlaySwapChainActive:
-          underlaySwapChainActive ?? this.underlaySwapChainActive,
+      underlaySwapChainActive: underlaySwapChainActive ?? this.underlaySwapChainActive,
       nativeWindowHandle: nativeWindowHandle ?? this.nativeWindowHandle,
       adapterName: adapterName ?? this.adapterName,
     );
@@ -143,11 +141,7 @@ abstract interface class KonataVideoTextureBridge {
   });
 
   /// 通知原生渲染目标同步调整分辨率。
-  Future<void> resize({
-    required int sessionId,
-    required int width,
-    required int height,
-  });
+  Future<void> resize({required int sessionId, required int width, required int height});
 
   /// 同步底层 10-bit 渲染宿主的物理像素几何视口与圆角裁剪。
   Future<void> setViewportRect({
@@ -164,10 +158,7 @@ abstract interface class KonataVideoTextureBridge {
   Future<NativeSessionMetrics?> getSessionMetrics(int sessionId);
 
   /// 动态切换共享纹理会话的离屏高色深渲染目标格式（SDR 用 10-bit，HDR 自动升档至 16-bit FP16）。
-  Future<bool> setHdrFboEnabled({
-    required int sessionId,
-    required bool enabled,
-  });
+  Future<bool> setHdrFboEnabled({required int sessionId, required bool enabled});
 
   /// 释放原生渲染上下文并注销外部纹理。
   Future<void> disposeSession(int sessionId);

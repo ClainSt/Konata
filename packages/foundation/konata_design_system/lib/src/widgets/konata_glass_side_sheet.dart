@@ -53,8 +53,7 @@ class KonataGlassSideSheet extends StatefulWidget {
   State<KonataGlassSideSheet> createState() => _KonataGlassSideSheetState();
 }
 
-class _KonataGlassSideSheetState extends State<KonataGlassSideSheet>
-    with SingleTickerProviderStateMixin {
+class _KonataGlassSideSheetState extends State<KonataGlassSideSheet> with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final Animation<Offset> _slideAnimation;
   late final CurvedAnimation _fadeAnimation;
@@ -79,10 +78,7 @@ class _KonataGlassSideSheetState extends State<KonataGlassSideSheet>
       curve: KonataOverlayStyle.enterCurve,
       reverseCurve: KonataOverlayStyle.exitCurve,
     );
-    _slideAnimation = Tween<Offset>(
-      begin: const Offset(1.06, 0),
-      end: Offset.zero,
-    ).animate(_fadeAnimation);
+    _slideAnimation = Tween<Offset>(begin: const Offset(1.06, 0), end: Offset.zero).animate(_fadeAnimation);
   }
 
   @override
@@ -152,51 +148,30 @@ class _KonataGlassSideSheetState extends State<KonataGlassSideSheet>
     final safe = media.padding;
     final isAndroid = KonataAdaptiveTokens.isAndroid;
     // 父级已缩去键盘时不重复扣减；全屏舞台不缩放时主动避让键盘。
-    final width = constraints.hasBoundedWidth
-        ? constraints.maxWidth
-        : media.size.width;
-    final height = constraints.hasBoundedHeight
-        ? constraints.maxHeight
-        : media.size.height;
-    final availableHeight = math.max(
-      0.0,
-      math.min(height, media.size.height - media.viewInsets.bottom),
-    );
+    final width = constraints.hasBoundedWidth ? constraints.maxWidth : media.size.width;
+    final height = constraints.hasBoundedHeight ? constraints.maxHeight : media.size.height;
+    final availableHeight = math.max(0.0, math.min(height, media.size.height - media.viewInsets.bottom));
     final keyboardOverlap = height - availableHeight;
     final hideHeader =
         widget.prioritizeBodyOnKeyboard &&
         availableHeight < 220 * (media.textScaler.scale(12) / 12) &&
         (media.viewInsets.bottom > 0 || View.of(context).viewInsets.bottom > 0);
     final isShort = availableHeight < KonataAdaptiveTokens.shortViewportHeight;
-    final rightInset = math.min(
-      math.max(isAndroid ? 12.0 : 16.0, safe.right + 12.0),
-      width / 4,
-    );
+    final rightInset = math.min(math.max(isAndroid ? 12.0 : 16.0, safe.right + 12.0), width / 4);
     final leftInset = math.min(safe.left + 12.0, width / 4);
-    final effectiveWidth = math.min(
-      widget.width,
-      math.max(0.0, width - leftInset - rightInset),
-    );
+    final effectiveWidth = math.min(widget.width, math.max(0.0, width - leftInset - rightInset));
     final desiredTop = isShort
         ? math.max(8.0, safe.top + 8.0)
         : isAndroid
         ? math.max(KonataAdaptiveTokens.tabletTopSafeMin, safe.top + 12.0)
         : math.max(56.0, safe.top + 12.0);
     // 内容区不足时先让出宿主播控避让距离，再压缩外围留白。
-    final topInset = math.min(
-      desiredTop,
-      math.max(0.0, availableHeight - 96.0),
-    );
+    final topInset = math.min(desiredTop, math.max(0.0, availableHeight - 96.0));
     final minimumBottom = math.max(8.0, safe.bottom + 8.0);
     final desiredBottom = media.viewInsets.bottom > 0
         ? minimumBottom
         : math.max(safe.bottom + 12.0, widget.bottomInset);
-    final bottomInset =
-        keyboardOverlap +
-        math.min(
-          desiredBottom,
-          math.max(0.0, availableHeight - topInset - 96.0),
-        );
+    final bottomInset = keyboardOverlap + math.min(desiredBottom, math.max(0.0, availableHeight - topInset - 96.0));
 
     final barrierColor = KonataTheme.glassSideSheetBarrier(p.isDark);
 
@@ -214,14 +189,11 @@ class _KonataGlassSideSheetState extends State<KonataGlassSideSheet>
         Positioned(
           top: widget.fillSafeHeight ? safe.top : topInset,
           right: rightInset,
-          bottom: widget.fillSafeHeight
-              ? keyboardOverlap + safe.bottom
-              : bottomInset,
+          bottom: widget.fillSafeHeight ? keyboardOverlap + safe.bottom : bottomInset,
           width: effectiveWidth,
           child: ValueListenableBuilder<double>(
             valueListenable: _dragDx,
-            builder: (context, dx, child) =>
-                Transform.translate(offset: Offset(dx, 0), child: child),
+            builder: (context, dx, child) => Transform.translate(offset: Offset(dx, 0), child: child),
             child: SlideTransition(
               position: _slideAnimation,
               child: DecoratedBox(
@@ -240,8 +212,7 @@ class _KonataGlassSideSheetState extends State<KonataGlassSideSheet>
                         if (!hideHeader)
                           GestureDetector(
                             behavior: HitTestBehavior.opaque,
-                            onHorizontalDragUpdate:
-                                _onHeaderHorizontalDragUpdate,
+                            onHorizontalDragUpdate: _onHeaderHorizontalDragUpdate,
                             onHorizontalDragEnd: _onHeaderHorizontalDragEnd,
                             child: Padding(
                               padding: EdgeInsets.fromLTRB(
@@ -265,19 +236,13 @@ class _KonataGlassSideSheetState extends State<KonataGlassSideSheet>
                                           ),
                                         ),
                                   ),
-                                  if (widget.header != null)
-                                    const SizedBox(width: 8),
-                                  KonataGlassCloseButton(
-                                    onPressed: _handleClose,
-                                  ),
+                                  if (widget.header != null) const SizedBox(width: 8),
+                                  KonataGlassCloseButton(onPressed: _handleClose),
                                 ],
                               ),
                             ),
                           ),
-                        Expanded(
-                          key: const ValueKey('glass_side_sheet_body'),
-                          child: widget.child,
-                        ),
+                        Expanded(key: const ValueKey('glass_side_sheet_body'), child: widget.child),
                       ],
                     ),
                   ),

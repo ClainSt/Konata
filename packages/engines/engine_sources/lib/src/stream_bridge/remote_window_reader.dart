@@ -33,31 +33,17 @@ Future<void> _discardUpstream(Stream<List<int>> stream) async {
         .listen(
           null,
           onError: (Object error, StackTrace stack) {
-            developer.log(
-              '弃用上游流读取结束',
-              name: 'konata.remote_window_reader',
-              error: error,
-              stackTrace: stack,
-            );
+            developer.log('弃用上游流读取结束', name: 'konata.remote_window_reader', error: error, stackTrace: stack);
           },
         )
         .cancel();
   } catch (error, stack) {
-    developer.log(
-      '弃用上游流释放失败',
-      name: 'konata.remote_window_reader',
-      error: error,
-      stackTrace: stack,
-    );
+    developer.log('弃用上游流释放失败', name: 'konata.remote_window_reader', error: error, stackTrace: stack);
   }
 }
 
 class _PrefetchedSegment {
-  _PrefetchedSegment({
-    required this.start,
-    required this.endInclusive,
-    required this.streamFuture,
-  });
+  _PrefetchedSegment({required this.start, required this.endInclusive, required this.streamFuture});
 
   final int start;
   final int endInclusive;
@@ -94,9 +80,7 @@ class RemoteWindowReader {
     required this.totalLength,
     int? maxRetries,
     this.maxRetryWallClock = SourceRetryPolicy.maxWallClockBudget,
-  }) : maxRetries =
-           maxRetries ??
-           (gateway is CloudDriveGateway ? 3 : SourceRetryPolicy.maxRetries);
+  }) : maxRetries = maxRetries ?? (gateway is CloudDriveGateway ? 3 : SourceRetryPolicy.maxRetries);
 
   /// 底层字节范围可读网关。
   final ByteRangeReadableGateway gateway;
@@ -114,8 +98,7 @@ class RemoteWindowReader {
   final Duration maxRetryWallClock;
 
   final Map<int, Uint8List> _cached = <int, Uint8List>{};
-  final Map<int, Completer<Uint8List?>> _inflight =
-      <int, Completer<Uint8List?>>{};
+  final Map<int, Completer<Uint8List?>> _inflight = <int, Completer<Uint8List?>>{};
   int _cachedBytes = 0;
   String? _lockedStrongValidator;
 
@@ -144,8 +127,7 @@ class RemoteWindowReader {
     if (previous != null) _cachedBytes -= previous.length;
     _cached[offset] = bytes;
     _cachedBytes += bytes.length;
-    while (_cachedBytes > RemoteWindowConfig.maxCachedBytes &&
-        _cached.isNotEmpty) {
+    while (_cachedBytes > RemoteWindowConfig.maxCachedBytes && _cached.isNotEmpty) {
       final oldest = _cached.keys.first;
       _cachedBytes -= _cached.remove(oldest)!.length;
     }
@@ -154,10 +136,7 @@ class RemoteWindowReader {
   /// 网络分段与缓存范围分离。大文件只保留精确的首尾元数据，不缓存经过边界的整个窗口。
   ({int start, int end})? _cacheRange(int start, int end) {
     if (totalLength <= RemoteWindowConfig.fullCacheFileThresholdBytes) {
-      return (
-        start: start,
-        end: end.clamp(start, start + RemoteWindowConfig.maxCachedBytes - 1),
-      );
+      return (start: start, end: end.clamp(start, start + RemoteWindowConfig.maxCachedBytes - 1));
     }
     const edge = RemoteWindowConfig.edgeMetadataCacheBytes;
     if (start < edge) {
@@ -182,10 +161,7 @@ class RemoteWindowReader {
     return false;
   }
 
-  static int _resolveWindowSize({
-    required int cursor,
-    required int sequentialWindows,
-  }) {
+  static int _resolveWindowSize({required int cursor, required int sequentialWindows}) {
     if (cursor == 0) {
       return RemoteWindowConfig.firstWindowBytes;
     }
@@ -207,8 +183,7 @@ class RemoteWindowReader {
       final validatedGw = gateway as ValidatedByteRangeGateway;
       final expectedValidator = _lockedStrongValidator;
       // 已交付前段字节后的断流续传必须具备强验证器，否则禁止拼接。
-      if (isMidStreamResume &&
-          (expectedValidator == null || expectedValidator.isEmpty)) {
+      if (isMidStreamResume && (expectedValidator == null || expectedValidator.isEmpty)) {
         throw const UpstreamRangeMismatchException('上游缺少强 ETag 验证器，拒绝断流后继续拼接');
       }
       final validated = await validatedGw.openValidatedByteRange(
@@ -221,20 +196,15 @@ class RemoteWindowReader {
       final requireBounds = gateway is CloudDriveGateway;
       if (!validated.isPartialContent ||
           validated.start != segmentStart ||
-          ((requireBounds || validated.endInclusive != null) &&
-              validated.endInclusive != windowEnd) ||
-          ((requireBounds || validated.totalLength != null) &&
-              validated.totalLength != totalLength)) {
+          ((requireBounds || validated.endInclusive != null) && validated.endInclusive != windowEnd) ||
+          ((requireBounds || validated.totalLength != null) && validated.totalLength != totalLength)) {
         await _discardUpstream(validated.stream);
         throw const UpstreamRangeMismatchException('上游分片范围或文件总长不一致，拒绝错位拼接');
       }
       final incomingValidator = validated.strongValidator;
-      if (_lockedStrongValidator == null &&
-          incomingValidator != null &&
-          incomingValidator.isNotEmpty) {
+      if (_lockedStrongValidator == null && incomingValidator != null && incomingValidator.isNotEmpty) {
         _lockedStrongValidator = incomingValidator;
-      } else if (_lockedStrongValidator != null &&
-          incomingValidator != _lockedStrongValidator) {
+      } else if (_lockedStrongValidator != null && incomingValidator != _lockedStrongValidator) {
         await _discardUpstream(validated.stream);
         throw const UpstreamRangeMismatchException('远程文件版本已变更，终止当前流并重新装载');
       }
@@ -243,11 +213,7 @@ class RemoteWindowReader {
     if (isMidStreamResume) {
       throw const UpstreamRangeMismatchException('当前网关不支持强验证器 206 一致性续传');
     }
-    return gateway.openByteRange(
-      relativePath,
-      start: segmentStart,
-      endInclusive: windowEnd,
-    );
+    return gateway.openByteRange(relativePath, start: segmentStart, endInclusive: windowEnd);
   }
 
   /// 返回普通单订阅字节流，在下游取消或跳转时立即中断上游传输。
@@ -281,21 +247,14 @@ class RemoteWindowReader {
       var cursor = start;
       var sequentialWindows = 0;
       int? lastWindowEnd;
-      final effectiveEnd = endInclusive < totalLength
-          ? endInclusive
-          : totalLength - 1;
+      final effectiveEnd = endInclusive < totalLength ? endInclusive : totalLength - 1;
       try {
         while (!canceled && cursor <= effectiveEnd) {
           final hit = _lookup(cursor);
           if (hit != null) {
             final index = cursor - hit.offset;
-            final count = (effectiveEnd - cursor + 1).clamp(
-              0,
-              hit.data.length - index,
-            );
-            controller.add(
-              Uint8List.sublistView(hit.data, index, index + count),
-            );
+            final count = (effectiveEnd - cursor + 1).clamp(0, hit.data.length - index);
+            controller.add(Uint8List.sublistView(hit.data, index, index + count));
             cursor += count;
             continue;
           }
@@ -317,20 +276,12 @@ class RemoteWindowReader {
           } else {
             sequentialWindows = 0;
           }
-          final windowSize = _resolveWindowSize(
-            cursor: windowStart,
-            sequentialWindows: sequentialWindows,
-          );
-          final windowEnd = (windowStart + windowSize - 1).clamp(
-            windowStart,
-            effectiveEnd,
-          );
+          final windowSize = _resolveWindowSize(cursor: windowStart, sequentialWindows: sequentialWindows);
+          final windowEnd = (windowStart + windowSize - 1).clamp(windowStart, effectiveEnd);
           final requested = windowEnd - windowStart + 1;
           final cacheRange = _cacheRange(windowStart, windowEnd);
           // 只有首字节可被缓存的请求才能唤醒同起点的共享读取者。
-          final completeWindow = cacheRange?.start == windowStart
-              ? Completer<Uint8List?>()
-              : null;
+          final completeWindow = cacheRange?.start == windowStart ? Completer<Uint8List?>() : null;
           if (completeWindow != null) {
             _inflight[windowStart] = completeWindow;
           }
@@ -358,8 +309,7 @@ class RemoteWindowReader {
             if (completeWindow != null && !completeWindow.isCompleted) {
               completeWindow.complete(null);
             }
-            if (completeWindow != null &&
-                identical(_inflight[windowStart], completeWindow)) {
+            if (completeWindow != null && identical(_inflight[windowStart], completeWindow)) {
               _inflight.remove(windowStart);
             }
             break;
@@ -374,23 +324,15 @@ class RemoteWindowReader {
               return;
             }
             if (gateway is ValidatedByteRangeGateway &&
-                (_lockedStrongValidator == null ||
-                    _lockedStrongValidator!.isEmpty)) {
+                (_lockedStrongValidator == null || _lockedStrongValidator!.isEmpty)) {
               return;
             }
             final nextStart = windowEnd + 1;
-            if (_lookup(nextStart) != null ||
-                _inflight.containsKey(nextStart)) {
+            if (_lookup(nextStart) != null || _inflight.containsKey(nextStart)) {
               return;
             }
-            final nextSize = _resolveWindowSize(
-              cursor: nextStart,
-              sequentialWindows: sequentialWindows + 1,
-            );
-            final nextEnd = (nextStart + nextSize - 1).clamp(
-              nextStart,
-              effectiveEnd,
-            );
+            final nextSize = _resolveWindowSize(cursor: nextStart, sequentialWindows: sequentialWindows + 1);
+            final nextEnd = (nextStart + nextSize - 1).clamp(nextStart, effectiveEnd);
             final prefetchFuture =
                 _openUpstreamSegment(
                   segmentStart: nextStart,
@@ -400,15 +342,9 @@ class RemoteWindowReader {
                   (stream) => stream,
                   // 预读遇到终态错误时由该分片的消费者接收，不能退回普通读取再请求一次。
                   onError: (Object error, StackTrace stack) =>
-                      _isNonRetryableError(error)
-                      ? Stream<List<int>>.error(error, stack)
-                      : null,
+                      _isNonRetryableError(error) ? Stream<List<int>>.error(error, stack) : null,
                 );
-            pendingPrefetch = _PrefetchedSegment(
-              start: nextStart,
-              endInclusive: nextEnd,
-              streamFuture: prefetchFuture,
-            );
+            pendingPrefetch = _PrefetchedSegment(start: nextStart, endInclusive: nextEnd, streamFuture: prefetchFuture);
           }
 
           try {
@@ -449,29 +385,19 @@ class RemoteWindowReader {
                     }
                     maybeTriggerNextWindowPrefetch();
                     if (cacheRange != null && builder != null) {
-                      final from = (cacheRange.start - chunkOffset).clamp(
-                        0,
-                        chunk.length,
-                      );
-                      final to = (cacheRange.end + 1 - chunkOffset).clamp(
-                        from,
-                        chunk.length,
-                      );
+                      final from = (cacheRange.start - chunkOffset).clamp(0, chunk.length);
+                      final to = (cacheRange.end + 1 - chunkOffset).clamp(from, chunk.length);
                       if (to > from) {
                         // 部分交集必须独立持有，避免小切片引用整个大块的底层缓冲。
                         builder.add(
                           from == 0 && to == chunk.length
                               ? chunk
-                              : (Uint8List(to - from)
-                                  ..setRange(0, to - from, chunk, from)),
+                              : (Uint8List(to - from)..setRange(0, to - from, chunk, from)),
                         );
                       }
                     }
                     final skip = (cursor - chunkOffset).clamp(0, chunk.length);
-                    final take = (effectiveEnd - cursor + 1).clamp(
-                      0,
-                      chunk.length - skip,
-                    );
+                    final take = (effectiveEnd - cursor + 1).clamp(0, chunk.length - skip);
                     if (take > 0) {
                       final Uint8List slice;
                       if (chunk is Uint8List) {
@@ -479,9 +405,7 @@ class RemoteWindowReader {
                             ? chunk
                             : Uint8List.sublistView(chunk, skip, skip + take);
                       } else {
-                        slice = Uint8List.fromList(
-                          chunk.sublist(skip, skip + take),
-                        );
+                        slice = Uint8List.fromList(chunk.sublist(skip, skip + take));
                       }
                       controller.add(slice);
                       cursor += take;
@@ -509,8 +433,7 @@ class RemoteWindowReader {
                 if (_isNonRetryableError(error)) {
                   rethrow;
                 }
-                if (retryAttempts >= maxRetries ||
-                    retryClock.elapsed >= maxRetryWallClock) {
+                if (retryAttempts >= maxRetries || retryClock.elapsed >= maxRetryWallClock) {
                   rethrow;
                 }
                 retryAttempts += 1;
@@ -532,13 +455,10 @@ class RemoteWindowReader {
             if (prefetchedRemote != null) {
               await _discardUpstream(prefetchedRemote);
             }
-            if (!finished &&
-                completeWindow != null &&
-                !completeWindow.isCompleted) {
+            if (!finished && completeWindow != null && !completeWindow.isCompleted) {
               completeWindow.complete(null);
             }
-            if (completeWindow != null &&
-                identical(_inflight[windowStart], completeWindow)) {
+            if (completeWindow != null && identical(_inflight[windowStart], completeWindow)) {
               _inflight.remove(windowStart);
             }
             await activeUpstream?.cancel();

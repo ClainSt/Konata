@@ -40,9 +40,7 @@ Future<List<Map<String, Object>>> sampleFloatingResize({
     final watch = Stopwatch()..start();
     final pointer = 20000 + round * 2;
     final gesture = await tester.startGesture(
-      touch
-          ? before.centerLeft + Offset(before.width * .25, 0)
-          : before.bottomRight - const Offset(8, 8),
+      touch ? before.centerLeft + Offset(before.width * .25, 0) : before.bottomRight - const Offset(8, 8),
       pointer: pointer,
       kind: touch ? PointerDeviceKind.touch : PointerDeviceKind.mouse,
     );
@@ -50,10 +48,7 @@ Future<List<Map<String, Object>>> sampleFloatingResize({
     var released = false;
     try {
       if (touch) {
-        second = await tester.startGesture(
-          before.centerRight - Offset(before.width * .25, 0),
-          pointer: pointer + 1,
-        );
+        second = await tester.startGesture(before.centerRight - Offset(before.width * .25, 0), pointer: pointer + 1);
       }
       // 每轮扩大再缩小，按固定逻辑像素与真实时间间隔连续输入。
       for (final direction in [1, -1]) {
@@ -64,9 +59,7 @@ Future<List<Map<String, Object>>> sampleFloatingResize({
             await gesture.moveBy(-delta);
             await second.moveBy(delta);
           } else {
-            await gesture.moveBy(
-              Offset(5.0 * direction, 5.0 * direction * 9 / 16),
-            );
+            await gesture.moveBy(Offset(5.0 * direction, 5.0 * direction * 9 / 16));
           }
           await tester.pump();
           final size = tester.getSize(mini);
@@ -89,10 +82,7 @@ Future<List<Map<String, Object>>> sampleFloatingResize({
         return vsync >= start && vsync <= end;
       }).toList();
       expect(selected, isNotEmpty, reason: '手势窗口未捕获 Flutter 帧');
-      expect(
-        widths.reduce((a, b) => a > b ? a : b),
-        greaterThan(before.width + (touch ? baseWidth * .22 : 90)),
-      );
+      expect(widths.reduce((a, b) => a > b ? a : b), greaterThan(before.width + (touch ? baseWidth * .22 : 90)));
       expect(widths.last, closeTo(before.width, touch ? baseWidth * .25 : 35));
       expect(nativeClient(), same(originalClient));
       expect(tester.takeException(), isNull);
@@ -110,19 +100,12 @@ Future<List<Map<String, Object>>> sampleFloatingResize({
         'widths': widths,
         'updates_us': updates,
         'build_us': [for (final f in selected) f.buildDuration.inMicroseconds],
-        'raster_us': [
-          for (final f in selected) f.rasterDuration.inMicroseconds,
-        ],
+        'raster_us': [for (final f in selected) f.rasterDuration.inMicroseconds],
         'total_span_us': [for (final f in selected) f.totalSpan.inMicroseconds],
-        'vsync_us': [
-          for (final f in selected)
-            f.timestampInMicroseconds(FramePhase.vsyncStart),
-        ],
+        'vsync_us': [for (final f in selected) f.timestampInMicroseconds(FramePhase.vsyncStart)],
         'native_position_s': pos!,
       });
-      debugPrint(
-        'MINI_RESIZE: round=$round frames=${selected.length} width=${widths.first}..${widths.last} pos=$pos',
-      );
+      debugPrint('MINI_RESIZE: round=$round frames=${selected.length} width=${widths.first}..${widths.last} pos=$pos');
     } finally {
       if (!released) {
         await second?.up();

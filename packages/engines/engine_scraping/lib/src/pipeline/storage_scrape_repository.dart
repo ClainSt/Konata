@@ -49,11 +49,7 @@ final class _ConnectionTransactions {
 }
 
 /// 待复核目录汇总所需的物理位置，顺序与作品完整版本查询一致。
-typedef ReviewVariantPath = ({
-  String sourceId,
-  String relativePath,
-  String fileName,
-});
+typedef ReviewVariantPath = ({String sourceId, String relativePath, String fileName});
 
 final class _AsyncTxContext {
   bool active = true;
@@ -64,8 +60,7 @@ final class _AsyncTxContext {
   final afterCommit = <void Function()>[];
 }
 
-typedef _SqlExec =
-    void Function(String sql, List<Object?> params, Set<String> affectedTables);
+typedef _SqlExec = void Function(String sql, List<Object?> params, Set<String> affectedTables);
 
 /// 基于 `konata_storage` 三库合一实例（[KonataDatabaseBundle]）的 [LibraryRepository] 实现。
 ///
@@ -74,23 +69,15 @@ typedef _SqlExec =
 /// - `cache.db`：存储 `scrape_candidates` 与 `artwork_negative_cache`（Logo 负缓存冷却）；
 /// - 作品艺术图通过 [ArtworkRefCodec] 无损转换为 `ArtworkRef.remote(...)` / `ArtworkRef.localCustom(...)` 落盘。
 final class StorageScrapeRepository
-    implements
-        LibraryRepository,
-        LibraryCommitHooks,
-        SeriesLibraryReader,
-        ScrapeTransferStore {
+    implements LibraryRepository, LibraryCommitHooks, SeriesLibraryReader, ScrapeTransferStore {
   /// 使用三库合一门面构造持久化仓储；可选指定当前设备标识与时间源。
-  StorageScrapeRepository(
-    this._bundle, {
-    this.sourceDeviceId = '',
-    int Function()? nowMs,
-  }) : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
+  StorageScrapeRepository(this._bundle, {this.sourceDeviceId = '', int Function()? nowMs})
+    : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final KonataDatabaseBundle _bundle;
 
   /// 核对订阅方与仓储是否使用同一组数据库连接，避免混用不同实例的快照。
-  bool usesDatabases(KonataDatabaseBundle databases) =>
-      identical(databases, _bundle);
+  bool usesDatabases(KonataDatabaseBundle databases) => identical(databases, _bundle);
 
   /// 写入记录时附带的来源设备标识。
   final String sourceDeviceId;
@@ -120,8 +107,7 @@ final class StorageScrapeRepository
   LibraryDatabase get _lib => _bundle.library;
   UserStateDatabase get _user => _bundle.userState;
   CacheDatabase get _cache => _bundle.cache;
-  late final _CacheFailures _failed = _cacheFailures[_bundle] ??=
-      _CacheFailures();
+  late final _CacheFailures _failed = _cacheFailures[_bundle] ??= _CacheFailures();
 
   // 只隔离主库已提交后的可重建缓存。显式清理、用户数据和普通提交回调仍向调用方报告错误。
   void _publishCache({
@@ -135,19 +121,12 @@ final class StorageScrapeRepository
       invalid.removeAll(ids);
     } on Exception catch (error) {
       invalid.addAll(ids);
-      developer.log(
-        '媒体库已保存，缓存 $table 更新失败（${error.runtimeType}）',
-        name: 'konata.storage_scrape_repository',
-      );
+      developer.log('媒体库已保存，缓存 $table 更新失败（${error.runtimeType}）', name: 'konata.storage_scrape_repository');
     }
   }
 
-  void _publishCandidates(String id, void Function() write) => _publishCache(
-    invalid: _failed.candidates,
-    ids: [id],
-    table: ScrapeCandidatesSchema.table,
-    write: write,
-  );
+  void _publishCandidates(String id, void Function() write) =>
+      _publishCache(invalid: _failed.candidates, ids: [id], table: ScrapeCandidatesSchema.table, write: write);
 
   void _writeCandidates(String id, void Function() write) {
     final ctx = _currentTx;
@@ -165,9 +144,7 @@ final class StorageScrapeRepository
     if (libraryToken == null) return null;
     final cacheToken = _cache.engine.readSnapshotToken;
     if (cacheToken == null) return null;
-    return () =>
-        _lib.engine.matchesSnapshotBeforeWrite(libraryToken) &&
-        _cache.engine.readSnapshotToken == cacheToken;
+    return () => _lib.engine.matchesSnapshotBeforeWrite(libraryToken) && _cache.engine.readSnapshotToken == cacheToken;
   }
 
   @override
@@ -214,10 +191,7 @@ final class StorageScrapeRepository
       _lib.engine.execute('BEGIN IMMEDIATE;');
       started = true;
       _txQueue.writer = ctx;
-      final result = await runZoned(
-        action,
-        zoneValues: <Object, Object?>{_txQueue: ctx},
-      );
+      final result = await runZoned(action, zoneValues: <Object, Object?>{_txQueue: ctx});
       _lib.engine.execute('COMMIT;');
       committed = true;
       ctx.active = false;
@@ -259,37 +233,32 @@ final class StorageScrapeRepository
   }
 
   @override
-  Future<void> applyManualEdit(
-    String workId,
-    Future<void> Function(ManualLibraryEdit edit) prepare,
-  ) => commitScrapeTransfer(workId, (batch) async {
-    final edit = ManualLibraryEdit();
-    await prepare(edit);
-    if (edit.work case final update?) batch.works.add(update);
-    if (edit.removeOrphanEpisodes) batch.cleanupWorkIds.add(workId);
-    if (edit.candidates case final list?) batch.candidates[workId] = list;
-    final usedEpisodes = <String>{};
-    for (final file in edit.files.values) {
-      final (:original, :next) = file;
-      batch.variants.add(next);
-      if (next.episodeId case final id?) usedEpisodes.add(id);
-      if (original.workId == next.workId &&
-          original.episodeId == next.episodeId) {
-        continue;
-      }
-      if (original.assetKind == AssetKind.video && original.episodeId != null) {
-        (batch.retiredEpisodes[original.workId] ??= {}).add(
-          original.episodeId!,
-        );
-      }
-      if (original.assetKind != AssetKind.scanGallery) {
-        batch.reassignments[original.id] = file;
-      }
-    }
-    for (final ep in edit.episodes.values) {
-      if (usedEpisodes.contains(ep.id)) batch.episodes.add(ep);
-    }
-  }, () {});
+  Future<void> applyManualEdit(String workId, Future<void> Function(ManualLibraryEdit edit) prepare) =>
+      commitScrapeTransfer(workId, (batch) async {
+        final edit = ManualLibraryEdit();
+        await prepare(edit);
+        if (edit.work case final update?) batch.works.add(update);
+        if (edit.removeOrphanEpisodes) batch.cleanupWorkIds.add(workId);
+        if (edit.candidates case final list?) batch.candidates[workId] = list;
+        final usedEpisodes = <String>{};
+        for (final file in edit.files.values) {
+          final (:original, :next) = file;
+          batch.variants.add(next);
+          if (next.episodeId case final id?) usedEpisodes.add(id);
+          if (original.workId == next.workId && original.episodeId == next.episodeId) {
+            continue;
+          }
+          if (original.assetKind == AssetKind.video && original.episodeId != null) {
+            (batch.retiredEpisodes[original.workId] ??= {}).add(original.episodeId!);
+          }
+          if (original.assetKind != AssetKind.scanGallery) {
+            batch.reassignments[original.id] = file;
+          }
+        }
+        for (final ep in edit.episodes.values) {
+          if (usedEpisodes.contains(ep.id)) batch.episodes.add(ep);
+        }
+      }, () {});
 
   // 跨作品转移先在写队列中读取并生成变更，随后同步提交到媒体库和用户库。
   // 准备阶段不持有数据库锁，提交时核对其他连接或本连接是否已修改快照。
@@ -313,12 +282,7 @@ final class StorageScrapeRepository
         }
         for (final item in batch.works) {
           checkCancelled();
-          _upsertWorkLibrary(
-            item.work,
-            now,
-            expected: item.expected,
-            transferTx: tx,
-          );
+          _upsertWorkLibrary(item.work, now, expected: item.expected, transferTx: tx);
         }
         _writeEpisodes(batch.episodes, now, transferTx: tx);
         _writeMediaVariants(batch.variants, now, transferTx: tx);
@@ -326,8 +290,7 @@ final class StorageScrapeRepository
         if (batch.removedVariants.isNotEmpty) {
           final present = {for (final v in batch.variants) v.id};
           for (final old in batch.removedVariants) {
-            if (present.contains(old.id) ||
-                !batch.cleanupWorkIds.contains(old.workId)) {
+            if (present.contains(old.id) || !batch.cleanupWorkIds.contains(old.workId)) {
               throw ScrapeWorkConflict(old.workId);
             }
             tx.execute(
@@ -343,11 +306,7 @@ final class StorageScrapeRepository
           _deleteOrphanEpisodes(id, transferTx: tx);
         }
         for (final entry in batch.retiredEpisodes.entries) {
-          _deleteOrphanEpisodes(
-            entry.key,
-            transferTx: tx,
-            onlyIds: entry.value,
-          );
+          _deleteOrphanEpisodes(entry.key, transferTx: tx, onlyIds: entry.value);
         }
         checkCancelled();
       }
@@ -410,11 +369,7 @@ final class StorageScrapeRepository
     }
   }
 
-  void _writeLibrarySql(
-    String sql,
-    List<Object?> params,
-    Set<String> affectedTables,
-  ) {
+  void _writeLibrarySql(String sql, List<Object?> params, Set<String> affectedTables) {
     final ctx = _currentTx;
     if (ctx != null) {
       _lib.engine.execute(sql, params);
@@ -424,10 +379,7 @@ final class StorageScrapeRepository
     }
   }
 
-  void _runAtomicLibraryWrite(
-    void Function(_SqlExec exec) body, {
-    SqliteTransaction? transferTx,
-  }) {
+  void _runAtomicLibraryWrite(void Function(_SqlExec exec) body, {SqliteTransaction? transferTx}) {
     if (transferTx != null) {
       body(transferTx.execute);
       return;
@@ -451,56 +403,22 @@ final class StorageScrapeRepository
       }
       return;
     }
-    _lib.engine.runTransaction(
-      (tx) => body((sql, params, tables) => tx.execute(sql, params, tables)),
-    );
+    _lib.engine.runTransaction((tx) => body((sql, params, tables) => tx.execute(sql, params, tables)));
   }
 
   // 媒体源管理接口实现。
 
   @override
   Future<void> upsertMediaSource(MediaSource source) => _writeInOrder(() {
-    final existing = _lib.mediaSources.findById(
-      SourceId.trusted(source.id),
-      includeDeleted: true,
-    );
+    final existing = _lib.mediaSources.findById(SourceId.trusted(source.id), includeDeleted: true);
     // 同一毫秒内连续更改连接或替换密码时，旧编辑窗口也必须识别出已发生一次提交。
     final clock = _nowMs();
-    final now = existing != null && clock <= existing.updatedAtMs
-        ? existing.updatedAtMs + 1
-        : clock;
-    final canonicalKey =
-        existing?.canonicalKey ?? 'source:${source.kind.name}:${source.id}';
-    final createdAtMs =
-        source.createdAt?.millisecondsSinceEpoch ??
-        existing?.createdAtMs ??
-        now;
+    final now = existing != null && clock <= existing.updatedAtMs ? existing.updatedAtMs + 1 : clock;
+    final canonicalKey = existing?.canonicalKey ?? 'source:${source.kind.name}:${source.id}';
+    final createdAtMs = source.createdAt?.millisecondsSinceEpoch ?? existing?.createdAtMs ?? now;
     _runAtomicLibraryWrite((exec) {
       exec(
-        '''
-INSERT INTO ${MediaSourcesSchema.table} (
-  ${MediaSourcesSchema.colId},
-  ${MediaSourcesSchema.colCanonicalKey},
-  ${MediaSourcesSchema.colKind},
-  ${MediaSourcesSchema.colLabel},
-  ${MediaSourcesSchema.colLocation},
-  ${MediaSourcesSchema.colUsername},
-  ${MediaSourcesSchema.colCreatedAtMs},
-  ${MediaSourcesSchema.colUpdatedAtMs},
-  ${MediaSourcesSchema.colSourceDeviceId},
-  ${MediaSourcesSchema.colDeletedAtMs}
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
-  ${MediaSourcesSchema.colCanonicalKey} = excluded.${MediaSourcesSchema.colCanonicalKey},
-  ${MediaSourcesSchema.colKind} = excluded.${MediaSourcesSchema.colKind},
-  ${MediaSourcesSchema.colLabel} = excluded.${MediaSourcesSchema.colLabel},
-  ${MediaSourcesSchema.colLocation} = excluded.${MediaSourcesSchema.colLocation},
-  ${MediaSourcesSchema.colUsername} = excluded.${MediaSourcesSchema.colUsername},
-  ${MediaSourcesSchema.colCreatedAtMs} = excluded.${MediaSourcesSchema.colCreatedAtMs},
-  ${MediaSourcesSchema.colUpdatedAtMs} = excluded.${MediaSourcesSchema.colUpdatedAtMs},
-  ${MediaSourcesSchema.colSourceDeviceId} = excluded.${MediaSourcesSchema.colSourceDeviceId},
-  ${MediaSourcesSchema.colDeletedAtMs} = NULL;
-''',
+        MediaSourcesSchema.upsertSql,
         <Object?>[
           source.id,
           canonicalKey,
@@ -511,6 +429,7 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
           createdAtMs,
           now,
           sourceDeviceId,
+          null,
         ],
         const <String>{MediaSourcesSchema.table},
       );
@@ -525,9 +444,7 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
 
   @override
   Future<List<MediaSource>> getMediaSources() => readCommitted(() {
-    return <MediaSource>[
-      for (final rec in _lib.mediaSources.listAll()) _mapMediaSource(rec),
-    ];
+    return <MediaSource>[for (final rec in _lib.mediaSources.listAll()) _mapMediaSource(rec)];
   });
 
   @override
@@ -536,11 +453,7 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
       'DELETE FROM ${MediaSourcesSchema.table} '
       'WHERE ${MediaSourcesSchema.colId} = ?;',
       <Object?>[sourceId],
-      const <String>{
-        MediaSourcesSchema.table,
-        MediaVariantsSchema.table,
-        IgnoredFoldersSchema.table,
-      },
+      const <String>{MediaSourcesSchema.table, MediaVariantsSchema.table, IgnoredFoldersSchema.table},
     );
   });
 
@@ -567,20 +480,12 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
       final sourceVariants = _readVariants(sourceWorkId);
       final targetVariants = _readVariants(targetWorkId);
       if (automaticSource != null) {
-        final mediaSource = _lib.mediaSources.findById(
-          SourceId.trusted(automaticSource.id),
-        );
-        if (mediaSource == null ||
-            !automaticSource.hasSameConnection(_mapMediaSource(mediaSource))) {
+        final mediaSource = _lib.mediaSources.findById(SourceId.trusted(automaticSource.id));
+        if (mediaSource == null || !automaticSource.hasSameConnection(_mapMediaSource(mediaSource))) {
           throw ScrapeWorkConflict(sourceWorkId);
         }
-        final ignored = IgnoredSourcePaths(
-          automaticSource,
-          _readIgnoredFolders(automaticSource.id),
-        );
-        bool excluded(MediaVariant v) =>
-            v.sourceId != automaticSource.id ||
-            ignored.contains(v.relativePath);
+        final ignored = IgnoredSourcePaths(automaticSource, _readIgnoredFolders(automaticSource.id));
+        bool excluded(MediaVariant v) => v.sourceId != automaticSource.id || ignored.contains(v.relativePath);
         if (sourceVariants.any(excluded) || targetVariants.any(excluded)) {
           throw ScrapeWorkConflict(sourceWorkId);
         }
@@ -605,12 +510,7 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
   @override
   WorkRelationMergePlan applyWorkSplit({
     required String sourceWorkId,
-    required WorkRelationMergePlan Function(
-      Work source,
-      List<Episode> episodes,
-      List<MediaVariant> variants,
-    )
-    plan,
+    required WorkRelationMergePlan Function(Work source, List<Episode> episodes, List<MediaVariant> variants) plan,
   }) {
     _requireSynchronousRelationEdit();
     return _lib.engine.runTransaction((tx) {
@@ -619,11 +519,7 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
       final episodes = _readEpisodes(sourceWorkId);
       final variants = _readVariants(sourceWorkId);
       final edit = plan(source, episodes, variants);
-      if (_lib.works.findById(
-            WorkId.trusted(edit.target.id),
-            includeDeleted: true,
-          ) !=
-          null) {
+      if (_lib.works.findById(WorkId.trusted(edit.target.id), includeDeleted: true) != null) {
         throw StateError('拆包目标作品标识已经存在');
       }
       if (edit.variants.isEmpty) {
@@ -640,13 +536,11 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
     }
   }
 
-  List<Episode> _readEpisodes(String workId) => List.unmodifiable(
-    _lib.episodes.listByWork(WorkId.trusted(workId)).map(_mapEpisode),
-  );
+  List<Episode> _readEpisodes(String workId) =>
+      List.unmodifiable(_lib.episodes.listByWork(WorkId.trusted(workId)).map(_mapEpisode));
 
-  List<MediaVariant> _readVariants(String workId) => List.unmodifiable(
-    _lib.mediaVariants.listByWork(WorkId.trusted(workId)).map(_mapVariant),
-  );
+  List<MediaVariant> _readVariants(String workId) =>
+      List.unmodifiable(_lib.mediaVariants.listByWork(WorkId.trusted(workId)).map(_mapVariant));
 
   void _applyRelationMove(
     String sourceWorkId,
@@ -660,10 +554,7 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
     final movedIds = edit.variants.map((v) => v.id).toSet();
     final remaining = sourceVariants.where((v) => !movedIds.contains(v.id));
     final keptEpisodeIds = remaining.map((v) => v.episodeId).toSet();
-    final expectedRetired = sourceEpisodes
-        .where((e) => !keptEpisodeIds.contains(e.id))
-        .map((e) => e.id)
-        .toSet();
+    final expectedRetired = sourceEpisodes.where((e) => !keptEpisodeIds.contains(e.id)).map((e) => e.id).toSet();
     if (targetWorkId == sourceWorkId ||
         (edit.variants.isEmpty && sourceVariants.isNotEmpty) ||
         movedIds.length != edit.variants.length ||
@@ -681,24 +572,18 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
       if (!plannedEpisodeIds.add(episode.id)) {
         throw StateError('作品迁移计划包含重复分集');
       }
-      final existing = _lib.episodes.findById(
-        EpisodeId.trusted(episode.id),
-        includeDeleted: true,
-      );
+      final existing = _lib.episodes.findById(EpisodeId.trusted(episode.id), includeDeleted: true);
       // 分集主键即使已软删除也属于原作品，不能被其他作品覆盖。
       if (existing != null && existing.workId != targetId) {
         throw StateError('目标分集主键已被其他作品占用');
       }
-      if (existing != null &&
-          existing.deletedAtMs == null &&
-          !episode.hasSameScrapeState(_mapEpisode(existing))) {
+      if (existing != null && existing.deletedAtMs == null && !episode.hasSameScrapeState(_mapEpisode(existing))) {
         throw StateError('作品迁移不能覆盖已有分集');
       }
     }
     final targetEpisodeIds = {
       ...plannedEpisodeIds,
-      for (final episode in _lib.episodes.listByWork(targetId))
-        episode.id.value,
+      for (final episode in _lib.episodes.listByWork(targetId)) episode.id.value,
     };
     for (final variant in edit.variants) {
       final original = sourceById[variant.id]!;
@@ -712,8 +597,7 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
           variant.fileSize != original.fileSize) {
         throw StateError('作品迁移计划改变了物理文件身份');
       }
-      if (variant.episodeId != null &&
-          !targetEpisodeIds.contains(variant.episodeId)) {
+      if (variant.episodeId != null && !targetEpisodeIds.contains(variant.episodeId)) {
         throw StateError('作品迁移计划引用了非目标作品有效分集');
       }
     }
@@ -723,36 +607,22 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
     _writeEpisodes(edit.episodes, now);
     _writeMediaVariants(edit.variants, now);
     for (final id in edit.retiredEpisodeIds) {
-      _lib.episodes.softDelete(
-        EpisodeId.trusted(id),
-        deletedAtMs: now,
-        sourceDeviceId: sourceDeviceId,
-      );
+      _lib.episodes.softDelete(EpisodeId.trusted(id), deletedAtMs: now, sourceDeviceId: sourceDeviceId);
     }
     if (edit.retireSource) {
-      _lib.works.softDelete(
-        WorkId.trusted(sourceWorkId),
-        deletedAtMs: now,
-        sourceDeviceId: sourceDeviceId,
-      );
+      _lib.works.softDelete(WorkId.trusted(sourceWorkId), deletedAtMs: now, sourceDeviceId: sourceDeviceId);
     }
   }
 
   /// 忽略目录与作品及子关系墓碑必须一起提交，避免删除失败后仍被跳过扫描。
   @override
-  Set<String>? deleteWorkRelations(
-    String workId, {
-    WorkRemovalTarget? expected,
-    required bool ignoreFolderOnRescan,
-  }) {
+  Set<String>? deleteWorkRelations(String workId, {WorkRemovalTarget? expected, required bool ignoreFolderOnRescan}) {
     _requireSynchronousRelationEdit();
     return _lib.engine.runTransaction((tx) {
       final current = _readWork(workId);
       if (current == null) return null;
       // 核对确认窗口打开时的条目和完整归属之后才能写入忽略路径或移除索引。
-      final files = expected != null || ignoreFolderOnRescan
-          ? _readVariants(workId)
-          : const <MediaVariant>[];
+      final files = expected != null || ignoreFolderOnRescan ? _readVariants(workId) : const <MediaVariant>[];
       if (expected != null) {
         final previous = {
           for (final v in expected.variants)
@@ -766,9 +636,7 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
         for (final id in files.map((v) => v.sourceId).toSet()) {
           final source = _lib.mediaSources.findById(SourceId.trusted(id));
           final before = expected.sources[id];
-          if (source == null
-              ? before != null
-              : !_mapMediaSource(source).hasSameConnection(before)) {
+          if (source == null ? before != null : !_mapMediaSource(source).hasSameConnection(before)) {
             throw ScrapeWorkConflict(workId);
           }
         }
@@ -781,9 +649,7 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
           (pathsBySource[variant.sourceId] ??= []).add(variant.relativePath);
         }
         for (final entry in pathsBySource.entries) {
-          final record = _lib.mediaSources.findById(
-            SourceId.trusted(entry.key),
-          );
+          final record = _lib.mediaSources.findById(SourceId.trusted(entry.key));
           if (record == null) continue;
           final paths = IgnoredSourcePaths.forRemoval(
             _mapMediaSource(record),
@@ -798,20 +664,13 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
           _writeIgnoredFolder(pair.$1, pair.$2, now);
         }
       }
-      _lib.works.softDelete(
-        WorkId.trusted(workId),
-        deletedAtMs: now,
-        sourceDeviceId: sourceDeviceId,
-      );
+      _lib.works.softDelete(WorkId.trusted(workId), deletedAtMs: now, sourceDeviceId: sourceDeviceId);
       return {for (final pair in ignoredPairs) pair.$1};
     });
   }
 
   /// 媒体源、忽略目录及受影响作品的归属墓碑在同一库内事务提交。
-  List<String> deleteSourceRelations(
-    String sourceId, {
-    void Function(MediaSource? current)? validate,
-  }) {
+  List<String> deleteSourceRelations(String sourceId, {void Function(MediaSource? current)? validate}) {
     _requireSynchronousRelationEdit();
     return _lib.engine.runTransaction((tx) {
       final now = _nowMs();
@@ -823,44 +682,24 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
       final variants = _lib.mediaVariants.listBySource(id);
       final affectedWorkIds = {for (final variant in variants) variant.workId};
       for (final variant in variants) {
-        _lib.mediaVariants.softDelete(
-          variant.id,
-          deletedAtMs: now,
-          sourceDeviceId: sourceDeviceId,
-        );
+        _lib.mediaVariants.softDelete(variant.id, deletedAtMs: now, sourceDeviceId: sourceDeviceId);
       }
       for (final record in _lib.ignoredFolders.listBySource(id)) {
-        _lib.ignoredFolders.softDelete(
-          record.id,
-          deletedAtMs: now,
-          sourceDeviceId: sourceDeviceId,
-        );
+        _lib.ignoredFolders.softDelete(record.id, deletedAtMs: now, sourceDeviceId: sourceDeviceId);
       }
-      _lib.mediaSources.softDelete(
-        id,
-        deletedAtMs: now,
-        sourceDeviceId: sourceDeviceId,
-      );
+      _lib.mediaSources.softDelete(id, deletedAtMs: now, sourceDeviceId: sourceDeviceId);
       final deleted = <String>[];
       for (final workId in affectedWorkIds) {
         final remaining = _lib.mediaVariants.listByWork(workId);
         if (remaining.isEmpty) {
-          _lib.works.softDelete(
-            workId,
-            deletedAtMs: now,
-            sourceDeviceId: sourceDeviceId,
-          );
+          _lib.works.softDelete(workId, deletedAtMs: now, sourceDeviceId: sourceDeviceId);
           deleted.add(workId.value);
           continue;
         }
         final activeEpisodeIds = {for (final v in remaining) v.episodeId};
         for (final episode in _lib.episodes.listByWork(workId)) {
           if (!activeEpisodeIds.contains(episode.id)) {
-            _lib.episodes.softDelete(
-              episode.id,
-              deletedAtMs: now,
-              sourceDeviceId: sourceDeviceId,
-            );
+            _lib.episodes.softDelete(episode.id, deletedAtMs: now, sourceDeviceId: sourceDeviceId);
           }
         }
       }
@@ -877,39 +716,19 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
     _updateLogoNegativeCache(work, now);
   });
 
-  void _upsertWorkLibrary(
-    Work work,
-    int now, {
-    Work? expected,
-    SqliteTransaction? transferTx,
-  }) {
-    final existing = _lib.works.findById(
-      WorkId.trusted(work.id),
-      includeDeleted: true,
-    );
+  void _upsertWorkLibrary(Work work, int now, {Work? expected, SqliteTransaction? transferTx}) {
+    final existing = _lib.works.findById(WorkId.trusted(work.id), includeDeleted: true);
     final previousKey = existing?.canonicalKey;
-    final canonicalKey =
-        previousKey == null ||
-            previousKey.startsWith('tmdb:') ||
-            previousKey.startsWith('bgm:')
+    final canonicalKey = previousKey == null || previousKey.startsWith('tmdb:') || previousKey.startsWith('bgm:')
         ? _deriveWorkCanonicalKey(work)
         : previousKey;
-    final posterRef = ArtworkRefCodec.fromPath(
-      work.posterPath,
-      locked: work.posterLocked,
-    );
-    final backdropRef = ArtworkRefCodec.fromPath(
-      work.backdropPath,
-      locked: work.backdropLocked,
-    );
+    final posterRef = ArtworkRefCodec.fromPath(work.posterPath, locked: work.posterLocked);
+    final backdropRef = ArtworkRefCodec.fromPath(work.backdropPath, locked: work.backdropLocked);
     final portraitBackdropRef = ArtworkRefCodec.fromPath(
       work.portraitBackdropPath,
       locked: work.portraitBackdropLocked,
     );
-    final logoRef = ArtworkRefCodec.fromPath(
-      work.logoPath,
-      locked: work.logoLocked,
-    );
+    final logoRef = ArtworkRefCodec.fromPath(work.logoPath, locked: work.logoLocked);
     _runAtomicLibraryWrite((exec) {
       if (expected != null) {
         final current = _readWork(work.id);
@@ -918,72 +737,7 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
         }
       }
       exec(
-        '''
-INSERT INTO ${WorksSchema.table} (
-  ${WorksSchema.colId},
-  ${WorksSchema.colCanonicalKey},
-  ${WorksSchema.colTmdbId},
-  ${WorksSchema.colTmdbMediaType},
-  ${WorksSchema.colBangumiId},
-  ${WorksSchema.colTvdbId},
-  ${WorksSchema.colMatchedSeason},
-  ${WorksSchema.colTitle},
-  ${WorksSchema.colOriginalTitle},
-  ${WorksSchema.colYear},
-  ${WorksSchema.colOverview},
-  ${WorksSchema.colPosterRefJson},
-  ${WorksSchema.colPosterFallback},
-  ${WorksSchema.colBangumiPosterPath},
-  ${WorksSchema.colBackdropRefJson},
-  ${WorksSchema.colPortraitBackdropRefJson},
-  ${WorksSchema.colLogoRefJson},
-  ${WorksSchema.colVoteAverage},
-  ${WorksSchema.colBangumiScore},
-  ${WorksSchema.colFolderTmdbHint},
-  ${WorksSchema.colIsManualLocked},
-  ${WorksSchema.colMetadataLocked},
-  ${WorksSchema.colScrapeStatus},
-  ${WorksSchema.colReviewReason},
-  ${WorksSchema.colSeriesId},
-  ${WorksSchema.colSeriesOrder},
-  ${WorksSchema.colSeriesLabel},
-  ${WorksSchema.colSeriesLocked},
-  ${WorksSchema.colUpdatedAtMs},
-  ${WorksSchema.colSourceDeviceId},
-  ${WorksSchema.colDeletedAtMs}
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
-  ${WorksSchema.colCanonicalKey} = excluded.${WorksSchema.colCanonicalKey},
-  ${WorksSchema.colTmdbId} = excluded.${WorksSchema.colTmdbId},
-  ${WorksSchema.colTmdbMediaType} = excluded.${WorksSchema.colTmdbMediaType},
-  ${WorksSchema.colBangumiId} = excluded.${WorksSchema.colBangumiId},
-  ${WorksSchema.colTvdbId} = excluded.${WorksSchema.colTvdbId},
-  ${WorksSchema.colMatchedSeason} = excluded.${WorksSchema.colMatchedSeason},
-  ${WorksSchema.colTitle} = excluded.${WorksSchema.colTitle},
-  ${WorksSchema.colOriginalTitle} = excluded.${WorksSchema.colOriginalTitle},
-  ${WorksSchema.colYear} = excluded.${WorksSchema.colYear},
-  ${WorksSchema.colOverview} = excluded.${WorksSchema.colOverview},
-  ${WorksSchema.colPosterRefJson} = excluded.${WorksSchema.colPosterRefJson},
-  ${WorksSchema.colPosterFallback} = excluded.${WorksSchema.colPosterFallback},
-  ${WorksSchema.colBangumiPosterPath} = excluded.${WorksSchema.colBangumiPosterPath},
-  ${WorksSchema.colBackdropRefJson} = excluded.${WorksSchema.colBackdropRefJson},
-  ${WorksSchema.colPortraitBackdropRefJson} = excluded.${WorksSchema.colPortraitBackdropRefJson},
-  ${WorksSchema.colLogoRefJson} = excluded.${WorksSchema.colLogoRefJson},
-  ${WorksSchema.colVoteAverage} = excluded.${WorksSchema.colVoteAverage},
-  ${WorksSchema.colBangumiScore} = excluded.${WorksSchema.colBangumiScore},
-  ${WorksSchema.colFolderTmdbHint} = excluded.${WorksSchema.colFolderTmdbHint},
-  ${WorksSchema.colIsManualLocked} = excluded.${WorksSchema.colIsManualLocked},
-  ${WorksSchema.colMetadataLocked} = excluded.${WorksSchema.colMetadataLocked},
-  ${WorksSchema.colScrapeStatus} = excluded.${WorksSchema.colScrapeStatus},
-  ${WorksSchema.colReviewReason} = excluded.${WorksSchema.colReviewReason},
-  ${WorksSchema.colSeriesId} = excluded.${WorksSchema.colSeriesId},
-  ${WorksSchema.colSeriesOrder} = excluded.${WorksSchema.colSeriesOrder},
-  ${WorksSchema.colSeriesLabel} = excluded.${WorksSchema.colSeriesLabel},
-  ${WorksSchema.colSeriesLocked} = excluded.${WorksSchema.colSeriesLocked},
-  ${WorksSchema.colUpdatedAtMs} = excluded.${WorksSchema.colUpdatedAtMs},
-  ${WorksSchema.colSourceDeviceId} = excluded.${WorksSchema.colSourceDeviceId},
-  ${WorksSchema.colDeletedAtMs} = NULL;
-''',
+        WorksSchema.upsertSql,
         <Object?>[
           work.id,
           canonicalKey,
@@ -1000,9 +754,7 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
           work.posterFallback,
           work.bangumiPosterPath,
           backdropRef == null ? null : jsonEncode(backdropRef.toLocalJson()),
-          portraitBackdropRef == null
-              ? null
-              : jsonEncode(portraitBackdropRef.toLocalJson()),
+          portraitBackdropRef == null ? null : jsonEncode(portraitBackdropRef.toLocalJson()),
           logoRef == null ? null : jsonEncode(logoRef.toLocalJson()),
           work.voteAverage,
           work.bangumiScore,
@@ -1017,6 +769,7 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
           work.seriesLocked ? 1 : 0,
           now,
           sourceDeviceId,
+          null,
         ],
         const <String>{WorksSchema.table},
       );
@@ -1028,8 +781,7 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
         ? ArtworkNegativeCacheRecord(
             workId: WorkId.trusted(work.id),
             slot: ArtworkSlot.logo,
-            negativeUntilMs:
-                work.logoNegativeUntil?.toUtc().millisecondsSinceEpoch ?? 0,
+            negativeUntilMs: work.logoNegativeUntil?.toUtc().millisecondsSinceEpoch ?? 0,
             probedSourceMask: work.logoNegativeMask,
             updatedAtMs: now,
           )
@@ -1074,10 +826,7 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
       return _mapWork(rec, pending[workId]);
     }
     if (_failed.logos.contains(workId)) return _mapWork(rec, null);
-    final neg = _cache.artworkNegativeCache.find(
-      WorkId.trusted(workId),
-      ArtworkSlot.logo,
-    );
+    final neg = _cache.artworkNegativeCache.find(WorkId.trusted(workId), ArtworkSlot.logo);
     return _mapWork(rec, neg);
   }
 
@@ -1127,18 +876,10 @@ LEFT JOIN (
 ) v ON v.$owner = w.$work
 WHERE w.${WorksSchema.colDeletedAtMs} IS NULL AND (w.$type IS NULL OR w.$type <> ?);
 ''',
-      [
-        AssetKind.cdAlbum.name,
-        AssetKind.scanGallery.name,
-        TmdbMediaType.movie.name,
-      ],
+      [AssetKind.cdAlbum.name, AssetKind.scanGallery.name, TmdbMediaType.movie.name],
     );
     for (final row in rows) {
-      yield (
-        id: row[work] as String,
-        year: row[WorksSchema.colYear] as int?,
-        episodeCount: row['total'] as int?,
-      );
+      yield (id: row[work] as String, year: row[WorksSchema.colYear] as int?, episodeCount: row['total'] as int?);
     }
   }
 
@@ -1146,9 +887,7 @@ WHERE w.${WorksSchema.colDeletedAtMs} IS NULL AND (w.$type IS NULL OR w.$type <>
   Future<List<Work>> getAllWorks() => readCommitted(() {
     final negByWork = _loadLogoNegatives();
     final records = _lib.works.listByUpdatedAt();
-    return <Work>[
-      for (final rec in records) _mapWork(rec, negByWork[rec.id.value]),
-    ];
+    return <Work>[for (final rec in records) _mapWork(rec, negByWork[rec.id.value])];
   });
 
   /// 主库未变化时，只返回徽标负缓存与现有快照不一致的作品。
@@ -1159,19 +898,14 @@ WHERE w.${WorksSchema.colDeletedAtMs} IS NULL AND (w.$type IS NULL OR w.$type <>
       final entry = negatives[work.id];
       final untilMs = entry?.negativeUntilMs ?? 0;
       final mask = entry?.probedSourceMask ?? 0;
-      if (work.logoNegativeUntil?.millisecondsSinceEpoch ==
-              (untilMs > 0 ? untilMs : null) &&
+      if (work.logoNegativeUntil?.millisecondsSinceEpoch == (untilMs > 0 ? untilMs : null) &&
           work.logoNegativeMask == mask) {
         continue;
       }
       // 无到期时间也可以保留已探测来源。先清除旧时间再应用新掩码。
-      final base = untilMs <= 0 && work.logoNegativeUntil != null
-          ? work.copyWith(clearLogoNegative: true)
-          : work;
+      final base = untilMs <= 0 && work.logoNegativeUntil != null ? work.copyWith(clearLogoNegative: true) : work;
       changes[work.id] = base.copyWith(
-        logoNegativeUntil: untilMs > 0
-            ? DateTime.fromMillisecondsSinceEpoch(untilMs)
-            : null,
+        logoNegativeUntil: untilMs > 0 ? DateTime.fromMillisecondsSinceEpoch(untilMs) : null,
         logoNegativeMask: mask,
       );
     }
@@ -1186,13 +920,8 @@ WHERE w.${WorksSchema.colDeletedAtMs} IS NULL AND (w.$type IS NULL OR w.$type <>
       'AND ${WorksSchema.colDeletedAtMs} IS NULL;',
       <Object?>[seriesId],
     );
-    final negByWork = _loadLogoNegatives([
-      for (final row in rs) row[WorksSchema.colId] as String,
-    ]);
-    return <Work>[
-      for (final row in rs)
-        _mapWorkRow(row, negByWork[row[WorksSchema.colId] as String]),
-    ];
+    final negByWork = _loadLogoNegatives([for (final row in rs) row[WorksSchema.colId] as String]);
+    return <Work>[for (final row in rs) _mapWorkRow(row, negByWork[row[WorksSchema.colId] as String])];
   });
 
   @override
@@ -1240,8 +969,7 @@ WHERE w.${WorksSchema.colDeletedAtMs} IS NULL AND (w.$type IS NULL OR w.$type <>
   // 逻辑剧集管理实现。
 
   @override
-  Future<void> upsertEpisode(Episode episode) =>
-      upsertEpisodesBatch(<Episode>[episode]);
+  Future<void> upsertEpisode(Episode episode) => upsertEpisodesBatch(<Episode>[episode]);
 
   @override
   Future<void> upsertEpisodesBatch(List<Episode> episodes) => _writeInOrder(() {
@@ -1249,47 +977,12 @@ WHERE w.${WorksSchema.colDeletedAtMs} IS NULL AND (w.$type IS NULL OR w.$type <>
     _writeEpisodes(episodes, _nowMs());
   });
 
-  void _writeEpisodes(
-    List<Episode> episodes,
-    int now, {
-    SqliteTransaction? transferTx,
-  }) {
+  void _writeEpisodes(List<Episode> episodes, int now, {SqliteTransaction? transferTx}) {
     if (episodes.isEmpty) return;
     _runAtomicLibraryWrite((exec) {
       for (final ep in episodes) {
         exec(
-          '''
-INSERT INTO ${EpisodesSchema.table} (
-  ${EpisodesSchema.colId},
-  ${EpisodesSchema.colCanonicalKey},
-  ${EpisodesSchema.colWorkId},
-  ${EpisodesSchema.colSeasonNumber},
-  ${EpisodesSchema.colEpisodeNumber},
-  ${EpisodesSchema.colEpisodeNumberEnd},
-  ${EpisodesSchema.colCategory},
-  ${EpisodesSchema.colExtraType},
-  ${EpisodesSchema.colTitle},
-  ${EpisodesSchema.colOverview},
-  ${EpisodesSchema.colStillPath},
-  ${EpisodesSchema.colUpdatedAtMs},
-  ${EpisodesSchema.colSourceDeviceId},
-  ${EpisodesSchema.colDeletedAtMs}
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
-  ${EpisodesSchema.colCanonicalKey} = excluded.${EpisodesSchema.colCanonicalKey},
-  ${EpisodesSchema.colWorkId} = excluded.${EpisodesSchema.colWorkId},
-  ${EpisodesSchema.colSeasonNumber} = excluded.${EpisodesSchema.colSeasonNumber},
-  ${EpisodesSchema.colEpisodeNumber} = excluded.${EpisodesSchema.colEpisodeNumber},
-  ${EpisodesSchema.colEpisodeNumberEnd} = excluded.${EpisodesSchema.colEpisodeNumberEnd},
-  ${EpisodesSchema.colCategory} = excluded.${EpisodesSchema.colCategory},
-  ${EpisodesSchema.colExtraType} = excluded.${EpisodesSchema.colExtraType},
-  ${EpisodesSchema.colTitle} = excluded.${EpisodesSchema.colTitle},
-  ${EpisodesSchema.colOverview} = excluded.${EpisodesSchema.colOverview},
-  ${EpisodesSchema.colStillPath} = excluded.${EpisodesSchema.colStillPath},
-  ${EpisodesSchema.colUpdatedAtMs} = excluded.${EpisodesSchema.colUpdatedAtMs},
-  ${EpisodesSchema.colSourceDeviceId} = excluded.${EpisodesSchema.colSourceDeviceId},
-  ${EpisodesSchema.colDeletedAtMs} = NULL;
-''',
+          EpisodesSchema.upsertSql,
           <Object?>[
             ep.id,
             '${ep.workId}:${ep.category.name}:s${ep.seasonNumber}:e${ep.episodeNumber ?? ep.id}',
@@ -1304,6 +997,7 @@ ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
             ep.stillPath,
             now,
             sourceDeviceId,
+            null,
           ],
           const <String>{EpisodesSchema.table},
         );
@@ -1313,26 +1007,19 @@ ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
 
   @override
   Future<List<Episode>> getEpisodesByWork(String workId) => readCommitted(() {
-    return <Episode>[
-      for (final rec in _lib.episodes.listByWork(WorkId.trusted(workId)))
-        _mapEpisode(rec),
-    ];
+    return <Episode>[for (final rec in _lib.episodes.listByWork(WorkId.trusted(workId))) _mapEpisode(rec)];
   });
 
   /// 海报墙只需正片归属和标识，不读取简介、剧照及集名，也不需要按季集排序。
-  Future<Map<String, Set<String>>>
-  getMainEpisodeIdsByWork() => readCommitted(() {
+  Future<Map<String, Set<String>>> getMainEpisodeIdsByWork() => readCommitted(() {
     final rows = _lib.engine.selectRepeated(
       'SELECT ${EpisodesSchema.colWorkId}, ${EpisodesSchema.colId}, ${EpisodesSchema.colCategory} '
       'FROM ${EpisodesSchema.table} WHERE ${EpisodesSchema.colDeletedAtMs} IS NULL;',
     );
     final ids = <String, Set<String>>{};
     for (final row in rows) {
-      if (_parseEpisodeCategory(row.columnAt(2) as String?) ==
-          EpisodeCategory.main) {
-        (ids[row.columnAt(0) as String] ??= <String>{}).add(
-          row.columnAt(1) as String,
-        );
+      if (_parseEpisodeCategory(row.columnAt(2) as String?) == EpisodeCategory.main) {
+        (ids[row.columnAt(0) as String] ??= <String>{}).add(row.columnAt(1) as String);
       }
     }
     return ids;
@@ -1357,49 +1044,37 @@ ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
   });
 
   @override
-  Future<List<MediaVariant>> getVariantsByIds(List<String> ids) =>
-      readCommitted(() {
-        final rows = _lib.mediaVariants.findByIds(ids.map(VariantId.trusted));
-        return [for (final row in rows.values) _mapVariant(row)];
-      });
+  Future<List<MediaVariant>> getVariantsByIds(List<String> ids) => readCommitted(() {
+    final rows = _lib.mediaVariants.findByIds(ids.map(VariantId.trusted));
+    return [for (final row in rows.values) _mapVariant(row)];
+  });
 
   @override
-  Future<List<Episode>> getEpisodesByWorkIds(List<String> workIds) =>
-      readCommitted(() {
-        if (workIds.isEmpty) return const <Episode>[];
-        final out = <Episode>[];
-        const chunkSize = 400;
-        for (var i = 0; i < workIds.length; i += chunkSize) {
-          final end = (i + chunkSize) > workIds.length
-              ? workIds.length
-              : i + chunkSize;
-          final chunk = workIds.sublist(i, end);
-          final placeholders = List<String>.filled(
-            chunk.length,
-            '?',
-          ).join(', ');
-          final rs = _lib.engine.select(
-            'SELECT * FROM ${EpisodesSchema.table} '
-            'WHERE ${EpisodesSchema.colWorkId} IN ($placeholders) '
-            'AND ${EpisodesSchema.colDeletedAtMs} IS NULL;',
-            chunk,
-          );
-          for (final row in rs) {
-            out.add(_mapEpisodeRow(row));
-          }
-        }
-        return out;
-      });
+  Future<List<Episode>> getEpisodesByWorkIds(List<String> workIds) => readCommitted(() {
+    if (workIds.isEmpty) return const <Episode>[];
+    final out = <Episode>[];
+    const chunkSize = 400;
+    for (var i = 0; i < workIds.length; i += chunkSize) {
+      final end = (i + chunkSize) > workIds.length ? workIds.length : i + chunkSize;
+      final chunk = workIds.sublist(i, end);
+      final placeholders = List<String>.filled(chunk.length, '?').join(', ');
+      final rs = _lib.engine.select(
+        'SELECT * FROM ${EpisodesSchema.table} '
+        'WHERE ${EpisodesSchema.colWorkId} IN ($placeholders) '
+        'AND ${EpisodesSchema.colDeletedAtMs} IS NULL;',
+        chunk,
+      );
+      for (final row in rs) {
+        out.add(_mapEpisodeRow(row));
+      }
+    }
+    return out;
+  });
 
   @override
-  Future<void> deleteOrphanEpisodes(String workId) =>
-      _writeInOrder(() => _deleteOrphanEpisodes(workId));
+  Future<void> deleteOrphanEpisodes(String workId) => _writeInOrder(() => _deleteOrphanEpisodes(workId));
 
-  void _deleteOrphanEpisodes(
-    String workId, {
-    SqliteTransaction? transferTx,
-    Set<String>? onlyIds,
-  }) {
+  void _deleteOrphanEpisodes(String workId, {SqliteTransaction? transferTx, Set<String>? onlyIds}) {
     final rs = _lib.engine.select(
       'SELECT DISTINCT ${MediaVariantsSchema.colEpisodeId} '
       'FROM ${MediaVariantsSchema.table} '
@@ -1408,9 +1083,7 @@ ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
       'AND ${MediaVariantsSchema.colEpisodeId} IS NOT NULL;',
       <Object?>[workId],
     );
-    final referencedIds = <String>{
-      for (final row in rs) row[MediaVariantsSchema.colEpisodeId] as String,
-    };
+    final referencedIds = <String>{for (final row in rs) row[MediaVariantsSchema.colEpisodeId] as String};
     final epRows = _lib.engine.select(
       'SELECT ${EpisodesSchema.colId} FROM ${EpisodesSchema.table} '
       'WHERE ${EpisodesSchema.colWorkId} = ?;',
@@ -1418,8 +1091,7 @@ ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
     );
     final orphanIds = <String>[
       for (final row in epRows)
-        if ((onlyIds == null ||
-                onlyIds.contains(row[EpisodesSchema.colId] as String)) &&
+        if ((onlyIds == null || onlyIds.contains(row[EpisodesSchema.colId] as String)) &&
             !referencedIds.contains(row[EpisodesSchema.colId] as String))
           row[EpisodesSchema.colId] as String,
     ];
@@ -1427,9 +1099,7 @@ ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
     const chunkSize = 400;
     _runAtomicLibraryWrite((exec) {
       for (var i = 0; i < orphanIds.length; i += chunkSize) {
-        final end = (i + chunkSize) > orphanIds.length
-            ? orphanIds.length
-            : i + chunkSize;
+        final end = (i + chunkSize) > orphanIds.length ? orphanIds.length : i + chunkSize;
         final chunk = orphanIds.sublist(i, end);
         final placeholders = List<String>.filled(chunk.length, '?').join(', ');
         exec(
@@ -1445,77 +1115,20 @@ ON CONFLICT(${EpisodesSchema.colId}) DO UPDATE SET
   // 物理文件版本读写实现。
 
   @override
-  Future<void> upsertMediaVariant(MediaVariant variant) =>
-      upsertMediaVariantsBatch(<MediaVariant>[variant]);
+  Future<void> upsertMediaVariant(MediaVariant variant) => upsertMediaVariantsBatch(<MediaVariant>[variant]);
 
   @override
-  Future<void> upsertMediaVariantsBatch(List<MediaVariant> variants) =>
-      _writeInOrder(() {
-        if (variants.isEmpty) return;
-        _writeMediaVariants(variants, _nowMs());
-      });
+  Future<void> upsertMediaVariantsBatch(List<MediaVariant> variants) => _writeInOrder(() {
+    if (variants.isEmpty) return;
+    _writeMediaVariants(variants, _nowMs());
+  });
 
-  void _writeMediaVariants(
-    List<MediaVariant> variants,
-    int now, {
-    SqliteTransaction? transferTx,
-  }) {
+  void _writeMediaVariants(List<MediaVariant> variants, int now, {SqliteTransaction? transferTx}) {
     if (variants.isEmpty) return;
     _runAtomicLibraryWrite((exec) {
       for (final v in variants) {
         exec(
-          '''
-INSERT INTO ${MediaVariantsSchema.table} (
-  ${MediaVariantsSchema.colId},
-  ${MediaVariantsSchema.colCanonicalKey},
-  ${MediaVariantsSchema.colWorkId},
-  ${MediaVariantsSchema.colEpisodeId},
-  ${MediaVariantsSchema.colSourceId},
-  ${MediaVariantsSchema.colRelativePath},
-  ${MediaVariantsSchema.colRemoteFileId},
-  ${MediaVariantsSchema.colFileName},
-  ${MediaVariantsSchema.colFileSize},
-  ${MediaVariantsSchema.colAssetKind},
-  ${MediaVariantsSchema.colReleaseGroup},
-  ${MediaVariantsSchema.colSubtitleGroup},
-  ${MediaVariantsSchema.colVideoCodec},
-  ${MediaVariantsSchema.colBitDepth},
-  ${MediaVariantsSchema.colResolution},
-  ${MediaVariantsSchema.colAudioCodec},
-  ${MediaVariantsSchema.colExternalSubtitlesJson},
-  ${MediaVariantsSchema.colMappingLocked},
-  ${MediaVariantsSchema.colWorkLocked},
-  ${MediaVariantsSchema.colAssetScope},
-  ${MediaVariantsSchema.colScopeLocked},
-  ${MediaVariantsSchema.colUpdatedAtMs},
-  ${MediaVariantsSchema.colSourceDeviceId},
-  ${MediaVariantsSchema.colDeletedAtMs}
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
-  ${MediaVariantsSchema.colCanonicalKey} = excluded.${MediaVariantsSchema.colCanonicalKey},
-  ${MediaVariantsSchema.colWorkId} = excluded.${MediaVariantsSchema.colWorkId},
-  ${MediaVariantsSchema.colEpisodeId} = excluded.${MediaVariantsSchema.colEpisodeId},
-  ${MediaVariantsSchema.colSourceId} = excluded.${MediaVariantsSchema.colSourceId},
-  ${MediaVariantsSchema.colRelativePath} = excluded.${MediaVariantsSchema.colRelativePath},
-  ${MediaVariantsSchema.colRemoteFileId} = excluded.${MediaVariantsSchema.colRemoteFileId},
-  ${MediaVariantsSchema.colFileName} = excluded.${MediaVariantsSchema.colFileName},
-  ${MediaVariantsSchema.colFileSize} = excluded.${MediaVariantsSchema.colFileSize},
-  ${MediaVariantsSchema.colAssetKind} = excluded.${MediaVariantsSchema.colAssetKind},
-  ${MediaVariantsSchema.colReleaseGroup} = excluded.${MediaVariantsSchema.colReleaseGroup},
-  ${MediaVariantsSchema.colSubtitleGroup} = excluded.${MediaVariantsSchema.colSubtitleGroup},
-  ${MediaVariantsSchema.colVideoCodec} = excluded.${MediaVariantsSchema.colVideoCodec},
-  ${MediaVariantsSchema.colBitDepth} = excluded.${MediaVariantsSchema.colBitDepth},
-  ${MediaVariantsSchema.colResolution} = excluded.${MediaVariantsSchema.colResolution},
-  ${MediaVariantsSchema.colAudioCodec} = excluded.${MediaVariantsSchema.colAudioCodec},
-  ${MediaVariantsSchema.colExternalSubtitlesJson} = excluded.${MediaVariantsSchema.colExternalSubtitlesJson},
-  ${MediaVariantsSchema.colMappingLocked} = excluded.${MediaVariantsSchema.colMappingLocked},
-  ${MediaVariantsSchema.colWorkLocked} = excluded.${MediaVariantsSchema.colWorkLocked},
-  ${MediaVariantsSchema.colAssetScope} = excluded.${MediaVariantsSchema.colAssetScope},
-  ${MediaVariantsSchema.colScopeLocked} = excluded.${MediaVariantsSchema.colScopeLocked},
-  ${MediaVariantsSchema.colUpdatedAtMs} = excluded.${MediaVariantsSchema.colUpdatedAtMs},
-  ${MediaVariantsSchema.colSourceDeviceId} = excluded.${MediaVariantsSchema.colSourceDeviceId},
-  ${MediaVariantsSchema.colDeletedAtMs} = NULL;
-''',
+          MediaVariantsSchema.upsertSql,
           <Object?>[
             v.id,
             '${v.sourceId}::${v.relativePath}',
@@ -1540,6 +1153,7 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
             v.scopeLocked ? 1 : 0,
             now,
             sourceDeviceId,
+            null,
           ],
           const <String>{MediaVariantsSchema.table},
         );
@@ -1548,29 +1162,23 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
   }
 
   @override
-  Future<void> deleteMediaVariantsBatch(List<String> variantIds) =>
-      _writeInOrder(() {
-        if (variantIds.isEmpty) return;
-        const chunkSize = 200;
-        _runAtomicLibraryWrite((exec) {
-          for (var i = 0; i < variantIds.length; i += chunkSize) {
-            final end = (i + chunkSize) > variantIds.length
-                ? variantIds.length
-                : i + chunkSize;
-            final chunk = variantIds.sublist(i, end);
-            final placeholders = List<String>.filled(
-              chunk.length,
-              '?',
-            ).join(', ');
-            exec(
-              'DELETE FROM ${MediaVariantsSchema.table} '
-              'WHERE ${MediaVariantsSchema.colId} IN ($placeholders);',
-              chunk,
-              const <String>{MediaVariantsSchema.table},
-            );
-          }
-        });
-      });
+  Future<void> deleteMediaVariantsBatch(List<String> variantIds) => _writeInOrder(() {
+    if (variantIds.isEmpty) return;
+    const chunkSize = 200;
+    _runAtomicLibraryWrite((exec) {
+      for (var i = 0; i < variantIds.length; i += chunkSize) {
+        final end = (i + chunkSize) > variantIds.length ? variantIds.length : i + chunkSize;
+        final chunk = variantIds.sublist(i, end);
+        final placeholders = List<String>.filled(chunk.length, '?').join(', ');
+        exec(
+          'DELETE FROM ${MediaVariantsSchema.table} '
+          'WHERE ${MediaVariantsSchema.colId} IN ($placeholders);',
+          chunk,
+          const <String>{MediaVariantsSchema.table},
+        );
+      }
+    });
+  });
 
   @override
   Future<MediaVariant?> findVariantById(String id) => readCommitted(() {
@@ -1579,9 +1187,7 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
   });
 
   @override
-  Future<Set<String>> mergeCandidateIds(
-    Set<String>? focus,
-  ) => readCommitted(() {
+  Future<Set<String>> mergeCandidateIds(Set<String>? focus) => readCommitted(() {
     if (focus != null && focus.isEmpty) return {};
     // 只读身份列。季号、媒体类型、锁定与跨源冲突仍由归并器最终判定。
     final rows = _lib.engine.selectRepeated(
@@ -1595,9 +1201,7 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
       for (final column in [WorksSchema.colTmdbId, WorksSchema.colBangumiId]) {
         final value = row[column] as int?;
         if (value != null && value > 0) {
-          (groups[(column, value)] ??= []).add(
-            row[WorksSchema.colId] as String,
-          );
+          (groups[(column, value)] ??= []).add(row[WorksSchema.colId] as String);
         }
       }
     }
@@ -1624,18 +1228,15 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
   });
 
   @override
-  Future<List<MediaVariant>> getVariantsByWork(String workId) => readCommitted(
-    () {
-      return <MediaVariant>[
-        for (final rec in _lib.mediaVariants.listByWork(WorkId.trusted(workId)))
-          _mapVariant(rec),
-      ];
-    },
-  );
+  Future<List<MediaVariant>> getVariantsByWork(String workId) => readCommitted(() {
+    return <MediaVariant>[for (final rec in _lib.mediaVariants.listByWork(WorkId.trusted(workId))) _mapVariant(rec)];
+  });
 
   /// 按本源有效文件聚合待复核作品，保留完整作品信息和原有更新时间排序。
-  List<({Work work, int variantCount, String sampleRelativePath})>
-  getPendingReviewForSource(String sourceId, {bool includeUnmatched = false}) {
+  List<({Work work, int variantCount, String sampleRelativePath})> getPendingReviewForSource(
+    String sourceId, {
+    bool includeUnmatched = false,
+  }) {
     // 同一来源的有效记录按行号遍历。先按作品选出首行，再回表取路径，
     // 避免把字典序最小的文件误当首个文件，也无需读取所有版本的编码和字幕。
     final rows = _lib.engine.selectRepeated(
@@ -1669,9 +1270,7 @@ ORDER BY w.${WorksSchema.colUpdatedAtMs} DESC, w.${WorksSchema.colId} ASC;
         ScrapeStatus.needsReview.name,
       ],
     );
-    final negatives = _loadLogoNegatives([
-      for (final row in rows) row[WorksSchema.colId] as String,
-    ]);
+    final negatives = _loadLogoNegatives([for (final row in rows) row[WorksSchema.colId] as String]);
     return [
       for (final row in rows)
         (
@@ -1683,9 +1282,7 @@ ORDER BY w.${WorksSchema.colUpdatedAtMs} DESC, w.${WorksSchema.colId} ASC;
   }
 
   /// 分批读取未删除的版本路径，避免为目录和数量解码完整媒体信息。
-  Map<String, List<ReviewVariantPath>> getReviewPathsByWorkIds(
-    List<String> ids,
-  ) {
+  Map<String, List<ReviewVariantPath>> getReviewPathsByWorkIds(List<String> ids) {
     final paths = <String, List<ReviewVariantPath>>{};
     const owner = MediaVariantsSchema.colWorkId;
     const path = MediaVariantsSchema.colRelativePath;
@@ -1710,9 +1307,7 @@ ORDER BY w.${WorksSchema.colUpdatedAtMs} DESC, w.${WorksSchema.colId} ASC;
   }
 
   @override
-  Future<Map<String, List<SupplementaryVariant>>> getSupplementaryByWorkIds(
-    List<String> workIds,
-  ) => readCommitted(() {
+  Future<Map<String, List<SupplementaryVariant>>> getSupplementaryByWorkIds(List<String> workIds) => readCommitted(() {
     final out = <String, List<SupplementaryVariant>>{};
     const owner = MediaVariantsSchema.colWorkId;
     for (final chunk in _idBatches(workIds)) {
@@ -1734,27 +1329,18 @@ WHERE v.$owner IN ($placeholders)
   ))
 ORDER BY v.$owner, v.rowid;
 ''',
-        [
-          ...chunk,
-          AssetKind.cdAlbum.name,
-          AssetKind.scanGallery.name,
-          ...chunk,
-          EpisodeCategory.extra.name,
-        ],
+        [...chunk, AssetKind.cdAlbum.name, AssetKind.scanGallery.name, ...chunk, EpisodeCategory.extra.name],
       );
       final variants = [for (final row in rows) _mapVariantRow(row)];
       final episodes = _lib.episodes.findByIds([
         for (final v in variants)
           if (v.episodeId case final id?) EpisodeId.trusted(id),
       ]);
-      final byId = {
-        for (final ep in episodes.values) ep.id.value: _mapEpisode(ep),
-      };
+      final byId = {for (final ep in episodes.values) ep.id.value: _mapEpisode(ep)};
       for (final variant in variants) {
         final episode = byId[variant.episodeId];
         final owned = episode?.workId == variant.workId ? episode : null;
-        if (variant.assetKind == AssetKind.video &&
-            owned?.category != EpisodeCategory.extra) {
+        if (variant.assetKind == AssetKind.video && owned?.category != EpisodeCategory.extra) {
           continue;
         }
         (out[variant.workId] ??= []).add((variant: variant, episode: owned));
@@ -1764,22 +1350,11 @@ ORDER BY v.$owner, v.rowid;
   });
 
   @override
-  Future<List<String>> getOtherWorkPaths(
-    String sourceId,
-    String workId, {
-    String? containing,
-  }) => readCommitted(
-    () => _otherWorkPaths(sourceId, workId, containing: containing),
-  );
+  Future<List<String>> getOtherWorkPaths(String sourceId, String workId, {String? containing}) =>
+      readCommitted(() => _otherWorkPaths(sourceId, workId, containing: containing));
 
-  List<String> _otherWorkPaths(
-    String sourceId,
-    String workId, {
-    String? containing,
-  }) {
-    final filter = containing == null
-        ? ''
-        : ' AND instr(${MediaVariantsSchema.colRelativePath}, ?) > 0';
+  List<String> _otherWorkPaths(String sourceId, String workId, {String? containing}) {
+    final filter = containing == null ? '' : ' AND instr(${MediaVariantsSchema.colRelativePath}, ?) > 0';
     final rows = _lib.engine.select(
       'SELECT ${MediaVariantsSchema.colRelativePath} FROM ${MediaVariantsSchema.table} '
       'WHERE ${MediaVariantsSchema.colSourceId} = ? '
@@ -1787,23 +1362,19 @@ ORDER BY v.$owner, v.rowid;
       'AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL$filter;',
       [sourceId, workId, ?containing],
     );
-    return [
-      for (final row in rows)
-        row[MediaVariantsSchema.colRelativePath] as String,
-    ];
+    return [for (final row in rows) row[MediaVariantsSchema.colRelativePath] as String];
   }
 
   @override
-  Future<List<MediaVariant>> getVariantsBySource(String sourceId) =>
-      readCommitted(() {
-        final rs = _lib.engine.select(
-          'SELECT * FROM ${MediaVariantsSchema.table} '
-          'WHERE ${MediaVariantsSchema.colSourceId} = ? '
-          'AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL;',
-          <Object?>[sourceId],
-        );
-        return <MediaVariant>[for (final row in rs) _mapVariantRow(row)];
-      });
+  Future<List<MediaVariant>> getVariantsBySource(String sourceId) => readCommitted(() {
+    final rs = _lib.engine.select(
+      'SELECT * FROM ${MediaVariantsSchema.table} '
+      'WHERE ${MediaVariantsSchema.colSourceId} = ? '
+      'AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL;',
+      <Object?>[sourceId],
+    );
+    return <MediaVariant>[for (final row in rs) _mapVariantRow(row)];
+  });
 
   @override
   Future<Set<String>> getUnmappedVideoIds(String sourceId) => readCommitted(() {
@@ -1881,22 +1452,12 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
   // 待复核候选与源条目修剪实现。
 
   @override
-  Future<void> saveScrapeCandidates(
-    String workId,
-    List<ScrapeCandidateSummary> candidates,
-  ) => _writeInOrder(() {
+  Future<void> saveScrapeCandidates(String workId, List<ScrapeCandidateSummary> candidates) => _writeInOrder(() {
     final snapshot = List<ScrapeCandidateSummary>.of(candidates);
-    _writeCandidates(
-      workId,
-      () => _replaceCandidates(workId, snapshot, _nowMs()),
-    );
+    _writeCandidates(workId, () => _replaceCandidates(workId, snapshot, _nowMs()));
   });
 
-  void _replaceCandidates(
-    String workId,
-    List<ScrapeCandidateSummary> candidates,
-    int now,
-  ) {
+  void _replaceCandidates(String workId, List<ScrapeCandidateSummary> candidates, int now) {
     final typedWorkId = WorkId.trusted(workId);
     if (candidates.isEmpty) {
       _cache.scrapeCandidates.clearForWork(typedWorkId);
@@ -1923,9 +1484,7 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
   }
 
   /// 折叠状态只显示候选数量。按作品和排名的覆盖索引分批统计，展开时再解码详情。
-  Future<Map<String, int>> getReviewCandidateCounts(
-    List<String> workIds,
-  ) => readCommitted(() {
+  Future<Map<String, int>> getReviewCandidateCounts(List<String> workIds) => readCommitted(() {
     final counts = <String, int>{};
     const owner = ScrapeCandidatesSchema.colWorkId;
     for (final batch in _idBatches(workIds)) {
@@ -1946,38 +1505,32 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
   });
 
   @override
-  Future<List<ScrapeCandidateSummary>> getScrapeCandidates(String workId) =>
-      readCommitted(() {
-        if (_failed.candidates.contains(workId)) {
-          return const <ScrapeCandidateSummary>[];
-        }
-        final records = _cache.scrapeCandidates.listByWork(
-          WorkId.trusted(workId),
-        );
-        return <ScrapeCandidateSummary>[
-          for (final r in records)
-            ScrapeCandidateSummary(
-              workId: r.workId.value,
-              tmdbId: r.tmdbId,
-              mediaType: r.mediaType,
-              title: r.title,
-              originalTitle: r.originalTitle,
-              year: r.year,
-              episodeCount: r.episodeCount,
-              posterPath: r.posterPath,
-              score: r.score,
-              rank: r.rank,
-              reasons: r.reasons,
-            ),
-        ];
-      });
+  Future<List<ScrapeCandidateSummary>> getScrapeCandidates(String workId) => readCommitted(() {
+    if (_failed.candidates.contains(workId)) {
+      return const <ScrapeCandidateSummary>[];
+    }
+    final records = _cache.scrapeCandidates.listByWork(WorkId.trusted(workId));
+    return <ScrapeCandidateSummary>[
+      for (final r in records)
+        ScrapeCandidateSummary(
+          workId: r.workId.value,
+          tmdbId: r.tmdbId,
+          mediaType: r.mediaType,
+          title: r.title,
+          originalTitle: r.originalTitle,
+          year: r.year,
+          episodeCount: r.episodeCount,
+          posterPath: r.posterPath,
+          score: r.score,
+          rank: r.rank,
+          reasons: r.reasons,
+        ),
+    ];
+  });
 
   @override
   Future<void> clearScrapeCandidates(String workId) => _writeInOrder(() {
-    _writeCandidates(
-      workId,
-      () => _cache.scrapeCandidates.clearForWork(WorkId.trusted(workId)),
-    );
+    _writeCandidates(workId, () => _cache.scrapeCandidates.clearForWork(WorkId.trusted(workId)));
   });
 
   @override
@@ -1990,22 +1543,14 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
     bool Function()? isCancelled,
   }) async {
     final normalizedRoots = scopedRoots
-        .map(
-          (r) =>
-              r.trim().replaceAll('\\', '/').replaceAll(RegExp(r'^/+|/+$'), ''),
-        )
+        .map((r) => r.trim().replaceAll('\\', '/').replaceAll(RegExp(r'^/+|/+$'), ''))
         .where((r) => r.isNotEmpty)
         .toList(growable: false);
 
     bool inScope(String relativePath) {
       if (normalizedRoots.isEmpty) return true;
-      final norm = relativePath
-          .trim()
-          .replaceAll('\\', '/')
-          .replaceAll(RegExp(r'^/+|/+$'), '');
-      return normalizedRoots.any(
-        (root) => norm == root || norm.startsWith('$root/'),
-      );
+      final norm = relativePath.trim().replaceAll('\\', '/').replaceAll(RegExp(r'^/+|/+$'), '');
+      return normalizedRoots.any((root) => norm == root || norm.startsWith('$root/'));
     }
 
     final candidates = <String, MediaVariant>{
@@ -2017,10 +1562,7 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
     await runInTransaction(() async {
       if (!source.hasSameConnection(await findSourceById(source.id))) return;
       // 扫描中的忽略变更同样受保护，主动移出的作品由移除事务单独处理。
-      final ignored = IgnoredSourcePaths(
-        source,
-        await getIgnoredFolders(source.id),
-      );
+      final ignored = IgnoredSourcePaths(source, await getIgnoredFolders(source.id));
       final staleVariantIds = <String>[];
       final affectedWorks = <String>{};
       final orphanCandidates = <(String, String)>{};
@@ -2045,8 +1587,7 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
             if (current.sourceId != before.sourceId ||
                 current.relativePath != before.relativePath ||
                 !activeWorkIds.contains(current.workId) ||
-                (current.workId == before.workId &&
-                    current.episodeId == before.episodeId)) {
+                (current.workId == before.workId && current.episodeId == before.episodeId)) {
               continue;
             }
           } else {
@@ -2067,14 +1608,9 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
       // 跨目录、跨源共用的分集仍有其他实体文件时保留。无关作品及其空分集不参与清理。
       final episodeIds = orphanCandidates.toList(growable: false);
       for (var i = 0; i < episodeIds.length; i += chunkSize) {
-        final end = i + chunkSize < episodeIds.length
-            ? i + chunkSize
-            : episodeIds.length;
+        final end = i + chunkSize < episodeIds.length ? i + chunkSize : episodeIds.length;
         final chunk = episodeIds.sublist(i, end);
-        final placeholders = List<String>.filled(
-          chunk.length,
-          '(?,?)',
-        ).join(', ');
+        final placeholders = List<String>.filled(chunk.length, '(?,?)').join(', ');
         _writeLibrarySql(
           'DELETE FROM ${EpisodesSchema.table} '
           'WHERE (${EpisodesSchema.colWorkId}, ${EpisodesSchema.colId}) IN (VALUES $placeholders) '
@@ -2088,13 +1624,9 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
           const <String>{EpisodesSchema.table},
         );
       }
-      final workIds = affectedWorks
-          .difference(activeWorkIds)
-          .toList(growable: false);
+      final workIds = affectedWorks.difference(activeWorkIds).toList(growable: false);
       for (var i = 0; i < workIds.length; i += chunkSize) {
-        final end = i + chunkSize < workIds.length
-            ? i + chunkSize
-            : workIds.length;
+        final end = i + chunkSize < workIds.length ? i + chunkSize : workIds.length;
         final chunk = workIds.sublist(i, end);
         final placeholders = List<String>.filled(chunk.length, '?').join(', ');
         _writeLibrarySql(
@@ -2105,11 +1637,7 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
           'WHERE ${MediaVariantsSchema.colWorkId} = ${WorksSchema.table}.${WorksSchema.colId} '
           'AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL);',
           chunk,
-          const <String>{
-            WorksSchema.table,
-            EpisodesSchema.table,
-            MediaVariantsSchema.table,
-          },
+          const <String>{WorksSchema.table, EpisodesSchema.table, MediaVariantsSchema.table},
         );
       }
     });
@@ -2150,9 +1678,7 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
         );
         records.upsertBatchInTx(
           tx,
-          plan
-              .where((entry) => entry.changed)
-              .map((entry) => _playbackEntity(entry.record, now)),
+          plan.where((entry) => entry.changed).map((entry) => _playbackEntity(entry.record, now)),
         );
         return plan;
       });
@@ -2165,25 +1691,23 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
     _user.playbackRecords.upsert(_playbackEntity(record, _nowMs()));
   }
 
-  PlaybackRecordEntity _playbackEntity(PlaybackRecord record, int now) =>
-      PlaybackRecordEntity(
-        id: record.id,
-        canonicalKey:
-            '${record.workId}:${record.episodeId}:${record.variantId}',
-        workId: WorkId.trusted(record.workId),
-        episodeId: EpisodeId.trusted(record.episodeId),
-        variantId: VariantId.trusted(record.variantId),
-        seasonNumber: record.seasonNumber,
-        episodeNumber: record.episodeNumber,
-        episodeTitle: record.episodeTitle,
-        sourceKind: record.sourceType,
-        playedAtMs: record.playedAt.toUtc().millisecondsSinceEpoch,
-        positionSeconds: record.positionSeconds,
-        durationSeconds: record.durationSeconds,
-        isCompleted: record.isCompleted,
-        updatedAtMs: now,
-        sourceDeviceId: sourceDeviceId,
-      );
+  PlaybackRecordEntity _playbackEntity(PlaybackRecord record, int now) => PlaybackRecordEntity(
+    id: record.id,
+    canonicalKey: '${record.workId}:${record.episodeId}:${record.variantId}',
+    workId: WorkId.trusted(record.workId),
+    episodeId: EpisodeId.trusted(record.episodeId),
+    variantId: VariantId.trusted(record.variantId),
+    seasonNumber: record.seasonNumber,
+    episodeNumber: record.episodeNumber,
+    episodeTitle: record.episodeTitle,
+    sourceKind: record.sourceType,
+    playedAtMs: record.playedAt.toUtc().millisecondsSinceEpoch,
+    positionSeconds: record.positionSeconds,
+    durationSeconds: record.durationSeconds,
+    isCompleted: record.isCompleted,
+    updatedAtMs: now,
+    sourceDeviceId: sourceDeviceId,
+  );
 
   @override
   bool migrateWorkPlaybackHistory({
@@ -2215,10 +1739,7 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
             (variant.value != null && variant.value!.workId != target.key)) {
           throw ArgumentError('播放记录迁移的目标归属不一致');
         }
-        targetByVariant[variant.key] = (
-          workId: target.key,
-          episode: variant.value,
-        );
+        targetByVariant[variant.key] = (workId: target.key, episode: variant.value);
       }
     }
 
@@ -2241,9 +1762,7 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
       final targetWorkId = destination.workId;
       final targets = targetsByWork[targetWorkId]!;
       final episode = destination.episode;
-      final audio =
-          episode == null &&
-          record.episodeId.startsWith(PlaybackRecord.audioEpisodePrefix);
+      final audio = episode == null && record.episodeId.startsWith(PlaybackRecordHelper.audioEpisodePrefix);
       if (episode == null && !audio) {
         complete = false;
         continue;
@@ -2257,7 +1776,7 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
               existing?.id ??
               _user.playbackRecords.availableRecordId(
                 audio
-                    ? 'cd::$targetWorkId::${episodeId.substring(PlaybackRecord.audioEpisodePrefix.length)}'
+                    ? 'cd::$targetWorkId::${episodeId.substring(PlaybackRecordHelper.audioEpisodePrefix.length)}'
                     : '$targetWorkId::$episodeId',
                 workId: WorkId.trusted(targetWorkId),
                 episodeId: EpisodeId.trusted(episodeId),
@@ -2266,9 +1785,7 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
           episodeId: episodeId,
           variantId: record.variantId,
           seasonNumber: episode?.seasonNumber ?? record.seasonNumber,
-          episodeNumber: episode == null
-              ? record.episodeNumber
-              : episode.episodeNumber,
+          episodeNumber: episode == null ? record.episodeNumber : episode.episodeNumber,
           episodeTitle: episode?.title ?? record.episodeTitle,
           sourceType: record.sourceType,
           playedAt: record.playedAt,
@@ -2280,37 +1797,25 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL;
         targets[episodeId] = moved;
       }
       // 仅在目标记录可靠写入（或已有较新记录）后保留源记录墓碑。
-      _user.playbackRecords.softDelete(
-        record.id,
-        deletedAtMs: now,
-        sourceDeviceId: sourceDeviceId,
-      );
+      _user.playbackRecords.softDelete(record.id, deletedAtMs: now, sourceDeviceId: sourceDeviceId);
     }
     return complete;
   }
 
   @override
   Future<List<PlaybackRecord>> getPlaybackHistory({int limit = 100}) async {
-    return <PlaybackRecord>[
-      for (final e in _user.playbackRecords.listRecent(limit: limit))
-        _mapPlayback(e),
-    ];
+    return <PlaybackRecord>[for (final e in _user.playbackRecords.listRecent(limit: limit)) _mapPlayback(e)];
   }
 
   @override
-  Future<List<PlaybackRecord>> getPlaybacksByWork(String workId) async =>
-      _readPlaybacksByWork(workId);
+  Future<List<PlaybackRecord>> getPlaybacksByWork(String workId) async => _readPlaybacksByWork(workId);
 
   @override
-  Future<Map<String, PlaybackRecord>> getSharedVideoPlaybacks(
-    Map<String, String> episodeOwners,
-  ) async {
+  Future<Map<String, PlaybackRecord>> getSharedVideoPlaybacks(Map<String, String> episodeOwners) async {
     const table = PlaybackRecordsSchema.table;
-    const audio = PlaybackRecord.audioEpisodePrefix;
+    const audio = PlaybackRecordHelper.audioEpisodePrefix;
     final result = <String, PlaybackRecord>{};
-    final ids = episodeOwners.keys
-        .where((id) => !id.startsWith(audio))
-        .toList();
+    final ids = episodeOwners.keys.where((id) => !id.startsWith(audio)).toList();
     // 旧音频记录可能只有主键带音频前缀，在选取最新一行之前排除。
     for (final batch in _idBatches(ids)) {
       final values = List.filled(batch.length, '(?, ?)').join(',');
@@ -2355,28 +1860,19 @@ SELECT p.* FROM (
 
   @override
   Future<PlaybackRecord?> getLatestPlaybackForWork(String workId) async {
-    final entity = _user.playbackRecords.findLatestByWork(
-      WorkId.trusted(workId),
-    );
+    final entity = _user.playbackRecords.findLatestByWork(WorkId.trusted(workId));
     return entity == null ? null : _mapPlayback(entity);
   }
 
   @override
   Future<void> deletePlaybackRecord(String recordId) async {
-    _user.playbackRecords.softDeleteActiveIds(
-      {recordId},
-      deletedAtMs: _nowMs(),
-      sourceDeviceId: sourceDeviceId,
-    );
+    _user.playbackRecords.softDeleteActiveIds({recordId}, deletedAtMs: _nowMs(), sourceDeviceId: sourceDeviceId);
   }
 
   @override
   Future<void> clearPlaybackHistory({String? workId}) async {
     if (workId == null) {
-      _user.playbackRecords.clearAll(
-        deletedAtMs: _nowMs(),
-        sourceDeviceId: sourceDeviceId,
-      );
+      _user.playbackRecords.clearAll(deletedAtMs: _nowMs(), sourceDeviceId: sourceDeviceId);
       return;
     }
     _requireSynchronousRelationEdit();
@@ -2395,10 +1891,9 @@ SELECT p.* FROM (
   }
 
   @override
-  Future<void> addIgnoredFolder(String sourceId, String relativePath) =>
-      _writeInOrder(() {
-        _writeIgnoredFolder(sourceId, relativePath, _nowMs());
-      });
+  Future<void> addIgnoredFolder(String sourceId, String relativePath) => _writeInOrder(() {
+    _writeIgnoredFolder(sourceId, relativePath, _nowMs());
+  });
 
   void _writeIgnoredFolder(String sourceId, String relativePath, int now) {
     final normalized = relativePath.trim().replaceAll('\\', '/');
@@ -2432,8 +1927,7 @@ ON CONFLICT(${IgnoredFoldersSchema.colId}) DO UPDATE SET
   }
 
   @override
-  Future<List<String>> getIgnoredFolders(String sourceId) =>
-      readCommitted(() => _readIgnoredFolders(sourceId));
+  Future<List<String>> getIgnoredFolders(String sourceId) => readCommitted(() => _readIgnoredFolders(sourceId));
 
   List<String> _readIgnoredFolders(String sourceId) {
     final rows = _lib.engine.selectRepeated(
@@ -2442,20 +1936,16 @@ ON CONFLICT(${IgnoredFoldersSchema.colId}) DO UPDATE SET
       'ORDER BY ${IgnoredFoldersSchema.colRelativePath};',
       [sourceId],
     );
-    return [
-      for (final row in rows)
-        row[IgnoredFoldersSchema.colRelativePath] as String,
-    ];
+    return [for (final row in rows) row[IgnoredFoldersSchema.colRelativePath] as String];
   }
 
   @override
-  Future<void> removeIgnoredFolder(String sourceId, String relativePath) =>
-      _writeInOrder(() {
-        final normalized = relativePath.trim().replaceAll('\\', '/');
-        if (normalized.isEmpty) return;
-        final now = _nowMs();
-        _writeLibrarySql(
-          '''
+  Future<void> removeIgnoredFolder(String sourceId, String relativePath) => _writeInOrder(() {
+    final normalized = relativePath.trim().replaceAll('\\', '/');
+    if (normalized.isEmpty) return;
+    final now = _nowMs();
+    _writeLibrarySql(
+      '''
 UPDATE ${IgnoredFoldersSchema.table}
 SET ${IgnoredFoldersSchema.colDeletedAtMs} = ?,
     ${IgnoredFoldersSchema.colUpdatedAtMs} = ?,
@@ -2464,46 +1954,20 @@ WHERE ${IgnoredFoldersSchema.colSourceId} = ?
   AND ${IgnoredFoldersSchema.colRelativePath} = ?
   AND ${IgnoredFoldersSchema.colDeletedAtMs} IS NULL;
 ''',
-          <Object?>[now, now, sourceDeviceId, sourceId, normalized],
-          const <String>{IgnoredFoldersSchema.table},
-        );
-      });
+      <Object?>[now, now, sourceDeviceId, sourceId, normalized],
+      const <String>{IgnoredFoldersSchema.table},
+    );
+  });
 
   @override
   Future<void> upsertSeriesGroup(SeriesGroup group) => _writeInOrder(() {
-    final existing = _lib.seriesGroups.findById(
-      SeriesGroupId.trusted(group.id),
-      includeDeleted: true,
-    );
+    final existing = _lib.seriesGroups.findById(SeriesGroupId.trusted(group.id), includeDeleted: true);
     final canonicalKey =
         existing?.canonicalKey ??
-        (group.tmdbCollectionId != null
-            ? 'tmdb_col:${group.tmdbCollectionId}'
-            : 'series:${group.id}');
+        (group.tmdbCollectionId != null ? 'tmdb_col:${group.tmdbCollectionId}' : 'series:${group.id}');
     _runAtomicLibraryWrite((exec) {
       exec(
-        '''
-INSERT INTO ${SeriesGroupsSchema.table} (
-  ${SeriesGroupsSchema.colId},
-  ${SeriesGroupsSchema.colCanonicalKey},
-  ${SeriesGroupsSchema.colTitle},
-  ${SeriesGroupsSchema.colTmdbCollectionId},
-  ${SeriesGroupsSchema.colRootFolderHint},
-  ${SeriesGroupsSchema.colCreatedAtMs},
-  ${SeriesGroupsSchema.colUpdatedAtMs},
-  ${SeriesGroupsSchema.colSourceDeviceId},
-  ${SeriesGroupsSchema.colDeletedAtMs}
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
-ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
-  ${SeriesGroupsSchema.colCanonicalKey} = excluded.${SeriesGroupsSchema.colCanonicalKey},
-  ${SeriesGroupsSchema.colTitle} = excluded.${SeriesGroupsSchema.colTitle},
-  ${SeriesGroupsSchema.colTmdbCollectionId} = excluded.${SeriesGroupsSchema.colTmdbCollectionId},
-  ${SeriesGroupsSchema.colRootFolderHint} = excluded.${SeriesGroupsSchema.colRootFolderHint},
-  ${SeriesGroupsSchema.colCreatedAtMs} = excluded.${SeriesGroupsSchema.colCreatedAtMs},
-  ${SeriesGroupsSchema.colUpdatedAtMs} = excluded.${SeriesGroupsSchema.colUpdatedAtMs},
-  ${SeriesGroupsSchema.colSourceDeviceId} = excluded.${SeriesGroupsSchema.colSourceDeviceId},
-  ${SeriesGroupsSchema.colDeletedAtMs} = NULL;
-''',
+        SeriesGroupsSchema.upsertSql,
         <Object?>[
           group.id,
           canonicalKey,
@@ -2513,6 +1977,7 @@ ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
           group.createdAt.toUtc().millisecondsSinceEpoch,
           group.updatedAt.toUtc().millisecondsSinceEpoch,
           sourceDeviceId,
+          null,
         ],
         const <String>{SeriesGroupsSchema.table},
       );
@@ -2520,17 +1985,14 @@ ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
   });
 
   @override
-  Future<SeriesGroup?> findSeriesGroupById(String seriesId) =>
-      readCommitted(() {
-        final rec = _lib.seriesGroups.findById(SeriesGroupId.trusted(seriesId));
-        return rec == null ? null : _mapSeriesGroup(rec);
-      });
+  Future<SeriesGroup?> findSeriesGroupById(String seriesId) => readCommitted(() {
+    final rec = _lib.seriesGroups.findById(SeriesGroupId.trusted(seriesId));
+    return rec == null ? null : _mapSeriesGroup(rec);
+  });
 
   @override
   Future<List<SeriesGroup>> getAllSeriesGroups() => readCommitted(() {
-    return <SeriesGroup>[
-      for (final rec in _lib.seriesGroups.listAll()) _mapSeriesGroup(rec),
-    ];
+    return <SeriesGroup>[for (final rec in _lib.seriesGroups.listAll()) _mapSeriesGroup(rec)];
   });
 
   @override
@@ -2565,9 +2027,7 @@ ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
     }
   }
 
-  Map<String, ArtworkNegativeCacheRecord> _loadLogoNegatives([
-    List<String>? ids,
-  ]) {
+  Map<String, ArtworkNegativeCacheRecord> _loadLogoNegatives([List<String>? ids]) {
     final out = <String, ArtworkNegativeCacheRecord>{};
     final batches = ids == null ? const [<String>[]] : _idBatches(ids);
     for (final batch in batches) {
@@ -2585,12 +2045,9 @@ ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
         out[workId] = ArtworkNegativeCacheRecord(
           workId: WorkId.trusted(workId),
           slot: ArtworkSlot.logo,
-          negativeUntilMs:
-              row[ArtworkNegativeCacheSchema.colNegativeUntilMs] as int? ?? 0,
-          probedSourceMask:
-              row[ArtworkNegativeCacheSchema.colProbedSourceMask] as int? ?? 0,
-          updatedAtMs:
-              row[ArtworkNegativeCacheSchema.colUpdatedAtMs] as int? ?? 0,
+          negativeUntilMs: row[ArtworkNegativeCacheSchema.colNegativeUntilMs] as int? ?? 0,
+          probedSourceMask: row[ArtworkNegativeCacheSchema.colProbedSourceMask] as int? ?? 0,
+          updatedAtMs: row[ArtworkNegativeCacheSchema.colUpdatedAtMs] as int? ?? 0,
         );
       }
     }
@@ -2611,9 +2068,7 @@ ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
 
   static String? _deriveWorkCanonicalKey(Work work) {
     if (work.tmdbId != null && work.tmdbMediaType != null) {
-      final season = work.tmdbMediaType == TmdbMediaType.movie
-          ? 0
-          : (work.matchedSeason ?? 1);
+      final season = work.tmdbMediaType == TmdbMediaType.movie ? 0 : (work.matchedSeason ?? 1);
       return 'tmdb:${work.tmdbMediaType!.name}:${work.tmdbId}:s$season';
     }
     if (work.bangumiId != null) {
@@ -2630,9 +2085,7 @@ ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
       location: rec.location,
       username: rec.username,
       updatedAtMs: rec.updatedAtMs,
-      createdAt: rec.createdAtMs > 0
-          ? DateTime.fromMillisecondsSinceEpoch(rec.createdAtMs)
-          : null,
+      createdAt: rec.createdAtMs > 0 ? DateTime.fromMillisecondsSinceEpoch(rec.createdAtMs) : null,
     );
   }
 
@@ -2682,15 +2135,10 @@ ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
     );
   }
 
-  static Work _mapWorkRow(
-    Map<String, Object?> row,
-    ArtworkNegativeCacheRecord? logoNeg,
-  ) {
+  static Work _mapWorkRow(Map<String, Object?> row, ArtworkNegativeCacheRecord? logoNeg) {
     final posterRef = _decodeArtworkRef(row[WorksSchema.colPosterRefJson]);
     final backdropRef = _decodeArtworkRef(row[WorksSchema.colBackdropRefJson]);
-    final portraitBackdropRef = _decodeArtworkRef(
-      row[WorksSchema.colPortraitBackdropRefJson],
-    );
+    final portraitBackdropRef = _decodeArtworkRef(row[WorksSchema.colPortraitBackdropRefJson]);
     final logoRef = _decodeArtworkRef(row[WorksSchema.colLogoRefJson]);
     final artworks = ArtworkRefCodec.unpackWorkArtworks(
       posterRef: posterRef,
@@ -2701,9 +2149,7 @@ ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
     return Work(
       id: row[WorksSchema.colId] as String,
       tmdbId: row[WorksSchema.colTmdbId] as int?,
-      tmdbMediaType: _parseOptionalMediaType(
-        row[WorksSchema.colTmdbMediaType] as String?,
-      ),
+      tmdbMediaType: _parseOptionalMediaType(row[WorksSchema.colTmdbMediaType] as String?),
       bangumiId: row[WorksSchema.colBangumiId] as int?,
       tvdbId: row[WorksSchema.colTvdbId] as int?,
       matchedSeason: row[WorksSchema.colMatchedSeason] as int?,
@@ -2730,9 +2176,7 @@ ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
           ? DateTime.fromMillisecondsSinceEpoch(logoNeg.negativeUntilMs)
           : null,
       logoNegativeMask: logoNeg?.probedSourceMask ?? 0,
-      scrapeStatus: _parseScrapeStatus(
-        row[WorksSchema.colScrapeStatus] as String?,
-      ),
+      scrapeStatus: _parseScrapeStatus(row[WorksSchema.colScrapeStatus] as String?),
       reviewReason: row[WorksSchema.colReviewReason] as String?,
       seriesId: row[WorksSchema.colSeriesId] as String?,
       seriesOrder: row[WorksSchema.colSeriesOrder] as int?,
@@ -2763,12 +2207,8 @@ ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
       seasonNumber: row[EpisodesSchema.colSeasonNumber] as int,
       episodeNumber: row[EpisodesSchema.colEpisodeNumber] as int?,
       episodeNumberEnd: row[EpisodesSchema.colEpisodeNumberEnd] as int?,
-      category: _parseEpisodeCategory(
-        row[EpisodesSchema.colCategory] as String?,
-      ),
-      extraType: _parseOptionalExtraKind(
-        row[EpisodesSchema.colExtraType] as String?,
-      ),
+      category: _parseEpisodeCategory(row[EpisodesSchema.colCategory] as String?),
+      extraType: _parseOptionalExtraKind(row[EpisodesSchema.colExtraType] as String?),
       title: row[EpisodesSchema.colTitle] as String?,
       overview: row[EpisodesSchema.colOverview] as String?,
       stillPath: row[EpisodesSchema.colStillPath] as String?,
@@ -2810,24 +2250,17 @@ ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
       remoteFileId: row[MediaVariantsSchema.colRemoteFileId] as String?,
       fileName: row[MediaVariantsSchema.colFileName] as String,
       fileSize: row[MediaVariantsSchema.colFileSize] as int? ?? 0,
-      assetKind: _parseAssetKind(
-        row[MediaVariantsSchema.colAssetKind] as String?,
-      ),
+      assetKind: _parseAssetKind(row[MediaVariantsSchema.colAssetKind] as String?),
       releaseGroup: row[MediaVariantsSchema.colReleaseGroup] as String?,
       subtitleGroup: row[MediaVariantsSchema.colSubtitleGroup] as String?,
       videoCodec: row[MediaVariantsSchema.colVideoCodec] as String?,
       bitDepth: row[MediaVariantsSchema.colBitDepth] as String?,
       resolution: row[MediaVariantsSchema.colResolution] as String?,
       audioCodec: row[MediaVariantsSchema.colAudioCodec] as String?,
-      externalSubtitles: _decodeStringList(
-        row[MediaVariantsSchema.colExternalSubtitlesJson],
-      ),
-      mappingLocked:
-          (row[MediaVariantsSchema.colMappingLocked] as int? ?? 0) != 0,
+      externalSubtitles: _decodeStringList(row[MediaVariantsSchema.colExternalSubtitlesJson]),
+      mappingLocked: (row[MediaVariantsSchema.colMappingLocked] as int? ?? 0) != 0,
       workLocked: (row[MediaVariantsSchema.colWorkLocked] as int? ?? 0) != 0,
-      assetScope: _parseScope(
-        row[MediaVariantsSchema.colAssetScope] as String?,
-      ),
+      assetScope: _parseScope(row[MediaVariantsSchema.colAssetScope] as String?),
       scopeLocked: (row[MediaVariantsSchema.colScopeLocked] as int? ?? 0) != 0,
     );
   }
@@ -2869,18 +2302,11 @@ ON CONFLICT(${SeriesGroupsSchema.colId}) DO UPDATE SET
       seasonNumber: row[PlaybackRecordsSchema.colSeasonNumber] as int? ?? 1,
       episodeNumber: row[PlaybackRecordsSchema.colEpisodeNumber] as int?,
       episodeTitle: row[PlaybackRecordsSchema.colEpisodeTitle] as String? ?? '',
-      sourceType: _parseMediaSourceKind(
-        row[PlaybackRecordsSchema.colSourceKind] as String?,
-      ),
-      playedAt: DateTime.fromMillisecondsSinceEpoch(
-        row[PlaybackRecordsSchema.colPlayedAtMs] as int? ?? 0,
-      ),
-      positionSeconds:
-          row[PlaybackRecordsSchema.colPositionSeconds] as int? ?? 0,
-      durationSeconds:
-          row[PlaybackRecordsSchema.colDurationSeconds] as int? ?? 0,
-      isCompleted:
-          (row[PlaybackRecordsSchema.colIsCompleted] as int? ?? 0) != 0,
+      sourceType: _parseMediaSourceKind(row[PlaybackRecordsSchema.colSourceKind] as String?),
+      playedAt: DateTime.fromMillisecondsSinceEpoch(row[PlaybackRecordsSchema.colPlayedAtMs] as int? ?? 0),
+      positionSeconds: row[PlaybackRecordsSchema.colPositionSeconds] as int? ?? 0,
+      durationSeconds: row[PlaybackRecordsSchema.colDurationSeconds] as int? ?? 0,
+      isCompleted: (row[PlaybackRecordsSchema.colIsCompleted] as int? ?? 0) != 0,
     );
   }
 

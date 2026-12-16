@@ -62,82 +62,40 @@ final class IgnoredFolderDao {
 
   /// 在事务内写入忽略目录规则。
   void upsertInTx(SqliteTransaction tx, IgnoredFolderRecord record) {
-    tx.execute(
-      '''
-INSERT INTO ${IgnoredFoldersSchema.table} (
-  ${IgnoredFoldersSchema.colId},
-  ${IgnoredFoldersSchema.colCanonicalKey},
-  ${IgnoredFoldersSchema.colSourceId},
-  ${IgnoredFoldersSchema.colRelativePath},
-  ${IgnoredFoldersSchema.colCreatedAtMs},
-  ${IgnoredFoldersSchema.colUpdatedAtMs},
-  ${IgnoredFoldersSchema.colSourceDeviceId},
-  ${IgnoredFoldersSchema.colDeletedAtMs}
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(${IgnoredFoldersSchema.colId}) DO UPDATE SET
-  ${IgnoredFoldersSchema.colCanonicalKey} = excluded.${IgnoredFoldersSchema.colCanonicalKey},
-  ${IgnoredFoldersSchema.colSourceId} = excluded.${IgnoredFoldersSchema.colSourceId},
-  ${IgnoredFoldersSchema.colRelativePath} = excluded.${IgnoredFoldersSchema.colRelativePath},
-  ${IgnoredFoldersSchema.colCreatedAtMs} = excluded.${IgnoredFoldersSchema.colCreatedAtMs},
-  ${IgnoredFoldersSchema.colUpdatedAtMs} = excluded.${IgnoredFoldersSchema.colUpdatedAtMs},
-  ${IgnoredFoldersSchema.colSourceDeviceId} = excluded.${IgnoredFoldersSchema.colSourceDeviceId},
-  ${IgnoredFoldersSchema.colDeletedAtMs} = excluded.${IgnoredFoldersSchema.colDeletedAtMs};
-''',
-      <Object?>[
-        record.id,
-        record.canonicalKey,
-        record.sourceId.value,
-        record.relativePath,
-        record.createdAtMs,
-        record.updatedAtMs,
-        record.sourceDeviceId,
-        record.deletedAtMs,
-      ],
-      _tables,
-    );
+    tx.execute(IgnoredFoldersSchema.upsertSql, <Object?>[
+      record.id,
+      record.canonicalKey,
+      record.sourceId.value,
+      record.relativePath,
+      record.createdAtMs,
+      record.updatedAtMs,
+      record.sourceDeviceId,
+      record.deletedAtMs,
+    ], _tables);
   }
 
   /// 批量读取全部忽略目录规则，供完整目录快照使用。
   List<IgnoredFolderRecord> listAll({bool includeDeleted = false}) {
-    final where = includeDeleted
-        ? ''
-        : ' WHERE ${IgnoredFoldersSchema.colDeletedAtMs} IS NULL';
-    final rows = _engine.select(
-      'SELECT * FROM ${IgnoredFoldersSchema.table}$where;',
-    );
+    final where = includeDeleted ? '' : ' WHERE ${IgnoredFoldersSchema.colDeletedAtMs} IS NULL';
+    final rows = _engine.select('SELECT * FROM ${IgnoredFoldersSchema.table}$where;');
     return [for (final row in rows) _mapRow(row)];
   }
 
   /// 查询指定媒体源下全部有效忽略目录。
-  List<IgnoredFolderRecord> listBySource(
-    SourceId sourceId, {
-    bool includeDeleted = false,
-  }) {
-    return _queryBySource(
-      _engine.select,
-      sourceId,
-      includeDeleted: includeDeleted,
-    );
+  List<IgnoredFolderRecord> listBySource(SourceId sourceId, {bool includeDeleted = false}) {
+    return _queryBySource(_engine.select, sourceId, includeDeleted: includeDeleted);
   }
 
   /// 响应式监听指定媒体源下的忽略目录列表。
-  Stream<List<IgnoredFolderRecord>> watchBySource(
-    SourceId sourceId, {
-    bool includeDeleted = false,
-  }) {
+  Stream<List<IgnoredFolderRecord>> watchBySource(SourceId sourceId, {bool includeDeleted = false}) {
     return _engine.watchQuery<List<IgnoredFolderRecord>>(
       tables: _tables,
-      query: (db) =>
-          _queryBySource(db.select, sourceId, includeDeleted: includeDeleted),
+      query: (db) => _queryBySource(db.select, sourceId, includeDeleted: includeDeleted),
     );
   }
 
   /// 软删除指定忽略目录规则。
-  void softDelete(
-    String id, {
-    required int deletedAtMs,
-    String sourceDeviceId = '',
-  }) {
+  void softDelete(String id, {required int deletedAtMs, String sourceDeviceId = ''}) {
     _engine.runTransaction((tx) {
       tx.execute(
         '''
@@ -158,9 +116,7 @@ WHERE ${IgnoredFoldersSchema.colId} = ?;
     SourceId sourceId, {
     required bool includeDeleted,
   }) {
-    final deletedClause = includeDeleted
-        ? ''
-        : ' AND ${IgnoredFoldersSchema.colDeletedAtMs} IS NULL';
+    final deletedClause = includeDeleted ? '' : ' AND ${IgnoredFoldersSchema.colDeletedAtMs} IS NULL';
     final rs = selectFn(
       'SELECT * FROM ${IgnoredFoldersSchema.table} '
       'WHERE ${IgnoredFoldersSchema.colSourceId} = ?$deletedClause '
@@ -174,14 +130,11 @@ WHERE ${IgnoredFoldersSchema.colId} = ?;
     return IgnoredFolderRecord(
       id: row[IgnoredFoldersSchema.colId] as String,
       canonicalKey: row[IgnoredFoldersSchema.colCanonicalKey] as String?,
-      sourceId: SourceId.trusted(
-        row[IgnoredFoldersSchema.colSourceId] as String,
-      ),
+      sourceId: SourceId.trusted(row[IgnoredFoldersSchema.colSourceId] as String),
       relativePath: row[IgnoredFoldersSchema.colRelativePath] as String,
       createdAtMs: row[IgnoredFoldersSchema.colCreatedAtMs] as int? ?? 0,
       updatedAtMs: row[IgnoredFoldersSchema.colUpdatedAtMs] as int? ?? 0,
-      sourceDeviceId:
-          row[IgnoredFoldersSchema.colSourceDeviceId] as String? ?? '',
+      sourceDeviceId: row[IgnoredFoldersSchema.colSourceDeviceId] as String? ?? '',
       deletedAtMs: row[IgnoredFoldersSchema.colDeletedAtMs] as int?,
     );
   }

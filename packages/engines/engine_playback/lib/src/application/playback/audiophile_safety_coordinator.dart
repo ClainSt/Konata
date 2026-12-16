@@ -15,9 +15,7 @@ import 'unified_playback_engine.dart';
 /// 单路播放会话的 150 ms S 型微淡入斜坡驱动器（到达终态立即停钟，零空闲 Ticker）。
 class AudiophileMicroFadeDriver {
   /// 创建微淡入斜坡驱动器。
-  AudiophileMicroFadeDriver({
-    this.stepInterval = const Duration(milliseconds: 25),
-  });
+  AudiophileMicroFadeDriver({this.stepInterval = const Duration(milliseconds: 25)});
 
   /// 斜坡离散步进周期（默认 25 ms，约 6 步走完 150 ms 后自动取消计时器）。
   final Duration stepInterval;
@@ -53,9 +51,7 @@ class AudiophileMicroFadeDriver {
       return;
     }
 
-    final stepMs = stepInterval.inMilliseconds <= 0
-        ? 25
-        : stepInterval.inMilliseconds;
+    final stepMs = stepInterval.inMilliseconds <= 0 ? 25 : stepInterval.inMilliseconds;
     final totalSteps = (durationMs / stepMs).ceil().clamp(1, 1000);
     client.setPropertyDouble('volume', 0.0);
     var currentStep = 0;
@@ -71,14 +67,8 @@ class AudiophileMicroFadeDriver {
         cancel();
         return;
       }
-      final gain = AudiophileSafetyPolicy.sCurveFadeGain(
-        elapsedMs: elapsedMs,
-        durationMs: durationMs,
-      );
-      client.setPropertyDouble(
-        'volume',
-        (targetVolume * gain).clamp(0.0, 100.0),
-      );
+      final gain = AudiophileSafetyPolicy.sCurveFadeGain(elapsedMs: elapsedMs, durationMs: durationMs);
+      client.setPropertyDouble('volume', (targetVolume * gain).clamp(0.0, 100.0));
     });
   }
 }
@@ -118,8 +108,7 @@ class _AttachedAudioSession {
   final int? Function()? sampleRateProvider;
   final List<String> Function()? upstreamDspFiltersProvider;
 
-  List<String> get upstreamDspFilters =>
-      upstreamDspFiltersProvider?.call() ?? const [];
+  List<String> get upstreamDspFilters => upstreamDspFiltersProvider?.call() ?? const [];
   final void Function(AudioSafetyChainPlan plan)? onPlanApplied;
 }
 
@@ -221,16 +210,14 @@ class AudiophileSafetyCoordinator {
   /// 注销已销毁或关闭的播放会话。
   void detachSession(Object owner) {
     final removed = _sessions.remove(owner);
-    if (removed != null &&
-        identical(removed.clientProvider(), _activePlanClient)) {
+    if (removed != null && identical(removed.clientProvider(), _activePlanClient)) {
       _activePlanClient = null;
       setBackendMeterVerified(false);
     }
     if (_sessions.isEmpty) {
       setBackendMeterVerified(false);
       _androidRouteBridge?.unbindRouteListeners(owner: this);
-      if ((_isAndroidOverride ?? Platform.isAndroid) &&
-          _androidRouteBridge != null) {
+      if ((_isAndroidOverride ?? Platform.isAndroid) && _androidRouteBridge != null) {
         unawaited(_requestAndroidRoute(enable: false));
       }
     }
@@ -247,28 +234,19 @@ class AudiophileSafetyCoordinator {
       }
       return AudioOutputRouteMode.sharedResampled;
     }
-    if ((_isAndroidOverride ?? Platform.isAndroid) &&
-        prefs.androidBitPerfectUsb) {
+    if ((_isAndroidOverride ?? Platform.isAndroid) && prefs.androidBitPerfectUsb) {
       return AudioOutputRouteMode.androidBitPerfectUsb;
     }
     return AudioOutputRouteMode.sharedResampled;
   }
 
   /// 仅编译当前偏好对应的音频安全链路计划（用于未起播时的状态预览或偏好同步）。
-  AudioSafetyChainPlan compilePlan(
-    AudiophileAudioPreferences prefs, {
-    List<String> upstreamDspFilters = const [],
-  }) {
+  AudioSafetyChainPlan compilePlan(AudiophileAudioPreferences prefs, {List<String> upstreamDspFilters = const []}) {
     final requestedMode = resolveRouteMode(prefs);
     // 偏好预览不能撤销或覆盖另一个活动会话的安全状态。
-    final safety =
-        requestedMode == _activePlan.routeMode &&
-            _activePlanClient != null &&
-            !_activePlanClient!.isDisposed
+    final safety = requestedMode == _activePlan.routeMode && _activePlanClient != null && !_activePlanClient!.isDisposed
         ? _deviceSafetyState
-        : AudioDeviceSafetyState(
-            deviceFingerprint: _deviceSafetyState.deviceFingerprint,
-          );
+        : AudioDeviceSafetyState(deviceFingerprint: _deviceSafetyState.deviceFingerprint);
     return AudiophileSafetyPolicy.buildPlan(
       requestedMode: requestedMode,
       safetyState: safety,
@@ -282,8 +260,7 @@ class AudiophileSafetyCoordinator {
     List<String> upstreamDspFilters,
   ) {
     final mode = resolveRouteMode(prefs);
-    if (!identical(client, _activePlanClient) ||
-        mode != _activePlan.routeMode) {
+    if (!identical(client, _activePlanClient) || mode != _activePlan.routeMode) {
       setBackendMeterVerified(false);
     }
     _activePlanClient = client;
@@ -295,10 +272,7 @@ class AudiophileSafetyCoordinator {
   }
 
   // 仅接受当前路由代数及最近一次请求的结果；旧请求不得重新解锁安全门。
-  Future<AndroidBitPerfectNegotiationResult?> _requestAndroidRoute({
-    required bool enable,
-    int? preferredSampleRateHz,
-  }) {
+  Future<AndroidBitPerfectNegotiationResult?> _requestAndroidRoute({required bool enable, int? preferredSampleRateHz}) {
     final bridge = _androidRouteBridge;
     if (bridge == null || _disposed) return Future.value(null);
     final revision = ++_androidRouteRevision;
@@ -306,10 +280,7 @@ class AudiophileSafetyCoordinator {
     final future = () async {
       AndroidBitPerfectNegotiationResult result;
       try {
-        result = await bridge.negotiateBitPerfectUsb(
-          enable: enable,
-          preferredSampleRateHz: preferredSampleRateHz,
-        );
+        result = await bridge.negotiateBitPerfectUsb(enable: enable, preferredSampleRateHz: preferredSampleRateHz);
       } catch (error) {
         result = AndroidBitPerfectNegotiationResult(
           supported: false,
@@ -317,9 +288,7 @@ class AudiophileSafetyCoordinator {
           detail: 'USB 路由调用失败：${error.runtimeType}',
         );
       }
-      if (_disposed ||
-          revision != _androidRouteRevision ||
-          epoch != _engine.audioOutputEpoch) {
+      if (_disposed || revision != _androidRouteRevision || epoch != _engine.audioOutputEpoch) {
         return null;
       }
       if (!result.operationSucceeded || (enable && !result.engaged)) {
@@ -335,24 +304,14 @@ class AudiophileSafetyCoordinator {
         );
         if (!enable || wasUnlocked) {
           // 撤销未确认或已解锁路由失效时，先静音暂停，禁止未知硬件路由继续满幅播放。
-          for (final entry in List<_AttachedAudioSession>.of(
-            _sessions.values,
-          )) {
+          for (final entry in List<_AttachedAudioSession>.of(_sessions.values)) {
             final client = entry.clientProvider();
             if (client != null && !client.isDisposed && client.isInitialized) {
               client.setPropertyFlag('mute', true);
               client.setPropertyDouble('volume', 0.0);
               client.setPropertyFlag('pause', true);
-              final plan = _commitActivePlan(
-                client,
-                entry.prefsProvider(),
-                entry.upstreamDspFilters,
-              );
-              MpvQualityProfile.applyAudiophileSafetyChain(
-                client,
-                plan: plan,
-                logStore: _logStore,
-              );
+              final plan = _commitActivePlan(client, entry.prefsProvider(), entry.upstreamDspFilters);
+              MpvQualityProfile.applyAudiophileSafetyChain(client, plan: plan, logStore: _logStore);
               entry.onPlanApplied?.call(plan);
               entry.onTransientMuteAndPause('android_usb_route_unconfirmed');
             }
@@ -376,27 +335,18 @@ class AudiophileSafetyCoordinator {
       return compilePlan(prefs, upstreamDspFilters: upstreamDspFilters);
     }
     final plan = _commitActivePlan(client, prefs, upstreamDspFilters);
-    MpvQualityProfile.applyAudiophileSafetyChain(
-      client,
-      plan: plan,
-      logStore: _logStore,
-    );
+    MpvQualityProfile.applyAudiophileSafetyChain(client, plan: plan, logStore: _logStore);
     final bridge = androidRouteBridge;
     if ((_isAndroidOverride ?? Platform.isAndroid) && bridge != null) {
       unawaited(
-        _requestAndroidRoute(
-          preferredSampleRateHz: preferredSampleRateHz ?? 48000,
-          enable: prefs.androidBitPerfectUsb,
-        ),
+        _requestAndroidRoute(preferredSampleRateHz: preferredSampleRateHz ?? 48000, enable: prefs.androidBitPerfectUsb),
       );
     }
     return plan;
   }
 
   /// 对所有已挂载的活跃音视频会话重编译并热更新发烧音频安全链路。
-  Future<AudioSafetyChainPlan> reapplyAll(
-    AudiophileAudioPreferences fallbackPrefs,
-  ) async {
+  Future<AudioSafetyChainPlan> reapplyAll(AudiophileAudioPreferences fallbackPrefs) async {
     _engine.advanceAudioOutputRoute();
     AudioSafetyChainPlan latestPlan = compilePlan(fallbackPrefs);
     var hasLiveClient = false;
@@ -413,9 +363,7 @@ class AudiophileSafetyCoordinator {
         );
         entry.onPlanApplied?.call(latestPlan);
       } else {
-        entry.onPlanApplied?.call(
-          compilePlan(prefs, upstreamDspFilters: entry.upstreamDspFilters),
-        );
+        entry.onPlanApplied?.call(compilePlan(prefs, upstreamDspFilters: entry.upstreamDspFilters));
       }
     }
     if (!hasLiveClient) {
@@ -429,9 +377,7 @@ class AudiophileSafetyCoordinator {
       '音频安全链路热更新完成：routeEpoch=${_engine.audioOutputEpoch} stage=${_engine.activeStage.name} mode=${latestPlan.routeMode.name}',
     );
     final bridge = androidRouteBridge;
-    if (!hasLiveClient &&
-        (_isAndroidOverride ?? Platform.isAndroid) &&
-        bridge != null) {
+    if (!hasLiveClient && (_isAndroidOverride ?? Platform.isAndroid) && bridge != null) {
       // 已登记的控制器可能仍在等待解码实例，不能以登记数量代替活动路由。
       await _requestAndroidRoute(enable: false);
     } else if ((_isAndroidOverride ?? Platform.isAndroid) && bridge != null) {
@@ -445,16 +391,9 @@ class AudiophileSafetyCoordinator {
   /// 外设拔出（Android `BECOMING_NOISY`/`onAudioDevicesRemoved` 或 Windows 设备消失）时，
   /// 对所有活跃音视频会话执行零延迟瞬态静音与暂停防爆音，复位当次满幅确认并推进音频路由代数。
   void handleExternalDeviceRemoved(String reason) {
-    _deviceSafetyState = _deviceSafetyState.onDeviceChanged(
-      'unplugged:$reason',
-      nextBackendMeterVerified: false,
-    );
+    _deviceSafetyState = _deviceSafetyState.onDeviceChanged('unplugged:$reason', nextBackendMeterVerified: false);
     _engine.advanceAudioOutputRoute();
-    PlaybackLogHelper.record(
-      _logStore,
-      'AUDIO-SAFETY',
-      '检测到音频输出外设拔出（$reason），执行瞬态静音、复位安全门锁并暂停防爆音',
-    );
+    PlaybackLogHelper.record(_logStore, 'AUDIO-SAFETY', '检测到音频输出外设拔出（$reason），执行瞬态静音、复位安全门锁并暂停防爆音');
     for (final entry in List<_AttachedAudioSession>.of(_sessions.values)) {
       final client = entry.clientProvider();
       if (client != null && !client.isDisposed && client.isInitialized) {
@@ -475,21 +414,14 @@ class AudiophileSafetyCoordinator {
   }
 
   /// 新外设接入或输出设备切换时，强制复位安全衰减门锁（重新启用 `-12 dBFS` 上限）并推进路由代数。
-  void handleExternalDeviceChanged(
-    String deviceFingerprint, {
-    bool? isBackendMeterVerified,
-  }) {
+  void handleExternalDeviceChanged(String deviceFingerprint, {bool? isBackendMeterVerified}) {
     final nextState = _deviceSafetyState.onDeviceChanged(
       deviceFingerprint,
       nextBackendMeterVerified: isBackendMeterVerified,
     );
     _deviceSafetyState = nextState;
     _engine.advanceAudioOutputRoute();
-    PlaybackLogHelper.record(
-      _logStore,
-      'AUDIO-SAFETY',
-      '检测到音频外设变更（${nextState.deviceFingerprint}），已复位安全衰减门锁并重新下发安全链路',
-    );
+    PlaybackLogHelper.record(_logStore, 'AUDIO-SAFETY', '检测到音频外设变更（${nextState.deviceFingerprint}），已复位安全衰减门锁并重新下发安全链路');
     for (final entry in List<_AttachedAudioSession>.of(_sessions.values)) {
       final client = entry.clientProvider();
       if (client != null && !client.isDisposed && client.isInitialized) {
@@ -506,10 +438,7 @@ class AudiophileSafetyCoordinator {
   }
 
   /// Windows 端接收 `libmpv` `audio-device-list` 与 `audio-device` 变更，实现跨音视频热插拔防爆音。
-  void handleWindowsAudioDevicesChanged({
-    required List<MpvAudioDevice> devices,
-    String? currentAudioDevice,
-  }) {
+  void handleWindowsAudioDevicesChanged({required List<MpvAudioDevice> devices, String? currentAudioDevice}) {
     if (!(_isWindowsOverride ?? Platform.isWindows)) return;
     final physicalNames = <String>{
       for (final d in devices)
@@ -518,9 +447,7 @@ class AudiophileSafetyCoordinator {
     final prevKnown = Set<String>.of(_knownWindowsDeviceNames);
     final prevActive = _activeWindowsDeviceName;
     final normalizedActive =
-        (currentAudioDevice != null &&
-            currentAudioDevice.isNotEmpty &&
-            currentAudioDevice != 'auto')
+        (currentAudioDevice != null && currentAudioDevice.isNotEmpty && currentAudioDevice != 'auto')
         ? currentAudioDevice
         : (physicalNames.isNotEmpty ? physicalNames.first : null);
 
@@ -535,13 +462,8 @@ class AudiophileSafetyCoordinator {
 
     final removedDevices = prevKnown.difference(physicalNames);
     final addedDevices = physicalNames.difference(prevKnown);
-    final activeRemoved =
-        prevActive != null &&
-        prevActive != 'auto' &&
-        removedDevices.contains(prevActive);
-    final anyRemovedWhileAuto =
-        (prevActive == null || prevActive == 'auto') &&
-        removedDevices.isNotEmpty;
+    final activeRemoved = prevActive != null && prevActive != 'auto' && removedDevices.contains(prevActive);
+    final anyRemovedWhileAuto = (prevActive == null || prevActive == 'auto') && removedDevices.isNotEmpty;
 
     _knownWindowsDeviceNames
       ..clear()
@@ -549,12 +471,9 @@ class AudiophileSafetyCoordinator {
     _activeWindowsDeviceName = normalizedActive;
 
     if (activeRemoved || anyRemovedWhileAuto) {
-      handleExternalDeviceRemoved(
-        'windows_device_removed:${removedDevices.join(",")}',
-      );
+      handleExternalDeviceRemoved('windows_device_removed:${removedDevices.join(",")}');
     }
-    if (addedDevices.isNotEmpty ||
-        (normalizedActive != null && normalizedActive != prevActive)) {
+    if (addedDevices.isNotEmpty || (normalizedActive != null && normalizedActive != prevActive)) {
       final fingerprint = normalizedActive ?? addedDevices.first;
       handleExternalDeviceChanged('win:$fingerprint');
     }
@@ -563,8 +482,7 @@ class AudiophileSafetyCoordinator {
   /// 更新当前外设的物理硬件电平仪实证状态（供硬件标定或真机实测门禁注入）。
   void setBackendMeterVerified(bool verified, {String? deviceFingerprint}) {
     _deviceSafetyState = AudioDeviceSafetyState(
-      deviceFingerprint:
-          deviceFingerprint ?? _deviceSafetyState.deviceFingerprint,
+      deviceFingerprint: deviceFingerprint ?? _deviceSafetyState.deviceFingerprint,
       isBackendMeterVerified: verified,
       sessionFullScaleUnlocked: false,
     );
@@ -575,9 +493,7 @@ class AudiophileSafetyCoordinator {
   ///
   /// 仅当硬件直通路由处于真实开启且底层驱动/系统混音器校验通过时，才允许进入二次满幅确认流程；
   /// 重新插拔或切换设备后仍自动重置安全门锁，防止切回普通耳机时爆音。
-  Future<HardwareRouteVerificationResult> verifyActiveHardwareRoute(
-    AudiophileAudioPreferences prefs,
-  ) async {
+  Future<HardwareRouteVerificationResult> verifyActiveHardwareRoute(AudiophileAudioPreferences prefs) async {
     if ((_isWindowsOverride ?? Platform.isWindows)) {
       if (!prefs.qualityConfig.exclusiveAudioOutput) {
         return HardwareRouteVerificationResult(
@@ -590,9 +506,7 @@ class AudiophileSafetyCoordinator {
       LibMpvClient? activeClient;
       for (final entry in _sessions.values) {
         final candidate = entry.clientProvider();
-        if (candidate != null &&
-            !candidate.isDisposed &&
-            candidate.isInitialized) {
+        if (candidate != null && !candidate.isDisposed && candidate.isInitialized) {
           activeClient = candidate;
           break;
         }
@@ -600,8 +514,7 @@ class AudiophileSafetyCoordinator {
 
       if (activeClient != null) {
         final exclusiveFlag = activeClient.getPropertyFlag('audio-exclusive');
-        final currentAo = (activeClient.getPropertyString('current-ao') ?? '')
-            .toLowerCase();
+        final currentAo = (activeClient.getPropertyString('current-ao') ?? '').toLowerCase();
         if (exclusiveFlag != true || currentAo != 'wasapi') {
           setBackendMeterVerified(false);
           return HardwareRouteVerificationResult(
@@ -610,8 +523,7 @@ class AudiophileSafetyCoordinator {
             detail: '当前播放会话未运行在 WASAPI 独占后端（ao=$currentAo），已维持 -12 dBFS 安全上限。',
           );
         }
-        final activeDevice =
-            (activeClient.getPropertyString('audio-device') ?? '').trim();
+        final activeDevice = (activeClient.getPropertyString('audio-device') ?? '').trim();
         final fingerprint = activeDevice.isNotEmpty && activeDevice != 'auto'
             ? 'win:$activeDevice'
             : 'win:wasapi-exclusive';
@@ -683,9 +595,7 @@ class AudiophileSafetyCoordinator {
           detail: res.detail.isNotEmpty ? res.detail : '系统未确认 USB 直通协商成功',
         );
       }
-      final devName = res.deviceName.trim().isNotEmpty
-          ? res.deviceName.trim()
-          : 'usb-dac';
+      final devName = res.deviceName.trim().isNotEmpty ? res.deviceName.trim() : 'usb-dac';
       final fingerprint = 'android-usb:$devName';
       return _meterResultForRoute(fingerprint);
     }
@@ -698,30 +608,22 @@ class AudiophileSafetyCoordinator {
   }
 
   HardwareRouteVerificationResult _meterResultForRoute(String fingerprint) {
-    final verified =
-        _deviceSafetyState.isBackendMeterVerified &&
-        _deviceSafetyState.deviceFingerprint == fingerprint;
+    final verified = _deviceSafetyState.isBackendMeterVerified && _deviceSafetyState.deviceFingerprint == fingerprint;
     setBackendMeterVerified(verified, deviceFingerprint: fingerprint);
     return HardwareRouteVerificationResult(
       verified: verified,
       deviceFingerprint: fingerprint,
-      detail: verified
-          ? '当前输出路由已有独立电平核验，可再次确认满幅输出。'
-          : '已确认系统路由；缺少当前设备的物理电平核验，保留 -12 dBFS 安全上限。',
+      detail: verified ? '当前输出路由已有独立电平核验，可再次确认满幅输出。' : '已确认系统路由；缺少当前设备的物理电平核验，保留 -12 dBFS 安全上限。',
     );
   }
 
   /// 当次会话二次确认解锁满幅输出（未获物理硬件电平仪实证的后端强制拒绝并返回 `false`）。
-  Future<bool> confirmSessionFullScaleUnlock(
-    AudiophileAudioPreferences fallbackPrefs,
-  ) async {
+  Future<bool> confirmSessionFullScaleUnlock(AudiophileAudioPreferences fallbackPrefs) async {
     final client = _activePlanClient;
     if (client == null ||
         client.isDisposed ||
         !client.isInitialized ||
-        !_sessions.values.any(
-          (entry) => identical(entry.clientProvider(), client),
-        )) {
+        !_sessions.values.any((entry) => identical(entry.clientProvider(), client))) {
       setBackendMeterVerified(false);
       return false;
     }
@@ -737,11 +639,7 @@ class AudiophileSafetyCoordinator {
       _onRevisionChanged?.call();
       return false;
     }
-    PlaybackLogHelper.record(
-      _logStore,
-      'AUDIO-SAFETY',
-      '用户已在当次会话二次确认解锁外设 ${after.deviceFingerprint} 的满幅直通输出',
-    );
+    PlaybackLogHelper.record(_logStore, 'AUDIO-SAFETY', '用户已在当次会话二次确认解锁外设 ${after.deviceFingerprint} 的满幅直通输出');
     await reapplyAll(fallbackPrefs);
     if (_isAndroidOverride ?? Platform.isAndroid) {
       await _pendingAndroidRoute;

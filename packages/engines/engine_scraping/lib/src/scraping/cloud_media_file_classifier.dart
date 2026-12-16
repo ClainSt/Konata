@@ -1,21 +1,9 @@
+import 'package:engine_sources/engine_sources.dart' show SourcePathRules;
 import 'package:konata_contracts/konata_contracts.dart';
 
 /// 扫描器与重整校准共用的保守文件名/目录分类器；
 /// 外部刮削源 ID 为可选项，始终以本地媒体语义判定为先。
 abstract final class CloudMediaFileClassifier {
-  static final _supplementaryDirectory = RegExp(
-    r'^(?:sp|sps|special|specials|extra|extras|bonus|nc|ncop|nced|pv|cm|'
-    r'menu|menus|music|music[\s._-]*videos?|mvs?|samples?|(?:eizou[\s._-]+)?tokuten|creditless|textless|interviews?|events?|making|'
-    r'trailers?|previews?|promos?|promotion|tv[\s._-]*spots?|tvcm|bdcm|'
-    r'effects?|fan[\s._-]*disc|fandisc|privilege[\s._-]*dis[ck]|.*pvd.*|reviews?|'
-    r'logo|logos|voices?|cds|ost|soundtrack|gallery|artwork|特典|映像特典|'
-    r'特典映像|花絮|幕后|访谈|预告|預告|宣传|聲優|声优|'
-    r'tv[\s._-]*スポット|プロモーション映像|(?:ミュージック|ミコージック)[・·\s._-]*クリップ|'
-    r'劇場アナウンス|アナウンス|ピクチャードラマ|スペシャル映像|'
-    r'(?:op|ed)(?:[\s._&-]*(?:op|ed))*)$',
-    caseSensitive: false,
-  );
-
   static final _preview = RegExp(
     r'予告|預告|预告|(^|[^a-z])(trailer|teaser|preview|forecast)(?=[^a-z]|$)',
     caseSensitive: false,
@@ -97,8 +85,7 @@ abstract final class CloudMediaFileClassifier {
     caseSensitive: false,
   );
 
-  static final String _videoExtensionSuffix =
-      KonataMediaExtensions.videoExtensionSuffixPattern;
+  static final String _videoExtensionSuffix = KonataMediaExtensions.videoExtensionSuffixPattern;
 
   static final RegExp _trailingSpacedVideoExtension = RegExp(
     r'\s+('
@@ -135,15 +122,9 @@ abstract final class CloudMediaFileClassifier {
 
   static final _crc32Bracket = RegExp(r'[\[(（【［]\s*[0-9a-fA-F]{8}\s*[\])）】］]');
 
-  static final _frameRateMarker = RegExp(
-    r'(?<![a-z0-9.])\d+(?:\.\d+)?\s*fps(?![a-z0-9])',
-    caseSensitive: false,
-  );
+  static final _frameRateMarker = RegExp(r'(?<![a-z0-9.])\d+(?:\.\d+)?\s*fps(?![a-z0-9])', caseSensitive: false);
 
-  static final _standaloneResolution = RegExp(
-    r'(?<![a-z0-9])\d{3,4}x\d{3,4}[pi]?(?![a-z0-9])',
-    caseSensitive: false,
-  );
+  static final _standaloneResolution = RegExp(r'(?<![a-z0-9])\d{3,4}x\d{3,4}[pi]?(?![a-z0-9])', caseSensitive: false);
 
   static final _bracketBlock = RegExp(r'[\[(（【［]([^\]\)）】］]*)[\])）】］]');
 
@@ -177,9 +158,7 @@ abstract final class CloudMediaFileClassifier {
   /// 编码技术规格括号（分辨率/编码/位深/音轨）及帧率标签。
   /// 避免编码参数干扰正片集号与特典识别。
   static String stripTechnicalNoise(String name) {
-    var result = name
-        .replaceAll(_crc32Bracket, ' ')
-        .replaceAll(_frameRateMarker, ' ');
+    var result = name.replaceAll(_crc32Bracket, ' ').replaceAll(_frameRateMarker, ' ');
     result = result.replaceAllMapped(_bracketBlock, (match) {
       final inner = match.group(1)!.trim();
       if (inner.isEmpty || _isTechnicalBracketContent(inner)) {
@@ -188,25 +167,17 @@ abstract final class CloudMediaFileClassifier {
       return match.group(0)!;
     });
     result = result.replaceAll(_standaloneResolution, ' ');
-    return result
-        .replaceAll(_reHot1, ' ')
-        .replaceAllMapped(_trailingSpacedVideoExtension, (m) => m.group(1)!)
-        .trim();
+    return result.replaceAll(_reHot1, ' ').replaceAllMapped(_trailingSpacedVideoExtension, (m) => m.group(1)!).trim();
   }
 
   static bool _isTechnicalBracketContent(String content) {
     final normalized = _normalizeName(content).trim();
     if (normalized.isEmpty) return true;
-    final rawTokens = normalized
-        .split(_reHot2)
-        .where((t) => t.isNotEmpty)
-        .toList(growable: false);
+    final rawTokens = normalized.split(_reHot2).where((t) => t.isNotEmpty).toList(growable: false);
     if (rawTokens.isEmpty) return false;
     var hasCoreTech = false;
     for (final token in rawTokens) {
-      final parts = token.contains('-')
-          ? token.split('-').where((p) => p.isNotEmpty)
-          : <String>[token];
+      final parts = token.contains('-') ? token.split('-').where((p) => p.isNotEmpty) : <String>[token];
       for (final part in parts) {
         if (_coreTechToken.hasMatch(part)) {
           hasCoreTech = true;
@@ -298,12 +269,10 @@ abstract final class CloudMediaFileClassifier {
   );
 
   /// 判断已剥离技术噪音的 [cleanName] 是否包含严格的独立 `OP/ED` 特典词元。
-  static bool isOpEdExtraClean(String cleanName) =>
-      _opEdExtra.hasMatch(cleanName);
+  static bool isOpEdExtraClean(String cleanName) => _opEdExtra.hasMatch(cleanName);
 
   /// 判断 [name] 是否包含严格的独立 `OP/ED` 特典词元（校验字母数字边界）。
-  static bool isOpEdExtra(String name) =>
-      _opEdExtra.hasMatch(stripTechnicalNoise(name));
+  static bool isOpEdExtra(String name) => _opEdExtra.hasMatch(stripTechnicalNoise(name));
 
   /// 判断视频是否携带强特典标记（如无字幕主题曲、预告、宣传片、菜单、预览及特典目录），
   /// 以区分仅带弱备注标识（如特别篇、总集篇）的正片文件。
@@ -324,15 +293,12 @@ abstract final class CloudMediaFileClassifier {
   /// 对已剥离技术噪音的 [cleanName] 执行预告词判定，避免重复剥离。
   static bool isPreviewClean(String cleanName) => _preview.hasMatch(cleanName);
 
-  static bool isPreview(String name) =>
-      _preview.hasMatch(stripTechnicalNoise(name));
+  static bool isPreview(String name) => _preview.hasMatch(stripTechnicalNoise(name));
 
   /// 对已剥离技术噪音的 [cleanName] 执行无字幕主题曲判定，避免重复剥离。
-  static bool isNoCreditClean(String cleanName) =>
-      _noCredit.hasMatch(cleanName);
+  static bool isNoCreditClean(String cleanName) => _noCredit.hasMatch(cleanName);
 
-  static bool isNoCredit(String name) =>
-      _noCredit.hasMatch(stripTechnicalNoise(name));
+  static bool isNoCredit(String name) => _noCredit.hasMatch(stripTechnicalNoise(name));
 
   /// 在调用方已验证目录非特典目录且 `isPreviewClean`/`isNoCreditClean`/`isOpEdExtraClean` 均为假时，
   /// 检查剩余附属内容特征（与 [isClearlySupplementary] 在该分支下语义完全等价）。
@@ -370,7 +336,7 @@ abstract final class CloudMediaFileClassifier {
         .split('/')
         .map((segment) => segment.trim())
         .where((segment) => segment.isNotEmpty);
-    return segments.any(_supplementaryDirectory.hasMatch);
+    return segments.any(SourcePathRules.matchesSupplementaryDirectory);
   }
 
   /// 判断作品根目录之下的相对子目录路径是否属于特典目录；
@@ -383,8 +349,7 @@ abstract final class CloudMediaFileClassifier {
         .map((segment) => segment.trim())
         .where((segment) => segment.isNotEmpty)
         .any((s) {
-          if (_supplementaryDirectory.hasMatch(s) ||
-              isExtraVideoDirectoryName(s)) {
+          if (SourcePathRules.matchesSupplementaryDirectory(s) || isExtraVideoDirectoryName(s)) {
             return true;
           }
           // 兼容全方括号发布子目录以 `[Extra]`、`[SP Live]`、`[Bonus]` 等特典标签收尾的命名。
@@ -400,9 +365,7 @@ abstract final class CloudMediaFileClassifier {
         });
   }
 
-  static final _trailingExtraBracket = RegExp(
-    r'[\[(（【]([^\[\]()（）【】]+)[\])）】]\s*$',
-  );
+  static final _trailingExtraBracket = RegExp(r'[\[(（【]([^\[\]()（）【】]+)[\])）】]\s*$');
 
   /// 特典视频目录核心词：目录名去除组名/卷号括号后，全部词元均为核心词或修饰词且至少含一个核心词时判定为特典目录。
   static final _extraDirCoreToken = RegExp(
@@ -425,13 +388,9 @@ abstract final class CloudMediaFileClassifier {
   );
 
   /// 允许以「作品名 + 特典词」形式收尾的强特典词（仅用于作品根目录之下的子目录）。
-  static final _extraDirTailToken = RegExp(
-    r'^(?:特典|映像特典|特典映像|extras|specials|sps|bonus)$',
-  );
+  static final _extraDirTailToken = RegExp(r'^(?:特典|映像特典|特典映像|extras|specials|sps|bonus)$');
 
-  static final _extraDirEdgeBracket = RegExp(
-    r'^\s*[\[【][^\]】]*[\]】]\s*|\s*[\[(（【][^\])）】]*[\])）】]\s*$',
-  );
+  static final _extraDirEdgeBracket = RegExp(r'^\s*[\[【][^\]】]*[\]】]\s*|\s*[\[(（【][^\])）】]*[\])）】]\s*$');
 
   static List<String> _extraDirTokens(String segment) {
     var s = segment.trim();
@@ -440,12 +399,12 @@ abstract final class CloudMediaFileClassifier {
       if (next == s || next.isEmpty) break;
       s = next;
     }
-    return s
-        .toLowerCase()
-        .split(_reHot3)
-        .where((t) => t.isNotEmpty)
-        .toList(growable: false);
+    return s.toLowerCase().split(_reHot3).where((t) => t.isNotEmpty).toList(growable: false);
   }
+
+  /// 刮削额外按特典词元识别 NC Ver、BD Menu 等子目录。
+  static bool isSupplementarySegment(String name) =>
+      SourcePathRules.isSupplementarySegment(name, matchesExtra: isExtraVideoDirectoryName);
 
   /// 依据词元判断单个目录段是否为特典视频目录（如 `NC Ver`、`BD Menu`、`PV&CM`、`Creditless OPEDs`、`Bonus DVD`）。
   static bool isExtraVideoDirectoryName(String segment) {
@@ -472,8 +431,7 @@ abstract final class CloudMediaFileClassifier {
   }) {
     if (kind != 'video') return 'metadata';
     if (isClearlySupplementary(directory, name)) return 'extra';
-    if ((videoCount ?? 0) > 1 &&
-        contextualJapanBdExtra.hasMatch(stripTechnicalNoise(name))) {
+    if ((videoCount ?? 0) > 1 && contextualJapanBdExtra.hasMatch(stripTechnicalNoise(name))) {
       return 'extra';
     }
 
@@ -487,12 +445,7 @@ abstract final class CloudMediaFileClassifier {
     if (_reHot4.hasMatch(name)) {
       return 'episode';
     }
-    if (_isYearVariantFeature(
-      directory,
-      name,
-      videoCount,
-      numberedVideoCount,
-    )) {
+    if (_isYearVariantFeature(directory, name, videoCount, numberedVideoCount)) {
       return 'episode';
     }
     if ((videoCount ?? 0) == 1 || unresolvedUnnumberedVideoCount == 1) {
@@ -501,11 +454,7 @@ abstract final class CloudMediaFileClassifier {
     return 'review';
   }
 
-  static bool _looksLikeTitleNumber(
-    String directory,
-    String name,
-    int episodeNumber,
-  ) {
+  static bool _looksLikeTitleNumber(String directory, String name, int episodeNumber) {
     final meaningfulDirectory = directory
         .replaceAll('\\', '/')
         .split('/')
@@ -546,26 +495,18 @@ abstract final class CloudMediaFileClassifier {
   /// 仅当产生起始集号的那个记号后紧跟 `-`、`~`、`～`、`&`、`＆` 加结束集
   /// （结束集可带 `E`/`EP` 前缀）时才给出结束集，且要求结束集大于起始集、跨度不超过
   /// [maxEpisodeRangeSpan] 集；带特典标识的文件名不给出结束集。该结束集只对正片槽位有意义。
-  static ({int? start, int? end}) episodeSpanFromNameInDirectory(
-    String directory,
-    String name,
-  ) =>
+  static ({int? start, int? end}) episodeSpanFromNameInDirectory(String directory, String name) =>
       episodeSpanFromCleanNameInDirectory(directory, stripTechnicalNoise(name));
 
   /// 对已剥离技术噪音的文件名执行目录级集号区间解析，避免热路径重复调用 [stripTechnicalNoise]。
-  static ({int? start, int? end}) episodeSpanFromCleanNameInDirectory(
-    String directory,
-    String cleanName,
-  ) {
+  static ({int? start, int? end}) episodeSpanFromCleanNameInDirectory(String directory, String cleanName) {
     final parsed = _parseEpisode(cleanName, alreadyClean: true);
     if (parsed == null) return (start: null, end: null);
     if (!_hasExplicitEpisodeMarker(cleanName, alreadyClean: true) &&
         _looksLikeTitleNumber(directory, cleanName, parsed.start)) {
       return (start: null, end: null);
     }
-    final end = parsed.end == null || _rangeExtraHint.hasMatch(cleanName)
-        ? null
-        : parsed.end;
+    final end = parsed.end == null || _rangeExtraHint.hasMatch(cleanName) ? null : parsed.end;
     return (start: parsed.start, end: end);
   }
 
@@ -573,9 +514,7 @@ abstract final class CloudMediaFileClassifier {
   static ({int? start, int? end}) episodeSpanFromName(String name) {
     final parsed = _parseEpisode(name);
     if (parsed == null) return (start: null, end: null);
-    final end = parsed.end == null || _rangeExtraHint.hasMatch(name)
-        ? null
-        : parsed.end;
+    final end = parsed.end == null || _rangeExtraHint.hasMatch(name) ? null : parsed.end;
     return (start: parsed.start, end: end);
   }
 
@@ -620,12 +559,7 @@ abstract final class CloudMediaFileClassifier {
   }
 
   /// 从 [text] 的 [position] 起读取紧邻的区间结束集号。
-  static int? _rangeEndAfter(
-    String text,
-    int position,
-    int start, {
-    bool allowBareE = false,
-  }) {
+  static int? _rangeEndAfter(String text, int position, int start, {bool allowBareE = false}) {
     final tail = text.substring(position);
     var match = _rangeTailRegex.firstMatch(tail);
     if (match == null && allowBareE) {
@@ -687,13 +621,8 @@ abstract final class CloudMediaFileClassifier {
 
   /// 即使作品标题本身含有相同数字，显式集号标识依然具有最高权威性；
   /// 标题数字抑制策略仅作用于宽松兜底数字提取路径。
-  static bool _hasExplicitEpisodeMarker(
-    String name, {
-    bool alreadyClean = false,
-  }) {
-    final searchable = _withoutSeasonAndPartMarkers(
-      _normalizeName(alreadyClean ? name : stripTechnicalNoise(name)),
-    );
+  static bool _hasExplicitEpisodeMarker(String name, {bool alreadyClean = false}) {
+    final searchable = _withoutSeasonAndPartMarkers(_normalizeName(alreadyClean ? name : stripTechnicalNoise(name)));
     if (_reHot8.hasMatch(searchable)) {
       return true;
     }
@@ -730,54 +659,30 @@ abstract final class CloudMediaFileClassifier {
   static int? episodeNumberFromName(String name) => _parseEpisode(name)?.start;
 
   /// 解析起始集号及紧邻其后的区间结束集号；起始集号的判定顺序与历史行为完全一致。
-  static ({int start, int? end})? _parseEpisode(
-    String name, {
-    bool alreadyClean = false,
-  }) {
-    final normalized = _normalizeName(
-      alreadyClean ? name : stripTechnicalNoise(name),
-    );
-    final normalizedStem = normalized.replaceFirst(
-      KonataMediaExtensions.trailingVideoExtensionRegex,
-      '',
-    );
+  static ({int start, int? end})? _parseEpisode(String name, {bool alreadyClean = false}) {
+    final normalized = _normalizeName(alreadyClean ? name : stripTechnicalNoise(name));
+    final normalizedStem = normalized.replaceFirst(KonataMediaExtensions.trailingVideoExtensionRegex, '');
     if (_reHot15.hasMatch(normalizedStem)) {
       return null;
     }
-    final searchable = _withoutSeasonAndPartMarkers(
-      normalized,
-    ).replaceAll(_reHot16, ' ');
+    final searchable = _withoutSeasonAndPartMarkers(normalized).replaceAll(_reHot16, ' ');
 
     var match = _reHot17.firstMatch(searchable);
     final seasonEpisode = _number(match?.group(1));
     if (seasonEpisode != null) {
-      return (
-        start: seasonEpisode,
-        end: _rangeEndAfter(
-          searchable,
-          match!.end,
-          seasonEpisode,
-          allowBareE: true,
-        ),
-      );
+      return (start: seasonEpisode, end: _rangeEndAfter(searchable, match!.end, seasonEpisode, allowBareE: true));
     }
 
     match = _reHot18.firstMatch(searchable);
     final explicitEpisode = _number(match?.group(1));
     if (explicitEpisode != null) {
-      return (
-        start: explicitEpisode,
-        end: _rangeEndAfter(searchable, match!.end, explicitEpisode),
-      );
+      return (start: explicitEpisode, end: _rangeEndAfter(searchable, match!.end, explicitEpisode));
     }
 
     match = _reHot19.firstMatch(searchable);
     final shortEpisode = _number(match?.group(1));
     if (shortEpisode != null) {
-      return (
-        start: shortEpisode,
-        end: _rangeEndAfter(searchable, match!.end, shortEpisode),
-      );
+      return (start: shortEpisode, end: _rangeEndAfter(searchable, match!.end, shortEpisode));
     }
 
     match = _reHot20.firstMatch(searchable);
@@ -791,10 +696,7 @@ abstract final class CloudMediaFileClassifier {
     match = _localizedRangeRegex.firstMatch(searchable);
     final localizedStart = _number(match?.group(1));
     if (localizedStart != null) {
-      return (
-        start: localizedStart,
-        end: _validRangeEnd(localizedStart, _number(match!.group(2))),
-      );
+      return (start: localizedStart, end: _validRangeEnd(localizedStart, _number(match!.group(2))));
     }
 
     match = _reHot22.firstMatch(searchable);
@@ -810,21 +712,13 @@ abstract final class CloudMediaFileClassifier {
     final bracketed = _episodeFromBracketsWithEnd(searchable);
     if (bracketed != null) return bracketed;
 
-    final delimited = _number(
-      delimitedEpisode.firstMatch(searchable)?.group(1),
-    );
+    final delimited = _number(delimitedEpisode.firstMatch(searchable)?.group(1));
     if (delimited != null) return (start: delimited, end: null);
 
     match = _rangeSpanMarkerRegex.firstMatch(searchable);
     final rangeStart = _number(match?.group(1));
     if (rangeStart != null) {
-      return (
-        start: rangeStart,
-        end: _validRangeEnd(
-          rangeStart,
-          _number(match!.group(2) ?? match.group(3)),
-        ),
-      );
+      return (start: rangeStart, end: _validRangeEnd(rangeStart, _number(match!.group(2) ?? match.group(3))));
     }
 
     final postMarker = _extractPostMarkerEpisode(searchable);
@@ -847,10 +741,7 @@ abstract final class CloudMediaFileClassifier {
     return loose == null ? null : (start: loose, end: null);
   }
 
-  static int? _extractPostMarkerEpisode(
-    String searchable, {
-    bool explicitCheck = false,
-  }) {
+  static int? _extractPostMarkerEpisode(String searchable, {bool explicitCheck = false}) {
     // 位于副标题或方括号标签前方的显式分隔符集号具备最高优先级，
     // 优先于作品续作数字（例如 `Eizou Hakusho II - 01 Yusuke`）。
     for (final m in _postMarkerSpacedDashRegex.allMatches(searchable)) {
@@ -866,10 +757,7 @@ abstract final class CloudMediaFileClassifier {
       final rawDigits = m.group(1)!;
       final tail = searchable.substring(m.end).trimLeft();
       if (tail.isNotEmpty && '-–—'.contains(tail[0])) {
-        final prefixWords = searchable
-            .substring(0, m.start)
-            .replaceAll(_reHot25, ' ')
-            .trim();
+        final prefixWords = searchable.substring(0, m.start).replaceAll(_reHot25, ' ').trim();
         if (prefixWords.isNotEmpty) {
           if (rawDigits.length == 1 && !rawDigits.startsWith('0')) continue;
           if (explicitCheck && !rawDigits.startsWith('0')) continue;
@@ -893,35 +781,18 @@ abstract final class CloudMediaFileClassifier {
     return _reHot27.hasMatch('$directory/$stem');
   }
 
-  static bool _isYearVariantFeature(
-    String directory,
-    String name,
-    int? videoCount,
-    int? numberedVideoCount,
-  ) {
+  static bool _isYearVariantFeature(String directory, String name, int? videoCount, int? numberedVideoCount) {
     if ((videoCount ?? 0) < 2) return false;
-    final stem = name.replaceFirst(
-      KonataMediaExtensions.trailingVideoExtensionRegex,
-      '',
-    );
-    final nameYears = _reHot28
-        .allMatches(stem)
-        .map((match) => match.group(0)!)
-        .toSet();
-    final directoryYears = _reHot28
-        .allMatches(directory)
-        .map((match) => match.group(0)!)
-        .toSet();
+    final stem = name.replaceFirst(KonataMediaExtensions.trailingVideoExtensionRegex, '');
+    final nameYears = _reHot28.allMatches(stem).map((match) => match.group(0)!).toSet();
+    final directoryYears = _reHot28.allMatches(directory).map((match) => match.group(0)!).toSet();
     return nameYears.isNotEmpty && directoryYears.isNotEmpty;
   }
 
   static int? _episodeFromBrackets(String name, {bool completeOnly = true}) =>
       _episodeFromBracketsWithEnd(name, completeOnly: completeOnly)?.start;
 
-  static ({int start, int? end})? _episodeFromBracketsWithEnd(
-    String name, {
-    bool completeOnly = true,
-  }) {
+  static ({int start, int? end})? _episodeFromBracketsWithEnd(String name, {bool completeOnly = true}) {
     for (final bracket in _reHot29.allMatches(name)) {
       final content = bracket.group(1)!.trim();
       // `[BD_01]`/`[BD 12]` 这类两位以上补零编号是蓝光正片集号，不能被 `bd` 技术词前缀跳过（单个数字的 `BD1` 仍视作碟号）。
@@ -935,15 +806,10 @@ abstract final class CloudMediaFileClassifier {
       if (content.isEmpty || _reHot31.hasMatch(content)) {
         continue;
       }
-      final match =
-          (completeOnly ? _bracketEpCompleteRegex : _bracketEpLooseRegex)
-              .firstMatch(content);
+      final match = (completeOnly ? _bracketEpCompleteRegex : _bracketEpLooseRegex).firstMatch(content);
       var group = 1;
       var entryMatch = match;
-      if (!completeOnly &&
-          entryMatch == null &&
-          _reHot32.hasMatch(content) &&
-          content.length <= 40) {
+      if (!completeOnly && entryMatch == null && _reHot32.hasMatch(content) && content.length <= 40) {
         entryMatch = _reHot33.firstMatch(content);
         group = 1;
       }
@@ -964,16 +830,11 @@ abstract final class CloudMediaFileClassifier {
       }
     }
     // 优先采纳任意位置出现的完整规范集号证据，其次才回退历史注解格式。
-    return completeOnly
-        ? _episodeFromBracketsWithEnd(name, completeOnly: false)
-        : null;
+    return completeOnly ? _episodeFromBracketsWithEnd(name, completeOnly: false) : null;
   }
 
   static int? _looseEpisodeNumber(String name) {
-    final stem = name.replaceFirst(
-      KonataMediaExtensions.trailingVideoExtensionRegex,
-      '',
-    );
+    final stem = name.replaceFirst(KonataMediaExtensions.trailingVideoExtensionRegex, '');
     if (_reHot36.hasMatch(stem)) return null;
     final candidates = <int>[];
     for (final match in _reHot37.allMatches(name)) {
@@ -1004,23 +865,7 @@ abstract final class CloudMediaFileClassifier {
 
   static bool _technicalNumber(int value) =>
       value >= 1800 && value <= 2200 ||
-      const {
-        240,
-        360,
-        480,
-        540,
-        576,
-        720,
-        848,
-        960,
-        1080,
-        1280,
-        1440,
-        1920,
-        2160,
-        3840,
-        4096,
-      }.contains(value);
+      const {240, 360, 480, 540, 576, 720, 848, 960, 1080, 1280, 1440, 1920, 2160, 3840, 4096}.contains(value);
 
   static int? _number(String? raw, {bool rejectYears = true}) {
     if (raw == null || raw.isEmpty) return null;
@@ -1069,18 +914,14 @@ abstract final class CloudMediaFileClassifier {
   }
 
   static String _normalizeName(String name) => name
-      .replaceAllMapped(
-        _reHot38,
-        (match) => String.fromCharCode(match.group(0)!.codeUnitAt(0) - 0xfee0),
-      )
+      .replaceAllMapped(_reHot38, (match) => String.fromCharCode(match.group(0)!.codeUnitAt(0) - 0xfee0))
       .replaceAll('（', '(')
       .replaceAll('）', ')')
       .replaceAll('［', '[')
       .replaceAll('］', ']')
       .replaceAll('：', ':');
 
-  static String _withoutSeasonAndPartMarkers(String name) =>
-      name.replaceAll(_reHot39, ' ');
+  static String _withoutSeasonAndPartMarkers(String name) => name.replaceAll(_reHot39, ' ');
 
   /// 预编译热点正则表达式（避免在逐文件遍历与归组打分热路径中重复编译）。
   static final RegExp _reHot1 = RegExp(r'\s+');
@@ -1094,58 +935,23 @@ abstract final class CloudMediaFileClassifier {
     caseSensitive: false,
   );
   static final RegExp _reHot6 = RegExp(r'(?<!\d)(\d{1,4})(?!\d)');
-  static final RegExp _reHot7 = RegExp(
-    r'(?<![a-z0-9])(\d{1,4})(?!\d)',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot8 = RegExp(
-    r'(?<![a-z0-9])s\d{1,2}[ ._+-]*e(?:p)?[ ._-]*\d{1,4}',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot9 = RegExp(
-    r'(?<![a-z0-9])(?:episode|ep)(?![a-z])[ ._-]*\d{1,4}',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot10 = RegExp(
-    r'(?<![a-z0-9])e(?![a-z])[ ._-]*\d{1,3}(?![a-z0-9])',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot7 = RegExp(r'(?<![a-z0-9])(\d{1,4})(?!\d)', caseSensitive: false);
+  static final RegExp _reHot8 = RegExp(r'(?<![a-z0-9])s\d{1,2}[ ._+-]*e(?:p)?[ ._-]*\d{1,4}', caseSensitive: false);
+  static final RegExp _reHot9 = RegExp(r'(?<![a-z0-9])(?:episode|ep)(?![a-z])[ ._-]*\d{1,4}', caseSensitive: false);
+  static final RegExp _reHot10 = RegExp(r'(?<![a-z0-9])e(?![a-z])[ ._-]*\d{1,3}(?![a-z0-9])', caseSensitive: false);
   static final RegExp _reHot11 = RegExp(
     r'第[ ._-]*(?:[0-9]+|[一二三四五六七八九十百〇零壱弐参伍拾]+)'
     r'[ ._-]*(?:话|話|集|回)',
   );
-  static final RegExp _reHot12 = RegExp(
-    r'(?<![a-z0-9])stage[ ._-]*\d{1,4}(?![a-z0-9])',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot13 = RegExp(
-    r'(?<![a-z0-9])(?:19|20)\d{2}[ ._-]+-[ ._-]*\d{1,4}(?=\s+\S)',
-  );
-  static final RegExp _reHot14 = RegExp(
-    r'[#＃][ ._-]*\d{1,4}(?:[ ._-]*(?:end|fin|final|完))?',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot12 = RegExp(r'(?<![a-z0-9])stage[ ._-]*\d{1,4}(?![a-z0-9])', caseSensitive: false);
+  static final RegExp _reHot13 = RegExp(r'(?<![a-z0-9])(?:19|20)\d{2}[ ._-]+-[ ._-]*\d{1,4}(?=\s+\S)');
+  static final RegExp _reHot14 = RegExp(r'[#＃][ ._-]*\d{1,4}(?:[ ._-]*(?:end|fin|final|完))?', caseSensitive: false);
   static final RegExp _reHot15 = RegExp(r'^\s*\d+\s*[/／]\s*\d+\s*$');
-  static final RegExp _reHot16 = RegExp(
-    r'(?<![a-z0-9])\d{1,2}\.\d{1,2}\s*ch\b',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot17 = RegExp(
-    r'(?<![a-z0-9])s\d{1,2}[ ._+-]*e(?:p)?[ ._-]*(\d{1,4})',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot18 = RegExp(
-    r'(?<![a-z0-9])(?:episode|ep)(?![a-z])[ ._-]*(\d{1,4})',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot19 = RegExp(
-    r'(?<![a-z0-9])e(?![a-z])[ ._-]*(\d{1,3})(?![a-z0-9])',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot20 = RegExp(
-    r'(?<![a-z0-9])stage[ ._-]*(\d{1,4})(?![a-z0-9])',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot16 = RegExp(r'(?<![a-z0-9])\d{1,2}\.\d{1,2}\s*ch\b', caseSensitive: false);
+  static final RegExp _reHot17 = RegExp(r'(?<![a-z0-9])s\d{1,2}[ ._+-]*e(?:p)?[ ._-]*(\d{1,4})', caseSensitive: false);
+  static final RegExp _reHot18 = RegExp(r'(?<![a-z0-9])(?:episode|ep)(?![a-z])[ ._-]*(\d{1,4})', caseSensitive: false);
+  static final RegExp _reHot19 = RegExp(r'(?<![a-z0-9])e(?![a-z])[ ._-]*(\d{1,3})(?![a-z0-9])', caseSensitive: false);
+  static final RegExp _reHot20 = RegExp(r'(?<![a-z0-9])stage[ ._-]*(\d{1,4})(?![a-z0-9])', caseSensitive: false);
   static final RegExp _reHot21 = RegExp(
     r'(?<![a-z0-9])(?:19|20)\d{2}[ ._-]+-[ ._-]*(\d{1,4})'
     r'(?=\s+\S)',
@@ -1154,15 +960,10 @@ abstract final class CloudMediaFileClassifier {
     r'第[ ._-]*([0-9]+|[一二三四五六七八九十百〇零壱弐参伍拾]+)'
     r'[ ._-]*(?:话|話|集|回)',
   );
-  static final RegExp _reHot23 = RegExp(
-    r'[#＃][ ._-]*(\d{1,4})(?:[ ._-]*(?:end|fin|final|完))?',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot23 = RegExp(r'[#＃][ ._-]*(\d{1,4})(?:[ ._-]*(?:end|fin|final|完))?', caseSensitive: false);
   static final RegExp _reHot24 = RegExp(r'\((\d{1,4})\)');
   static final RegExp _reHot25 = RegExp(r'[\[【][^\]】]*[\]】]|\([^)]*\)');
-  static final RegExp _reHot26 = RegExp(
-    r'(?:^|[\[(_【\s#＃])\d{1,3}\.\d(?=[\])）._\s]|$)',
-  );
+  static final RegExp _reHot26 = RegExp(r'(?:^|[\[(_【\s#＃])\d{1,3}\.\d(?=[\])）._\s]|$)');
   static final RegExp _reHot27 = RegExp(
     r'电影|剧场版|劇場版|映画|movie|film|gekijouban|'
     r'the[\s._-]*final|活動写真|活动写真|終局特異点|终局特异点|'
@@ -1172,10 +973,7 @@ abstract final class CloudMediaFileClassifier {
   );
   static final RegExp _reHot28 = RegExp(r'(?<![\dx])(?:19|20)\d{2}(?![\dx])');
   static final RegExp _reHot29 = RegExp(r'[\[【]([^\]】]+)[\]】]');
-  static final RegExp _reHot30 = RegExp(
-    r'^bd[ _]+(\d{2,3})(?:v\d+)?$',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot30 = RegExp(r'^bd[ _]+(\d{2,3})(?:v\d+)?$', caseSensitive: false);
   static final RegExp _reHot31 = RegExp(
     r'^(?:\d{3,4}p|[248]k|[xh][ ._-]?26[45]|hevc|avc|av1|ma10p|main12|'
     r'yuv444p10|flac|alac|aac|opus|ac3|eac3|dts|dtshd|truehd|10bit|'
@@ -1190,10 +988,7 @@ abstract final class CloudMediaFileClassifier {
     caseSensitive: false,
   );
   static final RegExp _reHot36 = RegExp(r'^\s*\d+\s*[/／]\d+\s*$');
-  static final RegExp _reHot37 = RegExp(
-    r'(?<![a-z0-9])(\d{1,4})(?:v\d+)?(?![a-z0-9])',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot37 = RegExp(r'(?<![a-z0-9])(\d{1,4})(?:v\d+)?(?![a-z0-9])', caseSensitive: false);
   static final RegExp _reHot38 = RegExp('[０-９]');
   static final RegExp _reHot39 = RegExp(
     r'(?<![a-z0-9])s\d{1,2}(?![a-z0-9])|'

@@ -12,30 +12,17 @@ void main() {
   final libEvents = <Set<String>>[];
   final userEvents = <Set<String>>[];
 
-  Future<KonataDatabaseBundle> open() =>
-      KonataDatabaseBundle.openFromStorageRoot(paths);
-  String? title(KonataDatabaseBundle db) =>
-      db.library.works.findById(const WorkId.trusted('work'))?.title;
-  String? value(KonataDatabaseBundle db) =>
-      db.userState.syncMeta.get('probe')?.value;
+  Future<KonataDatabaseBundle> open() => KonataDatabaseBundle.openFromStorageRoot(paths);
+  String? title(KonataDatabaseBundle db) => db.library.works.findById(const WorkId.trusted('work'))?.title;
+  String? value(KonataDatabaseBundle db) => db.userState.syncMeta.get('probe')?.value;
 
   void write(SqliteTransaction library, SqliteTransaction user) {
-    library.execute(
-      "UPDATE works SET title='after' WHERE id='work';",
-      const [],
-      {'works'},
-    );
-    user.execute(
-      "UPDATE sync_meta SET meta_value='after' WHERE meta_key='probe';",
-      const [],
-      {'sync_meta'},
-    );
+    library.execute("UPDATE works SET title='after' WHERE id='work';", const [], {'works'});
+    user.execute("UPDATE sync_meta SET meta_value='after' WHERE meta_key='probe';", const [], {'sync_meta'});
   }
 
   Future<ProcessResult> crash(String mode) async {
-    final uri = await Isolate.resolvePackageUri(
-      Uri.parse('package:konata_storage/konata_storage.dart'),
-    );
+    final uri = await Isolate.resolvePackageUri(Uri.parse('package:konata_storage/konata_storage.dart'));
     final package = File.fromUri(uri!).parent.parent;
     return Process.run(Platform.resolvedExecutable, [
       'run',
@@ -51,9 +38,7 @@ void main() {
     root = parent.createTempSync('case_');
     paths = PortableStorageRootService(overrideRootPath: root.path);
     bundle = await open();
-    bundle.library.works.upsert(
-      const WorkRecord(id: WorkId.trusted('work'), title: 'before'),
-    );
+    bundle.library.works.upsert(const WorkRecord(id: WorkId.trusted('work'), title: 'before'));
     bundle.userState.syncMeta.put('probe', 'before', updatedAtMs: 1);
     libEvents.clear();
     userEvents.clear();
@@ -81,22 +66,11 @@ void main() {
       write(library, user);
       try {
         bundle.userState.engine.runTransaction((inner) {
-          inner.execute(
-            "UPDATE sync_meta SET meta_value='discarded' WHERE meta_key='probe';",
-            const [],
-            {'discarded'},
-          );
+          inner.execute("UPDATE sync_meta SET meta_value='discarded' WHERE meta_key='probe';", const [], {'discarded'});
           throw StateError('回滚嵌套保存点');
         });
       } on StateError {
-        expect(
-          user
-              .select(
-                "SELECT meta_value FROM sync_meta WHERE meta_key='probe';",
-              )
-              .single['meta_value'],
-          'after',
-        );
+        expect(user.select("SELECT meta_value FROM sync_meta WHERE meta_key='probe';").single['meta_value'], 'after');
       }
       expect(libEvents, isEmpty);
       expect(userEvents, isEmpty);
@@ -112,14 +86,8 @@ void main() {
     expect(userEvents, [
       {'sync_meta'},
     ]);
-    expect(
-      bundle.library.engine.select('SELECT * FROM konata_pair_decision;'),
-      isEmpty,
-    );
-    expect(
-      bundle.userState.engine.select('SELECT * FROM konata_pair_applied;'),
-      hasLength(1),
-    );
+    expect(bundle.library.engine.select('SELECT * FROM konata_pair_decision;'), isEmpty);
+    expect(bundle.userState.engine.select('SELECT * FROM konata_pair_applied;'), hasLength(1));
     for (final engine in [bundle.library.engine, bundle.userState.engine]) {
       expect(engine.select('PRAGMA journal_mode;').single.columnAt(0), 'wal');
       expect(engine.select('PRAGMA synchronous;').single.columnAt(0), 1);
@@ -129,9 +97,7 @@ void main() {
 
   test('回调失败及首次提交约束失败均回滚两库，不产生决策或事件', () async {
     final libSub = bundle.library.engine.changeBus.stream.listen(libEvents.add);
-    final userSub = bundle.userState.engine.changeBus.stream.listen(
-      userEvents.add,
-    );
+    final userSub = bundle.userState.engine.changeBus.stream.listen(userEvents.add);
     addTearDown(libSub.cancel);
     addTearDown(userSub.cancel);
     expect(
@@ -156,14 +122,8 @@ void main() {
     expect(value(bundle), 'before');
     expect(libEvents, isEmpty);
     expect(userEvents, isEmpty);
-    expect(
-      bundle.library.engine.select('SELECT * FROM konata_pair_decision;'),
-      isEmpty,
-    );
-    expect(
-      bundle.userState.engine.select('SELECT * FROM konata_pair_applied;'),
-      isEmpty,
-    );
+    expect(bundle.library.engine.select('SELECT * FROM konata_pair_decision;'), isEmpty);
+    expect(bundle.userState.engine.select('SELECT * FROM konata_pair_applied;'), isEmpty);
     bundle.runRecoverableWrite(write);
     expect(title(bundle), 'after');
     expect(value(bundle), 'after');
@@ -208,10 +168,7 @@ void main() {
     );
     expect(title(bundle), 'before');
     expect(value(bundle), 'before');
-    expect(
-      bundle.userState.trackerSyncQueue.listDueForTracker('fixture', nowMs: 2),
-      isEmpty,
-    );
+    expect(bundle.userState.trackerSyncQueue.listDueForTracker('fixture', nowMs: 2), isEmpty);
   });
 
   test('提交决策之后写标记失败，当前连接拒绝开放，重启恢复', () async {
@@ -221,9 +178,7 @@ void main() {
       "BEGIN SELECT RAISE(ABORT,'fixture'); END;",
     );
     final libSub = bundle.library.engine.changeBus.stream.listen(libEvents.add);
-    final userSub = bundle.userState.engine.changeBus.stream.listen(
-      userEvents.add,
-    );
+    final userSub = bundle.userState.engine.changeBus.stream.listen(userEvents.add);
     addTearDown(libSub.cancel);
     addTearDown(userSub.cancel);
     expect(() => bundle.runRecoverableWrite(write), throwsStateError);
@@ -236,43 +191,22 @@ void main() {
     bundle = await open();
     expect(title(bundle), 'after');
     expect(value(bundle), 'after');
-    expect(
-      bundle.library.engine.select('SELECT * FROM konata_pair_decision;'),
-      isEmpty,
-    );
+    expect(bundle.library.engine.select('SELECT * FROM konata_pair_decision;'), isEmpty);
   });
 
-  for (final entry in {
-    'before-decision': 81,
-    'after-library': 82,
-    'after-user': 83,
-  }.entries) {
+  for (final entry in {'before-decision': 81, 'after-library': 82, 'after-user': 83}.entries) {
     test('真实进程退出：${entry.key}，重启恢复且重复打开幂等', () async {
       await bundle.close();
       final result = await crash(entry.key);
-      expect(
-        result.exitCode,
-        entry.value,
-        reason: '${result.stdout}\n${result.stderr}',
-      );
+      expect(result.exitCode, entry.value, reason: '${result.stdout}\n${result.stderr}');
       final expected = entry.key == 'before-decision' ? 'before' : 'after';
-      final libraryPath = await paths.resolveDatabaseFilePath(
-        StoragePathNames.libraryDbFile,
-      );
-      final userPath = await paths.resolveDatabaseFilePath(
-        StoragePathNames.userStateDbFile,
-      );
+      final libraryPath = await paths.resolveDatabaseFilePath(StoragePathNames.libraryDbFile);
+      final userPath = await paths.resolveDatabaseFilePath(StoragePathNames.userStateDbFile);
       final lib = LibraryDatabase.openFile(libraryPath);
       final user = UserStateDatabase.openFile(userPath);
       try {
-        expect(
-          lib.works.findById(const WorkId.trusted('work'))?.title,
-          expected,
-        );
-        expect(
-          user.syncMeta.get('probe')?.value,
-          entry.key == 'after-user' ? 'after' : 'before',
-        );
+        expect(lib.works.findById(const WorkId.trusted('work'))?.title, expected);
+        expect(user.syncMeta.get('probe')?.value, entry.key == 'after-user' ? 'after' : 'before');
         expect(
           lib.engine.select('SELECT * FROM konata_pair_decision;'),
           hasLength(entry.key == 'before-decision' ? 0 : 1),
@@ -284,10 +218,7 @@ void main() {
       bundle = await open();
       expect(title(bundle), expected);
       expect(value(bundle), expected);
-      expect(
-        bundle.library.engine.select('SELECT * FROM konata_pair_decision;'),
-        isEmpty,
-      );
+      expect(bundle.library.engine.select('SELECT * FROM konata_pair_decision;'), isEmpty);
       expect(bundle.isCacheOpen, isFalse);
       final marker = bundle.userState.engine
           .select('SELECT * FROM konata_pair_applied;')
@@ -298,10 +229,7 @@ void main() {
       expect(title(bundle), expected);
       expect(value(bundle), expected);
       expect(
-        bundle.userState.engine
-            .select('SELECT * FROM konata_pair_applied;')
-            .map((r) => r['token'])
-            .toList(),
+        bundle.userState.engine.select('SELECT * FROM konata_pair_applied;').map((r) => r['token']).toList(),
         marker,
       );
     });
@@ -311,12 +239,8 @@ void main() {
     await bundle.close();
     final result = await crash('after-library');
     expect(result.exitCode, 82, reason: '${result.stdout}\n${result.stderr}');
-    final userPath = await paths.resolveDatabaseFilePath(
-      StoragePathNames.userStateDbFile,
-    );
-    final libraryPath = await paths.resolveDatabaseFilePath(
-      StoragePathNames.libraryDbFile,
-    );
+    final userPath = await paths.resolveDatabaseFilePath(StoragePathNames.userStateDbFile);
+    final libraryPath = await paths.resolveDatabaseFilePath(StoragePathNames.libraryDbFile);
     final user = UserStateDatabase.openFile(userPath);
     try {
       user.syncMeta.put('probe', 'conflict', updatedAtMs: 2);
@@ -327,15 +251,9 @@ void main() {
     final lib = LibraryDatabase.openFile(libraryPath);
     final conflict = UserStateDatabase.openFile(userPath);
     try {
-      expect(
-        lib.engine.select('SELECT * FROM konata_pair_decision;'),
-        hasLength(1),
-      );
+      expect(lib.engine.select('SELECT * FROM konata_pair_decision;'), hasLength(1));
       expect(conflict.syncMeta.get('probe')?.value, 'conflict');
-      expect(
-        conflict.engine.select('SELECT * FROM konata_pair_applied;'),
-        isEmpty,
-      );
+      expect(conflict.engine.select('SELECT * FROM konata_pair_applied;'), isEmpty);
     } finally {
       await conflict.close();
       await lib.close();
@@ -350,10 +268,7 @@ void main() {
     await bundle.close();
     bundle = await open();
     expect(bundle.library.engine.userVersion, LibraryMigrations.currentVersion);
-    expect(
-      bundle.userState.engine.userVersion,
-      UserStateMigrations.currentVersion,
-    );
+    expect(bundle.userState.engine.userVersion, UserStateMigrations.currentVersion);
     expect(title(bundle), 'before');
     expect(value(bundle), 'before');
     bundle.runRecoverableWrite(write);
@@ -369,9 +284,7 @@ void main() {
     expect(
       () => bundle.runRecoverableWrite((library, user) {
         write(library, user);
-        user.execute(
-          "UPDATE scoped_prefs SET sync_policy='portable' WHERE namespace='fixture.local';",
-        );
+        user.execute("UPDATE scoped_prefs SET sync_policy='portable' WHERE namespace='fixture.local';");
       }),
       throwsStateError,
     );
@@ -379,9 +292,7 @@ void main() {
     expect(value(bundle), 'before');
     expect(
       bundle.userState.engine
-          .select(
-            "SELECT sync_policy FROM scoped_prefs WHERE namespace='fixture.local';",
-          )
+          .select("SELECT sync_policy FROM scoped_prefs WHERE namespace='fixture.local';")
           .single['sync_policy'],
       'deviceLocal',
     );
@@ -398,17 +309,10 @@ void main() {
     addTearDown(libSub.cancel);
     addTearDown(userSub.cancel);
     bundle.runRecoverableWrite((library, _) {
-      library.execute(
-        "UPDATE works SET title='only' WHERE id='work';",
-        const [],
-        {'works'},
-      );
+      library.execute("UPDATE works SET title='only' WHERE id='work';", const [], {'works'});
     });
     expect(user.select('SELECT * FROM konata_pair_applied;').length, before);
-    expect(
-      bundle.library.engine.select('SELECT * FROM konata_pair_decision;'),
-      isEmpty,
-    );
+    expect(bundle.library.engine.select('SELECT * FROM konata_pair_decision;'), isEmpty);
     expect(title(bundle), 'only');
     expect(value(bundle), 'before');
     await Future<void>.delayed(Duration.zero);
@@ -422,16 +326,11 @@ void main() {
   });
   test('有真实用户写入时即使触发器未拦截语句仍拒绝不安全的重放', () {
     final user = bundle.userState.engine;
-    user.execute(
-      "CREATE TRIGGER additional AFTER UPDATE ON sync_meta BEGIN SELECT 1; END;",
-    );
+    user.execute("CREATE TRIGGER additional AFTER UPDATE ON sync_meta BEGIN SELECT 1; END;");
     expect(() => bundle.runRecoverableWrite(write), throwsStateError);
     expect(title(bundle), 'before');
     expect(value(bundle), 'before');
-    expect(
-      bundle.library.engine.select('SELECT * FROM konata_pair_decision;'),
-      isEmpty,
-    );
+    expect(bundle.library.engine.select('SELECT * FROM konata_pair_decision;'), isEmpty);
     user.execute('DROP TRIGGER additional;');
   });
   test('真实用户写入触发器中断第二条写入，双库回滚', () {
@@ -443,9 +342,7 @@ void main() {
       () => bundle.runRecoverableWrite((library, user) {
         write(library, user);
         reached = true;
-        user.execute(
-          "INSERT INTO sync_meta(meta_key,meta_value) VALUES ('second','new');",
-        );
+        user.execute("INSERT INTO sync_meta(meta_key,meta_value) VALUES ('second','new');");
       }),
       throwsA(anything),
     );
@@ -465,9 +362,7 @@ void main() {
         [id],
       );
     }
-    bundle.userState.engine.execute(
-      "INSERT INTO sync_meta(meta_key,meta_value) VALUES ('blob',X'010203');",
-    );
+    bundle.userState.engine.execute("INSERT INTO sync_meta(meta_key,meta_value) VALUES ('blob',X'010203');");
     bundle.userState.engine.execute(
       "INSERT INTO sync_meta(meta_key,meta_value) VALUES ('short','长文本'),('text',X'01020304');",
     );
@@ -489,9 +384,7 @@ void main() {
     expect(rows.last['episode_number'], isNull);
     expect(rows.last['position_seconds'], 20);
     expect(
-      bundle.userState.engine
-          .select("SELECT meta_value FROM sync_meta WHERE meta_key='blob';")
-          .single['meta_value'],
+      bundle.userState.engine.select("SELECT meta_value FROM sync_meta WHERE meta_key='blob';").single['meta_value'],
       [7, 8, 9],
     );
     expect(
@@ -511,16 +404,11 @@ void main() {
     );
     expect(
       bundle.userState.engine
-          .select(
-            'SELECT namespace,sync_policy FROM scoped_prefs ORDER BY namespace;',
-          )
+          .select('SELECT namespace,sync_policy FROM scoped_prefs ORDER BY namespace;')
           .map((row) => row['sync_policy']),
       ['deviceLocal', 'portable'],
     );
-    expect(
-      bundle.library.engine.select('SELECT * FROM konata_pair_decision;'),
-      isEmpty,
-    );
+    expect(bundle.library.engine.select('SELECT * FROM konata_pair_decision;'), isEmpty);
     expect(title(bundle), 'after');
     expect(value(bundle), 'after');
   });
@@ -528,9 +416,7 @@ void main() {
   test('内存组合沿用相同提交语义，保留缓存惰性', () async {
     final memory = KonataDatabaseBundle.openInMemory();
     addTearDown(memory.close);
-    memory.library.works.upsert(
-      const WorkRecord(id: WorkId.trusted('work'), title: 'before'),
-    );
+    memory.library.works.upsert(const WorkRecord(id: WorkId.trusted('work'), title: 'before'));
     memory.userState.syncMeta.put('probe', 'before', updatedAtMs: 1);
     memory.runRecoverableWrite(write);
     expect(title(memory), 'after');

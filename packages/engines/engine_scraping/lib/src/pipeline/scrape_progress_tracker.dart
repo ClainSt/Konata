@@ -38,17 +38,14 @@ class ScrapeProgressTracker {
   }
 
   /// 创建进度追踪器。
-  ScrapeProgressTracker({
-    required String sourceId,
-    required String sourceLabel,
-    required List<String> selectedRoots,
-  }) : _snapshot = ScrapeProgress(
-         phase: ScrapePhase.scanning,
-         sourceId: sourceId,
-         sourceLabel: sourceLabel,
-         currentItemName: sourceLabel,
-         selectedRoots: List.unmodifiable(selectedRoots),
-       );
+  ScrapeProgressTracker({required String sourceId, required String sourceLabel, required List<String> selectedRoots})
+    : _snapshot = ScrapeProgress(
+        phase: ScrapePhase.scanning,
+        sourceId: sourceId,
+        sourceLabel: sourceLabel,
+        currentItemName: sourceLabel,
+        selectedRoots: List.unmodifiable(selectedRoots),
+      );
 
   final Map<String, int> _folderVideos = {};
   final Set<String> _completedFolders = {};
@@ -56,10 +53,8 @@ class ScrapeProgressTracker {
   // 目录遍历完成后每部作品只更新计数，不再重复复制整棵目录树。
   Map<String, int>? _counts;
   Set<String>? _finished;
-  Map<String, int> get _folderSnapshot =>
-      _counts ??= Map.unmodifiable(_folderVideos);
-  Set<String> get _finishedSnapshot =>
-      _finished ??= Set.unmodifiable(_completedFolders);
+  Map<String, int> get _folderSnapshot => _counts ??= Map.unmodifiable(_folderVideos);
+  Set<String> get _finishedSnapshot => _finished ??= Set.unmodifiable(_completedFolders);
 
   /// 获取最新只读快照。
   ScrapeProgress get snapshot => _snapshot;
@@ -183,9 +178,7 @@ class ScrapeLibraryRefreshThrottler {
       _triggerNow(now);
       return;
     }
-    final elapsed = _lastFlushAt == null
-        ? interval
-        : now.difference(_lastFlushAt!);
+    final elapsed = _lastFlushAt == null ? interval : now.difference(_lastFlushAt!);
     if (elapsed >= interval || _pendingCount >= batchThreshold) {
       _triggerNow(now);
       return;

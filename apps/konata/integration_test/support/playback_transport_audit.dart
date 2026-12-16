@@ -52,14 +52,9 @@ Future<Map<String, Object?>> auditRemoteAudioTransport({
     );
     audio.setLoopMode(AudioLoopMode.sequence);
     final stallClient = bootstrap.playbackEngine.activeNativeClient!;
+    await until(() => (stallClient.getPropertyDouble('time-pos') ?? 0) > 0.3, '停顿夹具首段未真实播放');
     await until(
-      () => (stallClient.getPropertyDouble('time-pos') ?? 0) > 0.3,
-      '停顿夹具首段未真实播放',
-    );
-    await until(
-      () =>
-          stall.blockedRequests > 0 &&
-          stallClient.getPropertyFlag('paused-for-cache') == true,
+      () => stall.blockedRequests > 0 && stallClient.getPropertyFlag('paused-for-cache') == true,
       '实际网络停顿未触发原生缓冲',
     );
     await until(() => audio.snapshot.isBuffering, '原生缓冲未反映至音频状态');
@@ -92,13 +87,9 @@ Future<Map<String, Object?>> auditRemoteAudioTransport({
     expect(audio.snapshot.errorMessage, isNull);
     final resumedAt = stallClient.getPropertyDouble('time-pos')!;
     await audio.stopAndClose();
-    await until(
-      () => bootstrap.streamBridge.activeSessionCount == 0,
-      '停顿恢复后网桥会话未释放',
-    );
+    await until(() => bootstrap.streamBridge.activeSessionCount == 0, '停顿恢复后网桥会话未释放');
     expect(stallClient.isDisposed, isTrue);
-    final history = bootstrap.databases.userState.playbackRecords
-        .findLatestByWork(stallWorkId);
+    final history = bootstrap.databases.userState.playbackRecords.findLatestByWork(stallWorkId);
     expect(history, isNotNull);
     expect(history!.isCompleted, isFalse);
     expect(history.positionSeconds, lessThan(history.durationSeconds));
@@ -170,9 +161,7 @@ Future<Map<String, Object?>> auditRemoteAudioTransport({
   }
 
   await until(
-    () =>
-        audio.snapshot.currentItem?.cueTrackIndex == 2 &&
-        audio.currentTrackPositionSeconds > 0.2,
+    () => audio.snapshot.currentItem?.cueTrackIndex == 2 && audio.currentTrackPositionSeconds > 0.2,
     '原生时钟跨越边界后未连续进入第二轨',
   );
   final naturalSecondAt = cueClient.getPropertyDouble('time-pos')!;
@@ -213,10 +202,7 @@ Future<Map<String, Object?>> auditRemoteAudioTransport({
   expect(audio.playingListenable.value, isTrue);
   expect(audio.snapshot.audioTrackEndActionPending, isFalse);
   await audio.stopAndClose();
-  await until(
-    () => bootstrap.streamBridge.activeSessionCount == 0,
-    'CUE 退出后网桥未释放',
-  );
+  await until(() => bootstrap.streamBridge.activeSessionCount == 0, 'CUE 退出后网桥未释放');
   expect(cueClient.isDisposed, isTrue);
   expect(webdav.methods.difference({'GET', 'HEAD', 'PROPFIND'}), isEmpty);
   evidence['webdav_cue_transport'] = {
@@ -270,11 +256,7 @@ Future<Map<String, Object?>> _auditExclusiveRoute({
       ),
     );
     await audio.syncPreferencesFromStore(overridePrefs: configured);
-    await audio.playCdCollection(
-      work: work,
-      variants: [variant],
-      sources: [source],
-    );
+    await audio.playCdCollection(work: work, variants: [variant], sources: [source]);
     final engine = bootstrap.playbackEngine;
     final client = engine.activeNativeClient!;
     await until(
@@ -293,9 +275,7 @@ Future<Map<String, Object?>> _auditExclusiveRoute({
     expect(engine.liveNativeClientCount, 1);
     final physicalEpoch = engine.physicalMediaEpoch;
     final leaseToken = engine.mainStreamLease?.leaseToken;
-    final devices = (await audio.refreshAudioDevices())
-        .where((d) => d.name.startsWith('wasapi/'))
-        .toList();
+    final devices = (await audio.refreshAudioDevices()).where((d) => d.name.startsWith('wasapi/')).toList();
     final evidence = <String, Object?>{
       'initial': initialRoute,
       'wasapiEndpointCount': devices.length,
@@ -306,13 +286,9 @@ Future<Map<String, Object?>> _auditExclusiveRoute({
       final target = devices.first;
       final outputMessages = <String>[];
       logs = client.events.listen((event) {
-        if (event is MpvLogMessageEvent &&
-            event.prefix.startsWith('ao/wasapi')) {
+        if (event is MpvLogMessageEvent && event.prefix.startsWith('ao/wasapi')) {
           final line = event.text.trim();
-          if (RegExp(
-            r'exclusive|shared|format|samplerate|initializ',
-            caseSensitive: false,
-          ).hasMatch(line)) {
+          if (RegExp(r'exclusive|shared|format|samplerate|initializ', caseSensitive: false).hasMatch(line)) {
             outputMessages.add(line);
           }
         }
@@ -332,10 +308,7 @@ Future<Map<String, Object?>> _auditExclusiveRoute({
       expect(engine.physicalMediaEpoch, physicalEpoch);
       expect(engine.mainStreamLease?.leaseToken, leaseToken);
       expect(audio.snapshot.audiophilePlan.safetyLimiterEngaged, isTrue);
-      expect(
-        audio.snapshot.audiophileSafetyState.allowFullScaleBypass,
-        isFalse,
-      );
+      expect(audio.snapshot.audiophileSafetyState.allowFullScaleBypass, isFalse);
       final switched = captureAudioRouteEvidence(client);
       // 仅记录设备序号，避免日志外泄系统端点 GUID。
       switched['device'] = 'explicit-wasapi-endpoint-1';
@@ -359,10 +332,7 @@ Future<Map<String, Object?>> _auditExclusiveRoute({
       evidence['endpointSwitchBlocked'] = '未枚举到显式 WASAPI 端点';
     }
     await audio.stopAndClose();
-    await until(
-      () => bootstrap.streamBridge.activeSessionCount == 0,
-      '独占播放退出后远程租约未释放',
-    );
+    await until(() => bootstrap.streamBridge.activeSessionCount == 0, '独占播放退出后远程租约未释放');
     expect(client.isDisposed, isTrue);
     evidence['sessionsAfterClose'] = bootstrap.streamBridge.activeSessionCount;
     return evidence;

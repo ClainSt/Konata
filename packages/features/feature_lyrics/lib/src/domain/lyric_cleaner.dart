@@ -3,22 +3,9 @@ import 'package:engine_playback/engine_playback.dart';
 import 'ttml_lyric_converter.dart';
 
 /// 单条带时间轴的歌词行（供清洗、对齐、跨源合并与时间轴校验复用）。
-class TimedLyricEntry {
-  /// 创建时间轴歌词行。
-  const TimedLyricEntry({
-    required this.timeSeconds,
-    required this.text,
-    this.rawBody = '',
-  });
-
-  /// 起始时间（秒，已应用偏移标签并钳制非负）。
-  final double timeSeconds;
-
-  /// 去除行内逐字标签后的纯展示文本。
-  final String text;
-
-  /// 原始行正文（保留逐字时间戳标签与和声/罗马音前缀，供无损重建）。
-  final String rawBody;
+class TimedLyricEntry extends CueTimedLyricEntry {
+  /// 创建带偏移时间戳、纯文本与原始逐字标签的歌词行。
+  const TimedLyricEntry({required super.timeSeconds, required super.text, super.rawBody});
 
   /// 实际用于重建增强歌词的正文文本。
   String get effectiveBody => rawBody.isNotEmpty ? rawBody : text;
@@ -65,14 +52,8 @@ abstract final class LyricCleaner {
   static const int minValidLyricLines = 3;
 
   static final RegExp _lineSplitRegex = RegExp(r'\r?\n');
-  static final RegExp _timeTagRegex = RegExp(
-    r'\[(?:(\d{1,2}):)?(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]',
-  );
-  static final RegExp _offsetTagRegex = RegExp(
-    r'^\[offset\s*:\s*([+-]?\d+)\s*\]$',
-    caseSensitive: false,
-  );
-  static final RegExp _htmlNumericEntityRegex = RegExp(r'&#(x?[0-9a-fA-F]+);');
+  static final RegExp _timeTagRegex = RegExp(r'\[(?:(\d{1,2}):)?(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]');
+  static final RegExp _offsetTagRegex = RegExp(r'^\[offset\s*:\s*([+-]?\d+)\s*\]$', caseSensitive: false);
 
   /// 制作人员署名键名（匹配键值分隔形式，避免误伤包含同类词的正常歌词句）。
   static final RegExp _creditLineRegex = RegExp(
@@ -118,38 +99,14 @@ abstract final class LyricCleaner {
   );
 
   /// 仅由分隔符、空白或无意义符号构成的占位文本。
-  static final RegExp _punctuationOnlyRegex = RegExp(
-    r'^[\s/\-_~～·•・.。…,:;!?！？()（）\[\]【】「」『』]+$',
-  );
+  static final RegExp _punctuationOnlyRegex = RegExp(r'^[\s/\-_~～·•・.。…,:;!?！？()（）\[\]【】「」『』]+$');
 
   /// 曲目开头（前 2 秒）常见的 `歌名 - 歌手` 平台自动标题行。
   static final RegExp _leadingTitleArtistRegex = RegExp(r'^.+\s+-\s+.+$');
 
-  /// 解码音乐平台响应中常见的文本字符实体。
-  static String decodeHtmlEntities(String raw) {
-    if (!raw.contains('&')) return raw;
-    var text = raw
-        .replaceAll('&apos;', "'")
-        .replaceAll('&quot;', '"')
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>')
-        .replaceAll('&nbsp;', ' ')
-        .replaceAll('&amp;', '&');
-    if (!text.contains('&#')) return text;
-    text = text.replaceAllMapped(_htmlNumericEntityRegex, (m) {
-      final token = m.group(1) ?? '';
-      final code = token.startsWith('x') || token.startsWith('X')
-          ? int.tryParse(token.substring(1), radix: 16)
-          : int.tryParse(token);
-      if (code == null || code <= 0 || code > 0x10FFFF) return m.group(0)!;
-      return String.fromCharCode(code);
-    });
-    return text;
-  }
-
   /// 解析原始 LRC 文本为按出现顺序排列的时间轴条目（正确应用全局偏移并钳制非负）。
   static List<TimedLyricEntry> parseTimedEntries(String rawLrc) {
-    final decoded = decodeHtmlEntities(rawLrc);
+    final decoded = CueLyricAlignmentHelper.decodeHtmlEntities(rawLrc);
     var offsetMillis = 0;
     final rawEntries = <TimedLyricEntry>[];
 
@@ -175,18 +132,10 @@ abstract final class LyricCleaner {
         final fracSeconds = switch (fracRaw.length) {
           1 => (int.tryParse(fracRaw) ?? 0) / 10.0,
           2 => (int.tryParse(fracRaw) ?? 0) / 100.0,
-          _ =>
-            (int.tryParse(fracRaw.padRight(3, '0').substring(0, 3)) ?? 0) /
-                1000.0,
+          _ => (int.tryParse(fracRaw.padRight(3, '0').substring(0, 3)) ?? 0) / 1000.0,
         };
         final baseTime = hours * 3600.0 + mins * 60.0 + secs + fracSeconds;
-        rawEntries.add(
-          TimedLyricEntry(
-            timeSeconds: baseTime,
-            text: plain,
-            rawBody: body,
-          ),
-        );
+        rawEntries.add(TimedLyricEntry(timeSeconds: baseTime, text: plain, rawBody: body));
       }
     }
 
@@ -195,24 +144,15 @@ abstract final class LyricCleaner {
     return [
       for (final e in rawEntries)
         TimedLyricEntry(
-          timeSeconds: (e.timeSeconds - offsetSec) < 0
-              ? 0.0
-              : (e.timeSeconds - offsetSec),
+          timeSeconds: (e.timeSeconds - offsetSec) < 0 ? 0.0 : (e.timeSeconds - offsetSec),
           text: e.text,
-          rawBody: LyricVersionMatcher.shiftInlineWordTags(
-            e.rawBody,
-            offsetSec,
-          ),
+          rawBody: LyricVersionMatcher.shiftInlineWordTags(e.rawBody, offsetSec),
         ),
     ];
   }
 
   /// 判断单行文本是否属于制作人员署名行（作词 / 作曲 / 编曲 / 首行歌名与歌手信息）。
-  static bool isCreditLine(
-    String text, {
-    double? timeSeconds,
-    bool isLeadingSection = false,
-  }) {
+  static bool isCreditLine(String text, {double? timeSeconds, bool isLeadingSection = false}) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return false;
     if (_creditLineRegex.hasMatch(trimmed)) return true;
@@ -261,8 +201,7 @@ abstract final class LyricCleaner {
     var outOfOrderCount = 0;
     double? prevMainTime;
     for (final entry in rawEntries) {
-      final isAux =
-          entry.rawBody.startsWith('bg:') || entry.rawBody.startsWith('roma:');
+      final isAux = entry.rawBody.startsWith('bg:') || entry.rawBody.startsWith('roma:');
       if (isAux) continue;
       if (prevMainTime != null) {
         if ((entry.timeSeconds - prevMainTime).abs() > 0.05) {
@@ -274,12 +213,9 @@ abstract final class LyricCleaner {
       }
       prevMainTime = entry.timeSeconds;
     }
-    final outOfOrderRatio = transitionCount == 0
-        ? 0.0
-        : outOfOrderCount / transitionCount;
+    final outOfOrderRatio = transitionCount == 0 ? 0.0 : outOfOrderCount / transitionCount;
 
-    final sorted = [...rawEntries]
-      ..sort((a, b) => a.timeSeconds.compareTo(b.timeSeconds));
+    final sorted = [...rawEntries]..sort((a, b) => a.timeSeconds.compareTo(b.timeSeconds));
 
     final credits = <String>[];
     final keptAll = <TimedLyricEntry>[];
@@ -307,11 +243,7 @@ abstract final class LyricCleaner {
       if (isContributorOrNoiseLine(contentText)) continue;
       if (!isBg &&
           !isRoma &&
-          isCreditLine(
-            contentText,
-            timeSeconds: entry.timeSeconds,
-            isLeadingSection: !passedLeadSection,
-          )) {
+          isCreditLine(contentText, timeSeconds: entry.timeSeconds, isLeadingSection: !passedLeadSection)) {
         if (!credits.contains(contentText)) {
           credits.add(contentText);
         }
@@ -337,8 +269,7 @@ abstract final class LyricCleaner {
 
       keptAll.add(entry);
       if (!isBg && !isRoma) {
-        if (uniqueMainTimestamps.isEmpty ||
-            (entry.timeSeconds - uniqueMainTimestamps.last).abs() > 0.05) {
+        if (uniqueMainTimestamps.isEmpty || (entry.timeSeconds - uniqueMainTimestamps.last).abs() > 0.05) {
           uniqueMainTimestamps.add(entry.timeSeconds);
         }
       }
@@ -347,12 +278,10 @@ abstract final class LyricCleaner {
     // 统计独立时间槽上的主唱有效行数（同时间戳的原文加译文计为 1 行）。
     final validMainLines = <TimedLyricEntry>[];
     for (final entry in keptAll) {
-      if (entry.rawBody.startsWith('bg:') ||
-          entry.rawBody.startsWith('roma:')) {
+      if (entry.rawBody.startsWith('bg:') || entry.rawBody.startsWith('roma:')) {
         continue;
       }
-      if (validMainLines.isNotEmpty &&
-          (entry.timeSeconds - validMainLines.last.timeSeconds).abs() <= 0.05) {
+      if (validMainLines.isNotEmpty && (entry.timeSeconds - validMainLines.last.timeSeconds).abs() <= 0.05) {
         continue;
       }
       validMainLines.add(entry);
@@ -393,7 +322,7 @@ abstract final class LyricCleaner {
 
   /// 校验纯文本无时间戳歌词是否为纯音乐占位或内容过短。
   static bool isValidPlainLyrics(String plain) {
-    final decoded = decodeHtmlEntities(plain);
+    final decoded = CueLyricAlignmentHelper.decodeHtmlEntities(plain);
     var validCount = 0;
     for (final raw in decoded.split(RegExp(r'\r?\n'))) {
       final line = raw.trim();
@@ -406,6 +335,5 @@ abstract final class LyricCleaner {
     return validCount >= minValidLyricLines;
   }
 
-  static String _normalizeDup(String raw) =>
-      raw.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+  static String _normalizeDup(String raw) => raw.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
 }

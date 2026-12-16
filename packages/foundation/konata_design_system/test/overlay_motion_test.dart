@@ -20,9 +20,7 @@ void main() {
                 data: KonataTheme.darkTheme(),
                 child: Builder(
                   builder: (context) => MediaQuery(
-                    data: MediaQuery.of(
-                      context,
-                    ).copyWith(disableAnimations: reduced),
+                    data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
                     child: Builder(
                       builder: (context) => Center(
                         child: GestureDetector(
@@ -34,8 +32,7 @@ void main() {
                                 builder: (dialogContext) => KonataGlassDialog(
                                   title: '契约测试',
                                   child: GestureDetector(
-                                    onTap: () =>
-                                        Navigator.of(dialogContext).pop(true),
+                                    onTap: () => Navigator.of(dialogContext).pop(true),
                                     child: const Text('确认'),
                                   ),
                                 ),
@@ -63,14 +60,8 @@ void main() {
         expect(nestedKey.currentState!.canPop(), isFalse);
         final route = ModalRoute.of(context)!;
         expect(route.opaque, isFalse);
-        expect(
-          route.transitionDuration,
-          reduced ? Duration.zero : KonataOverlayStyle.enterDuration,
-        );
-        expect(
-          route.reverseTransitionDuration,
-          reduced ? Duration.zero : KonataOverlayStyle.exitDuration,
-        );
+        expect(route.transitionDuration, reduced ? Duration.zero : KonataOverlayStyle.enterDuration);
+        expect(route.reverseTransitionDuration, reduced ? Duration.zero : KonataOverlayStyle.exitDuration);
         expect(route.barrierColor, KonataTheme.glassDialogBarrier(true));
         expect(route.traversalEdgeBehavior, TraversalEdgeBehavior.closedLoop);
         return route;
@@ -109,11 +100,7 @@ void main() {
         home: Builder(
           builder: (context) => MediaQuery(
             data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
-            child: KonataGlassSideSheet(
-              title: '侧栏测试',
-              onClose: () => closed++,
-              child: const SizedBox.expand(),
-            ),
+            child: KonataGlassSideSheet(title: '侧栏测试', onClose: () => closed++, child: const SizedBox.expand()),
           ),
         ),
       ),
@@ -152,8 +139,7 @@ void main() {
                             builder: (dialogContext) => KonataGlassDialog(
                               title: '材质测试',
                               child: GestureDetector(
-                                onTap: () =>
-                                    Navigator.of(dialogContext).pop(true),
+                                onTap: () => Navigator.of(dialogContext).pop(true),
                                 child: const Text('确认结果'),
                               ),
                             ),
@@ -172,15 +158,8 @@ void main() {
       await tester.pumpAndSettle();
       final dialog = find.byType(KonataGlassDialog);
       expect(dialog, findsOneWidget);
-      final clips = tester.widgetList<ClipRRect>(
-        find.descendant(of: dialog, matching: find.byType(ClipRRect)),
-      );
-      expect(
-        clips.any(
-          (clip) => clip.borderRadius == KonataOverlayStyle.dialogCorners,
-        ),
-        isTrue,
-      );
+      final clips = tester.widgetList<ClipRRect>(find.descendant(of: dialog, matching: find.byType(ClipRRect)));
+      expect(clips.any((clip) => clip.borderRadius == KonataOverlayStyle.dialogCorners), isTrue);
       await tester.tap(find.text('确认结果'));
       await tester.pumpAndSettle();
       expect(result, isTrue);

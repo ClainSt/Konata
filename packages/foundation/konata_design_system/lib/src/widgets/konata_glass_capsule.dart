@@ -62,37 +62,27 @@ class KonataGlassCapsule extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final effectiveRefraction =
-        navigationRefraction || KonataNavigationRefractionScope.isOptedIn(context);
+    final effectiveRefraction = navigationRefraction || KonataNavigationRefractionScope.isOptedIn(context);
     final effectiveRadius = radius ?? KonataAdaptiveTokens.capsuleRadius;
     final cornerRadiusPx = effectiveRadius >= 900 ? 0.0 : effectiveRadius;
     final borderRadius = BorderRadius.circular(effectiveRadius);
-    final body = padding != null
-        ? Padding(padding: padding!, child: child)
-        : child;
+    final body = padding != null ? Padding(padding: padding!, child: child) : child;
     final surfaceColor = enableBackdropBlur || alreadySoftBackdrop
         ? KonataPlaybackTokens.glassSurface(p)
         : (solidBackdropColor != null
-              ? Color.alphaBlend(
-                  KonataPlaybackTokens.glassSurface(p),
-                  solidBackdropColor!,
-                )
+              ? Color.alphaBlend(KonataPlaybackTokens.glassSurface(p), solidBackdropColor!)
               : KonataTheme.capsuleDarkSurface(p));
     final decorated = DecoratedBox(
       decoration: BoxDecoration(
         gradient: KonataTheme.opticalSheenGradient(p, baseColor: surfaceColor),
         borderRadius: borderRadius,
         border: showBorder
-            ? Border.all(
-                color: KonataPlaybackTokens.glassBorder(p),
-                width: KonataAdaptiveTokens.borderWidth,
-              )
+            ? Border.all(color: KonataPlaybackTokens.glassBorder(p), width: KonataAdaptiveTokens.borderWidth)
             : null,
       ),
       child: body,
     );
-    Widget capsule =
-        enableBackdropBlur && (!alreadySoftBackdrop || effectiveRefraction)
+    Widget capsule = enableBackdropBlur && (!alreadySoftBackdrop || effectiveRefraction)
         ? ClipRRect(
             borderRadius: borderRadius,
             child: KonataAdaptiveBackdropBlur(
@@ -110,11 +100,7 @@ class KonataGlassCapsule extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: borderRadius,
           boxShadow: [
-            BoxShadow(
-              color: KonataPlaybackTokens.shadowColor(p),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
-            ),
+            BoxShadow(color: KonataPlaybackTokens.shadowColor(p), blurRadius: 24, offset: const Offset(0, 8)),
           ],
         ),
         child: capsule,

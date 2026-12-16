@@ -5,13 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 
 /// 仅消费系统授权树的只读网关。大文件不落地，原生范围读取按有界块传输。
-final class AndroidDocumentTreeGateway
-    implements MediaSourceGateway, FileValidatorProbeGateway {
-  AndroidDocumentTreeGateway._(
-    this._session,
-    this._channel,
-    this._diagnosticLog,
-  );
+final class AndroidDocumentTreeGateway implements MediaSourceGateway, FileValidatorProbeGateway {
+  AndroidDocumentTreeGateway._(this._session, this._channel, this._diagnosticLog);
 
   static const _defaultChannel = MethodChannel('konata/document_tree');
   static const _chunkBytes = 512 * 1024;
@@ -25,17 +20,11 @@ final class AndroidDocumentTreeGateway
     MethodChannel channel = _defaultChannel,
     DiagnosticLogPort? diagnosticLog,
   }) async {
-    final id = await _invoke<int>(channel, 'openRoot', {
-      'tree': tree.toString(),
-    });
+    final id = await _invoke<int>(channel, 'openRoot', {'tree': tree.toString()});
     return AndroidDocumentTreeGateway._(id, channel, diagnosticLog);
   }
 
-  static Future<T> _invoke<T>(
-    MethodChannel channel,
-    String method,
-    Map<String, Object?> args,
-  ) async {
+  static Future<T> _invoke<T>(MethodChannel channel, String method, Map<String, Object?> args) async {
     try {
       final value = await channel.invokeMethod<T>(method, args);
       if (value == null && null is! T) {
@@ -102,31 +91,20 @@ final class AndroidDocumentTreeGateway
   }
 
   @override
-  Future<({int? length, String? validator})> probeFileMetadata(
-    String relativePath,
-  ) async {
-    final row = await _call<Map<Object?, Object?>?>('stat', {
-      'path': _path(relativePath),
-    });
+  Future<({int? length, String? validator})> probeFileMetadata(String relativePath) async {
+    final row = await _call<Map<Object?, Object?>?>('stat', {'path': _path(relativePath)});
     final modified = row?['modified'] as int?;
     return (
       length: row?['size'] as int?,
-      validator: modified != null && modified > 0
-          ? 'mtime:${modified * 1000}'
-          : null,
+      validator: modified != null && modified > 0 ? 'mtime:${modified * 1000}' : null,
     );
   }
 
   @override
-  Future<int?> probeFileLength(String relativePath) async =>
-      (await probeFileMetadata(relativePath)).length;
+  Future<int?> probeFileLength(String relativePath) async => (await probeFileMetadata(relativePath)).length;
 
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async {
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async {
     if (_closed) throw StateError('目录会话已关闭');
     if (start < 0 || (endInclusive != null && endInclusive < start)) {
       throw ArgumentError('非法字节范围');
@@ -142,9 +120,7 @@ final class AndroidDocumentTreeGateway
     int? handle;
     var readFailed = false;
     try {
-      final opened = await _call<Map<Object?, Object?>>('openFile', {
-        'path': path,
-      });
+      final opened = await _call<Map<Object?, Object?>>('openFile', {'path': path});
       handle = opened['handle']! as int;
       if (_closed) return;
       final length = opened['size']! as int;
@@ -152,11 +128,7 @@ final class AndroidDocumentTreeGateway
       var offset = start;
       while (!_closed && offset < limit) {
         final count = (limit - offset).clamp(1, _chunkBytes);
-        final bytes = await _call<Uint8List>('readFile', {
-          'handle': handle,
-          'offset': offset,
-          'count': count,
-        });
+        final bytes = await _call<Uint8List>('readFile', {'handle': handle, 'offset': offset, 'count': count});
         if (_closed) return;
         if (bytes.isEmpty || bytes.length > count) {
           throw StateError('本地文件读取范围异常');
@@ -198,19 +170,12 @@ final class AndroidDocumentTreeGateway
   }
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) async {
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) async {
     if (maxBytes <= 0) return '';
     final length = await probeFileLength(relativePath);
     if (length == null) return null;
     if (length == 0) return '';
-    final stream = await openByteRange(
-      relativePath,
-      start: 0,
-      endInclusive: maxBytes - 1,
-    );
+    final stream = await openByteRange(relativePath, start: 0, endInclusive: maxBytes - 1);
     final bytes = BytesBuilder(copy: false);
     await for (final chunk in stream) {
       bytes.add(chunk);

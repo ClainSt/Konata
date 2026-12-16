@@ -23,10 +23,7 @@ abstract final class UserStateMigrations {
         db.execute(TrackerSyncQueueSchema.createTableSql);
       },
     ),
-    SqliteMigration(
-      targetVersion: 2,
-      migrate: (db) => db.execute(RecoverablePairCommit.createAppliedSql),
-    ),
+    SqliteMigration(targetVersion: 2, migrate: (db) => db.execute(RecoverablePairCommit.createAppliedSql)),
   ];
 
   /// 每次打开后幂等校验的覆盖索引语句集合。

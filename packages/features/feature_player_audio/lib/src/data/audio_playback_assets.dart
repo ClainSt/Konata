@@ -3,8 +3,7 @@ import 'dart:typed_data';
 
 import 'package:engine_playback/engine_playback.dart';
 import 'package:konata_contracts/konata_contracts.dart';
-import 'package:konata_design_system/konata_design_system.dart'
-    show KonataThumbnailByteLru;
+import 'package:konata_design_system/konata_design_system.dart' show KonataThumbnailByteLru;
 import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
 
@@ -120,11 +119,7 @@ class AudioPlaybackAssets {
           current.header.matches(item.source, item.variant, gatewayFactory)) {
         header = current.header;
       } else {
-        header = CueAudioHeaderBuffer(
-          source: item.source,
-          variant: item.variant,
-          gatewayFactory: gatewayFactory,
-        );
+        header = CueAudioHeaderBuffer(source: item.source, variant: item.variant, gatewayFactory: gatewayFactory);
         _cueBuffer = (session: physicalSession, header: header);
       }
     } else if (physicalSession != null) {
@@ -221,14 +216,10 @@ class AudioPlaybackAssets {
     }
     final loader = posterLoader;
     if (loader != null) {
-      final candidates = <String>{
-        if (posterRef is RemoteArtworkRef) posterRef.uri,
-        if (fallback.isNotEmpty) fallback,
-      };
+      final candidates = <String>{if (posterRef is RemoteArtworkRef) posterRef.uri, if (fallback.isNotEmpty) fallback};
       for (final candidate in candidates) {
         final uri = Uri.tryParse(candidate);
-        if (uri == null ||
-            (uri.hasScheme && uri.scheme != 'http' && uri.scheme != 'https')) {
+        if (uri == null || (uri.hasScheme && uri.scheme != 'http' && uri.scheme != 'https')) {
           continue;
         }
         try {
@@ -282,9 +273,7 @@ class AudioPlaybackAssets {
     required bool probeLyrics,
   }) async {
     // 允许旧请求返回给原调用方，但切换母轨或清缓存后不能把旧目录和封面写回。
-    bool canPublish() =>
-        generation == _generation &&
-        (cueHeader == null || identical(cueHeader, _cueBuffer?.header));
+    bool canPublish() => generation == _generation && (cueHeader == null || identical(cueHeader, _cueBuffer?.header));
 
     Future<Uint8List?> readCover(Object key, String diskKey) async {
       final hit = _coverMemoryCache.get(key);
@@ -308,14 +297,9 @@ class AudioPlaybackAssets {
 
     var cachedCover = await readCover(memKey, memKey);
     var resolvedKey = memKey;
-    final albumKey = CdArtworkCacheKeys.album(
-      source: item.source,
-      relativePath: item.variant.relativePath,
-    );
+    final albumKey = CdArtworkCacheKeys.album(source: item.source, relativePath: item.variant.relativePath);
     final albumSlot = (item.workId.value, albumKey);
-    final folder = cachedCover == null
-        ? await readCover(albumSlot, albumKey)
-        : null;
+    final folder = cachedCover == null ? await readCover(albumSlot, albumKey) : null;
     // 只跳过已经探测过的物理曲目，新曲目仍须独立读取内嵌封面与歌词。
     if (folder != null && _tracksUsingFolder.contains(memKey)) {
       cachedCover = folder;
@@ -329,8 +313,7 @@ class AudioPlaybackAssets {
     double? metadataDurationSeconds;
     List<RemoteEntry> siblings = const [];
 
-    if (needNetworkProbe &&
-        p.extension(item.relativePath).toLowerCase() != '.cue') {
+    if (needNetworkProbe && p.extension(item.relativePath).toLowerCase() != '.cue') {
       final dirKey = _buildDirCacheKey(item);
       final cachedSiblings = _directories.get(dirKey);
       try {
@@ -351,16 +334,12 @@ class AudioPlaybackAssets {
         metadataArtist = aux.metadataArtist;
         metadataAlbum = aux.metadataAlbum;
         metadataDurationSeconds = aux.metadataDurationSeconds;
-        siblings =
-            cachedSiblings ??
-            List<RemoteEntry>.unmodifiable(aux.siblings ?? const []);
+        siblings = cachedSiblings ?? List<RemoteEntry>.unmodifiable(aux.siblings ?? const []);
         if (cachedSiblings == null && siblings.isNotEmpty && canPublish()) {
           _directories.put(dirKey, siblings);
         }
         final resolvedBytes = aux.embeddedCover ?? folder ?? aux.folderCover;
-        if (cachedCover == null &&
-            resolvedBytes != null &&
-            resolvedBytes.isNotEmpty) {
+        if (cachedCover == null && resolvedBytes != null && resolvedBytes.isNotEmpty) {
           cachedCover = resolvedBytes;
           final embedded = aux.embeddedCover != null;
           if (!embedded) resolvedKey = albumKey;
@@ -374,9 +353,7 @@ class AudioPlaybackAssets {
               }
             }
           }
-          if (photosStorage != null &&
-              canPublish() &&
-              (embedded || folder == null)) {
+          if (photosStorage != null && canPublish() && (embedded || folder == null)) {
             try {
               await photosStorage.writeArtwork(
                 workId: item.workId.value,
@@ -403,11 +380,7 @@ class AudioPlaybackAssets {
       resolvedKey = albumKey;
     }
 
-    ResolvedTrackAuxiliaryResult buildResult(
-      AudioCoverSource cover, {
-      Uint8List? coverBytes,
-      String? coverCacheKey,
-    }) {
+    ResolvedTrackAuxiliaryResult buildResult(AudioCoverSource cover, {Uint8List? coverBytes, String? coverCacheKey}) {
       return ResolvedTrackAuxiliaryResult(
         cover: cover,
         coverBytes: coverBytes,
@@ -422,11 +395,7 @@ class AudioPlaybackAssets {
     }
 
     if (cachedCover != null && cachedCover.isNotEmpty) {
-      return buildResult(
-        MemoryAudioCover(cachedCover),
-        coverBytes: cachedCover,
-        coverCacheKey: resolvedKey,
-      );
+      return buildResult(MemoryAudioCover(cachedCover), coverBytes: cachedCover, coverCacheKey: resolvedKey);
     }
 
     final fallbackPosterBytes = await resolveManagedPosterBytes(
@@ -440,31 +409,19 @@ class AudioPlaybackAssets {
           'poster-square::${item.workId.value}::${fallbackPosterBytes.length}::${Object.hashAll(fallbackPosterBytes)}';
       final square =
           _coverMemoryCache.get(key) ??
-          await (_posterCropsInFlight[key] ??=
-              SmartCoverFraming.cropPosterToSquare(
-                fallbackPosterBytes,
-              ).whenComplete(() {
-                _posterCropsInFlight.remove(key);
-              }));
+          await (_posterCropsInFlight[key] ??= SmartCoverFraming.cropPosterToSquare(fallbackPosterBytes).whenComplete(
+            () {
+              _posterCropsInFlight.remove(key);
+            },
+          ));
       if (square != null && square.isNotEmpty) {
         if (canPublish()) _coverMemoryCache.put(key, square);
-        return buildResult(
-          MemoryAudioCover(square),
-          coverBytes: square,
-          coverCacheKey: key,
-        );
+        return buildResult(MemoryAudioCover(square), coverBytes: square, coverCacheKey: key);
       }
     }
 
-    if (item.posterRef != null ||
-        (item.posterFallback != null &&
-            item.posterFallback!.trim().isNotEmpty)) {
-      return buildResult(
-        ManagedPosterAudioCover(
-          artworkRef: item.posterRef,
-          fallbackUrl: item.posterFallback,
-        ),
-      );
+    if (item.posterRef != null || (item.posterFallback != null && item.posterFallback!.trim().isNotEmpty)) {
+      return buildResult(ManagedPosterAudioCover(artworkRef: item.posterRef, fallbackUrl: item.posterFallback));
     }
 
     return buildResult(const EmptyAudioCover());
@@ -474,24 +431,13 @@ class AudioPlaybackAssets {
       CdArtworkCacheKeys.track(source: item.source, variant: item.variant);
 
   static String _buildDirCacheKey(AudioQueueItem item) =>
-      CdArtworkCacheKeys.directory(
-        source: item.source,
-        relativePath: item.variant.relativePath,
-      );
+      CdArtworkCacheKeys.directory(source: item.source, relativePath: item.variant.relativePath);
 
   static String _guessImageExtension(Uint8List bytes) {
-    if (bytes.length >= 4 &&
-        bytes[0] == 0x89 &&
-        bytes[1] == 0x50 &&
-        bytes[2] == 0x4E &&
-        bytes[3] == 0x47) {
+    if (bytes.length >= 4 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47) {
       return '.png';
     }
-    if (bytes.length >= 12 &&
-        bytes[0] == 0x52 &&
-        bytes[1] == 0x49 &&
-        bytes[8] == 0x57 &&
-        bytes[9] == 0x45) {
+    if (bytes.length >= 12 && bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[8] == 0x57 && bytes[9] == 0x45) {
       return '.webp';
     }
     return '.jpg';
@@ -521,8 +467,7 @@ final class _AlbumDirectories {
   void put(String key, List<RemoteEntry> files) {
     _count -= _entries.remove(key)?.files.length ?? 0;
     if (files.length > _maxEntries) return;
-    while (_count + files.length > _maxEntries ||
-        _entries.length >= _maxAlbums) {
+    while (_count + files.length > _maxEntries || _entries.length >= _maxAlbums) {
       _count -= _entries.remove(_entries.keys.first)!.files.length;
     }
     _entries[key] = (files: files, expires: _clock.elapsed + _ttl);

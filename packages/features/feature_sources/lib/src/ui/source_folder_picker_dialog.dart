@@ -62,12 +62,10 @@ class _SourceFolderPickerDialog extends ConsumerStatefulWidget {
   final Future<void> Function(List<String> selectedPaths) onScanSelected;
 
   @override
-  ConsumerState<_SourceFolderPickerDialog> createState() =>
-      _SourceFolderPickerDialogState();
+  ConsumerState<_SourceFolderPickerDialog> createState() => _SourceFolderPickerDialogState();
 }
 
-class _SourceFolderPickerDialogState
-    extends ConsumerState<_SourceFolderPickerDialog> {
+class _SourceFolderPickerDialogState extends ConsumerState<_SourceFolderPickerDialog> {
   static final RegExp _edgeSlashes = RegExp(r'^/+|/+$');
 
   final TextEditingController _searchController = TextEditingController();
@@ -161,8 +159,7 @@ class _SourceFolderPickerDialogState
       setState(() {
         _entries = const <RemoteEntry>[];
         _loading = false;
-        _errorText =
-            '读取目录失败: ${DiagnosticTextSanitizer.redactSecrets('$error')}';
+        _errorText = '读取目录失败: ${DiagnosticTextSanitizer.redactSecrets('$error')}';
       });
     }
   }
@@ -227,8 +224,7 @@ class _SourceFolderPickerDialogState
   }
 
   List<String> get _sortedSelected {
-    final list = _selectedPaths.toList()
-      ..sort(SourcesController.compareNaturalFolderName);
+    final list = _selectedPaths.toList()..sort(SourcesController.compareNaturalFolderName);
     return list;
   }
 
@@ -244,9 +240,7 @@ class _SourceFolderPickerDialogState
   List<RemoteEntry> get _filteredEntries {
     final q = _searchQuery.trim().toLowerCase();
     if (q.isEmpty) return _entries;
-    return _entries
-        .where((e) => e.name.toLowerCase().contains(q))
-        .toList(growable: false);
+    return _entries.where((e) => e.name.toLowerCase().contains(q)).toList(growable: false);
   }
 
   Widget _buildSearchField(KonataPalette p) {
@@ -267,12 +261,10 @@ class _SourceFolderPickerDialogState
     final p = context.palette;
     final screen = MediaQuery.sizeOf(context);
     final isPhoneLandscape =
-        screen.shortestSide < KonataAdaptiveTokens.tabletBreakpoint &&
-        screen.width > screen.height;
+        screen.shortestSide < KonataAdaptiveTokens.tabletBreakpoint && screen.width > screen.height;
     final sortedSelected = _sortedSelected;
     final filtered = _filteredEntries;
-    final title =
-        (widget.sourceLabel != null && widget.sourceLabel!.trim().isNotEmpty)
+    final title = (widget.sourceLabel != null && widget.sourceLabel!.trim().isNotEmpty)
         ? widget.sourceLabel!.trim()
         : widget.kind == MediaSourceKind.cloudDrive
         ? '光鸭云盘 · 选择目录'
@@ -285,18 +277,11 @@ class _SourceFolderPickerDialogState
       inlineHeaderTrailing: isPhoneLandscape,
       headerBottomSpacing: isPhoneLandscape ? 4 : null,
       headerTrailing: isPhoneLandscape
-          ? SizedBox(
-              width: math.min(240.0, screen.width * 0.36),
-              child: _buildSearchField(p),
-            )
+          ? SizedBox(width: math.min(240.0, screen.width * 0.36), child: _buildSearchField(p))
           : null,
       onClose: _busy ? () {} : () => Navigator.of(context).pop(),
       actions: [
-        KonataPillButton.ghost(
-          label: '取消',
-          compact: true,
-          onPressed: _busy ? null : () => Navigator.of(context).pop(),
-        ),
+        KonataPillButton.ghost(label: '取消', compact: true, onPressed: _busy ? null : () => Navigator.of(context).pop()),
         KonataTooltip(
           message: sortedSelected.isEmpty ? '选择扫描目录' : '扫描',
           child: KonataPillButton.primary(
@@ -309,11 +294,8 @@ class _SourceFolderPickerDialogState
       ],
       child: LayoutBuilder(
         builder: (dialogCtx, outerConstraints) {
-          final targetH = outerConstraints.maxHeight.isFinite
-              ? math.min(488.0, outerConstraints.maxHeight)
-              : 488.0;
-          final landscapeCompact =
-              KonataGlassDialog.isLandscapeCompactInputActive(dialogCtx);
+          final targetH = outerConstraints.maxHeight.isFinite ? math.min(488.0, outerConstraints.maxHeight) : 488.0;
+          final landscapeCompact = KonataGlassDialog.isLandscapeCompactInputActive(dialogCtx);
 
           if (isPhoneLandscape) {
             return SizedBox(
@@ -348,8 +330,7 @@ class _SourceFolderPickerDialogState
                         showBackButton: false,
                         onBackToBrowse: () {},
                         onRemovePathsBatch: _removePathsBatch,
-                        onShowHelp: () =>
-                            showSourceBrowserHelpDialog(dialogCtx),
+                        onShowHelp: () => showSourceBrowserHelpDialog(dialogCtx),
                       ),
                     ),
                   ],
@@ -364,20 +345,14 @@ class _SourceFolderPickerDialogState
                 ? SourceSelectedScopePanel(
                     selectedPaths: sortedSelected,
                     busy: _busy,
-                    onBackToBrowse: () => setState(
-                      () => _viewMode = _FolderPickerViewMode.browse,
-                    ),
+                    onBackToBrowse: () => setState(() => _viewMode = _FolderPickerViewMode.browse),
                     onRemovePathsBatch: _removePathsBatch,
                     onShowHelp: () => showSourceBrowserHelpDialog(dialogCtx),
                   )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _buildTopControls(
-                        p,
-                        filtered.length,
-                        landscapeCompact: landscapeCompact,
-                      ),
+                      _buildTopControls(p, filtered.length, landscapeCompact: landscapeCompact),
                       Offstage(
                         offstage: landscapeCompact,
                         child: Column(
@@ -385,10 +360,7 @@ class _SourceFolderPickerDialogState
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             const SizedBox(height: 8),
-                            _buildSelectedEntryBar(
-                              p,
-                              selectedCount: sortedSelected.length,
-                            ),
+                            _buildSelectedEntryBar(p, selectedCount: sortedSelected.length),
                           ],
                         ),
                       ),
@@ -408,40 +380,24 @@ class _SourceFolderPickerDialogState
   }
 
   Widget _buildSelectedEntryBar(KonataPalette p, {required int selectedCount}) {
-    final minH = KonataAdaptiveTokens.isAndroid
-        ? KonataAdaptiveTokens.touchTarget
-        : 40.0;
+    final minH = KonataAdaptiveTokens.isAndroid ? KonataAdaptiveTokens.touchTarget : 40.0;
     return MouseRegion(
       cursor: _busy ? SystemMouseCursors.basic : SystemMouseCursors.click,
       child: GestureDetector(
         key: const ValueKey('source_selected_scope_entry'),
         behavior: HitTestBehavior.opaque,
-        onTap: _busy
-            ? null
-            : () => setState(
-                () => _viewMode = _FolderPickerViewMode.selectedManage,
-              ),
+        onTap: _busy ? null : () => setState(() => _viewMode = _FolderPickerViewMode.selectedManage),
         child: Container(
           constraints: BoxConstraints(minHeight: minH),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
-            color: selectedCount > 0
-                ? p.accent.withValues(alpha: 0.10)
-                : p.softFill,
+            color: selectedCount > 0 ? p.accent.withValues(alpha: 0.10) : p.softFill,
             borderRadius: KonataTheme.borderRadiusCard,
-            border: Border.all(
-              color: selectedCount > 0
-                  ? p.accent.withValues(alpha: 0.36)
-                  : p.hairline,
-            ),
+            border: Border.all(color: selectedCount > 0 ? p.accent.withValues(alpha: 0.36) : p.hairline),
           ),
           child: Row(
             children: [
-              Icon(
-                Icons.folder_copy_outlined,
-                size: 18,
-                color: selectedCount > 0 ? p.accent : p.textSecondary,
-              ),
+              Icon(Icons.folder_copy_outlined, size: 18, color: selectedCount > 0 ? p.accent : p.textSecondary),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -461,9 +417,7 @@ class _SourceFolderPickerDialogState
                 tooltip: '多选扫描说明',
                 color: p.textSecondary,
                 size: 17,
-                fixedSize: KonataAdaptiveTokens.isAndroid
-                    ? KonataAdaptiveTokens.touchTarget
-                    : 30.0,
+                fixedSize: KonataAdaptiveTokens.isAndroid ? KonataAdaptiveTokens.touchTarget : 30.0,
                 padding: const EdgeInsets.all(4),
                 onTap: () => showSourceBrowserHelpDialog(context),
               ),
@@ -471,17 +425,11 @@ class _SourceFolderPickerDialogState
                 KonataPillButton.ghost(
                   label: '清空',
                   compact: true,
-                  onPressed: _busy
-                      ? null
-                      : () => setState(() => _selectedPaths.clear()),
+                  onPressed: _busy ? null : () => setState(() => _selectedPaths.clear()),
                 ),
                 const SizedBox(width: 2),
               ],
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: p.textSecondary,
-              ),
+              Icon(Icons.chevron_right_rounded, size: 20, color: p.textSecondary),
             ],
           ),
         ),
@@ -527,9 +475,7 @@ class _SourceFolderPickerDialogState
             onChanged: _loading
                 ? null
                 : (_currentPath.isEmpty
-                      ? (rootDirPaths.isEmpty
-                            ? null
-                            : (_) => _toggleAllRootDirectories())
+                      ? (rootDirPaths.isEmpty ? null : (_) => _toggleAllRootDirectories())
                       : (_) => _togglePath(_currentPath)),
           ),
         ),
@@ -548,20 +494,13 @@ class _SourceFolderPickerDialogState
                 for (var i = 0; i < crumbs.length; i++) ...[
                   Text(
                     '/',
-                    style: TextStyle(
-                      color: p.textMuted,
-                      fontSize: KonataTheme.fontSizeCaption,
-                    ),
+                    style: TextStyle(color: p.textMuted, fontSize: KonataTheme.fontSizeCaption),
                   ),
                   _crumbButton(
                     p: p,
                     label: crumbs[i],
                     active: i == crumbs.length - 1,
-                    onTap: _loading
-                        ? null
-                        : () => _loadDirectory(
-                            crumbs.sublist(0, i + 1).join('/'),
-                          ),
+                    onTap: _loading ? null : () => _loadDirectory(crumbs.sublist(0, i + 1).join('/')),
                   ),
                 ],
               ],
@@ -574,19 +513,13 @@ class _SourceFolderPickerDialogState
           tooltip: '刷新',
           color: p.textSecondary,
           size: 16,
-          fixedSize: KonataAdaptiveTokens.isAndroid
-              ? KonataAdaptiveTokens.touchTarget
-              : 30.0,
+          fixedSize: KonataAdaptiveTokens.isAndroid ? KonataAdaptiveTokens.touchTarget : 30.0,
           padding: const EdgeInsets.all(4),
-          onTap: _loading
-              ? null
-              : () => _loadDirectory(_currentPath, refresh: true),
+          onTap: _loading ? null : () => _loadDirectory(_currentPath, refresh: true),
         ),
         const SizedBox(width: 6),
         Text(
-          _searchQuery.isEmpty
-              ? '${_entries.length} 项'
-              : '匹配 $visibleCount / ${_entries.length}',
+          _searchQuery.isEmpty ? '${_entries.length} 项' : '匹配 $visibleCount / ${_entries.length}',
           style: TextStyle(
             color: p.textSecondary,
             fontSize: KonataTheme.fontSizeCaption,
@@ -597,21 +530,14 @@ class _SourceFolderPickerDialogState
     );
   }
 
-  Widget _buildTopControls(
-    KonataPalette p,
-    int visibleCount, {
-    bool landscapeCompact = false,
-  }) {
+  Widget _buildTopControls(KonataPalette p, int visibleCount, {bool landscapeCompact = false}) {
     return Column(
       children: [
         Offstage(
           offstage: landscapeCompact,
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildPathNavigationRow(p, visibleCount),
-              const SizedBox(height: 8),
-            ],
+            children: [_buildPathNavigationRow(p, visibleCount), const SizedBox(height: 8)],
           ),
         ),
         _buildSearchField(p),
@@ -627,9 +553,7 @@ class _SourceFolderPickerDialogState
     required VoidCallback? onTap,
   }) {
     return MouseRegion(
-      cursor: onTap != null
-          ? SystemMouseCursors.click
-          : SystemMouseCursors.basic,
+      cursor: onTap != null ? SystemMouseCursors.click : SystemMouseCursors.basic,
       child: GestureDetector(
         key: key,
         behavior: HitTestBehavior.opaque,
@@ -663,17 +587,10 @@ class _SourceFolderPickerDialogState
               Text(
                 _errorText!,
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: p.danger,
-                  fontSize: KonataTheme.fontSizeBodySm,
-                ),
+                style: TextStyle(color: p.danger, fontSize: KonataTheme.fontSizeBodySm),
               ),
               const SizedBox(height: 10),
-              KonataPillButton.secondary(
-                label: '重试',
-                compact: true,
-                onPressed: () => _loadDirectory(_currentPath),
-              ),
+              KonataPillButton.secondary(label: '重试', compact: true, onPressed: () => _loadDirectory(_currentPath)),
             ],
           ),
         ),
@@ -683,10 +600,7 @@ class _SourceFolderPickerDialogState
       return Center(
         child: Text(
           _searchQuery.isNotEmpty ? '没有匹配当前筛选条件的条目' : '该目录为空',
-          style: TextStyle(
-            color: p.textSecondary,
-            fontSize: KonataTheme.fontSizeBodySm,
-          ),
+          style: TextStyle(color: p.textSecondary, fontSize: KonataTheme.fontSizeBodySm),
         ),
       );
     }
@@ -702,12 +616,7 @@ class _SourceFolderPickerDialogState
               controller: ctrl,
               padding: EdgeInsets.zero,
               itemCount: entries.length,
-              separatorBuilder: (_, _) => Divider(
-                height: 1,
-                color: p.hairline,
-                indent: 14,
-                endIndent: 14,
-              ),
+              separatorBuilder: (_, _) => Divider(height: 1, color: p.hairline, indent: 14, endIndent: 14),
               itemBuilder: (_, index) {
                 final entry = entries[index];
                 final rel = _normalizeRel(entry.relativePath);

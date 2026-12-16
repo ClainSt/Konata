@@ -24,13 +24,8 @@ void main() {
     work = seeded.work;
     ep = seeded.ep1;
     variant = seeded.v1;
-    request = VideoLaunchRequest(
-      workId: work.id,
-      episodeId: ep.id,
-      variantId: variant.id,
-    );
+    request = VideoLaunchRequest(workId: work.id, episodeId: ep.id, variantId: variant.id);
     controller = h.createController(enablePeriodicTimers: false);
-    addTearDown(controller.dispose);
   });
 
   void change(String name) {
@@ -41,22 +36,10 @@ void main() {
         library.mediaVariants.softDelete(variant.id, deletedAtMs: 10);
       case '更换目录':
         library.mediaSources.upsert(
-          MediaSourceRecord(
-            id: variant.sourceId,
-            kind: MediaSourceKind.local,
-            label: '更换目录',
-            location: 'D:/other',
-          ),
+          MediaSourceRecord(id: variant.sourceId, kind: MediaSourceKind.local, label: '更换目录', location: 'D:/other'),
         );
       case '更换映射':
-        library.episodes.upsert(
-          EpisodeRecord(
-            id: ep.id,
-            workId: work.id,
-            seasonNumber: 2,
-            episodeNumber: 3,
-          ),
-        );
+        library.episodes.upsert(EpisodeRecord(id: ep.id, workId: work.id, seasonNumber: 2, episodeNumber: 3));
       case '更改名称':
         library.works.upsert(WorkRecord(id: work.id, title: '作品改名'));
     }
@@ -65,18 +48,10 @@ void main() {
   for (final mode in ['删除作品', '删除文件', '更换目录', '更换映射', '更改名称']) {
     final ok = mode == '更改名称';
     test('已缓存的播放目标发生$mode后不能从旧页面错误起播', () async {
-      final bundle = await VideoBundleLoader.load(
-        databases: h.databases,
-        workId: work.id,
-      );
+      final bundle = await VideoBundleLoader.load(databases: h.databases, workId: work.id);
       change(mode);
       await controller.initialize(
-        VideoLaunchRequest(
-          workId: work.id,
-          episodeId: ep.id,
-          variantId: variant.id,
-          initialBundle: bundle,
-        ),
+        VideoLaunchRequest(workId: work.id, episodeId: ep.id, variantId: variant.id, initialBundle: bundle),
       );
       expect(controller.state.hasPlayableMedia, ok);
       expect(controller.state.errorMessage, ok ? isNull : isNotNull);
@@ -87,10 +62,7 @@ void main() {
       expect(records.findLatestByEpisode(ep.id)?.positionSeconds, 51);
       change(mode);
       await controller.persistProgressNow(positionSeconds: 102);
-      expect(
-        records.findLatestByEpisode(ep.id)?.positionSeconds,
-        ok ? 102 : 51,
-      );
+      expect(records.findLatestByEpisode(ep.id)?.positionSeconds, ok ? 102 : 51);
       await controller.markEpisodeCompleted(ep.id);
       expect(records.findLatestByEpisode(ep.id)?.isCompleted, ok);
     });
@@ -100,10 +72,7 @@ void main() {
       final update = h.desktopRelay.lastProgressCallback!;
       change(mode);
       await update(151, 500, isFinal: true);
-      expect(
-        records.findLatestByEpisode(ep.id)?.positionSeconds,
-        ok ? 151 : null,
-      );
+      expect(records.findLatestByEpisode(ep.id)?.positionSeconds, ok ? 151 : null);
     });
   }
   test('切集前目标被删，留在当前集', () async {
@@ -164,19 +133,10 @@ void main() {
             : 0,
       );
       await controller.persistProgressNow(positionSeconds: 123);
-      expect(
-        records.findLatestByEpisode(ep.id, workId: work.id)?.positionSeconds,
-        123,
-      );
-      expect(
-        records.findLatestByEpisode(previous, workId: other)?.positionSeconds,
-        111,
-      );
+      expect(records.findLatestByEpisode(ep.id, workId: work.id)?.positionSeconds, 123);
+      expect(records.findLatestByEpisode(previous, workId: other)?.positionSeconds, 111);
       await controller.markEpisodeCompleted(ep.id);
-      expect(
-        records.findLatestByEpisode(previous, workId: other)?.isCompleted,
-        isFalse,
-      );
+      expect(records.findLatestByEpisode(previous, workId: other)?.isCompleted, isFalse);
     });
   }
 }

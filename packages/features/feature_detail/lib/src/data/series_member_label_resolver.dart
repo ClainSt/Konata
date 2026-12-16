@@ -27,10 +27,7 @@ abstract final class SeriesMemberLabelResolver {
     caseSensitive: false,
   );
   static final RegExp _ovaCjkPattern = RegExp(r'特别篇|番外篇|外传|短篇');
-  static final RegExp _movieTitlePattern = RegExp(
-    r'剧场版|劇場版|\bthe\s+movie\b|\bmovie\b',
-    caseSensitive: false,
-  );
+  static final RegExp _movieTitlePattern = RegExp(r'剧场版|劇場版|\bthe\s+movie\b|\bmovie\b', caseSensitive: false);
   static final RegExp _genericSeasonPattern = RegExp(r'^第\s*\d+\s*季$');
 
   /// 识别单个系列成员的规范媒体形态（用于筛选与 2:3 卡片角标）。
@@ -41,16 +38,13 @@ abstract final class SeriesMemberLabelResolver {
     if (_movieTitlePattern.hasMatch(seriesLabel)) {
       return SeriesWorkMediaFilter.movie;
     }
-    if (_ovaTokenPattern.hasMatch(seriesLabel) ||
-        _ovaCjkPattern.hasMatch(seriesLabel)) {
+    if (_ovaTokenPattern.hasMatch(seriesLabel) || _ovaCjkPattern.hasMatch(seriesLabel)) {
       return SeriesWorkMediaFilter.ova;
     }
-    if (_ovaTokenPattern.hasMatch(combinedTitles) ||
-        _ovaCjkPattern.hasMatch(combinedTitles)) {
+    if (_ovaTokenPattern.hasMatch(combinedTitles) || _ovaCjkPattern.hasMatch(combinedTitles)) {
       return SeriesWorkMediaFilter.ova;
     }
-    if (work.tmdbMediaType == TmdbMediaType.movie ||
-        _movieTitlePattern.hasMatch(combinedTitles)) {
+    if (work.tmdbMediaType == TmdbMediaType.movie || _movieTitlePattern.hasMatch(combinedTitles)) {
       return SeriesWorkMediaFilter.movie;
     }
     return SeriesWorkMediaFilter.tv;
@@ -60,11 +54,7 @@ abstract final class SeriesMemberLabelResolver {
   static String mediaKindBadge(Work work) {
     final kind = classifyMember(work);
     if (kind != SeriesWorkMediaFilter.ova) return kind.label;
-    final labels = [
-      work.seriesLabel ?? '',
-      work.title,
-      work.originalTitle ?? '',
-    ];
+    final labels = [work.seriesLabel ?? '', work.title, work.originalTitle ?? ''];
     for (final label in labels) {
       final match = _ovaTokenPattern.firstMatch(label);
       if (match != null) return match.group(2)!.toUpperCase();
@@ -78,16 +68,12 @@ abstract final class SeriesMemberLabelResolver {
 
   /// 卡片上的额外标签只补充有效信息，不重复形态角标和通用特别篇描述。
   static bool shouldShowExtraLabel(String memberLabel, String kindBadge) {
-    if (memberLabel.isEmpty ||
-        memberLabel == kindBadge ||
-        memberLabel.endsWith(' · $kindBadge')) {
+    if (memberLabel.isEmpty || memberLabel == kindBadge || memberLabel.endsWith(' · $kindBadge')) {
       return false;
     }
     if (const ['OVA', 'OAD', 'ONA'].contains(kindBadge)) {
       final normalized = memberLabel.toUpperCase().trim();
-      if (normalized == '特别篇' ||
-          normalized == '$kindBadge 特别篇' ||
-          normalized == '$kindBadge · 特别篇') {
+      if (normalized == '特别篇' || normalized == '$kindBadge 特别篇' || normalized == '$kindBadge · 特别篇') {
         return false;
       }
     }
@@ -97,12 +83,8 @@ abstract final class SeriesMemberLabelResolver {
   /// 判断系列是否属于包含多形态或异构独立条目的大系列（禁止强加无意义 `第 1 季 · `）。
   static bool isHeterogeneousSeries(List<Work> members) {
     if (members.length <= 1) return false;
-    final kinds = <SeriesWorkMediaFilter>{
-      for (final m in members) classifyMember(m),
-    };
-    if (kinds.length > 1 ||
-        kinds.contains(SeriesWorkMediaFilter.ova) ||
-        kinds.contains(SeriesWorkMediaFilter.movie)) {
+    final kinds = <SeriesWorkMediaFilter>{for (final m in members) classifyMember(m)};
+    if (kinds.length > 1 || kinds.contains(SeriesWorkMediaFilter.ova) || kinds.contains(SeriesWorkMediaFilter.movie)) {
       return true;
     }
     final distinctTmdbIds = <int>{
@@ -175,10 +157,7 @@ abstract final class SeriesMemberLabelResolver {
     bool compact = false,
   }) {
     final total = members.isEmpty ? 1 : members.length;
-    final cleanGroupTitle = _resolveConciseSeriesTitle(
-      seriesGroup: seriesGroup,
-      activeWork: activeWork,
-    );
+    final cleanGroupTitle = _resolveConciseSeriesTitle(seriesGroup: seriesGroup, activeWork: activeWork);
 
     if (cleanGroupTitle == null) {
       return compact ? '系列 $total部' : '系列 · $total 部';
@@ -187,9 +166,7 @@ abstract final class SeriesMemberLabelResolver {
     if (compact && runeLen > 8) {
       return '系列 $total部';
     }
-    return compact && !cleanGroupTitle.endsWith('系列')
-        ? '$cleanGroupTitle $total部'
-        : '$cleanGroupTitle · $total 部';
+    return compact && !cleanGroupTitle.endsWith('系列') ? '$cleanGroupTitle $total部' : '$cleanGroupTitle · $total 部';
   }
 
   /// 按形态筛选与实时搜索关键词过滤并排序系列成员列表。
@@ -203,9 +180,7 @@ abstract final class SeriesMemberLabelResolver {
 
     return <Work>[
       for (final member in sorted)
-        if (_matchesFilter(member, mediaFilter) &&
-            _matchesQuery(member, normalizedQuery))
-          member,
+        if (_matchesFilter(member, mediaFilter) && _matchesQuery(member, normalizedQuery)) member,
     ];
   }
 
@@ -241,10 +216,7 @@ abstract final class SeriesMemberLabelResolver {
     return haystack.contains(normalizedQuery);
   }
 
-  static String? _resolveConciseSeriesTitle({
-    required SeriesGroup? seriesGroup,
-    required Work activeWork,
-  }) {
+  static String? _resolveConciseSeriesTitle({required SeriesGroup? seriesGroup, required Work activeWork}) {
     final rawGroup = (seriesGroup?.title ?? '').trim();
     if (rawGroup.isEmpty) return null;
 

@@ -20,6 +20,7 @@ import '../state/work_detail_controller.dart';
 import '../state/work_rescrape_state.dart';
 import 'detail_full_list_dialog.dart';
 import 'detail_gear_menu.dart';
+import 'detail_media_list_content.dart';
 import 'episode_media_info_dialog.dart';
 import 'manual_match_dialog.dart';
 import 'series_manage_dialog.dart';
@@ -78,14 +79,10 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
       key: ValueKey(current),
       workId: current,
       initialTabId: _replacement == null ? widget.initialTabId : null,
-      controllerOverride: _replacement == null
-          ? widget.controllerOverride
-          : null,
+      controllerOverride: _replacement == null ? widget.controllerOverride : null,
       imageLoaderOverride: widget.imageLoaderOverride,
       onRetired: (target) {
-        if (!mounted ||
-            current != (_replacement ?? widget.workId) ||
-            current == target) {
+        if (!mounted || current != (_replacement ?? widget.workId) || current == target) {
           return;
         }
         setState(() => _replacement = target);
@@ -133,19 +130,15 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
     _wideMaterialStructure =
         KonataAdaptiveTokens.isWindows &&
         ref.read(wideDetailMaterialOptInProvider) &&
-        (widget.controllerOverride?.platform ??
-                ref.read(featureDetailDependenciesProvider).platform) ==
+        (widget.controllerOverride?.platform ?? ref.read(featureDetailDependenciesProvider).platform) ==
             KonataPlatform.windows;
-    _wideHeroScrollCtrl = _wideMaterialStructure
-        ? WideHeroScrollController()
-        : ScrollController();
+    _wideHeroScrollCtrl = _wideMaterialStructure ? WideHeroScrollController() : ScrollController();
   }
 
   @override
   void didUpdateWidget(_WorkDetailContent oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.workId != widget.workId ||
-        oldWidget.initialTabId != widget.initialTabId) {
+    if (oldWidget.workId != widget.workId || oldWidget.initialTabId != widget.initialTabId) {
       _drawerExpanded = widget.initialTabId?.trim().isNotEmpty ?? false;
       _sampledDissolveKey = null;
       _sampledDissolveColor = null;
@@ -160,13 +153,11 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
   }
 
   WorkDetailController _resolveController() {
-    return widget.controllerOverride ??
-        ref.watch(workDetailControllerProvider(widget.workId));
+    return widget.controllerOverride ?? ref.watch(workDetailControllerProvider(widget.workId));
   }
 
   ManagedImageLoader _resolveImageLoader() {
-    return widget.imageLoaderOverride ??
-        ref.watch(detailManagedImageLoaderProvider);
+    return widget.imageLoaderOverride ?? ref.watch(detailManagedImageLoaderProvider);
   }
 
   Future<void> _handleBack(WorkDetailController controller) async {
@@ -176,18 +167,13 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
     }
   }
 
-  Future<void> _handlePlayPrimary(
-    WorkDetailController controller,
-    WorkDetailBundle bundle,
-  ) async {
+  Future<void> _handlePlayPrimary(WorkDetailController controller, WorkDetailBundle bundle) async {
     final plan = bundle.resumePlan;
     if (plan != null) {
       final epId = plan.targetEpisode.id;
       final epVariants = bundle.variantsForEpisode(epId.value);
       if (epVariants.length > 1) {
-        final targetEp = bundle.episodes
-            .where((e) => e.id == epId.value)
-            .firstOrNull;
+        final targetEp = bundle.episodes.where((e) => e.id == epId.value).firstOrNull;
         if (targetEp != null) {
           await _handleTapEpisode(controller, bundle, targetEp);
           return;
@@ -195,9 +181,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
       }
       await controller.playEpisode(
         episodeId: epId,
-        variantId: epVariants.isNotEmpty
-            ? VariantId.trusted(epVariants.first.id)
-            : null,
+        variantId: epVariants.isNotEmpty ? VariantId.trusted(epVariants.first.id) : null,
       );
       return;
     }
@@ -210,17 +194,11 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
       return;
     }
     if (bundle.cdVariants.isNotEmpty) {
-      await controller.playCdAlbum(
-        variantId: VariantId.trusted(bundle.cdVariants.first.id),
-      );
+      await controller.playCdAlbum(variantId: VariantId.trusted(bundle.cdVariants.first.id));
     }
   }
 
-  Future<void> _handleTapEpisode(
-    WorkDetailController controller,
-    WorkDetailBundle bundle,
-    Episode ep,
-  ) async {
+  Future<void> _handleTapEpisode(WorkDetailController controller, WorkDetailBundle bundle, Episode ep) async {
     final variants = bundle.variantsForEpisode(ep.id);
     if (variants.length > 1) {
       final episodeTitle = EpisodeTitleFormatter.formatCardTitle(
@@ -238,10 +216,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
           isDiscMenu: MediaDisplayFormatter.isDiscMenu(ep, variants),
           onSelectVariant: (variant) {
             unawaited(
-              controller.playEpisode(
-                episodeId: EpisodeId.trusted(ep.id),
-                variantId: VariantId.trusted(variant.id),
-              ),
+              controller.playEpisode(episodeId: EpisodeId.trusted(ep.id), variantId: VariantId.trusted(variant.id)),
             );
           },
         ),
@@ -250,22 +225,14 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
     }
     await controller.playEpisode(
       episodeId: EpisodeId.trusted(ep.id),
-      variantId: variants.isNotEmpty
-          ? VariantId.trusted(variants.first.id)
-          : null,
+      variantId: variants.isNotEmpty ? VariantId.trusted(variants.first.id) : null,
     );
   }
 
-  Future<void> _handlePlayExternalEpisode(
-    WorkDetailBundle bundle,
-    Episode ep,
-  ) async {
+  Future<void> _handlePlayExternalEpisode(WorkDetailBundle bundle, Episode ep) async {
     final service = ref.read(detailExternalVideoProvider);
     if (service == null) return;
-    final variants = bundle
-        .variantsForEpisode(ep.id)
-        .where((v) => v.assetKind == AssetKind.video)
-        .toList();
+    final variants = bundle.variantsForEpisode(ep.id).where((v) => v.assetKind == AssetKind.video).toList();
     if (variants.isEmpty) return;
     Future<void> launch(MediaVariant variant) async {
       try {
@@ -300,17 +267,11 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
     );
   }
 
-  Future<void> _handleTapCdVariant(
-    WorkDetailController controller,
-    MediaVariant variant,
-  ) async {
+  Future<void> _handleTapCdVariant(WorkDetailController controller, MediaVariant variant) async {
     await controller.playCdAlbum(variantId: VariantId.trusted(variant.id));
   }
 
-  Future<void> _handleInspectEpisodeInfo(
-    WorkDetailBundle bundle,
-    Episode ep,
-  ) async {
+  Future<void> _handleInspectEpisodeInfo(WorkDetailBundle bundle, Episode ep) async {
     final heading = EpisodeTitleFormatter.formatCardTitle(
       episode: DetailSupplementaryHelper.toEpisodeSummaryView(ep),
       workTitle: bundle.work.title,
@@ -333,10 +294,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
     Episode episode,
   ) async {
     try {
-      final record = await controller.markEpisodeWatched(
-        episode,
-        displayed: bundle,
-      );
+      final record = await controller.markEpisodeWatched(episode, displayed: bundle);
       if (mounted) showKonataToast(context, '已标为已看');
       return record;
     } catch (error) {
@@ -375,36 +333,33 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
     await showKonataGlassDialog<void>(
       context: context,
       builder: (dialogCtx) => DetailFullListDialog(
-        bundle: bundle,
         initialTabId: tabId,
-        cdCoverLoader: widget.controllerOverride == null
-            ? ref.read(detailCdCoverLoaderProvider)
-            : null,
-        imageLoader: imageLoader,
-        displayPreferences: prefs,
-        onTapEpisode: (ep) {
-          Navigator.of(dialogCtx).pop();
-          unawaited(_handleTapEpisode(controller, bundle, ep));
-        },
-        onTapCdVariant: (variant) {
-          Navigator.of(dialogCtx).pop();
-          unawaited(_handleTapCdVariant(controller, variant));
-        },
-        onInspectEpisodeInfo: (ep) => _handleInspectEpisodeInfo(bundle, ep),
-        onPlayExternalEpisode: ref.read(detailExternalVideoProvider) == null
-            ? null
-            : (ep) {
-                Navigator.of(dialogCtx).pop();
-                unawaited(_handlePlayExternalEpisode(bundle, ep));
-              },
-        onAdjustEpisodeMapping: (ep) {
-          Navigator.of(dialogCtx).pop();
-          unawaited(
-            _handleAdjustEpisodeMapping(controller, bundle, imageLoader, ep),
-          );
-        },
-        onMarkEpisodeWatched: (ep) =>
-            _handleMarkEpisodeWatched(controller, bundle, ep),
+        content: DetailMediaListContent(
+          bundle: bundle,
+          cdCoverLoader: widget.controllerOverride == null ? ref.read(detailCdCoverLoaderProvider) : null,
+          imageLoader: imageLoader,
+          displayPreferences: prefs,
+          onTapEpisode: (ep) {
+            Navigator.of(dialogCtx).pop();
+            unawaited(_handleTapEpisode(controller, bundle, ep));
+          },
+          onTapCdVariant: (variant) {
+            Navigator.of(dialogCtx).pop();
+            unawaited(_handleTapCdVariant(controller, variant));
+          },
+          onInspectEpisodeInfo: (ep) => _handleInspectEpisodeInfo(bundle, ep),
+          onPlayExternalEpisode: ref.read(detailExternalVideoProvider) == null
+              ? null
+              : (ep) {
+                  Navigator.of(dialogCtx).pop();
+                  unawaited(_handlePlayExternalEpisode(bundle, ep));
+                },
+          onAdjustEpisodeMapping: (ep) {
+            Navigator.of(dialogCtx).pop();
+            unawaited(_handleAdjustEpisodeMapping(controller, bundle, imageLoader, ep));
+          },
+          onMarkEpisodeWatched: (ep) => _handleMarkEpisodeWatched(controller, bundle, ep),
+        ),
       ),
     );
   }
@@ -418,15 +373,9 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
     switch (action) {
       case DetailBuiltInGearAction.rescrape:
         final result = await controller.rescrapeMetadata();
-        if (mounted &&
-            result is WorkRescrapeSucceeded &&
-            result.redirectedWorkId != null) {
+        if (mounted && result is WorkRescrapeSucceeded && result.redirectedWorkId != null) {
           if (ModalRoute.of(context)?.isCurrent ?? true) {
-            showKonataToast(
-              context,
-              result.message,
-              isError: result.hasWarning,
-            );
+            showKonataToast(context, result.message, isError: result.hasWarning);
           }
           widget.onRetired(result.redirectedWorkId!);
         }
@@ -478,11 +427,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
         await showKonataGlassDialog<bool>(
           context: context,
           barrierDismissible: false,
-          builder: (_) => ManualMatchDialog(
-            controller: controller,
-            bundle: bundle,
-            imageLoader: imageLoader,
-          ),
+          builder: (_) => ManualMatchDialog(controller: controller, bundle: bundle, imageLoader: imageLoader),
         );
       case DetailBuiltInGearAction.manageSeries:
         await showKonataGlassDialog<bool>(
@@ -515,22 +460,13 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
     }
   }
 
-  Future<void> _confirmAndDeleteWork(
-    WorkDetailController controller,
-    WorkDetailBundle displayed,
-  ) async {
+  Future<void> _confirmAndDeleteWork(WorkDetailController controller, WorkDetailBundle displayed) async {
     final work = displayed.work;
-    final result = await showConfirmDeleteWorkDialog(
-      context,
-      workTitle: work.title,
-    );
+    final result = await showConfirmDeleteWorkDialog(context, workTitle: work.title);
     if (result != null && result.confirmed && mounted) {
       final WorkRemovalResult outcome;
       try {
-        outcome = await controller.deleteWorkFromLibrary(
-          displayed: displayed,
-          addToIgnoreList: result.addToIgnore,
-        );
+        outcome = await controller.deleteWorkFromLibrary(displayed: displayed, addToIgnoreList: result.addToIgnore);
       } on ScrapeWorkConflict {
         if (mounted) {
           showKonataToast(context, '作品或文件已变化，请重新核对后再移除', isError: true);
@@ -549,16 +485,8 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
           barrierDismissible: false,
           builder: (dialogContext) => KonataGlassDialog(
             title: '作品索引已移除',
-            actions: [
-              KonataPillButton.primary(
-                label: '完成',
-                onPressed: () => Navigator.of(dialogContext).pop(),
-              ),
-            ],
-            child: Text(
-              '原始媒体文件未受影响。部分本地缓存清理未完成，请勿重复移除。',
-              style: KonataTheme.bodyLabelStyle(dialogContext.palette),
-            ),
+            actions: [KonataPillButton.primary(label: '完成', onPressed: () => Navigator.of(dialogContext).pop())],
+            child: Text('原始媒体文件未受影响。部分本地缓存清理未完成，请勿重复移除。', style: KonataTheme.bodyLabelStyle(dialogContext.palette)),
           ),
         );
       }
@@ -566,18 +494,12 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
     }
   }
 
-  Future<void> _handleInvokeExternalAction(
-    WorkDetailBundle bundle,
-    DetailActionContribution action,
-  ) async {
+  Future<void> _handleInvokeExternalAction(WorkDetailBundle bundle, DetailActionContribution action) async {
     await action.onInvoke(
       ViewSlotContext(
         platformContext: context,
         workId: WorkId.trusted(bundle.work.id),
-        arguments: <String, Object?>{
-          'workTitle': bundle.work.title,
-          'seriesId': bundle.work.seriesId,
-        },
+        arguments: <String, Object?>{'workTitle': bundle.work.title, 'seriesId': bundle.work.seriesId},
       ),
     );
   }
@@ -595,12 +517,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
     try {
       switch (action) {
         case _ReviewAction.manual:
-          await _handleBuiltInAction(
-            controller,
-            bundle,
-            imageLoader,
-            DetailBuiltInGearAction.manualMatch,
-          );
+          await _handleBuiltInAction(controller, bundle, imageLoader, DetailBuiltInGearAction.manualMatch);
         case _ReviewAction.files:
           await showSourceFilesReviewDialog(
             onRetired: widget.onRetired,
@@ -610,12 +527,9 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
             imageLoader: imageLoader,
           );
         case _ReviewAction.rematch:
-          final result = await controller.rematchReviewWork(
-            expectedWork: displayed,
-          );
+          final result = await controller.rematchReviewWork(expectedWork: displayed);
           if (!mounted) return;
-          if (result.outcome == RematchWorkOutcome.autoMerged &&
-              result.work != null) {
+          if (result.outcome == RematchWorkOutcome.autoMerged && result.work != null) {
             widget.onRetired(WorkId.trusted(result.work!.id));
           } else if (result.outcome == RematchWorkOutcome.networkError) {
             showKonataToast(context, '重新匹配失败，请检查网络后重试', isError: true);
@@ -661,9 +575,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
     }
   }
 
-  List<DetailActionContribution> _mergedExternalActions(
-    WorkDetailBundle bundle,
-  ) {
+  List<DetailActionContribution> _mergedExternalActions(WorkDetailBundle bundle) {
     final merged = <DetailActionContribution>[];
     final seenIds = <String>{};
     for (final action in bundle.primaryBarActions) {
@@ -695,10 +607,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
     }
 
     final cacheKey = '${work.id}|$sourcePath';
-    final cached = ArtworkDominantColor.getCached(
-      cacheKey: cacheKey,
-      isDark: isDark,
-    );
+    final cached = ArtworkDominantColor.getCached(cacheKey: cacheKey, isDark: isDark);
     if (cached != null) {
       return cached;
     }
@@ -708,12 +617,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
       _sampledDissolveKey = requestKey;
       _sampledDissolveColor = null;
       final Future<Uint8List> fetchFuture = imageLoader is ManagedArtworkLoader
-          ? imageLoader(
-              sourcePath,
-              targetWidth: 300,
-              ownerWorkId: work.id,
-              artwork: ManagedArtwork.poster,
-            )
+          ? imageLoader(sourcePath, targetWidth: 300, ownerWorkId: work.id, artwork: ManagedArtwork.poster)
           : imageLoader(sourcePath, targetWidth: 300);
       unawaited(
         fetchFuture
@@ -726,9 +630,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
               ),
             )
             .then((color) {
-              if (!mounted ||
-                  _sampledDissolveKey != requestKey ||
-                  color == null) {
+              if (!mounted || _sampledDissolveKey != requestKey || color == null) {
                 return;
               }
               setState(() => _sampledDissolveColor = color);
@@ -746,15 +648,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
   ) {
     if (bundle.work.scrapeStatus == ScrapeStatus.matched) return null;
     void run(_ReviewAction action, {ScrapeCandidateSummary? candidate}) {
-      unawaited(
-        _handleReview(
-          controller,
-          bundle,
-          imageLoader,
-          action,
-          candidate: candidate,
-        ),
-      );
+      unawaited(_handleReview(controller, bundle, imageLoader, action, candidate: candidate));
     }
 
     return WorkReviewBanner(
@@ -779,8 +673,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
     final bottomClearance = KonataBottomClearanceScope.of(context);
     final safePad = MediaQuery.paddingOf(context);
     final platform = controller.platform;
-    final externalVideoAvailable =
-        ref.watch(detailExternalVideoProvider) != null;
+    final externalVideoAvailable = ref.watch(detailExternalVideoProvider) != null;
 
     return Listener(
       onPointerDown: (event) {
@@ -806,9 +699,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
               final bundle = controller.bundle;
               if (controller.isLoading && bundle == null) {
                 return ColoredBox(
-                  color: platform == KonataPlatform.androidPhone
-                      ? p.canvas
-                      : KonataTheme.cinemaObsidian,
+                  color: platform == KonataPlatform.androidPhone ? p.canvas : KonataTheme.cinemaObsidian,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -818,8 +709,7 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
                         left: 16,
                         right: 16,
                         child: WorkDetailTopBar(
-                          showDesktopChrome:
-                              platform != KonataPlatform.androidPhone,
+                          showDesktopChrome: platform != KonataPlatform.androidPhone,
                           onBack: () => unawaited(_handleBack(controller)),
                         ),
                       ),
@@ -841,18 +731,12 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
               if (bundle == null) {
                 return ColoredBox(
                   color: p.canvas,
-                  child: MissingWorkFallbackView(
-                    onReturnToLibrary: () => unawaited(_handleBack(controller)),
-                  ),
+                  child: MissingWorkFallbackView(onReturnToLibrary: () => unawaited(_handleBack(controller))),
                 );
               }
 
               final mergedExternal = _mergedExternalActions(bundle);
-              final reviewBanner = _maybeBuildReviewBanner(
-                controller,
-                bundle,
-                imageLoader,
-              );
+              final reviewBanner = _maybeBuildReviewBanner(controller, bundle, imageLoader);
               final prefs = controller.displayPreferences;
 
               return KonataNavigationRefractionScope(
@@ -860,12 +744,8 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
                 child: LayoutBuilder(
                   builder: (_, constraints) {
                     final size = Size(
-                      constraints.maxWidth.isFinite
-                          ? constraints.maxWidth
-                          : MediaQuery.sizeOf(ctx).width,
-                      constraints.maxHeight.isFinite
-                          ? constraints.maxHeight
-                          : MediaQuery.sizeOf(ctx).height,
+                      constraints.maxWidth.isFinite ? constraints.maxWidth : MediaQuery.sizeOf(ctx).width,
+                      constraints.maxHeight.isFinite ? constraints.maxHeight : MediaQuery.sizeOf(ctx).height,
                     );
                     final isPhone = platform == KonataPlatform.androidPhone;
                     final space = KonataLayoutSpace.fromConstraints(
@@ -875,21 +755,48 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
                         safePad.left,
                         safePad.top,
                         safePad.right,
-                        bottomClearance > safePad.bottom
-                            ? bottomClearance
-                            : safePad.bottom,
+                        bottomClearance > safePad.bottom ? bottomClearance : safePad.bottom,
                       ),
                     );
-                    final textScale =
-                        MediaQuery.textScalerOf(ctx).scale(16) / 16;
-                    final double minWideWidth =
-                        760 + 120 * (textScale - 1).clamp(0, 1);
-                    final double minWideHeight =
-                        524 + 80 * (textScale - 1).clamp(0, 1);
-                    final wide = space.fits(
-                      minWidth: minWideWidth,
-                      minHeight: minWideHeight,
-                      minAspectRatio: 1,
+                    final textScale = MediaQuery.textScalerOf(ctx).scale(16) / 16;
+                    final double minWideWidth = 760 + 120 * (textScale - 1).clamp(0, 1);
+                    final double minWideHeight = 524 + 80 * (textScale - 1).clamp(0, 1);
+                    final wide = space.fits(minWidth: minWideWidth, minHeight: minWideHeight, minAspectRatio: 1);
+
+                    final cdCoverLoader = widget.controllerOverride == null
+                        ? ref.watch(detailCdCoverLoaderProvider)
+                        : null;
+                    DetailStageContent buildContent() => DetailStageContent(
+                      drawerKey: _drawerKey,
+                      cdCoverLoader: cdCoverLoader,
+                      bundle: bundle,
+                      displayPreferences: prefs,
+                      rescrapeState: controller.rescrapeState,
+                      imageLoader: imageLoader,
+                      drawerExpanded: _drawerExpanded,
+                      mergedExternalActions: mergedExternal,
+                      initialTabId: widget.initialTabId,
+                      reviewBanner: reviewBanner,
+                      onBack: () => unawaited(_handleBack(controller)),
+                      onDrawerExpandedChanged: (next) => setState(() => _drawerExpanded = next),
+                      onPlayPrimary: () => unawaited(_handlePlayPrimary(controller, bundle)),
+                      onSelectSeriesWork: (targetId) =>
+                          unawaited(controller.switchSeriesMember(WorkId.trusted(targetId))),
+                      onDismissRescrape: controller.dismissRescrapeStatus,
+                      onBuiltInAction: (action) =>
+                          unawaited(_handleBuiltInAction(controller, bundle, imageLoader, action)),
+                      onInvokeExternalAction: (action) => unawaited(_handleInvokeExternalAction(bundle, action)),
+                      onTapEpisode: (ep) => unawaited(_handleTapEpisode(controller, bundle, ep)),
+                      onTapCdVariant: (variant) => unawaited(_handleTapCdVariant(controller, variant)),
+                      onInspectEpisodeInfo: (ep) => unawaited(_handleInspectEpisodeInfo(bundle, ep)),
+                      onPlayExternalEpisode: !externalVideoAvailable
+                          ? null
+                          : (ep) => unawaited(_handlePlayExternalEpisode(bundle, ep)),
+                      onAdjustEpisodeMapping: (ep) =>
+                          unawaited(_handleAdjustEpisodeMapping(controller, bundle, imageLoader, ep)),
+                      onMarkEpisodeWatched: (ep) => _handleMarkEpisodeWatched(controller, bundle, ep),
+                      onOpenFullList: (tabId) =>
+                          unawaited(_handleOpenFullList(controller, bundle, imageLoader, prefs, tabId)),
                     );
 
                     if (!wide) {
@@ -899,11 +806,8 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
                       );
                       // 先扣除流式内容实际使用的完整留白，不再重复扣系统安全区。
                       final landscapeHeaderFits =
-                          size.width - flowPadding.horizontal >= minWideWidth &&
-                          space.size.height >= minWideHeight;
-                      final portraitCanvas = p.elevatedSurface.withValues(
-                        alpha: 1,
-                      );
+                          size.width - flowPadding.horizontal >= minWideWidth && space.size.height >= minWideHeight;
+                      final portraitCanvas = p.elevatedSurface.withValues(alpha: 1);
                       final dissolveColor =
                           _resolvePortraitDissolveColor(
                             work: bundle.work,
@@ -915,165 +819,29 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
                       return ColoredBox(
                         color: dissolveColor,
                         child: DetailPortraitStageLayout(
-                          drawerKey: _drawerKey,
-                          cdCoverLoader: widget.controllerOverride == null
-                              ? ref.watch(detailCdCoverLoaderProvider)
-                              : null,
-                          bundle: bundle,
-                          displayPreferences: prefs,
-                          rescrapeState: controller.rescrapeState,
-                          imageLoader: imageLoader,
+                          content: buildContent(),
                           scrollController: _portraitScrollCtrl,
                           viewport: size,
                           safePad: safePad,
                           horizontalPadding: flowPadding,
                           bottomClearance: bottomClearance,
                           dissolveColor: dissolveColor,
-                          landscapeBackdrop: landscapeHeaderFits
-                              ? bundle.effectiveHeroBackdrop
-                              : null,
+                          landscapeBackdrop: landscapeHeaderFits ? bundle.effectiveHeroBackdrop : null,
                           isPhone: isPhone,
                           showDesktopChrome: platform == KonataPlatform.windows,
-                          drawerExpanded: _drawerExpanded,
-                          mergedExternalActions: mergedExternal,
-                          initialTabId: widget.initialTabId,
-                          reviewBanner: reviewBanner,
-                          onBack: () => unawaited(_handleBack(controller)),
-                          onDrawerExpandedChanged: (next) =>
-                              setState(() => _drawerExpanded = next),
-                          onPlayPrimary: () =>
-                              unawaited(_handlePlayPrimary(controller, bundle)),
-                          onSelectSeriesWork: (targetId) => unawaited(
-                            controller.switchSeriesMember(
-                              WorkId.trusted(targetId),
-                            ),
-                          ),
-                          onDismissRescrape: controller.dismissRescrapeStatus,
-                          onBuiltInAction: (action) => unawaited(
-                            _handleBuiltInAction(
-                              controller,
-                              bundle,
-                              imageLoader,
-                              action,
-                            ),
-                          ),
-                          onInvokeExternalAction: (action) => unawaited(
-                            _handleInvokeExternalAction(bundle, action),
-                          ),
-                          onTapEpisode: (ep) => unawaited(
-                            _handleTapEpisode(controller, bundle, ep),
-                          ),
-                          onTapCdVariant: (variant) => unawaited(
-                            _handleTapCdVariant(controller, variant),
-                          ),
-                          onInspectEpisodeInfo: (ep) =>
-                              unawaited(_handleInspectEpisodeInfo(bundle, ep)),
-                          onPlayExternalEpisode: !externalVideoAvailable
-                              ? null
-                              : (ep) => unawaited(
-                                  _handlePlayExternalEpisode(bundle, ep),
-                                ),
-                          onAdjustEpisodeMapping: (ep) => unawaited(
-                            _handleAdjustEpisodeMapping(
-                              controller,
-                              bundle,
-                              imageLoader,
-                              ep,
-                            ),
-                          ),
-                          onMarkEpisodeWatched: (ep) =>
-                              _handleMarkEpisodeWatched(controller, bundle, ep),
-                          onOpenFullList: (tabId) => unawaited(
-                            _handleOpenFullList(
-                              controller,
-                              bundle,
-                              imageLoader,
-                              prefs,
-                              tabId,
-                            ),
-                          ),
                         ),
                       );
                     }
 
-                    final cdCoverLoader = widget.controllerOverride == null
-                        ? ref.watch(detailCdCoverLoaderProvider)
-                        : null;
-                    Widget buildWideStage(
-                      ui.FragmentProgram? program,
-                    ) => ColoredBox(
+                    Widget buildWideStage(ui.FragmentProgram? program) => ColoredBox(
                       color: KonataTheme.cinemaObsidian,
                       child: DetailWideOverlayStageLayout(
-                        drawerKey: _drawerKey,
-                        cdCoverLoader: cdCoverLoader,
+                        content: buildContent(),
                         wideOwnedMaterialEnabled: _wideMaterialStructure,
                         wideOwnedMaterialProgram: program,
-                        bundle: bundle,
-                        displayPreferences: prefs,
-                        rescrapeState: controller.rescrapeState,
-                        imageLoader: imageLoader,
                         heroScrollController: _wideHeroScrollCtrl,
                         safePad: safePad,
                         bottomClearance: bottomClearance,
-                        drawerExpanded: _drawerExpanded,
-                        mergedExternalActions: mergedExternal,
-                        initialTabId: widget.initialTabId,
-                        reviewBanner: reviewBanner,
-                        onBack: () => unawaited(_handleBack(controller)),
-                        onCollapseDrawer: () =>
-                            setState(() => _drawerExpanded = false),
-                        onDrawerExpandedChanged: (next) =>
-                            setState(() => _drawerExpanded = next),
-                        onPlayPrimary: () =>
-                            unawaited(_handlePlayPrimary(controller, bundle)),
-                        onSelectSeriesWork: (targetId) => unawaited(
-                          controller.switchSeriesMember(
-                            WorkId.trusted(targetId),
-                          ),
-                        ),
-                        onDismissRescrape: controller.dismissRescrapeStatus,
-                        onBuiltInAction: (action) => unawaited(
-                          _handleBuiltInAction(
-                            controller,
-                            bundle,
-                            imageLoader,
-                            action,
-                          ),
-                        ),
-                        onInvokeExternalAction: (action) => unawaited(
-                          _handleInvokeExternalAction(bundle, action),
-                        ),
-                        onTapEpisode: (ep) => unawaited(
-                          _handleTapEpisode(controller, bundle, ep),
-                        ),
-                        onTapCdVariant: (variant) =>
-                            unawaited(_handleTapCdVariant(controller, variant)),
-                        onInspectEpisodeInfo: (ep) =>
-                            unawaited(_handleInspectEpisodeInfo(bundle, ep)),
-                        onPlayExternalEpisode: !externalVideoAvailable
-                            ? null
-                            : (ep) => unawaited(
-                                _handlePlayExternalEpisode(bundle, ep),
-                              ),
-                        onAdjustEpisodeMapping: (ep) => unawaited(
-                          _handleAdjustEpisodeMapping(
-                            controller,
-                            bundle,
-                            imageLoader,
-                            ep,
-                          ),
-                        ),
-                        onMarkEpisodeWatched: (ep) =>
-                            _handleMarkEpisodeWatched(controller, bundle, ep),
-                        onOpenFullList: (tabId) => unawaited(
-                          _handleOpenFullList(
-                            controller,
-                            bundle,
-                            imageLoader,
-                            prefs,
-                            tabId,
-                          ),
-                        ),
                       ),
                     );
 
@@ -1088,14 +856,10 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
                             ModalRoute.isCurrentOf(context) == true &&
                             TickerMode.valuesOf(context).enabled &&
                             MediaQuery.maybeHighContrastOf(context) == false &&
-                            MediaQuery.maybeDisableAnimationsOf(context) ==
-                                false &&
+                            MediaQuery.maybeDisableAnimationsOf(context) == false &&
                             materialRef.watch(wideDetailMaterialOptInProvider);
                         final program = mayLoad
-                            ? materialRef
-                                  .watch(wideDetailMaterialProgramProvider)
-                                  .asData
-                                  ?.value
+                            ? materialRef.watch(wideDetailMaterialProgramProvider).asData?.value
                             : null;
                         return buildWideStage(program);
                       },

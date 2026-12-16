@@ -22,12 +22,7 @@ void main() {
     lib = db.library;
     for (final source in [src, alt]) {
       lib.mediaSources.upsert(
-        MediaSourceRecord(
-          id: source,
-          kind: MediaSourceKind.local,
-          label: source.value,
-          location: 'D:/测试',
-        ),
+        MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: source.value, location: 'D:/测试'),
       );
     }
     lib.seriesGroups.upsert(const SeriesGroupRecord(id: series, title: '系列'));
@@ -47,13 +42,7 @@ void main() {
     );
   }
 
-  void add(
-    WorkId owner,
-    String id,
-    String path, {
-    SourceId source = src,
-    bool shared = true,
-  }) {
+  void add(WorkId owner, String id, String path, {SourceId source = src, bool shared = true}) {
     lib.mediaVariants.upsert(
       MediaVariantRecord(
         id: VariantId(id),
@@ -63,9 +52,7 @@ void main() {
         fileName: path.split('/').last,
         fileSize: 32,
         assetKind: AssetKind.scanGallery,
-        assetScope: shared
-            ? SupplementaryAssetScope.seriesShared
-            : SupplementaryAssetScope.workExclusive,
+        assetScope: shared ? SupplementaryAssetScope.seriesShared : SupplementaryAssetScope.workExclusive,
       ),
     );
   }
@@ -73,11 +60,7 @@ void main() {
   ScanWorkDataset verify(List<String> ids, {PhotosStorage? photos}) {
     expect(ScanGalleryRepository.hasScansForWork(db, here), ids.isNotEmpty);
     expect(ScanGalleryRepository.countScansForWork(db, here), ids.length);
-    final data = ScanGalleryRepository.loadWorkDataset(
-      db,
-      here,
-      photosStorage: photos,
-    );
+    final data = ScanGalleryRepository.loadWorkDataset(db, here, photosStorage: photos);
     expect(data.scanVariants.map((v) => v.id), ids);
     return data;
   }
@@ -93,12 +76,7 @@ void main() {
     expect(data.showSeriesSharedBadge, isTrue);
     expect(
       (await photos.resolveWorkDirectory(duplicate.value)).path,
-      endsWith(
-        PhotosStorage.formatWorkFolderName(
-          workId: duplicate.value,
-          title: '作品2',
-        ),
-      ),
+      endsWith(PhotosStorage.formatWorkFolderName(workId: duplicate.value, title: '作品2')),
     );
     member(here, 1, tmdb: null);
     member(duplicate, 2, tmdb: null);
@@ -149,15 +127,7 @@ void main() {
     member(last, 501, season: 501);
     lib.engine.runTransaction((tx) {
       for (var i = 3; i <= 500; i++) {
-        lib.works.upsertInTx(
-          tx,
-          WorkRecord(
-            id: WorkId('m$i'),
-            title: '作品$i',
-            seriesId: series,
-            seriesOrder: i,
-          ),
-        );
+        lib.works.upsertInTx(tx, WorkRecord(id: WorkId('m$i'), title: '作品$i', seriesId: series, seriesOrder: i));
       }
     });
     add(last, 'last', 'A/Ä.jpg');
@@ -175,17 +145,11 @@ void main() {
     expect(data.sourceViewsById.keys, unorderedEquals(['s', 'alt']));
     expect(data.scanVariants.clear, throwsUnsupportedError);
     add(here, 'local', 'A/Ä.JPG', shared: false);
-    final ids = ScanGalleryRepository.loadWorkDataset(
-      db,
-      here,
-    ).scanVariants.map((v) => v.id).toList();
+    final ids = ScanGalleryRepository.loadWorkDataset(db, here).scanVariants.map((v) => v.id).toList();
     expect(ids, unorderedEquals(['local', 'alternative', 'own']));
     expect(ids.last, 'own');
     expect(ScanGalleryRepository.countScansForWork(db, here), 3);
-    lib.mediaVariants.softDelete(
-      const VariantId.trusted('local'),
-      deletedAtMs: 45,
-    );
+    lib.mediaVariants.softDelete(const VariantId.trusted('local'), deletedAtMs: 45);
     verify(['alternative', 'own', 'a']);
   });
 }

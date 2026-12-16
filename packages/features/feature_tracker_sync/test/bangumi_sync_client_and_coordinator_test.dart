@@ -53,18 +53,10 @@ final class _RecordedLog implements DiagnosticLogPort {
   }
 
   @override
-  void recordBreadcrumb({
-    required String category,
-    required String label,
-    String? source,
-    String? detail,
-  }) {}
+  void recordBreadcrumb({required String category, required String label, String? source, String? detail}) {}
 
   @override
-  void Function() registerSnapshotContributor(
-    String sectionId,
-    DiagnosticSnapshotContributor contributor,
-  ) => () {};
+  void Function() registerSnapshotContributor(String sectionId, DiagnosticSnapshotContributor contributor) => () {};
 
   @override
   void setVerbose(bool enabled) {}
@@ -73,16 +65,11 @@ final class _RecordedLog implements DiagnosticLogPort {
   List<DiagnosticEvent> snapshotEvents() => const <DiagnosticEvent>[];
 
   @override
-  List<DiagnosticFaultSummary> summarizeFaults() =>
-      const <DiagnosticFaultSummary>[];
+  List<DiagnosticFaultSummary> summarizeFaults() => const <DiagnosticFaultSummary>[];
 
   @override
-  DiagnosticSummaryCounts get summaryCounts => const DiagnosticSummaryCounts(
-    totalEvents: 0,
-    warningCount: 0,
-    errorCount: 0,
-    breadcrumbCount: 0,
-  );
+  DiagnosticSummaryCounts get summaryCounts =>
+      const DiagnosticSummaryCounts(totalEvents: 0, warningCount: 0, errorCount: 0, breadcrumbCount: 0);
 
   @override
   bool get verboseEnabled => false;
@@ -109,11 +96,7 @@ final class _StubHttpClientPort implements KonataHttpClientPort {
     RequestPriority priority = RequestPriority.background,
     String? dedupeKey,
     String? bucketKey,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 
   @override
   Future<KonataHttpResponse> getWithFallback(
@@ -125,11 +108,7 @@ final class _StubHttpClientPort implements KonataHttpClientPort {
     String? bucketKey,
     bool retryOnRateLimit = true,
     Duration? timeoutOverride,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 
   @override
   Future<KonataHttpResponse> post(
@@ -139,11 +118,7 @@ final class _StubHttpClientPort implements KonataHttpClientPort {
     RequestPriority priority = RequestPriority.background,
     String? dedupeKey,
     String? bucketKey,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 
   @override
   Future<KonataHttpResponse> postWithFallback(
@@ -156,11 +131,7 @@ final class _StubHttpClientPort implements KonataHttpClientPort {
     String? bucketKey,
     bool retryOnRateLimit = true,
     Duration? timeoutOverride,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 
   @override
   Future<KonataHttpResponse> sendWithFallback({
@@ -174,11 +145,7 @@ final class _StubHttpClientPort implements KonataHttpClientPort {
     String? bucketKey,
     bool retryOnRateLimit = true,
     Duration? timeoutOverride,
-  }) async => KonataHttpResponse(
-    statusCode: 200,
-    headers: const <String, String>{},
-    bodyBytes: Uint8List(0),
-  );
+  }) async => KonataHttpResponse(statusCode: 200, headers: const <String, String>{}, bodyBytes: Uint8List(0));
 }
 
 final class _StubUrlOpener implements UrlOpenerPort {
@@ -267,8 +234,7 @@ final class _FaultingOAuthVault implements SecureStoragePort {
   Future<void> delete(String key) => delegate.delete(key);
 
   @override
-  Future<Map<String, String>> readAllWithPrefix(String prefix) =>
-      delegate.readAllWithPrefix(prefix);
+  Future<Map<String, String>> readAllWithPrefix(String prefix) => delegate.readAllWithPrefix(prefix);
 }
 
 void main() {
@@ -337,10 +303,7 @@ void main() {
     Duration? autoFlushInterval,
     bool autoFlushOnEvent = true,
   }) async {
-    await secureStorage.write(
-      BangumiSyncConfigStore.patStorageKey,
-      'test_only',
-    );
+    await secureStorage.write(BangumiSyncConfigStore.patStorageKey, 'test_only');
     final client = BangumiSyncClient(httpClient: mock, diagnosticLog: log);
     addTearDown(client.close);
     final coordinator = TrackerSyncCoordinator(
@@ -484,18 +447,14 @@ void main() {
     expect(c.authInvalid, isFalse);
     expect(c.pausedPendingCount, 1);
     expect(c.pendingBangumiItems.single.externalSubjectId, '403123');
-    expect(
-      db.userState.syncMeta.get(BangumiSyncConfigStore.authInvalidMetaKey),
-      isNull,
-    );
+    expect(db.userState.syncMeta.get(BangumiSyncConfigStore.authInvalidMetaKey), isNull);
   });
 
   test('验证新 PAT 失败保留旧绑定，原凭据被拒绝时才暂停同步', () async {
     var activeValid = true;
     final c = await createSync(
       MockClient((request) async {
-        if (request.headers['Authorization'] != 'Bearer bound-test-pat' ||
-            !activeValid) {
+        if (request.headers['Authorization'] != 'Bearer bound-test-pat' || !activeValid) {
           return _jsonResponse({}, statusCode: 401);
         }
         if (request.url.path == '/v0/me') {
@@ -506,26 +465,15 @@ void main() {
       }),
     );
     await c.bindAndVerifyToken('bound-test-pat');
-    await expectLater(
-      c.bindAndVerifyToken('invalid-test-pat'),
-      throwsA(isA<BangumiAuthException>()),
-    );
+    await expectLater(c.bindAndVerifyToken('invalid-test-pat'), throwsA(isA<BangumiAuthException>()));
     expect(c.config.verifiedProfile?.id, 77);
     expect(c.authInvalid, isFalse);
-    expect(
-      db.userState.syncMeta
-          .get(BangumiSyncConfigStore.authInvalidMetaKey)
-          ?.value,
-      '0',
-    );
+    expect(db.userState.syncMeta.get(BangumiSyncConfigStore.authInvalidMetaKey)?.value, '0');
     eventBus.publish(completion);
     await c.waitForIdle();
     expect(c.pendingCount, 0);
     activeValid = false;
-    await expectLater(
-      c.bindAndVerifyToken('bound-test-pat'),
-      throwsA(isA<BangumiAuthException>()),
-    );
+    await expectLater(c.bindAndVerifyToken('bound-test-pat'), throwsA(isA<BangumiAuthException>()));
     expect(c.authInvalid, isTrue);
   });
 
@@ -659,13 +607,7 @@ void main() {
     test('补推前或等待网络时作品改绑，旧记录暂停且不写任何远端进度，等待期间 $during', () async {
       final writes = <String>[];
       void rebind() {
-        db.library.works.upsert(
-          const WorkRecord(
-            id: WorkId.trusted('work_1'),
-            title: '改绑后的作品',
-            bangumiId: 9001,
-          ),
-        );
+        db.library.works.upsert(const WorkRecord(id: WorkId.trusted('work_1'), title: '改绑后的作品', bangumiId: 9001));
       }
 
       final c = await createSync(
@@ -788,12 +730,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       if (mode == '改绑' || mode == '只改名') {
         db.library.works.upsert(
-          WorkRecord(
-            id: work,
-            title: '新标题',
-            bangumiId: mode == '改绑' ? 123 : 400602,
-            tmdbMediaType: TmdbMediaType.tv,
-          ),
+          WorkRecord(id: work, title: '新标题', bangumiId: mode == '改绑' ? 123 : 400602, tmdbMediaType: TmdbMediaType.tv),
         );
       }
       if (mode == '改集' || mode == '改终点' || mode == '先改后发') {
@@ -813,10 +750,7 @@ void main() {
       await first;
       await c.waitForIdle();
       if (mode == '只改名' || mode == '先改后发') {
-        expect(
-          writes.single,
-          endsWith(mode == '只改名' ? '/episodes/1001' : '/episodes/1003'),
-        );
+        expect(writes.single, endsWith(mode == '只改名' ? '/episodes/1001' : '/episodes/1003'));
       } else {
         expect(writes, isEmpty);
       }
@@ -856,17 +790,12 @@ void main() {
       }),
     );
     final sizes = <int>[];
-    final sub = db.userState.trackerSyncQueue
-        .watchForTracker('bangumi')
-        .skip(1)
-        .listen((v) => sizes.add(v.length));
+    final sub = db.userState.trackerSyncQueue.watchForTracker('bangumi').skip(1).listen((v) => sizes.add(v.length));
     addTearDown(sub.cancel);
     for (var i = 1; i <= count; i++) {
       final ep = EpisodeId('ep_$i');
       if (i > 2) {
-        db.library.episodes.upsert(
-          EpisodeRecord(id: ep, workId: id, seasonNumber: 1, episodeNumber: i),
-        );
+        db.library.episodes.upsert(EpisodeRecord(id: ep, workId: id, seasonNumber: 1, episodeNumber: i));
       }
       db.userState.playbackRecords.upsert(
         PlaybackRecordEntity(
@@ -879,24 +808,14 @@ void main() {
         ),
       );
       await Future<void>.value();
-      eventBus.publish(
-        EpisodeCompletionChangedEvent(
-          workId: id,
-          episodeId: ep,
-          completed: true,
-          occurredAtMs: i,
-        ),
-      );
+      eventBus.publish(EpisodeCompletionChangedEvent(workId: id, episodeId: ep, completed: true, occurredAtMs: i));
     }
     await c.waitForIdle();
     expect(calls, ['GET']);
     expect(sizes, [24, 24]);
     expect(c.pendingCount, 24);
     expect(c.pendingBangumiItems.map((e) => e.retryCount), everyElement(1));
-    expect(
-      c.pendingBangumiItems.map((e) => e.nextRetryAtMs).toSet(),
-      hasLength(1),
-    );
+    expect(c.pendingBangumiItems.map((e) => e.nextRetryAtMs).toSet(), hasLength(1));
     online = true;
     calls.clear();
     expect(await c.flushDueQueue(includeBackoffScheduled: true), 24);
@@ -906,17 +825,7 @@ void main() {
     expect(c.pendingCount, 0);
   });
 
-  for (final mode in [
-    '正常',
-    '已看过',
-    '新增分集',
-    '本地撤销',
-    '等待撤销',
-    '推送后撤销',
-    '远端缺号',
-    '其他作品变更',
-    '改名',
-  ]) {
+  for (final mode in ['正常', '已看过', '新增分集', '本地撤销', '等待撤销', '推送后撤销', '远端缺号', '其他作品变更', '改名']) {
     test('离线补推完成后升为看过必须复核当前整部状态 · $mode', () async {
       const work = WorkId.trusted('work_1');
       final records = db.userState.playbackRecords;
@@ -952,22 +861,11 @@ void main() {
           }
           if (mode == '等待撤销') record(2, false);
           if (mode == '其他作品变更') {
-            db.library.works.upsert(
-              const WorkRecord(
-                id: WorkId.trusted('other'),
-                title: '另一部',
-                bangumiId: 92,
-              ),
-            );
+            db.library.works.upsert(const WorkRecord(id: WorkId.trusted('other'), title: '另一部', bangumiId: 92));
           }
           if (mode == '改名') {
             db.library.works.upsert(
-              const WorkRecord(
-                id: work,
-                title: '作品改名',
-                bangumiId: 400602,
-                tmdbMediaType: TmdbMediaType.tv,
-              ),
+              const WorkRecord(id: work, title: '作品改名', bangumiId: 400602, tmdbMediaType: TmdbMediaType.tv),
             );
           }
           return _jsonResponse({
@@ -988,21 +886,13 @@ void main() {
       expect(c.pendingCount, 1);
       if (mode == '新增分集') {
         db.library.episodes.upsert(
-          const EpisodeRecord(
-            id: EpisodeId.trusted('ep_3'),
-            workId: work,
-            seasonNumber: 1,
-            episodeNumber: 3,
-          ),
+          const EpisodeRecord(id: EpisodeId.trusted('ep_3'), workId: work, seasonNumber: 1, episodeNumber: 3),
         );
       }
       if (mode == '本地撤销') record(2, false);
       expect(await c.flushDueQueue(), 1);
       expect(c.pendingCount, 0);
-      expect(
-        calls,
-        ['正常', '其他作品变更', '改名'].contains(mode) ? ['PUT', 'POST'] : ['PUT'],
-      );
+      expect(calls, ['正常', '其他作品变更', '改名'].contains(mode) ? ['PUT', 'POST'] : ['PUT']);
     });
   }
 
@@ -1010,14 +900,7 @@ void main() {
     const count = 24;
     const id = WorkId.trusted('work_1');
     for (var n = 3; n <= count; n++) {
-      db.library.episodes.upsert(
-        EpisodeRecord(
-          id: EpisodeId('ep_$n'),
-          workId: id,
-          seasonNumber: 1,
-          episodeNumber: n,
-        ),
-      );
+      db.library.episodes.upsert(EpisodeRecord(id: EpisodeId('ep_$n'), workId: id, seasonNumber: 1, episodeNumber: n));
     }
     final watched = <int>{};
     final methods = <String>[];
@@ -1043,9 +926,7 @@ void main() {
           watched.add(int.parse(req.url.pathSegments.last));
         }
         if (req.method == 'PATCH') {
-          watched.addAll(
-            ((jsonDecode(req.body) as Map)['episode_id'] as List).cast<int>(),
-          );
+          watched.addAll(((jsonDecode(req.body) as Map)['episode_id'] as List).cast<int>());
         }
         if (req.method == 'POST') {
           expect((jsonDecode(req.body) as Map)['type'], 2);
@@ -1066,14 +947,7 @@ void main() {
         ),
       );
       await Future<void>.value();
-      eventBus.publish(
-        EpisodeCompletionChangedEvent(
-          workId: id,
-          episodeId: ep,
-          completed: true,
-          occurredAtMs: i,
-        ),
-      );
+      eventBus.publish(EpisodeCompletionChangedEvent(workId: id, episodeId: ep, completed: true, occurredAtMs: i));
     }
     await c.waitForIdle();
     expect(watched, {for (var i = 1; i <= count; i++) 1000 + i});
@@ -1108,10 +982,7 @@ void main() {
     await c.updateConfig(c.config.copyWith(autoSyncOnEpisodeComplete: false));
     db.userState.engine.runTransaction((tx) {
       for (var i = 1; i <= count; i++) {
-        dao.enqueueInTx(
-          tx,
-          queuedEpisode(key: 'b$i', number: i, time: i, legacy: true),
-        );
+        dao.enqueueInTx(tx, queuedEpisode(key: 'b$i', number: i, time: i, legacy: true));
       }
     });
     await Future<void>.delayed(Duration.zero);
@@ -1121,9 +992,7 @@ void main() {
     final timer = Stopwatch()..start();
     final done = await c.flushDueQueue(includeBackoffScheduled: true);
     await Future<void>.delayed(Duration.zero);
-    stdout.writeln(
-      '同作品补推 $count 条，已处理 $done 条，请求 $calls 次，队列变更 $writes 次，共 ${timer.elapsedMicroseconds} 微秒',
-    );
+    stdout.writeln('同作品补推 $count 条，已处理 $done 条，请求 $calls 次，队列变更 $writes 次，共 ${timer.elapsedMicroseconds} 微秒');
     expect(done, count);
     expect(c.pendingCount, 0);
     expect(writes, 1);
@@ -1150,12 +1019,7 @@ void main() {
             'data': [
               {
                 'type': offset == 0 ? 2 : 0,
-                'episode': {
-                  'id': 1001 + offset,
-                  'type': 0,
-                  'ep': offset + 1,
-                  'sort': offset + 1,
-                },
+                'episode': {'id': 1001 + offset, 'type': 0, 'ep': offset + 1, 'sort': offset + 1},
               },
             ],
           });
@@ -1171,16 +1035,7 @@ void main() {
     expect(result.collectionUpdated, isFalse);
   });
 
-  for (final mode in [
-    '列表断页',
-    '重复剧集',
-    '编号失效',
-    '条目不符',
-    '未知分集状态',
-    '未知收藏状态',
-    '总数漂移',
-    '分集列表无效',
-  ]) {
+  for (final mode in ['列表断页', '重复剧集', '编号失效', '条目不符', '未知分集状态', '未知收藏状态', '总数漂移', '分集列表无效']) {
     test('远端返回$mode时禁止据此改写任一端', () async {
       var calls = 0;
       final writes = <String>[];
@@ -1228,17 +1083,7 @@ void main() {
     });
   }
 
-  for (final mode in [
-    '损坏',
-    '数组',
-    '反向状态',
-    '未知状态',
-    '缺少起点',
-    '缺少终点',
-    '越界',
-    '缺绑定',
-    '错误类型',
-  ]) {
+  for (final mode in ['损坏', '数组', '反向状态', '未知状态', '缺少起点', '缺少终点', '越界', '缺绑定', '错误类型']) {
     test('损坏的补推记录必须暂停，不得用单集覆盖远端 · $mode', () async {
       var calls = 0;
       final c = await createSync(
@@ -1291,16 +1136,7 @@ void main() {
     });
   }
 
-  for (final mode in [
-    '同起点',
-    '取消首集',
-    '中间取消',
-    '末集重叠',
-    '大包覆盖',
-    '首包退避',
-    '短包覆盖',
-    '旧版键',
-  ]) {
+  for (final mode in ['同起点', '取消首集', '中间取消', '末集重叠', '大包覆盖', '首包退避', '短包覆盖', '旧版键']) {
     test('合并集离线补推以各集最后一次操作为准 · $mode', () async {
       const workId = WorkId.trusted('work_1');
       void add(String key, int first, int last) {
@@ -1348,12 +1184,7 @@ void main() {
               for (var number = 1; number <= 4; number++)
                 {
                   'type': watched.contains(number) ? 2 : 0,
-                  'episode': {
-                    'type': 0,
-                    'id': 1000 + number,
-                    'ep': number,
-                    'sort': number,
-                  },
+                  'episode': {'type': 0, 'id': 1000 + number, 'ep': number, 'sort': number},
                 },
             ],
           });
@@ -1480,10 +1311,7 @@ void main() {
       }
       if (mode == '缺集' || mode == '改终点') {
         expect(writes, isEmpty);
-        expect(
-          c.pendingBangumiItems.single.lastError,
-          contains(mode == '缺集' ? '第 2 集' : '已变更'),
-        );
+        expect(c.pendingBangumiItems.single.lastError, contains(mode == '缺集' ? '第 2 集' : '已变更'));
       } else {
         expect(writes.single.method, 'PATCH');
         expect(jsonDecode(writes.single.body), {
@@ -1498,9 +1326,7 @@ void main() {
     test('离线队列对齐季内编号与总号 · $mode', () async {
       final absolute = mode == '只有总号' || mode == '总号交界';
       if (absolute) {
-        db.library.engine.execute(
-          "DELETE FROM episodes WHERE work_id='work_1'",
-        );
+        db.library.engine.execute("DELETE FROM episodes WHERE work_id='work_1'");
       }
       void add(int n, int season) => db.library.episodes.upsert(
         EpisodeRecord(
@@ -1527,20 +1353,13 @@ void main() {
           if (!req.url.path.endsWith('/episodes')) {
             return _jsonResponse({'type': 3});
           }
-          final numbers = mode == '总号交界'
-              ? [for (var n = 1; n <= 13; n++) n]
-              : [1];
+          final numbers = mode == '总号交界' ? [for (var n = 1; n <= 13; n++) n] : [1];
           return _jsonResponse({
             'data': [
               for (final n in numbers)
                 {
                   'type': 0,
-                  'episode': {
-                    'type': 0,
-                    'id': 1000 + n,
-                    'ep': n,
-                    'sort': mode == '远端半集' ? n : n + 12,
-                  },
+                  'episode': {'type': 0, 'id': 1000 + n, 'ep': n, 'sort': mode == '远端半集' ? n : n + 12},
                 },
               if (mode == '远端半集')
                 {
@@ -1567,10 +1386,7 @@ void main() {
       );
       await c.waitForIdle();
       if (absolute) {
-        expect(
-          writes.where((path) => path.contains('/episodes/')).single,
-          endsWith('/1001'),
-        );
+        expect(writes.where((path) => path.contains('/episodes/')).single, endsWith('/1001'));
       } else {
         expect(writes, isEmpty);
       }
@@ -1623,16 +1439,9 @@ void main() {
       }),
     );
     const another = WorkId.trusted('work_moved');
-    db.library.works.upsert(
-      const WorkRecord(id: another, title: '其他作品', bangumiId: 999),
-    );
+    db.library.works.upsert(const WorkRecord(id: another, title: '其他作品', bangumiId: 999));
     db.library.episodes.upsert(
-      const EpisodeRecord(
-        id: EpisodeId.trusted('ep_1'),
-        workId: another,
-        seasonNumber: 1,
-        episodeNumber: 1,
-      ),
+      const EpisodeRecord(id: EpisodeId.trusted('ep_1'), workId: another, seasonNumber: 1, episodeNumber: 1),
     );
     eventBus.publish(completion);
     await c.waitForIdle();
@@ -1658,9 +1467,7 @@ void main() {
                 workId: work,
                 seasonNumber: changed == '改为特典' ? 0 : 1,
                 episodeNumber: changed == '改号' ? 5 : 1,
-                category: changed == '改为特典'
-                    ? EpisodeCategory.extra
-                    : EpisodeCategory.main,
+                category: changed == '改为特典' ? EpisodeCategory.extra : EpisodeCategory.main,
                 deletedAtMs: changed == '移除' ? 123 : null,
               ),
             );
@@ -1680,12 +1487,7 @@ void main() {
     const work = WorkId.trusted('work_1');
     const src = SourceId.trusted('store');
     db.library.mediaSources.upsert(
-      const MediaSourceRecord(
-        id: src,
-        kind: MediaSourceKind.local,
-        label: '本机',
-        location: 'D:/test',
-      ),
+      const MediaSourceRecord(id: src, kind: MediaSourceKind.local, label: '本机', location: 'D:/test'),
     );
     db.library.mediaVariants.upsert(
       const MediaVariantRecord(
@@ -1705,9 +1507,7 @@ void main() {
       }),
     );
     expect((await c.syncWork(work)).pulledEpisodes, 1);
-    final history = db.userState.playbackRecords.findLatestByEpisode(
-      const EpisodeId.trusted('ep_1'),
-    );
+    final history = db.userState.playbackRecords.findLatestByEpisode(const EpisodeId.trusted('ep_1'));
     expect(history?.variantId.value, isNot('ost'));
   });
 
@@ -1878,18 +1678,7 @@ void main() {
       }
     });
   }
-  for (final mode in [
-    '已排队',
-    '排队时已退避',
-    '选定作品',
-    '全库已补推',
-    '读取期间',
-    '重复取消',
-    '推送期间',
-    '无事件本地撤销',
-    '零秒撤销',
-    '另一作品',
-  ]) {
+  for (final mode in ['已排队', '排队时已退避', '选定作品', '全库已补推', '读取期间', '重复取消', '推送期间', '无事件本地撤销', '零秒撤销', '另一作品']) {
     test('双向同步保留较新的用户撤销操作 · $mode', () async {
       const work = WorkId.trusted('work_1');
       const first = EpisodeId.trusted('ep_1');
@@ -1963,9 +1752,7 @@ void main() {
           db.userState.trackerSyncQueue.markRetryFailed(
             c.pendingBangumiItems.single.queueKey,
             retryCount: 1,
-            nextRetryAtMs: DateTime.now()
-                .add(const Duration(days: 1))
-                .millisecondsSinceEpoch,
+            nextRetryAtMs: DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch,
             lastError: '稍后重试',
           );
         }
@@ -2019,9 +1806,7 @@ void main() {
       MockClient((request) async {
         if (request.method != 'GET') writes.add(request.method);
         if (request.method == 'PATCH') {
-          db.library.works.upsert(
-            const WorkRecord(id: work, title: '重新绑定后', bangumiId: 9001),
-          );
+          db.library.works.upsert(const WorkRecord(id: work, title: '重新绑定后', bangumiId: 9001));
           return http.Response('', 204);
         }
         if (request.url.path.endsWith('/episodes')) {
@@ -2050,13 +1835,7 @@ void main() {
   for (final n in [500, 501]) {
     test('重绑恢复 $n 条', () async {
       final c = await createSync(
-        MockClient(
-          (req) async => _jsonResponse({
-            'id': 42,
-            'username': 'fixture',
-            'nickname': '测试',
-          }),
-        ),
+        MockClient((req) async => _jsonResponse({'id': 42, 'username': 'fixture', 'nickname': '测试'})),
       );
       await c.bindAndVerifyToken('fake-account');
       final dao = db.userState.trackerSyncQueue;
@@ -2078,9 +1857,7 @@ void main() {
         );
       }
       await c.bindAndVerifyToken('fake-rebound');
-      final ready = dao
-          .listDueForTracker('bangumi', nowMs: paused - 1, limit: 999)
-          .length;
+      final ready = dao.listDueForTracker('bangumi', nowMs: paused - 1, limit: 999).length;
       expect(ready, n);
       expect(c.pendingCount, n);
     });
@@ -2122,18 +1899,9 @@ void main() {
     );
     final report = await coordinator.syncAllLibraryWorks();
     expect(report.pulledEpisodes, 1);
-    expect(
-      records.findLatestByEpisode(const EpisodeId.trusted('ep_1'))?.isCompleted,
-      true,
-    );
-    expect(
-      records.findLatestByEpisode(const EpisodeId.trusted('ep_2'))?.isCompleted,
-      false,
-    );
-    expect(
-      records.findLatestByEpisode(const EpisodeId.trusted('ep_sp')),
-      isNull,
-    );
+    expect(records.findLatestByEpisode(const EpisodeId.trusted('ep_1'))?.isCompleted, true);
+    expect(records.findLatestByEpisode(const EpisodeId.trusted('ep_2'))?.isCompleted, false);
+    expect(records.findLatestByEpisode(const EpisodeId.trusted('ep_sp')), isNull);
     expect((await coordinator.syncAllLibraryWorks()).pulledEpisodes, 0);
     expect(methods, everyElement('GET'));
     expect(queries.first['episode_type'], '0');
@@ -2143,9 +1911,7 @@ void main() {
   void addWorks(int count) {
     for (var i = 1; i <= count; i++) {
       final id = WorkId('w$i');
-      db.library.works.upsert(
-        WorkRecord(id: id, title: '作品$i', bangumiId: 400602 + i),
-      );
+      db.library.works.upsert(WorkRecord(id: id, title: '作品$i', bangumiId: 400602 + i));
       db.library.episodes.upsert(
         EpisodeRecord(
           id: EpisodeId('e$i'),
@@ -2172,8 +1938,7 @@ void main() {
           return _jsonResponse({
             'total': 195,
             'data': [
-              for (var i = start; i < start + 50 && i < 195; i++)
-                {'subject_id': 400602 + i, 'type': i == 0 ? 2 : 3},
+              for (var i = start; i < start + 50 && i < 195; i++) {'subject_id': 400602 + i, 'type': i == 0 ? 2 : 3},
             ],
           });
         }
@@ -2195,11 +1960,7 @@ void main() {
     );
     await coordinator.updateConfig(
       coordinator.config.copyWith(
-        verifiedProfile: const BangumiUserProfile(
-          id: 123,
-          username: 'sync_test',
-          nickname: '测试',
-        ),
+        verifiedProfile: const BangumiUserProfile(id: 123, username: 'sync_test', nickname: '测试'),
       ),
     );
     final steps = <int>[];
@@ -2254,9 +2015,7 @@ void main() {
         }
         if (r.method == 'POST') return http.Response('', 204);
         if (r.url.path.endsWith('/episodes')) {
-          checked.add(
-            int.parse(r.url.pathSegments[r.url.pathSegments.length - 2]),
-          );
+          checked.add(int.parse(r.url.pathSegments[r.url.pathSegments.length - 2]));
           return _jsonResponse({
             'total': 1,
             'data': [
@@ -2272,11 +2031,7 @@ void main() {
     );
     await coordinator.updateConfig(
       coordinator.config.copyWith(
-        verifiedProfile: const BangumiUserProfile(
-          id: 123,
-          username: 'sync_test',
-          nickname: '测试',
-        ),
+        verifiedProfile: const BangumiUserProfile(id: 123, username: 'sync_test', nickname: '测试'),
       ),
     );
     final fast = await coordinator.syncAllLibraryWorks();
@@ -2308,16 +2063,13 @@ void main() {
         offsets.add(offset);
         active++;
         if (active > peak) peak = active;
-        await Future<void>.delayed(
-          Duration(milliseconds: offset % 100 == 0 ? 1 : 5),
-        );
+        await Future<void>.delayed(Duration(milliseconds: offset % 100 == 0 ? 1 : 5));
         active--;
         return _jsonResponse({
           'total': 621,
           'offset': offset,
           'data': [
-            for (var i = offset; i < offset + 50 && i < 621; i++)
-              {'subject_id': i + 1, 'type': 2},
+            for (var i = offset; i < offset + 50 && i < 621; i++) {'subject_id': i + 1, 'type': 2},
           ],
         });
       }),
@@ -2344,22 +2096,14 @@ void main() {
             'total': mode == 1 && offset > 0 ? 53 : 52,
             'offset': mode == 3 ? 0 : offset,
             'data': [
-              for (
-                var i = offset;
-                i < offset + 50 && i < (mode == 2 ? 51 : 52);
-                i++
-              )
+              for (var i = offset; i < offset + 50 && i < (mode == 2 ? 51 : 52); i++)
                 {'subject_id': mode == 0 && i == 50 ? 1 : i + 1, 'type': 3},
             ],
           });
         }),
       );
       addTearDown(client.close);
-      final index = await client.fetchCollectionIndex(
-        token: 'test_only',
-        username: 'sync_test',
-        subjects: {1, 79},
-      );
+      final index = await client.fetchCollectionIndex(token: 'test_only', username: 'sync_test', subjects: {1, 79});
       expect(index.containsKey(79), false);
       expect(index[1], BangumiCollectionType.doing);
     }
@@ -2385,18 +2129,10 @@ void main() {
       }),
     );
     addTearDown(client.close);
-    final index = await client.fetchCollectionIndex(
-      token: 'sample',
-      username: 'sync_test',
-      subjects: {1, 70},
-    );
+    final index = await client.fetchCollectionIndex(token: 'sample', username: 'sync_test', subjects: {1, 70});
     expect(index, {1: BangumiCollectionType.collect});
     expect(
-      await client.fetchUserSubjectCollection(
-        token: 'sample',
-        username: 'sync_test',
-        subjectId: 70,
-      ),
+      await client.fetchUserSubjectCollection(token: 'sample', username: 'sync_test', subjectId: 70),
       BangumiCollectionType.doing,
     );
     expect(paths.last, '/v0/users/sync_test/collections/70');
@@ -2489,33 +2225,18 @@ void main() {
       }),
     );
     addTearDown(client.close);
-    expect(
-      await client.fetchUserSubjectCollection(token: 'sample', subjectId: 1),
-      BangumiCollectionType.collect,
-    );
+    expect(await client.fetchUserSubjectCollection(token: 'sample', subjectId: 1), BangumiCollectionType.collect);
     expect(reads, 2);
     await expectLater(
-      client.upsertUserSubjectCollection(
-        token: 'sample',
-        subjectId: 1,
-        type: BangumiCollectionType.collect,
-      ),
+      client.upsertUserSubjectCollection(token: 'sample', subjectId: 1, type: BangumiCollectionType.collect),
       throwsA(isA<BangumiApiException>()),
     );
     expect(writes, 1);
   });
 
   test('跳过原因区分未绑定和只有第零季正片', () async {
-    db.library.works.upsert(
-      const WorkRecord(id: WorkId.trusted('unset'), title: '未绑定'),
-    );
-    db.library.works.upsert(
-      const WorkRecord(
-        id: WorkId.trusted('special'),
-        title: '特别篇',
-        bangumiId: 3,
-      ),
-    );
+    db.library.works.upsert(const WorkRecord(id: WorkId.trusted('unset'), title: '未绑定'));
+    db.library.works.upsert(const WorkRecord(id: WorkId.trusted('special'), title: '特别篇', bangumiId: 3));
     db.library.episodes.upsert(
       const EpisodeRecord(
         id: EpisodeId.trusted('sp0'),
@@ -2525,9 +2246,7 @@ void main() {
         category: EpisodeCategory.main,
       ),
     );
-    final coordinator = await createSync(
-      MockClient((r) async => _jsonResponse({}, statusCode: 500)),
-    );
+    final coordinator = await createSync(MockClient((r) async => _jsonResponse({}, statusCode: 500)));
     final report = await coordinator.syncAllLibraryWorks();
     expect(report.skipCounts, {'未绑定 Bangumi ID': 1, '仅第 0 季正片': 1});
   });
@@ -2603,24 +2322,13 @@ void main() {
         return _jsonResponse({'type': status});
       }),
     );
-    await coordinator.updateConfig(
-      coordinator.config.copyWith(syncMode: BangumiSyncMode.pushOnly),
-    );
+    await coordinator.updateConfig(coordinator.config.copyWith(syncMode: BangumiSyncMode.pushOnly));
     expect((await coordinator.syncAllLibraryWorks()).pulledEpisodes, 0);
-    await coordinator.updateConfig(
-      coordinator.config.copyWith(
-        syncMode: BangumiSyncMode.autoCompleteAndPush,
-      ),
-    );
+    await coordinator.updateConfig(coordinator.config.copyWith(syncMode: BangumiSyncMode.autoCompleteAndPush));
     expect((await coordinator.syncAllLibraryWorks()).pulledEpisodes, 1);
     status = 2;
     expect((await coordinator.syncAllLibraryWorks()).pulledEpisodes, 0);
-    expect(
-      db.userState.playbackRecords.findLatestByEpisode(
-        const EpisodeId.trusted('ep_2'),
-      ),
-      isNull,
-    );
+    expect(db.userState.playbackRecords.findLatestByEpisode(const EpisodeId.trusted('ep_2')), isNull);
   });
 
   test('本地 PAT 不可读时保留完播队列及重试次数，恢复后正常补推', () async {
@@ -2630,9 +2338,7 @@ void main() {
       secureStorage: vault,
       syncMetaDao: db.userState.syncMeta,
     );
-    await store.saveConfig(
-      const BangumiSyncConfig(enabled: true, autoSyncOnEpisodeComplete: true),
-    );
+    await store.saveConfig(const BangumiSyncConfig(enabled: true, autoSyncOnEpisodeComplete: true));
     final requests = <String>[];
     final http = MockClient((request) async {
       requests.add(request.url.path);
@@ -2691,10 +2397,7 @@ void main() {
     expect(all.errorMessages.join(' '), contains('本机'));
     expect(requests, isEmpty);
     expect(vault.mutations, 0);
-    expect(
-      log.capturedMessages.join(' '),
-      isNot(contains('synthetic-sensitive-pat-error')),
-    );
+    expect(log.capturedMessages.join(' '), isNot(contains('synthetic-sensitive-pat-error')));
     vault.unreadable = false;
     await coordinator.reload();
     expect(coordinator.hasToken, isTrue);
@@ -2737,21 +2440,13 @@ void main() {
   });
 
   test('回写多集完播只通知一次，并保留网络请求期间产生的断点与版本', () async {
-    await secureStorage.write(
-      BangumiSyncConfigStore.patStorageKey,
-      'test_only',
-    );
+    await secureStorage.write(BangumiSyncConfigStore.patStorageKey, 'test_only');
     const work = WorkId.trusted('work_1');
     const first = EpisodeId.trusted('ep_1');
     const second = EpisodeId.trusted('ep_2');
     const src = SourceId.trusted('s');
     db.library.mediaSources.upsert(
-      const MediaSourceRecord(
-        id: src,
-        kind: MediaSourceKind.local,
-        label: '测试',
-        location: 'D:/测试',
-      ),
+      const MediaSourceRecord(id: src, kind: MediaSourceKind.local, label: '测试', location: 'D:/测试'),
     );
     for (final (id, episode) in [('a', first), ('b', second), ('c', second)]) {
       db.library.mediaVariants.upsert(
@@ -2767,10 +2462,7 @@ void main() {
         ),
       );
     }
-    final expectedSecond = db.library.mediaVariants
-        .listByWork(work)
-        .firstWhere((v) => v.episodeId == second)
-        .id;
+    final expectedSecond = db.library.mediaVariants.listByWork(work).firstWhere((v) => v.episodeId == second).id;
     final records = db.userState.playbackRecords;
     final mock = MockClient((request) async {
       if (request.url.path == '/v0/users/-/collections/400602/episodes') {
@@ -2855,38 +2547,25 @@ void main() {
       if (!networkAvailable) {
         throw const SocketException('Network unreachable $secretPat');
       }
-      if (request.method == 'GET' &&
-          request.url.path == '/v0/users/-/collections/400602') {
+      if (request.method == 'GET' && request.url.path == '/v0/users/-/collections/400602') {
         return _jsonResponse(<String, Object?>{'type': 3});
       }
-      if (request.method == 'GET' &&
-          request.url.path == '/v0/users/-/collections/400602/episodes') {
+      if (request.method == 'GET' && request.url.path == '/v0/users/-/collections/400602/episodes') {
         return _jsonResponse(<String, Object?>{
           'total': 2,
           'data': <Map<String, Object?>>[
             <String, Object?>{
               'type': remoteEpisodeStatuses[1001],
-              'episode': <String, Object?>{
-                'id': 1001,
-                'type': 0,
-                'sort': 1,
-                'ep': 1,
-              },
+              'episode': <String, Object?>{'id': 1001, 'type': 0, 'sort': 1, 'ep': 1},
             },
             <String, Object?>{
               'type': remoteEpisodeStatuses[1002],
-              'episode': <String, Object?>{
-                'id': 1002,
-                'type': 0,
-                'sort': 2,
-                'ep': 2,
-              },
+              'episode': <String, Object?>{'id': 1002, 'type': 0, 'sort': 2, 'ep': 2},
             },
           ],
         });
       }
-      if (request.method == 'PUT' &&
-          request.url.path == '/v0/users/-/collections/-/episodes/1001') {
+      if (request.method == 'PUT' && request.url.path == '/v0/users/-/collections/-/episodes/1001') {
         remoteEpisodeStatuses[1001] = 2;
         return http.Response('', 204);
       }
@@ -2913,12 +2592,7 @@ void main() {
     addTearDown(coordinator.dispose);
 
     // 第一集的事件覆盖未完播快照，第二集重看后未完播，特典不参与统计。
-    for (final (id, time, done) in [
-      ('ep_1', 1, false),
-      ('ep_2', 2, true),
-      ('ep_2', 3, false),
-      ('ep_sp', 4, true),
-    ]) {
+    for (final (id, time, done) in [('ep_1', 1, false), ('ep_2', 2, true), ('ep_2', 3, false), ('ep_sp', 4, true)]) {
       db.userState.playbackRecords.upsert(
         PlaybackRecordEntity(
           id: 'r$time',
@@ -2955,19 +2629,12 @@ void main() {
     expect(payload['localCompletedCount'], 1);
     expect(queuedItem.episodeNumber, equals(1));
     expect(queuedItem.retryCount, equals(1));
-    expect(
-      queuedItem.nextRetryAtMs,
-      equals(currentClock.millisecondsSinceEpoch + 30 * 1000),
-    );
+    expect(queuedItem.nextRetryAtMs, equals(currentClock.millisecondsSinceEpoch + 30 * 1000));
     expect(queuedItem.lastError, isNot(contains(secretPat)));
 
     // 验证偏好库与日志内绝不包含 PAT 明文。
-    await coordinator.updateConfig(
-      coordinator.config.copyWith(autoMarkCollectionCompleted: true),
-    );
-    final prefsDump = db.userState.scopedPrefs
-        .findByNamespace('feature_tracker_sync.bangumi')
-        ?.payloadJson;
+    await coordinator.updateConfig(coordinator.config.copyWith(autoMarkCollectionCompleted: true));
+    final prefsDump = db.userState.scopedPrefs.findByNamespace('feature_tracker_sync.bangumi')?.payloadJson;
     expect(prefsDump, isNotNull);
     expect(prefsDump, isNot(contains(secretPat)));
     expect(log.capturedMessages.join('\n'), isNot(contains(secretPat)));
@@ -2999,52 +2666,32 @@ void main() {
       final auth = request.headers['Authorization'];
       if (request.url.path == '/v0/me') {
         if (auth == 'Bearer $freshPat') {
-          return _jsonResponse(<String, Object?>{
-            'id': 42,
-            'username': 'konata',
-            'nickname': '泉此方',
-          });
+          return _jsonResponse(<String, Object?>{'id': 42, 'username': 'konata', 'nickname': '泉此方'});
         }
-        return _jsonResponse(<String, Object?>{
-          'title': 'Unauthorized',
-        }, statusCode: 401);
+        return _jsonResponse(<String, Object?>{'title': 'Unauthorized'}, statusCode: 401);
       }
 
       if (auth == 'Bearer $expiredPat') {
         pushCallsWithExpired.add('${request.method} ${request.url.path}');
-        return _jsonResponse(<String, Object?>{
-          'title': 'Unauthorized',
-        }, statusCode: 401);
+        return _jsonResponse(<String, Object?>{'title': 'Unauthorized'}, statusCode: 401);
       }
 
       if (auth == 'Bearer $freshPat') {
         pushCallsWithFresh.add('${request.method} ${request.url.path}');
-        if (request.method == 'GET' &&
-            request.url.path == '/v0/users/-/collections/400602') {
+        if (request.method == 'GET' && request.url.path == '/v0/users/-/collections/400602') {
           return _jsonResponse(<String, Object?>{'type': 3});
         }
-        if (request.method == 'GET' &&
-            request.url.path == '/v0/users/-/collections/400602/episodes') {
+        if (request.method == 'GET' && request.url.path == '/v0/users/-/collections/400602/episodes') {
           return _jsonResponse(<String, Object?>{
             'total': 2,
             'data': <Map<String, Object?>>[
               <String, Object?>{
                 'type': 0,
-                'episode': <String, Object?>{
-                  'id': 2001,
-                  'type': 0,
-                  'sort': 1,
-                  'ep': 1,
-                },
+                'episode': <String, Object?>{'id': 2001, 'type': 0, 'sort': 1, 'ep': 1},
               },
               <String, Object?>{
                 'type': 0,
-                'episode': <String, Object?>{
-                  'id': 2002,
-                  'type': 0,
-                  'sort': 2,
-                  'ep': 2,
-                },
+                'episode': <String, Object?>{'id': 2002, 'type': 0, 'sort': 2, 'ep': 2},
               },
             ],
           });
@@ -3229,27 +2876,19 @@ void main() {
     );
     await session.stageAuthorization(pending);
     account = 12;
-    await expectLater(
-      coordinator.confirmOAuthAuthorization(),
-      throwsA(isA<BangumiOAuthException>()),
-    );
+    await expectLater(coordinator.confirmOAuthAuthorization(), throwsA(isA<BangumiOAuthException>()));
     expect(coordinator.config.verifiedProfile?.id, 11);
     expect(await config.readToken(), 'old-pat');
     expect(coordinator.pendingCount, 1);
     account = 11;
     await session.stageAuthorization(pending);
     profileStatus = 502;
-    await expectLater(
-      coordinator.confirmOAuthAuthorization(),
-      throwsA(isA<BangumiApiException>()),
-    );
+    await expectLater(coordinator.confirmOAuthAuthorization(), throwsA(isA<BangumiApiException>()));
     expect(await session.hasPendingAuthorization(), isTrue);
     expect(coordinator.pendingCount, 1);
     profileStatus = 200;
     expect((await coordinator.confirmOAuthAuthorization()).id, 11);
-    final originalSession = await secureStorage.read(
-      BangumiOAuthSessionStore.storageKey,
-    );
+    final originalSession = await secureStorage.read(BangumiOAuthSessionStore.storageKey);
     final originalQueue = coordinator.pendingBangumiItems.single;
     expect(originalQueue.retryCount, 0);
     // 两个读取时机分别覆盖配置探测和探测成功后的实际推送。
@@ -3264,19 +2903,10 @@ void main() {
       expect(remaining.nextRetryAtMs, originalQueue.nextRetryAtMs);
       expect(refreshCalls, 0);
       expect(writes, isEmpty);
-      await expectLater(
-        config.readToken(),
-        throwsA(isA<BangumiLocalCredentialUnavailable>()),
-      );
+      await expectLater(config.readToken(), throwsA(isA<BangumiLocalCredentialUnavailable>()));
       expect(await config.readLegacyToken(), 'old-pat');
-      expect(
-        await secureStorage.read(BangumiOAuthSessionStore.storageKey),
-        originalSession,
-      );
-      expect(
-        log.capturedMessages.join(' '),
-        isNot(contains('synthetic-sensitive-oauth-error')),
-      );
+      expect(await secureStorage.read(BangumiOAuthSessionStore.storageKey), originalSession);
+      expect(log.capturedMessages.join(' '), isNot(contains('synthetic-sensitive-oauth-error')));
       vault.readsBeforeFailure = null;
       await coordinator.reload();
       expect(coordinator.localCredentialUnavailable, isFalse);
@@ -3289,32 +2919,20 @@ void main() {
     // 模拟旧队列缺失归属元数据，不能由新网页账号接管。
     config.writeQueueAccountId(null, updatedAtMs: now.millisecondsSinceEpoch);
     await session.stageAuthorization(pending);
-    await expectLater(
-      coordinator.confirmOAuthAuthorization(),
-      throwsA(isA<BangumiOAuthException>()),
-    );
+    await expectLater(coordinator.confirmOAuthAuthorization(), throwsA(isA<BangumiOAuthException>()));
     expect(await config.hasToken(), isFalse);
     expect(coordinator.pendingCount, 1);
     // 明确记录旧绑定退出时无法确定归属，与从未绑定的首次 PAT 流程区分。
     config.writeQueueAccountId(-1, updatedAtMs: now.millisecondsSinceEpoch);
-    await expectLater(
-      coordinator.bindAndVerifyToken('other-pat'),
-      throwsA(isA<BangumiOAuthException>()),
-    );
+    await expectLater(coordinator.bindAndVerifyToken('other-pat'), throwsA(isA<BangumiOAuthException>()));
     expect(await config.hasToken(), isFalse);
     expect(coordinator.pendingCount, 1);
     config.writeQueueAccountId(11, updatedAtMs: now.millisecondsSinceEpoch);
     account = 12;
     await session.stageAuthorization(pending);
-    await expectLater(
-      coordinator.confirmOAuthAuthorization(),
-      throwsA(isA<BangumiOAuthException>()),
-    );
+    await expectLater(coordinator.confirmOAuthAuthorization(), throwsA(isA<BangumiOAuthException>()));
     expect(await config.hasToken(), isFalse);
-    await expectLater(
-      coordinator.bindAndVerifyToken('other-pat'),
-      throwsA(isA<BangumiOAuthException>()),
-    );
+    await expectLater(coordinator.bindAndVerifyToken('other-pat'), throwsA(isA<BangumiOAuthException>()));
     expect(await config.hasToken(), isFalse);
     expect(await coordinator.flushDueQueue(), 0);
     expect(writes, isEmpty);
@@ -3344,29 +2962,19 @@ void main() {
   test('支持多追番提供者扩展挂载与清单绑定', () async {
     const pat = 'bgm_multi_provider_pat';
     await secureStorage.write(BangumiSyncConfigStore.patStorageKey, pat);
-    final customProvider = _CustomTrackerProvider(
-      id: 'anilist',
-      name: 'AniList 测试适配器',
-    );
+    final customProvider = _CustomTrackerProvider(id: 'anilist', name: 'AniList 测试适配器');
 
     final mockHttp = MockClient((request) async {
-      if (request.method == 'GET' &&
-          request.url.path == '/v0/users/-/collections/400602') {
+      if (request.method == 'GET' && request.url.path == '/v0/users/-/collections/400602') {
         return _jsonResponse(<String, Object?>{'type': 3});
       }
-      if (request.method == 'GET' &&
-          request.url.path == '/v0/users/-/collections/400602/episodes') {
+      if (request.method == 'GET' && request.url.path == '/v0/users/-/collections/400602/episodes') {
         return _jsonResponse(<String, Object?>{
           'total': 1,
           'data': <Map<String, Object?>>[
             <String, Object?>{
               'type': 0,
-              'episode': <String, Object?>{
-                'id': 3001,
-                'type': 0,
-                'sort': 1,
-                'ep': 1,
-              },
+              'episode': <String, Object?>{'id': 3001, 'type': 0, 'sort': 1, 'ep': 1},
             },
           ],
         });
@@ -3391,8 +2999,7 @@ void main() {
             platform: KonataPlatform.windows,
             rawHttpClientOverride: mockHttp,
             additionalProviders: <ProgressTrackerProvider>[customProvider],
-            subjectResolver: (trackerId, work) =>
-                trackerId == 'anilist' ? 'al_999' : work.bangumiId?.toString(),
+            subjectResolver: (trackerId, work) => trackerId == 'anilist' ? 'al_999' : work.bangumiId?.toString(),
           ),
         ),
       ],
@@ -3401,14 +3008,10 @@ void main() {
 
     final coordinator = container.read(trackerSyncCoordinatorProvider);
     expect(featureTrackerSyncManifest.id, equals('feature_tracker_sync'));
-    expect(
-      featureTrackerSyncManifest.dataProviders.single.id,
-      equals('bangumi'),
-    );
+    expect(featureTrackerSyncManifest.dataProviders.single.id, equals('bangumi'));
     expect(
       await featureTrackerSyncManifest.dataProviders.single.let(
-        (d) =>
-            (d as ProgressTrackerProviderContribution).provider.isConfigured(),
+        (d) => (d as ProgressTrackerProviderContribution).provider.isConfigured(),
       ),
       isTrue,
     );

@@ -86,14 +86,7 @@ enum SubtitleAssOverrideMode {
 class TrackPreferences {
   /// 创建默认轨道偏好配置。
   const TrackPreferences({
-    this.preferredAudioLangs = const [
-      'jpn',
-      'ja',
-      'japanese',
-      'chi',
-      'zho',
-      'zh',
-    ],
+    this.preferredAudioLangs = const ['jpn', 'ja', 'japanese', 'chi', 'zho', 'zh'],
     this.preferredSubtitleLangs = const [
       'chs',
       'zh-hans',
@@ -124,22 +117,13 @@ class TrackPreferences {
   /// 是否优先选择 ASS/SSA 字幕胜过纯文本 SRT/VTT。
   final bool preferAssOverSrt;
 
-  static final RegExp _zhHintRegex = RegExp(
-    r'(?:简|繁|中|双语|chs|cht|sc|tc|gb|big5|hans|hant|zh)',
-    caseSensitive: false,
-  );
+  static final RegExp _zhHintRegex = RegExp(r'(?:简|繁|中|双语|chs|cht|sc|tc|gb|big5|hans|hant|zh)', caseSensitive: false);
   static final RegExp _simplifiedHintRegex = RegExp(
     r'(?:简体|简日|简中|chs|sc|gb|hans|zh-cn|zh_cn|zh-hans)',
     caseSensitive: false,
   );
-  static final RegExp _jpAudioHintRegex = RegExp(
-    r'(?:jpn|ja|jap|日|原声|native)',
-    caseSensitive: false,
-  );
-  static final RegExp _commentaryHintRegex = RegExp(
-    r'(?:commentary|评论|副音轨|cast|staff)',
-    caseSensitive: false,
-  );
+  static final RegExp _jpAudioHintRegex = RegExp(r'(?:jpn|ja|jap|日|原声|native)', caseSensitive: false);
+  static final RegExp _commentaryHintRegex = RegExp(r'(?:commentary|评论|副音轨|cast|staff)', caseSensitive: false);
 
   /// 判断音轨是否为无损或高规格主音轨。
   static bool isLosslessCodec(String codec) {
@@ -241,9 +225,7 @@ class TrackPreferences {
 
   /// 从轨道列表挑选最佳默认音轨。
   MpvTrackInfo? pickBestAudioTrack(List<MpvTrackInfo> tracks) {
-    final audioTracks = tracks
-        .where((t) => t.type == MpvTrackType.audio)
-        .toList();
+    final audioTracks = tracks.where((t) => t.type == MpvTrackType.audio).toList();
     if (audioTracks.isEmpty) return null;
     audioTracks.sort((a, b) => scoreAudioTrack(b).compareTo(scoreAudioTrack(a)));
     return audioTracks.first;
@@ -251,13 +233,9 @@ class TrackPreferences {
 
   /// 从轨道列表挑选最佳默认字幕轨。
   MpvTrackInfo? pickBestSubtitleTrack(List<MpvTrackInfo> tracks) {
-    final subTracks = tracks
-        .where((t) => t.type == MpvTrackType.subtitle)
-        .toList();
+    final subTracks = tracks.where((t) => t.type == MpvTrackType.subtitle).toList();
     if (subTracks.isEmpty) return null;
-    subTracks.sort(
-      (a, b) => scoreSubtitleTrack(b).compareTo(scoreSubtitleTrack(a)),
-    );
+    subTracks.sort((a, b) => scoreSubtitleTrack(b).compareTo(scoreSubtitleTrack(a)));
     return subTracks.first;
   }
 }
@@ -345,95 +323,53 @@ class CrossEpisodeTrackMemory {
 
   /// 是否有可参考的音轨偏好。
   bool get hasAudioPreference =>
-      (audioLang ?? '').isNotEmpty ||
-      (audioTitle ?? '').isNotEmpty ||
-      (audioCodec ?? '').isNotEmpty;
+      (audioLang ?? '').isNotEmpty || (audioTitle ?? '').isNotEmpty || (audioCodec ?? '').isNotEmpty;
 
   /// 是否有可参考的字幕偏好。
   bool get hasSubtitlePreference =>
-      subtitleDisabled ||
-      (subLang ?? '').isNotEmpty ||
-      (subTitle ?? '').isNotEmpty ||
-      (subCodec ?? '').isNotEmpty;
+      subtitleDisabled || (subLang ?? '').isNotEmpty || (subTitle ?? '').isNotEmpty || (subCodec ?? '').isNotEmpty;
 
-  /// 在新一话音轨列表中匹配最符合跨话记忆的音轨；若无显式偏好则回退至 [fallback]。
-  MpvTrackInfo? resolveAudioTrack(
-    List<MpvTrackInfo> tracks, {
-    TrackPreferences fallback = const TrackPreferences(),
-  }) {
-    final candidates = tracks
-        .where((t) => t.type == MpvTrackType.audio)
-        .toList();
-    if (candidates.isEmpty) return null;
-    if (!hasAudioPreference) {
-      return fallback.pickBestAudioTrack(candidates);
-    }
+  /// 优先记住上次选择的音轨，不足以识别时采用默认偏好。
+  MpvTrackInfo? resolveAudioTrack(List<MpvTrackInfo> tracks, {TrackPreferences fallback = const TrackPreferences()}) =>
+      _resolve(tracks, MpvTrackType.audio, fallback);
 
-    MpvTrackInfo? best;
-    var bestScore = -1;
-    for (final t in candidates) {
-      var s = 0;
-      if ((audioTitle ?? '').isNotEmpty &&
-          t.title.trim().toLowerCase() == audioTitle!.toLowerCase()) {
-        s += 120;
-      }
-      if ((audioLang ?? '').isNotEmpty &&
-          t.lang.trim().toLowerCase() == audioLang) {
-        s += 90;
-      }
-      if ((audioCodec ?? '').isNotEmpty &&
-          t.codec.trim().toLowerCase() == audioCodec) {
-        s += 60;
-      }
-      if (t.isExternal == audioExternal) {
-        s += 25;
-      }
-      if (s > bestScore) {
-        bestScore = s;
-        best = t;
-      }
-    }
-    return bestScore >= 60 ? best : fallback.pickBestAudioTrack(candidates);
-  }
-
-  /// 在新一话字幕列表中匹配最符合跨话记忆的字幕；若用户上一话关了字幕则返回 null。
+  /// 关闭字幕后跨集保持关闭，其余情况按上次选择和默认偏好匹配。
   MpvTrackInfo? resolveSubtitleTrack(
     List<MpvTrackInfo> tracks, {
     TrackPreferences fallback = const TrackPreferences(),
-  }) {
-    if (subtitleDisabled) return null;
-    final candidates = tracks
-        .where((t) => t.type == MpvTrackType.subtitle)
-        .toList();
-    if (candidates.isEmpty) return null;
-    if (!hasSubtitlePreference) {
-      return fallback.pickBestSubtitleTrack(candidates);
-    }
+  }) => subtitleDisabled ? null : _resolve(tracks, MpvTrackType.subtitle, fallback);
 
-    MpvTrackInfo? best;
-    var bestScore = -1;
-    for (final t in candidates) {
-      var s = 0;
-      if ((subTitle ?? '').isNotEmpty &&
-          t.title.trim().toLowerCase() == subTitle!.toLowerCase()) {
-        s += 140;
+  MpvTrackInfo? _resolve(List<MpvTrackInfo> tracks, MpvTrackType type, TrackPreferences fallback) {
+    final candidates = tracks.where((t) => t.type == type).toList();
+    if (candidates.isEmpty) return null;
+    final audio = type == MpvTrackType.audio;
+    if (audio ? hasAudioPreference : hasSubtitlePreference) {
+      final title = (audio ? audioTitle : subTitle)?.toLowerCase() ?? '';
+      final lang = (audio ? audioLang : subLang) ?? '';
+      final codec = (audio ? audioCodec : subCodec) ?? '';
+      final external = audio ? audioExternal : subExternal;
+      final codecScore = audio ? 60 : 50;
+      MpvTrackInfo? best;
+      var bestScore = -1;
+      for (final track in candidates) {
+        var score = track.isExternal == external ? 25 : 0;
+        if (title.isNotEmpty && track.title.trim().toLowerCase() == title) {
+          score += audio ? 120 : 140;
+        }
+        if (lang.isNotEmpty && track.lang.trim().toLowerCase() == lang) {
+          score += audio ? 90 : 95;
+        }
+        if (codec.isNotEmpty && track.codec.trim().toLowerCase() == codec) {
+          score += codecScore;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          best = track;
+        }
       }
-      if ((subLang ?? '').isNotEmpty &&
-          t.lang.trim().toLowerCase() == subLang) {
-        s += 95;
-      }
-      if ((subCodec ?? '').isNotEmpty &&
-          t.codec.trim().toLowerCase() == subCodec) {
-        s += 50;
-      }
-      if (t.isExternal == subExternal) {
-        s += 25;
-      }
-      if (s > bestScore) {
-        bestScore = s;
-        best = t;
-      }
+      // 仅外挂属性相同不足以复用轨道。相同得分保留列表中先出现的轨道。
+      if (bestScore >= codecScore) return best;
     }
-    return bestScore >= 50 ? best : fallback.pickBestSubtitleTrack(candidates);
+    return audio ? fallback.pickBestAudioTrack(candidates) : fallback.pickBestSubtitleTrack(candidates);
   }
 }

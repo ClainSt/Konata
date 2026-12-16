@@ -34,10 +34,7 @@ Future<bool> handleFullscreenMediaBackIntercept(
 }
 
 /// 构建作品详情页路由组件。
-Widget buildWorkDetailRoutePage({
-  required WorkId workId,
-  String? initialTabId,
-}) {
+Widget buildWorkDetailRoutePage({required WorkId workId, String? initialTabId}) {
   return WorkDetailPage(workId: workId, initialTabId: initialTabId);
 }
 
@@ -86,22 +83,9 @@ Widget buildAudioPlayerRoutePage({
 }
 
 /// 冷启动仅消费有效且仍精确关联到媒体库的本机恢复快照，不回退到其他分集或版本。
-Future<
-  ({
-    WorkId workId,
-    EpisodeId episodeId,
-    VariantId variantId,
-    int positionSeconds,
-    bool isPlaying,
-  })?
->
-takeAndroidVideoRecovery(
-  WidgetRef ref,
-  FeatureRegistry registry,
-  KonataPlatform platform,
-) async {
-  if (platform == KonataPlatform.windows ||
-      !registry.containsFeature('feature_player_video')) {
+Future<({WorkId workId, EpisodeId episodeId, VariantId variantId, int positionSeconds, bool isPlaying})?>
+takeAndroidVideoRecovery(WidgetRef ref, FeatureRegistry registry, KonataPlatform platform) async {
+  if (platform == KonataPlatform.windows || !registry.containsFeature('feature_player_video')) {
     return null;
   }
   final manager = ref.read(activeVideoSessionManagerProvider);
@@ -132,23 +116,17 @@ takeAndroidVideoRecovery(
 }
 
 final class _HostVideoStageRoute extends ConsumerStatefulWidget {
-  const _HostVideoStageRoute({
-    required this.request,
-    required this.hasAudioFeature,
-    required this.onClosePage,
-  });
+  const _HostVideoStageRoute({required this.request, required this.hasAudioFeature, required this.onClosePage});
 
   final VideoLaunchRequest request;
   final bool hasAudioFeature;
   final VoidCallback onClosePage;
 
   @override
-  ConsumerState<_HostVideoStageRoute> createState() =>
-      _HostVideoStageRouteState();
+  ConsumerState<_HostVideoStageRoute> createState() => _HostVideoStageRouteState();
 }
 
-final class _HostVideoStageRouteState
-    extends ConsumerState<_HostVideoStageRoute> {
+final class _HostVideoStageRouteState extends ConsumerState<_HostVideoStageRoute> {
   late final ActiveVideoSessionManager _sessionManager;
   VideoPlaybackController? _controller;
   final Object _routeOwner = Object();
@@ -172,19 +150,13 @@ final class _HostVideoStageRouteState
       if (!reusing &&
           request.initialPlaying &&
           deps.platform == KonataPlatform.windows &&
-          ref
-                  .read(videoPlaybackPreferencesStoreProvider)
-                  .read()
-                  .preferredEngine ==
+          ref.read(videoPlaybackPreferencesStoreProvider).read().preferredEngine ==
               PreferredPlaybackEngine.desktopRelay) {
         final service = ref.read(detailExternalVideoProvider);
         final cached = request.initialBundle;
         final bundle = cached != null && cached.work.id == request.workId
             ? cached
-            : await VideoBundleLoader.load(
-                databases: deps.databases,
-                workId: request.workId,
-              );
+            : await VideoBundleLoader.load(databases: deps.databases, workId: request.workId);
         if (!mounted) return;
         if (service == null || bundle == null || bundle.variants.isEmpty) {
           showKonataToast(context, '外部播放器不可用或没有可播放的视频，请检查设置', isError: true);
@@ -193,11 +165,7 @@ final class _HostVideoStageRouteState
         }
         final target = VideoSeriesHelper.resolveInitialTarget(bundle, request);
         // 明确指定的历史目标失效时不得回退到另一文件。
-        if (!request.matchesTarget(
-          target.episode.workId,
-          target.episode.id,
-          target.variant.id,
-        )) {
+        if (!request.matchesTarget(target.episode.workId, target.episode.id, target.variant.id)) {
           showKonataToast(context, '指定视频文件已不存在，请重新选择', isError: true);
           widget.onClosePage();
           return;
@@ -218,10 +186,7 @@ final class _HostVideoStageRouteState
         await ref.read(audioPlaybackControllerProvider).pauseForVideoSession();
       }
       if (!mounted) return;
-      final controller = await _sessionManager.openOrReuseSession(
-        widget.request,
-        routeOwner: _routeOwner,
-      );
+      final controller = await _sessionManager.openOrReuseSession(widget.request, routeOwner: _routeOwner);
       if (!mounted) {
         _sessionManager.handleStageRoutePopped(_routeOwner);
         return;
@@ -238,9 +203,7 @@ final class _HostVideoStageRouteState
   @override
   void dispose() {
     // 路由卸载仍处于框架锁定期，退出通知移到卸载之后。
-    scheduleMicrotask(
-      () => _sessionManager.handleStageRoutePopped(_routeOwner),
-    );
+    scheduleMicrotask(() => _sessionManager.handleStageRoutePopped(_routeOwner));
     super.dispose();
   }
 
@@ -267,10 +230,8 @@ final class _HostVideoStageRouteState
     }
     return ListenableBuilder(
       listenable: controller,
-      builder: (context, child) => PopScope(
-        canPop: controller.state.layoutMiniMode != VideoMiniMode.desktop,
-        child: child!,
-      ),
+      builder: (context, child) =>
+          PopScope(canPop: controller.state.layoutMiniMode != VideoMiniMode.desktop, child: child!),
       child: EmbeddedVideoPage(
         request: widget.request,
         controller: controller,
@@ -301,12 +262,10 @@ final class _HostAudioStageRoute extends ConsumerStatefulWidget {
   final VoidCallback onClosePage;
 
   @override
-  ConsumerState<_HostAudioStageRoute> createState() =>
-      _HostAudioStageRouteState();
+  ConsumerState<_HostAudioStageRoute> createState() => _HostAudioStageRouteState();
 }
 
-final class _HostAudioStageRouteState
-    extends ConsumerState<_HostAudioStageRoute> {
+final class _HostAudioStageRouteState extends ConsumerState<_HostAudioStageRoute> {
   bool _launched = false;
 
   @override
@@ -329,10 +288,7 @@ final class _HostAudioStageRouteState
     if (databases == null) return;
     final work = databases.library.works.findById(targetWorkId);
     if (work == null) return;
-    final variants = databases.library.mediaVariants.listByWork(
-      targetWorkId,
-      assetKind: AssetKind.cdAlbum,
-    );
+    final variants = databases.library.mediaVariants.listByWork(targetWorkId, assetKind: AssetKind.cdAlbum);
     final sources = await databases.library.createReadPort().listMediaSources();
     MediaVariantRecord? initialVariant;
     if (widget.variantId != null) {
@@ -345,12 +301,8 @@ final class _HostAudioStageRouteState
     }
     if (!mounted) return;
     // 历史续播不应在目标文件失效时把旧断点应用到其它曲目。
-    if ((widget.variantId != null ||
-            widget.initialPositionSeconds != null ||
-            widget.initialCueTrackIndex != null) &&
-        (initialVariant == null ||
-            initialVariant.isDeleted ||
-            initialVariant.assetKind != AssetKind.cdAlbum)) {
+    if ((widget.variantId != null || widget.initialPositionSeconds != null || widget.initialCueTrackIndex != null) &&
+        (initialVariant == null || initialVariant.isDeleted || initialVariant.assetKind != AssetKind.cdAlbum)) {
       showKonataToast(context, '未找到对应 CD 音频文件', isError: true);
       widget.onClosePage();
       return;
@@ -365,20 +317,18 @@ final class _HostAudioStageRouteState
     if (!mounted) return;
     final controller = ref.read(audioPlaybackControllerProvider);
     if (deps.platform == KonataPlatform.windows &&
-        ref.read(audioPlaybackPrefsRepoProvider).read().preferredAudioEngine ==
-            PreferredPlaybackEngine.desktopRelay) {
+        ref.read(audioPlaybackPrefsRepoProvider).read().preferredAudioEngine == PreferredPlaybackEngine.desktopRelay) {
       try {
-        Future<LaunchPlaybackResult?> launch({
-          bool allowWithoutBeefweb = false,
-        }) => controller.relayCdCollectionToDesktop(
-          work: work,
-          variants: variants,
-          sources: sources,
-          initialVariant: initialVariant,
-          initialCueTrackIndex: widget.initialCueTrackIndex,
-          startPositionSeconds: widget.initialPositionSeconds?.toDouble(),
-          allowWithoutBeefweb: allowWithoutBeefweb,
-        );
+        Future<LaunchPlaybackResult?> launch({bool allowWithoutBeefweb = false}) =>
+            controller.relayCdCollectionToDesktop(
+              work: work,
+              variants: variants,
+              sources: sources,
+              initialVariant: initialVariant,
+              initialCueTrackIndex: widget.initialCueTrackIndex,
+              startPositionSeconds: widget.initialPositionSeconds?.toDouble(),
+              allowWithoutBeefweb: allowWithoutBeefweb,
+            );
         var result = await launch();
         if (!mounted) return;
         if (result?.requiresBeefwebPrompt == true) {
@@ -391,11 +341,7 @@ final class _HostAudioStageRouteState
           result = await launch(allowWithoutBeefweb: true);
         }
         if (mounted) {
-          showKonataToast(
-            context,
-            result?.message ?? '外部播放器不可用',
-            isError: result?.launched != true,
-          );
+          showKonataToast(context, result?.message ?? '外部播放器不可用', isError: result?.launched != true);
           widget.onClosePage();
         }
       } catch (_) {

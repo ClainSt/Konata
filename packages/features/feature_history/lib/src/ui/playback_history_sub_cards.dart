@@ -10,12 +10,10 @@ import '../data/history_timeline_models.dart';
 typedef HistoryArtworkLoader = Future<Uint8List?> Function(WorkId workId);
 
 /// 按实际播放项读取剧照或已有专辑封面。
-typedef HistoryEntryArtworkLoader =
-    Future<Uint8List?> Function(HistoryEntryView entry);
+typedef HistoryEntryArtworkLoader = Future<Uint8List?> Function(HistoryEntryView entry);
 
 /// 按媒体文件/剧照相对路径加载图像字节的异步回调类型。
-typedef HistoryPathArtworkLoader =
-    Future<Uint8List?> Function(String path, {int targetWidth});
+typedef HistoryPathArtworkLoader = Future<Uint8List?> Function(String path, {int targetWidth});
 
 /// 播放记录时间轴共用的海报/16:9 剧照/1:1 专辑圆角缩略图组件。
 class HistoryThumbnail extends StatefulWidget {
@@ -105,10 +103,7 @@ class _HistoryThumbnailState extends State<HistoryThumbnail> {
     }
     if (loaded == null && path.isNotEmpty && pathLoader != null) {
       try {
-        loaded = await pathLoader(
-          path,
-          targetWidth: (widget.width * 2).round(),
-        );
+        loaded = await pathLoader(path, targetWidth: (widget.width * 2).round());
       } catch (_) {
         loaded = null;
       }
@@ -136,20 +131,12 @@ class _HistoryThumbnailState extends State<HistoryThumbnail> {
         fit: BoxFit.cover,
         gaplessPlayback: true,
         filterQuality: FilterQuality.medium,
-        errorBuilder: (_, _, _) => _PlaceholderPoster(
-          palette: p,
-          isAudio: widget.isAudio,
-          hovered: widget.hovered,
-        ),
+        errorBuilder: (_, _, _) => _PlaceholderPoster(palette: p, isAudio: widget.isAudio, hovered: widget.hovered),
       );
     } else if (widget.isAudio) {
       inner = KonataCdDiscPlaceholder(hovered: widget.hovered);
     } else {
-      inner = _PlaceholderPoster(
-        palette: p,
-        isAudio: false,
-        hovered: widget.hovered,
-      );
+      inner = _PlaceholderPoster(palette: p, isAudio: false, hovered: widget.hovered);
     }
 
     return SizedBox(
@@ -179,11 +166,7 @@ class _HistoryThumbnailState extends State<HistoryThumbnail> {
 }
 
 class _PlaceholderPoster extends StatelessWidget {
-  const _PlaceholderPoster({
-    required this.palette,
-    required this.isAudio,
-    required this.hovered,
-  });
+  const _PlaceholderPoster({required this.palette, required this.isAudio, required this.hovered});
 
   final KonataPalette palette;
   final bool isAudio;
@@ -202,9 +185,7 @@ class _PlaceholderPoster extends StatelessWidget {
           colors: <Color>[palette.elevatedSurface, palette.surface],
         ),
       ),
-      child: Center(
-        child: Icon(Icons.movie_outlined, size: 20, color: palette.textMuted),
-      ),
+      child: Center(child: Icon(Icons.movie_outlined, size: 20, color: palette.textMuted)),
     );
   }
 }
@@ -212,11 +193,7 @@ class _PlaceholderPoster extends StatelessWidget {
 /// 播放记录进度细条（3.2 像素圆角轨道）、进度摘要文案与 24 小时制时间戳组合行。
 class HistoryProgressMetaRow extends StatelessWidget {
   /// 创建播放进度元信息行。
-  const HistoryProgressMetaRow({
-    super.key,
-    required this.item,
-    this.showProgressBar = true,
-  });
+  const HistoryProgressMetaRow({super.key, required this.item, this.showProgressBar = true});
 
   /// 当前展示的播放记录条目视图。
   final HistoryEntryView item;
@@ -256,10 +233,7 @@ class HistoryProgressMetaRow extends StatelessWidget {
         ],
         LayoutBuilder(
           builder: (context, constraints) {
-            final type = KonataTypography.of(
-              context,
-              availableWidth: constraints.maxWidth,
-            );
+            final type = KonataTypography.of(context, availableWidth: constraints.maxWidth);
             return Wrap(
               spacing: 6,
               runSpacing: 2,
@@ -270,9 +244,7 @@ class HistoryProgressMetaRow extends StatelessWidget {
                   style: KonataTheme.textStyle(
                     color: item.isCompleted ? p.success : p.textPrimary,
                     fontSize: type.caption,
-                    weight: item.isCompleted
-                        ? KonataTheme.weightActive
-                        : KonataTheme.weightRegularLabel,
+                    weight: item.isCompleted ? KonataTheme.weightActive : KonataTheme.weightRegularLabel,
                     height: 1.3,
                     tabularFigures: true,
                   ),
@@ -355,8 +327,7 @@ class HistoryExpandedEpisodeRow extends StatefulWidget {
   final bool stacked;
 
   @override
-  State<HistoryExpandedEpisodeRow> createState() =>
-      _HistoryExpandedEpisodeRowState();
+  State<HistoryExpandedEpisodeRow> createState() => _HistoryExpandedEpisodeRowState();
 }
 
 class _HistoryExpandedEpisodeRowState extends State<HistoryExpandedEpisodeRow> {
@@ -366,11 +337,7 @@ class _HistoryExpandedEpisodeRowState extends State<HistoryExpandedEpisodeRow> {
     final action = await showKonataGlassMenu<String>(
       anchorContext: anchorContext,
       items: <KonataGlassMenuItem<String>>[
-        const KonataGlassMenuItem<String>(
-          value: 'resume',
-          label: '继续播放',
-          icon: Icons.play_arrow_rounded,
-        ),
+        const KonataGlassMenuItem<String>(value: 'resume', label: '继续播放', icon: Icons.play_arrow_rounded),
         if (widget.onMarkCompleted != null && !widget.item.isCompleted)
           KonataGlassMenuItem<String>(
             value: 'complete',
@@ -402,21 +369,13 @@ class _HistoryExpandedEpisodeRowState extends State<HistoryExpandedEpisodeRow> {
     final item = widget.item;
     final audio = item.isAudio;
     final subdir = item.audioSubdirLabel;
-    final thumbW = audio
-        ? (widget.compact ? 56.0 : 64.0)
-        : (widget.compact ? 104.0 : 116.0);
-    final thumbH = audio
-        ? (widget.compact ? 56.0 : 64.0)
-        : (widget.compact ? 58.0 : 65.0);
+    final thumbW = audio ? (widget.compact ? 56.0 : 64.0) : (widget.compact ? 104.0 : 116.0);
+    final thumbH = audio ? (widget.compact ? 56.0 : 64.0) : (widget.compact ? 58.0 : 65.0);
 
     final selection = SizedBox(
       width: 20,
       height: 20,
-      child: Checkbox(
-        value: widget.isSelected,
-        activeColor: p.accent,
-        onChanged: (_) => widget.onToggleSelect(),
-      ),
+      child: Checkbox(value: widget.isSelected, activeColor: p.accent, onChanged: (_) => widget.onToggleSelect()),
     );
     final thumbnail = HistoryThumbnail(
       workId: item.record.workId,
@@ -451,10 +410,7 @@ class _HistoryExpandedEpisodeRowState extends State<HistoryExpandedEpisodeRow> {
           EllipsisTextWithTooltip(
             text: subdir,
             maxLines: 1,
-            style: KonataTheme.captionStyle(
-              p,
-              fontSize: type.caption,
-            ).copyWith(height: 1.25),
+            style: KonataTheme.captionStyle(p, fontSize: type.caption).copyWith(height: 1.25),
           ),
         ],
         const SizedBox(height: 5),
@@ -470,23 +426,17 @@ class _HistoryExpandedEpisodeRowState extends State<HistoryExpandedEpisodeRow> {
         onExit: (_) => setState(() => _hovered = false),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: widget.isSelectionMode
-              ? widget.onToggleSelect
-              : widget.onResume,
+          onTap: widget.isSelectionMode ? widget.onToggleSelect : widget.onResume,
           onSecondaryTap: () => _showRowMenu(context),
           onLongPress: () => _showRowMenu(context),
           child: AnimatedContainer(
             duration: KonataTheme.motionMicro,
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: widget.isSelected
-                  ? p.accentBadge.bg
-                  : (_hovered ? p.surfaceHover : p.surface),
+              color: widget.isSelected ? p.accentBadge.bg : (_hovered ? p.surfaceHover : p.surface),
               borderRadius: KonataTheme.borderRadiusControl,
               border: Border.all(
-                color: widget.isSelected
-                    ? KonataTheme.activeControlBorder(p)
-                    : (_hovered ? p.hoverBorder : p.hairline),
+                color: widget.isSelected ? KonataTheme.activeControlBorder(p) : (_hovered ? p.hoverBorder : p.hairline),
               ),
             ),
             child: widget.stacked
@@ -496,10 +446,7 @@ class _HistoryExpandedEpisodeRowState extends State<HistoryExpandedEpisodeRow> {
                     children: [
                       Row(
                         children: [
-                          if (widget.isSelectionMode) ...[
-                            selection,
-                            const SizedBox(width: 6),
-                          ],
+                          if (widget.isSelectionMode) ...[selection, const SizedBox(width: 6)],
                           thumbnail,
                         ],
                       ),
@@ -510,10 +457,7 @@ class _HistoryExpandedEpisodeRowState extends State<HistoryExpandedEpisodeRow> {
                 : Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      if (widget.isSelectionMode) ...[
-                        selection,
-                        const SizedBox(width: 6),
-                      ],
+                      if (widget.isSelectionMode) ...[selection, const SizedBox(width: 6)],
                       thumbnail,
                       const SizedBox(width: 10),
                       Expanded(child: content),

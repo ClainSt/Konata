@@ -15,8 +15,7 @@ class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
   final int failInitializeCode;
   final bool failLoadFile;
 
-  final StreamController<MpvClientEvent> _events =
-      StreamController<MpvClientEvent>.broadcast();
+  final StreamController<MpvClientEvent> _events = StreamController<MpvClientEvent>.broadcast();
 
   final Map<String, Object?> options = <String, Object?>{};
   final Map<String, Object?> properties = <String, Object?>{
@@ -29,10 +28,7 @@ class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
   final List<double> recordedVolumes = <double>[];
   List<MpvAudioDevice> devices = const <MpvAudioDevice>[
     MpvAudioDevice(name: 'auto', description: '默认系统输出'),
-    MpvAudioDevice(
-      name: 'wasapi/{dac-01}',
-      description: 'USB Hi-Res DAC (WASAPI)',
-    ),
+    MpvAudioDevice(name: 'wasapi/{dac-01}', description: 'USB Hi-Res DAC (WASAPI)'),
   ];
 
   int _playlistEntrySerial = 0;
@@ -111,15 +107,13 @@ class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
   List<MpvTrackInfo> readTrackList() => const <MpvTrackInfo>[];
 
   @override
-  List<PlaybackChapter> readChapterList({double? totalDurationSeconds}) =>
-      const <PlaybackChapter>[];
+  List<PlaybackChapter> readChapterList({double? totalDurationSeconds}) => const <PlaybackChapter>[];
 
   @override
   List<MpvAudioDevice> readAudioDeviceList() => devices;
 
   @override
-  List<MpvSeekableRange> readDemuxerSeekableRanges() =>
-      const <MpvSeekableRange>[];
+  List<MpvSeekableRange> readDemuxerSeekableRanges() => const <MpvSeekableRange>[];
 
   @override
   int observeProperty(int replyUserdata, String name, int format) {
@@ -170,12 +164,7 @@ class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
   void emitTimePos(double seconds) {
     properties['time-pos'] = seconds;
     emitEvent(
-      MpvPropertyChangeEvent(
-        name: 'time-pos',
-        replyUserdata: 10,
-        format: MpvFormat.double_,
-        doubleValue: seconds,
-      ),
+      MpvPropertyChangeEvent(name: 'time-pos', replyUserdata: 10, format: MpvFormat.double_, doubleValue: seconds),
     );
   }
 
@@ -183,12 +172,7 @@ class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
   void emitDuration(double seconds) {
     properties['duration'] = seconds;
     emitEvent(
-      MpvPropertyChangeEvent(
-        name: 'duration',
-        replyUserdata: 11,
-        format: MpvFormat.double_,
-        doubleValue: seconds,
-      ),
+      MpvPropertyChangeEvent(name: 'duration', replyUserdata: 11, format: MpvFormat.double_, doubleValue: seconds),
     );
   }
 
@@ -206,8 +190,7 @@ class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
 }
 
 /// 基于内存文件的测试专用虚拟媒体源只读网关。
-class FakeByteRangeGateway
-    implements MediaSourceGateway, ByteRangeReadableGateway {
+class FakeByteRangeGateway implements MediaSourceGateway, ByteRangeReadableGateway {
   /// 使用内存文件映射创建虚拟网关。
   FakeByteRangeGateway(this.files);
 
@@ -225,46 +208,27 @@ class FakeByteRangeGateway
     final result = <RemoteEntry>[];
     for (final entry in files.entries) {
       final path = _norm(entry.key);
-      final dir = path.contains('/')
-          ? path.substring(0, path.lastIndexOf('/'))
-          : '';
+      final dir = path.contains('/') ? path.substring(0, path.lastIndexOf('/')) : '';
       if (dir.toLowerCase() == prefix.toLowerCase()) {
-        final name = path.contains('/')
-            ? path.substring(path.lastIndexOf('/') + 1)
-            : path;
-        result.add(
-          RemoteEntry(
-            name: name,
-            relativePath: path,
-            isDirectory: false,
-            size: entry.value.length,
-          ),
-        );
+        final name = path.contains('/') ? path.substring(path.lastIndexOf('/') + 1) : path;
+        result.add(RemoteEntry(name: name, relativePath: path, isDirectory: false, size: entry.value.length));
       }
     }
     return result;
   }
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) async {
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) async {
     final data = files[_norm(relativePath)];
     if (data == null) return null;
     return utf8.decode(data);
   }
 
   @override
-  Future<int?> probeFileLength(String relativePath) async =>
-      files[_norm(relativePath)]?.length;
+  Future<int?> probeFileLength(String relativePath) async => files[_norm(relativePath)]?.length;
 
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async {
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async {
     final data = files[_norm(relativePath)];
     if (data == null) {
       throw StateError('测试虚拟文件不存在: $relativePath');
@@ -272,9 +236,7 @@ class FakeByteRangeGateway
     if (start >= data.length) {
       return const Stream<List<int>>.empty();
     }
-    final safeEnd = endInclusive != null
-        ? math.min(endInclusive + 1, data.length)
-        : data.length;
+    final safeEnd = endInclusive != null ? math.min(endInclusive + 1, data.length) : data.length;
     return Stream<List<int>>.value(data.sublist(start, safeEnd));
   }
 
@@ -333,18 +295,12 @@ class FakeStreamBridge implements LocalStreamBridgePort {
       await gateway.close();
     }
     await beforeRegistrationCompletes?.call(relativePath);
-    return (
-      token: token,
-      url: Uri.parse('http://127.0.0.1:18080/stream/$token/$fileName'),
-    );
+    return (token: token, url: Uri.parse('http://127.0.0.1:18080/stream/$token/$fileName'));
   }
 
   @override
-  Future<bool> prewarmSessionMetadata(
-    String token, {
-    int headBytes = 1024 * 1024,
-    int tailBytes = 512 * 1024,
-  }) async => true;
+  Future<bool> prewarmSessionMetadata(String token, {int headBytes = 1024 * 1024, int tailBytes = 512 * 1024}) async =>
+      true;
 
   @override
   Future<void> unregisterSession(String token) async {
@@ -403,14 +359,10 @@ class FakeStreamBridge implements LocalStreamBridgePort {
   }) async => const <MaterializedSubtitleRecord>[];
 
   @override
-  String? describeLastError({String? token, String? relativePath}) =>
-      mockedLastError;
+  String? describeLastError({String? token, String? relativePath}) => mockedLastError;
 
   @override
-  SourceAccessProblemKind? lastErrorKind({
-    String? token,
-    String? relativePath,
-  }) => null;
+  SourceAccessProblemKind? lastErrorKind({String? token, String? relativePath}) => null;
 
   @override
   Future<int> pruneIdleSessions({Duration? maxIdle, DateTime? now}) async => 0;
@@ -422,8 +374,7 @@ class FakeStreamBridge implements LocalStreamBridgePort {
 /// 记录切歌/清空歌词调用频次的模拟 `LyricDisplayPort`。
 class SpyLyricDisplayPort implements LyricDisplayPort {
   final List<LyricTrackQuery> resolvedQueries = <LyricTrackQuery>[];
-  final List<List<LyricTrackQuery>> prefetchedBatches =
-      <List<LyricTrackQuery>>[];
+  final List<List<LyricTrackQuery>> prefetchedBatches = <List<LyricTrackQuery>>[];
   int clearCount = 0;
   Duration lyricPosition = Duration.zero;
   bool lyricPlaying = false;
@@ -451,11 +402,7 @@ class SpyLyricDisplayPort implements LyricDisplayPort {
 }
 
 /// 记录窗口迷你置顶调用的模拟宿主窗口端口。
-class SpyHostWindowPort
-    implements
-        PlaybackHostWindowPort,
-        DesktopMiniDockPort,
-        DesktopAudioMiniWindowPort {
+class SpyHostWindowPort implements PlaybackHostWindowPort, DesktopMiniDockPort, DesktopAudioMiniWindowPort {
   final moveEvents = StreamController<void>.broadcast(sync: true);
   Future<void> dispose() async {
     await moveEvents.close();
@@ -480,10 +427,7 @@ class SpyHostWindowPort
 
   int enterAudioMiniCount = 0;
   @override
-  Future<void> enterDesktopAudioMiniWindow({
-    required double width,
-    required double height,
-  }) async {
+  Future<void> enterDesktopAudioMiniWindow({required double width, required double height}) async {
     await enterDesktopMiniWindow(width: width, height: height);
     enterAudioMiniCount++;
   }
@@ -508,10 +452,7 @@ class SpyHostWindowPort
   Future<void> setAlwaysOnTop(bool enable) async {}
 
   @override
-  Future<void> enterDesktopMiniWindow({
-    required double width,
-    required double height,
-  }) async {
+  Future<void> enterDesktopMiniWindow({required double width, required double height}) async {
     if (failEnterMini) throw StateError('窗口切换失败');
     enterMiniCount++;
     lastMiniWidth = width;
@@ -541,16 +482,8 @@ WorkRecord makeTestWork({String id = 'work_cd_1', String title = '孤独摇滚�
   return WorkRecord(id: WorkId(id), title: title);
 }
 
-MediaSourceView makeTestSource({
-  String id = 'src_nas',
-  MediaSourceKind kind = MediaSourceKind.webdav,
-}) {
-  return MediaSourceView(
-    id: SourceId(id),
-    kind: kind,
-    label: '测试媒体库',
-    location: 'https://nas.local/music',
-  );
+MediaSourceView makeTestSource({String id = 'src_nas', MediaSourceKind kind = MediaSourceKind.webdav}) {
+  return MediaSourceView(id: SourceId(id), kind: kind, label: '测试媒体库', location: 'https://nas.local/music');
 }
 
 MediaVariantRecord makeTestCdVariant({

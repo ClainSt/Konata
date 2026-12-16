@@ -3,7 +3,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 
 import 'data/legacy_audio_preferences.dart';
 import 'providers.dart';
-import 'ui/ui.dart';
+import 'ui/settings_audio_panel.dart';
 
 Object _buildAudioSettingsSectionView(ViewSlotContext slotContext) {
   final rawIsDesktop = slotContext.arguments['isDesktopPlatform'];
@@ -14,13 +14,10 @@ Object _buildAudioSettingsSectionView(ViewSlotContext slotContext) {
       final deps = ref.watch(featurePlayerAudioDependenciesProvider);
       final prefs = ref.watch(audioPlaybackPrefsRepoProvider);
       final controller = ref.watch(audioPlaybackControllerProvider);
-      final resolvedDesktop = rawIsDesktop is bool
-          ? rawIsDesktop
-          : deps.platform == KonataPlatform.windows;
+      final resolvedDesktop = rawIsDesktop is bool ? rawIsDesktop : deps.platform == KonataPlatform.windows;
       final resolvedAndroid = rawIsAndroid is bool
           ? rawIsAndroid
-          : (deps.platform == KonataPlatform.androidPhone ||
-                deps.platform == KonataPlatform.androidTablet);
+          : (deps.platform == KonataPlatform.androidPhone || deps.platform == KonataPlatform.androidTablet);
       return SettingsAudioPanel(
         preferences: prefs,
         controller: controller,

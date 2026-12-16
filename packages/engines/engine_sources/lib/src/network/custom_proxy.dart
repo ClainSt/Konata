@@ -10,8 +10,7 @@ void configureCustomProxy(HttpClient client, Uri proxy, Duration timeout) {
   if (proxy.scheme == 'socks' || proxy.scheme == 'socks5') {
     // 系统客户端不识别 SOCKS 指令，由同一连接工厂全程接管套接字。
     client.findProxy = (_) => 'DIRECT';
-    client.connectionFactory = (target, _, _) =>
-        _startSocksConnection(target, proxy, timeout);
+    client.connectionFactory = (target, _, _) => _startSocksConnection(target, proxy, timeout);
     return;
   }
   if (proxy.scheme != 'http' && proxy.scheme != 'https') {
@@ -19,16 +18,11 @@ void configureCustomProxy(HttpClient client, Uri proxy, Duration timeout) {
   }
   client.findProxy = (_) => 'PROXY $host:${proxy.port}';
   if (proxy.scheme == 'https') {
-    client.connectionFactory = (_, _, _) =>
-        SecureSocket.startConnect(proxy.host, proxy.port);
+    client.connectionFactory = (_, _, _) => SecureSocket.startConnect(proxy.host, proxy.port);
   }
 }
 
-Future<ConnectionTask<Socket>> _startSocksConnection(
-  Uri target,
-  Uri proxy,
-  Duration timeout,
-) async {
+Future<ConnectionTask<Socket>> _startSocksConnection(Uri target, Uri proxy, Duration timeout) async {
   final task = await Socket.startConnect(proxy.host, proxy.port);
   Socket? active;
   var cancelled = false;
@@ -181,25 +175,21 @@ final class _NegotiatedSocket extends Stream<Uint8List> implements Socket {
   @override
   set encoding(Encoding value) => _socket.encoding = value;
   @override
-  bool setOption(SocketOption option, bool enabled) =>
-      _socket.setOption(option, enabled);
+  bool setOption(SocketOption option, bool enabled) => _socket.setOption(option, enabled);
   @override
-  Uint8List getRawOption(RawSocketOption option) =>
-      _socket.getRawOption(option);
+  Uint8List getRawOption(RawSocketOption option) => _socket.getRawOption(option);
   @override
   void setRawOption(RawSocketOption option) => _socket.setRawOption(option);
   @override
   void add(List<int> data) => _socket.add(data);
   @override
-  void addError(Object error, [StackTrace? stackTrace]) =>
-      _socket.addError(error, stackTrace);
+  void addError(Object error, [StackTrace? stackTrace]) => _socket.addError(error, stackTrace);
   @override
   Future<void> addStream(Stream<List<int>> stream) => _socket.addStream(stream);
   @override
   void write(Object? object) => _socket.write(object);
   @override
-  void writeAll(Iterable<Object?> objects, [String separator = '']) =>
-      _socket.writeAll(objects, separator);
+  void writeAll(Iterable<Object?> objects, [String separator = '']) => _socket.writeAll(objects, separator);
   @override
   void writeCharCode(int charCode) => _socket.writeCharCode(charCode);
   @override

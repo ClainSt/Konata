@@ -26,13 +26,9 @@ String nextSourceLabel(MediaSourceKind kind, Set<String> used) {
 
 /// 旧自动名称仅在展示层替换，不触碰源标识或授权信息。
 List<MediaSource> friendlySourceLabels(List<MediaSource> sources) {
-  final used = sources
-      .where((s) => !isLegacyCloudSourceLabel(s))
-      .map((s) => s.label)
-      .toSet();
+  final used = sources.where((s) => !isLegacyCloudSourceLabel(s)).map((s) => s.label).toSet();
   final aliases = <String, String>{};
-  final legacy = sources.where(isLegacyCloudSourceLabel).toList()
-    ..sort((a, b) => a.id.compareTo(b.id));
+  final legacy = sources.where(isLegacyCloudSourceLabel).toList()..sort((a, b) => a.id.compareTo(b.id));
   for (final source in legacy) {
     final label = nextSourceLabel(source.kind, used);
     used.add(label);
@@ -40,10 +36,7 @@ List<MediaSource> friendlySourceLabels(List<MediaSource> sources) {
   }
   return [
     for (final source in sources)
-      if (aliases.containsKey(source.id))
-        source.copyWith(label: aliases[source.id])
-      else
-        source,
+      if (aliases.containsKey(source.id)) source.copyWith(label: aliases[source.id]) else source,
   ];
 }
 
@@ -61,11 +54,7 @@ final class SourceEditConflict extends StateError {
 @immutable
 class SourceActionResult {
   /// 构造媒体源操作结果。
-  const SourceActionResult({
-    required this.success,
-    this.source,
-    this.errorMessage,
-  });
+  const SourceActionResult({required this.success, this.source, this.errorMessage});
 
   /// 操作是否成功完成。
   final bool success;
@@ -120,12 +109,7 @@ class SourceTestResult {
 @immutable
 class SourceLibraryStats {
   /// 构造媒体源入库统计摘要。
-  const SourceLibraryStats({
-    this.workCount = 0,
-    this.videoCount = 0,
-    this.totalFileCount = 0,
-    this.reviewCount = 0,
-  });
+  const SourceLibraryStats({this.workCount = 0, this.videoCount = 0, this.totalFileCount = 0, this.reviewCount = 0});
 
   /// 该媒体源关联的未删除作品总数。
   final int workCount;
@@ -159,10 +143,8 @@ final class IgnoredFolderIndex {
   final Map<String, List<String>> _loaded = {};
 
   /// 同一来源的路径排序与重复项均未改变时，沿用上一轮的只读列表。
-  List<String> operator [](String sourceId) => _loaded.putIfAbsent(
-    sourceId,
-    () => _controller._readIgnoredPaths(sourceId, _previous[sourceId]),
-  );
+  List<String> operator [](String sourceId) =>
+      _loaded.putIfAbsent(sourceId, () => _controller._readIgnoredPaths(sourceId, _previous[sourceId]));
 }
 
 /// 媒体源核心业务控制器（零 `Riverpod` 纯构造注入状态机）。
@@ -184,11 +166,7 @@ class SourcesController extends ChangeNotifier {
     this.sourceDeviceId = '',
     int Function()? nowMs,
   }) : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch),
-       _repository = StorageScrapeRepository(
-         databases,
-         sourceDeviceId: sourceDeviceId,
-         nowMs: nowMs,
-       );
+       _repository = StorageScrapeRepository(databases, sourceDeviceId: sourceDeviceId, nowMs: nowMs);
 
   /// 三库合一存储句柄。
   final KonataDatabaseBundle databases;
@@ -221,9 +199,7 @@ class SourcesController extends ChangeNotifier {
 
   /// 持续监听当前未删除的媒体源列表（按创建时间升序）。
   Stream<List<MediaSource>> watchSources() {
-    return databases.library.mediaSources.watchAll().asyncMap(
-      (_) => _repository.getMediaSources(),
-    );
+    return databases.library.mediaSources.watchAll().asyncMap((_) => _repository.getMediaSources());
   }
 
   /// 实时监听各媒体源关联的作品数、视频数与待复核计数统计快照。
@@ -285,9 +261,7 @@ GROUP BY source_id;
         // 标题和路径变更未必改变计数。仍然逐次发送查询结果，内容相同时沿用只读对象，
         // 让界面跳过重复刷新，同时保留错误恢复和事务回滚后的通知。
         final result =
-            cached != null &&
-                cached.length == map.length &&
-                map.keys.every((id) => map[id]!._sameCounts(cached[id]))
+            cached != null && cached.length == map.length && map.keys.every((id) => map[id]!._sameCounts(cached[id]))
             ? cached
             : Map<String, SourceLibraryStats>.unmodifiable(map);
         if (before != null && before == engine.readSnapshotToken) {
@@ -327,8 +301,7 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
   }
 
   /// 卡片初次挂载和休眠转场时立即读取所需的目录。
-  IgnoredFolderIndex ignoredFolderIndex() =>
-      IgnoredFolderIndex._(this, const {});
+  IgnoredFolderIndex ignoredFolderIndex() => IgnoredFolderIndex._(this, const {});
 
   /// 卡片共用目录变更通知，只保留上一轮已读取的路径，不串联历史查询。
   Stream<IgnoredFolderIndex> watchIgnoredFolderIndex() {
@@ -362,8 +335,7 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
     return SourceScopePrefs.readLastScannedAt(scopedPrefs, sourceId);
   }
 
-  MediaSourceView? _currentSource(SourceId id) =>
-      databases.library.mediaSources.findById(id)?.toReadView();
+  MediaSourceView? _currentSource(SourceId id) => databases.library.mediaSources.findById(id)?.toReadView();
 
   /// 读取当前连接的已存密码，供编辑器确认保留状态。
   Future<String?> readSavedPassword(String sourceId) async {
@@ -387,19 +359,13 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
     if (sourceId == null || sourceId.isEmpty) return null;
     final current = _currentSource(view.id);
     if (!SourceCredentialStore.sameConnection(current, view)) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.authentication,
-        '连接信息已改变，请重新输入密码或明确清除密码',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.authentication, '连接信息已改变，请重新输入密码或明确清除密码');
     }
     return credentialStore.readForSource(view, currentSource: _currentSource);
   }
 
   /// 校验并归一化用户输入的本地路径或远程服务地址。
-  ValidatedSourceLocation validateLocation(
-    MediaSourceKind kind,
-    String rawLocation,
-  ) {
+  ValidatedSourceLocation validateLocation(MediaSourceKind kind, String rawLocation) {
     return SourceLocationValidator.validate(kind, rawLocation);
   }
 
@@ -427,22 +393,15 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
 
     final validated = SourceLocationValidator.validate(kind, location);
     if (!validated.isValid) {
-      return SourceActionResult(
-        success: false,
-        errorMessage: validated.errorMessage ?? '媒体源地址格式无效',
-      );
+      return SourceActionResult(success: false, errorMessage: validated.errorMessage ?? '媒体源地址格式无效');
     }
 
-    final normalizedLoc = _normalizeComparableLocation(
-      kind,
-      validated.normalizedLocation,
-    );
+    final normalizedLoc = _normalizeComparableLocation(kind, validated.normalizedLocation);
     String? duplicate(List<MediaSource> sources) {
       for (final item in sources) {
         if (item.id != existingId &&
             item.kind == kind &&
-            _normalizeComparableLocation(item.kind, item.location) ==
-                normalizedLoc) {
+            _normalizeComparableLocation(item.kind, item.location) == normalizedLoc) {
           return '已存在相同地址的媒体源「${item.label}」';
         }
       }
@@ -450,14 +409,9 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
     }
 
     final existingSources = await _repository.getMediaSources();
-    final existing = existingSources
-        .where((s) => s.id == existingId)
-        .firstOrNull;
+    final existing = existingSources.where((s) => s.id == existingId).firstOrNull;
     if (expectedSource != null && !_unchanged(existing, expectedSource)) {
-      return SourceActionResult(
-        success: false,
-        errorMessage: SourceEditConflict().message,
-      );
+      return SourceActionResult(success: false, errorMessage: SourceEditConflict().message);
     }
     final conflict = duplicate(existingSources);
     if (conflict != null) {
@@ -479,37 +433,19 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
             username: existing.username,
           );
     if (existingId != null && existing == null) {
-      return const SourceActionResult(
-        success: false,
-        errorMessage: '媒体源已移除，请重新打开媒体源列表',
-      );
+      return const SourceActionResult(success: false, errorMessage: '媒体源已移除，请重新打开媒体源列表');
     }
-    final id =
-        existing?.id ??
-        existingId ??
-        'src_${kind.name}_${_nowMs()}_${++_idSequence}';
+    final id = existing?.id ?? existingId ?? 'src_${kind.name}_${_nowMs()}_${++_idSequence}';
 
-    if (kind == MediaSourceKind.cloudDrive ||
-        existing?.kind == MediaSourceKind.cloudDrive) {
+    if (kind == MediaSourceKind.cloudDrive || existing?.kind == MediaSourceKind.cloudDrive) {
       if (existing != null &&
-          (existing.kind != kind ||
-              _normalizeComparableLocation(existing.kind, existing.location) !=
-                  normalizedLoc)) {
-        return const SourceActionResult(
-          success: false,
-          errorMessage: '云盘媒体源的账号与根目录不可更换，请添加独立媒体源',
-        );
+          (existing.kind != kind || _normalizeComparableLocation(existing.kind, existing.location) != normalizedLoc)) {
+        return const SourceActionResult(success: false, errorMessage: '云盘媒体源的账号与根目录不可更换，请添加独立媒体源');
       }
       if (existing == null) {
-        final result = await testConnection(
-          kind: kind,
-          location: validated.normalizedLocation,
-        );
+        final result = await testConnection(kind: kind, location: validated.normalizedLocation);
         if (!result.success) {
-          return SourceActionResult(
-            success: false,
-            errorMessage: result.message,
-          );
+          return SourceActionResult(success: false, errorMessage: result.message);
         }
       }
     }
@@ -520,12 +456,8 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
       kind: kind,
       label: trimmedLabel,
       location: validated.normalizedLocation,
-      username:
-          kind == MediaSourceKind.local || kind == MediaSourceKind.cloudDrive
-          ? null
-          : cleanUsername,
-      createdAt:
-          existing?.createdAt ?? DateTime.fromMillisecondsSinceEpoch(_nowMs()),
+      username: kind == MediaSourceKind.local || kind == MediaSourceKind.cloudDrive ? null : cleanUsername,
+      createdAt: existing?.createdAt ?? DateTime.fromMillisecondsSinceEpoch(_nowMs()),
     );
 
     MediaSource? saved;
@@ -551,9 +483,7 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
             if (duplicateMessage != null) {
               throw _DuplicateSource(duplicateMessage);
             }
-            final target = automatic
-                ? entity.copyWith(label: chooseLabel(sources))
-                : entity;
+            final target = automatic ? entity.copyWith(label: chooseLabel(sources)) : entity;
             await _repository.upsertMediaSource(target);
             return (await _repository.findSourceById(id))!;
           });
@@ -591,11 +521,7 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
       );
       notifyListeners();
     }
-    return SourceActionResult(
-      success: failure == null,
-      source: saved,
-      errorMessage: failure,
-    );
+    return SourceActionResult(success: failure == null, source: saved, errorMessage: failure);
   }
 
   /// 添加一个在后续扫库中跳过的相对目录路径。
@@ -639,10 +565,7 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
   }) async {
     final validated = SourceLocationValidator.validate(kind, location);
     if (!validated.isValid) {
-      return SourceTestResult(
-        success: false,
-        message: validated.errorMessage ?? '地址格式无效',
-      );
+      return SourceTestResult(success: false, message: validated.errorMessage ?? '地址格式无效');
     }
 
     final view = MediaSourceView(
@@ -650,8 +573,7 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
       kind: kind,
       label: '连通性测试',
       location: validated.normalizedLocation,
-      username:
-          kind == MediaSourceKind.local || kind == MediaSourceKind.cloudDrive
+      username: kind == MediaSourceKind.local || kind == MediaSourceKind.cloudDrive
           ? null
           : _cleanOptionalText(username),
     );
@@ -667,23 +589,15 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
       final gateway = await gatewayFactory.create(
         view,
         passwordOverride: passwordOverride,
-        clearPassword:
-            clearPassword ||
-            (SourceCredentialStore.usesPassword(kind) &&
-                passwordOverride == null),
+        clearPassword: clearPassword || (SourceCredentialStore.usesPassword(kind) && passwordOverride == null),
       );
       SourceTestResult result;
       ({Object error, StackTrace stack})? probeError;
       try {
-        final failure = await gateway.testConnection().timeout(
-          const Duration(seconds: 12),
-        );
+        final failure = await gateway.testConnection().timeout(const Duration(seconds: 12));
         result = failure == null || failure.trim().isEmpty
             ? const SourceTestResult(success: true, message: '连接成功，可正常读取媒体源目录')
-            : SourceTestResult(
-                success: false,
-                message: DiagnosticTextSanitizer.redactSecrets(failure),
-              );
+            : SourceTestResult(success: false, message: DiagnosticTextSanitizer.redactSecrets(failure));
       } catch (error, stack) {
         final safeError = DiagnosticTextSanitizer.redactSecrets('$error');
         result = SourceTestResult(success: false, message: '连接失败：$safeError');
@@ -695,10 +609,7 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
         await gateway.close();
       } catch (error, stack) {
         releaseError = (error: error, stack: stack);
-        result = SourceTestResult(
-          success: false,
-          message: '${result.message}；释放测试连接失败，请重试',
-        );
+        result = SourceTestResult(success: false, message: '${result.message}；释放测试连接失败，请重试');
       }
       if (probeError != null) {
         diagnosticLog?.logError(
@@ -747,10 +658,7 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
       clearPassword: clearPassword,
     );
     try {
-      return await session.listDirectory(
-        relativePath,
-        includeFiles: includeFiles,
-      );
+      return await session.listDirectory(relativePath, includeFiles: includeFiles);
     } finally {
       await session.close();
     }
@@ -775,8 +683,7 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
       kind: kind,
       label: '目录浏览',
       location: validated.normalizedLocation,
-      username:
-          kind == MediaSourceKind.local || kind == MediaSourceKind.cloudDrive
+      username: kind == MediaSourceKind.local || kind == MediaSourceKind.cloudDrive
           ? null
           : _cleanOptionalText(username),
     );
@@ -791,27 +698,16 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
     final gateway = await gatewayFactory.create(
       view,
       passwordOverride: passwordOverride,
-      clearPassword:
-          clearPassword ||
-          (SourceCredentialStore.usesPassword(kind) &&
-              passwordOverride == null),
+      clearPassword: clearPassword || (SourceCredentialStore.usesPassword(kind) && passwordOverride == null),
     );
     return SourceDirectoryBrowseSession(gateway);
   }
 
   /// 软删除媒体源及其关联索引与安全凭据（绝不触碰或删除物理媒体文件）。
-  Future<SourceDeletionResult> deleteSource(
-    String sourceId, {
-    MediaSource? expectedSource,
-  }) => credentialStore.withSourceLock(
-    sourceId,
-    () => _deleteSourceLocked(sourceId, expectedSource),
-  );
+  Future<SourceDeletionResult> deleteSource(String sourceId, {MediaSource? expectedSource}) =>
+      credentialStore.withSourceLock(sourceId, () => _deleteSourceLocked(sourceId, expectedSource));
 
-  Future<SourceDeletionResult> _deleteSourceLocked(
-    String sourceId,
-    MediaSource? expectedSource,
-  ) async {
+  Future<SourceDeletionResult> _deleteSourceLocked(String sourceId, MediaSource? expectedSource) async {
     final now = _nowMs();
     final deletedWorkIds = _repository.deleteSourceRelations(
       sourceId,
@@ -824,10 +720,7 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
     final failedSteps = <SourceDeletionCleanupStep>{};
 
     // 关系提交后各存储独立清理，一个失败不得阻断其他步骤及变更通知。
-    Future<void> attempt(
-      SourceDeletionCleanupStep step,
-      FutureOr<void> Function() cleanup,
-    ) async {
+    Future<void> attempt(SourceDeletionCleanupStep step, FutureOr<void> Function() cleanup) async {
       try {
         await cleanup();
       } catch (error) {
@@ -839,10 +732,7 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
           severity: DiagnosticSeverity.warn,
           source: 'SourcesController.deleteSource',
           // 不记录安全存储异常原文、凭据或媒体路径。
-          context: {
-            'step': step.name,
-            'errorType': error.runtimeType.toString(),
-          },
+          context: {'step': step.name, 'errorType': error.runtimeType.toString()},
         );
       }
     }
@@ -851,31 +741,17 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
       SourceDeletionCleanupStep.metadata,
       () => SourceScopePrefs.removeSourceMetadata(scopedPrefs, sourceId),
     );
-    await attempt(
-      SourceDeletionCleanupStep.credentials,
-      () => credentialStore.deletePassword(sourceId),
-    );
+    await attempt(SourceDeletionCleanupStep.credentials, () => credentialStore.deletePassword(sourceId));
     for (final workId in deletedWorkIds) {
-      await attempt(
-        SourceDeletionCleanupStep.scrapeCandidates,
-        () => _repository.clearScrapeCandidates(workId),
-      );
+      await attempt(SourceDeletionCleanupStep.scrapeCandidates, () => _repository.clearScrapeCandidates(workId));
     }
 
     eventBus.publish(
-      MediaSourceChangedEvent(
-        sourceId: SourceId.trusted(sourceId),
-        reason: 'deleted',
-        occurredAtMs: now,
-      ),
+      MediaSourceChangedEvent(sourceId: SourceId.trusted(sourceId), reason: 'deleted', occurredAtMs: now),
     );
     for (final workId in deletedWorkIds) {
       eventBus.publish(
-        LibraryWorkChangedEvent(
-          workId: WorkId.trusted(workId),
-          reason: 'source_deleted',
-          occurredAtMs: now,
-        ),
+        LibraryWorkChangedEvent(workId: WorkId.trusted(workId), reason: 'source_deleted', occurredAtMs: now),
       );
     }
     notifyListeners();
@@ -933,17 +809,10 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
   }
 
   static String _normalizeRelativePath(String raw) {
-    return raw
-        .trim()
-        .replaceAll('\\', '/')
-        .replaceAll(_leadingSlashes, '')
-        .replaceAll(_trailingSlashes, '');
+    return raw.trim().replaceAll('\\', '/').replaceAll(_leadingSlashes, '').replaceAll(_trailingSlashes, '');
   }
 
-  static String _normalizeComparableLocation(
-    MediaSourceKind kind,
-    String location,
-  ) {
+  static String _normalizeComparableLocation(MediaSourceKind kind, String location) {
     final trimmed = location.trim().replaceAll('\\', '/');
     if (kind == MediaSourceKind.local) {
       return trimmed.replaceAll(_trailingSlashes, '').toLowerCase();
@@ -962,10 +831,7 @@ final class SourceDirectoryBrowseSession {
   static const _maxDirectories = 32;
   static const _maxEntries = 12000;
 
-  Future<List<RemoteEntry>> listDirectory(
-    String path, {
-    bool includeFiles = false,
-  }) async {
+  Future<List<RemoteEntry>> listDirectory(String path, {bool includeFiles = false}) async {
     if (_closed) throw StateError('目录浏览会话已关闭');
     final key = (path, includeFiles);
     final cached = _cache.remove(key);
@@ -976,11 +842,7 @@ final class SourceDirectoryBrowseSession {
     final entries = await _gateway.listDirectory(path);
     if (_closed) throw StateError('目录浏览会话已关闭');
     final filtered =
-        entries
-            .where(
-              (e) => !e.name.startsWith('.') && (includeFiles || e.isDirectory),
-            )
-            .toList(growable: false)
+        entries.where((e) => !e.name.startsWith('.') && (includeFiles || e.isDirectory)).toList(growable: false)
           ..sort((a, b) {
             if (a.isDirectory != b.isDirectory) return a.isDirectory ? -1 : 1;
             return SourcesController.compareNaturalFolderName(a.name, b.name);

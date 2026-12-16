@@ -62,14 +62,8 @@ class MediaSourceCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;
     final active = TickerMode.valuesOf(context).enabled;
-    final ignoredFolders = ref.watch(
-      ignoredFolderIndexProvider(active).select((items) => items[source.id]),
-    );
-    final lastScannedAt = ref.watch(
-      sourceMetadataProvider(
-        active,
-      ).select((items) => items[source.id]?.lastScannedAt),
-    );
+    final ignoredFolders = ref.watch(ignoredFolderIndexProvider(active).select((items) => items[source.id]));
+    final lastScannedAt = ref.watch(sourceMetadataProvider(active).select((items) => items[source.id]?.lastScannedAt));
     final isAndroid = KonataAdaptiveTokens.isAndroid;
     final iconBtnSize = isAndroid ? KonataAdaptiveTokens.touchTarget : 34.0;
 
@@ -89,10 +83,7 @@ class MediaSourceCard extends ConsumerWidget {
                   softWrap: true,
                   style: TextStyle(
                     color: p.textPrimary,
-                    fontSize: KonataTypography.of(
-                      context,
-                      availableWidth: constraints.maxWidth,
-                    ).categoryTitle,
+                    fontSize: KonataTypography.of(context, availableWidth: constraints.maxWidth).categoryTitle,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -100,10 +91,7 @@ class MediaSourceCard extends ConsumerWidget {
                 EllipsisTextWithTooltip(
                   text: source.location,
                   maxLines: 1,
-                  style: TextStyle(
-                    color: p.textSecondary,
-                    fontSize: KonataTypography.of(context).caption,
-                  ),
+                  style: TextStyle(color: p.textSecondary, fontSize: KonataTypography.of(context).caption),
                 ),
                 const SizedBox(height: 4),
                 Wrap(
@@ -113,26 +101,18 @@ class MediaSourceCard extends ConsumerWidget {
                   children: [
                     KonataSpecBadge(
                       icon: Icons.video_library_outlined,
-                      label: stats.hasAnyIndexed
-                          ? '${stats.workCount} 部 · ${stats.videoCount} 视频'
-                          : '尚未入库',
+                      label: stats.hasAnyIndexed ? '${stats.workCount} 部 · ${stats.videoCount} 视频' : '尚未入库',
                     ),
                     if (stats.reviewCount > 0)
                       MouseRegion(
                         cursor: SystemMouseCursors.click,
                         child: GestureDetector(
                           onTap: onInspectPendingReview,
-                          child: ScanProgressStatChip(
-                            label: '待复核 ${stats.reviewCount} ↗',
-                            badge: p.warningBadge,
-                          ),
+                          child: ScanProgressStatChip(label: '待复核 ${stats.reviewCount} ↗', badge: p.warningBadge),
                         ),
                       ),
                     if (lastScannedAt != null)
-                      KonataSpecBadge(
-                        icon: Icons.schedule_rounded,
-                        label: '上次扫描：${_formatTime(lastScannedAt)}',
-                      ),
+                      KonataSpecBadge(icon: Icons.schedule_rounded, label: '上次扫描：${_formatTime(lastScannedAt)}'),
                   ],
                 ),
                 if (ignoredFolders.isNotEmpty) ...[
@@ -144,17 +124,12 @@ class MediaSourceCard extends ConsumerWidget {
                     children: [
                       Text(
                         '已忽略 (${ignoredFolders.length})：',
-                        style: TextStyle(
-                          fontSize: KonataTypography.of(context).caption,
-                          color: p.textMuted,
-                        ),
+                        style: TextStyle(fontSize: KonataTypography.of(context).caption, color: p.textMuted),
                       ),
                       for (final folder in ignoredFolders)
                         _IgnoredFolderChip(
                           folder: folder,
-                          onRestore: () => ref
-                              .read(sourcesControllerProvider)
-                              .removeIgnoredFolder(source.id, folder),
+                          onRestore: () => ref.read(sourcesControllerProvider).removeIgnoredFolder(source.id, folder),
                         ),
                     ],
                   ),
@@ -169,11 +144,7 @@ class MediaSourceCard extends ConsumerWidget {
                 if (infoConstraints.maxWidth < 360 * scale.clamp(1.0, 2.0)) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      protocol,
-                      const SizedBox(height: 8),
-                      infoContent,
-                    ],
+                    children: [protocol, const SizedBox(height: 8), infoContent],
                   );
                 }
                 return Row(
@@ -192,9 +163,7 @@ class MediaSourceCard extends ConsumerWidget {
                 label: scanning ? '查看进度' : '选择目录',
                 icon: Icons.folder_open_rounded,
                 compact: true,
-                onPressed: scanning
-                    ? onScan
-                    : (anyScanning ? null : onPickFolders),
+                onPressed: scanning ? onScan : (anyScanning ? null : onPickFolders),
               ),
               KonataPillButton.secondary(
                 label: testing ? '测试中...' : '测试连通',
@@ -240,12 +209,7 @@ class MediaSourceCard extends ConsumerWidget {
               children: [
                 infoRow,
                 const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: actionWidgets,
-                ),
+                Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: actionWidgets),
               ],
             );
           },
@@ -346,10 +310,7 @@ class _IgnoredFolderChipState extends State<_IgnoredFolderChip> {
                     widget.folder,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: KonataTypography.of(context).caption,
-                      color: p.textSecondary,
-                    ),
+                    style: TextStyle(fontSize: KonataTypography.of(context).caption, color: p.textSecondary),
                   ),
                 ),
                 const SizedBox(width: 4),

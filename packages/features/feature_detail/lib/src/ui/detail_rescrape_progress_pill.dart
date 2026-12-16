@@ -6,11 +6,7 @@ import '../state/work_rescrape_state.dart';
 /// 详情页顶部无干扰单作重新抓取实时进度胶囊（绑定 [WorkRescrapeState] 密封状态机）。
 class DetailRescrapeProgressPill extends StatelessWidget {
   /// 创建单作重刮进度胶囊组件。
-  const DetailRescrapeProgressPill({
-    super.key,
-    required this.state,
-    this.onDismiss,
-  });
+  const DetailRescrapeProgressPill({super.key, required this.state, this.onDismiss});
 
   /// 当前密封状态机快照。
   final WorkRescrapeState state;
@@ -23,16 +19,11 @@ class DetailRescrapeProgressPill extends StatelessWidget {
     final p = context.palette;
 
     return AnimatedSwitcher(
-      duration: KonataTheme.motionDuration(
-        context,
-        KonataTheme.standardTransition,
-      ),
+      duration: KonataTheme.motionDuration(context, KonataTheme.standardTransition),
       switchInCurve: KonataTheme.interactionCurve,
       switchOutCurve: Curves.easeInCubic,
       child: switch (state) {
-        WorkRescrapeIdle() => const SizedBox.shrink(
-          key: ValueKey<String>('rescrape-idle'),
-        ),
+        WorkRescrapeIdle() => const SizedBox.shrink(key: ValueKey<String>('rescrape-idle')),
         WorkRescrapeRunning(
           :final stageLabel,
           :final stepIndex,
@@ -49,38 +40,28 @@ class DetailRescrapeProgressPill extends StatelessWidget {
             leading: SizedBox(
               width: 14,
               height: 14,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation<Color>(p.accent),
-              ),
+              child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(p.accent)),
             ),
-            text: detailText != null && detailText.isNotEmpty
-                ? '$stageLabel · $detailText'
-                : stageLabel,
+            text: detailText != null && detailText.isNotEmpty ? '$stageLabel · $detailText' : stageLabel,
             trailing: Text(
               '$stepIndex/$totalSteps ($percent%)',
-              style: TextStyle(
-                color: p.accent,
-                fontSize: KonataTheme.fontSizeBadge,
-                fontWeight: FontWeight.w700,
-              ),
+              style: TextStyle(color: p.accent, fontSize: KonataTheme.fontSizeBadge, fontWeight: FontWeight.w700),
             ),
             progressFraction: fraction,
           ),
-        WorkRescrapeSucceeded(:final message, :final hasWarning) =>
-          _buildCapsule(
-            context,
-            key: const ValueKey<String>('rescrape-succeeded'),
-            p: p,
-            accentColor: hasWarning ? p.warning : p.success,
-            leading: Icon(
-              hasWarning ? Icons.warning_rounded : Icons.check_circle_rounded,
-              size: 15,
-              color: hasWarning ? p.warning : p.success,
-            ),
-            text: message,
-            onTap: onDismiss,
+        WorkRescrapeSucceeded(:final message, :final hasWarning) => _buildCapsule(
+          context,
+          key: const ValueKey<String>('rescrape-succeeded'),
+          p: p,
+          accentColor: hasWarning ? p.warning : p.success,
+          leading: Icon(
+            hasWarning ? Icons.warning_rounded : Icons.check_circle_rounded,
+            size: 15,
+            color: hasWarning ? p.warning : p.success,
           ),
+          text: message,
+          onTap: onDismiss,
+        ),
         WorkRescrapeFailed(:final errorMessage) => _buildCapsule(
           context,
           key: const ValueKey<String>('rescrape-failed'),

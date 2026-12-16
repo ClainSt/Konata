@@ -17,17 +17,16 @@ final class KonataMinTileWidthGridDelegate extends SliverGridDelegate {
   final double mainAxisSpacing;
 
   @override
-  SliverGridLayout getLayout(SliverConstraints constraints) =>
-      SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: KonataLayoutSpace.columnsFor(
-          usableWidth: constraints.crossAxisExtent,
-          minTileWidth: minTileWidth,
-          spacing: crossAxisSpacing,
-        ),
-        childAspectRatio: childAspectRatio,
-        crossAxisSpacing: crossAxisSpacing,
-        mainAxisSpacing: mainAxisSpacing,
-      ).getLayout(constraints);
+  SliverGridLayout getLayout(SliverConstraints constraints) => SliverGridDelegateWithFixedCrossAxisCount(
+    crossAxisCount: KonataLayoutSpace.columnsFor(
+      usableWidth: constraints.crossAxisExtent,
+      minTileWidth: minTileWidth,
+      spacing: crossAxisSpacing,
+    ),
+    childAspectRatio: childAspectRatio,
+    crossAxisSpacing: crossAxisSpacing,
+    mainAxisSpacing: mainAxisSpacing,
+  ).getLayout(constraints);
 
   @override
   bool shouldRelayout(covariant KonataMinTileWidthGridDelegate oldDelegate) =>

@@ -47,11 +47,7 @@ final class SqliteTransaction {
   }
 
   /// 在当前事务内逐行绑定，按输入顺序执行同一条写语句。空批次不登记变更。
-  void executeBatch(
-    String sql,
-    Iterable<List<Object?>> rows,
-    Set<String> affectedTables,
-  ) {
+  void executeBatch(String sql, Iterable<List<Object?>> rows, Set<String> affectedTables) {
     final iterator = rows.iterator;
     if (!iterator.moveNext()) return;
     final statement = _db.prepare(sql, checkNoTail: true);
@@ -101,12 +97,7 @@ final class KonataSqliteEngine {
     }
     final db = sqlite3.open(filePath);
     try {
-      _configurePragmas(
-        db,
-        isMemory: false,
-        cacheSizeKib: cacheSizeKib,
-        busyTimeoutMs: busyTimeoutMs,
-      );
+      _configurePragmas(db, isMemory: false, cacheSizeKib: cacheSizeKib, busyTimeoutMs: busyTimeoutMs);
       _applyMigrations(db, migrations, postOpenStatements);
       return KonataSqliteEngine._(
         database: db,
@@ -131,12 +122,7 @@ final class KonataSqliteEngine {
   }) {
     final db = sqlite3.openInMemory();
     try {
-      _configurePragmas(
-        db,
-        isMemory: true,
-        cacheSizeKib: cacheSizeKib,
-        busyTimeoutMs: busyTimeoutMs,
-      );
+      _configurePragmas(db, isMemory: true, cacheSizeKib: cacheSizeKib, busyTimeoutMs: busyTimeoutMs);
       _applyMigrations(db, migrations, postOpenStatements);
       return KonataSqliteEngine._(
         database: db,
@@ -200,9 +186,7 @@ final class KonataSqliteEngine {
   /// 取得写锁后核对事务外的只读快照，不能在事务中生成新的可复用凭据。
   bool matchesSnapshotBeforeWrite(Object token) {
     _ensureOpen();
-    return !_db.autocommit &&
-        _pendingBackgroundWrites == 0 &&
-        token == _snapshotCounters();
+    return !_db.autocommit && _pendingBackgroundWrites == 0 && token == _snapshotCounters();
   }
 
   Object _snapshotCounters() {
@@ -216,8 +200,7 @@ final class KonataSqliteEngine {
     );
   }
 
-  int _readCounter(String sql) =>
-      _selectRepeated(sql, const []).single.columnAt(0) as int;
+  int _readCounter(String sql) => _selectRepeated(sql, const []).single.columnAt(0) as int;
 
   /// 当前数据库 `PRAGMA user_version` 版本号。
   int get userVersion {
@@ -247,9 +230,7 @@ final class KonataSqliteEngine {
 
   ResultSet _selectRepeated(String sql, List<Object?> parameters) {
     // 执行中先移出，重入同一查询时不能重置尚在读取的游标。
-    final stmt =
-        _readStatements.remove(sql) ??
-        _db.prepare(sql, persistent: true, checkNoTail: true);
+    final stmt = _readStatements.remove(sql) ?? _db.prepare(sql, persistent: true, checkNoTail: true);
     try {
       if (!stmt.isReadOnly) throw ArgumentError('仅允许复用只读查询');
       final rows = stmt.select(parameters);
@@ -350,8 +331,7 @@ final class KonataSqliteEngine {
       throw ArgumentError('双库事务要求同一数据库组合');
     }
     for (final engine in [library, user]) {
-      if (engine._activeTxDirtyTables != null ||
-          engine._pendingBackgroundWrites != 0) {
+      if (engine._activeTxDirtyTables != null || engine._pendingBackgroundWrites != 0) {
         throw StateError('数据库有活动写入，暂不能启动双库事务');
       }
     }
@@ -366,10 +346,7 @@ final class KonataSqliteEngine {
       result = RecoverablePairCommit.run(
         library: library._db,
         user: user._db,
-        action: () => action(
-          SqliteTransaction._(library._db, libraryDirty),
-          SqliteTransaction._(user._db, userDirty),
-        ),
+        action: () => action(SqliteTransaction._(library._db, libraryDirty), SqliteTransaction._(user._db, userDirty)),
         onRecoveryRequired: () {
           library._recoveryRequired = true;
           user._recoveryRequired = true;
@@ -416,12 +393,7 @@ final class KonataSqliteEngine {
       result = await Isolate.run<T>(() {
         final bgDb = sqlite3.open(path);
         try {
-          _configurePragmas(
-            bgDb,
-            isMemory: false,
-            cacheSizeKib: cacheKib,
-            busyTimeoutMs: timeoutMs,
-          );
+          _configurePragmas(bgDb, isMemory: false, cacheSizeKib: cacheKib, busyTimeoutMs: timeoutMs);
           bgDb.execute('BEGIN IMMEDIATE;');
           try {
             final value = action(bgDb);
@@ -457,10 +429,7 @@ final class KonataSqliteEngine {
   }
 
   /// 响应式查询订阅：订阅即刻发射当前快照，后续在 [tables] 任一表提交变更时自动重新查询发射。
-  Stream<T> watchQuery<T>({
-    required Set<String> tables,
-    required T Function(Database db) query,
-  }) {
+  Stream<T> watchQuery<T>({required Set<String> tables, required T Function(Database db) query}) {
     _ensureOpen();
     final watchedTables = Set<String>.unmodifiable(tables);
     late final StreamController<T> controller;
@@ -545,23 +514,13 @@ final class KonataSqliteEngine {
     db.execute('PRAGMA cache_size = -$cacheSizeKib;');
   }
 
-  static void _applyMigrations(
-    Database db,
-    List<SqliteMigration> migrations,
-    List<String> postOpenStatements,
-  ) {
-    final sorted = List<SqliteMigration>.of(migrations)
-      ..sort((a, b) => a.targetVersion.compareTo(b.targetVersion));
-    var currentVersion =
-        db.select('PRAGMA user_version;').first.columnAt(0) as int;
+  static void _applyMigrations(Database db, List<SqliteMigration> migrations, List<String> postOpenStatements) {
+    final sorted = List<SqliteMigration>.of(migrations)..sort((a, b) => a.targetVersion.compareTo(b.targetVersion));
+    var currentVersion = db.select('PRAGMA user_version;').first.columnAt(0) as int;
 
     for (final step in sorted) {
       if (step.targetVersion <= 0) {
-        throw ArgumentError.value(
-          step.targetVersion,
-          'targetVersion',
-          '迁移版本号必须大于 0',
-        );
+        throw ArgumentError.value(step.targetVersion, 'targetVersion', '迁移版本号必须大于 0');
       }
       if (step.targetVersion <= currentVersion) {
         continue;

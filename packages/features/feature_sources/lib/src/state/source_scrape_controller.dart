@@ -12,11 +12,7 @@ import 'source_scope_prefs.dart';
 @immutable
 class SourcePendingReviewWork {
   /// 构造单条属于当前媒体源的待复核作品摘要。
-  const SourcePendingReviewWork({
-    required this.work,
-    required this.variantCount,
-    this.sampleRelativePath,
-  });
+  const SourcePendingReviewWork({required this.work, required this.variantCount, this.sampleRelativePath});
 
   /// 待复核作品领域模型。
   final Work work;
@@ -51,11 +47,7 @@ class SourceScrapeController extends ChangeNotifier {
     this.mappingLoaderOverride,
     int Function()? nowMs,
   }) : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch),
-       _repository = StorageScrapeRepository(
-         databases,
-         sourceDeviceId: sourceDeviceId,
-         nowMs: nowMs,
-       );
+       _repository = StorageScrapeRepository(databases, sourceDeviceId: sourceDeviceId, nowMs: nowMs);
 
   /// 三库合一存储句柄。
   final KonataDatabaseBundle databases;
@@ -85,10 +77,7 @@ class SourceScrapeController extends ChangeNotifier {
   final String sourceDeviceId;
 
   /// 测试覆盖用的流水线构建工厂（为空时走默认真实元数据与网关装配）。
-  final ScrapePipeline Function({
-    required LibraryRepository repository,
-    required BangumiTmdbIndex? mappingIndex,
-  })?
+  final ScrapePipeline Function({required LibraryRepository repository, required BangumiTmdbIndex? mappingIndex})?
   pipelineBuilder;
 
   /// 测试覆盖用的离线映射索引加载器。
@@ -115,8 +104,7 @@ class SourceScrapeController extends ChangeNotifier {
     final now = DateTime.fromMillisecondsSinceEpoch(_nowMs());
     if (!force &&
         _lastOngoingAutoSyncAt != null &&
-        now.difference(_lastOngoingAutoSyncAt!) <
-            OngoingWorkAutoSyncConfig.minAutoSyncInterval) {
+        now.difference(_lastOngoingAutoSyncAt!) < OngoingWorkAutoSyncConfig.minAutoSyncInterval) {
       return 0;
     }
     _ongoingAutoSyncRunning = true;
@@ -129,19 +117,13 @@ class SourceScrapeController extends ChangeNotifier {
 
       final mappingIndex = await _resolveMappingIndexSafely();
       final pipeline =
-          pipelineBuilder?.call(
-            repository: _repository,
-            mappingIndex: mappingIndex,
-          ) ??
+          pipelineBuilder?.call(repository: _repository, mappingIndex: mappingIndex) ??
           _buildDefaultPipeline(mappingIndex: mappingIndex);
       for (var i = 0; i < targetIds.length; i++) {
         if (_isRunning) break;
         final workId = targetIds[i];
         try {
-          final result = await pipeline.syncSingleWorkDirectory(
-            workId,
-            isCancelled: () => _isRunning,
-          );
+          final result = await pipeline.syncSingleWorkDirectory(workId, isCancelled: () => _isRunning);
           if (result.changed) {
             changedWorks++;
             eventBus.publish(
@@ -165,9 +147,7 @@ class SourceScrapeController extends ChangeNotifier {
           );
         }
         if (i + 1 < targetIds.length && !_isRunning) {
-          await Future<void>.delayed(
-            OngoingWorkAutoSyncConfig.betweenWorksPacing,
-          );
+          await Future<void>.delayed(OngoingWorkAutoSyncConfig.betweenWorksPacing);
         }
       }
       _lastOngoingAutoSyncAt = DateTime.fromMillisecondsSinceEpoch(_nowMs());
@@ -189,17 +169,12 @@ class SourceScrapeController extends ChangeNotifier {
   }
 
   /// 对指定媒体源发起一次完整或选定子目录的扫库刮削。
-  Future<ScrapeTaskPhase> scanSource(
-    MediaSource source, {
-    required List<String> scanRootsOverride,
-  }) async {
+  Future<ScrapeTaskPhase> scanSource(MediaSource source, {required List<String> scanRootsOverride}) async {
     if (scanRootsOverride.isEmpty ||
         scanRootsOverride.any(
           (p) =>
               p.trim().replaceAll(RegExp(r'[/\\]'), '').isEmpty ||
-              p
-                  .split(RegExp(r'[/\\]'))
-                  .any((part) => part.trim() == '.' || part.trim() == '..'),
+              p.split(RegExp(r'[/\\]')).any((part) => part.trim() == '.' || part.trim() == '..'),
         )) {
       throw ArgumentError('需要选择扫描目录');
     }
@@ -209,10 +184,7 @@ class SourceScrapeController extends ChangeNotifier {
     _isRunning = true;
     _cancelRequested = false;
     try {
-      return await _runSingleSource(
-        source,
-        scanRootsOverride: scanRootsOverride,
-      );
+      return await _runSingleSource(source, scanRootsOverride: scanRootsOverride);
     } finally {
       _isRunning = false;
     }
@@ -226,21 +198,7 @@ class SourceScrapeController extends ChangeNotifier {
     if (current is ScrapeRunningPhase) {
       _setPhase(current.withCancelRequested());
     } else if (current is ScrapeScanningPhase) {
-      _setPhase(
-        ScrapeScanningPhase(
-          sourceId: current.sourceId,
-          sourceLabel: current.sourceLabel,
-          currentItemName: current.currentItemName,
-          scannedDirectories: current.scannedDirectories,
-          foundFiles: current.foundFiles,
-          totalWorks: current.totalWorks,
-          selectedRoots: current.selectedRoots,
-          folderVideoCounts: current.folderVideoCounts,
-          completedFolders: current.completedFolders,
-          cancelRequested: true,
-          isGrouping: current.isGrouping,
-        ),
-      );
+      _setPhase(current.withCancelRequested());
     } else if (current is ScrapeCheckingIndexPhase) {
       _setPhase(
         ScrapeCheckingIndexPhase(
@@ -262,10 +220,7 @@ class SourceScrapeController extends ChangeNotifier {
   }
 
   /// 作品匹配状态、版本归属和软删除都能改变当前来源的待复核队列。
-  Stream<List<SourcePendingReviewWork>> watchNeedsReviewForSource(
-    String sourceId, {
-    bool includeUnmatched = false,
-  }) {
+  Stream<List<SourcePendingReviewWork>> watchNeedsReviewForSource(String sourceId, {bool includeUnmatched = false}) {
     // 多次提交可能在同一轮事件里依次送达。每次都通知，但同一订阅只读取一次稳定快照。
     Object? snapshot;
     List<SourcePendingReviewWork>? previous;
@@ -278,10 +233,7 @@ class SourceScrapeController extends ChangeNotifier {
           return cached;
         }
         previous = null;
-        final items = _readPendingReview(
-          sourceId,
-          includeUnmatched: includeUnmatched,
-        );
+        final items = _readPendingReview(sourceId, includeUnmatched: includeUnmatched);
         if (before != null && before == _reviewSnapshot()) {
           snapshot = before;
           previous = items;
@@ -301,20 +253,13 @@ class SourceScrapeController extends ChangeNotifier {
   }
 
   /// 查询本源待复核作品，按更新时间降序、同一时间按作品主键升序排列。
-  Future<List<SourcePendingReviewWork>> listNeedsReviewForSource(
-    String sourceId,
-  ) => _repository.readCommitted(() => _readPendingReview(sourceId));
+  Future<List<SourcePendingReviewWork>> listNeedsReviewForSource(String sourceId) =>
+      _repository.readCommitted(() => _readPendingReview(sourceId));
 
-  List<SourcePendingReviewWork> _readPendingReview(
-    String sourceId, {
-    bool includeUnmatched = false,
-  }) {
+  List<SourcePendingReviewWork> _readPendingReview(String sourceId, {bool includeUnmatched = false}) {
     return List<SourcePendingReviewWork>.unmodifiable(
       _repository
-          .getPendingReviewForSource(
-            sourceId,
-            includeUnmatched: includeUnmatched,
-          )
+          .getPendingReviewForSource(sourceId, includeUnmatched: includeUnmatched)
           .map(
             (entry) => SourcePendingReviewWork(
               work: entry.work,
@@ -325,25 +270,13 @@ class SourceScrapeController extends ChangeNotifier {
     );
   }
 
-  Future<ScrapeTaskPhase> _runSingleSource(
-    MediaSource source, {
-    required List<String> scanRootsOverride,
-  }) async {
+  Future<ScrapeTaskPhase> _runSingleSource(MediaSource source, {required List<String> scanRootsOverride}) async {
     final roots = scanRootsOverride;
-    _setPhase(
-      ScrapeCheckingIndexPhase(
-        sourceId: source.id,
-        sourceLabel: source.label,
-        statusMessage: '正在载入离线映射索引…',
-      ),
-    );
+    _setPhase(ScrapeCheckingIndexPhase(sourceId: source.id, sourceLabel: source.label, statusMessage: '正在载入离线映射索引…'));
 
     final index = await _resolveMappingIndexSafely();
     if (_cancelRequested) {
-      final cancelled = ScrapeCancelledPhase(
-        sourceId: source.id,
-        sourceLabel: source.label,
-      );
+      final cancelled = ScrapeCancelledPhase(sourceId: source.id, sourceLabel: source.label);
       _setPhase(cancelled);
       return cancelled;
     }
@@ -379,41 +312,15 @@ class SourceScrapeController extends ChangeNotifier {
           if (now - _lastWorkEventMs >= 400) {
             _lastWorkEventMs = now;
             eventBus.publish(
-              LibraryWorkChangedEvent(
-                workId: WorkId.trusted(workId),
-                reason: 'scraped',
-                occurredAtMs: now,
-              ),
+              LibraryWorkChangedEvent(workId: WorkId.trusted(workId), reason: 'scraped', occurredAtMs: now),
             );
           }
         },
       );
 
       var terminal = ScrapeTaskPhase.fromProgress(result);
-      if (_cancelRequested &&
-          terminal is! ScrapeCancelledPhase &&
-          terminal is! ScrapeCompletedPhase) {
-        terminal = ScrapeCancelledPhase(
-          sourceId: source.id,
-          sourceLabel: source.label,
-          currentItemName: terminal.currentItemName,
-          scannedDirectories: terminal.scannedDirectories,
-          foundFiles: terminal.foundFiles,
-          totalWorks: terminal.totalWorks,
-          processedWorks: terminal.processedWorks,
-          performance: terminal.performance,
-          matchedWorks: terminal.matchedWorks,
-          reviewWorks: terminal.reviewWorks,
-          unmatchedWorks: terminal.unmatchedWorks,
-          easyWorks: terminal.easyWorks,
-          mediumWorks: terminal.mediumWorks,
-          hardWorks: terminal.hardWorks,
-          hardRescuedWorks: terminal.hardRescuedWorks,
-          lastMatchedTitle: terminal.lastMatchedTitle,
-          selectedRoots: terminal.selectedRoots,
-          folderVideoCounts: terminal.folderVideoCounts,
-          completedFolders: terminal.completedFolders,
-        );
+      if (_cancelRequested && terminal is! ScrapeCancelledPhase && terminal is! ScrapeCompletedPhase) {
+        terminal = ScrapeCancelledPhase.fromTask(terminal, source);
       }
 
       _setPhase(terminal);
@@ -424,18 +331,12 @@ class SourceScrapeController extends ChangeNotifier {
       eventBus.publish(
         MediaSourceChangedEvent(
           sourceId: SourceId.trusted(source.id),
-          reason: terminal is ScrapeCancelledPhase
-              ? 'scan_cancelled'
-              : 'scan_completed',
+          reason: terminal is ScrapeCancelledPhase ? 'scan_cancelled' : 'scan_completed',
           occurredAtMs: now,
         ),
       );
       eventBus.publish(
-        LibraryWorkChangedEvent(
-          workId: const WorkId.trusted('*'),
-          reason: 'scrape_batch_finished',
-          occurredAtMs: now,
-        ),
+        LibraryWorkChangedEvent(workId: const WorkId.trusted('*'), reason: 'scrape_batch_finished', occurredAtMs: now),
       );
       return terminal;
     } catch (error) {
@@ -450,11 +351,7 @@ class SourceScrapeController extends ChangeNotifier {
       if (_phase is ScrapeFailedPhase && _phase.sourceId == source.id) {
         return _phase;
       }
-      final failed = ScrapeFailedPhase(
-        sourceId: source.id,
-        sourceLabel: source.label,
-        errorMessage: '扫库失败：$safeError',
-      );
+      final failed = ScrapeFailedPhase(sourceId: source.id, sourceLabel: source.label, errorMessage: '扫库失败：$safeError');
       _setPhase(failed);
       return failed;
     }
@@ -470,10 +367,7 @@ class SourceScrapeController extends ChangeNotifier {
       }
     }
     try {
-      final updater = BangumiTmdbMapUpdater(
-        storageRoot: storageRoot,
-        prefsStore: scopedPrefs,
-      );
+      final updater = BangumiTmdbMapUpdater(storageRoot: storageRoot, prefsStore: scopedPrefs);
       final snapshot = await updater.loadActiveSnapshot();
       return snapshot.index;
     } catch (_) {
@@ -481,27 +375,18 @@ class SourceScrapeController extends ChangeNotifier {
     }
   }
 
-  ScrapePipeline _buildDefaultPipeline({
-    required BangumiTmdbIndex? mappingIndex,
-  }) {
+  ScrapePipeline _buildDefaultPipeline({required BangumiTmdbIndex? mappingIndex}) {
     final tmdbService = TmdbService(httpClient: httpClient);
     final bangumiService = BangumiService(httpClient: httpClient);
-    final fanartService = FanartService(
-      httpClient: httpClient,
-      artworkCache: FanartArtworkCache(),
-    );
+    final fanartService = FanartService(httpClient: httpClient, artworkCache: FanartArtworkCache());
     final clearLogoResolver = ClearLogoResolver(
       tmdbService: tmdbService,
       fanartService: fanartService,
       networkConfig: httpClient.config,
       mappingIndex: mappingIndex,
     );
-    final artworkStorage = photosStorage != null
-        ? StorageRootWorkArtworkStorage(storageRoot: storageRoot)
-        : null;
-    final snapshotStore = ScrapeDirectoryScanSnapshotStore(
-      storageRoot: storageRoot,
-    );
+    final artworkStorage = photosStorage != null ? StorageRootWorkArtworkStorage(storageRoot: storageRoot) : null;
+    final snapshotStore = ScrapeDirectoryScanSnapshotStore(storageRoot: storageRoot);
 
     return ScrapePipeline(
       repository: _repository,

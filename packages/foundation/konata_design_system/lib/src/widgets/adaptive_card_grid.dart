@@ -72,8 +72,7 @@ class AdaptiveCardGrid extends StatelessWidget {
   final int itemCount;
 
   /// 卡片项构建器（透传当前项索引与已算定的单卡宽度）。
-  final Widget Function(BuildContext context, int index, double cardWidth)
-  itemBuilder;
+  final Widget Function(BuildContext context, int index, double cardWidth) itemBuilder;
 
   /// 显式绑定的滚动控制器。
   final ScrollController? controller;
@@ -138,11 +137,7 @@ class AdaptiveCardGrid extends StatelessWidget {
     final coverHeight = cardWidth / coverAspectRatio;
     final clampedScale = math.max(1.0, textScaleFactor).clamp(1.0, 2.0);
     final narrowExtra = cardWidth < 132.0 ? 6.0 : 0.0;
-    final mainAxisExtent =
-        coverHeight +
-        footerBaseHeight +
-        (twoLineTextBaseHeight * clampedScale) +
-        narrowExtra;
+    final mainAxisExtent = coverHeight + footerBaseHeight + (twoLineTextBaseHeight * clampedScale) + narrowExtra;
 
     return AdaptiveGridMetrics(
       columns: columns,
@@ -159,9 +154,7 @@ class AdaptiveCardGrid extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final rawW = constraints.maxWidth.isFinite
-            ? constraints.maxWidth
-            : MediaQuery.sizeOf(context).width;
+        final rawW = constraints.maxWidth.isFinite ? constraints.maxWidth : MediaQuery.sizeOf(context).width;
         final metrics = computeMetrics(
           usableWidth: math.max(0.0, rawW - padding.horizontal),
           textScaleFactor: scale,
@@ -184,8 +177,7 @@ class AdaptiveCardGrid extends StatelessWidget {
           gridDelegate: metrics.toGridDelegate(),
           itemCount: itemCount,
           findChildIndexCallback: findChildIndexCallback,
-          itemBuilder: (ctx, index) =>
-              itemBuilder(ctx, index, metrics.cardWidth),
+          itemBuilder: (ctx, index) => itemBuilder(ctx, index, metrics.cardWidth),
         );
       },
     );

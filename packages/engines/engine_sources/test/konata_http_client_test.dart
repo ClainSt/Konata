@@ -29,10 +29,7 @@ void main() {
               );
             }
             if (!headersReceived) await release.future;
-            return http.StreamedResponse(
-              Stream.fromFuture(release.future.then((_) => [1])),
-              200,
-            );
+            return http.StreamedResponse(Stream.fromFuture(release.future.then((_) => [1])), 200);
           }),
         );
         addTearDown(() {
@@ -93,9 +90,7 @@ void main() {
 
   for (final hasBackup in [false, true]) {
     test('已明确取消的请求不重试或标记域名阻断，备用链路=$hasBackup', () async {
-      final primary = Uri.parse(
-        'https://primary.example/image.jpg?api_key=cancel_test_secret',
-      );
+      final primary = Uri.parse('https://primary.example/image.jpg?api_key=cancel_test_secret');
       final backup = Uri.parse('https://backup.example/image.jpg');
       final requests = <Uri>[];
       final client = KonataHttpClient(
@@ -109,11 +104,7 @@ void main() {
       );
       addTearDown(client.close);
       await expectLater(
-        client.getWithFallback(
-          primary,
-          backupUri: hasBackup ? backup : null,
-          priority: RequestPriority.interactive,
-        ),
+        client.getWithFallback(primary, backupUri: hasBackup ? backup : null, priority: RequestPriority.interactive),
         throwsA(
           isA<http.RequestAbortedException>().having(
             (error) => error.toString(),
@@ -123,10 +114,7 @@ void main() {
         ),
       );
       expect(requests, [primary]);
-      expect(
-        client.cooldownRegistry.isCoolingDown(primary.host, DateTime.now()),
-        isFalse,
-      );
+      expect(client.cooldownRegistry.isCoolingDown(primary.host, DateTime.now()), isFalse);
     });
   }
 
@@ -142,25 +130,18 @@ void main() {
 
       final gate = Completer<void>();
       final bgStarted = Completer<void>();
-      final bgFuture = scheduler.schedule<String>(
-        RequestPriority.background,
-        () async {
-          bgStarted.complete();
-          await gate.future;
-          return 'bg';
-        },
-        bucketKey: 'tmdb',
-      );
+      final bgFuture = scheduler.schedule<String>(RequestPriority.background, () async {
+        bgStarted.complete();
+        await gate.future;
+        return 'bg';
+      }, bucketKey: 'tmdb');
       await bgStarted.future;
       expect(scheduler.backgroundActiveCount, 1);
 
-      final fgResult = await scheduler.schedule<String>(
-        RequestPriority.interactive,
-        () async {
-          expect(scheduler.interactiveActiveCount, 1);
-          return 'fg';
-        },
-      );
+      final fgResult = await scheduler.schedule<String>(RequestPriority.interactive, () async {
+        expect(scheduler.interactiveActiveCount, 1);
+        return 'fg';
+      });
       expect(fgResult, 'fg');
 
       gate.complete();
@@ -187,20 +168,13 @@ void main() {
       expect(sharedCount, 1);
 
       var attempts = 0;
-      final retried = await scheduler.schedule<String>(
-        RequestPriority.background,
-        () async {
-          attempts += 1;
-          if (attempts == 1) {
-            throw const RateLimitedHttpException(
-              Duration(milliseconds: 20),
-              'HTTP 429',
-            );
-          }
-          return 'ok';
-        },
-        bucketKey: 'bangumi',
-      );
+      final retried = await scheduler.schedule<String>(RequestPriority.background, () async {
+        attempts += 1;
+        if (attempts == 1) {
+          throw const RateLimitedHttpException(Duration(milliseconds: 20), 'HTTP 429');
+        }
+        return 'ok';
+      }, bucketKey: 'bangumi');
       expect(retried, 'ok');
       expect(attempts, 2);
 
@@ -208,21 +182,9 @@ void main() {
       await expectLater(
         scheduler.schedule<String>(RequestPriority.background, () async {
           quotaAttempts += 1;
-          throw const RateLimitedHttpException(
-            Duration(seconds: 1),
-            'HTTP 429',
-            <String, String>{},
-            '1027',
-            true,
-          );
+          throw const RateLimitedHttpException(Duration(seconds: 1), 'HTTP 429', <String, String>{}, '1027', true);
         }, bucketKey: 'fanart'),
-        throwsA(
-          isA<RateLimitedHttpException>().having(
-            (e) => e.isQuotaExhausted,
-            'isQuotaExhausted',
-            isTrue,
-          ),
-        ),
+        throwsA(isA<RateLimitedHttpException>().having((e) => e.isQuotaExhausted, 'isQuotaExhausted', isTrue)),
       );
       expect(quotaAttempts, 1);
     });
@@ -261,10 +223,7 @@ void main() {
       expect(r1.statusCode, 200);
       expect(r1.body, contains('backup'));
       expect(requestedHosts, <String>['api.themoviedb.org', 'api.tmdb.org']);
-      expect(
-        client.cooldownRegistry.isCoolingDown('api.themoviedb.org', now),
-        isTrue,
-      );
+      expect(client.cooldownRegistry.isCoolingDown('api.themoviedb.org', now), isTrue);
 
       // 2. 冷却窗口内直接走备用，不浪费时间探测主站。
       requestedHosts.clear();
@@ -275,44 +234,23 @@ void main() {
       // 3. 备用连续返回 3 次 502 后自动解除主站冷却，第四次重新探活主站。
       backupStatus = 502;
       failPrimary = false;
-      for (
-        var i = 0;
-        i < DomainCooldownRegistry.backupErrorStreakToUnblock;
-        i++
-      ) {
-        await client.getWithFallback(
-          primaryUri,
-          backupUri: backupUri,
-          dedupeKey: 'streak_$i',
-        );
+      for (var i = 0; i < DomainCooldownRegistry.backupErrorStreakToUnblock; i++) {
+        await client.getWithFallback(primaryUri, backupUri: backupUri, dedupeKey: 'streak_$i');
       }
-      expect(
-        client.cooldownRegistry.isCoolingDown('api.themoviedb.org', now),
-        isFalse,
-      );
+      expect(client.cooldownRegistry.isCoolingDown('api.themoviedb.org', now), isFalse);
 
       requestedHosts.clear();
-      final rRecovered = await client.getWithFallback(
-        primaryUri,
-        backupUri: backupUri,
-        dedupeKey: 'recovered',
-      );
+      final rRecovered = await client.getWithFallback(primaryUri, backupUri: backupUri, dedupeKey: 'recovered');
       expect(rRecovered.body, contains('primary'));
       expect(requestedHosts, <String>['api.themoviedb.org']);
 
       // 4. 冷却过期或 updateConfig 会重置冷却表。
       client.cooldownRegistry.markBlocked('api.themoviedb.org', now);
       now = now.add(const Duration(minutes: 11));
-      expect(
-        client.cooldownRegistry.isCoolingDown('api.themoviedb.org', now),
-        isFalse,
-      );
+      expect(client.cooldownRegistry.isCoolingDown('api.themoviedb.org', now), isFalse);
       client.cooldownRegistry.markBlocked('api.themoviedb.org', now);
       client.updateConfig(const KonataNetworkConfig(proxyMode: ProxyMode.none));
-      expect(
-        client.cooldownRegistry.isCoolingDown('api.themoviedb.org', now),
-        isFalse,
-      );
+      expect(client.cooldownRegistry.isCoolingDown('api.themoviedb.org', now), isFalse);
       client.close();
     });
 
@@ -331,10 +269,7 @@ void main() {
           return http.Response(
             '<html>cf 1027</html>',
             429,
-            headers: const <String, String>{
-              'content-type': 'text/html',
-              'retry-after': '5',
-            },
+            headers: const <String, String>{'content-type': 'text/html', 'retry-after': '5'},
           );
         }
         return http.Response('{}', 404);

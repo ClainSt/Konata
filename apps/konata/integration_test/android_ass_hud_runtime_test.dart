@@ -15,6 +15,8 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 
+import 'support/android_test_host.dart';
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
@@ -23,9 +25,7 @@ void main() {
     expect(Platform.isAndroid, isTrue);
     const fixtureUrl = String.fromEnvironment('KONATA_ANDROID_AUDIT_URL');
     expect(fixtureUrl, startsWith('http://127.0.0.1:'));
-    final parent = Directory(
-      await (await createAndroidStorageRoot()).resolveAppRootPath(),
-    );
+    final parent = Directory(await (await createAndroidStorageRoot()).resolveAppRootPath());
     await parent.create(recursive: true);
     final root = await parent.createTemp('konata-android-audit-');
     final fixture = Directory('${root.path}/fixture')..createSync();
@@ -36,11 +36,7 @@ void main() {
     KonataBootstrapContext? bootstrap;
     ActiveVideoSessionManager? manager;
     final evidence = <String, Object?>{};
-    Future<void> until(
-      bool Function() condition,
-      String reason, {
-      int seconds = 25,
-    }) async {
+    Future<void> until(bool Function() condition, String reason, {int seconds = 25}) async {
       final watch = Stopwatch()..start();
       while (!condition() && watch.elapsed.inSeconds < seconds) {
         await tester.pump(const Duration(milliseconds: 100));
@@ -50,15 +46,9 @@ void main() {
     }
 
     Future<void> capture(String stage) async {
-      final request = await http.getUrl(
-        Uri.parse('$fixtureUrl/capture/$stage'),
-      );
+      final request = await http.getUrl(Uri.parse('$fixtureUrl/capture/$stage'));
       final response = await request.close();
-      expect(
-        response.statusCode,
-        200,
-        reason: await utf8.decoder.bind(response).join(),
-      );
+      expect(response.statusCode, 200, reason: await utf8.decoder.bind(response).join());
       evidence['capture_$stage'] = true;
     }
 
@@ -74,27 +64,10 @@ void main() {
       final ass = File('${fixture.path}/01.sc.ass');
       final originalAss = await ass.readAsBytes();
       final view = binding.platformDispatcher.views.first;
-      final platform =
-          view.physicalSize.shortestSide / view.devicePixelRatio >= 600
+      final platform = view.physicalSize.shortestSide / view.devicePixelRatio >= 600
           ? KonataPlatform.androidTablet
           : KonataPlatform.androidPhone;
-      final boot = await KonataBootstrapContext.initialize(
-        platform: platform,
-        storageRoot: PortableStorageRootService(overrideRootPath: root.path),
-        secureStorage: InMemorySecureStorage(),
-        filePicker: const NoopFilePickerPort(),
-        backupFilePort: const NoopBackupFilePort(),
-        urlOpener: const NoopUrlOpenerPort(),
-        hostWindow: host,
-        androidSurfacePort: surface,
-        androidAudioRoutePort: route,
-        androidAudioFocusPort: AndroidAudioFocusAdapter(),
-        androidMediaSessionPort: AndroidMediaSessionAdapter(),
-        androidPipPort: AndroidPipAdapter(),
-        useInMemoryDatabases: true,
-        autoStartDetailWarmupAndBackfill: false,
-        autoStartOngoingWorksSync: false,
-      );
+      final boot = await startAndroidTestHost(root, platform, host: host, surface: surface, route: route);
       bootstrap = boot;
       const work = WorkId.trusted('android-audit-work');
       const episode = EpisodeId.trusted('android-audit-episode');
@@ -120,13 +93,7 @@ void main() {
         ),
       );
       db.episodes.upsert(
-        const EpisodeRecord(
-          id: episode,
-          workId: work,
-          seasonNumber: 1,
-          episodeNumber: 1,
-          title: '实播',
-        ),
+        const EpisodeRecord(id: episode, workId: work, seasonNumber: 1, episodeNumber: 1, title: '实播'),
       );
       db.mediaVariants.upsert(
         MediaVariantRecord(
@@ -141,47 +108,25 @@ void main() {
           externalSubtitles: const ['01.sc.ass'],
         ),
       );
-      await tester.pumpWidget(
-        KonataBootstrapApp(bootstrap: boot, platformLabel: platform.name),
-      );
-      await until(
-        () => find.byType(KonataAdaptiveShell).evaluate().isNotEmpty,
-        '主界面未挂载',
-      );
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(KonataAdaptiveShell)),
-      );
+      await tester.pumpWidget(KonataBootstrapApp(bootstrap: boot, platformLabel: platform.name));
+      await until(() => find.byType(KonataAdaptiveShell).evaluate().isNotEmpty, '主界面未挂载');
+      final container = ProviderScope.containerOf(tester.element(find.byType(KonataAdaptiveShell)));
       final prefs = container.read(videoPlaybackPreferencesStoreProvider);
-      prefs.updateQualityConfig(
-        (q) => q.copyWith(subOverrideMode: SubtitleAssOverrideMode.preserveAss),
-      );
+      prefs.updateQualityConfig((q) => q.copyWith(subOverrideMode: SubtitleAssOverrideMode.preserveAss));
       manager = container.read(activeVideoSessionManagerProvider);
       unawaited(
-        container
-            .read(appNavigatorProvider)
-            .openVideoPlayer(
-              workId: work,
-              episodeId: episode,
-              variantId: variant,
-            ),
+        container.read(appNavigatorProvider).openVideoPlayer(workId: work, episodeId: episode, variantId: variant),
       );
       await until(
-        () =>
-            manager?.controller?.state.hasFirstFrame == true &&
-            view.physicalSize.width > view.physicalSize.height,
+        () => manager?.controller?.state.hasFirstFrame == true && view.physicalSize.width > view.physicalSize.height,
         '未取得横屏视频首帧',
         seconds: 40,
       );
       final video = manager!.controller!;
       video.setVolume(0);
       await video.setPlaying(false);
-      await until(
-        () => video.state.subtitles.any((s) => s.isExternal),
-        '未发现合成 ASS',
-      );
-      await video.selectSubtitleChoice(
-        video.state.subtitles.firstWhere((s) => s.isExternal),
-      );
+      await until(() => video.state.subtitles.any((s) => s.isExternal), '未发现合成 ASS');
+      await video.selectSubtitleChoice(video.state.subtitles.firstWhere((s) => s.isExternal));
       await video.setSubtitleOpenCcMode(SubtitleOpenCcMode.none);
       final client = boot.playbackEngine.activeNativeClient!;
       final sid = client.getPropertyString('sid');
@@ -195,15 +140,11 @@ void main() {
       await until(
         () =>
             ((client.getPropertyDouble('time-pos') ?? 0) - 10).abs() < 0.2 &&
-            (client.getPropertyString('sub-text') ?? '').contains(
-              'NORMAL DIALOGUE',
-            ),
+            (client.getPropertyString('sub-text') ?? '').contains('NORMAL DIALOGUE'),
         '未定位复杂 ASS',
       );
       final touch = find.byKey(const ValueKey('video_touch_gesture_surface'));
-      final capsule = find.byKey(
-        const ValueKey('embedded_video_bottom_capsule'),
-      );
+      final capsule = find.byKey(const ValueKey('embedded_video_bottom_capsule'));
       double pos() => client.getPropertyDouble('sub-pos') ?? -1;
       String mode() => client.getPropertyString('sub-ass-override') ?? '';
       Future<void> tapCanvas() async {
@@ -214,12 +155,8 @@ void main() {
       Future<void> waitMode(bool visible) async {
         await until(
           () => visible
-              ? mode() == 'scale' &&
-                    pos() < 99 &&
-                    capsule.hitTestable().evaluate().isNotEmpty
-              : mode() == 'no' &&
-                    (pos() - 100).abs() < 0.1 &&
-                    capsule.hitTestable().evaluate().isEmpty,
+              ? mode() == 'scale' && pos() < 99 && capsule.hitTestable().evaluate().isNotEmpty
+              : mode() == 'no' && (pos() - 100).abs() < 0.1 && capsule.hitTestable().evaluate().isEmpty,
           '实际 HUD 与原生字幕状态未同步',
         );
         expect(boot.playbackEngine.activeNativeClient, same(client));
@@ -227,23 +164,14 @@ void main() {
         expect(video.state.isPlaying, isFalse);
         await until(() {
           final text = client.getPropertyString('sub-text') ?? '';
-          return [
-            'NORMAL DIALOGUE',
-            'MOVING',
-            'CLIPPED TEXT',
-            'KARAOKE',
-          ].every(text.contains);
+          return ['NORMAL DIALOGUE', 'MOVING', 'CLIPPED TEXT', 'KARAOKE'].every(text.contains);
         }, '覆写切换后已生效的 ASS 事件丢失');
       }
 
       Future<void> sample(String name) async {
         await tester.pump(const Duration(milliseconds: 450));
         await capture(name);
-        evidence[name] = {
-          'position': pos(),
-          'mode': mode(),
-          'time': client.getPropertyDouble('time-pos'),
-        };
+        evidence[name] = {'position': pos(), 'mode': mode(), 'time': client.getPropertyDouble('time-pos')};
         debugPrint('ANDROID_ASS_SAMPLE $name: ${evidence[name]}');
       }
 
@@ -263,10 +191,7 @@ void main() {
       await sample('ass-hidden-after');
       expect(await ass.readAsBytes(), originalAss);
       await video.setPlaying(true);
-      await until(
-        () => (client.getPropertyDouble('time-pos') ?? 0) > 10.5,
-        '恢复播放后时钟未推进',
-      );
+      await until(() => (client.getPropertyDouble('time-pos') ?? 0) > 10.5, '恢复播放后时钟未推进');
       expect(boot.playbackEngine.activeNativeClient, same(client));
       expect(client.getPropertyString('sid'), sid);
       evidence['clock_resumed'] = true;

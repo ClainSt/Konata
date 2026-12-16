@@ -30,51 +30,16 @@ void main() {
     final competingAbsent = second.readDeviceLocalSnapshot(slice);
     expect(absent.value, isEmpty);
     expect(absent.record, isNull);
-    expect(
-      first.writeDeviceLocalIfUnchanged(
-        slice,
-        'initial',
-        expected: absent.record,
-      ),
-      isTrue,
-    );
-    expect(
-      second.writeDeviceLocalIfUnchanged(
-        slice,
-        'stale-create',
-        expected: competingAbsent.record,
-      ),
-      isFalse,
-    );
+    expect(first.writeDeviceLocalIfUnchanged(slice, 'initial', expected: absent.record), isTrue);
+    expect(second.writeDeviceLocalIfUnchanged(slice, 'stale-create', expected: competingAbsent.record), isFalse);
     final stale = first.readDeviceLocalSnapshot(slice);
     final latest = second.readDeviceLocalSnapshot(slice);
-    expect(
-      second.writeDeviceLocalIfUnchanged(
-        slice,
-        'new-version',
-        expected: latest.record,
-      ),
-      isTrue,
-    );
-    expect(
-      first.writeDeviceLocalIfUnchanged(
-        slice,
-        'stale-overwrite',
-        expected: stale.record,
-      ),
-      isFalse,
-    );
+    expect(second.writeDeviceLocalIfUnchanged(slice, 'new-version', expected: latest.record), isTrue);
+    expect(first.writeDeviceLocalIfUnchanged(slice, 'stale-overwrite', expected: stale.record), isFalse);
     expect(first.readStrict(slice), 'new-version');
     expect(second.readStrict(slice), 'new-version');
     final observed = first.readDeviceLocalSnapshot(slice);
-    expect(
-      first.writeDeviceLocalIfUnchanged(
-        slice,
-        'final-version',
-        expected: observed.record,
-      ),
-      isTrue,
-    );
+    expect(first.writeDeviceLocalIfUnchanged(slice, 'final-version', expected: observed.record), isTrue);
     expect(second.readStrict(slice), 'final-version');
     final portable = TypedPrefsSlice<String>(
       namespace: 'portable_fixture',
@@ -85,11 +50,7 @@ void main() {
       decode: (json, _) => json['ref'] as String,
     );
     expect(() => first.readDeviceLocalSnapshot(portable), throwsArgumentError);
-    expect(
-      () =>
-          first.writeDeviceLocalIfUnchanged(portable, 'wrong', expected: null),
-      throwsArgumentError,
-    );
+    expect(() => first.writeDeviceLocalIfUnchanged(portable, 'wrong', expected: null), throwsArgumentError);
     expect(
       () => first.writeDeviceLocalIfUnchanged(
         slice,
@@ -151,11 +112,7 @@ void main() {
       expect(resume?.positionSeconds, 420);
       expect(resume?.completed, isFalse);
 
-      db.playbackRecords.softDelete(
-        'rec-1',
-        deletedAtMs: 2000,
-        sourceDeviceId: 'win-1',
-      );
+      db.playbackRecords.softDelete('rec-1', deletedAtMs: 2000, sourceDeviceId: 'win-1');
       await Future<void>.delayed(Duration.zero);
       expect(counts, equals(<int>[0, 1, 0]));
       expect(await readPort.findLatestForEpisode(epId), isNull);
@@ -188,21 +145,13 @@ void main() {
       expect(watchedCols, equals(<int>[5]));
 
       store.write(portableSlice, 6, sourceDeviceId: 'win-1', updatedAtMs: 1000);
-      store.write(
-        localSlice,
-        'd3d11va-copy',
-        sourceDeviceId: 'win-1',
-        updatedAtMs: 1000,
-      );
+      store.write(localSlice, 'd3d11va-copy', sourceDeviceId: 'win-1', updatedAtMs: 1000);
       await Future<void>.delayed(Duration.zero);
       expect(watchedCols, equals(<int>[5, 6]));
 
       // 导出便携切片必须彻底过滤掉 deviceLocal 配置。
       final exported = store.exportPortableEntries();
-      expect(
-        exported.map((e) => e.namespace),
-        equals(<String>['feature_library.grid_columns']),
-      );
+      expect(exported.map((e) => e.namespace), equals(<String>['feature_library.grid_columns']));
 
       // 模拟远端推送更新的 portable 切片与企图覆盖 deviceLocal 的脏切片。
       final plan = store.planPortableMerge(
@@ -247,12 +196,7 @@ void main() {
       expect(store.readStrict(slice), 5);
       store.write(slice, 7);
       expect(store.readStrict(slice), 7);
-      for (final (version, payload) in [
-        (1, '{broken'),
-        (1, '[]'),
-        (1, '{"columns":"broken"}'),
-        (2, '{"columns":7}'),
-      ]) {
+      for (final (version, payload) in [(1, '{broken'), (1, '[]'), (1, '{"columns":"broken"}'), (2, '{"columns":7}')]) {
         final original = ScopedPrefRecord(
           namespace: slice.namespace,
           schemaVersion: version,
@@ -262,10 +206,7 @@ void main() {
         );
         db.scopedPrefs.upsert(original);
         expect(store.read(slice), 5);
-        expect(
-          () => store.readStrict(slice),
-          throwsA(anyOf(isA<FormatException>(), isA<TypeError>())),
-        );
+        expect(() => store.readStrict(slice), throwsA(anyOf(isA<FormatException>(), isA<TypeError>())));
         final after = db.scopedPrefs.findByNamespace(slice.namespace)!;
         expect(after.payloadJson, original.payloadJson);
         expect(after.schemaVersion, original.schemaVersion);
@@ -284,10 +225,7 @@ void main() {
           updatedAtMs: 100,
         ),
       );
-      expect(
-        db.lyricUserOverrides.findByKey('album::w1::cd1')?.offsetMillis,
-        -350,
-      );
+      expect(db.lyricUserOverrides.findByKey('album::w1::cd1')?.offsetMillis, -350);
 
       db.syncMeta.put('device_id', 'win-station-1', updatedAtMs: 100);
       expect(db.syncMeta.get('device_id')?.value, 'win-station-1');
@@ -317,14 +255,8 @@ void main() {
         ),
       );
 
-      expect(
-        db.trackerSyncQueue.listDueForTracker('bangumi', nowMs: 200),
-        hasLength(1),
-      );
-      expect(
-        db.trackerSyncQueue.listDueForTracker('anilist', nowMs: 200),
-        isEmpty,
-      );
+      expect(db.trackerSyncQueue.listDueForTracker('bangumi', nowMs: 200), hasLength(1));
+      expect(db.trackerSyncQueue.listDueForTracker('anilist', nowMs: 200), isEmpty);
 
       db.trackerSyncQueue.markRetryFailed(
         'bangumi::1424::s1::e1',
@@ -332,17 +264,8 @@ void main() {
         nextRetryAtMs: 600,
         lastError: '网络超时',
       );
-      expect(
-        db.trackerSyncQueue.listDueForTracker('bangumi', nowMs: 200),
-        isEmpty,
-      );
-      expect(
-        db.trackerSyncQueue
-            .listDueForTracker('bangumi', nowMs: 700)
-            .single
-            .retryCount,
-        1,
-      );
+      expect(db.trackerSyncQueue.listDueForTracker('bangumi', nowMs: 200), isEmpty);
+      expect(db.trackerSyncQueue.listDueForTracker('bangumi', nowMs: 700).single.retryCount, 1);
     });
   });
 
@@ -355,19 +278,13 @@ void main() {
         }
       });
 
-      final storageRoot = PortableStorageRootService(
-        overrideRootPath: tempDir.path,
-      );
-      final bundle = await KonataDatabaseBundle.openFromStorageRoot(
-        storageRoot,
-      );
+      final storageRoot = PortableStorageRootService(overrideRootPath: tempDir.path);
+      final bundle = await KonataDatabaseBundle.openFromStorageRoot(storageRoot);
       addTearDown(bundle.close);
 
       // 冷启动阶段严禁提前打开 cache.db，物理文件也不应生成。
       expect(bundle.isCacheOpen, isFalse);
-      final cachePath = await storageRoot.resolveDatabaseFilePath(
-        StoragePathNames.cacheDbFile,
-      );
+      final cachePath = await storageRoot.resolveDatabaseFilePath(StoragePathNames.cacheDbFile);
       expect(File(cachePath).existsSync(), isFalse);
 
       // 写入 library.db 与 user_state.db 持久数据。
@@ -422,28 +339,15 @@ void main() {
       );
 
       expect(cacheDb.scrapeCandidates.listByWork(workId), hasLength(1));
-      expect(
-        cacheDb.lyricCache.findBestHitBySongKey('motteke_sailor_fuku')?.source,
-        'amll',
-      );
-      expect(
-        cacheDb.artworkNegativeCache
-            .find(workId, ArtworkSlot.logo)
-            ?.isCoolingDownAt(5000),
-        isTrue,
-      );
+      expect(cacheDb.lyricCache.findBestHitBySongKey('motteke_sailor_fuku')?.source, 'amll');
+      expect(cacheDb.artworkNegativeCache.find(workId, ArtworkSlot.logo)?.isCoolingDownAt(5000), isTrue);
 
       // 一键删库重建：cache.db 物理文件消失并回到惰性状态，另外两库完好无损。
       await bundle.resetCacheDatabase();
       expect(bundle.isCacheOpen, isFalse);
       expect(File(cachePath).existsSync(), isFalse);
       expect(bundle.library.works.findById(workId)?.title, '幸运星');
-      expect(
-        bundle.userState.lyricUserOverrides
-            .findByKey('track::op1')
-            ?.offsetMillis,
-        250,
-      );
+      expect(bundle.userState.lyricUserOverrides.findByKey('track::op1')?.offsetMillis, 250);
 
       // 再次访问 cache 自动重建全新空库。
       expect(bundle.cache.scrapeCandidates.listByWork(workId), isEmpty);

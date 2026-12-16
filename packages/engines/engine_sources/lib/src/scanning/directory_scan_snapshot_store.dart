@@ -19,11 +19,7 @@ class DirectoryScanSnapshotStore {
   static final GZipCodec _snapshotCompression = GZipCodec(level: 1);
 
   /// 源地址或账号变化时作废旧快照，且不在快照中保存连接信息。
-  static String keyFor(
-    MediaSourceView source,
-    List<String> normalizedRoots, {
-    List<String> ignoredPaths = const [],
-  }) {
+  static String keyFor(MediaSourceView source, List<String> normalizedRoots, {List<String> ignoredPaths = const []}) {
     final identity = jsonEncode(<Object?>[
       source.id.value,
       source.location,
@@ -36,9 +32,7 @@ class DirectoryScanSnapshotStore {
 
   Future<File> _snapshotFile(String key) async {
     final cacheRoot = await _storageRoot.resolveCacheRootPath();
-    final directory = Directory(
-      p.join(cacheRoot, StoragePathNames.scanSnapshotsSubdir),
-    );
+    final directory = Directory(p.join(cacheRoot, StoragePathNames.scanSnapshotsSubdir));
     if (!directory.existsSync()) {
       await directory.create(recursive: true);
     }
@@ -53,9 +47,7 @@ class DirectoryScanSnapshotStore {
       final snapshot = await Isolate.run(() {
         final bytes = gzip.decode(file.readAsBytesSync());
         final decoded = jsonDecode(utf8.decode(bytes));
-        return decoded is Map<String, Object?>
-            ? DirectoryScanSnapshot.fromJson(decoded)
-            : null;
+        return decoded is Map<String, Object?> ? DirectoryScanSnapshot.fromJson(decoded) : null;
       });
       return snapshot?.sourceId == key ? snapshot : null;
     } catch (error, stackTrace) {
@@ -72,27 +64,18 @@ class DirectoryScanSnapshotStore {
   /// 在后台编码后使用同卷临时文件发布，写入失败时保留旧快照。
   Future<void> save(DirectoryScanSnapshot snapshot) async {
     final file = await _snapshotFile(snapshot.sourceId);
-    final part = File(
-      '${file.path}.$pid.${DateTime.now().microsecondsSinceEpoch}.part',
-    );
+    final part = File('${file.path}.$pid.${DateTime.now().microsecondsSinceEpoch}.part');
     try {
       await Isolate.run(() {
         final jsonBytes = utf8.encode(jsonEncode(snapshot.toJson()));
-        part.writeAsBytesSync(
-          _snapshotCompression.encode(jsonBytes),
-          flush: true,
-        );
+        part.writeAsBytesSync(_snapshotCompression.encode(jsonBytes), flush: true);
       });
       await AtomicFileWriter.replaceFile(part, file);
     } finally {
       try {
         if (part.existsSync()) await part.delete();
       } on FileSystemException catch (error) {
-        developer.log(
-          '清理目录扫描快照暂存文件失败',
-          name: 'konata.directory_scan_snapshot_store',
-          error: error,
-        );
+        developer.log('清理目录扫描快照暂存文件失败', name: 'konata.directory_scan_snapshot_store', error: error);
       }
     }
   }

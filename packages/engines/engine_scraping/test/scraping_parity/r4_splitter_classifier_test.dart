@@ -1,11 +1,7 @@
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:test/test.dart';
 
-Map<String, Object?> _asset(
-  String id,
-  String relativePath, {
-  int size = 500 * 1024 * 1024,
-}) => {
+Map<String, Object?> _asset(String id, String relativePath, {int size = 500 * 1024 * 1024}) => {
   'id': id,
   'name': relativePath.split('/').last,
   'relative_path': relativePath,
@@ -22,17 +18,10 @@ void main() {
         '[SubGroup] Sample Show - 04.mkv',
       );
       expect(
-        CloudMediaFileClassifier.stripTechnicalNoise(
-          '[Moozzi2] Magic Kaito 1412 - 01 (BD 1080p) (89D91AED).mkv',
-        ),
+        CloudMediaFileClassifier.stripTechnicalNoise('[Moozzi2] Magic Kaito 1412 - 01 (BD 1080p) (89D91AED).mkv'),
         '[Moozzi2] Magic Kaito 1412 - 01.mkv',
       );
-      expect(
-        CloudMediaFileClassifier.episodeNumberFromName(
-          '[Moozzi2] Magic Kaito 1412 - 01 (BD 1080p).mkv',
-        ),
-        1,
-      );
+      expect(CloudMediaFileClassifier.episodeNumberFromName('[Moozzi2] Magic Kaito 1412 - 01 (BD 1080p).mkv'), 1);
     });
 
     test('CRC32 hashes ending in ED never demote episodes to extra', () {
@@ -45,25 +34,12 @@ void main() {
       ];
 
       for (final file in episodeFiles) {
-        expect(
-          CloudMediaFileClassifier.isOpEdExtra(file),
-          isFalse,
-          reason: file,
-        );
-        expect(
-          CloudMediaFileClassifier.classifyAsset(
-            'Crimson Chronicle',
-            file,
-            'video',
-          ),
-          'episode',
-          reason: file,
-        );
+        expect(CloudMediaFileClassifier.isOpEdExtra(file), isFalse, reason: file);
+        expect(CloudMediaFileClassifier.classifyAsset('Crimson Chronicle', file, 'video'), 'episode', reason: file);
       }
 
       final inv = DirectoryAnalyzer.analyze('Crimson Chronicle', [
-        for (final file in episodeFiles.take(4))
-          (path: file, size: 700 * 1024 * 1024),
+        for (final file in episodeFiles.take(4)) (path: file, size: 700 * 1024 * 1024),
       ]);
       expect(inv.shape, WorkShape.series);
       expect(inv.episodes, {1, 2, 3, 4});
@@ -80,32 +56,13 @@ void main() {
       ];
 
       for (final file in trueExtras) {
-        expect(
-          CloudMediaFileClassifier.classifyAsset('Sample Show', file, 'video'),
-          'extra',
-          reason: file,
-        );
+        expect(CloudMediaFileClassifier.classifyAsset('Sample Show', file, 'video'), 'extra', reason: file);
       }
-      expect(
-        CloudMediaFileClassifier.isOpEdExtra('Sample Show NCOP1.mkv'),
-        isTrue,
-      );
-      expect(
-        CloudMediaFileClassifier.isOpEdExtra('Sample Show - ED2.mkv'),
-        isTrue,
-      );
-      expect(
-        CloudMediaFileClassifier.isOpEdExtra('Sample Show ノンクレジットED.mkv'),
-        isTrue,
-      );
-      expect(
-        CloudMediaFileClassifier.isOpEdExtra('Sample Show - ED.mkv'),
-        isTrue,
-      );
-      expect(
-        CloudMediaFileClassifier.isOpEdExtra('Sample Show - OP.mkv'),
-        isTrue,
-      );
+      expect(CloudMediaFileClassifier.isOpEdExtra('Sample Show NCOP1.mkv'), isTrue);
+      expect(CloudMediaFileClassifier.isOpEdExtra('Sample Show - ED2.mkv'), isTrue);
+      expect(CloudMediaFileClassifier.isOpEdExtra('Sample Show ノンクレジットED.mkv'), isTrue);
+      expect(CloudMediaFileClassifier.isOpEdExtra('Sample Show - ED.mkv'), isTrue);
+      expect(CloudMediaFileClassifier.isOpEdExtra('Sample Show - OP.mkv'), isTrue);
     });
 
     test('standalone OVA with 1920x1080 and 23.976fps keeps episode null', () {
@@ -113,10 +70,9 @@ void main() {
           'Mobile Suit Gundam SEED MSV - OVA ASTRAY BLUE FRAME 2006 [BD 1920x1080 23.976fps AVC-yuv420p10 FLAC].mkv';
       expect(CloudMediaFileClassifier.episodeNumberFromName(ova), isNull);
 
-      final inv = DirectoryAnalyzer.analyze(
-        'Mobile Suit Gundam SEED MSV OVA ASTRAY BLUE FRAME',
-        const [(path: ova, size: 800 * 1024 * 1024)],
-      );
+      final inv = DirectoryAnalyzer.analyze('Mobile Suit Gundam SEED MSV OVA ASTRAY BLUE FRAME', const [
+        (path: ova, size: 800 * 1024 * 1024),
+      ]);
       expect(inv.shape, WorkShape.feature);
       expect(inv.main, hasLength(1));
       expect(inv.main.single.episode, isNull);
@@ -129,34 +85,15 @@ void main() {
       final entries = <({String path, int? size})>[
         for (var ep = 1; ep <= 13; ep++)
           if (ep == 5)
-            (
-              path: '[Group] Starlight Idol - 05 [総集編] [1080p].mkv',
-              size: 620 * 1024 * 1024,
-            )
+            (path: '[Group] Starlight Idol - 05 [総集編] [1080p].mkv', size: 620 * 1024 * 1024)
           else if (ep == 7)
-            (
-              path: '[Group] Starlight Idol - 07 [ Wug Ban Special ] [1080p].mkv',
-              size: 640 * 1024 * 1024,
-            )
+            (path: '[Group] Starlight Idol - 07 [ Wug Ban Special ] [1080p].mkv', size: 640 * 1024 * 1024)
           else if (ep == 9)
-            (
-              path: '[Group] Starlight Idol - 09 (Recap) [1080p].mkv',
-              size: 610 * 1024 * 1024,
-            )
+            (path: '[Group] Starlight Idol - 09 (Recap) [1080p].mkv', size: 610 * 1024 * 1024)
           else
-            (
-              path:
-                  '[Group] Starlight Idol - ${ep.toString().padLeft(2, '0')} [1080p].mkv',
-              size: 630 * 1024 * 1024,
-            ),
-        (
-          path: '[Group] Starlight Idol - NCOP1 [1080p].mkv',
-          size: 80 * 1024 * 1024,
-        ),
-        (
-          path: 'SPs/[Group] Starlight Idol - SP01 [1080p].mkv',
-          size: 120 * 1024 * 1024,
-        ),
+            (path: '[Group] Starlight Idol - ${ep.toString().padLeft(2, '0')} [1080p].mkv', size: 630 * 1024 * 1024),
+        (path: '[Group] Starlight Idol - NCOP1 [1080p].mkv', size: 80 * 1024 * 1024),
+        (path: 'SPs/[Group] Starlight Idol - SP01 [1080p].mkv', size: 120 * 1024 * 1024),
       ];
 
       final inv = DirectoryAnalyzer.analyze('Starlight Idol', entries);
@@ -181,11 +118,7 @@ void main() {
 
       // 处于非连续正文目录外的孤立弱特典文件保持归类为特典。
       expect(
-        CloudMediaFileClassifier.classifyAsset(
-          'Show',
-          'Show - 12 Ending Special Ver (BDRip 1080p).mkv',
-          'video',
-        ),
+        CloudMediaFileClassifier.classifyAsset('Show', 'Show - 12 Ending Special Ver (BDRip 1080p).mkv', 'video'),
         'extra',
       );
     });
@@ -200,12 +133,7 @@ void main() {
         '星辰物语 特典',
         '星辰物语 Extra',
       ]) {
-        final expectedBase = folder
-            .replaceFirst(
-              RegExp(r'\s+(?:Extras|Specials|SPs|特典|Extra)$'),
-              '',
-            )
-            .trim();
+        final expectedBase = folder.replaceFirst(RegExp(r'\s+(?:Extras|Specials|SPs|特典|Extra)$'), '').trim();
         final inv = DirectoryAnalyzer.analyze(folder, const [
           (path: 'Special 01 [1080p][D45080ED].mkv', size: 300 * 1024 * 1024),
           (path: 'Special 02 [1080p][A91498ED].mkv', size: 320 * 1024 * 1024),
@@ -219,14 +147,8 @@ void main() {
 
     test('does not strip proper-noun subtitle Extra Stage', () {
       final inv = DirectoryAnalyzer.analyze('头文字D Extra Stage', const [
-        (
-          path: '[Group] Initial D Extra Stage - 01 [1080p].mkv',
-          size: 500 * 1024 * 1024,
-        ),
-        (
-          path: '[Group] Initial D Extra Stage - 02 [1080p].mkv',
-          size: 500 * 1024 * 1024,
-        ),
+        (path: '[Group] Initial D Extra Stage - 01 [1080p].mkv', size: 500 * 1024 * 1024),
+        (path: '[Group] Initial D Extra Stage - 02 [1080p].mkv', size: 500 * 1024 * 1024),
       ]);
       expect(inv.title, '头文字D Extra Stage');
       expect(inv.season, isNull);
@@ -246,10 +168,7 @@ void main() {
         _asset('ova3', 'Gamma Side Story [OVA][1080p].mkv'),
       ];
 
-      final clusters = MultiWorkSplitter.split(
-        'Beta Chronicle Reload & Alpha Chronicle',
-        assets,
-      );
+      final clusters = MultiWorkSplitter.split('Beta Chronicle Reload & Alpha Chronicle', assets);
       expect(clusters, hasLength(5));
 
       final byId = <String, SubWorkCluster>{
@@ -265,40 +184,21 @@ void main() {
 
     test('18B: isolates grandparent collection stem and keeps HD Remaster hints', () {
       final assets = [
-        _asset(
-          'hd-1',
-          '[Group] Starlight Destiny HD Remaster - 01 [1080p].mkv',
-        ),
-        _asset(
-          'hd-2',
-          '[Group] Starlight Destiny HD Remaster - 02 [1080p].mkv',
-        ),
+        _asset('hd-1', '[Group] Starlight Destiny HD Remaster - 01 [1080p].mkv'),
+        _asset('hd-2', '[Group] Starlight Destiny HD Remaster - 02 [1080p].mkv'),
         _asset('s1-1', '[Group] Starlight Original - 01 [HD重制版][1080p].mkv'),
         _asset('s1-2', '[Group] Starlight Original - 02 [HD重制版][1080p].mkv'),
       ];
 
-      final clusters = MultiWorkSplitter.split(
-        '星辰档案 作品集/星辰传说 Original & 星辰命运 Destiny',
-        assets,
-      );
+      final clusters = MultiWorkSplitter.split('星辰档案 作品集/星辰传说 Original & 星辰命运 Destiny', assets);
       expect(clusters, hasLength(2));
       for (final c in clusters) {
         expect(c.inventory.titleHints, isNot(contains('星辰档案')));
       }
-      final hdCluster = clusters.singleWhere(
-        (c) => c.assignments.any((a) => a.assetId == 'hd-1'),
-      );
-      final cnHdCluster = clusters.singleWhere(
-        (c) => c.assignments.any((a) => a.assetId == 's1-1'),
-      );
-      expect(
-        hdCluster.inventory.titleHints.any((h) => h.contains('HD Remaster')),
-        isTrue,
-      );
-      expect(
-        cnHdCluster.inventory.titleHints.any((h) => h.contains('HD重制版')),
-        isTrue,
-      );
+      final hdCluster = clusters.singleWhere((c) => c.assignments.any((a) => a.assetId == 'hd-1'));
+      final cnHdCluster = clusters.singleWhere((c) => c.assignments.any((a) => a.assetId == 's1-1'));
+      expect(hdCluster.inventory.titleHints.any((h) => h.contains('HD Remaster')), isTrue);
+      expect(cnHdCluster.inventory.titleHints.any((h) => h.contains('HD重制版')), isTrue);
     });
 
     test('18B fallback: generic numeric files fall back to parent stem', () {
@@ -308,14 +208,9 @@ void main() {
         _asset('m-1', 'Movie/Special Movie Part [1080p].mkv'),
       ];
 
-      final clusters = MultiWorkSplitter.split(
-        '幻影旅团 作品集/TV+Movie',
-        assets,
-      );
+      final clusters = MultiWorkSplitter.split('幻影旅团 作品集/TV+Movie', assets);
       expect(clusters, hasLength(2));
-      final genericTv = clusters.singleWhere(
-        (c) => c.assignments.any((a) => a.assetId == 'tv-1'),
-      );
+      final genericTv = clusters.singleWhere((c) => c.assignments.any((a) => a.assetId == 'tv-1'));
       expect(genericTv.inventory.title, '幻影旅团');
       expect(genericTv.inventory.titleHints, contains('幻影旅团'));
     });
@@ -327,21 +222,9 @@ void main() {
         _asset('sd1', 'Mobile Suit Gundam SEED Destiny - 01.mkv'),
         _asset('sd2', 'Mobile Suit Gundam SEED Destiny - 02.mkv'),
         _asset('sg1', 'Mobile Suit Gundam SEED C.E.73 Stargazer [OVA].mkv'),
-        _asset(
-          'ex-seed',
-          'SPs/Mobile Suit Gundam SEED NCOP1.mkv',
-          size: 40 * 1024 * 1024,
-        ),
-        _asset(
-          'ex-destiny',
-          'SPs/Mobile Suit Gundam SEED Destiny NCOP1.mkv',
-          size: 40 * 1024 * 1024,
-        ),
-        _asset(
-          'ex-sg',
-          'SPs/Mobile Suit Gundam SEED C.E.73 Stargazer ED.mkv',
-          size: 35 * 1024 * 1024,
-        ),
+        _asset('ex-seed', 'SPs/Mobile Suit Gundam SEED NCOP1.mkv', size: 40 * 1024 * 1024),
+        _asset('ex-destiny', 'SPs/Mobile Suit Gundam SEED Destiny NCOP1.mkv', size: 40 * 1024 * 1024),
+        _asset('ex-sg', 'SPs/Mobile Suit Gundam SEED C.E.73 Stargazer ED.mkv', size: 35 * 1024 * 1024),
       ];
 
       final clusters = MultiWorkSplitter.split('高达SEED 合集', assets);
@@ -366,10 +249,7 @@ void main() {
         _asset('sp1', 'SPs/Sample Series NCOP1.mkv', size: 40 * 1024 * 1024),
       ];
 
-      expect(
-        MultiWorkSplitter.split('示例番剧 {tmdb-54321}', assets),
-        isEmpty,
-      );
+      expect(MultiWorkSplitter.split('示例番剧 {tmdb-54321}', assets), isEmpty);
     });
 
     test('4B: {tmdb-N} TV folder splits detached theatrical films & clears tmdbId', () {
@@ -381,20 +261,11 @@ void main() {
         _asset('m2', 'Turn A Gundam II Moonlight Butterfly [1080p].mkv'),
       ];
 
-      final romanClusters = MultiWorkSplitter.split(
-        '倒A高达 {tmdb-19990}',
-        romanAssets,
-      );
+      final romanClusters = MultiWorkSplitter.split('倒A高达 {tmdb-19990}', romanAssets);
       expect(romanClusters, hasLength(3));
-      final tvCluster = romanClusters.singleWhere(
-        (c) => c.assignments.any((a) => a.assetId == 'tv1'),
-      );
-      final m1Cluster = romanClusters.singleWhere(
-        (c) => c.assignments.any((a) => a.assetId == 'm1'),
-      );
-      final m2Cluster = romanClusters.singleWhere(
-        (c) => c.assignments.any((a) => a.assetId == 'm2'),
-      );
+      final tvCluster = romanClusters.singleWhere((c) => c.assignments.any((a) => a.assetId == 'tv1'));
+      final m1Cluster = romanClusters.singleWhere((c) => c.assignments.any((a) => a.assetId == 'm1'));
+      final m2Cluster = romanClusters.singleWhere((c) => c.assignments.any((a) => a.assetId == 'm2'));
       expect(tvCluster.inventory.tmdbId, 19990);
       expect(m1Cluster.inventory.tmdbId, isNull);
       expect(m2Cluster.inventory.tmdbId, isNull);
@@ -409,14 +280,9 @@ void main() {
         _asset('mv1', 'Movies/Blue.Horizon.Movie.1.2017.1080p.mkv'),
         _asset('mv2', 'Movies/Blue.Horizon.Movie.2.2018.1080p.mkv'),
       ];
-      final datedClusters = MultiWorkSplitter.split(
-        '蔚蓝地平线 {tmdb-77889}',
-        datedMovieAssets,
-      );
+      final datedClusters = MultiWorkSplitter.split('蔚蓝地平线 {tmdb-77889}', datedMovieAssets);
       expect(datedClusters, hasLength(3));
-      final mainTv = datedClusters.singleWhere(
-        (c) => c.assignments.any((a) => a.assetId == 'tv1'),
-      );
+      final mainTv = datedClusters.singleWhere((c) => c.assignments.any((a) => a.assetId == 'tv1'));
       expect(mainTv.inventory.tmdbId, 77889);
       for (final m in datedClusters.where((c) => c != mainTv)) {
         expect(m.inventory.tmdbId, isNull);
@@ -446,10 +312,7 @@ void main() {
       expect(byAsset['mex1']!.slug, byAsset['ex1']!.slug);
       expect(byAsset['mex2']!.slug, byAsset['ex1']!.slug);
       expect(byAsset['ex1']!.inventory.season, 0);
-      final exEps = byAsset['ex1']!.assignments
-          .where((a) => a.category == 'main')
-          .map((a) => a.episode)
-          .toList()
+      final exEps = byAsset['ex1']!.assignments.where((a) => a.category == 'main').map((a) => a.episode).toList()
         ..sort();
       expect(exEps, [1, 2]);
       expect(byAsset['mv']!.inventory.movieMarker, isTrue);
@@ -475,20 +338,14 @@ void main() {
         expect(c.inventory.season, 0);
         expect(c.assignments, hasLength(1));
       }
-      expect(
-        clusters.map((c) => c.inventory.titleHints.join(' ')).join('|'),
-        allOf(contains('ONE'), contains('TWO')),
-      );
+      expect(clusters.map((c) => c.inventory.titleHints.join(' ')).join('|'), allOf(contains('ONE'), contains('TWO')));
 
       // 带季度标记的替代篇必须维持整体合并（禁止错误拆分成多部 OVA）。
       final seasonalAssets = [
         _asset('s1', '[Group] Horizon Alternative Season 1 - 01.mkv'),
         _asset('s2', '[Group] Horizon Alternative Season 1 - 02.mkv'),
       ];
-      expect(
-        MultiWorkSplitter.split('地平线 Alternative', seasonalAssets),
-        isEmpty,
-      );
+      expect(MultiWorkSplitter.split('地平线 Alternative', seasonalAssets), isEmpty);
     });
 
     test('13A: splits #00 OVA with explicit subtitle while keeping plain #00 unified', () {
@@ -502,12 +359,8 @@ void main() {
       final clusters = MultiWorkSplitter.split('绯红骑士 {tmdb-99112}', ovaAssets);
       expect(clusters, hasLength(2));
 
-      final ep0Cluster = clusters.singleWhere(
-        (c) => c.assignments.any((a) => a.assetId == 'ep0'),
-      );
-      final tvCluster = clusters.singleWhere(
-        (c) => c.assignments.any((a) => a.assetId == 'ep1'),
-      );
+      final ep0Cluster = clusters.singleWhere((c) => c.assignments.any((a) => a.assetId == 'ep0'));
+      final tvCluster = clusters.singleWhere((c) => c.assignments.any((a) => a.assetId == 'ep1'));
       expect(ep0Cluster.inventory.season, 0);
       expect(ep0Cluster.inventory.tmdbId, isNull);
       expect(tvCluster.inventory.tmdbId, 99112);
@@ -515,18 +368,9 @@ void main() {
 
       // 无副标题的普通 `#00` 章节不得触发作品拆分。
       final plainAssets = [
-        _asset(
-          'p0',
-          '[AI-Raws] NIGHT HEAD 2041 #00 (BD HEVC 1920x1080 FLAC)[AFC9B2CA].mkv',
-        ),
-        _asset(
-          'p1',
-          '[AI-Raws] NIGHT HEAD 2041 #01 (BD HEVC 1920x1080 FLAC)[11112222].mkv',
-        ),
-        _asset(
-          'p2',
-          '[AI-Raws] NIGHT HEAD 2041 #02 (BD HEVC 1920x1080 FLAC)[33334444].mkv',
-        ),
+        _asset('p0', '[AI-Raws] NIGHT HEAD 2041 #00 (BD HEVC 1920x1080 FLAC)[AFC9B2CA].mkv'),
+        _asset('p1', '[AI-Raws] NIGHT HEAD 2041 #01 (BD HEVC 1920x1080 FLAC)[11112222].mkv'),
+        _asset('p2', '[AI-Raws] NIGHT HEAD 2041 #02 (BD HEVC 1920x1080 FLAC)[33334444].mkv'),
       ];
       expect(MultiWorkSplitter.split('NIGHT HEAD 2041', plainAssets), isEmpty);
     });
@@ -554,22 +398,11 @@ void main() {
         _asset('e2', 'Quest Series - 02 決戦編.mkv'),
         _asset('e3', 'Quest Series - 03 覚醒編.mkv'),
       ];
-      expect(
-        MultiWorkSplitter.split('冒险物语', singleSeriesWithEpSubtitles),
-        isEmpty,
-      );
+      expect(MultiWorkSplitter.split('冒险物语', singleSeriesWithEpSubtitles), isEmpty);
 
       // Normal words like "Two" or "新章" are not hardcoded to season 2.
-      expect(
-        DirectoryAnalyzer.splitSeasonSuffix('Sample Story Two', isSeries: true)
-            .season,
-        isNull,
-      );
-      expect(
-        DirectoryAnalyzer.splitSeasonSuffix('Sample Story 新章', isSeries: true)
-            .season,
-        isNull,
-      );
+      expect(DirectoryAnalyzer.splitSeasonSuffix('Sample Story Two', isSeries: true).season, isNull);
+      expect(DirectoryAnalyzer.splitSeasonSuffix('Sample Story 新章', isSeries: true).season, isNull);
     });
   });
 }

@@ -10,12 +10,8 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
 /// 模拟 HTTP 请求处理器签名。
-typedef HttpResponseFactory = FutureOr<http.Response> Function(
-  String method,
-  Uri uri,
-  Map<String, String> headers,
-  Object? body,
-);
+typedef HttpResponseFactory =
+    FutureOr<http.Response> Function(String method, Uri uri, Map<String, String> headers, Object? body);
 
 /// 可编排延迟、状态码与异常的测试用歌词网络传输替身。
 class FakeLyricHttpTransport implements LyricHttpTransport {
@@ -28,15 +24,10 @@ class FakeLyricHttpTransport implements LyricHttpTransport {
   final List<Uri> requestedUris = <Uri>[];
 
   /// 记录收到的请求方法与地址。
-  final List<({String method, Uri uri, Object? body})> requests =
-      <({String method, Uri uri, Object? body})>[];
+  final List<({String method, Uri uri, Object? body})> requests = <({String method, Uri uri, Object? body})>[];
 
   @override
-  Future<http.Response> get(
-    Uri uri, {
-    Map<String, String> headers = const {},
-    required Duration timeout,
-  }) async {
+  Future<http.Response> get(Uri uri, {Map<String, String> headers = const {}, required Duration timeout}) async {
     requestedUris.add(uri);
     requests.add((method: 'GET', uri: uri, body: null));
     return Future.value(_handler('GET', uri, headers, null)).timeout(timeout);
@@ -60,18 +51,11 @@ class FakeLyricHttpTransport implements LyricHttpTransport {
     int statusCode = 200,
     Map<String, String> headers = const {'content-type': 'application/json; charset=utf-8'},
   }) {
-    return http.Response.bytes(
-      utf8.encode(body),
-      statusCode,
-      headers: headers,
-    );
+    return http.Response.bytes(utf8.encode(body), statusCode, headers: headers);
   }
 
   /// 构建指定 JSON 字典响应。
-  static http.Response jsonResponse(
-    Object payload, {
-    int statusCode = 200,
-  }) {
+  static http.Response jsonResponse(Object payload, {int statusCode = 200}) {
     return utf8Response(jsonEncode(payload), statusCode: statusCode);
   }
 }
@@ -194,16 +178,10 @@ class FakeKonataHttpClient implements KonataHttpClientPort {
     requestedUris.add(primaryUri);
     final handler = _handler;
     if (handler == null) {
-      return KonataHttpResponse(
-        statusCode: 404,
-        headers: const <String, String>{},
-        bodyBytes: Uint8List(0),
-      );
+      return KonataHttpResponse(statusCode: 404, headers: const <String, String>{}, bodyBytes: Uint8List(0));
     }
     final respFuture = Future.value(handler(method, primaryUri, headers, body));
-    final resp = timeoutOverride == null
-        ? await respFuture
-        : await respFuture.timeout(timeoutOverride);
+    final resp = timeoutOverride == null ? await respFuture : await respFuture.timeout(timeoutOverride);
     return KonataHttpResponse(
       statusCode: resp.statusCode,
       headers: resp.headers,
@@ -216,10 +194,7 @@ class FakeKonataHttpClient implements KonataHttpClientPort {
 /// 可控流式歌词候选源替身（用于精确模拟延迟到达、源异常与并发竞速）。
 class FakeLyricCandidateSource implements LyricCandidateSource {
   /// 构造可控流式歌词候选源。
-  FakeLyricCandidateSource({
-    required this.label,
-    required this.streamBuilder,
-  });
+  FakeLyricCandidateSource({required this.label, required this.streamBuilder});
 
   @override
   final String label;
@@ -269,12 +244,7 @@ Widget wrapLyricsTestApp({
     ),
   );
   if (dependencies != null) {
-    app = ProviderScope(
-      overrides: [
-        featureLyricsDependenciesProvider.overrideWithValue(dependencies),
-      ],
-      child: app,
-    );
+    app = ProviderScope(overrides: [featureLyricsDependenciesProvider.overrideWithValue(dependencies)], child: app);
   }
   return app;
 }

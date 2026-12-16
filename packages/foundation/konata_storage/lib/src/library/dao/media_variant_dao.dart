@@ -131,72 +131,13 @@ final class MediaVariantDao {
 
   /// 在事务内写入一条物理版本记录。
   void upsertInTx(SqliteTransaction tx, MediaVariantRecord record) {
-    tx.execute(_upsertSql, _parameters(record), _tables);
+    tx.execute(MediaVariantsSchema.upsertSql, _parameters(record), _tables);
   }
 
   /// 在已有事务内按顺序写入物理版本，相同主键沿用单条写入的覆盖规则。
-  void upsertBatchInTx(
-    SqliteTransaction tx,
-    Iterable<MediaVariantRecord> records,
-  ) {
-    tx.executeBatch(_upsertSql, records.map(_parameters), _tables);
+  void upsertBatchInTx(SqliteTransaction tx, Iterable<MediaVariantRecord> records) {
+    tx.executeBatch(MediaVariantsSchema.upsertSql, records.map(_parameters), _tables);
   }
-
-  static const _upsertSql =
-      '''
-INSERT INTO ${MediaVariantsSchema.table} (
-  ${MediaVariantsSchema.colId},
-  ${MediaVariantsSchema.colCanonicalKey},
-  ${MediaVariantsSchema.colWorkId},
-  ${MediaVariantsSchema.colEpisodeId},
-  ${MediaVariantsSchema.colSourceId},
-  ${MediaVariantsSchema.colRelativePath},
-  ${MediaVariantsSchema.colRemoteFileId},
-  ${MediaVariantsSchema.colFileName},
-  ${MediaVariantsSchema.colFileSize},
-  ${MediaVariantsSchema.colAssetKind},
-  ${MediaVariantsSchema.colReleaseGroup},
-  ${MediaVariantsSchema.colSubtitleGroup},
-  ${MediaVariantsSchema.colVideoCodec},
-  ${MediaVariantsSchema.colBitDepth},
-  ${MediaVariantsSchema.colResolution},
-  ${MediaVariantsSchema.colAudioCodec},
-  ${MediaVariantsSchema.colExternalSubtitlesJson},
-  ${MediaVariantsSchema.colMappingLocked},
-  ${MediaVariantsSchema.colWorkLocked},
-  ${MediaVariantsSchema.colAssetScope},
-  ${MediaVariantsSchema.colScopeLocked},
-  ${MediaVariantsSchema.colUpdatedAtMs},
-  ${MediaVariantsSchema.colSourceDeviceId},
-  ${MediaVariantsSchema.colDeletedAtMs}
-) VALUES (
-  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-)
-ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
-  ${MediaVariantsSchema.colCanonicalKey} = excluded.${MediaVariantsSchema.colCanonicalKey},
-  ${MediaVariantsSchema.colWorkId} = excluded.${MediaVariantsSchema.colWorkId},
-  ${MediaVariantsSchema.colEpisodeId} = excluded.${MediaVariantsSchema.colEpisodeId},
-  ${MediaVariantsSchema.colSourceId} = excluded.${MediaVariantsSchema.colSourceId},
-  ${MediaVariantsSchema.colRelativePath} = excluded.${MediaVariantsSchema.colRelativePath},
-  ${MediaVariantsSchema.colRemoteFileId} = excluded.${MediaVariantsSchema.colRemoteFileId},
-  ${MediaVariantsSchema.colFileName} = excluded.${MediaVariantsSchema.colFileName},
-  ${MediaVariantsSchema.colFileSize} = excluded.${MediaVariantsSchema.colFileSize},
-  ${MediaVariantsSchema.colAssetKind} = excluded.${MediaVariantsSchema.colAssetKind},
-  ${MediaVariantsSchema.colReleaseGroup} = excluded.${MediaVariantsSchema.colReleaseGroup},
-  ${MediaVariantsSchema.colSubtitleGroup} = excluded.${MediaVariantsSchema.colSubtitleGroup},
-  ${MediaVariantsSchema.colVideoCodec} = excluded.${MediaVariantsSchema.colVideoCodec},
-  ${MediaVariantsSchema.colBitDepth} = excluded.${MediaVariantsSchema.colBitDepth},
-  ${MediaVariantsSchema.colResolution} = excluded.${MediaVariantsSchema.colResolution},
-  ${MediaVariantsSchema.colAudioCodec} = excluded.${MediaVariantsSchema.colAudioCodec},
-  ${MediaVariantsSchema.colExternalSubtitlesJson} = excluded.${MediaVariantsSchema.colExternalSubtitlesJson},
-  ${MediaVariantsSchema.colMappingLocked} = excluded.${MediaVariantsSchema.colMappingLocked},
-  ${MediaVariantsSchema.colWorkLocked} = excluded.${MediaVariantsSchema.colWorkLocked},
-  ${MediaVariantsSchema.colAssetScope} = excluded.${MediaVariantsSchema.colAssetScope},
-  ${MediaVariantsSchema.colScopeLocked} = excluded.${MediaVariantsSchema.colScopeLocked},
-  ${MediaVariantsSchema.colUpdatedAtMs} = excluded.${MediaVariantsSchema.colUpdatedAtMs},
-  ${MediaVariantsSchema.colSourceDeviceId} = excluded.${MediaVariantsSchema.colSourceDeviceId},
-  ${MediaVariantsSchema.colDeletedAtMs} = excluded.${MediaVariantsSchema.colDeletedAtMs};
-''';
 
   static List<Object?> _parameters(MediaVariantRecord record) => <Object?>[
     record.id.value,
@@ -227,9 +168,7 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
 
   /// 按主键查询单条物理版本记录。
   MediaVariantRecord? findById(VariantId id, {bool includeDeleted = false}) {
-    final deletedClause = includeDeleted
-        ? ''
-        : ' AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL';
+    final deletedClause = includeDeleted ? '' : ' AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL';
     final rs = _engine.select(
       'SELECT * FROM ${MediaVariantsSchema.table} '
       'WHERE ${MediaVariantsSchema.colId} = ?$deletedClause LIMIT 1;',
@@ -240,28 +179,21 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
   }
 
   /// 按主键批量查询物理版本，默认跳过软删除记录。
-  Map<VariantId, MediaVariantRecord> findByIds(
-    Iterable<VariantId> ids, {
-    bool includeDeleted = false,
-  }) => SqlIdBatch.findByIds<VariantId, MediaVariantRecord>(
-    _engine,
-    ids.map((id) => id.value),
-    table: MediaVariantsSchema.table,
-    idColumn: MediaVariantsSchema.colId,
-    deletedColumn: MediaVariantsSchema.colDeletedAtMs,
-    includeDeleted: includeDeleted,
-    decodeRows: _decodeRows,
-    key: (record) => record.id,
-  );
+  Map<VariantId, MediaVariantRecord> findByIds(Iterable<VariantId> ids, {bool includeDeleted = false}) =>
+      SqlIdBatch.findByIds<VariantId, MediaVariantRecord>(
+        _engine,
+        ids.map((id) => id.value),
+        table: MediaVariantsSchema.table,
+        idColumn: MediaVariantsSchema.colId,
+        deletedColumn: MediaVariantsSchema.colDeletedAtMs,
+        includeDeleted: includeDeleted,
+        decodeRows: _decodeRows,
+        key: (record) => record.id,
+      );
 
   /// 查询指定媒体源下的全部物理版本记录。
-  List<MediaVariantRecord> listBySource(
-    SourceId sourceId, {
-    bool includeDeleted = false,
-  }) {
-    final deletedClause = includeDeleted
-        ? ''
-        : ' AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL';
+  List<MediaVariantRecord> listBySource(SourceId sourceId, {bool includeDeleted = false}) {
+    final deletedClause = includeDeleted ? '' : ' AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL';
     final rs = _engine.select(
       'SELECT * FROM ${MediaVariantsSchema.table} '
       'WHERE ${MediaVariantsSchema.colSourceId} = ?$deletedClause '
@@ -273,9 +205,7 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
 
   /// 查询全库全部有效物理版本记录。
   List<MediaVariantRecord> listAll({bool includeDeleted = false}) {
-    final whereClause = includeDeleted
-        ? ''
-        : 'WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL ';
+    final whereClause = includeDeleted ? '' : 'WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL ';
     final rs = _engine.select(
       'SELECT * FROM ${MediaVariantsSchema.table} '
       '${whereClause}ORDER BY ${MediaVariantsSchema.colWorkId} ASC, '
@@ -285,37 +215,20 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
   }
 
   /// 仅查询指定类别的标识与相对路径，不解析字幕和编码信息。
-  Map<VariantId, String> listPathsByAssetKind(
-    AssetKind kind, {
-    bool includeDeleted = false,
-  }) {
-    final deletedClause = includeDeleted
-        ? ''
-        : ' AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL';
+  Map<VariantId, String> listPathsByAssetKind(AssetKind kind, {bool includeDeleted = false}) {
+    final deletedClause = includeDeleted ? '' : ' AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL';
     final rows = _engine.select(
       'SELECT ${MediaVariantsSchema.colId}, ${MediaVariantsSchema.colRelativePath} '
       'FROM ${MediaVariantsSchema.table} '
       'WHERE ${MediaVariantsSchema.colAssetKind} = ?$deletedClause;',
       [kind.name],
     );
-    return {
-      for (final row in rows.rows)
-        VariantId.trusted(row[0] as String): row[1] as String,
-    };
+    return {for (final row in rows.rows) VariantId.trusted(row[0] as String): row[1] as String};
   }
 
   /// 按需限定资产分类，保留路径和主键顺序以便稳定选择默认版本。
-  List<MediaVariantRecord> listByWork(
-    WorkId workId, {
-    bool includeDeleted = false,
-    AssetKind? assetKind,
-  }) {
-    return _queryByWork(
-      _engine.selectRepeated,
-      workId,
-      includeDeleted: includeDeleted,
-      assetKind: assetKind,
-    );
+  List<MediaVariantRecord> listByWork(WorkId workId, {bool includeDeleted = false, AssetKind? assetKind}) {
+    return _queryByWork(_engine.selectRepeated, workId, includeDeleted: includeDeleted, assetKind: assetKind);
   }
 
   /// 判定详情标签可见性。当前作品的有效扫图优先，其余只看其他季度的共享扫图。
@@ -330,9 +243,7 @@ ON CONFLICT(${MediaVariantsSchema.colId}) DO UPDATE SET
   }
 
   // 未知媒体类型与作品解码一样按空值比较。空季号可以相同，缺少条目编号不能判为同季。
-  static final _knownTypes = [
-    for (var i = 0; i < TmdbMediaType.values.length; i++) '?${i + 4}',
-  ].join(',');
+  static final _knownTypes = [for (var i = 0; i < TmdbMediaType.values.length; i++) '?${i + 4}'].join(',');
 
   // 共享分支单独按主键定位当前作品，避免将系列成员子查询与每个版本行关联。
   static final _visibleScansSql =
@@ -380,31 +291,17 @@ WHERE w.${WorksSchema.colId} = ?1 AND w.${WorksSchema.colDeletedAtMs} IS NULL;
     Iterable<WorkId> ids, {
     WorkId? includeExclusiveFor,
   }) sync* {
-    for (final batch in _scanBatches(
-      ids,
-      includeExclusiveFor,
-      _ScanProjection.paths,
-    )) {
+    for (final batch in _scanBatches(ids, includeExclusiveFor, _ScanProjection.paths)) {
       for (final row in batch.rows) {
-        yield (
-          sourceId: SourceId.trusted(row[0] as String),
-          relativePath: row[1] as String,
-        );
+        yield (sourceId: SourceId.trusted(row[0] as String), relativePath: row[1] as String);
       }
     }
   }
 
   /// 按归属分组，每组保留单作品查询的版本顺序，系列成员优先级由调用方决定。
-  Map<WorkId, List<MediaVariantRecord>> scansByWork(
-    Iterable<WorkId> ids, {
-    WorkId? includeExclusiveFor,
-  }) {
+  Map<WorkId, List<MediaVariantRecord>> scansByWork(Iterable<WorkId> ids, {WorkId? includeExclusiveFor}) {
     final result = <WorkId, List<MediaVariantRecord>>{};
-    for (final batch in _scanBatches(
-      ids,
-      includeExclusiveFor,
-      _ScanProjection.records,
-    )) {
+    for (final batch in _scanBatches(ids, includeExclusiveFor, _ScanProjection.records)) {
       for (final record in _decodeRows(batch)) {
         (result[record.workId] ??= []).add(record);
       }
@@ -427,8 +324,7 @@ WHERE w.${WorksSchema.colId} = ?1 AND w.${WorksSchema.colDeletedAtMs} IS NULL;
     final suffix = switch (projection) {
       _ScanProjection.exists => ' LIMIT 1',
       _ScanProjection.paths => '',
-      _ScanProjection.records =>
-        ' ORDER BY $owner, $path, ${MediaVariantsSchema.colId}',
+      _ScanProjection.records => ' ORDER BY $owner, $path, ${MediaVariantsSchema.colId}',
     };
     for (final batch in SqlIdBatch.split(ids.map((id) => id.value))) {
       final own = includeExclusiveFor == null ? '' : ' OR $owner = ?';
@@ -450,23 +346,15 @@ WHERE w.${WorksSchema.colId} = ?1 AND w.${WorksSchema.colDeletedAtMs} IS NULL;
   }
 
   /// 响应式监听指定作品的物理版本列表变化。
-  Stream<List<MediaVariantRecord>> watchByWork(
-    WorkId workId, {
-    bool includeDeleted = false,
-  }) {
+  Stream<List<MediaVariantRecord>> watchByWork(WorkId workId, {bool includeDeleted = false}) {
     return _engine.watchQuery<List<MediaVariantRecord>>(
       tables: _tables,
-      query: (db) =>
-          _queryByWork(db.select, workId, includeDeleted: includeDeleted),
+      query: (db) => _queryByWork(db.select, workId, includeDeleted: includeDeleted),
     );
   }
 
   /// 软删除物理版本记录（绝不触碰用户物理媒体文件）。
-  void softDelete(
-    VariantId id, {
-    required int deletedAtMs,
-    String sourceDeviceId = '',
-  }) {
+  void softDelete(VariantId id, {required int deletedAtMs, String sourceDeviceId = ''}) {
     _engine.runTransaction((tx) {
       tx.execute(
         '''
@@ -488,9 +376,7 @@ WHERE ${MediaVariantsSchema.colId} = ?;
     required bool includeDeleted,
     AssetKind? assetKind,
   }) {
-    final deletedClause = includeDeleted
-        ? ''
-        : ' AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL';
+    final deletedClause = includeDeleted ? '' : ' AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL';
     // 未知枚举与完整记录解码保持一致，仍按视频处理。
     const kind = MediaVariantsSchema.colAssetKind;
     final kindClause = switch (assetKind) {
@@ -535,17 +421,13 @@ WHERE ${MediaVariantsSchema.colId} = ?;
     final bitDepth = columns.indexOf(MediaVariantsSchema.colBitDepth);
     final resolution = columns.indexOf(MediaVariantsSchema.colResolution);
     final audioCodec = columns.indexOf(MediaVariantsSchema.colAudioCodec);
-    final externalSubtitlesJson = columns.indexOf(
-      MediaVariantsSchema.colExternalSubtitlesJson,
-    );
+    final externalSubtitlesJson = columns.indexOf(MediaVariantsSchema.colExternalSubtitlesJson);
     final mappingLocked = columns.indexOf(MediaVariantsSchema.colMappingLocked);
     final workLocked = columns.indexOf(MediaVariantsSchema.colWorkLocked);
     final assetScope = columns.indexOf(MediaVariantsSchema.colAssetScope);
     final scopeLocked = columns.indexOf(MediaVariantsSchema.colScopeLocked);
     final updatedAtMs = columns.indexOf(MediaVariantsSchema.colUpdatedAtMs);
-    final sourceDeviceId = columns.indexOf(
-      MediaVariantsSchema.colSourceDeviceId,
-    );
+    final sourceDeviceId = columns.indexOf(MediaVariantsSchema.colSourceDeviceId);
     final deletedAtMs = columns.indexOf(MediaVariantsSchema.colDeletedAtMs);
     return rows.rows.map((row) {
       final rawEpId = row[episodeId] as String?;
@@ -553,28 +435,20 @@ WHERE ${MediaVariantsSchema.colId} = ?;
         id: VariantId.trusted(row[id] as String),
         canonicalKey: row[canonicalKey] as String?,
         workId: WorkId.trusted(row[workId] as String),
-        episodeId: rawEpId == null || rawEpId.isEmpty
-            ? null
-            : EpisodeId.trusted(rawEpId),
+        episodeId: rawEpId == null || rawEpId.isEmpty ? null : EpisodeId.trusted(rawEpId),
         sourceId: SourceId.trusted(row[sourceId] as String),
         relativePath: row[relativePath] as String,
         remoteFileId: row[remoteFileId] as String?,
         fileName: row[fileName] as String,
         fileSize: row[fileSize] as int? ?? 0,
-        assetKind: SqliteRowCodec.decodeEnum(
-          AssetKind.values,
-          row[assetKind],
-          AssetKind.video,
-        ),
+        assetKind: SqliteRowCodec.decodeEnum(AssetKind.values, row[assetKind], AssetKind.video),
         releaseGroup: row[releaseGroup] as String?,
         subtitleGroup: row[subtitleGroup] as String?,
         videoCodec: row[videoCodec] as String?,
         bitDepth: row[bitDepth] as String?,
         resolution: row[resolution] as String?,
         audioCodec: row[audioCodec] as String?,
-        externalSubtitles: SqliteRowCodec.decodeStringList(
-          row[externalSubtitlesJson],
-        ),
+        externalSubtitles: SqliteRowCodec.decodeStringList(row[externalSubtitlesJson]),
         mappingLocked: SqliteRowCodec.decodeBool(row[mappingLocked]),
         workLocked: SqliteRowCodec.decodeBool(row[workLocked]),
         assetScope: SqliteRowCodec.decodeEnum(

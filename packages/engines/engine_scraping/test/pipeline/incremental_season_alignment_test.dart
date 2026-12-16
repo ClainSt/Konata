@@ -16,14 +16,7 @@ const _work = Work(
 );
 Future<StorageScrapeRepository> _setup(Work work) async {
   final repo = openTestScrapeDatabase().repository;
-  await repo.upsertMediaSource(
-    const MediaSource(
-      id: 's',
-      label: '模拟',
-      kind: MediaSourceKind.local,
-      location: 'D:/模拟',
-    ),
-  );
+  await repo.upsertMediaSource(const MediaSource(id: 's', label: '模拟', kind: MediaSourceKind.local, location: 'D:/模拟'));
   await repo.upsertWork(work);
   return repo;
 }
@@ -40,11 +33,7 @@ Future<List<String>> _sync(
 }) async {
   final paths = <String>[];
   final client = KonataHttpClient(
-    config: const KonataNetworkConfig(
-      credential: 'fixture',
-      tmdbBackupApiBase: '',
-      bangumiBackupApiBase: '',
-    ),
+    config: const KonataNetworkConfig(credential: 'fixture', tmdbBackupApiBase: '', bangumiBackupApiBase: ''),
     scheduler: PriorityHttpScheduler(maxRetries: 0),
     httpClient: MockClient((request) async {
       final path = request.url.path;
@@ -56,12 +45,7 @@ Future<List<String>> _sync(
           'name': '示例',
           'seasons': [
             if (!noSummary) ...[
-              if (firstCount >= 0)
-                {
-                  'season_number': 1,
-                  'episode_count': firstCount,
-                  'name': '第一季',
-                },
+              if (firstCount >= 0) {'season_number': 1, 'episode_count': firstCount, 'name': '第一季'},
               {'season_number': 2, 'episode_count': 12, 'name': '第二季'},
             ],
           ],
@@ -111,10 +95,7 @@ Future<List<String>> _sync(
           ),
       ],
     );
-    await worker.syncMatchedWorkEpisodesOnly(
-      work: work,
-      folder: folders.single,
-    );
+    await worker.syncMatchedWorkEpisodesOnly(work: work, folder: folders.single);
   } finally {
     client.close();
   }
@@ -133,11 +114,7 @@ void main() {
         final gateway = ControlledScanGateway()..entered.complete('');
         gateway.again = (dir) async => [
           if (dir.isEmpty)
-            const RemoteEntry(
-              name: '示例 S2',
-              relativePath: '示例 S2',
-              isDirectory: true,
-            )
+            const RemoteEntry(name: '示例 S2', relativePath: '示例 S2', isDirectory: true)
           else
             for (final i in [13, 14])
               RemoteEntry(
@@ -149,10 +126,7 @@ void main() {
               ),
         ];
         final client = KonataHttpClient(
-          config: const KonataNetworkConfig(
-            credential: 'fixture',
-            tmdbBackupApiBase: '',
-          ),
+          config: const KonataNetworkConfig(credential: 'fixture', tmdbBackupApiBase: ''),
           scheduler: PriorityHttpScheduler(maxRetries: 0),
           httpClient: MockClient((_) async => jsonResponse({})),
         );
@@ -163,18 +137,10 @@ void main() {
             gatewayBuilder: (_) async => gateway,
             computeWorker: const ScrapeComputeWorker(useIsolate: false),
           );
-          final result = await pipeline.scanAndScrapeSource(
-            media,
-            scanRootsOverride: scoped ? ['示例 S2'] : [],
-          );
+          final result = await pipeline.scanAndScrapeSource(media, scanRootsOverride: scoped ? ['示例 S2'] : []);
           expect(result.phase, ScrapePhase.completed);
           expect((await repo.getVariantsByWork('w')), hasLength(2));
-          expect(
-            (await repo.getEpisodesByWork(
-              'w',
-            )).any((ep) => ep.hasSameScrapeState(prior)),
-            isTrue,
-          );
+          expect((await repo.getEpisodesByWork('w')).any((ep) => ep.hasSameScrapeState(prior)), isTrue);
           expect((await repo.findWorkById('w'))!.isManualLocked, manual);
         } finally {
           client.close();
@@ -182,13 +148,7 @@ void main() {
       });
     }
   }
-  for (final mode in [
-    '缺少第一季',
-    '第一季集数为零',
-    '重新确认总集数',
-    '目录仍按第一季命名',
-    '目录仍按第一季命名时断网',
-  ]) {
+  for (final mode in ['缺少第一季', '第一季集数为零', '重新确认总集数', '目录仍按第一季命名', '目录仍按第一季命名时断网']) {
     test('季表内容变化时保护已识别的绝对集号 $mode', () async {
       final auto = mode.startsWith('目录');
       final work = auto ? _work.copyWith(matchedSeason: 1) : _work;
@@ -220,18 +180,7 @@ void main() {
       if (auto) expect(calls, isEmpty);
     });
   }
-  for (final mode in [
-    '单集',
-    '合并集',
-    '两集',
-    '暂时断网',
-    '新集加入',
-    '新集加入时缺季表',
-    '新集加入时断网',
-    '替换文件',
-    '改远端标识',
-    '缺少正式标题',
-  ]) {
+  for (final mode in ['单集', '合并集', '两集', '暂时断网', '新集加入', '新集加入时缺季表', '新集加入时断网', '替换文件', '改远端标识', '缺少正式标题']) {
     test('绝对集号的增量同步 $mode', () async {
       final repo = await _setup(_work);
       final first = mode == '合并集'

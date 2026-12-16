@@ -97,18 +97,9 @@ abstract final class DiagnosticTextSanitizer {
     r'(?:(?!%26[a-z0-9_.-]+%3d)[^&\s)\x27",;}\]])+',
     caseSensitive: false,
   );
-  static final RegExp _authPattern = RegExp(
-    r'(\b(?:Bearer|Basic)[ \t]+)[A-Za-z0-9\-._~+/]+=*',
-    caseSensitive: false,
-  );
-  static final RegExp _cookiePattern = RegExp(
-    r'(\b(?:set-)?cookie[ \t]*:[ \t]*)[^\r\n]*',
-    caseSensitive: false,
-  );
-  static final RegExp _digestPattern = RegExp(
-    r'(response\s*=\s*")([^"]+)(")',
-    caseSensitive: false,
-  );
+  static final RegExp _authPattern = RegExp(r'(\b(?:Bearer|Basic)[ \t]+)[A-Za-z0-9\-._~+/]+=*', caseSensitive: false);
+  static final RegExp _cookiePattern = RegExp(r'(\b(?:set-)?cookie[ \t]*:[ \t]*)[^\r\n]*', caseSensitive: false);
+  static final RegExp _digestPattern = RegExp(r'(response\s*=\s*")([^"]+)(")', caseSensitive: false);
   static final RegExp _urlUserInfoPattern = RegExp(
     r'((?:https?|smb|socks(?:4a?|5h?)?)://[^/\s:@]*:)([^/\s@]+)(@)',
     caseSensitive: false,
@@ -117,9 +108,7 @@ abstract final class DiagnosticTextSanitizer {
     r'[A-Za-z]:[/\\]+Users[/\\]+[^\\/\r\n"\x27:<>|,;]+',
     caseSensitive: false,
   );
-  static final RegExp _unixUserHomePattern = RegExp(
-    r'/(?:Users|home)/[^/\r\n"\x27:<>|,;]+',
-  );
+  static final RegExp _unixUserHomePattern = RegExp(r'/(?:Users|home)/[^/\r\n"\x27:<>|,;]+');
   static final RegExp _keySeparators = RegExp(r'[_\-. ]');
 
   /// 清洗文本中的各类密钥、认证头、JSON 凭据与 URL 内嵌密码。
@@ -219,8 +208,7 @@ final class DiagnosticEvent {
   final List<String> appStackFrames;
 
   /// 同类故障折叠归组指纹。
-  String get faultSignature =>
-      '${subsystem.code}|$code|${source ?? 'unknown'}|${errorType ?? ''}';
+  String get faultSignature => '${subsystem.code}|$code|${source ?? 'unknown'}|${errorType ?? ''}';
 
   /// 格式化为紧凑单行日志。
   String formatCompactLine() {
@@ -414,11 +402,7 @@ final class DiagnosticFaultSummary {
 /// 导出诊断快照时由各模块动态提供的运行时状态分节。
 final class DiagnosticSnapshotSection {
   /// 创建运行态快照分节。
-  const DiagnosticSnapshotSection({
-    required this.id,
-    required this.title,
-    required this.entries,
-  });
+  const DiagnosticSnapshotSection({required this.id, required this.title, required this.entries});
 
   /// 稳定机器分节标识。
   final String id;
@@ -430,11 +414,7 @@ final class DiagnosticSnapshotSection {
   final Map<String, String> entries;
 
   /// 序列化为 JSON 对象。
-  Map<String, Object?> toJson() => <String, Object?>{
-    'id': id,
-    'title': title,
-    'entries': entries,
-  };
+  Map<String, Object?> toJson() => <String, Object?>{'id': id, 'title': title, 'entries': entries};
 }
 
 /// 诊断事件计数摘要。
@@ -461,8 +441,7 @@ final class DiagnosticSummaryCounts {
 }
 
 /// 运行时诊断快照异步贡献函数签名。
-typedef DiagnosticSnapshotContributor =
-    FutureOr<DiagnosticSnapshotSection?> Function();
+typedef DiagnosticSnapshotContributor = FutureOr<DiagnosticSnapshotSection?> Function();
 
 /// 全仓统一结构化脱敏诊断日志端口。
 ///
@@ -502,18 +481,10 @@ abstract interface class DiagnosticLogPort {
   });
 
   /// 记录轻量用户操作、路由或状态机轨迹面包屑。
-  void recordBreadcrumb({
-    required String category,
-    required String label,
-    String? source,
-    String? detail,
-  });
+  void recordBreadcrumb({required String category, required String label, String? source, String? detail});
 
   /// 注册导出时的运行时状态快照贡献者，返回注销回调。
-  void Function() registerSnapshotContributor(
-    String sectionId,
-    DiagnosticSnapshotContributor contributor,
-  );
+  void Function() registerSnapshotContributor(String sectionId, DiagnosticSnapshotContributor contributor);
 
   /// 聚合当前全部警告与异常形成故障分诊列表。
   List<DiagnosticFaultSummary> summarizeFaults();

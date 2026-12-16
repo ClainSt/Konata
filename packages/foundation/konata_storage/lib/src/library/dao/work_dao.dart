@@ -175,118 +175,44 @@ final class WorkDao {
 
   /// 在已有事务内新增或覆盖写入作品记录。
   void upsertInTx(SqliteTransaction tx, WorkRecord record) {
-    tx.execute(
-      '''
-INSERT INTO ${WorksSchema.table} (
-  ${WorksSchema.colId},
-  ${WorksSchema.colCanonicalKey},
-  ${WorksSchema.colTmdbId},
-  ${WorksSchema.colTmdbMediaType},
-  ${WorksSchema.colBangumiId},
-  ${WorksSchema.colTvdbId},
-  ${WorksSchema.colMatchedSeason},
-  ${WorksSchema.colTitle},
-  ${WorksSchema.colOriginalTitle},
-  ${WorksSchema.colYear},
-  ${WorksSchema.colOverview},
-  ${WorksSchema.colPosterRefJson},
-  ${WorksSchema.colPosterFallback},
-  ${WorksSchema.colBangumiPosterPath},
-  ${WorksSchema.colBackdropRefJson},
-  ${WorksSchema.colPortraitBackdropRefJson},
-  ${WorksSchema.colLogoRefJson},
-  ${WorksSchema.colVoteAverage},
-  ${WorksSchema.colBangumiScore},
-  ${WorksSchema.colFolderTmdbHint},
-  ${WorksSchema.colIsManualLocked},
-  ${WorksSchema.colMetadataLocked},
-  ${WorksSchema.colScrapeStatus},
-  ${WorksSchema.colReviewReason},
-  ${WorksSchema.colSeriesId},
-  ${WorksSchema.colSeriesOrder},
-  ${WorksSchema.colSeriesLabel},
-  ${WorksSchema.colSeriesLocked},
-  ${WorksSchema.colUpdatedAtMs},
-  ${WorksSchema.colSourceDeviceId},
-  ${WorksSchema.colDeletedAtMs}
-) VALUES (
-  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-)
-ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
-  ${WorksSchema.colCanonicalKey} = excluded.${WorksSchema.colCanonicalKey},
-  ${WorksSchema.colTmdbId} = excluded.${WorksSchema.colTmdbId},
-  ${WorksSchema.colTmdbMediaType} = excluded.${WorksSchema.colTmdbMediaType},
-  ${WorksSchema.colBangumiId} = excluded.${WorksSchema.colBangumiId},
-  ${WorksSchema.colTvdbId} = excluded.${WorksSchema.colTvdbId},
-  ${WorksSchema.colMatchedSeason} = excluded.${WorksSchema.colMatchedSeason},
-  ${WorksSchema.colTitle} = excluded.${WorksSchema.colTitle},
-  ${WorksSchema.colOriginalTitle} = excluded.${WorksSchema.colOriginalTitle},
-  ${WorksSchema.colYear} = excluded.${WorksSchema.colYear},
-  ${WorksSchema.colOverview} = excluded.${WorksSchema.colOverview},
-  ${WorksSchema.colPosterRefJson} = excluded.${WorksSchema.colPosterRefJson},
-  ${WorksSchema.colPosterFallback} = excluded.${WorksSchema.colPosterFallback},
-  ${WorksSchema.colBangumiPosterPath} = excluded.${WorksSchema.colBangumiPosterPath},
-  ${WorksSchema.colBackdropRefJson} = excluded.${WorksSchema.colBackdropRefJson},
-  ${WorksSchema.colPortraitBackdropRefJson} = excluded.${WorksSchema.colPortraitBackdropRefJson},
-  ${WorksSchema.colLogoRefJson} = excluded.${WorksSchema.colLogoRefJson},
-  ${WorksSchema.colVoteAverage} = excluded.${WorksSchema.colVoteAverage},
-  ${WorksSchema.colBangumiScore} = excluded.${WorksSchema.colBangumiScore},
-  ${WorksSchema.colFolderTmdbHint} = excluded.${WorksSchema.colFolderTmdbHint},
-  ${WorksSchema.colIsManualLocked} = excluded.${WorksSchema.colIsManualLocked},
-  ${WorksSchema.colMetadataLocked} = excluded.${WorksSchema.colMetadataLocked},
-  ${WorksSchema.colScrapeStatus} = excluded.${WorksSchema.colScrapeStatus},
-  ${WorksSchema.colReviewReason} = excluded.${WorksSchema.colReviewReason},
-  ${WorksSchema.colSeriesId} = excluded.${WorksSchema.colSeriesId},
-  ${WorksSchema.colSeriesOrder} = excluded.${WorksSchema.colSeriesOrder},
-  ${WorksSchema.colSeriesLabel} = excluded.${WorksSchema.colSeriesLabel},
-  ${WorksSchema.colSeriesLocked} = excluded.${WorksSchema.colSeriesLocked},
-  ${WorksSchema.colUpdatedAtMs} = excluded.${WorksSchema.colUpdatedAtMs},
-  ${WorksSchema.colSourceDeviceId} = excluded.${WorksSchema.colSourceDeviceId},
-  ${WorksSchema.colDeletedAtMs} = excluded.${WorksSchema.colDeletedAtMs};
-''',
-      <Object?>[
-        record.id.value,
-        record.canonicalKey,
-        record.tmdbId,
-        record.tmdbMediaType?.name,
-        record.bangumiId,
-        record.tvdbId,
-        record.matchedSeason,
-        record.title,
-        record.originalTitle,
-        record.year,
-        record.overview,
-        SqliteRowCodec.encodeArtworkRef(record.posterRef),
-        record.posterFallback,
-        record.bangumiPosterPath,
-        SqliteRowCodec.encodeArtworkRef(record.backdropRef),
-        SqliteRowCodec.encodeArtworkRef(record.portraitBackdropRef),
-        SqliteRowCodec.encodeArtworkRef(record.logoRef),
-        record.voteAverage,
-        record.bangumiScore,
-        record.folderTmdbHint,
-        SqliteRowCodec.encodeBool(record.isManualLocked),
-        SqliteRowCodec.encodeBool(record.metadataLocked),
-        record.scrapeStatus.name,
-        record.reviewReason,
-        record.seriesId?.value,
-        record.seriesOrder,
-        record.seriesLabel,
-        SqliteRowCodec.encodeBool(record.seriesLocked),
-        record.updatedAtMs,
-        record.sourceDeviceId,
-        record.deletedAtMs,
-      ],
-      _tables,
-    );
+    tx.execute(WorksSchema.upsertSql, <Object?>[
+      record.id.value,
+      record.canonicalKey,
+      record.tmdbId,
+      record.tmdbMediaType?.name,
+      record.bangumiId,
+      record.tvdbId,
+      record.matchedSeason,
+      record.title,
+      record.originalTitle,
+      record.year,
+      record.overview,
+      SqliteRowCodec.encodeArtworkRef(record.posterRef),
+      record.posterFallback,
+      record.bangumiPosterPath,
+      SqliteRowCodec.encodeArtworkRef(record.backdropRef),
+      SqliteRowCodec.encodeArtworkRef(record.portraitBackdropRef),
+      SqliteRowCodec.encodeArtworkRef(record.logoRef),
+      record.voteAverage,
+      record.bangumiScore,
+      record.folderTmdbHint,
+      SqliteRowCodec.encodeBool(record.isManualLocked),
+      SqliteRowCodec.encodeBool(record.metadataLocked),
+      record.scrapeStatus.name,
+      record.reviewReason,
+      record.seriesId?.value,
+      record.seriesOrder,
+      record.seriesLabel,
+      SqliteRowCodec.encodeBool(record.seriesLocked),
+      record.updatedAtMs,
+      record.sourceDeviceId,
+      record.deletedAtMs,
+    ], _tables);
   }
 
   /// 按主键查询作品（默认过滤软删除墓碑）。
   WorkRecord? findById(WorkId id, {bool includeDeleted = false}) {
-    final whereDeleted = includeDeleted
-        ? ''
-        : ' AND ${WorksSchema.colDeletedAtMs} IS NULL';
+    final whereDeleted = includeDeleted ? '' : ' AND ${WorksSchema.colDeletedAtMs} IS NULL';
     final rs = _engine.selectRepeated(
       'SELECT * FROM ${WorksSchema.table} '
       'WHERE ${WorksSchema.colId} = ?$whereDeleted LIMIT 1;',
@@ -297,28 +223,21 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
   }
 
   /// 按主键批量查询作品，默认跳过软删除记录。
-  Map<WorkId, WorkRecord> findByIds(
-    Iterable<WorkId> ids, {
-    bool includeDeleted = false,
-  }) => SqlIdBatch.findByIds<WorkId, WorkRecord>(
-    _engine,
-    ids.map((id) => id.value),
-    table: WorksSchema.table,
-    idColumn: WorksSchema.colId,
-    deletedColumn: WorksSchema.colDeletedAtMs,
-    includeDeleted: includeDeleted,
-    decodeRows: (rows) => rows.map(_mapRow),
-    key: (record) => record.id,
-  );
+  Map<WorkId, WorkRecord> findByIds(Iterable<WorkId> ids, {bool includeDeleted = false}) =>
+      SqlIdBatch.findByIds<WorkId, WorkRecord>(
+        _engine,
+        ids.map((id) => id.value),
+        table: WorksSchema.table,
+        idColumn: WorksSchema.colId,
+        deletedColumn: WorksSchema.colDeletedAtMs,
+        includeDeleted: includeDeleted,
+        decodeRows: (rows) => rows.map(_mapRow),
+        key: (record) => record.id,
+      );
 
   /// 按跨设备规范键查询作品。
-  WorkRecord? findByCanonicalKey(
-    String canonicalKey, {
-    bool includeDeleted = false,
-  }) {
-    final whereDeleted = includeDeleted
-        ? ''
-        : ' AND ${WorksSchema.colDeletedAtMs} IS NULL';
+  WorkRecord? findByCanonicalKey(String canonicalKey, {bool includeDeleted = false}) {
+    final whereDeleted = includeDeleted ? '' : ' AND ${WorksSchema.colDeletedAtMs} IS NULL';
     final rs = _engine.select(
       'SELECT * FROM ${WorksSchema.table} '
       'WHERE ${WorksSchema.colCanonicalKey} = ?$whereDeleted LIMIT 1;',
@@ -335,10 +254,7 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
 
   /// 响应式监听可见作品列表变化。
   Stream<List<WorkRecord>> watchVisible() {
-    return _engine.watchQuery<List<WorkRecord>>(
-      tables: _tables,
-      query: (db) => _queryVisible(db.select),
-    );
+    return _engine.watchQuery<List<WorkRecord>>(tables: _tables, query: (db) => _queryVisible(db.select));
   }
 
   /// 查询全部未软删除作品。
@@ -347,8 +263,7 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
   }
 
   /// 只发射作品表失效通知，无需为不消费记录的订阅者解码完整作品。
-  Stream<void> watchChanges() =>
-      _engine.watchQuery<void>(tables: _tables, query: (_) {});
+  Stream<void> watchChanges() => _engine.watchQuery<void>(tables: _tables, query: (_) {});
 
   /// 一次轻量查询提供首次入库行序和最近更新时间，不读取图像等大字段。
   List<({WorkId id, int updatedAtMs})> listOrderMetadata() {
@@ -359,10 +274,7 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
     );
     return [
       for (final row in rows)
-        (
-          id: WorkId.trusted(row[WorksSchema.colId] as String),
-          updatedAtMs: row[WorksSchema.colUpdatedAtMs] as int,
-        ),
+        (id: WorkId.trusted(row[WorksSchema.colId] as String), updatedAtMs: row[WorksSchema.colUpdatedAtMs] as int),
     ];
   }
 
@@ -373,9 +285,7 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
       'WHERE ${WorksSchema.colDeletedAtMs} IS NULL '
       'ORDER BY rowid ASC;',
     );
-    return [
-      for (final row in rows) WorkId.trusted(row[WorksSchema.colId] as String),
-    ];
+    return [for (final row in rows) WorkId.trusted(row[WorksSchema.colId] as String)];
   }
 
   /// 响应式监听全部未软删除作品。
@@ -393,10 +303,7 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
 
   /// 响应式监听待复核与未匹配作品列表变化。
   Stream<List<WorkRecord>> watchNeedsReview() {
-    return _engine.watchQuery<List<WorkRecord>>(
-      tables: _tables,
-      query: (db) => _queryNeedsReview(db.select),
-    );
+    return _engine.watchQuery<List<WorkRecord>>(tables: _tables, query: (db) => _queryNeedsReview(db.select));
   }
 
   /// 按系列编组主键查询有效成员作品（按系列顺序与标题排序）。
@@ -413,14 +320,11 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
   }
 
   /// 查询含已软删除墓碑在内的全部作品（供增量同步切片导出）。
-  List<WorkRecord> listAllWithTombstones() =>
-      listByUpdatedAt(includeDeleted: true);
+  List<WorkRecord> listAllWithTombstones() => listByUpdatedAt(includeDeleted: true);
 
   /// 按更新时间排序，默认在 SQL 层排除软删除墓碑。
   List<WorkRecord> listByUpdatedAt({bool includeDeleted = false}) {
-    final where = includeDeleted
-        ? ''
-        : 'WHERE ${WorksSchema.colDeletedAtMs} IS NULL ';
+    final where = includeDeleted ? '' : 'WHERE ${WorksSchema.colDeletedAtMs} IS NULL ';
     final rs = _engine.select(
       'SELECT * FROM ${WorksSchema.table} '
       '${where}ORDER BY ${WorksSchema.colUpdatedAtMs} DESC, ${WorksSchema.colId} ASC;',
@@ -429,11 +333,7 @@ ON CONFLICT(${WorksSchema.colId}) DO UPDATE SET
   }
 
   /// 在单一事务内移除作品及其仍属该作品的有效剧集、文件索引，保留墓碑与历史关联。
-  void softDelete(
-    WorkId id, {
-    required int deletedAtMs,
-    String sourceDeviceId = '',
-  }) {
+  void softDelete(WorkId id, {required int deletedAtMs, String sourceDeviceId = ''}) {
     _engine.runTransaction((tx) {
       tx.execute(
         '''
@@ -483,17 +383,11 @@ WHERE ${MediaVariantsSchema.colWorkId} = ? AND ${MediaVariantsSchema.colDeletedA
   /// 物理删除作品行（将触发 `episodes` 与 `media_variants` 外键级联删除）。
   void hardDelete(WorkId id) {
     _engine.runTransaction((tx) {
-      tx.execute(
-        'DELETE FROM ${WorksSchema.table} WHERE ${WorksSchema.colId} = ?;',
-        <Object?>[id.value],
-        _tables,
-      );
+      tx.execute('DELETE FROM ${WorksSchema.table} WHERE ${WorksSchema.colId} = ?;', <Object?>[id.value], _tables);
     });
   }
 
-  List<WorkRecord> _queryVisible(
-    ResultSet Function(String, [List<Object?>]) selectFn,
-  ) {
+  List<WorkRecord> _queryVisible(ResultSet Function(String, [List<Object?>]) selectFn) {
     final rs = selectFn(
       'SELECT * FROM ${WorksSchema.table} '
       'WHERE ${WorksSchema.colDeletedAtMs} IS NULL '
@@ -502,13 +396,8 @@ WHERE ${MediaVariantsSchema.colWorkId} = ? AND ${MediaVariantsSchema.colDeletedA
     return <WorkRecord>[for (final row in rs) _mapRow(row)];
   }
 
-  List<WorkRecord> _queryAll(
-    ResultSet Function(String, [List<Object?>]) selectFn, {
-    required bool includeDeleted,
-  }) {
-    final whereClause = includeDeleted
-        ? ''
-        : 'WHERE ${WorksSchema.colDeletedAtMs} IS NULL ';
+  List<WorkRecord> _queryAll(ResultSet Function(String, [List<Object?>]) selectFn, {required bool includeDeleted}) {
+    final whereClause = includeDeleted ? '' : 'WHERE ${WorksSchema.colDeletedAtMs} IS NULL ';
     final rs = selectFn(
       'SELECT * FROM ${WorksSchema.table} '
       '${whereClause}ORDER BY ${WorksSchema.colTitle} ASC, ${WorksSchema.colId} ASC;',
@@ -516,9 +405,7 @@ WHERE ${MediaVariantsSchema.colWorkId} = ? AND ${MediaVariantsSchema.colDeletedA
     return <WorkRecord>[for (final row in rs) _mapRow(row)];
   }
 
-  List<WorkRecord> _queryNeedsReview(
-    ResultSet Function(String, [List<Object?>]) selectFn,
-  ) {
+  List<WorkRecord> _queryNeedsReview(ResultSet Function(String, [List<Object?>]) selectFn) {
     final rs = selectFn(
       'SELECT * FROM ${WorksSchema.table} '
       'WHERE ${WorksSchema.colDeletedAtMs} IS NULL '
@@ -535,10 +422,7 @@ WHERE ${MediaVariantsSchema.colWorkId} = ? AND ${MediaVariantsSchema.colDeletedA
       id: WorkId.trusted(row[WorksSchema.colId] as String),
       canonicalKey: row[WorksSchema.colCanonicalKey] as String?,
       tmdbId: row[WorksSchema.colTmdbId] as int?,
-      tmdbMediaType: SqliteRowCodec.decodeNullableEnum(
-        TmdbMediaType.values,
-        row[WorksSchema.colTmdbMediaType],
-      ),
+      tmdbMediaType: SqliteRowCodec.decodeNullableEnum(TmdbMediaType.values, row[WorksSchema.colTmdbMediaType]),
       bangumiId: row[WorksSchema.colBangumiId] as int?,
       tvdbId: row[WorksSchema.colTvdbId] as int?,
       matchedSeason: row[WorksSchema.colMatchedSeason] as int?,
@@ -546,36 +430,24 @@ WHERE ${MediaVariantsSchema.colWorkId} = ? AND ${MediaVariantsSchema.colDeletedA
       originalTitle: row[WorksSchema.colOriginalTitle] as String?,
       year: row[WorksSchema.colYear] as int?,
       overview: row[WorksSchema.colOverview] as String?,
-      posterRef: SqliteRowCodec.decodeArtworkRef(
-        row[WorksSchema.colPosterRefJson],
-      ),
+      posterRef: SqliteRowCodec.decodeArtworkRef(row[WorksSchema.colPosterRefJson]),
       posterFallback: row[WorksSchema.colPosterFallback] as String?,
       bangumiPosterPath: row[WorksSchema.colBangumiPosterPath] as String?,
-      backdropRef: SqliteRowCodec.decodeArtworkRef(
-        row[WorksSchema.colBackdropRefJson],
-      ),
-      portraitBackdropRef: SqliteRowCodec.decodeArtworkRef(
-        row[WorksSchema.colPortraitBackdropRefJson],
-      ),
+      backdropRef: SqliteRowCodec.decodeArtworkRef(row[WorksSchema.colBackdropRefJson]),
+      portraitBackdropRef: SqliteRowCodec.decodeArtworkRef(row[WorksSchema.colPortraitBackdropRefJson]),
       logoRef: SqliteRowCodec.decodeArtworkRef(row[WorksSchema.colLogoRefJson]),
       voteAverage: (row[WorksSchema.colVoteAverage] as num?)?.toDouble(),
       bangumiScore: (row[WorksSchema.colBangumiScore] as num?)?.toDouble(),
       folderTmdbHint: row[WorksSchema.colFolderTmdbHint] as int?,
-      isManualLocked: SqliteRowCodec.decodeBool(
-        row[WorksSchema.colIsManualLocked],
-      ),
-      metadataLocked: SqliteRowCodec.decodeBool(
-        row[WorksSchema.colMetadataLocked],
-      ),
+      isManualLocked: SqliteRowCodec.decodeBool(row[WorksSchema.colIsManualLocked]),
+      metadataLocked: SqliteRowCodec.decodeBool(row[WorksSchema.colMetadataLocked]),
       scrapeStatus: SqliteRowCodec.decodeEnum(
         ScrapeStatus.values,
         row[WorksSchema.colScrapeStatus],
         ScrapeStatus.unmatched,
       ),
       reviewReason: row[WorksSchema.colReviewReason] as String?,
-      seriesId: rawSeriesId == null || rawSeriesId.isEmpty
-          ? null
-          : SeriesGroupId.trusted(rawSeriesId),
+      seriesId: rawSeriesId == null || rawSeriesId.isEmpty ? null : SeriesGroupId.trusted(rawSeriesId),
       seriesOrder: row[WorksSchema.colSeriesOrder] as int?,
       seriesLabel: row[WorksSchema.colSeriesLabel] as String?,
       seriesLocked: SqliteRowCodec.decodeBool(row[WorksSchema.colSeriesLocked]),

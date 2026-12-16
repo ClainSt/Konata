@@ -12,8 +12,7 @@ abstract final class FoobarBeefwebConfig {
   static const String loopbackHost = '127.0.0.1';
 
   /// 官方组件详情与下载页面地址（供用户浏览器跳转下载 `.fb2k-component`）。
-  static const String officialDownloadUrl =
-      'https://www.foobar2000.org/components/view/foo_beefweb';
+  static const String officialDownloadUrl = 'https://www.foobar2000.org/components/view/foo_beefweb';
 
   /// `Konata` 投递音频时在 `foobar2000` 中隔离维护的专属播放列表名称（防止覆盖用户默认播放列表）。
   static const String dedicatedPlaylistTitle = 'Konata';
@@ -69,8 +68,7 @@ class FoobarComponentStatusSnapshot {
 
   /// 是否已具备 `foo_beefweb` 同步能力（已连通或已安装待启动）。
   bool get isBeefwebReady =>
-      state == FoobarComponentState.connected ||
-      state == FoobarComponentState.installedPendingStart;
+      state == FoobarComponentState.connected || state == FoobarComponentState.installedPendingStart;
 }
 
 /// 外部音频接力单条逻辑曲目描述符（同时覆盖散装单曲与 `.cue` 虚拟子曲目）。

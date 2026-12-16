@@ -21,10 +21,7 @@ final class _Gateway implements MediaSourceGateway {
   }
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) => throw StateError('巡检不能读取媒体内容');
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) => throw StateError('巡检不能读取媒体内容');
 
   @override
   Future<String?> testConnection() async => null;
@@ -33,72 +30,40 @@ final class _Gateway implements MediaSourceGateway {
   Future<void> close() async {}
 }
 
-ScrapePipeline _pipeline(StorageScrapeRepository repo, _Gateway gateway) =>
-    ScrapePipeline(
-      repository: repo,
-      tmdbService: TmdbService(
-        httpClient: TmdbHttpClient(
-          config: const TmdbNetworkConfig(credential: 'fixture'),
-          scheduler: PriorityHttpScheduler(),
-          httpClient: MockClient((_) async => throw StateError('不应访问外部网络')),
-        ),
-      ),
-      gatewayBuilder: (_) async => gateway,
-      computeWorker: const ScrapeComputeWorker(useIsolate: false),
-    );
-
-Future<Map<String, Episode>> _refreshFolders(
-  List<String> folders,
-  List<String> names,
-) async {
-  final repo = openTestScrapeDatabase().repository;
-  await repo.upsertMediaSource(
-    const MediaSource(
-      id: 's',
-      kind: MediaSourceKind.local,
-      label: '模拟',
-      location: 'D:/模拟',
+ScrapePipeline _pipeline(StorageScrapeRepository repo, _Gateway gateway) => ScrapePipeline(
+  repository: repo,
+  tmdbService: TmdbService(
+    httpClient: TmdbHttpClient(
+      config: const TmdbNetworkConfig(credential: 'fixture'),
+      scheduler: PriorityHttpScheduler(),
+      httpClient: MockClient((_) async => throw StateError('不应访问外部网络')),
     ),
-  );
-  await repo.upsertWork(
-    const Work(id: 'w', title: 'Show', isManualLocked: true),
-  );
+  ),
+  gatewayBuilder: (_) async => gateway,
+  computeWorker: const ScrapeComputeWorker(useIsolate: false),
+);
+
+Future<Map<String, Episode>> _refreshFolders(List<String> folders, List<String> names) async {
+  final repo = openTestScrapeDatabase().repository;
+  await repo.upsertMediaSource(const MediaSource(id: 's', kind: MediaSourceKind.local, label: '模拟', location: 'D:/模拟'));
+  await repo.upsertWork(const Work(id: 'w', title: 'Show', isManualLocked: true));
   final gateway = _Gateway();
   for (final dir in folders) {
     final entries = gateway.files[dir] = [];
     for (final file in names) {
       final path = '$dir/$file';
-      final size = file.contains('SP') || file.contains('NC')
-          ? 23456789
-          : 600000000;
+      final size = file.contains('SP') || file.contains('NC') ? 23456789 : 600000000;
       await repo.upsertMediaVariant(
-        MediaVariant(
-          id: path,
-          workId: 'w',
-          sourceId: 's',
-          relativePath: path,
-          fileName: file,
-          fileSize: 1,
-        ),
+        MediaVariant(id: path, workId: 'w', sourceId: 's', relativePath: path, fileName: file, fileSize: 1),
       );
-      entries.add(
-        RemoteEntry(
-          name: file,
-          relativePath: path,
-          isDirectory: false,
-          size: size,
-        ),
-      );
+      entries.add(RemoteEntry(name: file, relativePath: path, isDirectory: false, size: size));
     }
   }
   final result = await _pipeline(repo, gateway).syncSingleWorkDirectory('w');
   expect(result.skippedDueToError, isFalse);
   expect(result.changed, isTrue);
   final eps = {for (final ep in await repo.getEpisodesByWork('w')) ep.id: ep};
-  return {
-    for (final f in await repo.getVariantsByWork('w'))
-      f.relativePath: eps[f.episodeId]!,
-  };
+  return {for (final f in await repo.getVariantsByWork('w')) f.relativePath: eps[f.episodeId]!};
 }
 
 void main() {
@@ -115,22 +80,14 @@ void main() {
       for (final dir in dirs) {
         final alone = await _refreshFolders([dir], files);
         for (final path in alone.keys) {
-          expect(
-            combined[path]?.hasSameScrapeState(alone[path]),
-            isTrue,
-            reason: path,
-          );
+          expect(combined[path]?.hasSameScrapeState(alone[path]), isTrue, reason: path);
         }
         expect(combined['$dir/Show - 1.mkv']!.episodeNumber, 1);
         expect(combined['$dir/Show - 2.mkv']!.episodeNumber, 2);
         expect(combined['$dir/特典 1.mkv']!.category, EpisodeCategory.extra);
       }
       final sameSeason = dirs.first.startsWith('[');
-      expect(
-        combined['${dirs.first}/Show - 1.mkv']!.id ==
-            combined['${dirs.last}/Show - 1.mkv']!.id,
-        sameSeason,
-      );
+      expect(combined['${dirs.first}/Show - 1.mkv']!.id == combined['${dirs.last}/Show - 1.mkv']!.id, sameSeason);
     });
   }
   test('多个目录合并后保留末集、半集和无字幕片头分类', () async {
@@ -158,39 +115,20 @@ void main() {
     test('单作品巡检只读取根目录散放文件及直属字幕 $mode', () async {
       final repo = openTestScrapeDatabase().repository;
       await repo.upsertMediaSource(
-        const MediaSource(
-          id: 's',
-          kind: MediaSourceKind.webdav,
-          label: '测试',
-          location: 'https://fixture.invalid/root',
-        ),
+        const MediaSource(id: 's', kind: MediaSourceKind.webdav, label: '测试', location: 'https://fixture.invalid/root'),
       );
-      await repo.upsertWork(
-        const Work(id: 'own', title: 'Show', isManualLocked: true),
-      );
+      await repo.upsertWork(const Work(id: 'own', title: 'Show', isManualLocked: true));
       final gateway = _Gateway();
-      RemoteEntry file(String path) => RemoteEntry(
-        name: path.split('/').last,
-        relativePath: path,
-        isDirectory: false,
-        size: 4096,
-      );
-      RemoteEntry dir(String path) =>
-          RemoteEntry(name: path, relativePath: path, isDirectory: true);
+      RemoteEntry file(String path) =>
+          RemoteEntry(name: path.split('/').last, relativePath: path, isDirectory: false, size: 4096);
+      RemoteEntry dir(String path) => RemoteEntry(name: path, relativePath: path, isDirectory: true);
       const name = 'Show - 01.mkv';
       const subtitle = 'Subs/Show - 01.chs.ass';
       final sub = mode == '附带字幕';
       final inner = mode == '根和子目录';
       final more = mode == '加入第二集';
       await repo.upsertMediaVariant(
-        const MediaVariant(
-          id: 'v',
-          workId: 'own',
-          sourceId: 's',
-          fileName: name,
-          relativePath: name,
-          fileSize: 4096,
-        ),
+        const MediaVariant(id: 'v', workId: 'own', sourceId: 's', fileName: name, relativePath: name, fileSize: 4096),
       );
       if (inner) {
         await repo.upsertMediaVariant(
@@ -212,40 +150,23 @@ void main() {
         for (var i = 0; i < 15; i++) dir('其他$i'),
       ];
       if (sub) {
-        gateway.files['Subs'] = [
-          file(subtitle),
-          dir('Subs/无关'),
-          file('Subs/Show - 04.mkv'),
-        ];
+        gateway.files['Subs'] = [file(subtitle), dir('Subs/无关'), file('Subs/Show - 04.mkv')];
       }
       if (inner) gateway.files['更多'] = [file('更多/Show - 03.mkv')];
       for (var i = 0; i < 15; i++) {
         if (mode == '旁支无权限') continue;
         gateway.files['其他$i'] = [if (mode == '嵌套同名') file('其他$i/$name')];
       }
-      final result = await _pipeline(
-        repo,
-        gateway,
-      ).syncSingleWorkDirectory('own');
+      final result = await _pipeline(repo, gateway).syncSingleWorkDirectory('own');
       expect(result.skippedDueToError, isFalse);
       expect(result.changed, more || sub);
       final files = await repo.getVariantsByWork('own');
       expect(
         files.map((f) => f.relativePath),
-        unorderedEquals([
-          name,
-          if (more) 'Show - 02.mkv',
-          if (inner) '更多/Show - 03.mkv',
-        ]),
+        unorderedEquals([name, if (more) 'Show - 02.mkv', if (inner) '更多/Show - 03.mkv']),
       );
-      expect(
-        files.singleWhere((v) => v.id == 'v').externalSubtitles,
-        sub ? [subtitle] : isEmpty,
-      );
-      expect(
-        gateway.roots,
-        unorderedEquals(['', if (sub) 'Subs', if (inner) '更多']),
-      );
+      expect(files.singleWhere((v) => v.id == 'v').externalSubtitles, sub ? [subtitle] : isEmpty);
+      expect(gateway.roots, unorderedEquals(['', if (sub) 'Subs', if (inner) '更多']));
     });
   }
   for (final mode in ['兄弟季', '范围外', '并发占用', '多根', '源根']) {
@@ -256,12 +177,7 @@ void main() {
       const own = WorkId.trusted('own');
       const sibling = WorkId.trusted('sibling');
       library.mediaSources.upsert(
-        const MediaSourceRecord(
-          id: source,
-          label: '测试',
-          kind: MediaSourceKind.local,
-          location: 'D:/测试',
-        ),
+        const MediaSourceRecord(id: source, label: '测试', kind: MediaSourceKind.local, location: 'D:/测试'),
       );
       library.works.upsert(const WorkRecord(id: own, title: 'Show'));
       library.works.upsert(const WorkRecord(id: sibling, title: 'Other'));
@@ -273,12 +189,8 @@ void main() {
         _ => parent,
       };
       String path(String dir, String file) => dir.isEmpty ? file : '$dir/$file';
-      RemoteEntry entry(String file) => RemoteEntry(
-        name: file.split('/').last,
-        relativePath: file,
-        isDirectory: false,
-        size: 4096,
-      );
+      RemoteEntry entry(String file) =>
+          RemoteEntry(name: file.split('/').last, relativePath: file, isDirectory: false, size: 4096);
       void save(WorkId work, String id, String file) {
         library.mediaVariants.upsert(
           MediaVariantRecord(
@@ -312,20 +224,12 @@ void main() {
         occupy();
       }
       if (mode != '兄弟季') gateway.files[folder]!.add(entry(other));
-      final result = await _pipeline(
-        repository,
-        gateway,
-      ).syncSingleWorkDirectory(own.value);
+      final result = await _pipeline(repository, gateway).syncSingleWorkDirectory(own.value);
       expect(result.changed, isFalse);
       expect(result.skippedDueToError, mode == '并发占用');
       expect(gateway.roots, unorderedEquals(gateway.files.keys));
-      expect(
-        (await repository.getVariantsByWork(own.value)).map((v) => v.id),
-        unorderedEquals(['v1', 'v2', 'v3']),
-      );
-      final protected = (await repository.getVariantsByWork(
-        sibling.value,
-      )).single;
+      expect((await repository.getVariantsByWork(own.value)).map((v) => v.id), unorderedEquals(['v1', 'v2', 'v3']));
+      final protected = (await repository.getVariantsByWork(sibling.value)).single;
       expect(protected.id, 'locked');
       expect(protected.workLocked, isTrue);
       expect(protected.mappingLocked, isTrue);
@@ -338,12 +242,7 @@ void main() {
     final gateway = _Gateway();
     final library = bundle.library;
     library.mediaSources.upsert(
-      const MediaSourceRecord(
-        id: source,
-        label: '测试',
-        kind: MediaSourceKind.local,
-        location: 'D:/测试',
-      ),
+      const MediaSourceRecord(id: source, label: '测试', kind: MediaSourceKind.local, location: 'D:/测试'),
     );
     library.engine.runTransaction((tx) {
       for (var i = 0; i < 300; i++) {
@@ -367,12 +266,7 @@ void main() {
           );
           if (i < 12) {
             (gateway.files[folder] ??= []).add(
-              RemoteEntry(
-                name: filename,
-                relativePath: path,
-                isDirectory: false,
-                size: 4096,
-              ),
+              RemoteEntry(name: filename, relativePath: path, isDirectory: false, size: 4096),
             );
           }
         }
@@ -383,10 +277,7 @@ void main() {
       gateway.roots.clear();
       final pipeline = _pipeline(repository, gateway);
       final timer = Stopwatch()..start();
-      final results = [
-        for (var i = 0; i < 12; i++)
-          await pipeline.syncSingleWorkDirectory('work-$i'),
-      ];
+      final results = [for (var i = 0; i < 12; i++) await pipeline.syncSingleWorkDirectory('work-$i')];
       if (round > 0) samples.add(timer.elapsedMicroseconds);
       expect(results.every((r) => !r.changed && !r.skippedDueToError), isTrue);
       expect(gateway.roots, [for (var i = 0; i < 12; i++) '动画/作品$i']);

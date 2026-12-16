@@ -4,9 +4,7 @@ import 'package:test/test.dart';
 void main() {
   group('BdripParser.parseFolderName', () {
     test('提取 [tmdbid=xxx] 与年份并剥离标签', () {
-      final hint = BdripParser.parseFolderName(
-        '葬送的芙莉莲 (2023) [tmdbid=209867]',
-      );
+      final hint = BdripParser.parseFolderName('葬送的芙莉莲 (2023) [tmdbid=209867]');
       expect(hint.tmdbId, 209867);
       expect(hint.tmdbMediaType, isNull);
       expect(hint.year, 2023);
@@ -19,9 +17,7 @@ void main() {
       expect(tv.tmdbMediaType, TmdbMediaType.tv);
       expect(tv.cleanTitle, 'Steins;Gate');
 
-      final movie = BdripParser.parseFolderName(
-        'Blade Runner 2049 (2017) {tmdbmovie-335984}',
-      );
+      final movie = BdripParser.parseFolderName('Blade Runner 2049 (2017) {tmdbmovie-335984}');
       expect(movie.tmdbId, 335984);
       expect(movie.tmdbMediaType, TmdbMediaType.movie);
       expect(movie.year, 2017);
@@ -31,9 +27,7 @@ void main() {
 
   group('BdripParser.parseFileName', () {
     test('保留数字番名并准确提取 VCB-Studio 压制组与编码规格', () {
-      final parsed = BdripParser.parseFileName(
-        '[VCB-Studio] 86 -Eighty Six- [01][Ma10p_1080p][x265_flac].mkv',
-      );
+      final parsed = BdripParser.parseFileName('[VCB-Studio] 86 -Eighty Six- [01][Ma10p_1080p][x265_flac].mkv');
       expect(parsed.cleanTitle, '86 -Eighty Six');
       expect(parsed.season, 1);
       expect(parsed.episode, 1);
@@ -59,9 +53,7 @@ void main() {
     });
 
     test('识别联合组与 S02E03 季集格式', () {
-      final parsed = BdripParser.parseFileName(
-        '[Moozzi2&Kamigami-Sub] Mob Psycho 100 S02E03 (2160p AV1 OPUS).mkv',
-      );
+      final parsed = BdripParser.parseFileName('[Moozzi2&Kamigami-Sub] Mob Psycho 100 S02E03 (2160p AV1 OPUS).mkv');
       expect(parsed.cleanTitle, 'Mob Psycho 100');
       expect(parsed.season, 2);
       expect(parsed.episode, 3);
@@ -73,16 +65,12 @@ void main() {
     });
 
     test('正确识别 NCOP/NCED/PV/Menu/OVA 特典分类', () {
-      final ncop = BdripParser.parseFileName(
-        '[VCB-Studio] K-ON! [NCOP1][Ma10p_1080p][x265_flac].mkv',
-      );
+      final ncop = BdripParser.parseFileName('[VCB-Studio] K-ON! [NCOP1][Ma10p_1080p][x265_flac].mkv');
       expect(ncop.category, EpisodeCategory.extra);
       expect(ncop.extraType, ExtraKind.ncop);
       expect(ncop.season, 0);
 
-      final menu = BdripParser.parseFileName(
-        '[ANK-Raws] Fate stay night [Menu02][1080p][x264_aac].mkv',
-      );
+      final menu = BdripParser.parseFileName('[ANK-Raws] Fate stay night [Menu02][1080p][x264_aac].mkv');
       expect(menu.category, EpisodeCategory.extra);
       expect(menu.extraType, ExtraKind.menu);
       expect(menu.releaseGroup, 'ANK-Raws');
@@ -112,9 +100,7 @@ void main() {
     });
 
     test('真实云盘回归：识别 YUV420P10 色深、[14(Final Act 01)] 集号、与 [180-kimimimi] 标题保护', () {
-      final yuv10 = BdripParser.parseFileName(
-        '[ANK-Raws] あっちこっち 01 (BDrip 1920x1080 HEVC-YUV420P10 FLAC).mkv',
-      );
+      final yuv10 = BdripParser.parseFileName('[ANK-Raws] あっちこっち 01 (BDrip 1920x1080 HEVC-YUV420P10 FLAC).mkv');
       expect(yuv10.bitDepth, '10bit');
       expect(yuv10.videoCodec, 'HEVC');
       expect(yuv10.episode, 1);
@@ -133,36 +119,26 @@ void main() {
       expect(kimimimi.cleanTitle, '180-kimimimi');
       expect(kimimimi.episode, 1);
 
-      final halfEp = BdripParser.parseFileName(
-        '[UHA-WINGS&VCB-Studio] EIGHTY SIX [11.5][Ma10p_1080p][x265_flac].mkv',
-      );
+      final halfEp = BdripParser.parseFileName('[UHA-WINGS&VCB-Studio] EIGHTY SIX [11.5][Ma10p_1080p][x265_flac].mkv');
       expect(halfEp.fractionalEpisode, '11.5');
       expect(halfEp.cleanTitle, 'EIGHTY SIX');
     });
 
     test('真实云盘回归：准确识别 Creditless Opening/Ending、WEB予告、Info01、IV01 与 ミュージッククリップ', () {
       expect(
-        BdripParser.parseFileName(
-          'Real Drive - Creditless Ending [DVDRip 1280x720 x264 AC3].mkv',
-        ).extraType,
+        BdripParser.parseFileName('Real Drive - Creditless Ending [DVDRip 1280x720 x264 AC3].mkv').extraType,
         ExtraKind.nced,
       );
       expect(
-        BdripParser.parseFileName(
-          '[AI-Raws] 29歳独身中堅冒険者の日常 WEB予告#01 (BD HEVC 1920x1080 FLAC)[D10ABF0C].mkv',
-        ).extraType,
+        BdripParser.parseFileName('[AI-Raws] 29歳独身中堅冒険者の日常 WEB予告#01 (BD HEVC 1920x1080 FLAC)[D10ABF0C].mkv').extraType,
         ExtraKind.pv,
       );
       expect(
-        BdripParser.parseFileName(
-          '[AI-Raws] 光が死んだ夏 予告映像#01 (BD HEVC 1920x1080 FLAC)[BCBE94C4].mkv',
-        ).extraType,
+        BdripParser.parseFileName('[AI-Raws] 光が死んだ夏 予告映像#01 (BD HEVC 1920x1080 FLAC)[BCBE94C4].mkv').extraType,
         ExtraKind.pv,
       );
       expect(
-        BdripParser.parseFileName(
-          '[ANK-Raws] 91 Days Info01 (BDrip 1920x1080 HEVC-YUV420P10 FLAC).mkv',
-        ).extraType,
+        BdripParser.parseFileName('[ANK-Raws] 91 Days Info01 (BDrip 1920x1080 HEVC-YUV420P10 FLAC).mkv').extraType,
         ExtraKind.pv,
       );
       expect(
@@ -182,14 +158,8 @@ void main() {
 
   group('TitleNormalizer', () {
     test('繁简汉字、全角半角与乘号折叠等价', () {
-      expect(
-        TitleNormalizer.fold('進擊的巨人'),
-        TitleNormalizer.fold('进击的巨人'),
-      );
-      expect(
-        TitleNormalizer.fold('ＳＰＹ×ＦＡＭＩＬＹ'),
-        TitleNormalizer.fold('Spy x Family'),
-      );
+      expect(TitleNormalizer.fold('進擊的巨人'), TitleNormalizer.fold('进击的巨人'));
+      expect(TitleNormalizer.fold('ＳＰＹ×ＦＡＭＩＬＹ'), TitleNormalizer.fold('Spy x Family'));
     });
   });
 
@@ -200,10 +170,7 @@ void main() {
       );
       expect(groupSpaced.releaseGroup, 'Billion Meta Lab');
       expect(groupSpaced.episode, 1);
-      expect(
-        groupSpaced.cleanTitle,
-        'Ore no Nounai Sentakushi ga, Gakuen Love Come o Zenryoku de Jama Shiteiru',
-      );
+      expect(groupSpaced.cleanTitle, 'Ore no Nounai Sentakushi ga, Gakuen Love Come o Zenryoku de Jama Shiteiru');
 
       final langTag = BdripParser.parseFileName(
         '[VCB-Studio] Tokyo_24th_Ward [01][GB_CN][Renew][Ma10p_1080p][x265_flac].mkv',
@@ -219,15 +186,11 @@ void main() {
     });
 
     test('复杂集号格式：EP、巻ノ一、破折号单双数字、53-99高位裸数字、多集范围与分辨率边界', () {
-      final epTight = BdripParser.parseFileName(
-        '[WBX-SUB] キラキラ☆プリキュアアラモードEP37「サクラ咲く！」[BDrip][HEVC 1080P FLAC].mkv',
-      );
+      final epTight = BdripParser.parseFileName('[WBX-SUB] キラキラ☆プリキュアアラモードEP37「サクラ咲く！」[BDrip][HEVC 1080P FLAC].mkv');
       expect(epTight.episode, 37);
       expect(epTight.category, EpisodeCategory.main);
 
-      final kanjiRoll = BdripParser.parseFileName(
-        'うたわれるもの 巻ノ一.mkv',
-      );
+      final kanjiRoll = BdripParser.parseFileName('うたわれるもの 巻ノ一.mkv');
       expect(kanjiRoll.episode, 1);
 
       final karaNoKyoukai = BdripParser.parseFileName(
@@ -236,19 +199,13 @@ void main() {
       expect(karaNoKyoukai.episode, 1);
       expect(karaNoKyoukai.category, EpisodeCategory.main);
 
-      final fairyTail240 = BdripParser.parseFileName(
-        'Fairy Tail - 240 [1080p].mkv',
-      );
+      final fairyTail240 = BdripParser.parseFileName('Fairy Tail - 240 [1080p].mkv');
       expect(fairyTail240.episode, 240);
 
-      final rinne75 = BdripParser.parseFileName(
-        'Kyoukai no Rinne 75 [1080p].mkv',
-      );
+      final rinne75 = BdripParser.parseFileName('Kyoukai no Rinne 75 [1080p].mkv');
       expect(rinne75.episode, 75);
 
-      final multiRange = BdripParser.parseFileName(
-        "[BeanSub] Chi's Sweet Home - 33-44 [BDRip][1080p][AVC_AAC].mkv",
-      );
+      final multiRange = BdripParser.parseFileName("[BeanSub] Chi's Sweet Home - 33-44 [BDRip][1080p][AVC_AAC].mkv");
       expect(multiRange.episode, 33);
       expect(multiRange.episodeEnd, 44);
     });
@@ -274,26 +231,12 @@ void main() {
     });
 
     test('真特典识别：Trailers&TV-Spots、NCOP1v2、ノンクレOP、Menu(Vol.01)、特別編ED全画面版', () {
+      expect(BdripParser.parseFileName('Trailers&TV-Spots.mkv').extraType, ExtraKind.pv);
+      expect(BdripParser.parseFileName('NCOP1v2.mkv').extraType, ExtraKind.ncop);
+      expect(BdripParser.parseFileName('ノンクレOP.mkv').extraType, ExtraKind.ncop);
+      expect(BdripParser.parseFileName('Menu(Vol.01).mkv').extraType, ExtraKind.menu);
       expect(
-        BdripParser.parseFileName('Trailers&TV-Spots.mkv').extraType,
-        ExtraKind.pv,
-      );
-      expect(
-        BdripParser.parseFileName('NCOP1v2.mkv').extraType,
-        ExtraKind.ncop,
-      );
-      expect(
-        BdripParser.parseFileName('ノンクレOP.mkv').extraType,
-        ExtraKind.ncop,
-      );
-      expect(
-        BdripParser.parseFileName('Menu(Vol.01).mkv').extraType,
-        ExtraKind.menu,
-      );
-      expect(
-        BdripParser.parseFileName(
-          '[AI-Raws] 高校星歌劇-スタミュ- 第3期 特別編ED全画面版 (BD HEVC 1920x1080)[8F85A38F].mkv',
-        ).extraType,
+        BdripParser.parseFileName('[AI-Raws] 高校星歌劇-スタミュ- 第3期 特別編ED全画面版 (BD HEVC 1920x1080)[8F85A38F].mkv').extraType,
         ExtraKind.sp,
       );
     });
@@ -309,15 +252,13 @@ void main() {
 
       final standaloneMushishi = BdripParser.parseFileName(
         'Mushishi Tokubetsu Hen - Hihamu Kage [BDRip 1920x1080 x264 FLAC].mkv',
-        relativePath:
-            '动画-多作品/虫师系列/虫师 特別篇 蚀日之翳/Mushishi Tokubetsu Hen - Hihamu Kage [BDRip 1920x1080 x264 FLAC].mkv',
+        relativePath: '动画-多作品/虫师系列/虫师 特別篇 蚀日之翳/Mushishi Tokubetsu Hen - Hihamu Kage [BDRip 1920x1080 x264 FLAC].mkv',
       );
       expect(standaloneMushishi.category, EpisodeCategory.main);
 
       final tvSp = BdripParser.parseFileName(
         '[Snow-Raws] 青春x機関銃 特別編 (BD 1920x1080 HEVC-YUV420P10 FLAC).mkv',
-        relativePath:
-            '动画-单作品/青春×机关枪 (2015) {tmdb-63088}/[Snow-Raws] 青春x機関銃 特別編 (BD 1920x1080 HEVC-YUV420P10 FLAC).mkv',
+        relativePath: '动画-单作品/青春×机关枪 (2015) {tmdb-63088}/[Snow-Raws] 青春x機関銃 特別編 (BD 1920x1080 HEVC-YUV420P10 FLAC).mkv',
       );
       expect(tvSp.category, EpisodeCategory.extra);
       expect(tvSp.extraType, ExtraKind.sp);

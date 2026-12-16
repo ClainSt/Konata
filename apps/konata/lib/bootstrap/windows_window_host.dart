@@ -43,10 +43,7 @@ final class WindowMaterialController {
     audioMiniActive.value = enabled;
     if (enabled) {
       try {
-        await Window.setEffect(
-          effect: WindowEffect.transparent,
-          color: Colors.transparent,
-        );
+        await Window.setEffect(effect: WindowEffect.transparent, color: Colors.transparent);
       } catch (_) {
         audioMiniActive.value = false;
         rethrow;
@@ -77,9 +74,7 @@ final class WindowMaterialController {
     }
     const normalizedMaterial = KonataWindowMaterial.acrylic;
     final isDark = resolveIsDark(themeMode, platformBrightness);
-    if (!force &&
-        _lastIsDark == isDark &&
-        _lastMaterial == normalizedMaterial) {
+    if (!force && _lastIsDark == isDark && _lastMaterial == normalizedMaterial) {
       return;
     }
     _lastIsDark = isDark;
@@ -94,11 +89,7 @@ final class WindowMaterialController {
       // 每次应用或切换 DWM 材质后重新隐藏 Win32 原生标题栏控制按钮，防止与 Flutter 控制键重叠。
       await Window.hideWindowControls();
     } catch (error) {
-      developer.log(
-        '应用 Windows DWM 窗口材质忽略',
-        name: 'konata.windows_window_host',
-        error: error,
-      );
+      developer.log('应用 Windows DWM 窗口材质忽略', name: 'konata.windows_window_host', error: error);
     }
   }
 }
@@ -132,19 +123,12 @@ final class WindowsWindowHost implements KonataDesktopWindowHostPort {
     try {
       await Window.hideWindowControls();
     } catch (error) {
-      developer.log(
-        '隐藏原生窗口控制按钮忽略',
-        name: 'konata.windows_window_host',
-        error: error,
-      );
+      developer.log('隐藏原生窗口控制按钮忽略', name: 'konata.windows_window_host', error: error);
     }
   }
 
   @override
-  void Function() bindLiveResizeChannel(
-    ValueNotifier<bool> resizingNotifier, {
-    required VoidCallback onMinimized,
-  }) {
+  void Function() bindLiveResizeChannel(ValueNotifier<bool> resizingNotifier, {required VoidCallback onMinimized}) {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) {
       return () {};
     }
@@ -183,14 +167,8 @@ final class WindowsWindowHost implements KonataDesktopWindowHostPort {
   }
 
   @override
-  Widget buildWindowControls({
-    bool forceLightIcons = false,
-    bool showGlassPill = false,
-  }) {
-    return WindowControls(
-      forceLightIcons: forceLightIcons,
-      showGlassPill: showGlassPill,
-    );
+  Widget buildWindowControls({bool forceLightIcons = false, bool showGlassPill = false}) {
+    return WindowControls(forceLightIcons: forceLightIcons, showGlassPill: showGlassPill);
   }
 
   @override
@@ -204,14 +182,10 @@ final class WindowsWindowHost implements KonataDesktopWindowHostPort {
         const channel = MethodChannel('konata/desktop_mini');
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onPanStart: (_) =>
-              unawaited(channel.invokeMethod<void>('beginAudioDrag')),
-          onPanUpdate: (_) =>
-              unawaited(channel.invokeMethod<void>('updateAudioDrag')),
-          onPanEnd: (_) =>
-              unawaited(channel.invokeMethod<void>('endAudioDrag')),
-          onPanCancel: () =>
-              unawaited(channel.invokeMethod<void>('endAudioDrag')),
+          onPanStart: (_) => unawaited(channel.invokeMethod<void>('beginAudioDrag')),
+          onPanUpdate: (_) => unawaited(channel.invokeMethod<void>('updateAudioDrag')),
+          onPanEnd: (_) => unawaited(channel.invokeMethod<void>('endAudioDrag')),
+          onPanCancel: () => unawaited(channel.invokeMethod<void>('endAudioDrag')),
           child: child,
         );
       },
@@ -225,11 +199,7 @@ class WindowControls extends StatefulWidget {
   ///
   /// [forceLightIcons] 用于深色原画与音视频舞台顶栏强制亮白图标；
   /// [showGlassPill] 用于全屏原画详情页（无论浅色或深色模式均包裹高对比度磨砂胶囊底座）。
-  const WindowControls({
-    super.key,
-    this.forceLightIcons = false,
-    this.showGlassPill = false,
-  });
+  const WindowControls({super.key, this.forceLightIcons = false, this.showGlassPill = false});
 
   /// 是否强制使用浅色图标与暗色胶囊底座。
   final bool forceLightIcons;
@@ -242,15 +212,13 @@ class WindowControls extends StatefulWidget {
 }
 
 /// 窗口控制按钮组状态（负责订阅原生窗口事件并同步最大化/还原图标与标题栏按钮隐藏）。
-class WindowControlsState extends State<WindowControls>
-    with WidgetsBindingObserver {
+class WindowControlsState extends State<WindowControls> with WidgetsBindingObserver {
   bool _isMaximized = false;
   Timer? _metricsSyncTimer;
   wm.Window? _boundWindow;
   wm.ListenerId? _windowListenerId;
 
-  bool get _canControlWindow =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+  bool get _canControlWindow => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
   wm.Window? _resolveNativeWindow() {
     if (!_canControlWindow) {
@@ -259,11 +227,7 @@ class WindowControlsState extends State<WindowControls>
     try {
       return _boundWindow ??= wm.WindowManager.instance.getCurrent();
     } catch (error) {
-      developer.log(
-        '获取原生窗口句柄失败，测试或无窗口环境已降级',
-        name: 'konata.window_controls',
-        error: error,
-      );
+      developer.log('获取原生窗口句柄失败，测试或无窗口环境已降级', name: 'konata.window_controls', error: error);
       return null;
     }
   }
@@ -278,11 +242,7 @@ class WindowControlsState extends State<WindowControls>
         try {
           _windowListenerId = win.addListener(handleWindowEvent);
         } catch (error) {
-          developer.log(
-            '注册原生窗口事件监听忽略',
-            name: 'konata.window_controls',
-            error: error,
-          );
+          developer.log('注册原生窗口事件监听忽略', name: 'konata.window_controls', error: error);
         }
       }
       _syncMaximizedState();
@@ -306,11 +266,7 @@ class WindowControlsState extends State<WindowControls>
       try {
         win.removeListener(listenerId);
       } catch (error) {
-        developer.log(
-          '移除原生窗口事件监听忽略',
-          name: 'konata.window_controls',
-          error: error,
-        );
+        developer.log('移除原生窗口事件监听忽略', name: 'konata.window_controls', error: error);
       }
     }
     super.dispose();
@@ -352,11 +308,7 @@ class WindowControlsState extends State<WindowControls>
     try {
       await Window.hideWindowControls();
     } catch (error) {
-      developer.log(
-        '重申隐藏原生标题栏按钮忽略',
-        name: 'konata.window_controls',
-        error: error,
-      );
+      developer.log('重申隐藏原生标题栏按钮忽略', name: 'konata.window_controls', error: error);
     }
   }
 
@@ -391,9 +343,7 @@ class WindowControlsState extends State<WindowControls>
     }
     final p = context.palette;
     final showPill = widget.showGlassPill;
-    final iconColor = widget.forceLightIcons
-        ? KonataTheme.pureWhite
-        : (showPill ? p.textPrimary : p.textSecondary);
+    final iconColor = widget.forceLightIcons ? KonataTheme.pureWhite : (showPill ? p.textPrimary : p.textSecondary);
     final hoverBg = widget.forceLightIcons
         ? KonataTheme.overlayWhiteDim
         : (showPill ? p.secondaryButtonHoverBg : p.secondaryButtonBg);
@@ -412,9 +362,7 @@ class WindowControlsState extends State<WindowControls>
         ),
         _WindowControlButton(
           tooltip: _isMaximized ? '还原' : '最大化',
-          icon: _isMaximized
-              ? Icons.filter_none_rounded
-              : Icons.crop_square_rounded,
+          icon: _isMaximized ? Icons.filter_none_rounded : Icons.crop_square_rounded,
           iconSize: _isMaximized ? 13.5 : 15,
           iconColor: iconColor,
           hoverBg: hoverBg,
@@ -469,9 +417,7 @@ class WindowControlsState extends State<WindowControls>
         borderRadius: KonataTheme.borderRadiusPill,
         boxShadow: <BoxShadow>[
           BoxShadow(
-            color: KonataTheme.pureBlack.withValues(
-              alpha: widget.forceLightIcons ? 0.22 : 0.12,
-            ),
+            color: KonataTheme.pureBlack.withValues(alpha: widget.forceLightIcons ? 0.22 : 0.12),
             blurRadius: 12,
             offset: const Offset(0, 3),
           ),
@@ -526,9 +472,7 @@ class _WindowControlButtonState extends State<_WindowControlButton> {
 
   @override
   Widget build(BuildContext context) {
-    final bg = _hovered
-        ? (widget.isClose ? KonataTheme.windowCloseHoverRed : widget.hoverBg)
-        : Colors.transparent;
+    final bg = _hovered ? (widget.isClose ? KonataTheme.windowCloseHoverRed : widget.hoverBg) : Colors.transparent;
 
     return KonataTooltip(
       message: widget.tooltip,
@@ -546,17 +490,12 @@ class _WindowControlButtonState extends State<_WindowControlButton> {
             width: 36,
             height: 32,
             child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: bg,
-                borderRadius: KonataTheme.borderRadiusPill,
-              ),
+              decoration: BoxDecoration(color: bg, borderRadius: KonataTheme.borderRadiusPill),
               child: Center(
                 child: Icon(
                   widget.icon,
                   size: widget.iconSize,
-                  color: _hovered && widget.isClose
-                      ? KonataTheme.pureWhite
-                      : widget.iconColor,
+                  color: _hovered && widget.isClose ? KonataTheme.pureWhite : widget.iconColor,
                 ),
               ),
             ),

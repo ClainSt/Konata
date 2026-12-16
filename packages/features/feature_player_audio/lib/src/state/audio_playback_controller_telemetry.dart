@@ -14,9 +14,7 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
       return;
     }
 
-    final resolvedDur = currentTrackDurationSeconds > 0
-        ? currentTrackDurationSeconds
-        : item.durationSeconds;
+    final resolvedDur = currentTrackDurationSeconds > 0 ? currentTrackDurationSeconds : item.durationSeconds;
     final signature = (
       item.itemId,
       item.title,
@@ -27,11 +25,7 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
     );
     if (_lastSyncedLyricSignature != signature) {
       _lastSyncedLyricSignature = signature;
-      unawaited(
-        lyricPort.resolveForTrack(
-          item.toLyricTrackQuery(resolvedDurationSeconds: resolvedDur),
-        ),
-      );
+      unawaited(lyricPort.resolveForTrack(item.toLyricTrackQuery(resolvedDurationSeconds: resolvedDur)));
     }
 
     if (!includePrefetch) return;
@@ -73,14 +67,10 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
     if (current == null || current.itemId != targetItem.itemId) return;
 
     final rawArtist = (artist ?? '').trim();
-    final nextArtist = current.artist.trim().isEmpty && rawArtist.isNotEmpty
-        ? rawArtist
-        : current.artist;
+    final nextArtist = current.artist.trim().isEmpty && rawArtist.isNotEmpty ? rawArtist : current.artist;
 
     final rawAlbum = (album ?? '').trim();
-    final nextAlbum = !current.isCueTrack && rawAlbum.isNotEmpty
-        ? rawAlbum
-        : current.album;
+    final nextAlbum = !current.isCueTrack && rawAlbum.isNotEmpty ? rawAlbum : current.album;
 
     final rawTitle = (title ?? '').trim();
     var nextTitle = current.title;
@@ -111,9 +101,7 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
 
     final trimmedLyrics = extractedLyricsText?.trim();
     final hasNewLyrics =
-        trimmedLyrics != null &&
-        trimmedLyrics.isNotEmpty &&
-        extractedLyricsText != current.embeddedLrcText;
+        trimmedLyrics != null && trimmedLyrics.isNotEmpty && extractedLyricsText != current.embeddedLrcText;
 
     final metadataImproved =
         nextTitle != current.title ||
@@ -131,10 +119,7 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
         durationSeconds: nextDuration,
         embeddedLrcText: hasNewLyrics ? extractedLyricsText : null,
       );
-      nextQueue = (snap.queue as _PublishedAudioQueue).withMetadata(
-        snap.currentIndex,
-        updatedItem,
-      );
+      nextQueue = (snap.queue as _PublishedAudioQueue).withMetadata(snap.currentIndex, updatedItem);
       if (nextDuration > 0 && currentTrackDurationSeconds <= 0) {
         _applyLogicalTrackDuration(updatedItem);
       }
@@ -194,10 +179,7 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
   }
 
   /// 低频持久化音频播放历史至 `playback_records`，严格以 `cd::` 隔离视频续播列表。
-  Future<void> _persistPlaybackHistory({
-    required bool force,
-    bool markCompleted = false,
-  }) async {
+  Future<void> _persistPlaybackHistory({required bool force, bool markCompleted = false}) async {
     final dao = _playbackRecordDao;
     final snap = _snapshotNotifier.value;
     final item = snap.currentItem;
@@ -215,32 +197,19 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
     final nowMs = now.millisecondsSinceEpoch;
     final completed =
         markCompleted ||
-        PlaybackRecordHelper.computeCompleted(
-          positionSeconds: posSec,
-          durationSeconds: durSec,
-          isAudio: true,
-        );
+        PlaybackRecordHelper.computeCompleted(positionSeconds: posSec, durationSeconds: durSec, isAudio: true);
 
-    final recordId =
-        '${PlaybackRecordHelper.audioEpisodePrefix}${item.workId.value}::${item.itemId}';
+    final recordId = '${PlaybackRecordHelper.audioEpisodePrefix}${item.workId.value}::${item.itemId}';
     // 隐藏和暂停可能连续到达。曲目没有推进时不能重新创建用户刚清除的历史。
     final saved = (recordId, posSec, durSec, completed);
     if (_lastSavedHistory == saved) return;
-    final episodeId = EpisodeId(
-      '${PlaybackRecordHelper.audioEpisodePrefix}${item.itemId}',
-    );
+    final episodeId = EpisodeId('${PlaybackRecordHelper.audioEpisodePrefix}${item.itemId}');
 
     try {
       final existing = dao.findLatestByEpisode(episodeId, workId: item.workId);
       dao.upsert(
         PlaybackRecordEntity(
-          id:
-              existing?.id ??
-              dao.availableRecordId(
-                recordId,
-                workId: item.workId,
-                episodeId: episodeId,
-              ),
+          id: existing?.id ?? dao.availableRecordId(recordId, workId: item.workId, episodeId: episodeId),
           canonicalKey: existing?.canonicalKey,
           workId: item.workId,
           episodeId: episodeId,
@@ -258,12 +227,7 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
       );
       _lastSavedHistory = saved;
     } catch (error, stackTrace) {
-      _recordError(
-        code: 'AUDIO_HISTORY_UPSERT_FAIL',
-        message: '写入音频播放历史失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
+      _recordError(code: 'AUDIO_HISTORY_UPSERT_FAIL', message: '写入音频播放历史失败', error: error, stackTrace: stackTrace);
     }
   }
 
@@ -299,9 +263,7 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
         durationSeconds: currentTrackDurationSeconds,
         positionSeconds: currentTrackPositionSeconds,
         isPlaying: _playingNotifier.value,
-        coverKey: coverBytes == null || coverBytes.isEmpty
-            ? ''
-            : snap.coverVariantTag ?? item.itemId,
+        coverKey: coverBytes == null || coverBytes.isEmpty ? '' : snap.coverVariantTag ?? item.itemId,
         coverBytes: coverBytes,
         forcePositionSync: forcePosition,
       ),
@@ -322,12 +284,7 @@ extension _AudioPlaybackControllerTelemetry on AudioPlaybackController {
     );
   }
 
-  void _recordError({
-    required String code,
-    required String message,
-    required Object error,
-    StackTrace? stackTrace,
-  }) {
+  void _recordError({required String code, required String message, required Object error, StackTrace? stackTrace}) {
     _logPort?.logError(
       subsystem: DiagnosticSubsystem.audio,
       code: code,

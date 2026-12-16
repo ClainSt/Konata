@@ -3,17 +3,14 @@ import 'dart:math' as math;
 import 'package:engine_playback/engine_playback.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
 import '../data/mpv_thumbnail_service.dart';
 
 part 'video_playback_progress.dart';
 
-typedef _ScrubPreviewSnapshot = ({
-  double targetSeconds,
-  double anchorRatio,
-  int? snappedChapterIndex,
-});
+typedef _ScrubPreviewSnapshot = ({double targetSeconds, double anchorRatio, int? snappedChapterIndex});
 
 /// 底部悬浮单层 `52px` 光学毛玻璃播控胶囊（顶边连续光轨、严格居中播放头圆点与顶边平齐内指倒三角章节点）。
 class VideoPlaybackCapsule extends StatefulWidget {
@@ -178,11 +175,8 @@ class VideoPlaybackCapsule extends StatefulWidget {
 }
 
 class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
-  final ValueNotifier<double?> _dragSecondsNotifier = ValueNotifier<double?>(
-    null,
-  );
-  final ValueNotifier<_ScrubPreviewSnapshot?> _previewNotifier =
-      ValueNotifier<_ScrubPreviewSnapshot?>(null);
+  final ValueNotifier<double?> _dragSecondsNotifier = ValueNotifier<double?>(null);
+  final ValueNotifier<_ScrubPreviewSnapshot?> _previewNotifier = ValueNotifier<_ScrubPreviewSnapshot?>(null);
 
   int _railGeneration = 0;
 
@@ -216,8 +210,7 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
     }
   }
 
-  double get _durationSeconds =>
-      widget.durationListenable.value.inMilliseconds / 1000.0;
+  double get _durationSeconds => widget.durationListenable.value.inMilliseconds / 1000.0;
 
   void _onDurationChanged() {
     final total = _durationSeconds;
@@ -261,12 +254,8 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final fg = p.textPrimary;
-    final subFg = p.isDark
-        ? KonataPlaybackTokens.osdTextSecondary
-        : p.textSecondary;
-    final maxWidth = widget.isTouchPlatform
-        ? 650.0
-        : KonataPlaybackTokens.capsuleMaxWidth;
+    final subFg = p.isDark ? KonataPlaybackTokens.osdTextSecondary : p.textSecondary;
+    final maxWidth = widget.isTouchPlatform ? 650.0 : KonataPlaybackTokens.capsuleMaxWidth;
     final transportButtonSize = widget.isTouchPlatform ? 36.0 : 32.0;
     final playButtonSize = widget.isTouchPlatform ? 42.0 : 38.0;
     final actionButtonSize = widget.isTouchPlatform ? 34.0 : 32.0;
@@ -275,9 +264,7 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
       constraints: BoxConstraints(minWidth: 280.0, maxWidth: maxWidth),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final capsuleWidth = constraints.maxWidth.isFinite
-              ? constraints.maxWidth
-              : maxWidth;
+          final capsuleWidth = constraints.maxWidth.isFinite ? constraints.maxWidth : maxWidth;
 
           return Stack(
             clipBehavior: Clip.none,
@@ -301,9 +288,7 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
                             showShadow: true,
                             showBorder: false,
                             enableBackdropBlur: widget.enableBackdropBlur,
-                            solidBackdropColor: p.isDark
-                                ? KonataPlaybackTokens.osdSurfaceDark
-                                : null,
+                            solidBackdropColor: p.isDark ? KonataPlaybackTokens.osdSurfaceDark : null,
                             child: Padding(
                               padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                               child: _buildThreeZoneControls(
@@ -322,12 +307,9 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
                           child: IgnorePointer(
                             child: CustomPaint(
                               painter: _VideoCapsuleBorderPainter(
-                                borderColor: KonataPlaybackTokens.glassBorder(
-                                  p,
-                                ),
+                                borderColor: KonataPlaybackTokens.glassBorder(p),
                                 omitTopRailSpan: hasProgressRail,
-                                railHorizontalInset: VideoPlaybackCapsule
-                                    .progressHorizontalInset,
+                                railHorizontalInset: VideoPlaybackCapsule.progressHorizontalInset,
                               ),
                             ),
                           ),
@@ -349,21 +331,12 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
                                 chapters: widget.chapters,
                                 thumbnailService: widget.thumbnailService,
                                 isDark: p.isDark,
-                                trackColor:
-                                    KonataPlaybackTokens.capsuleProgressTrackFor(
-                                      p,
-                                    ),
-                                fillColor:
-                                    KonataPlaybackTokens.capsuleProgressFillFor(
-                                      p,
-                                    ),
+                                trackColor: KonataPlaybackTokens.capsuleProgressTrackFor(p),
+                                fillColor: KonataPlaybackTokens.capsuleProgressFillFor(p),
                                 bufferedColor: fg.withValues(alpha: 0.22),
                                 onUserInteraction: widget.onUserInteraction,
                                 // 时长回报可能比新轨道布局早一帧抵达。
-                                activeDuration: () =>
-                                    generation == _railGeneration
-                                    ? _durationSeconds
-                                    : 0,
+                                activeDuration: () => generation == _railGeneration ? _durationSeconds : 0,
                                 onSeek: widget.onSeek,
                               ),
                             ),
@@ -377,24 +350,12 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
                 valueListenable: _previewNotifier,
                 builder: (context, preview, _) {
                   if (preview == null) return const SizedBox.shrink();
-                  const bubbleCardWidth =
-                      KonataPlaybackTokens.thumbnailPreviewDisplayWidth + 14.0;
-                  final railSpan = math.max(
-                    1.0,
-                    capsuleWidth -
-                        VideoPlaybackCapsule.progressHorizontalInset * 2,
-                  );
+                  const bubbleCardWidth = KonataPlaybackTokens.thumbnailPreviewDisplayWidth + 14.0;
+                  final railSpan = math.max(1.0, capsuleWidth - VideoPlaybackCapsule.progressHorizontalInset * 2);
                   final anchorX =
-                      VideoPlaybackCapsule.progressHorizontalInset +
-                      preview.anchorRatio.clamp(0.0, 1.0) * railSpan;
-                  final maxLeft = math.max(
-                    4.0,
-                    capsuleWidth - bubbleCardWidth - 4.0,
-                  );
-                  final bubbleLeft = (anchorX - bubbleCardWidth / 2).clamp(
-                    4.0,
-                    maxLeft,
-                  );
+                      VideoPlaybackCapsule.progressHorizontalInset + preview.anchorRatio.clamp(0.0, 1.0) * railSpan;
+                  final maxLeft = math.max(4.0, capsuleWidth - bubbleCardWidth - 4.0);
+                  final bubbleLeft = (anchorX - bubbleCardWidth / 2).clamp(4.0, maxLeft);
 
                   return Positioned(
                     left: bubbleLeft,
@@ -503,10 +464,7 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
                     widget.onOpenVideoSheet();
                   },
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 4,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
                     child: Text(
                       _formatSpeedLabel(widget.speed),
                       style: TextStyle(
@@ -592,9 +550,7 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
             ),
             KonataCapsuleIconButton(
               key: const ValueKey('video_fullscreen_button'),
-              icon: widget.isFullscreen
-                  ? Icons.fullscreen_exit_rounded
-                  : Icons.fullscreen_rounded,
+              icon: widget.isFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
               tooltip: widget.isFullscreen ? '退出全屏' : '全屏播放',
               color: fg,
               size: 20,
@@ -610,18 +566,11 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
       ),
     );
 
-    final useSymmetricCenter =
-        capsuleWidth >= KonataPlaybackTokens.capsuleCenterSymmetricBreakpoint;
+    final useSymmetricCenter = capsuleWidth >= KonataPlaybackTokens.capsuleCenterSymmetricBreakpoint;
     final centerGroup = Row(
       key: const ValueKey('video_capsule_center_transport'),
       mainAxisSize: MainAxisSize.min,
-      children: [
-        prevButton,
-        const SizedBox(width: 4),
-        playPauseButton,
-        const SizedBox(width: 4),
-        nextButton,
-      ],
+      children: [prevButton, const SizedBox(width: 4), playPauseButton, const SizedBox(width: 4), nextButton],
     );
 
     if (useSymmetricCenter) {
@@ -635,10 +584,7 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
           centerGroup,
           const SizedBox(width: 8),
           Expanded(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: rightControls,
-            ),
+            child: Align(alignment: Alignment.centerRight, child: rightControls),
           ),
         ],
       );
@@ -731,9 +677,7 @@ class _CapsuleTimeTextLeafState extends State<_CapsuleTimeTextLeaf> {
       valueListenable: widget.durationListenable,
       builder: (context, dur, _) {
         final dragSec = widget.dragSecondsNotifier.value;
-        final cur = dragSec != null
-            ? dragSec.round()
-            : widget.positionListenable.value.inSeconds;
+        final cur = dragSec != null ? dragSec.round() : widget.positionListenable.value.inSeconds;
         final tot = dur.inSeconds;
         return Text(
           '${PlaybackRecordHelper.formatClock(cur)} / '
@@ -778,12 +722,7 @@ class _VideoCapsuleBorderPainter extends CustomPainter {
     if (!omitTopRailSpan || size.width <= railHorizontalInset * 2 + 2) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(
-            half,
-            half,
-            size.width - strokeWidth,
-            size.height - strokeWidth,
-          ),
+          Rect.fromLTWH(half, half, size.width - strokeWidth, size.height - strokeWidth),
           Radius.circular(r),
         ),
         paint,
@@ -791,12 +730,7 @@ class _VideoCapsuleBorderPainter extends CustomPainter {
       return;
     }
 
-    final rightArcRect = Rect.fromLTWH(
-      size.width - half - r * 2,
-      half,
-      r * 2,
-      r * 2,
-    );
+    final rightArcRect = Rect.fromLTWH(size.width - half - r * 2, half, r * 2, r * 2);
     final leftArcRect = Rect.fromLTWH(half, half, r * 2, r * 2);
 
     final path = Path()
@@ -847,9 +781,7 @@ class _ThumbnailHoverBubble extends StatelessWidget {
 
   Widget _buildFrameSlot(Uint8List? frameBytes, Color secondaryFg) {
     return ClipRRect(
-      borderRadius: BorderRadius.circular(
-        KonataPlaybackTokens.thumbnailPreviewRadius,
-      ),
+      borderRadius: BorderRadius.circular(KonataPlaybackTokens.thumbnailPreviewRadius),
       child: Container(
         width: KonataPlaybackTokens.thumbnailPreviewDisplayWidth,
         height: KonataPlaybackTokens.thumbnailPreviewDisplayHeight,
@@ -862,17 +794,9 @@ class _ThumbnailHoverBubble extends StatelessWidget {
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
                 filterQuality: FilterQuality.medium,
-                errorBuilder: (_, _, _) => Center(
-                  child: Icon(
-                    Icons.movie_outlined,
-                    size: 22,
-                    color: secondaryFg,
-                  ),
-                ),
+                errorBuilder: (_, _, _) => Center(child: Icon(Icons.movie_outlined, size: 22, color: secondaryFg)),
               )
-            : Center(
-                child: Icon(Icons.movie_outlined, size: 22, color: secondaryFg),
-              ),
+            : Center(child: Icon(Icons.movie_outlined, size: 22, color: secondaryFg)),
       ),
     );
   }
@@ -881,9 +805,7 @@ class _ThumbnailHoverBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final chapter = _resolveChapter();
-    final timeLabel = PlaybackRecordHelper.formatClock(
-      math.max(0, targetSeconds.round()),
-    );
+    final timeLabel = PlaybackRecordHelper.formatClock(math.max(0, targetSeconds.round()));
     final chapterTitle = chapter?.title.trim();
 
     return Container(
@@ -891,17 +813,8 @@ class _ThumbnailHoverBubble extends StatelessWidget {
       decoration: BoxDecoration(
         color: KonataPlaybackTokens.popoverSurface(p),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: KonataPlaybackTokens.glassBorder(p),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: KonataPlaybackTokens.shadowColor(p),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        border: Border.all(color: KonataPlaybackTokens.glassBorder(p), width: 1),
+        boxShadow: [BoxShadow(color: KonataPlaybackTokens.shadowColor(p), blurRadius: 18, offset: const Offset(0, 6))],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -910,9 +823,7 @@ class _ThumbnailHoverBubble extends StatelessWidget {
             ListenableBuilder(
               listenable: thumbnailService!,
               builder: (context, _) {
-                final bytes = thumbnailService!.resolvePreviewFrame(
-                  targetSeconds,
-                );
+                final bytes = thumbnailService!.resolvePreviewFrame(targetSeconds);
                 return _buildFrameSlot(bytes, p.textSecondary);
               },
             )
@@ -930,11 +841,7 @@ class _ThumbnailHoverBubble extends StatelessWidget {
                       chapterTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: p.textSecondary,
-                        fontSize: 11.0,
-                        fontWeight: FontWeight.w500,
-                      ),
+                      style: TextStyle(color: p.textSecondary, fontSize: 11.0, fontWeight: FontWeight.w500),
                     ),
                   ),
                   const SizedBox(width: 6),

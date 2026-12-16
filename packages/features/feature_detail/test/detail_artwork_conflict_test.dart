@@ -9,12 +9,7 @@ import 'package:konata_storage/konata_storage.dart';
 
 import 'support/detail_test_fixtures.dart';
 
-const _work = Work(
-  id: 'movie',
-  title: '画面',
-  tmdbId: 34,
-  tmdbMediaType: TmdbMediaType.movie,
-);
+const _work = Work(id: 'movie', title: '画面', tmdbId: 34, tmdbMediaType: TmdbMediaType.movie);
 const _episode = Episode(
   id: 'main-1',
   workId: 'movie',
@@ -71,10 +66,7 @@ void main() {
         final edited = switch (slot) {
           '海报' => seen.copyWith(posterPath: '/new.png', posterLocked: true),
           '横图' => seen.copyWith(backdropPath: '/new.png', backdropLocked: true),
-          '竖图' => seen.copyWith(
-            portraitBackdropPath: '/new.png',
-            portraitBackdropLocked: true,
-          ),
+          '竖图' => seen.copyWith(portraitBackdropPath: '/new.png', portraitBackdropLocked: true),
           _ => seen.copyWith(logoPath: '/new.png', logoLocked: true),
         };
         await repo.upsertWork(edited);
@@ -106,18 +98,8 @@ void main() {
     final repo = h.repository;
     await repo.upsertWork(_work);
     final seen = (await repo.findWorkById(_work.id))!;
-    await repo.upsertWork(
-      seen.copyWith(
-        logoPath: '/my-logo.png',
-        logoLocked: true,
-        bangumiScore: 8.3,
-      ),
-    );
-    await _actions(h, h.photosStorage).updateWorkArtwork(
-      workId: _work.id,
-      expected: seen,
-      posterPath: '/poster.jpg',
-    );
+    await repo.upsertWork(seen.copyWith(logoPath: '/my-logo.png', logoLocked: true, bangumiScore: 8.3));
+    await _actions(h, h.photosStorage).updateWorkArtwork(workId: _work.id, expected: seen, posterPath: '/poster.jpg');
     final current = (await repo.findWorkById(_work.id))!;
     expect(current.posterLocked, isTrue);
     expect(current.posterPath, '/poster.jpg');
@@ -125,16 +107,7 @@ void main() {
     expect(current.logoLocked, isTrue);
     expect(current.bangumiScore, 8.3);
   });
-  for (final action in [
-    '已删除',
-    '落盘时删除',
-    '同槽位改图',
-    '重绑条目',
-    '评分变化',
-    '其他槽位改图',
-    '正常保存',
-    '剧照写入异常',
-  ]) {
+  for (final action in ['已删除', '落盘时删除', '同槽位改图', '重绑条目', '评分变化', '其他槽位改图', '正常保存', '剧照写入异常']) {
     test('保存抽帧背景时$action', () async {
       final h = await DetailTestHarness.create();
       final repo = h.repository;
@@ -153,22 +126,14 @@ void main() {
               await repo.deleteWork(before.id);
             case '同槽位改图':
               await repo.upsertWork(
-                before.copyWith(
-                  backdropPath: 'https://fixture.invalid/new.jpg',
-                  backdropLocked: true,
-                ),
+                before.copyWith(backdropPath: 'https://fixture.invalid/new.jpg', backdropLocked: true),
               );
             case '重绑条目':
               await repo.upsertWork(before.copyWith(tmdbId: 123));
             case '评分变化':
               await repo.upsertWork(before.copyWith(bangumiScore: 7.7));
             case '其他槽位改图':
-              await repo.upsertWork(
-                before.copyWith(
-                  logoPath: 'https://fixture.invalid/logo.png',
-                  logoLocked: true,
-                ),
-              );
+              await repo.upsertWork(before.copyWith(logoPath: 'https://fixture.invalid/logo.png', logoLocked: true));
           }
         },
       );
@@ -228,10 +193,7 @@ void main() {
     await h.repository.upsertWork(_work);
     await h.repository.deleteWork(_work.id);
     await expectLater(
-      service.updateWorkArtwork(
-        workId: _work.id,
-        posterPath: 'https://fixture.invalid/poster.jpg',
-      ),
+      service.updateWorkArtwork(workId: _work.id, posterPath: 'https://fixture.invalid/poster.jpg'),
       throwsA(isA<ScrapeWorkConflict>()),
     );
     expect(await h.repository.findWorkById(_work.id), isNull);

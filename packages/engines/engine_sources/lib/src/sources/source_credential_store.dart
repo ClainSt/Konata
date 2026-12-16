@@ -14,31 +14,21 @@ class SourceCredentialStore {
   String _key(String sourceId) => 'konata_v2_source_secret_$sourceId';
   String _boundKey(String sourceId) => 'konata_v3_source_secret_$sourceId';
 
-  static bool usesPassword(MediaSourceKind kind) =>
-      kind == MediaSourceKind.webdav || kind == MediaSourceKind.smb;
+  static bool usesPassword(MediaSourceKind kind) => kind == MediaSourceKind.webdav || kind == MediaSourceKind.smb;
 
   static String _identity(MediaSourceView source) =>
       jsonEncode([source.kind.name, source.location, source.username ?? '']);
 
   static bool sameConnection(MediaSourceView? a, MediaSourceView? b) =>
-      a == null || b == null
-      ? a == b
-      : a.id == b.id && _identity(a) == _identity(b);
+      a == null || b == null ? a == b : a.id == b.id && _identity(a) == _identity(b);
 
-  static SourceAccessException _stale() => const SourceAccessException(
-    SourceAccessProblemKind.authentication,
-    '媒体源连接信息已改变，请重新选择媒体源',
-  );
+  static SourceAccessException _stale() =>
+      const SourceAccessException(SourceAccessProblemKind.authentication, '媒体源连接信息已改变，请重新选择媒体源');
 
   /// 同一宿主内串行化指定源的读取、发布和删除，不阻塞其他媒体源。
   Future<T> withSourceLock<T>(String sourceId, Future<T> Function() action) {
-    final result = (_tails[sourceId] ?? Future<void>.value()).then(
-      (_) => action(),
-    );
-    final tail = result.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace _) {},
-    );
+    final result = (_tails[sourceId] ?? Future<void>.value()).then((_) => action());
+    final tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     _tails[sourceId] = tail;
     unawaited(
       tail.then((_) {
@@ -82,32 +72,27 @@ class SourceCredentialStore {
 
   /// 仅允许当前持久连接身份读取凭据，异步读取后再次核验。
   /// 旧版裸槽仅在没有绑定记录、且当前身份已经由宿主确认时读取。
-  Future<String?> readForSource(
-    MediaSourceView source, {
-    MediaSourceView? Function(SourceId id)? currentSource,
-  }) => withSourceLock(source.id.value, () async {
-    void requireCurrent() {
-      if (currentSource != null &&
-          !sameConnection(source, currentSource(source.id))) {
-        throw _stale();
-      }
-    }
+  Future<String?> readForSource(MediaSourceView source, {MediaSourceView? Function(SourceId id)? currentSource}) =>
+      withSourceLock(source.id.value, () async {
+        void requireCurrent() {
+          if (currentSource != null && !sameConnection(source, currentSource(source.id))) {
+            throw _stale();
+          }
+        }
 
-    requireCurrent();
-    final bound = _decode(await _storage.read(_boundKey(source.id.value)));
-    final password = bound == null
-        ? await _storage.read(_key(source.id.value))
-        : _resolveBound(bound, source);
-    requireCurrent();
-    if (bound == null && currentSource != null && password != null) {
-      // 旧槽首次经持久身份核验后迁移，不再随同一 ID 的地址变动而转移。
-      await _writeBound(source.id.value, {_identity(source): password});
-      requireCurrent();
-      await _retireLegacy(source.id.value);
-      requireCurrent();
-    }
-    return password;
-  });
+        requireCurrent();
+        final bound = _decode(await _storage.read(_boundKey(source.id.value)));
+        final password = bound == null ? await _storage.read(_key(source.id.value)) : _resolveBound(bound, source);
+        requireCurrent();
+        if (bound == null && currentSource != null && password != null) {
+          // 旧槽首次经持久身份核验后迁移，不再随同一 ID 的地址变动而转移。
+          await _writeBound(source.id.value, {_identity(source): password});
+          requireCurrent();
+          await _retireLegacy(source.id.value);
+          requireCurrent();
+        }
+        return password;
+      });
 
   /// 编辑期间用单个安全存储记录暂存旧、新连接的独立凭据。
   /// 持久源信息决定可读取哪一项；发布失败恢复原记录，已有网关不受影响。
@@ -143,9 +128,7 @@ class SourceCredentialStore {
       raw = await _storage.read(_boundKey(id));
       original = _decode(raw);
       if (previousRemote) {
-        oldPassword = original == null
-            ? await _storage.read(_key(id))
-            : _resolveBound(original, previous);
+        oldPassword = original == null ? await _storage.read(_key(id)) : _resolveBound(original, previous);
       }
     } catch (_) {
       if (!(same && explicit && nextRemote)) rethrow;
@@ -166,10 +149,7 @@ class SourceCredentialStore {
         (previous.kind != next.kind || previous.location != next.location) &&
         oldPassword != null &&
         oldPassword.isNotEmpty) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.authentication,
-        '更换媒体源地址时，请重新输入密码或明确清除密码',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.authentication, '更换媒体源地址时，请重新输入密码或明确清除密码');
     }
     final nextPassword = !nextRemote || clearPassword
         ? null
@@ -196,8 +176,7 @@ class SourceCredentialStore {
     } catch (_) {
       // 回滚仅作用于本次暂存，不能覆盖其他发布者已写入的记录。
       final current = _decode(await _storage.read(_boundKey(id)));
-      if (sameConnection(previous, currentSource(next.id)) &&
-          jsonEncode(current) == jsonEncode(staged)) {
+      if (sameConnection(previous, currentSource(next.id)) && jsonEncode(current) == jsonEncode(staged)) {
         if (raw == null) {
           await _storage.delete(_boundKey(id));
         } else {
@@ -235,8 +214,7 @@ class SourceCredentialStore {
   }
 
   /// 读取旧槽，仅用于遗留兼容和独立协议测试。
-  Future<String?> readPassword(String sourceId) =>
-      _storage.read(_key(sourceId));
+  Future<String?> readPassword(String sourceId) => _storage.read(_key(sourceId));
 
   /// 删除已移除源的全部本机凭据。
   Future<void> deletePassword(String sourceId) async {

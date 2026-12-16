@@ -166,11 +166,7 @@ void main() {
       );
 
       final handle = loader.startLoad(
-        variant: _scan(
-          'too_big',
-          'Scans/huge.png',
-          fileSize: 64 * 1024 * 1024 + 1,
-        ),
+        variant: _scan('too_big', 'Scans/huge.png', fileSize: 64 * 1024 * 1024 + 1),
         source: _webdavSource(),
       );
 
@@ -186,9 +182,7 @@ void main() {
         maxFullImageBytes: 1024,
         streamOpener: (source, variant, maxBytes) async {
           late final StreamController<List<int>> ctrl;
-          ctrl = StreamController<List<int>>(
-            onCancel: () => streamCancelled = true,
-          );
+          ctrl = StreamController<List<int>>(onCancel: () => streamCancelled = true);
           scheduleMicrotask(() {
             ctrl.add(Uint8List(600));
             ctrl.add(Uint8List(600));
@@ -226,9 +220,7 @@ void main() {
       final loader = ScanLightboxLoader(
         gatewayFactory: MediaSourceGatewayFactory(),
         streamOpener: (source, variant, maxBytes) async {
-          final ctrl = StreamController<List<int>>(
-            onCancel: () => streamCancelled = true,
-          );
+          final ctrl = StreamController<List<int>>(onCancel: () => streamCancelled = true);
           ctrl.add(Uint8List.fromList([137, 80, 78, 71]));
           return (
             stream: ctrl.stream,
@@ -266,10 +258,7 @@ void main() {
       final loader = ScanLightboxLoader(
         gatewayFactory: MediaSourceGatewayFactory(),
         streamOpener: (source, variant, maxBytes) async {
-          return (
-            stream: Stream<List<int>>.value(payload),
-            close: () async {},
-          );
+          return (stream: Stream<List<int>>.value(payload), close: () async {});
         },
       );
 

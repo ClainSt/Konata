@@ -14,12 +14,7 @@ void main() {
     const dark = Color(0xFF16161B);
     const light = Color(0xFFF5F3EF);
     final content = GlobalKey();
-    Widget host(
-      Color top,
-      Color bottom, {
-      bool keyboard = false,
-      bool paint = true,
-    }) => MaterialApp(
+    Widget host(Color top, Color bottom, {bool keyboard = false, bool paint = true}) => MaterialApp(
       theme: KonataTheme.lightTheme(),
       home: MediaQuery(
         data: MediaQueryData(
@@ -39,12 +34,9 @@ void main() {
     final rect = tester.getRect(find.byKey(content));
     final element = content.currentContext;
     final topFinder = find.byKey(const ValueKey('konata_status_bar_surface'));
-    final bottomFinder = find.byKey(
-      const ValueKey('konata_navigation_bar_surface'),
-    );
+    final bottomFinder = find.byKey(const ValueKey('konata_navigation_bar_surface'));
     final region = find.byType(AnnotatedRegion<SystemUiOverlayStyle>);
-    SystemUiOverlayStyle style() =>
-        tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(region).value;
+    SystemUiOverlayStyle style() => tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(region).value;
     expect(style().statusBarIconBrightness, Brightness.light);
     expect(style().systemNavigationBarIconBrightness, Brightness.dark);
     expect(tester.widget<ColoredBox>(topFinder).color, dark);
@@ -100,21 +92,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('konata_status_bar_surface')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('konata_status_bar_surface')), findsNothing);
       expect(find.byType(KonataAmbientShellBackdrop), findsOneWidget);
       expect(tester.getTopLeft(find.text('内容')).dy, greaterThanOrEqualTo(24));
       final style = tester
-          .widget<AnnotatedRegion<SystemUiOverlayStyle>>(
-            find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
-          )
+          .widget<AnnotatedRegion<SystemUiOverlayStyle>>(find.byType(AnnotatedRegion<SystemUiOverlayStyle>))
           .value;
-      expect(
-        style.statusBarIconBrightness,
-        dark ? Brightness.light : Brightness.dark,
-      );
+      expect(style.statusBarIconBrightness, dark ? Brightness.light : Brightness.dark);
       expect(style.statusBarColor, const Color(0x00000000));
       expect(tester.takeException(), isNull);
     }
@@ -137,9 +121,7 @@ void main() {
       addTearDown(tester.view.reset);
       const scene = ValueKey<String>('主壳手势区像素');
       const page = ValueKey<String>('延展到下方的内容');
-      final pageColor = dark
-          ? const Color(0xFF59687B)
-          : const Color(0xFFC9DCF0);
+      final pageColor = dark ? const Color(0xFF59687B) : const Color(0xFFC9DCF0);
       var pageTaps = 0;
       Widget host({bool hidden = false}) => MaterialApp(
         theme: dark ? KonataTheme.darkTheme() : KonataTheme.lightTheme(),
@@ -178,16 +160,11 @@ void main() {
       expect(content.bottom, viewport.height);
       if (vertical) expect(content.left, greaterThan(navRect.right));
       final region = find.byType(AnnotatedRegion<SystemUiOverlayStyle>);
-      final style = tester
-          .widget<AnnotatedRegion<SystemUiOverlayStyle>>(region)
-          .value;
+      final style = tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(region).value;
       expect(style.systemNavigationBarColor, const Color(0x00000000));
       expect(style.systemNavigationBarDividerColor, const Color(0x00000000));
       expect(style.systemNavigationBarContrastEnforced, isFalse);
-      expect(
-        style.systemNavigationBarIconBrightness,
-        dark ? Brightness.light : Brightness.dark,
-      );
+      expect(style.systemNavigationBarIconBrightness, dark ? Brightness.light : Brightness.dark);
       final colors = await _gesturePixels(tester, scene, probeX, [
         boundaryY - 18,
         boundaryY - 2,
@@ -195,29 +172,20 @@ void main() {
         boundaryY + 14,
       ]);
       expect(colors[0], pageColor);
-      final navigation = tester.widget<KonataSystemBars>(
-        find.byType(KonataSystemBars),
-      );
+      final navigation = tester.widget<KonataSystemBars>(find.byType(KonataSystemBars));
       expect(colors[3], navigation.navigationSurface);
       final luminance = colors[3].computeLuminance();
-      final contrast = dark
-          ? 1.05 / (luminance + .05)
-          : (luminance + .05) / .05;
+      final contrast = dark ? 1.05 / (luminance + .05) : (luminance + .05) / .05;
       expect(contrast, greaterThanOrEqualTo(4.5));
       await tester.tapAt(Offset(probeX.toDouble(), boundaryY - 3.0));
       expect(pageTaps, 1);
       var crossing = 0;
       for (final shift in [0, 8, 16]) {
-        crossing +=
-            (((colors[1].toARGB32() >> shift) & 255) -
-                    ((colors[2].toARGB32() >> shift) & 255))
-                .abs();
+        crossing += (((colors[1].toARGB32() >> shift) & 255) - ((colors[2].toARGB32() >> shift) & 255)).abs();
       }
       debugPrint('主壳手势区跨界色差：$viewport 暗色 $dark，RGB 总差 $crossing');
       expect(crossing, lessThanOrEqualTo(28), reason: '上下相邻像素未被另画一条纯色硬切色带');
-      final solidBand = find.byKey(
-        const ValueKey('konata_navigation_bar_surface'),
-      );
+      final solidBand = find.byKey(const ValueKey('konata_navigation_bar_surface'));
       expect(solidBand, findsNothing);
 
       await tester.pumpWidget(host(hidden: true));
@@ -241,9 +209,7 @@ void main() {
             child: MediaQuery(
               data: MediaQueryData(padding: EdgeInsets.only(top: inset)),
               child: KonataSystemBars(
-                statusSurface: dark
-                    ? const Color(0xFF000000)
-                    : const Color(0xFFFFFFFF),
+                statusSurface: dark ? const Color(0xFF000000) : const Color(0xFFFFFFFF),
                 navigationSurface: const Color(0xFF000000),
                 statusTreatment: KonataStatusBarTreatment.artworkScrim,
                 child: SizedBox.expand(key: content),
@@ -251,44 +217,25 @@ void main() {
             ),
           ),
         );
-        expect(
-          find.byKey(const ValueKey('konata_status_bar_surface')),
-          findsNothing,
-        );
+        expect(find.byKey(const ValueKey('konata_status_bar_surface')), findsNothing);
         expect(tester.getSize(find.byKey(content)), const Size(800, 600));
         final style = tester
-            .widget<AnnotatedRegion<SystemUiOverlayStyle>>(
-              find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
-            )
+            .widget<AnnotatedRegion<SystemUiOverlayStyle>>(find.byType(AnnotatedRegion<SystemUiOverlayStyle>))
             .value;
-        expect(
-          style.statusBarIconBrightness,
-          dark ? Brightness.light : Brightness.dark,
-        );
+        expect(style.statusBarIconBrightness, dark ? Brightness.light : Brightness.dark);
         if (inset == 0) {
           expect(finder, findsNothing);
           continue;
         }
-        final gradient =
-            (tester.widget<DecoratedBox>(finder).decoration as BoxDecoration)
-                    .gradient!
-                as LinearGradient;
+        final gradient = (tester.widget<DecoratedBox>(finder).decoration as BoxDecoration).gradient! as LinearGradient;
         final color = gradient.colors.first;
         expect(color.a, lessThan(1));
         expect(gradient.colors[1], color);
         expect(gradient.colors.last.a, 0);
-        expect(
-          gradient.stops![1] * tester.getSize(finder).height,
-          closeTo(inset, 0.01),
-        );
-        final worst = Color.alphaBlend(
-          color,
-          dark ? const Color(0xFFFFFFFF) : const Color(0xFF000000),
-        );
+        expect(gradient.stops![1] * tester.getSize(finder).height, closeTo(inset, 0.01));
+        final worst = Color.alphaBlend(color, dark ? const Color(0xFFFFFFFF) : const Color(0xFF000000));
         final luminance = worst.computeLuminance();
-        final contrast = dark
-            ? 1.05 / (luminance + 0.05)
-            : (luminance + 0.05) / 0.05;
+        final contrast = dark ? 1.05 / (luminance + 0.05) : (luminance + 0.05) / 0.05;
         expect(contrast, greaterThanOrEqualTo(4.5));
         expect(tester.takeException(), isNull);
       }
@@ -310,25 +257,13 @@ void main() {
   });
 }
 
-Future<List<Color>> _gesturePixels(
-  WidgetTester tester,
-  Key key,
-  int sampleX,
-  List<int> sampleY,
-) async {
+Future<List<Color>> _gesturePixels(WidgetTester tester, Key key, int sampleX, List<int> sampleY) async {
   final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(key));
   return (await tester.runAsync(() async {
     final image = await boundary.toImage(pixelRatio: 1);
     try {
-      final bytes = (await image.toByteData(
-        format: ui.ImageByteFormat.rawRgba,
-      ))!;
-      return [
-        for (final y in sampleY)
-          Color(
-            bytes.getUint32((y * image.width + sampleX) * 4) >> 8 | 0xFF000000,
-          ),
-      ];
+      final bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      return [for (final y in sampleY) Color(bytes.getUint32((y * image.width + sampleX) * 4) >> 8 | 0xFF000000)];
     } finally {
       image.dispose();
     }

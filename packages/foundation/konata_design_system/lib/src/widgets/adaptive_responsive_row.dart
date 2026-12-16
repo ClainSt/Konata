@@ -62,10 +62,7 @@ class AdaptiveResponsiveRow extends StatelessWidget {
   }) {
     if (!maxWidth.isFinite) return false;
     final effectiveScale = math.max(1.0, textScaleFactor).clamp(1.0, 1.45);
-    final requiredLeading = math.max(
-      minLeadingWidth,
-      minLeadingWidth * effectiveScale,
-    );
+    final requiredLeading = math.max(minLeadingWidth, minLeadingWidth * effectiveScale);
     final remaining = maxWidth - estimatedTrailingWidth - horizontalGap;
     return remaining < requiredLeading;
   }
@@ -84,15 +81,9 @@ class AdaptiveResponsiveRow extends StatelessWidget {
         );
         if (!stack) {
           final effectiveScale = math.max(1.0, scale).clamp(1.0, 1.45);
-          final requiredLeading = math.max(
-            minLeadingWidth,
-            minLeadingWidth * effectiveScale,
-          );
+          final requiredLeading = math.max(minLeadingWidth, minLeadingWidth * effectiveScale);
           final maxTrailing = constraints.maxWidth.isFinite
-              ? math.max(
-                  0.0,
-                  constraints.maxWidth - requiredLeading - horizontalGap,
-                )
+              ? math.max(0.0, constraints.maxWidth - requiredLeading - horizontalGap)
               : double.infinity;
           return Row(
             crossAxisAlignment: rowCrossAxisAlignment,
@@ -112,10 +103,7 @@ class AdaptiveResponsiveRow extends StatelessWidget {
           children: [
             leading,
             SizedBox(height: verticalGap),
-            if (expandTrailingWhenStacked)
-              trailing
-            else
-              Align(alignment: stackedTrailingAlignment, child: trailing),
+            if (expandTrailingWhenStacked) trailing else Align(alignment: stackedTrailingAlignment, child: trailing),
           ],
         );
       },
@@ -171,9 +159,7 @@ class AdaptiveSettingTile extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: KonataTheme.textStyle(
             color: p.textPrimary,
-            fontSize: KonataAdaptiveTokens.isAndroid
-                ? KonataAdaptiveTokens.settingsFontSize
-                : 14,
+            fontSize: KonataAdaptiveTokens.isAndroid ? KonataAdaptiveTokens.settingsFontSize : 14,
             weight: 500,
           ),
         ),

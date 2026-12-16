@@ -58,25 +58,21 @@ final class HistoryEntryView {
   final String? workOriginalTitle;
 
   /// 首次展示明细时再按当前记录快照生成副标题，折叠卡片无需格式化整组。
-  late final String episodeSubtitle =
-      EpisodeTitleFormatter.formatHistorySubtitleFields(
-        episodeTitle: record.episodeTitle,
-        isAudioRecord: isAudio,
-        seasonNumber: record.seasonNumber,
-        episodeNumber: record.episodeNumber,
-        workTitle: work?.title ?? workTitle,
-        workMediaType: work?.tmdbMediaType,
-        mainEpisodeCount: _mainEpisodeCount,
-      );
+  late final String episodeSubtitle = EpisodeTitleFormatter.formatHistorySubtitleFields(
+    episodeTitle: record.episodeTitle,
+    isAudioRecord: isAudio,
+    seasonNumber: record.seasonNumber,
+    episodeNumber: record.episodeNumber,
+    workTitle: work?.title ?? workTitle,
+    workMediaType: work?.tmdbMediaType,
+    mainEpisodeCount: _mainEpisodeCount,
+  );
 
   /// 24 小时制播放时间文案（`HH:mm`）。
   final String playedTimeLabel;
 
   /// 进度文字摘要（如 `已看完`、`看到 12:34 / 24:00`）。
-  late final String progressLabel = HistoryTimelineGrouper.formatProgressLabel(
-    record,
-    isAudio: isAudio,
-  );
+  late final String progressLabel = HistoryTimelineGrouper.formatProgressLabel(record, isAudio: isAudio);
 
   /// 进度比例（0.0 ~ 1.0）。
   double get progressRatio => record.progressRatio;
@@ -92,11 +88,7 @@ final class HistoryEntryView {
     final lastSlash = raw.lastIndexOf('/');
     if (lastSlash <= 0) return null;
     final dirPath = raw.substring(0, lastSlash).trim();
-    final parts = dirPath
-        .split('/')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList(growable: false);
+    final parts = dirPath.split('/').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(growable: false);
     if (parts.length <= 1) return null;
     return parts.last;
   }
@@ -157,15 +149,14 @@ final class HistoryWorkGroupEntry {
   bool get isAudioGroup => latestItem.isAudio;
 
   /// 收起态顶部次行摘要（如 `第 12 集 - 17:52 · 共 3 集`）。
-  String get collapsedSummary =>
-      PlaybackHistoryTimelineBuilder.formatCollapsedSummary(
-        latestRecord: latestItem.record,
-        entryCount: entryCount,
-        isAudio: isAudioGroup,
-        work: work,
-        workTitle: workTitle,
-        mainEpisodeCount: mainEpisodeCount > 0 ? mainEpisodeCount : null,
-      );
+  String get collapsedSummary => PlaybackHistoryTimelineBuilder.formatCollapsedSummary(
+    latestRecord: latestItem.record,
+    entryCount: entryCount,
+    isAudio: isAudioGroup,
+    work: work,
+    workTitle: workTitle,
+    mainEpisodeCount: mainEpisodeCount > 0 ? mainEpisodeCount : null,
+  );
 }
 
 /// 播放记录时间轴的单日分区模型（支持今天 / 昨天 / 具体日期标题）。
@@ -198,10 +189,7 @@ final class HistoryDayGroup {
 /// 日记式播放记录分组、过滤与文案装配纯领域辅助器。
 abstract final class HistoryTimelineGrouper {
   /// 判断某条记录是否属于音频/CD 记录。
-  static bool resolveIsAudio(
-    PlaybackRecordEntity record,
-    MediaVariantRecord? variant,
-  ) {
+  static bool resolveIsAudio(PlaybackRecordEntity record, MediaVariantRecord? variant) {
     if (record.isAudioRecord) {
       return true;
     }
@@ -209,10 +197,7 @@ abstract final class HistoryTimelineGrouper {
   }
 
   // 跨库恢复或重新归类后，剧集可能已属于别的作品。逐条核对，不受窗口大小影响。
-  static EpisodeRecord? _episodeFor(
-    PlaybackRecordEntity record,
-    Map<EpisodeId, EpisodeRecord> episodesById,
-  ) {
+  static EpisodeRecord? _episodeFor(PlaybackRecordEntity record, Map<EpisodeId, EpisodeRecord> episodesById) {
     final episode = episodesById[record.episodeId];
     return episode?.workId == record.workId ? episode : null;
   }
@@ -274,12 +259,8 @@ abstract final class HistoryTimelineGrouper {
         .map((section) {
           final isToday = _sameDay(section.dayDate, todayDay);
           final isYesterday = _sameDay(section.dayDate, yesterdayDay);
-          final dayTitle = isToday
-              ? '今天'
-              : (isYesterday ? '昨天' : section.dateLabel);
-          final dateSubLabel = (isToday || isYesterday)
-              ? section.dateLabel
-              : null;
+          final dayTitle = isToday ? '今天' : (isYesterday ? '昨天' : section.dateLabel);
+          final dateSubLabel = (isToday || isYesterday) ? section.dateLabel : null;
 
           final workGroups = section.works
               .map((group) {
@@ -305,10 +286,7 @@ abstract final class HistoryTimelineGrouper {
                         isAudio: isAudio,
                         workTitle: fallbackTitle,
                         workOriginalTitle: work?.originalTitle,
-                        playedTimeLabel:
-                            PlaybackHistoryTimelineBuilder.formatClockHm(
-                              entry.localTime,
-                            ),
+                        playedTimeLabel: PlaybackHistoryTimelineBuilder.formatClockHm(entry.localTime),
                         mainEpisodeCount: mainEpCount > 0 ? mainEpCount : null,
                       );
                     })
@@ -340,10 +318,7 @@ abstract final class HistoryTimelineGrouper {
   }
 
   /// 格式化单条记录的观看/收听进度文本。
-  static String formatProgressLabel(
-    PlaybackRecordEntity record, {
-    required bool isAudio,
-  }) {
+  static String formatProgressLabel(PlaybackRecordEntity record, {required bool isAudio}) {
     if (record.isCompleted) {
       return isAudio ? '已听完' : '已看完';
     }
@@ -358,8 +333,7 @@ abstract final class HistoryTimelineGrouper {
     return '${isAudio ? '听到' : '看到'} $posStr';
   }
 
-  static bool _sameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
+  static bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
 
   static String _fallbackTitle({
     required WorkRecord? work,

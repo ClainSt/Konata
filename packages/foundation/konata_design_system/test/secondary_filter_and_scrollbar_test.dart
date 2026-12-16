@@ -18,8 +18,7 @@ void main() {
             controller: outer,
             children: [
               Listener(
-                onPointerSignal: (event) =>
-                    KonataWheel.horizontalList(event, inner),
+                onPointerSignal: (event) => KonataWheel.horizontalList(event, inner),
                 child: SizedBox(
                   height: 160,
                   child: SingleChildScrollView(
@@ -27,8 +26,7 @@ void main() {
                     scrollDirection: Axis.horizontal,
                     child: Listener(
                       behavior: HitTestBehavior.opaque,
-                      onPointerSignal: (event) =>
-                          KonataWheel.vertical(event, (_) => clicks++),
+                      onPointerSignal: (event) => KonataWheel.vertical(event, (_) => clicks++),
                       child: const SizedBox(width: 100, height: 160),
                     ),
                   ),
@@ -41,12 +39,7 @@ void main() {
       ),
     );
     Future<void> wheel(double x) async {
-      await tester.sendEventToBinding(
-        PointerScrollEvent(
-          position: Offset(x, 60),
-          scrollDelta: const Offset(0, 80),
-        ),
-      );
+      await tester.sendEventToBinding(PointerScrollEvent(position: Offset(x, 60), scrollDelta: const Offset(0, 80)));
       await tester.pumpAndSettle();
     }
 
@@ -99,34 +92,22 @@ void main() {
           BoxDecoration material(Key key) =>
               tester
                       .widget<AnimatedContainer>(
-                        find.descendant(
-                          of: find.byKey(key),
-                          matching: find.byType(AnimatedContainer),
-                        ),
+                        find.descendant(of: find.byKey(key), matching: find.byType(AnimatedContainer)),
                       )
                       .decoration!
                   as BoxDecoration;
           expect(material(directKey), material(sampledKey));
           expect(material(directKey).gradient, isNotNull);
           expect(
-            find.descendant(
-              of: find.byKey(directKey),
-              matching: find.byType(KonataAdaptiveBackdropBlur),
-            ),
+            find.descendant(of: find.byKey(directKey), matching: find.byType(KonataAdaptiveBackdropBlur)),
             findsNothing,
           );
           expect(
-            find.descendant(
-              of: find.byKey(sampledKey),
-              matching: find.byType(KonataAdaptiveBackdropBlur),
-            ),
+            find.descendant(of: find.byKey(sampledKey), matching: find.byType(KonataAdaptiveBackdropBlur)),
             findsOneWidget,
           );
           if (platform == TargetPlatform.android) {
-            expect(
-              tester.getSize(find.byKey(directKey)).height,
-              greaterThanOrEqualTo(48),
-            );
+            expect(tester.getSize(find.byKey(directKey)).height, greaterThanOrEqualTo(48));
           }
           await tester.tap(find.byKey(directKey));
           expect(taps, 1);
@@ -142,17 +123,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     tester.view.devicePixelRatio = 1;
-    for (final size in const [
-      Size(1440, 900),
-      Size(1024, 700),
-      Size(700, 1024),
-      Size(390, 780),
-      Size(780, 390),
-    ]) {
+    for (final size in const [Size(1440, 900), Size(1024, 700), Size(700, 1024), Size(390, 780), Size(780, 390)]) {
       final touch = size.width != 1440;
-      debugDefaultTargetPlatformOverride = touch
-          ? TargetPlatform.android
-          : TargetPlatform.windows;
+      debugDefaultTargetPlatformOverride = touch ? TargetPlatform.android : TargetPlatform.windows;
       tester.view.physicalSize = size;
       for (final dark in [true, false]) {
         var selection = 0;
@@ -187,14 +160,9 @@ void main() {
         await tester.tap(find.text('特典 (10)'));
         await tester.pumpAndSettle();
         expect(selection, 1);
-        final scroll = tester.state<ScrollableState>(
-          find.descendant(of: bar, matching: find.byType(Scrollable)),
-        );
+        final scroll = tester.state<ScrollableState>(find.descendant(of: bar, matching: find.byType(Scrollable)));
         await tester.sendEventToBinding(
-          PointerScrollEvent(
-            position: tester.getCenter(bar),
-            scrollDelta: const Offset(0, 120),
-          ),
+          PointerScrollEvent(position: tester.getCenter(bar), scrollDelta: const Offset(0, 120)),
         );
         await tester.pumpAndSettle();
         expect(scroll.position.pixels, greaterThan(0));
@@ -232,10 +200,7 @@ void main() {
                           padding: EdgeInsets.zero,
                           itemExtent: 40,
                           itemCount: count,
-                          itemBuilder: (_, index) => SizedBox(
-                            key: ValueKey('card-$index'),
-                            child: Text('条目 $index'),
-                          ),
+                          itemBuilder: (_, index) => SizedBox(key: ValueKey('card-$index'), child: Text('条目 $index')),
                         ),
                       );
                     },

@@ -67,9 +67,7 @@ class _PosterCardState extends State<PosterCard> {
   bool _hovered = false;
 
   bool get _resolvedHover =>
-      _pointerInside &&
-      !(widget.scrollingListenable?.value ?? false) &&
-      !(widget.suppressHoverCheck?.call() ?? false);
+      _pointerInside && !(widget.scrollingListenable?.value ?? false) && !(widget.suppressHoverCheck?.call() ?? false);
 
   void _syncHover() {
     final next = _resolvedHover;
@@ -93,8 +91,7 @@ class _PosterCardState extends State<PosterCard> {
   @override
   void didUpdateWidget(covariant PosterCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_pointerInside &&
-        !identical(oldWidget.scrollingListenable, widget.scrollingListenable)) {
+    if (_pointerInside && !identical(oldWidget.scrollingListenable, widget.scrollingListenable)) {
       oldWidget.scrollingListenable?.removeListener(_syncHover);
       widget.scrollingListenable?.addListener(_syncHover);
     }
@@ -114,9 +111,7 @@ class _PosterCardState extends State<PosterCard> {
     final score = work.bangumiScore;
     final effectiveHover = _hovered;
     final subtitleText = _buildSubtitleText(work);
-    final hasSourceBadge =
-        widget.item.crossSourceBadgeLabel != null &&
-        widget.item.crossSourceBadgeLabel!.isNotEmpty;
+    final hasSourceBadge = widget.item.crossSourceBadgeLabel != null && widget.item.crossSourceBadgeLabel!.isNotEmpty;
     final hasMultiVersion = widget.item.maxEpisodeVariantCount > 1;
     final posterPath = work.posterPath?.trim();
     final hasPoster = posterPath != null && posterPath.isNotEmpty;
@@ -128,9 +123,7 @@ class _PosterCardState extends State<PosterCard> {
         boxShadow: effectiveHover
             ? <BoxShadow>[
                 BoxShadow(
-                  color: KonataTheme.pureBlack.withValues(
-                    alpha: p.isDark ? 0.42 : 0.16,
-                  ),
+                  color: KonataTheme.pureBlack.withValues(alpha: p.isDark ? 0.42 : 0.16),
                   blurRadius: 18,
                   offset: const Offset(0, 8),
                 ),
@@ -223,10 +216,7 @@ class _PosterCardState extends State<PosterCard> {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     borderRadius: KonataTheme.borderRadiusCard,
-                    border: Border.all(
-                      color: effectiveHover ? p.hoverBorder : p.posterBorder,
-                      width: 1,
-                    ),
+                    border: Border.all(color: effectiveHover ? p.hoverBorder : p.posterBorder, width: 1),
                   ),
                 ),
               ),
@@ -237,9 +227,7 @@ class _PosterCardState extends State<PosterCard> {
     );
 
     final titleStyle = KonataTheme.textStyle(
-      color: effectiveHover
-          ? p.textPrimary
-          : p.textPrimary.withValues(alpha: 0.94),
+      color: effectiveHover ? p.textPrimary : p.textPrimary.withValues(alpha: 0.94),
       fontSize: widget.titleFontSize,
       weight: KonataTheme.weightActive,
       height: 1.25,
@@ -254,30 +242,18 @@ class _PosterCardState extends State<PosterCard> {
             deferTooltipToHover: true,
             suppressHoverCheck: () => !_resolvedHover,
           )
-        : Text(
-            work.title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: titleStyle,
-          );
+        : Text(work.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: titleStyle);
 
     // 短标题也预留双行预算，避免同一行海报底部基线错位。
     final titleBlock = ConstrainedBox(
-      constraints: BoxConstraints(
-        minHeight:
-            MediaQuery.textScalerOf(context).scale(widget.titleFontSize) * 2.5,
-      ),
+      constraints: BoxConstraints(minHeight: MediaQuery.textScalerOf(context).scale(widget.titleFontSize) * 2.5),
       child: Align(alignment: Alignment.topLeft, child: titleWidget),
     );
     final subtitleWidget = Text(
       subtitleText,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: KonataTheme.textStyle(
-        color: p.textSecondary,
-        fontSize: widget.subtitleFontSize,
-        height: 1.25,
-      ),
+      style: KonataTheme.textStyle(color: p.textSecondary, fontSize: widget.subtitleFontSize, height: 1.25),
     );
 
     return MouseRegion(
@@ -288,18 +264,11 @@ class _PosterCardState extends State<PosterCard> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
-        onSecondaryTapDown: widget.onOpenMenu == null
-            ? null
-            : (_) => widget.onOpenMenu!(context),
-        onLongPress: widget.onOpenMenu == null
-            ? null
-            : () => widget.onOpenMenu!(context),
+        onSecondaryTapDown: widget.onOpenMenu == null ? null : (_) => widget.onOpenMenu!(context),
+        onLongPress: widget.onOpenMenu == null ? null : () => widget.onOpenMenu!(context),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final scaled = _LazyHoverScale(
-              hovered: effectiveHover,
-              child: posterFrame,
-            );
+            final scaled = _LazyHoverScale(hovered: effectiveHover, child: posterFrame);
             if (constraints.hasBoundedHeight) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -349,8 +318,7 @@ class _LazyHoverScale extends StatefulWidget {
   State<_LazyHoverScale> createState() => _LazyHoverScaleState();
 }
 
-class _LazyHoverScaleState extends State<_LazyHoverScale>
-    with SingleTickerProviderStateMixin {
+class _LazyHoverScaleState extends State<_LazyHoverScale> with SingleTickerProviderStateMixin {
   AnimationController? _controller;
   Animation<double>? _scale;
 
@@ -361,9 +329,10 @@ class _LazyHoverScaleState extends State<_LazyHoverScale>
       duration: KonataTheme.motionFast,
       value: initiallyExpanded ? 1.0 : 0.0,
     );
-    _scale = Tween<double>(begin: 1.0, end: 1.025).animate(
-      CurvedAnimation(parent: _controller!, curve: Curves.easeOutCubic),
-    );
+    _scale = Tween<double>(
+      begin: 1.0,
+      end: 1.025,
+    ).animate(CurvedAnimation(parent: _controller!, curve: Curves.easeOutCubic));
   }
 
   @override
@@ -446,11 +415,7 @@ class _FallbackPosterPlaceholder extends StatelessWidget {
 
 /// 海报右上角磨砂来源或版本数角标胶囊。
 class _PosterGlassBadge extends StatelessWidget {
-  const _PosterGlassBadge({
-    required this.label,
-    required this.fontSize,
-    required this.compact,
-  });
+  const _PosterGlassBadge({required this.label, required this.fontSize, required this.compact});
 
   final String label;
   final double fontSize;
@@ -460,10 +425,7 @@ class _PosterGlassBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 6 : 7,
-        vertical: compact ? 2.5 : 3,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 7, vertical: compact ? 2.5 : 3),
       decoration: BoxDecoration(
         color: p.glassOverlay,
         borderRadius: KonataTheme.borderRadiusChip,

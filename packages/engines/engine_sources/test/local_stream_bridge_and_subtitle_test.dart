@@ -22,19 +22,13 @@ class _InMemoryByteGateway implements ByteRangeReadableGateway {
   }
 
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async {
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async {
     final data = files[relativePath];
     if (data == null) {
       throw PathNotFoundException(relativePath, const OSError('Not Found'));
     }
     final safeStart = start.clamp(0, data.length);
-    final safeEnd = endInclusive == null
-        ? data.length
-        : (endInclusive + 1).clamp(safeStart, data.length);
+    final safeEnd = endInclusive == null ? data.length : (endInclusive + 1).clamp(safeStart, data.length);
     return Stream<List<int>>.value(data.sublist(safeStart, safeEnd));
   }
 
@@ -55,11 +49,7 @@ class _SuspendedByteGateway implements ByteRangeReadableGateway {
   Future<int?> probeFileLength(String relativePath) async => 2 * 1024 * 1024;
 
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async {
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async {
     late StreamController<List<int>> controller;
     controller = StreamController<List<int>>(
       onListen: () {
@@ -87,17 +77,9 @@ class _RecordingByteGateway extends _InMemoryByteGateway {
   final List<(int, int?)> ranges = <(int, int?)>[];
 
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) {
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) {
     ranges.add((start, endInclusive));
-    return super.openByteRange(
-      relativePath,
-      start: start,
-      endInclusive: endInclusive,
-    );
+    return super.openByteRange(relativePath, start: start, endInclusive: endInclusive);
   }
 }
 
@@ -114,16 +96,8 @@ class _ValidatedResumeGateway implements ValidatedByteRangeGateway {
   Future<int?> probeFileLength(String relativePath) async => data.length;
 
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async {
-    final res = await openValidatedByteRange(
-      relativePath,
-      start: start,
-      endInclusive: endInclusive,
-    );
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async {
+    final res = await openValidatedByteRange(relativePath, start: start, endInclusive: endInclusive);
     return res.stream;
   }
 
@@ -169,11 +143,7 @@ void main() {
 
     setUp(() async {
       tempRoot = await Directory.systemTemp.createTemp('konata_bridge_test_');
-      bridge = LocalStreamBridge(
-        storageRoot: PortableStorageRootService(
-          overrideRootPath: tempRoot.path,
-        ),
-      );
+      bridge = LocalStreamBridge(storageRoot: PortableStorageRootService(overrideRootPath: tempRoot.path));
     });
 
     tearDown(() async {
@@ -230,12 +200,8 @@ void main() {
     }
 
     test('回环流网桥支持完整 200 OK、206 精确字节区间、ETag/If-Range 校验与 416 越界防护', () async {
-      final videoPayload = Uint8List.fromList(
-        List<int>.generate(1024, (i) => i % 251),
-      );
-      final gateway = _InMemoryByteGateway(<String, Uint8List>{
-        'Anime/01.mkv': videoPayload,
-      });
+      final videoPayload = Uint8List.fromList(List<int>.generate(1024, (i) => i % 251));
+      final gateway = _InMemoryByteGateway(<String, Uint8List>{'Anime/01.mkv': videoPayload});
       final session = await bridge.registerSession(
         gateway: gateway,
         relativePath: 'Anime/01.mkv',
@@ -254,15 +220,9 @@ void main() {
         final req206 = await client.getUrl(session.url);
         req206.headers.set(HttpHeaders.rangeHeader, 'bytes=100-199');
         final res206 = await req206.close();
-        final body206 = await res206.fold<List<int>>(
-          <int>[],
-          (buf, chunk) => buf..addAll(chunk),
-        );
+        final body206 = await res206.fold<List<int>>(<int>[], (buf, chunk) => buf..addAll(chunk));
         expect(res206.statusCode, HttpStatus.partialContent);
-        expect(
-          res206.headers.value(HttpHeaders.contentRangeHeader),
-          'bytes 100-199/1024',
-        );
+        expect(res206.headers.value(HttpHeaders.contentRangeHeader), 'bytes 100-199/1024');
         expect(res206.headers.value(HttpHeaders.acceptRangesHeader), 'bytes');
         final etag = res206.headers.value(HttpHeaders.etagHeader);
         expect(etag, isNotNull);
@@ -274,10 +234,7 @@ void main() {
         reqIfRangeHit.headers.set(HttpHeaders.rangeHeader, 'bytes=0-15');
         reqIfRangeHit.headers.set(HttpHeaders.ifRangeHeader, etag!);
         final resIfRangeHit = await reqIfRangeHit.close();
-        final bodyHit = await resIfRangeHit.fold<List<int>>(
-          <int>[],
-          (buf, chunk) => buf..addAll(chunk),
-        );
+        final bodyHit = await resIfRangeHit.fold<List<int>>(<int>[], (buf, chunk) => buf..addAll(chunk));
         expect(resIfRangeHit.statusCode, HttpStatus.partialContent);
         expect(bodyHit, equals(videoPayload.sublist(0, 16)));
 
@@ -286,20 +243,14 @@ void main() {
         reqIfRangeMiss.headers.set(HttpHeaders.rangeHeader, 'bytes=0-15');
         reqIfRangeMiss.headers.set(HttpHeaders.ifRangeHeader, 'W/$etag');
         final resIfRangeMiss = await reqIfRangeMiss.close();
-        final bodyMiss = await resIfRangeMiss.fold<List<int>>(
-          <int>[],
-          (buf, chunk) => buf..addAll(chunk),
-        );
+        final bodyMiss = await resIfRangeMiss.fold<List<int>>(<int>[], (buf, chunk) => buf..addAll(chunk));
         expect(resIfRangeMiss.statusCode, HttpStatus.ok);
         expect(bodyMiss, equals(videoPayload));
 
         // 4. 无 Range 请求头返回 200 完整流。
         final req200 = await client.getUrl(session.url);
         final res200 = await req200.close();
-        final body200 = await res200.fold<List<int>>(
-          <int>[],
-          (buf, chunk) => buf..addAll(chunk),
-        );
+        final body200 = await res200.fold<List<int>>(<int>[], (buf, chunk) => buf..addAll(chunk));
         expect(res200.statusCode, HttpStatus.ok);
         expect(body200, equals(videoPayload));
 
@@ -319,12 +270,8 @@ void main() {
     });
 
     test('支持虚拟 CUE 与 M3U8 专辑会话（含 UTF-8 BOM）与本地影子 CUE 落盘', () async {
-      final track1 = Uint8List.fromList(
-        List<int>.generate(512, (i) => i % 256),
-      );
-      final track2 = Uint8List.fromList(
-        List<int>.generate(256, (i) => (i + 7) % 256),
-      );
+      final track1 = Uint8List.fromList(List<int>.generate(512, (i) => i % 256));
+      final track2 = Uint8List.fromList(List<int>.generate(256, (i) => (i + 7) % 256));
       final gateway = _InMemoryByteGateway(<String, Uint8List>{
         'Music/CD1/disc.flac': track1,
         'Music/CD1/bonus.flac': track2,
@@ -334,11 +281,7 @@ void main() {
         gateway: gateway,
         normalizedCueText: 'TITLE "测试专辑"\nFILE "disc.flac" WAVE\n',
         audioEntries: const <VirtualAlbumAudioEntry>[
-          VirtualAlbumAudioEntry(
-            entryFileName: 'disc.flac',
-            relativePath: 'Music/CD1/disc.flac',
-            knownLength: 512,
-          ),
+          VirtualAlbumAudioEntry(entryFileName: 'disc.flac', relativePath: 'Music/CD1/disc.flac', knownLength: 512),
         ],
         ownsGateway: false,
       );
@@ -355,11 +298,7 @@ void main() {
             performer: '测试歌手',
             durationSeconds: 180,
           ),
-          VirtualAlbumAudioEntry(
-            entryFileName: 'bonus.flac',
-            relativePath: 'Music/CD1/bonus.flac',
-            knownLength: 256,
-          ),
+          VirtualAlbumAudioEntry(entryFileName: 'bonus.flac', relativePath: 'Music/CD1/bonus.flac', knownLength: 256),
         ],
         ownsGateway: true,
       );
@@ -369,10 +308,7 @@ void main() {
       try {
         final cueReq = await client.getUrl(cueReg.manifestUrl);
         final cueRes = await cueReq.close();
-        final cueBytes = await cueRes.fold<List<int>>(
-          <int>[],
-          (b, c) => b..addAll(c),
-        );
+        final cueBytes = await cueRes.fold<List<int>>(<int>[], (b, c) => b..addAll(c));
         expect(cueRes.statusCode, HttpStatus.ok);
         expect(cueBytes.sublist(0, 3), equals(const <int>[0xEF, 0xBB, 0xBF]));
         expect(utf8.decode(cueBytes.sublist(3)), contains('测试专辑'));
@@ -380,10 +316,7 @@ void main() {
         final audioReq = await client.getUrl(cueReg.primaryAudioUrl);
         audioReq.headers.set(HttpHeaders.rangeHeader, 'bytes=10-19');
         final audioRes = await audioReq.close();
-        final audioSlice = await audioRes.fold<List<int>>(
-          <int>[],
-          (b, c) => b..addAll(c),
-        );
+        final audioSlice = await audioRes.fold<List<int>>(<int>[], (b, c) => b..addAll(c));
         expect(audioRes.statusCode, HttpStatus.partialContent);
         expect(audioSlice, equals(track1.sublist(10, 20)));
 
@@ -397,10 +330,7 @@ void main() {
         client.close();
       }
 
-      final shadowPath = await bridge.writeLocalShadowCue(
-        seedKey: 'album_seed_1',
-        normalizedCueText: 'TITLE "影子清单"\n',
-      );
+      final shadowPath = await bridge.writeLocalShadowCue(seedKey: 'album_seed_1', normalizedCueText: 'TITLE "影子清单"\n');
       final shadowBytes = File(shadowPath).readAsBytesSync();
       expect(shadowBytes.sublist(0, 3), equals(const <int>[0xEF, 0xBB, 0xBF]));
       expect(utf8.decode(shadowBytes.sublist(3)), contains('影子清单'));
@@ -413,12 +343,8 @@ void main() {
     });
 
     test('支持元信息预热、故障诊断追踪与空闲会话回收', () async {
-      final payload = Uint8List.fromList(
-        List<int>.generate(2048, (i) => i % 251),
-      );
-      final gw = _InMemoryByteGateway(<String, Uint8List>{
-        'Anime/ep01.mkv': payload,
-      });
+      final payload = Uint8List.fromList(List<int>.generate(2048, (i) => i % 251));
+      final gw = _InMemoryByteGateway(<String, Uint8List>{'Anime/ep01.mkv': payload});
       final session = await bridge.registerSession(
         gateway: gw,
         relativePath: 'Anime/ep01.mkv',
@@ -427,11 +353,7 @@ void main() {
         ownsGateway: true,
       );
 
-      final prewarmed = await bridge.prewarmSessionMetadata(
-        session.token,
-        headBytes: 512,
-        tailBytes: 256,
-      );
+      final prewarmed = await bridge.prewarmSessionMetadata(session.token, headBytes: 512, tailBytes: 256);
       expect(prewarmed, isTrue);
 
       final missingGw = _InMemoryByteGateway(const <String, Uint8List>{});
@@ -449,14 +371,8 @@ void main() {
       } finally {
         client.close();
       }
-      expect(
-        bridge.lastErrorKind(token: missingSession.token),
-        SourceAccessProblemKind.path,
-      );
-      expect(
-        bridge.describeLastError(relativePath: 'Anime/missing.mkv'),
-        contains('Anime/missing.mkv'),
-      );
+      expect(bridge.lastErrorKind(token: missingSession.token), SourceAccessProblemKind.path);
+      expect(bridge.describeLastError(relativePath: 'Anime/missing.mkv'), contains('Anime/missing.mkv'));
 
       await Future<void>.delayed(const Duration(milliseconds: 20));
       final pruned = await bridge.pruneIdleSessions(
@@ -470,39 +386,18 @@ void main() {
 
     test('远程分块窗口有界且完整热块缓存可复用，不再发送全文件 Range', () async {
       const mib = 1024 * 1024;
-      final payload = Uint8List.fromList(
-        List<int>.generate(6 * mib, (i) => i % 251),
-      );
-      final gw = _RecordingByteGateway(<String, Uint8List>{
-        'Anime/01.mkv': payload,
-      });
-      final reader = RemoteWindowReader(
-        gateway: gw,
-        relativePath: 'Anime/01.mkv',
-        totalLength: payload.length,
-      );
-      final first = await reader
-          .read(start: 0, endInclusive: payload.length - 1)
-          .expand((chunk) => chunk)
-          .toList();
+      final payload = Uint8List.fromList(List<int>.generate(6 * mib, (i) => i % 251));
+      final gw = _RecordingByteGateway(<String, Uint8List>{'Anime/01.mkv': payload});
+      final reader = RemoteWindowReader(gateway: gw, relativePath: 'Anime/01.mkv', totalLength: payload.length);
+      final first = await reader.read(start: 0, endInclusive: payload.length - 1).expand((chunk) => chunk).toList();
       expect(first, payload);
-      expect(gw.ranges, <(int, int?)>[
-        (0, mib - 1),
-        (mib, 5 * mib - 1),
-        (5 * mib, 6 * mib - 1),
-      ]);
+      expect(gw.ranges, <(int, int?)>[(0, mib - 1), (mib, 5 * mib - 1), (5 * mib, 6 * mib - 1)]);
       expect(reader.cachedBytes, payload.length);
 
       final before = gw.ranges.length;
-      final repeat = await reader
-          .read(start: 0, endInclusive: 1023)
-          .expand((chunk) => chunk)
-          .toList();
+      final repeat = await reader.read(start: 0, endInclusive: 1023).expand((chunk) => chunk).toList();
       expect(repeat, payload.sublist(0, 1024));
-      final seek = await reader
-          .read(start: 2 * mib, endInclusive: 2 * mib + 255)
-          .expand((chunk) => chunk)
-          .toList();
+      final seek = await reader.read(start: 2 * mib, endInclusive: 2 * mib + 255).expand((chunk) => chunk).toList();
       expect(seek, payload.sublist(2 * mib, 2 * mib + 256));
       expect(gw.ranges.length, before);
     });
@@ -515,17 +410,10 @@ void main() {
       payload[22 * mib] = 123;
       payload[payload.length - 1] = 211;
       final gw = _RecordingByteGateway({'large.mkv': payload});
-      final reader = RemoteWindowReader(
-        gateway: gw,
-        relativePath: 'large.mkv',
-        totalLength: payload.length,
-      );
+      final reader = RemoteWindowReader(gateway: gw, relativePath: 'large.mkv', totalLength: payload.length);
       Future<int> readLength(int start, int end) async {
         var length = 0;
-        await for (final chunk in reader.read(
-          start: start,
-          endInclusive: end,
-        )) {
+        await for (final chunk in reader.read(start: start, endInclusive: end)) {
           length += chunk.length;
         }
         return length;
@@ -536,9 +424,7 @@ void main() {
       expect(await readLength(20 * mib, 24 * mib - 1), 4 * mib);
       expect(reader.cachedBytes, 4 * mib);
       final requestCount = gw.ranges.length;
-      Future<int> byteAt(int offset) async =>
-          (await reader.read(start: offset, endInclusive: offset).single)
-              .single;
+      Future<int> byteAt(int offset) async => (await reader.read(start: offset, endInclusive: offset).single).single;
       expect(await byteAt(17), 31);
       expect(await byteAt(2 * mib - 1), 79);
       expect(await byteAt(22 * mib), 123);
@@ -552,28 +438,16 @@ void main() {
 
     test('RemoteWindowReader 断流续传核验强 ETag，起点错位时立即熔断', () async {
       final data = Uint8List.fromList(List<int>.generate(1024, (i) => i % 251));
-      final okGw = _ValidatedResumeGateway(data, etag: '"v1"')
-        ..dropMidwayOnce = true;
-      final okReader = RemoteWindowReader(
-        gateway: okGw,
-        relativePath: 'a.mkv',
-        totalLength: data.length,
-      );
-      final bytes = await okReader
-          .read(start: 0, endInclusive: 511)
-          .expand((c) => c)
-          .toList();
+      final okGw = _ValidatedResumeGateway(data, etag: '"v1"')..dropMidwayOnce = true;
+      final okReader = RemoteWindowReader(gateway: okGw, relativePath: 'a.mkv', totalLength: data.length);
+      final bytes = await okReader.read(start: 0, endInclusive: 511).expand((c) => c).toList();
       expect(bytes, equals(data.sublist(0, 512)));
       expect(okGw.calls, 2);
 
       final badGw = _ValidatedResumeGateway(data, etag: '"v1"')
         ..dropMidwayOnce = true
         ..forceWrongStartOnResume = true;
-      final badReader = RemoteWindowReader(
-        gateway: badGw,
-        relativePath: 'a.mkv',
-        totalLength: data.length,
-      );
+      final badReader = RemoteWindowReader(gateway: badGw, relativePath: 'a.mkv', totalLength: data.length);
       await expectLater(
         badReader.read(start: 0, endInclusive: 511).drain<void>(),
         throwsA(isA<UpstreamRangeMismatchException>()),
@@ -582,19 +456,10 @@ void main() {
 
     test('远程分块对局部 Range 严格只取所需字节，不做无关大块读取', () async {
       final gw = _RecordingByteGateway(<String, Uint8List>{
-        'Anime/01.flac': Uint8List.fromList(
-          List<int>.generate(4096, (i) => i % 251),
-        ),
+        'Anime/01.flac': Uint8List.fromList(List<int>.generate(4096, (i) => i % 251)),
       });
-      final reader = RemoteWindowReader(
-        gateway: gw,
-        relativePath: 'Anime/01.flac',
-        totalLength: 4096,
-      );
-      final bytes = await reader
-          .read(start: 100, endInclusive: 199)
-          .expand((chunk) => chunk)
-          .toList();
+      final reader = RemoteWindowReader(gateway: gw, relativePath: 'Anime/01.flac', totalLength: 4096);
+      final bytes = await reader.read(start: 100, endInclusive: 199).expand((chunk) => chunk).toList();
       expect(bytes, gw.files['Anime/01.flac']!.sublist(100, 200));
       expect(gw.ranges, <(int, int?)>[(100, 199)]);
     });
@@ -628,24 +493,10 @@ void main() {
     });
 
     test('SubtitleMatcher 剥离语言后缀并支持同目录按集号跨文件名匹配', () {
-      expect(
-        SubtitleMatcher.stripLanguageSuffixes(
-          '[VCB-Studio] Frieren [03]_chs.ass',
-        ),
-        '[VCB-Studio] Frieren [03]',
-      );
-      expect(
-        SubtitleMatcher.stripLanguageSuffixes('Frieren - 03[SC].ass'),
-        'Frieren - 03',
-      );
-      expect(
-        SubtitleMatcher.stripLanguageSuffixes('Frieren - 03.tc.srt'),
-        'Frieren - 03',
-      );
-      expect(
-        SubtitleMatcher.stripLanguageSuffixes('Frieren - 03.jpn.ass'),
-        'Frieren - 03',
-      );
+      expect(SubtitleMatcher.stripLanguageSuffixes('[VCB-Studio] Frieren [03]_chs.ass'), '[VCB-Studio] Frieren [03]');
+      expect(SubtitleMatcher.stripLanguageSuffixes('Frieren - 03[SC].ass'), 'Frieren - 03');
+      expect(SubtitleMatcher.stripLanguageSuffixes('Frieren - 03.tc.srt'), 'Frieren - 03');
+      expect(SubtitleMatcher.stripLanguageSuffixes('Frieren - 03.jpn.ass'), 'Frieren - 03');
 
       final matched = SubtitleMatcher.matchForVideo(
         videoRelativePath: 'Frieren/[VCB-Studio] Frieren [03][1080p].mkv',
@@ -663,10 +514,7 @@ void main() {
           'Frieren/Subs/[VCB-Studio] Frieren [03].SC.srt',
         ]),
       );
-      expect(
-        matched.subtitlePaths,
-        isNot(contains('Frieren/[SweetSub] Frieren - 04_chs.ass')),
-      );
+      expect(matched.subtitlePaths, isNot(contains('Frieren/[SweetSub] Frieren - 04_chs.ass')));
       expect(matched.subtitleGroupHint, 'SweetSub');
     });
 
@@ -732,8 +580,7 @@ void main() {
           createdClients += 1;
           return _CountingMockClient(
             onRequest: (request) async {
-              final auth =
-                  request.headers[HttpHeaders.authorizationHeader] ?? '';
+              final auth = request.headers[HttpHeaders.authorizationHeader] ?? '';
               if (auth.startsWith('Digest ')) {
                 digestRequests += 1;
                 return http.Response(propfindXml, 207);
@@ -743,8 +590,7 @@ void main() {
                 '',
                 401,
                 headers: const <String, String>{
-                  'www-authenticate':
-                      'Digest realm="Synology", nonce="abc123", qop="auth", algorithm=MD5',
+                  'www-authenticate': 'Digest realm="Synology", nonce="abc123", qop="auth", algorithm=MD5',
                 },
               );
             },
@@ -783,10 +629,7 @@ void main() {
       final secureStorage = InMemorySecureStorage();
       final credStore = SourceCredentialStore(storage: secureStorage);
       await credStore.savePassword('src_dav', rawPassword);
-      final factory = MediaSourceGatewayFactory(
-        credentialStore: credStore,
-        webDavPool: pool,
-      );
+      final factory = MediaSourceGatewayFactory(credentialStore: credStore, webDavPool: pool);
       final src = MediaSourceView(
         id: SourceId('src_dav'),
         kind: MediaSourceKind.webdav,
@@ -798,10 +641,7 @@ void main() {
       await pooledFromFactory.close();
       expect(createdClients, equals(1));
 
-      final overrideFromFactory = await factory.create(
-        src,
-        passwordOverride: 'temp_pwd',
-      );
+      final overrideFromFactory = await factory.create(src, passwordOverride: 'temp_pwd');
       expect(pool.activeHostCount, equals(1));
       await overrideFromFactory.close();
 
@@ -819,10 +659,7 @@ void main() {
           headers: const <String, String>{'content-range': 'bytes 0-3/4'},
         );
       });
-      final gw = WebDavSourceGateway(
-        rootUri: Uri.parse('http://192.168.1.247:29798/dav'),
-        httpClient: mockClient,
-      );
+      final gw = WebDavSourceGateway(rootUri: Uri.parse('http://192.168.1.247:29798/dav'), httpClient: mockClient);
       final stream = await gw.openByteRange(
         '未添加TMDB ID/加速世界 TV+Movie/[SweetSub&VCB] {tmdb-217512}/ドラマ + CD-1.flac',
         start: 0,
@@ -837,22 +674,10 @@ void main() {
       expect(rawUrl, contains('%20%2B%20CD-1.flac'));
       expect(rawUrl, isNot(contains('%25')));
 
+      expect(WebDavGatewayConfig.resolveSmartProxy(Uri.parse('http://192.168.1.247:29798/dav')), equals('DIRECT'));
+      expect(WebDavGatewayConfig.resolveSmartProxy(Uri.parse('http://100.88.12.34:5244/dav')), equals('DIRECT'));
       expect(
-        WebDavGatewayConfig.resolveSmartProxy(
-          Uri.parse('http://192.168.1.247:29798/dav'),
-        ),
-        equals('DIRECT'),
-      );
-      expect(
-        WebDavGatewayConfig.resolveSmartProxy(
-          Uri.parse('http://100.88.12.34:5244/dav'),
-        ),
-        equals('DIRECT'),
-      );
-      expect(
-        WebDavGatewayConfig.resolveSmartProxy(
-          Uri.parse('http://127.0.0.1:61325/stream/abc/01.flac'),
-        ),
+        WebDavGatewayConfig.resolveSmartProxy(Uri.parse('http://127.0.0.1:61325/stream/abc/01.flac')),
         equals('DIRECT'),
       );
     });
@@ -868,8 +693,7 @@ void main() {
           '<d:status>HTTP/1.1 200 OK</d:status></d:propstat>'
           '<d:propstat><d:prop><d:getetag/></d:prop>'
           '<d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>';
-      String listing(String body) =>
-          '<d:multistatus xmlns:d="DAV:">$body</d:multistatus>';
+      String listing(String body) => '<d:multistatus xmlns:d="DAV:">$body</d:multistatus>';
       Future<List<RemoteEntry>> read(
         String body, {
         int status = 207,
@@ -880,10 +704,7 @@ void main() {
           expect(request.method, 'PROPFIND');
           return http.Response.bytes(utf8.encode(body), status);
         });
-        final gateway = WebDavSourceGateway(
-          rootUri: Uri.parse('https://example.invalid$root'),
-          httpClient: client,
-        );
+        final gateway = WebDavSourceGateway(rootUri: Uri.parse('https://example.invalid$root'), httpClient: client);
         try {
           return await gateway.listDirectory(directory);
         } finally {
@@ -920,20 +741,11 @@ void main() {
         for (final (base, dir, encodedParent, expected) in [
           ('/', '', '/', '01.mkv'),
           ('/dav/', '', '/dav/', '01.mkv'),
-          (
-            '/dav/',
-            'Show A/第二季',
-            '/dav/Show%20A/%E7%AC%AC%E4%BA%8C%E5%AD%A3/',
-            'Show A/第二季/01.mkv',
-          ),
+          ('/dav/', 'Show A/第二季', '/dav/Show%20A/%E7%AC%AC%E4%BA%8C%E5%AD%A3/', 'Show A/第二季/01.mkv'),
         ]) {
           final parent = self.replaceFirst('/dav/Show/', encodedParent);
           final child = file.replaceFirst('/dav/Show/', encodedParent);
-          final result = await read(
-            listing('$parent$child'),
-            root: base,
-            directory: dir,
-          );
+          final result = await read(listing('$parent$child'), root: base, directory: dir);
           expect(result.single.relativePath, expected);
         }
       });
@@ -941,10 +753,7 @@ void main() {
       test('同目录下大小写不同的文件保持独立', () async {
         final second = file.replaceFirst('01.mkv', '01.MKV');
         final result = await read(listing('$file$second'));
-        expect(
-          result.map((v) => v.name),
-          unorderedEquals(['01.mkv', '01.MKV']),
-        );
+        expect(result.map((v) => v.name), unorderedEquals(['01.mkv', '01.MKV']));
       });
 
       for (final path in [
@@ -959,28 +768,17 @@ void main() {
       ]) {
         test('拒绝重复或超出当前目录的清单条目 $path', () async {
           final second = file.replaceFirst('/dav/Show/01.mkv', path);
-          await expectLater(
-            read(listing('$self$file$second')),
-            throwsA(isA<SourceAccessException>()),
-          );
+          await expectLater(read(listing('$self$file$second')), throwsA(isA<SourceAccessException>()));
         });
       }
 
       test('拒绝重复自身、多地址和资源类型不可读的条目', () async {
         for (final body in [
           '$self$self',
-          file.replaceFirst(
-            '</d:href>',
-            '</d:href><d:href>/dav/Show/02.mkv</d:href>',
-          ),
-          file
-              .replaceFirst('<d:getetag/>', '<d:resourcetype/>')
-              .replaceFirst('404 Not Found', '403 Forbidden'),
+          file.replaceFirst('</d:href>', '</d:href><d:href>/dav/Show/02.mkv</d:href>'),
+          file.replaceFirst('<d:getetag/>', '<d:resourcetype/>').replaceFirst('404 Not Found', '403 Forbidden'),
         ]) {
-          await expectLater(
-            read(listing(body)),
-            throwsA(isA<SourceAccessException>()),
-          );
+          await expectLater(read(listing(body)), throwsA(isA<SourceAccessException>()));
         }
       });
 
@@ -990,23 +788,15 @@ void main() {
           listing(''),
           listing('$self<d:response><d:propstat/></d:response>'),
         ]) {
-          await expectLater(
-            read(body, status: 200),
-            throwsA(isA<SourceAccessException>()),
-          );
+          await expectLater(read(body, status: 200), throwsA(isA<SourceAccessException>()));
         }
       });
 
       for (final code in [401, 403, 404, 429, 503]) {
         test('列表中任一条目返回 $code 时拒绝部分清单并保留错误分类', () async {
           final status = '<d:status>HTTP/1.1 $code Error</d:status>';
-          for (final failure in [
-            status,
-            '<d:propstat><d:prop><d:getetag/></d:prop>$status</d:propstat>',
-          ]) {
-            final body = listing(
-              '$self$file<d:response><d:href>/dav/Show/02.mkv</d:href>$failure</d:response>',
-            );
+          for (final failure in [status, '<d:propstat><d:prop><d:getetag/></d:prop>$status</d:propstat>']) {
+            final body = listing('$self$file<d:response><d:href>/dav/Show/02.mkv</d:href>$failure</d:response>');
             final kind = switch (code) {
               401 => SourceAccessProblemKind.authentication,
               403 => SourceAccessProblemKind.permission,
@@ -1017,12 +807,7 @@ void main() {
               read(body),
               throwsA(
                 predicate<Object>(
-                  (error) =>
-                      SourceAccessErrorClassifier.classify(
-                        error,
-                        MediaSourceKind.webdav,
-                      ).kind ==
-                      kind,
+                  (error) => SourceAccessErrorClassifier.classify(error, MediaSourceKind.webdav).kind == kind,
                 ),
               ),
             );
@@ -1038,15 +823,10 @@ void main() {
 
     test('WebDAV 失效缓存直链回源更新并保留Range及凭据隔离', () async {
       final origin = Uri.parse('http://127.0.0.1:39861/dav/synthetic-clip.mkv');
-      final cached = Uri.parse(
-        'http://127.0.0.1:39862/synthetic-old?signature=fixture-old',
-      );
-      final renewed = Uri.parse(
-        'http://127.0.0.1:39862/synthetic-new?signature=fixture-new',
-      );
+      final cached = Uri.parse('http://127.0.0.1:39862/synthetic-old?signature=fixture-old');
+      final renewed = Uri.parse('http://127.0.0.1:39862/synthetic-new?signature=fixture-new');
       const validator = '"synthetic-v1"';
-      final authorization =
-          'Basic ${base64Encode(utf8.encode('fixture-user:fixture-password'))}';
+      final authorization = 'Basic ${base64Encode(utf8.encode('fixture-user:fixture-password'))}';
       final requests = <String>[];
       var originGets = 0;
       var cachedGets = 0;
@@ -1056,17 +836,10 @@ void main() {
         expect(request.headers[HttpHeaders.rangeHeader], 'bytes=1-2');
         expect(request.headers[HttpHeaders.ifRangeHeader], validator);
         if (request.url == origin) {
-          expect(
-            request.headers[HttpHeaders.authorizationHeader],
-            authorization,
-          );
+          expect(request.headers[HttpHeaders.authorizationHeader], authorization);
           requests.add('origin');
           final target = ++originGets == 1 ? cached : renewed;
-          return http.Response(
-            '',
-            HttpStatus.found,
-            headers: {HttpHeaders.locationHeader: target.toString()},
-          );
+          return http.Response('', HttpStatus.found, headers: {HttpHeaders.locationHeader: target.toString()});
         }
         expect(request.headers[HttpHeaders.authorizationHeader], isNull);
         if (request.url == cached) {
@@ -1116,24 +889,9 @@ void main() {
       await checkRange();
       expect(requests, ['origin', 'cached']);
       await checkRange();
-      expect(requests, [
-        'origin',
-        'cached',
-        'cached',
-        'cached',
-        'origin',
-        'renewed',
-      ]);
+      expect(requests, ['origin', 'cached', 'cached', 'cached', 'origin', 'renewed']);
       await checkRange();
-      expect(requests, [
-        'origin',
-        'cached',
-        'cached',
-        'cached',
-        'origin',
-        'renewed',
-        'renewed',
-      ]);
+      expect(requests, ['origin', 'cached', 'cached', 'cached', 'origin', 'renewed', 'renewed']);
     });
 
     test('关闭真实 WebDAV 网关时终止活动流和未监听响应，拒绝新请求', () async {
@@ -1161,35 +919,18 @@ void main() {
         requestTimeout: const Duration(seconds: 3),
       );
       try {
-        final active = await gateway.openByteRange(
-          'a.flac',
-          start: 0,
-          endInclusive: 65535,
-        );
-        final unopened = await gateway.openByteRange(
-          'b.flac',
-          start: 0,
-          endInclusive: 65535,
-        );
+        final active = await gateway.openByteRange('a.flac', start: 0, endInclusive: 65535);
+        final unopened = await gateway.openByteRange('b.flac', start: 0, endInclusive: 65535);
         final first = Completer<void>();
         final done = active.forEach((chunk) {
           if (!first.isCompleted) first.complete();
         });
-        final checked = expectLater(
-          done.timeout(const Duration(seconds: 3)),
-          throwsStateError,
-        );
+        final checked = expectLater(done.timeout(const Duration(seconds: 3)), throwsStateError);
         await first.future.timeout(const Duration(seconds: 3));
         await gateway.close().timeout(const Duration(seconds: 3));
         await checked;
-        await expectLater(
-          unopened.drain<void>().timeout(const Duration(seconds: 3)),
-          throwsStateError,
-        );
-        await expectLater(
-          gateway.openByteRange('c.flac', start: 0, endInclusive: 65535),
-          throwsStateError,
-        );
+        await expectLater(unopened.drain<void>().timeout(const Duration(seconds: 3)), throwsStateError);
+        await expectLater(gateway.openByteRange('c.flac', start: 0, endInclusive: 65535), throwsStateError);
         expect(requests, 2);
       } finally {
         release.complete();
@@ -1209,24 +950,15 @@ void main() {
           return http.Response.bytes(
             Uint8List(first),
             206,
-            headers: {
-              'content-range': 'bytes 0-${first - 1}/$size',
-              'etag': '"same-file"',
-            },
+            headers: {'content-range': 'bytes 0-${first - 1}/$size', 'etag': '"same-file"'},
           );
         }),
       );
       addTearDown(gateway.close);
-      final reader = RemoteWindowReader(
-        gateway: gateway,
-        relativePath: 'next.mkv',
-        totalLength: size,
-      );
+      final reader = RemoteWindowReader(gateway: gateway, relativePath: 'next.mkv', totalLength: size);
       var received = 0;
       await expectLater(
-        reader
-            .read(start: 0, endInclusive: first + 99)
-            .forEach((chunk) => received += chunk.length),
+        reader.read(start: 0, endInclusive: first + 99).forEach((chunk) => received += chunk.length),
         throwsA(isA<TerminalSourceAuthException>()),
       );
       expect(received, first);
@@ -1242,16 +974,9 @@ void main() {
           headers: const {'content-range': 'bytes 0-3/8', 'etag': '"version"'},
         );
       });
-      final gateway = WebDavSourceGateway(
-        rootUri: Uri.parse('http://127.0.0.1:29798/dav/'),
-        httpClient: client,
-      );
+      final gateway = WebDavSourceGateway(rootUri: Uri.parse('http://127.0.0.1:29798/dav/'), httpClient: client);
       addTearDown(gateway.close);
-      final reader = RemoteWindowReader(
-        gateway: gateway,
-        relativePath: 'first.mkv',
-        totalLength: 4,
-      );
+      final reader = RemoteWindowReader(gateway: gateway, relativePath: 'first.mkv', totalLength: 4);
       final bytes = <int>[];
       await expectLater(
         reader.read(start: 0, endInclusive: 3).forEach(bytes.addAll),
@@ -1280,9 +1005,7 @@ void main() {
         server.listen((req) async {
           methods.add(req.method);
           final res = req.response;
-          final range = RegExp(
-            r'^bytes=(\d+)-(\d+)$',
-          ).firstMatch(req.headers.value(HttpHeaders.rangeHeader) ?? '');
+          final range = RegExp(r'^bytes=(\d+)-(\d+)$').firstMatch(req.headers.value(HttpHeaders.rangeHeader) ?? '');
           if (req.method != 'GET' || range == null) {
             res.statusCode = 405;
             await res.close();
@@ -1290,10 +1013,7 @@ void main() {
           }
           final start = int.parse(range.group(1)!);
           final end = int.parse(range.group(2)!);
-          requests.add((
-            start: start,
-            validator: req.headers.value(HttpHeaders.ifRangeHeader),
-          ));
+          requests.add((start: start, validator: req.headers.value(HttpHeaders.ifRangeHeader)));
           final initial = requests.length == 1;
           final actualStart = !initial && fault == 'offset' ? 0 : start;
           res.statusCode = !initial && fault == 'whole' ? 200 : 206;
@@ -1302,16 +1022,9 @@ void main() {
             'length' when !initial => '${bytes.length * 2}',
             _ => '${bytes.length}',
           };
-          res.headers.set(
-            HttpHeaders.contentRangeHeader,
-            'bytes $actualStart-$end/$total',
-          );
-          if (fault != 'missing-etag' &&
-              (initial || fault != 'missing-on-resume')) {
-            res.headers.set(
-              HttpHeaders.etagHeader,
-              !initial && fault == 'etag' ? '"v2"' : '"v1"',
-            );
+          res.headers.set(HttpHeaders.contentRangeHeader, 'bytes $actualStart-$end/$total');
+          if (fault != 'missing-etag' && (initial || fault != 'missing-on-resume')) {
+            res.headers.set(HttpHeaders.etagHeader, !initial && fault == 'etag' ? '"v2"' : '"v1"');
           }
           // 声明完整范围但在首段提前结束，由真实 HTTP 客户端识别截断。
           res.add(bytes.sublist(actualStart, initial ? 32768 : end + 1));
@@ -1341,18 +1054,10 @@ void main() {
             expect(requests.last.validator, '"v1"');
             expect(reader.lockedStrongValidator, '"v1"');
           } else {
-            await expectLater(
-              future,
-              throwsA(isA<UpstreamRangeMismatchException>()),
-              reason: fault,
-            );
+            await expectLater(future, throwsA(isA<UpstreamRangeMismatchException>()), reason: fault);
             expect(collected, bytes.sublist(0, 32768), reason: fault);
             expect(reader.cachedBytes, 0, reason: fault);
-            expect(
-              requests.length,
-              fault == 'missing-etag' ? 1 : 2,
-              reason: fault,
-            );
+            expect(requests.length, fault == 'missing-etag' ? 1 : 2, reason: fault);
           }
           expect(methods.toSet(), {'GET'});
         } finally {
@@ -1373,18 +1078,8 @@ void main() {
           );
         }),
       );
-      final result = await gateway.openByteRange(
-        '音频/加速世界.flac',
-        start: 10,
-        endInclusive: 14,
-      );
-      expect(await result.expand((chunk) => chunk).toList(), <int>[
-        10,
-        11,
-        12,
-        13,
-        14,
-      ]);
+      final result = await gateway.openByteRange('音频/加速世界.flac', start: 10, endInclusive: 14);
+      expect(await result.expand((chunk) => chunk).toList(), <int>[10, 11, 12, 13, 14]);
       await gateway.close();
     });
 
@@ -1427,25 +1122,16 @@ void main() {
           ),
         ),
       );
-      final data = await truncated.openByteRange(
-        'test.flac',
-        start: 20,
-        endInclusive: 23,
-      );
-      await expectLater(
-        data.expand((chunk) => chunk).toList(),
-        throwsA(isA<HttpException>()),
-      );
+      final data = await truncated.openByteRange('test.flac', start: 20, endInclusive: 23);
+      await expectLater(data.expand((chunk) => chunk).toList(), throwsA(isA<HttpException>()));
       await truncated.close();
     });
   });
 }
 
 class _CountingMockClient extends MockClient {
-  _CountingMockClient({
-    required Future<http.Response> Function(http.Request request) onRequest,
-    required this.onClose,
-  }) : super(onRequest);
+  _CountingMockClient({required Future<http.Response> Function(http.Request request) onRequest, required this.onClose})
+    : super(onRequest);
 
   final void Function() onClose;
 

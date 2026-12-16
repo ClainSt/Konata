@@ -6,12 +6,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
-import 'package:konata_contracts/konata_contracts.dart'
-    show DesktopMiniDockSide;
+import 'package:konata_contracts/konata_contracts.dart' show DesktopMiniDockSide;
 import 'package:konata_design_system/konata_design_system.dart';
 
-import '../data/data.dart';
-import '../state/state.dart';
+import '../data/audio_playback_models.dart';
+import '../state/audio_playback_controller.dart';
 import 'audio_aurora_backdrop.dart';
 import 'audio_playing_bars.dart';
 
@@ -61,8 +60,7 @@ class MiniAudioBar extends StatefulWidget {
   State<MiniAudioBar> createState() => _MiniAudioBarState();
 }
 
-class _MiniAudioBarState extends State<MiniAudioBar>
-    with SingleTickerProviderStateMixin {
+class _MiniAudioBarState extends State<MiniAudioBar> with SingleTickerProviderStateMixin {
   late ValueNotifier<Offset> _dragOffset;
   bool _ownsOffsetNotifier = false;
 
@@ -73,8 +71,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
   Offset? _panOffset;
 
   FloatingMiniVisualState _visualState = FloatingMiniVisualState.collapsed;
-  FloatingMiniVisualState _desktopVisualState =
-      FloatingMiniVisualState.collapsed;
+  FloatingMiniVisualState _desktopVisualState = FloatingMiniVisualState.collapsed;
   bool _desktopResizing = false;
   StreamSubscription<void>? _desktopMoveSubscription;
   StreamSubscription<void>? _desktopBlurSubscription;
@@ -94,16 +91,13 @@ class _MiniAudioBarState extends State<MiniAudioBar>
       _ownsOffsetNotifier = true;
     }
 
-    _snapController = AnimationController.unbounded(vsync: this)
-      ..addListener(_onSnapTick);
+    _snapController = AnimationController.unbounded(vsync: this)..addListener(_onSnapTick);
     _bindDesktopMoveEvents();
   }
 
   void _bindDesktopMoveEvents() {
     if (!widget.visible || !widget.desktopMiniWindowSupported) return;
-    _desktopBlurSubscription = widget.controller.desktopAudioMiniBlur.listen((
-      _,
-    ) {
+    _desktopBlurSubscription = widget.controller.desktopAudioMiniBlur.listen((_) {
       if (!mounted ||
           !widget.visible ||
           !widget.controller.snapshot.isDesktopMiniWindow ||
@@ -114,9 +108,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
       }
       unawaited(_setDesktopVisualState(FloatingMiniVisualState.collapsed));
     });
-    _desktopMoveSubscription = widget.controller.desktopMiniMoveEnded.listen((
-      _,
-    ) async {
+    _desktopMoveSubscription = widget.controller.desktopMiniMoveEnded.listen((_) async {
       if (!mounted ||
           !widget.visible ||
           !widget.controller.snapshot.isDesktopMiniWindow ||
@@ -141,15 +133,10 @@ class _MiniAudioBarState extends State<MiniAudioBar>
           }
           return;
         }
-        final nextSide = side == DesktopMiniDockSide.left
-            ? FloatingMiniEdgeSide.left
-            : FloatingMiniEdgeSide.right;
+        final nextSide = side == DesktopMiniDockSide.left ? FloatingMiniEdgeSide.left : FloatingMiniEdgeSide.right;
         final changedSide = _edgeSide != nextSide;
         setState(() => _edgeSide = nextSide);
-        await _setDesktopVisualState(
-          FloatingMiniVisualState.tucked,
-          forceResize: changedSide,
-        );
+        await _setDesktopVisualState(FloatingMiniVisualState.tucked, forceResize: changedSide);
       } catch (_) {
         if (mounted) showKonataToast(context, '小窗吸附失败，请重试', isError: true);
       } finally {
@@ -162,8 +149,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
   void didUpdateWidget(covariant MiniAudioBar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.visible != widget.visible ||
-        oldWidget.desktopMiniWindowSupported !=
-            widget.desktopMiniWindowSupported ||
+        oldWidget.desktopMiniWindowSupported != widget.desktopMiniWindowSupported ||
         oldWidget.controller != widget.controller) {
       unawaited(_desktopMoveSubscription?.cancel());
       _desktopMoveSubscription = null;
@@ -171,8 +157,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
       _desktopBlurSubscription = null;
       _bindDesktopMoveEvents();
     }
-    if (!widget.visible ||
-        oldWidget.dragOffsetNotifier != widget.dragOffsetNotifier) {
+    if (!widget.visible || oldWidget.dragOffsetNotifier != widget.dragOffsetNotifier) {
       _snapController.stop();
     }
     if (oldWidget.dragOffsetNotifier != widget.dragOffsetNotifier) {
@@ -192,9 +177,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
 
   Size _currentBoxSize([FloatingMiniVisualState? state]) {
     return switch (state ?? _visualState) {
-      FloatingMiniVisualState.collapsed => const Size.square(
-        KonataPlaybackTokens.floatingMiniAudioDiscSize,
-      ),
+      FloatingMiniVisualState.collapsed => const Size.square(KonataPlaybackTokens.floatingMiniAudioDiscSize),
       FloatingMiniVisualState.expanded => const Size(
         KonataPlaybackTokens.floatingMiniAudioPillWidth,
         KonataPlaybackTokens.floatingMiniAudioPillHeight,
@@ -210,14 +193,8 @@ class _MiniAudioBarState extends State<MiniAudioBar>
     const margin = KonataPlaybackTokens.floatingMiniEdgeMargin;
     final left = safe.left + margin;
     final top = safe.top + margin;
-    final right = math.max(
-      left,
-      viewport.width - safe.right - boxSize.width - margin,
-    );
-    final bottom = math.max(
-      top,
-      viewport.height - safe.bottom - boxSize.height - margin,
-    );
+    final right = math.max(left, viewport.width - safe.right - boxSize.width - margin);
+    final bottom = math.max(top, viewport.height - safe.bottom - boxSize.height - margin);
     return Rect.fromLTRB(left, top, right, bottom);
   }
 
@@ -257,11 +234,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
     _lastViewportSize = viewport;
   }
 
-  void _setVisualState(
-    FloatingMiniVisualState nextState,
-    Size viewport,
-    EdgeInsets safe,
-  ) {
+  void _setVisualState(FloatingMiniVisualState nextState, Size viewport, EdgeInsets safe) {
     if (widget.controller.snapshot.layoutDesktopMiniWindow) {
       unawaited(_setDesktopVisualState(nextState));
       return;
@@ -277,10 +250,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
     final targetX = nextState == FloatingMiniVisualState.tucked
         ? (_edgeSide == FloatingMiniEdgeSide.left
               ? safe.left
-              : math.max(
-                  safe.left,
-                  viewport.width - safe.right - boxSize.width,
-                ))
+              : math.max(safe.left, viewport.width - safe.right - boxSize.width))
         : _dragOffset.value.dx.clamp(bounds.left, bounds.right);
     final targetY = _dragOffset.value.dy.clamp(bounds.top, bounds.bottom);
     _dragOffset.value = Offset(targetX, targetY);
@@ -300,22 +270,13 @@ class _MiniAudioBarState extends State<MiniAudioBar>
     final boxSize = _currentBoxSize();
     const overshoot = KonataPlaybackTokens.floatingMiniEdgeTuckDragThreshold;
     final minX = safe.left - overshoot;
-    final maxX = math.max(
-      minX,
-      viewport.width - safe.right - boxSize.width + overshoot,
-    );
+    final maxX = math.max(minX, viewport.width - safe.right - boxSize.width + overshoot);
     final minY = safe.top + KonataPlaybackTokens.floatingMiniEdgeMargin;
     final maxY = math.max(
       minY,
-      viewport.height -
-          safe.bottom -
-          boxSize.height -
-          KonataPlaybackTokens.floatingMiniEdgeMargin,
+      viewport.height - safe.bottom - boxSize.height - KonataPlaybackTokens.floatingMiniEdgeMargin,
     );
-    _dragOffset.value = Offset(
-      candidate.dx.clamp(minX, maxX),
-      candidate.dy.clamp(minY, maxY),
-    );
+    _dragOffset.value = Offset(candidate.dx.clamp(minX, maxX), candidate.dy.clamp(minY, maxY));
   }
 
   void _onPanEnd(DragEndDetails details, Size viewport, EdgeInsets safe) {
@@ -325,9 +286,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
     _panOffset = null;
     final cur = _dragOffset.value;
     final vel = details.velocity.pixelsPerSecond;
-    final projectedX =
-        cur.dx +
-        vel.dx * KonataPlaybackTokens.floatingMiniFlickProjectionSeconds;
+    final projectedX = cur.dx + vel.dx * KonataPlaybackTokens.floatingMiniFlickProjectionSeconds;
     const tuckThreshold = 10.0;
 
     if (cur.dx <= bounds.left - tuckThreshold) {
@@ -343,9 +302,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
 
     final midX = (bounds.left + bounds.right) * 0.5;
     final snapLeft = projectedX < midX;
-    _edgeSide = snapLeft
-        ? FloatingMiniEdgeSide.left
-        : FloatingMiniEdgeSide.right;
+    _edgeSide = snapLeft ? FloatingMiniEdgeSide.left : FloatingMiniEdgeSide.right;
     final targetX = snapLeft ? bounds.left : bounds.right;
     final targetY = cur.dy.clamp(bounds.top, bounds.bottom);
 
@@ -374,11 +331,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
 
   // 单一监听器复用，连续拖拽中断时不会残留旧动画监听。
   void _onSnapTick() {
-    _dragOffset.value = Offset.lerp(
-      _snapStart,
-      _snapEnd,
-      _snapController.value.clamp(0.0, 1.0),
-    )!;
+    _dragOffset.value = Offset.lerp(_snapStart, _snapEnd, _snapController.value.clamp(0.0, 1.0))!;
   }
 
   @override
@@ -418,14 +371,9 @@ class _MiniAudioBarState extends State<MiniAudioBar>
                         context,
                         child: RepaintBoundary(
                           child: switch (_desktopVisualState) {
-                            FloatingMiniVisualState.collapsed =>
-                              _buildCollapsedDisc(snap, viewport, safe),
-                            FloatingMiniVisualState.expanded =>
-                              _buildExpandedCapsule(snap, viewport, safe),
-                            FloatingMiniVisualState.tucked => _buildTuckedTab(
-                              viewport,
-                              safe,
-                            ),
+                            FloatingMiniVisualState.collapsed => _buildCollapsedDisc(snap, viewport, safe),
+                            FloatingMiniVisualState.expanded => _buildExpandedCapsule(snap, viewport, safe),
+                            FloatingMiniVisualState.tucked => _buildTuckedTab(viewport, safe),
                           },
                         ),
                       ),
@@ -439,11 +387,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
                 children: [
                   ValueListenableBuilder<Offset>(
                     valueListenable: _dragOffset,
-                    builder: (context, offset, child) => Positioned(
-                      left: offset.dx,
-                      top: offset.dy,
-                      child: child!,
-                    ),
+                    builder: (context, offset, child) => Positioned(left: offset.dx, top: offset.dy, child: child!),
                     child: RepaintBoundary(
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
@@ -456,14 +400,9 @@ class _MiniAudioBarState extends State<MiniAudioBar>
                           _panOffset = null;
                         },
                         child: switch (_visualState) {
-                          FloatingMiniVisualState.collapsed =>
-                            _buildCollapsedDisc(snap, viewport, safe),
-                          FloatingMiniVisualState.expanded =>
-                            _buildExpandedCapsule(snap, viewport, safe),
-                          FloatingMiniVisualState.tucked => _buildTuckedTab(
-                            viewport,
-                            safe,
-                          ),
+                          FloatingMiniVisualState.collapsed => _buildCollapsedDisc(snap, viewport, safe),
+                          FloatingMiniVisualState.expanded => _buildExpandedCapsule(snap, viewport, safe),
+                          FloatingMiniVisualState.tucked => _buildTuckedTab(viewport, safe),
                         },
                       ),
                     ),
@@ -477,20 +416,14 @@ class _MiniAudioBarState extends State<MiniAudioBar>
     );
   }
 
-  Future<void> _setDesktopVisualState(
-    FloatingMiniVisualState next, {
-    bool forceResize = false,
-  }) async {
+  Future<void> _setDesktopVisualState(FloatingMiniVisualState next, {bool forceResize = false}) async {
     if (_desktopResizing || (!forceResize && _desktopVisualState == next)) {
       return;
     }
     _desktopResizing = true;
     final size = _currentBoxSize(next);
     try {
-      await widget.controller.resizeDesktopMiniWindow(
-        width: size.width + 16,
-        height: size.height + 16,
-      );
+      await widget.controller.resizeDesktopMiniWindow(width: size.width + 16, height: size.height + 16);
       if (mounted) setState(() => _desktopVisualState = next);
     } catch (_) {
       if (mounted) showKonataToast(context, '小窗调整失败，请重试', isError: true);
@@ -535,35 +468,23 @@ class _MiniAudioBarState extends State<MiniAudioBar>
     }
   }
 
-  Widget _buildCollapsedDisc(
-    AudioPlaybackSnapshot snap,
-    Size viewport,
-    EdgeInsets safe,
-  ) {
+  Widget _buildCollapsedDisc(AudioPlaybackSnapshot snap, Size viewport, EdgeInsets safe) {
     final palette = context.palette;
     const discSize = KonataPlaybackTokens.floatingMiniAudioDiscSize;
     return GestureDetector(
       key: const ValueKey('mini_audio_disc_surface'),
       onSecondaryTap: snap.layoutDesktopMiniWindow
-          ? () =>
-                _setVisualState(FloatingMiniVisualState.tucked, viewport, safe)
+          ? () => _setVisualState(FloatingMiniVisualState.tucked, viewport, safe)
           : null,
-      onTap: () =>
-          _setVisualState(FloatingMiniVisualState.expanded, viewport, safe),
+      onTap: () => _setVisualState(FloatingMiniVisualState.expanded, viewport, safe),
       child: SizedBox.square(
         dimension: discSize,
         child: DecoratedBox(
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: KonataPlaybackTokens.popoverSurface(
-              palette,
-            ).withValues(alpha: 1),
+            color: KonataPlaybackTokens.popoverSurface(palette).withValues(alpha: 1),
             boxShadow: [
-              BoxShadow(
-                color: KonataPlaybackTokens.shadowColor(palette),
-                blurRadius: 16,
-                offset: const Offset(0, 6),
-              ),
+              BoxShadow(color: KonataPlaybackTokens.shadowColor(palette), blurRadius: 16, offset: const Offset(0, 6)),
             ],
           ),
           child: Stack(
@@ -592,23 +513,14 @@ class _MiniAudioBarState extends State<MiniAudioBar>
     );
   }
 
-  Widget _buildExpandedCapsule(
-    AudioPlaybackSnapshot snap,
-    Size viewport,
-    EdgeInsets safe,
-  ) {
+  Widget _buildExpandedCapsule(AudioPlaybackSnapshot snap, Size viewport, EdgeInsets safe) {
     final current = snap.currentItem;
     return TapRegion(
       onTapOutside: snap.layoutDesktopMiniWindow
           ? null
           : (_) {
-              if (_visualState == FloatingMiniVisualState.expanded &&
-                  _panOrigin == null) {
-                _setVisualState(
-                  FloatingMiniVisualState.collapsed,
-                  viewport,
-                  safe,
-                );
+              if (_visualState == FloatingMiniVisualState.expanded && _panOrigin == null) {
+                _setVisualState(FloatingMiniVisualState.collapsed, viewport, safe);
               }
             },
       child: SizedBox(
@@ -623,24 +535,18 @@ class _MiniAudioBarState extends State<MiniAudioBar>
               showShadow: false,
               showBorder: false,
               enableBackdropBlur: false,
-              solidBackdropColor: KonataPlaybackTokens.popoverSurface(
-                context.palette,
-              ).withValues(alpha: 1),
+              solidBackdropColor: KonataPlaybackTokens.popoverSurface(context.palette).withValues(alpha: 1),
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Row(
                 children: [
                   GestureDetector(
                     onTap: () => unawaited(_expandToStage()),
                     child: SizedBox.square(
-                      dimension:
-                          KonataPlaybackTokens.floatingMiniAudioPillCoverSize,
+                      dimension: KonataPlaybackTokens.floatingMiniAudioPillCoverSize,
                       child: AudioCoverArtworkView(
                         cover: snap.cover,
                         coverKey: snap.coverVariantTag,
-                        borderRadius:
-                            KonataPlaybackTokens
-                                .floatingMiniAudioPillCoverSize /
-                            2,
+                        borderRadius: KonataPlaybackTokens.floatingMiniAudioPillCoverSize / 2,
                       ),
                     ),
                   ),
@@ -680,16 +586,13 @@ class _MiniAudioBarState extends State<MiniAudioBar>
                     valueListenable: widget.controller.playingListenable,
                     builder: (_, isPlaying, _) {
                       return KonataCapsuleIconButton(
-                        icon: isPlaying
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded,
+                        icon: isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
                         tooltip: isPlaying ? '暂停' : '播放',
                         color: context.palette.textPrimary,
                         size: 20,
                         fixedSize: 28.0,
                         padding: EdgeInsets.zero,
-                        onTap: () =>
-                            unawaited(widget.controller.togglePlayPause()),
+                        onTap: () => unawaited(widget.controller.togglePlayPause()),
                       );
                     },
                   ),
@@ -700,24 +603,19 @@ class _MiniAudioBarState extends State<MiniAudioBar>
                     size: 17,
                     fixedSize: 24.0,
                     padding: EdgeInsets.zero,
-                    onTap: () =>
-                        unawaited(widget.controller.next(manual: true)),
+                    onTap: () => unawaited(widget.controller.next(manual: true)),
                   ),
                   if (widget.desktopMiniWindowSupported)
                     KonataCapsuleIconButton(
                       icon: Icons.picture_in_picture_alt_rounded,
-                      key: snap.layoutDesktopMiniWindow
-                          ? const ValueKey('audio_desktop_mini_internal')
-                          : null,
+                      key: snap.layoutDesktopMiniWindow ? const ValueKey('audio_desktop_mini_internal') : null,
                       tooltip: snap.layoutDesktopMiniWindow ? '应用内小窗' : '桌面小窗',
                       color: context.palette.textSecondary,
                       size: 15,
                       fixedSize: 24.0,
                       padding: EdgeInsets.zero,
                       onTap: () => unawaited(
-                        snap.layoutDesktopMiniWindow
-                            ? _returnToInternal()
-                            : _toggleDesktopMiniWindow(true),
+                        snap.layoutDesktopMiniWindow ? _returnToInternal() : _toggleDesktopMiniWindow(true),
                       ),
                     ),
                   KonataCapsuleIconButton(
@@ -727,11 +625,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
                     size: 16,
                     fixedSize: 24.0,
                     padding: EdgeInsets.zero,
-                    onTap: () => _setVisualState(
-                      FloatingMiniVisualState.collapsed,
-                      viewport,
-                      safe,
-                    ),
+                    onTap: () => _setVisualState(FloatingMiniVisualState.collapsed, viewport, safe),
                   ),
                   KonataCapsuleIconButton(
                     icon: Icons.close_rounded,
@@ -764,23 +658,17 @@ class _MiniAudioBarState extends State<MiniAudioBar>
     final isLeft = _edgeSide == FloatingMiniEdgeSide.left;
     return GestureDetector(
       key: const ValueKey('mini_audio_tucked_tab'),
-      onTap: () =>
-          _setVisualState(FloatingMiniVisualState.collapsed, viewport, safe),
+      onTap: () => _setVisualState(FloatingMiniVisualState.collapsed, viewport, safe),
       child: Container(
         width: KonataPlaybackTokens.floatingMiniEarTabWidth,
         height: KonataPlaybackTokens.floatingMiniEarTabHeight,
         decoration: BoxDecoration(
-          color: KonataPlaybackTokens.popoverSurface(
-            palette,
-          ).withValues(alpha: 1),
+          color: KonataPlaybackTokens.popoverSurface(palette).withValues(alpha: 1),
           borderRadius: BorderRadius.horizontal(
             left: Radius.circular(isLeft ? 0 : 12),
             right: Radius.circular(isLeft ? 12 : 0),
           ),
-          border: Border.all(
-            color: KonataPlaybackTokens.glassBorder(palette),
-            width: 0.8,
-          ),
+          border: Border.all(color: KonataPlaybackTokens.glassBorder(palette), width: 0.8),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -791,10 +679,7 @@ class _MiniAudioBarState extends State<MiniAudioBar>
               color: palette.textPrimary,
             ),
             const SizedBox(height: 5),
-            AudioPlayingBars(
-              playing: widget.controller.playingListenable,
-              color: palette.textPrimary,
-            ),
+            AudioPlayingBars(playing: widget.controller.playingListenable, color: palette.textPrimary),
           ],
         ),
       ),
@@ -802,20 +687,13 @@ class _MiniAudioBarState extends State<MiniAudioBar>
   }
 
   Widget _playingBars() => IgnorePointer(
-    child: AudioPlayingBars(
-      playing: widget.controller.playingListenable,
-      color: Colors.white,
-    ),
+    child: AudioPlayingBars(playing: widget.controller.playingListenable, color: Colors.white),
   );
 }
 
 // 播放位置和曲长直接通知画布，折叠时绘制圆环，展开时沿胶囊轮廓绘制。
 class _MiniProgress extends StatelessWidget {
-  const _MiniProgress({
-    required this.positionListenable,
-    required this.durationListenable,
-    required this.circular,
-  });
+  const _MiniProgress({required this.positionListenable, required this.durationListenable, required this.circular});
 
   final ValueListenable<Duration> positionListenable;
   final ValueListenable<Duration> durationListenable;
@@ -859,12 +737,8 @@ class _MiniProgressPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final totalMs = duration.value.inMilliseconds;
-    final progress = totalMs > 0
-        ? (position.value.inMilliseconds / totalMs).clamp(0.0, 1.0)
-        : 0.0;
-    final stroke = circular
-        ? KonataPlaybackTokens.floatingMiniAudioRingWidth
-        : 2.0;
+    final progress = totalMs > 0 ? (position.value.inMilliseconds / totalMs).clamp(0.0, 1.0) : 0.0;
+    final stroke = circular ? KonataPlaybackTokens.floatingMiniAudioRingWidth : 2.0;
     final rect = (Offset.zero & size).deflate(stroke * 0.5);
     final paint = Paint()
       ..style = PaintingStyle.stroke
@@ -876,13 +750,7 @@ class _MiniProgressPainter extends CustomPainter {
       paint
         ..strokeCap = StrokeCap.round
         ..color = fill;
-      canvas.drawArc(
-        rect,
-        -math.pi * 0.5,
-        math.pi * 2 * progress,
-        false,
-        paint,
-      );
+      canvas.drawArc(rect, -math.pi * 0.5, math.pi * 2 * progress, false, paint);
       return;
     }
     // 同一尺寸下路径和周长不变，只提取当前进度覆盖的弧段。
@@ -890,9 +758,7 @@ class _MiniProgressPainter extends CustomPainter {
       _bounds = rect;
       _contour
         ..reset()
-        ..addRRect(
-          RRect.fromRectAndRadius(rect, Radius.circular(rect.height / 2)),
-        );
+        ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(rect.height / 2)));
       _metric = _contour.computeMetrics().firstOrNull;
     }
     paint.strokeCap = StrokeCap.round;

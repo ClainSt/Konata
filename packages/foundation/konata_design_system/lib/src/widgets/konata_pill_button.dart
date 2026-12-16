@@ -1,7 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/rendering.dart'
-    show MatrixUtils, PaintingContext, PipelineOwner, RenderBox, RenderProxyBox;
+import 'package:flutter/rendering.dart' show MatrixUtils, PaintingContext, PipelineOwner, RenderBox, RenderProxyBox;
 import 'package:material_ui/material_ui.dart';
 
 import '../tokens/konata_adaptive_tokens.dart';
@@ -29,24 +28,20 @@ enum KonataPillVariant {
 ///
 /// 画笔使用按钮局部逻辑坐标，左上角为原点。
 /// 返回空值时原底色、透明度和描边保持不变。
-typedef KonataPillSurfaceResolver =
-    KonataPillSurfaceFill? Function(RenderBox consumer);
+typedef KonataPillSurfaceResolver = KonataPillSurfaceFill? Function(RenderBox consumer);
 
 /// 一次同步主按钮绘制所借用的填充材料。
 ///
 /// 无论采用或拒绝画笔，按钮都会在本次绘制中释放租约，不留到下一帧。
 final class KonataPillSurfaceFill {
   /// 创建一份仅供当次绘制消费的填充租约。
-  const KonataPillSurfaceFill({required Paint paint, VoidCallback? release})
-    : this._(paint, null, release);
+  const KonataPillSurfaceFill({required Paint paint, VoidCallback? release}) : this._(paint, null, release);
 
   /// 当前绘制借用一份以按钮左上为原点的局部图片。
   ///
   /// [release] 必须同步释放这份图片；无论能否绘制均调用一次。
-  const KonataPillSurfaceFill.picture({
-    required ui.Picture picture,
-    required VoidCallback release,
-  }) : this._(null, picture, release);
+  const KonataPillSurfaceFill.picture({required ui.Picture picture, required VoidCallback release})
+    : this._(null, picture, release);
 
   const KonataPillSurfaceFill._(this._paint, this._picture, this.release);
 
@@ -54,8 +49,7 @@ final class KonataPillSurfaceFill {
   final Paint? _paint;
 
   /// 使用按钮局部逻辑坐标的填充画笔。
-  Paint get paint =>
-      _paint ?? (throw StateError('Picture fill has no replacement Paint'));
+  Paint get paint => _paint ?? (throw StateError('Picture fill has no replacement Paint'));
 
   /// 当次绘制后可选的同步资源释放，例如销毁这次创建的着色器。
   final VoidCallback? release;
@@ -167,17 +161,13 @@ class _KonataPillButtonState extends State<KonataPillButton> {
   _PillSurfaceScope? _surfaceScope;
 
   Widget _buildLabel(BuildContext context, Color color, bool enabled) {
-    final fontSize = KonataTypography.of(
-      context,
-    ).control(compact: widget.compact);
+    final fontSize = KonataTypography.of(context).control(compact: widget.compact);
     return KonataCapsuleText(
       widget.label,
       style: TextStyle(
         color: color,
         fontSize: fontSize,
-        fontWeight:
-            widget.variant == KonataPillVariant.primary ||
-                widget.variant == KonataPillVariant.danger
+        fontWeight: widget.variant == KonataPillVariant.primary || widget.variant == KonataPillVariant.danger
             ? FontWeight.w600
             : FontWeight.w500,
       ),
@@ -194,29 +184,20 @@ class _KonataPillButtonState extends State<KonataPillButton> {
     Color? borderColor;
     switch (widget.variant) {
       case KonataPillVariant.primary:
-        bgColor = _hovered && enabled
-            ? p.primaryButtonHoverBg
-            : p.primaryButtonBg;
+        bgColor = _hovered && enabled ? p.primaryButtonHoverBg : p.primaryButtonBg;
         fgColor = p.primaryButtonFg;
       case KonataPillVariant.secondary:
-        bgColor = _hovered && enabled
-            ? p.secondaryButtonHoverBg
-            : p.secondaryButtonBg;
+        bgColor = _hovered && enabled ? p.secondaryButtonHoverBg : p.secondaryButtonBg;
         fgColor = p.textPrimary;
       case KonataPillVariant.ghost:
-        bgColor = _hovered && enabled
-            ? p.secondaryButtonBg
-            : Colors.transparent;
+        bgColor = _hovered && enabled ? p.secondaryButtonBg : Colors.transparent;
         fgColor = _hovered && enabled ? p.textPrimary : p.textSecondary;
       case KonataPillVariant.danger:
-        bgColor = _hovered && enabled
-            ? Color.lerp(p.dangerBadge.bg, p.danger, 0.16)!
-            : p.dangerBadge.bg;
+        bgColor = _hovered && enabled ? Color.lerp(p.dangerBadge.bg, p.danger, 0.16)! : p.dangerBadge.bg;
         fgColor = p.dangerBadge.fg;
         borderColor = widget.borderColor ?? p.dangerBadge.border;
     }
-    if (widget.variant != KonataPillVariant.danger &&
-        widget.borderColor != null) {
+    if (widget.variant != KonataPillVariant.danger && widget.borderColor != null) {
       borderColor = widget.borderColor;
     }
 
@@ -228,37 +209,24 @@ class _KonataPillButtonState extends State<KonataPillButton> {
                   ? const EdgeInsets.symmetric(horizontal: 13, vertical: 7)
                   : const EdgeInsets.symmetric(horizontal: 18, vertical: 10)));
 
-    final duration = KonataTheme.motionDuration(
-      context,
-      KonataTheme.motionFast,
-    );
+    final duration = KonataTheme.motionDuration(context, KonataTheme.motionFast);
     final secondary = widget.variant == KonataPillVariant.secondary;
     final decoration = BoxDecoration(
       color: secondary ? null : bgColor,
       gradient: secondary
-          ? KonataTheme.controlSheenGradient(
-              p,
-              baseColor: bgColor,
-              hovered: _hovered && enabled,
-            )
+          ? KonataTheme.controlSheenGradient(p, baseColor: bgColor, hovered: _hovered && enabled)
           : null,
       borderRadius: KonataTheme.borderRadiusPill,
-      border: borderColor == null
-          ? null
-          : Border.all(color: borderColor, width: 1),
+      border: borderColor == null ? null : Border.all(color: borderColor, width: 1),
     );
     final resolve = widget.activeSurfaceResolver;
-    final scope = resolve == null
-        ? null
-        : (_surfaceScope ??= _PillSurfaceScope());
+    final scope = resolve == null ? null : (_surfaceScope ??= _PillSurfaceScope());
     Widget pill = AnimatedContainer(
       duration: duration,
       curve: KonataTheme.interactionCurve,
       height: widget.height,
       padding: padding,
-      decoration: scope == null
-          ? decoration
-          : _PillSurfaceDecoration(decoration, scope),
+      decoration: scope == null ? decoration : _PillSurfaceDecoration(decoration, scope),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
@@ -274,13 +242,9 @@ class _KonataPillButtonState extends State<KonataPillButton> {
               child: _buildLabel(context, fgColor, enabled),
             ),
           ),
-          if (widget.trailing != null) ...[
-            const SizedBox(width: 2),
-            widget.trailing!,
-          ],
+          if (widget.trailing != null) ...[const SizedBox(width: 2), widget.trailing!],
         ],
       ),
-
     );
     if (scope != null) {
       pill = _PillSurfaceConsumer(
@@ -290,11 +254,7 @@ class _KonataPillButtonState extends State<KonataPillButton> {
         child: pill,
       );
     }
-    Widget visualPill = AnimatedOpacity(
-      duration: duration,
-      opacity: enabled ? 1.0 : 0.45,
-      child: pill,
-    );
+    Widget visualPill = AnimatedOpacity(duration: duration, opacity: enabled ? 1.0 : 0.45, child: pill);
 
     if (KonataAdaptiveTokens.isAndroid) {
       // Android 仅在最外层扩展 48dp 透明触控热区，内层染色胶囊严格保留 Windows 同源修长比例。
@@ -313,11 +273,7 @@ class _KonataPillButtonState extends State<KonataPillButton> {
         cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onPressed,
-          child: visualPill,
-        ),
+        child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: widget.onPressed, child: visualPill),
       ),
     );
   }
@@ -343,26 +299,17 @@ final class _PillSurfacePass {
 }
 
 final class _PillSurfaceConsumer extends SingleChildRenderObjectWidget {
-  const _PillSurfaceConsumer({
-    required this.scope,
-    required this.resolve,
-    required this.repaint,
-    required super.child,
-  });
+  const _PillSurfaceConsumer({required this.scope, required this.resolve, required this.repaint, required super.child});
 
   final _PillSurfaceScope scope;
   final KonataPillSurfaceResolver? resolve;
   final Listenable? repaint;
 
   @override
-  _RenderPillSurface createRenderObject(BuildContext context) =>
-      _RenderPillSurface(scope, resolve, repaint);
+  _RenderPillSurface createRenderObject(BuildContext context) => _RenderPillSurface(scope, resolve, repaint);
 
   @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderPillSurface renderObject,
-  ) {
+  void updateRenderObject(BuildContext context, _RenderPillSurface renderObject) {
     renderObject
       ..scope = scope
       ..updateSurfaceInputs(resolve, repaint);
@@ -384,10 +331,7 @@ final class _RenderPillSurface extends RenderProxyBox {
     markNeedsPaint();
   }
 
-  void updateSurfaceInputs(
-    KonataPillSurfaceResolver? resolve,
-    Listenable? repaint,
-  ) {
+  void updateSurfaceInputs(KonataPillSurfaceResolver? resolve, Listenable? repaint) {
     if (identical(resolve, _resolve) && identical(repaint, _repaint)) return;
     _resolve = resolve;
     _repaint = repaint;
@@ -436,9 +380,7 @@ final class _RenderPillSurface extends RenderProxyBox {
     final scope = _scope;
     // 仅让同一绘制栈中的原装饰借用本按钮，绝不跨帧保留。
     final previous = scope.active;
-    scope.active = previous == null
-        ? _PillSurfacePass(this, offset & size, _resolve)
-        : null;
+    scope.active = previous == null ? _PillSurfacePass(this, offset & size, _resolve) : null;
     try {
       super.paint(context, offset);
     } finally {
@@ -463,8 +405,7 @@ final class _PillSurfaceDecoration extends Decoration {
   bool debugAssertIsValid() => base.debugAssertIsValid();
 
   @override
-  Path getClipPath(Rect rect, TextDirection textDirection) =>
-      base.getClipPath(rect, textDirection);
+  Path getClipPath(Rect rect, TextDirection textDirection) => base.getClipPath(rect, textDirection);
 
   @override
   bool hitTest(Size size, Offset position, {TextDirection? textDirection}) =>
@@ -478,34 +419,23 @@ final class _PillSurfaceDecoration extends Decoration {
 
   Decoration? _lerp(Decoration? other, double t, {required bool from}) {
     if (other is _PillSurfaceDecoration) {
-      final colorAndBorder = from
-          ? BoxDecoration.lerp(other.base, base, t)!
-          : BoxDecoration.lerp(base, other.base, t)!;
+      final colorAndBorder = from ? BoxDecoration.lerp(other.base, base, t)! : BoxDecoration.lerp(base, other.base, t)!;
       // 不让不同按钮的装饰在过渡中共享绘制作用域。
-      return identical(other.scope, scope)
-          ? _PillSurfaceDecoration(colorAndBorder, scope)
-          : colorAndBorder;
+      return identical(other.scope, scope) ? _PillSurfaceDecoration(colorAndBorder, scope) : colorAndBorder;
     }
     if (other is BoxDecoration) {
-      return from
-          ? BoxDecoration.lerp(other, base, t)
-          : BoxDecoration.lerp(base, other, t);
+      return from ? BoxDecoration.lerp(other, base, t) : BoxDecoration.lerp(base, other, t);
     }
     if (other != null) return null;
-    return from
-        ? BoxDecoration.lerp(null, base, t)
-        : BoxDecoration.lerp(base, null, t);
+    return from ? BoxDecoration.lerp(null, base, t) : BoxDecoration.lerp(base, null, t);
   }
 
   @override
-  BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
-      _PillSurfacePainter(base, scope, onChanged);
+  BoxPainter createBoxPainter([VoidCallback? onChanged]) => _PillSurfacePainter(base, scope, onChanged);
 
   @override
   bool operator ==(Object other) =>
-      other is _PillSurfaceDecoration &&
-      identical(other.scope, scope) &&
-      other.base == base;
+      other is _PillSurfaceDecoration && identical(other.scope, scope) && other.base == base;
 
   @override
   int get hashCode => Object.hash(identityHashCode(scope), base);
@@ -514,10 +444,7 @@ final class _PillSurfaceDecoration extends Decoration {
 final class _PillSurfacePainter extends BoxPainter {
   _PillSurfacePainter(this._base, this._scope, VoidCallback? onChanged)
     : _fallback = _base.createBoxPainter(onChanged),
-      _border = BoxDecoration(
-        border: _base.border,
-        borderRadius: _base.borderRadius,
-      ).createBoxPainter(onChanged),
+      _border = BoxDecoration(border: _base.border, borderRadius: _base.borderRadius).createBoxPainter(onChanged),
       super(onChanged);
 
   final BoxDecoration _base;
@@ -553,9 +480,7 @@ final class _PillSurfacePainter extends BoxPainter {
       }
 
       final localRect = Offset.zero & rect.size;
-      final rounded = _base.borderRadius!
-          .resolve(configuration.textDirection)
-          .toRRect(localRect);
+      final rounded = _base.borderRadius!.resolve(configuration.textDirection).toRRect(localRect);
 
       // 有效材料只替换底色，先收好裁剪，再画旧描边与原有前景。
       canvas.save();
@@ -591,18 +516,14 @@ final class _PillSurfacePainter extends BoxPainter {
         !consumer.attached) {
       return;
     }
-    final translation = MatrixUtils.getAsTranslation(
-      consumer.getTransformTo(null),
-    );
+    final translation = MatrixUtils.getAsTranslation(consumer.getTransformTo(null));
     if (translation == null || !translation.isFinite) return;
 
     final border = _base.border;
     if (border != null && (border is! Border || !border.isUniform)) return;
     final side = border is Border ? border.top : BorderSide.none;
     // 给真实边线和最少一物理像素的抗锯齿范围让位。
-    final inset =
-        (side.style == BorderStyle.none ? 0.0 : side.strokeInset) +
-        (dpr < 1 ? 1 / dpr : 1.0);
+    final inset = (side.style == BorderStyle.none ? 0.0 : side.strokeInset) + (dpr < 1 ? 1 / dpr : 1.0);
     if (!inset.isFinite ||
         inset <= 0 ||
         !rect.width.isFinite ||
@@ -612,11 +533,7 @@ final class _PillSurfacePainter extends BoxPainter {
       return;
     }
 
-    final rounded = radius
-        .resolve(direction)
-        .toRRect(Offset.zero & rect.size)
-        .scaleRadii()
-        .deflate(inset);
+    final rounded = radius.resolve(direction).toRRect(Offset.zero & rect.size).scaleRadii().deflate(inset);
     canvas.save();
     try {
       canvas.translate(rect.left, rect.top);
@@ -644,12 +561,7 @@ final class _PillSurfacePainter extends BoxPainter {
 /// 源文件名 / 目录提取词的一键快捷填入胶囊栏（供手动匹配与混合匹配工作台共用）。
 class KonataQuickFillRow extends StatelessWidget {
   /// 创建一键快捷填入胶囊栏。
-  const KonataQuickFillRow({
-    super.key,
-    required this.terms,
-    required this.onPick,
-    this.disabled = false,
-  });
+  const KonataQuickFillRow({super.key, required this.terms, required this.onPick, this.disabled = false});
 
   /// 提取出的清洗关键词列表；为空时不渲染任何内容。
   final List<String> terms;
@@ -673,10 +585,7 @@ class KonataQuickFillRow extends StatelessWidget {
         children: [
           Text(
             '快捷填入：',
-            style: TextStyle(
-              color: p.textMuted,
-              fontSize: KonataTheme.fontSizeCaptionSm,
-            ),
+            style: TextStyle(color: p.textMuted, fontSize: KonataTheme.fontSizeCaptionSm),
           ),
           for (final term in terms)
             KonataPillButton.secondary(

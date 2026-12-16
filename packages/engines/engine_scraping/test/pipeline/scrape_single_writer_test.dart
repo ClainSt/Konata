@@ -28,20 +28,9 @@ void main() {
         final scanner = db.repository;
         final user = StorageScrapeRepository(db.bundle);
         final lib = db.bundle.library;
-        const src = MediaSource(
-          id: 's',
-          kind: MediaSourceKind.local,
-          label: '原来源',
-          location: 'D:/模拟',
-        );
+        const src = MediaSource(id: 's', kind: MediaSourceKind.local, label: '原来源', location: 'D:/模拟');
         const work = Work(id: 'a', title: '原作品');
-        const ep = Episode(
-          id: 'e',
-          workId: 'a',
-          seasonNumber: 1,
-          episodeNumber: 1,
-          title: '原集名',
-        );
+        const ep = Episode(id: 'e', workId: 'a', seasonNumber: 1, episodeNumber: 1, title: '原集名');
         const file = MediaVariant(
           id: 'v',
           workId: 'a',
@@ -52,8 +41,7 @@ void main() {
           fileSize: 100,
         );
         final now = DateTime.utc(2026, 1, 1);
-        SeriesGroup series(String title) =>
-            SeriesGroup(id: 'g', title: title, createdAt: now, updatedAt: now);
+        SeriesGroup series(String title) => SeriesGroup(id: 'g', title: title, createdAt: now, updatedAt: now);
         List<ScrapeCandidateSummary> choices(String title) => [
           ScrapeCandidateSummary(
             workId: 'a',
@@ -67,14 +55,7 @@ void main() {
         await user.upsertMediaSource(src);
         await user.upsertWork(work);
         await user.upsertEpisode(ep);
-        await user.upsertEpisode(
-          const Episode(
-            id: 'empty',
-            workId: 'a',
-            seasonNumber: 1,
-            episodeNumber: 2,
-          ),
-        );
+        await user.upsertEpisode(const Episode(id: 'empty', workId: 'a', seasonNumber: 1, episodeNumber: 2));
         await user.upsertMediaVariant(file);
         await user.addIgnoredFolder('s', 'old');
         await user.upsertSeriesGroup(series('原系列'));
@@ -129,10 +110,7 @@ void main() {
         await second;
         expect(failure, isNull);
 
-        expect(
-          await scanner.findWorkById('new'),
-          rollback ? isNull : isNotNull,
-        );
+        expect(await scanner.findWorkById('new'), rollback ? isNull : isNotNull);
         switch (action) {
           case '改来源':
             expect((await user.findSourceById('s'))?.label, '新来源');
@@ -143,12 +121,7 @@ void main() {
           case '删作品':
             expect(await user.findWorkById('a'), isNull);
           case '改分集':
-            expect(
-              (await user.getEpisodesByWork(
-                'a',
-              )).singleWhere((v) => v.id == 'e').title,
-              '新集名',
-            );
+            expect((await user.getEpisodesByWork('a')).singleWhere((v) => v.id == 'e').title, '新集名');
           case '清孤集':
             expect((await user.getEpisodesByWork('a')).single.id, 'e');
           case '改文件':
@@ -156,10 +129,7 @@ void main() {
           case '删文件':
             expect(await user.findVariantById('v'), isNull);
           case '忽略目录':
-            expect(
-              await user.getIgnoredFolders('s'),
-              unorderedEquals(['old', 'new']),
-            );
+            expect(await user.getIgnoredFolders('s'), unorderedEquals(['old', 'new']));
           case '恢复目录':
             expect(await user.getIgnoredFolders('s'), isEmpty);
           case '改系列':
@@ -210,12 +180,7 @@ void main() {
       final list = <Future<void>>[];
       for (var i = 0; i < 50; i++) {
         final before = work.copyWith(title: i == 0 ? '等待中的事务' : '连续编辑${i - 1}');
-        list.add(
-          (i.isEven ? first : other).upsertWork(
-            work.copyWith(title: '连续编辑$i'),
-            expected: before,
-          ),
-        );
+        list.add((i.isEven ? first : other).upsertWork(work.copyWith(title: '连续编辑$i'), expected: before));
       }
       release.complete();
       if (rollback) {

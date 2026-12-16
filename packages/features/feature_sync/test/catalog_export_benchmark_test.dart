@@ -98,10 +98,7 @@ void main() {
       data: warm.data,
     );
     // 固定优化前规范哈希，保护排序、墓碑和导出协议不发生隐式变化。
-    expect(
-      hash,
-      '32b3fbdba04f1bfcc9ffec5179e1b140766992d150d35e007e84f5d898880fd8',
-    );
+    expect(hash, '32b3fbdba04f1bfcc9ffec5179e1b140766992d150d35e007e84f5d898880fd8');
     expect(slice.planMerge(local: warm, remote: warm).hasChanges, isFalse);
     final exports = <int>[];
     final plans = <int>[];
@@ -137,25 +134,13 @@ void main() {
       data: {
         ...warm.data,
         'works': [
-          for (final row
-              in (warm.data['works'] as List).cast<Map<String, Object?>>())
-            {
-              ...row,
-              'title': 'Remote ${row['title']}',
-              'updatedAtMs': 2000,
-              'sourceDeviceId': 'remote-benchmark',
-            },
+          for (final row in (warm.data['works'] as List).cast<Map<String, Object?>>())
+            {...row, 'title': 'Remote ${row['title']}', 'updatedAtMs': 2000, 'sourceDeviceId': 'remote-benchmark'},
         ],
         'variants': [
-          for (final row
-              in (warm.data['variants'] as List).cast<Map<String, Object?>>())
+          for (final row in (warm.data['variants'] as List).cast<Map<String, Object?>>())
             if ((row['id'] as String).endsWith('-11'))
-              {
-                ...row,
-                'updatedAtMs': 2000,
-                'deletedAtMs': 2000,
-                'sourceDeviceId': 'remote-benchmark',
-              }
+              {...row, 'updatedAtMs': 2000, 'deletedAtMs': 2000, 'sourceDeviceId': 'remote-benchmark'}
             else
               row,
         ],
@@ -164,23 +149,18 @@ void main() {
     final changePlans = <int>[];
     final commits = <int>[];
     // 锁定完整提交后的规范数据，后续优化不得隐式改变任一记录。
-    const mergedHash =
-        '414ebee2f90c54e9d74da5aebb850089cd7f0df750c8c180aa06dd037c91178b';
+    const mergedHash = '414ebee2f90c54e9d74da5aebb850089cd7f0df750c8c180aa06dd037c91178b';
     for (var round = 0; round <= 5; round++) {
       final isolated = KonataDatabaseBundle.openInMemory();
       try {
         seed(isolated.library);
-        final target = LibraryCatalogSyncSlice(
-          libraryDb: isolated.library,
-          nowMs: () => 3000,
-        );
+        final target = LibraryCatalogSyncSlice(libraryDb: isolated.library, nowMs: () => 3000);
         final initial = await target.exportSlice(localDeviceId: 'benchmark');
-        String hashOf(SyncSlicePayload payload) =>
-            SyncSanitizer.computeSliceDataSha256(
-              sliceId: payload.sliceId,
-              schemaVersion: payload.schemaVersion,
-              data: payload.data,
-            );
+        String hashOf(SyncSlicePayload payload) => SyncSanitizer.computeSliceDataSha256(
+          sliceId: payload.sliceId,
+          schemaVersion: payload.schemaVersion,
+          data: payload.data,
+        );
         expect(hashOf(initial), hash);
         final clock = Stopwatch()..start();
         final plan = target.planMerge(local: initial, remote: remote);
@@ -195,21 +175,15 @@ void main() {
         clock.start();
         isolated.library.engine.runTransaction((tx) {
           target.applyMergePlan(
-            DatabaseBundleSyncTransactionContext(
-              localDeviceId: 'benchmark',
-              appliedAtMs: 3000,
-              libraryTx: tx,
-            ),
+            DatabaseBundleSyncTransactionContext(localDeviceId: 'benchmark', appliedAtMs: 3000, libraryTx: tx),
             plan,
           );
         });
         clock.stop();
         if (round > 0) commits.add(clock.elapsedMicroseconds);
         final actual = await target.exportSlice(localDeviceId: 'benchmark');
-        final actualWorks = (actual.data['works'] as List)
-            .cast<Map<String, Object?>>();
-        final actualVariants = (actual.data['variants'] as List)
-            .cast<Map<String, Object?>>();
+        final actualWorks = (actual.data['works'] as List).cast<Map<String, Object?>>();
+        final actualVariants = (actual.data['variants'] as List).cast<Map<String, Object?>>();
         expect(actualWorks, hasLength(works));
         expect(
           actualWorks.every(
@@ -221,28 +195,13 @@ void main() {
           isTrue,
         );
         expect(actualVariants, hasLength(works * perWork));
-        expect(
-          actualVariants.where((row) => row['deletedAtMs'] == 2000),
-          hasLength(works),
-        );
-        expect(
-          actualVariants.where((row) => row['deletedAtMs'] == 1000),
-          hasLength(works),
-        );
-        expect(
-          actualVariants.where((row) => row['deletedAtMs'] == null),
-          hasLength(works * (perWork - 2)),
-        );
+        expect(actualVariants.where((row) => row['deletedAtMs'] == 2000), hasLength(works));
+        expect(actualVariants.where((row) => row['deletedAtMs'] == 1000), hasLength(works));
+        expect(actualVariants.where((row) => row['deletedAtMs'] == null), hasLength(works * (perWork - 2)));
         expect(actual.data['episodes'], initial.data['episodes']);
         expect(actual.data['ignoredFolders'], initial.data['ignoredFolders']);
-        expect(
-          target.planMerge(local: actual, remote: remote).hasChanges,
-          isFalse,
-        );
-        expect(
-          target.planMerge(local: actual, remote: initial).hasChanges,
-          isFalse,
-        );
+        expect(target.planMerge(local: actual, remote: remote).hasChanges, isFalse);
+        expect(target.planMerge(local: actual, remote: initial).hasChanges, isFalse);
         final digest = hashOf(actual);
         expect(digest, mergedHash, reason: '第 $round 轮提交结果不一致');
       } finally {

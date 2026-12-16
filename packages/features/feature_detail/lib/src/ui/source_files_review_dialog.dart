@@ -20,8 +20,7 @@ class SourceFilesReviewDialog extends StatefulWidget {
   final WorkDetailBundle bundle;
 
   @override
-  State<SourceFilesReviewDialog> createState() =>
-      _SourceFilesReviewDialogState();
+  State<SourceFilesReviewDialog> createState() => _SourceFilesReviewDialogState();
 }
 
 class _SourceFilesReviewDialogState extends State<SourceFilesReviewDialog> {
@@ -45,8 +44,7 @@ class _SourceFilesReviewDialogState extends State<SourceFilesReviewDialog> {
     final filtered = bundle.variants
         .where((v) {
           if (q.isEmpty) return true;
-          return v.fileName.toLowerCase().contains(q) ||
-              v.relativePath.toLowerCase().contains(q);
+          return v.fileName.toLowerCase().contains(q) || v.relativePath.toLowerCase().contains(q);
         })
         .toList(growable: false);
 
@@ -60,21 +58,15 @@ class _SourceFilesReviewDialogState extends State<SourceFilesReviewDialog> {
           label: '手动精确匹配 / 拆分文件',
           icon: Icons.manage_search_rounded,
           compact: true,
-          onPressed: () =>
-              Navigator.of(context).pop(_SourceReviewAction.manualMatch),
+          onPressed: () => Navigator.of(context).pop(_SourceReviewAction.manualMatch),
         ),
         KonataPillButton.secondary(
           label: '进入编辑与文件映射',
           icon: Icons.edit_outlined,
           compact: true,
-          onPressed: () =>
-              Navigator.of(context).pop(_SourceReviewAction.fileMapping),
+          onPressed: () => Navigator.of(context).pop(_SourceReviewAction.fileMapping),
         ),
-        KonataPillButton.primary(
-          label: '关闭',
-          compact: true,
-          onPressed: () => Navigator.of(context).pop(),
-        ),
+        KonataPillButton.primary(label: '关闭', compact: true, onPressed: () => Navigator.of(context).pop()),
       ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -90,13 +82,7 @@ class _SourceFilesReviewDialogState extends State<SourceFilesReviewDialog> {
           Expanded(
             child: filtered.isEmpty
                 ? Center(
-                    child: Text(
-                      '暂无匹配的媒体文件',
-                      style: KonataTheme.bodyLabelStyle(
-                        p,
-                        color: p.textSecondary,
-                      ),
-                    ),
+                    child: Text('暂无匹配的媒体文件', style: KonataTheme.bodyLabelStyle(p, color: p.textSecondary)),
                   )
                 : KonataDraggableScrollbar(
                     controller: _scrollCtrl,
@@ -107,28 +93,18 @@ class _SourceFilesReviewDialogState extends State<SourceFilesReviewDialog> {
                       itemBuilder: (_, index) {
                         final variant = filtered[index];
                         final source = bundle.sourcesById[variant.sourceId];
-                        final ep = variant.episodeId != null
-                            ? epById[variant.episodeId]
-                            : null;
+                        final ep = variant.episodeId != null ? epById[variant.episodeId] : null;
                         final kindLabel = switch (variant.assetKind) {
                           AssetKind.cdAlbum => '音乐 CD',
                           AssetKind.scanGallery => '扫图画册',
-                          AssetKind.video =>
-                            ep?.category == EpisodeCategory.extra
-                                ? '特典视频'
-                                : '正片剧集',
+                          AssetKind.video => ep?.category == EpisodeCategory.extra ? '特典视频' : '正片剧集',
                         };
                         final sizeText = variant.fileSize > 0
-                            ? MediaDisplayFormatter.formatBytes(
-                                variant.fileSize,
-                              )
+                            ? MediaDisplayFormatter.formatBytes(variant.fileSize)
                             : '';
 
                         return KonataSurfaceCard(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 9,
-                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                           child: Row(
                             children: [
                               KonataSpecBadge(label: kindLabel),
@@ -141,37 +117,23 @@ class _SourceFilesReviewDialogState extends State<SourceFilesReviewDialog> {
                                       variant.fileName,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: KonataTheme.bodyLabelStyle(
-                                        p,
-                                        fontSize: KonataTheme.fontSizeCaption,
-                                      ),
+                                      style: KonataTheme.bodyLabelStyle(p, fontSize: KonataTheme.fontSizeCaption),
                                     ),
                                     const SizedBox(height: 2),
                                     SelectableText(
                                       variant.relativePath,
-                                      style: KonataTheme.captionStyle(p)
-                                          .copyWith(
-                                            color: p.textMuted,
-                                            fontSize:
-                                                KonataTheme.fontSizeCaptionXs,
-                                          ),
+                                      style: KonataTheme.captionStyle(
+                                        p,
+                                      ).copyWith(color: p.textMuted, fontSize: KonataTheme.fontSizeCaptionXs),
                                     ),
                                   ],
                                 ),
                               ),
                               if (source != null) ...[
                                 const SizedBox(width: 8),
-                                KonataSpecBadge(
-                                  label:
-                                      MediaDisplayFormatter.formatSourceKindShort(
-                                        source.kind,
-                                      ),
-                                ),
+                                KonataSpecBadge(label: MediaDisplayFormatter.formatSourceKindShort(source.kind)),
                               ],
-                              if (sizeText.isNotEmpty) ...[
-                                const SizedBox(width: 6),
-                                KonataSpecBadge(label: sizeText),
-                              ],
+                              if (sizeText.isNotEmpty) ...[const SizedBox(width: 6), KonataSpecBadge(label: sizeText)],
                             ],
                           ),
                         );

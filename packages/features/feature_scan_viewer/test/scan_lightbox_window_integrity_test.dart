@@ -6,33 +6,19 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   final released = <String>[];
   ScanMemoryWindowEntry page(String id, int size, {int index = 1}) =>
-      ScanMemoryWindowEntry(
-        variantId: id,
-        pageIndex: index,
-        bytes: Uint8List(size),
-        onEvict: () => released.add(id),
-      );
+      ScanMemoryWindowEntry(variantId: id, pageIndex: index, bytes: Uint8List(size), onEvict: () => released.add(id));
   setUp(released.clear);
   test('固定当前页时不能同时保留两张超过总额度的图', () {
-    final w = ScanLightboxMemoryWindow(
-      maxTotalBytes: 96,
-      maxSingleFrameBytes: 64,
-    );
+    final w = ScanLightboxMemoryWindow(maxTotalBytes: 96, maxSingleFrameBytes: 64);
     expect(w.put(page('current', 64), pinnedVariantId: 'current'), isTrue);
-    expect(
-      w.put(page('prefetch', 64, index: 2), pinnedVariantId: 'current'),
-      isFalse,
-    );
+    expect(w.put(page('prefetch', 64, index: 2), pinnedVariantId: 'current'), isFalse);
     expect(w.totalBytes, 64);
     expect(w.length, 1);
     expect(w.contains('current'), isTrue);
     expect(released, ['prefetch']);
   });
   test('总上限小于单张上限时超出总量也不能入窗', () {
-    final w = ScanLightboxMemoryWindow(
-      maxTotalBytes: 32,
-      maxSingleFrameBytes: 64,
-    );
+    final w = ScanLightboxMemoryWindow(maxTotalBytes: 32, maxSingleFrameBytes: 64);
     expect(w.put(page('one', 40)), isFalse);
     expect(w.totalBytes, 0);
     expect(released, ['one']);
@@ -46,10 +32,7 @@ void main() {
     expect(released, ['there']);
   });
   test('拒绝放不下的新图时完好保留窗口内的其他图片', () {
-    final w = ScanLightboxMemoryWindow(
-      maxTotalBytes: 96,
-      maxSingleFrameBytes: 64,
-    );
+    final w = ScanLightboxMemoryWindow(maxTotalBytes: 96, maxSingleFrameBytes: 64);
     w.put(page('here', 60));
     w.put(page('far', 20, index: 8));
     expect(w.put(page('new', 50, index: 2), pinnedVariantId: 'here'), isFalse);
@@ -67,10 +50,7 @@ void main() {
     expect(released, ['one']);
   });
   test('替换正在看的同页时只扣除一次原字节数', () {
-    final w = ScanLightboxMemoryWindow(
-      maxTotalBytes: 96,
-      maxSingleFrameBytes: 64,
-    );
+    final w = ScanLightboxMemoryWindow(maxTotalBytes: 96, maxSingleFrameBytes: 64);
     w.put(page('here', 60));
     expect(w.put(page('here', 61), pinnedVariantId: 'here'), isTrue);
     expect(w.totalBytes, 61);

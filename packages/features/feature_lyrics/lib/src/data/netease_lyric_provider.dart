@@ -4,34 +4,16 @@ import '../domain/lyric_candidate.dart';
 import '../domain/lyric_cleaner.dart';
 import '../domain/lyric_merger.dart';
 import '../domain/lyric_search_query.dart';
-import '../domain/yrc_lyric_parser.dart';
+import '../domain/word_timed_lyric_parser.dart';
 import 'lyric_http_transport.dart';
 
 /// 网易云搜索命中的歌曲元数据。
-class NeteaseSongHit {
+class NeteaseSongHit extends LyricSongMetadata {
   /// 创建歌曲元数据。
-  const NeteaseSongHit({
-    required this.id,
-    required this.title,
-    this.artist = '',
-    this.album = '',
-    this.durationSeconds,
-  });
+  const NeteaseSongHit({required this.id, required super.title, super.artist, super.album, super.durationSeconds});
 
   /// 网易云歌曲标识（同时作为逐字库文件名）。
   final String id;
-
-  /// 曲名。
-  final String title;
-
-  /// 歌手（多歌手以 `/` 连接）。
-  final String artist;
-
-  /// 专辑名。
-  final String album;
-
-  /// 时长（秒）。
-  final double? durationSeconds;
 }
 
 /// 网易云音乐公开接口歌曲搜索与歌词拉取（支持原文、中文译文、罗马音与动态规划合并清洗）。
@@ -42,28 +24,15 @@ class NeteaseLyricProvider {
   final LyricHttpTransport _transport;
 
   /// 按原始曲名与歌手或覆盖关键词搜索歌曲。
-  Future<List<NeteaseSongHit>> searchSongs(
-    LyricSearchQuery query, {
-    String? keywordOverride,
-  }) async {
+  Future<List<NeteaseSongHit>> searchSongs(LyricSearchQuery query, {String? keywordOverride}) async {
     final keyword = (keywordOverride ?? query.keyword).trim();
     if (keyword.isEmpty) return const [];
     final uri = Uri.parse(LyricLookupConfig.neteaseSearchEndpoint).replace(
-      queryParameters: {
-        's': keyword,
-        'type': '1',
-        'limit': '${LyricLookupConfig.neteaseSearchLimit}',
-        'offset': '0',
-      },
+      queryParameters: {'s': keyword, 'type': '1', 'limit': '${LyricLookupConfig.neteaseSearchLimit}', 'offset': '0'},
     );
-    final resp = await _transport.get(
-      uri,
-      timeout: LyricLookupConfig.requestTimeout,
-    );
+    final resp = await _transport.get(uri, timeout: LyricLookupConfig.requestTimeout);
     if (resp.statusCode != 200) return const [];
-    final decoded = jsonDecode(
-      utf8.decode(resp.bodyBytes, allowMalformed: true),
-    );
+    final decoded = jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true));
     if (decoded is! Map) return const [];
     final result = decoded['result'];
     if (result is! Map) return const [];
@@ -80,8 +49,7 @@ class NeteaseLyricProvider {
       final artistNames = <String>[
         if (artists is List)
           for (final a in artists)
-            if (a is Map && (a['name'] as String? ?? '').trim().isNotEmpty)
-              (a['name'] as String).trim(),
+            if (a is Map && (a['name'] as String? ?? '').trim().isNotEmpty) (a['name'] as String).trim(),
       ];
       final album = song['album'];
       final durMs = song['duration'];
@@ -100,23 +68,12 @@ class NeteaseLyricProvider {
 
   /// 拉取原文、逐字歌词、中文译文与罗马音，优先产出保留精确结束时间的逐字候选。
   Future<LyricCandidate?> fetchLyric(NeteaseSongHit hit) async {
-    final uri = Uri.parse(LyricLookupConfig.neteaseLyricEndpoint).replace(
-      queryParameters: {
-        'id': hit.id,
-        'lv': '1',
-        'tv': '1',
-        'rv': '1',
-        'yv': '1',
-      },
-    );
-    final resp = await _transport.get(
-      uri,
-      timeout: LyricLookupConfig.requestTimeout,
-    );
+    final uri = Uri.parse(
+      LyricLookupConfig.neteaseLyricEndpoint,
+    ).replace(queryParameters: {'id': hit.id, 'lv': '1', 'tv': '1', 'rv': '1', 'yv': '1'});
+    final resp = await _transport.get(uri, timeout: LyricLookupConfig.requestTimeout);
     if (resp.statusCode != 200) return null;
-    final decoded = jsonDecode(
-      utf8.decode(resp.bodyBytes, allowMalformed: true),
-    );
+    final decoded = jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true));
     if (decoded is! Map) return null;
 
     final rawYrc = _lyricText(decoded['yrc']);
@@ -165,11 +122,7 @@ class NeteaseLyricProvider {
     final main = _lyricText(decoded['lrc']);
     if (main.trim().isEmpty) return null;
 
-    final merged = LyricMerger.mergeSameSource(
-      mainLrc: main,
-      translationLrc: translation,
-      romajiLrc: romaji,
-    );
+    final merged = LyricMerger.mergeSameSource(mainLrc: main, translationLrc: translation, romajiLrc: romaji);
     if (merged.lrcContent.isEmpty) return null;
 
     return LyricCandidate(

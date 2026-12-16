@@ -1,6 +1,5 @@
 import 'package:feature_detail/src/ui/work_detail_stage_layouts.dart';
-import 'package:flutter/foundation.dart'
-    show debugDefaultTargetPlatformOverride;
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
@@ -14,9 +13,7 @@ void main() {
     const Size(900, 340),
   ]) {
     testWidgets('移出作品长标题下仍能查看影响范围、切换忽略选项和确认 $size', (tester) async {
-      debugDefaultTargetPlatformOverride = size.width <= 780
-          ? TargetPlatform.android
-          : TargetPlatform.windows;
+      debugDefaultTargetPlatformOverride = size.width <= 780 ? TargetPlatform.android : TargetPlatform.windows;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;

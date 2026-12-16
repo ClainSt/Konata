@@ -84,8 +84,7 @@ class LibraryHeaderBar extends StatelessWidget {
         },
         child: Focus(
           onKeyEvent: (_, event) {
-            if (event is KeyDownEvent &&
-                event.logicalKey == LogicalKeyboardKey.escape) {
+            if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
               onCloseSearch();
               return KeyEventResult.handled;
             }
@@ -120,9 +119,7 @@ class LibraryHeaderBar extends StatelessWidget {
       );
     }
 
-    final countText = (hasQuery || hasActiveFilters)
-        ? '$displayedCount / $totalCount 部'
-        : '$totalCount 部';
+    final countText = (hasQuery || hasActiveFilters) ? '$displayedCount / $totalCount 部' : '$totalCount 部';
 
     final badge = totalCount > 0
         ? Container(
@@ -162,12 +159,7 @@ class LibraryHeaderBar extends StatelessWidget {
           compact: compact,
           onTap: onToggleFilters,
         ),
-      if (reviewCount > 0)
-        _ReviewHeaderPill(
-          count: reviewCount,
-          compact: compact,
-          onTap: onOpenReview,
-        ),
+      if (reviewCount > 0) _ReviewHeaderPill(count: reviewCount, compact: compact, onTap: onOpenReview),
     ];
 
     return KonataPageHeader(title: '全部作品', badge: badge, actions: actions);
@@ -177,12 +169,7 @@ class LibraryHeaderBar extends StatelessWidget {
 /// 折叠展开式媒体库排序与筛选控制条。
 class LibraryFilterSortStrip extends StatelessWidget {
   /// 创建排序与多维筛选条。
-  const LibraryFilterSortStrip({
-    super.key,
-    required this.controller,
-    required this.compact,
-    required this.onClearAll,
-  });
+  const LibraryFilterSortStrip({super.key, required this.controller, required this.compact, required this.onClearAll});
 
   /// 媒体库主控制器。
   final LibraryController controller;
@@ -236,9 +223,7 @@ class LibraryFilterSortStrip extends StatelessWidget {
                     KonataGlassMenuItem<LibrarySortMode>(
                       value: mode,
                       label: _sortModeLabel(mode),
-                      icon: prefs.sortMode == mode
-                          ? Icons.check_rounded
-                          : Icons.sort_rounded,
+                      icon: prefs.sortMode == mode ? Icons.check_rounded : Icons.sort_rounded,
                     ),
                 ],
               );
@@ -266,18 +251,12 @@ class LibraryFilterSortStrip extends StatelessWidget {
                 final picked = await showKonataGlassMenu<int>(
                   anchorContext: btnCtx,
                   items: <KonataGlassMenuItem<int>>[
-                    const KonataGlassMenuItem<int>(
-                      value: -1,
-                      label: '全部年份',
-                      icon: Icons.clear_all_rounded,
-                    ),
+                    const KonataGlassMenuItem<int>(value: -1, label: '全部年份', icon: Icons.clear_all_rounded),
                     for (final year in years)
                       KonataGlassMenuItem<int>(
                         value: year,
                         label: '$year 年',
-                        icon: prefs.yearFilter == year
-                            ? Icons.check_rounded
-                            : null,
+                        icon: prefs.yearFilter == year ? Icons.check_rounded : null,
                       ),
                   ],
                 );
@@ -291,34 +270,24 @@ class LibraryFilterSortStrip extends StatelessWidget {
           Builder(
             builder: (btnCtx) => KonataFilterPill(
               compact: compact,
-              label: prefs.releaseGroupFilter == null
-                  ? '压制/字幕组'
-                  : prefs.releaseGroupFilter!,
+              label: prefs.releaseGroupFilter == null ? '压制/字幕组' : prefs.releaseGroupFilter!,
               icon: Icons.subtitles_outlined,
               selected: prefs.releaseGroupFilter != null,
               onTap: () async {
                 final picked = await showKonataGlassMenu<String>(
                   anchorContext: btnCtx,
                   items: <KonataGlassMenuItem<String>>[
-                    const KonataGlassMenuItem<String>(
-                      value: '',
-                      label: '全部字幕/压制组',
-                      icon: Icons.clear_all_rounded,
-                    ),
+                    const KonataGlassMenuItem<String>(value: '', label: '全部字幕/压制组', icon: Icons.clear_all_rounded),
                     for (final g in groups)
                       KonataGlassMenuItem<String>(
                         value: g,
                         label: g,
-                        icon: prefs.releaseGroupFilter == g
-                            ? Icons.check_rounded
-                            : null,
+                        icon: prefs.releaseGroupFilter == g ? Icons.check_rounded : null,
                       ),
                   ],
                 );
                 if (picked != null) {
-                  controller.setReleaseGroupFilter(
-                    picked.isEmpty ? null : picked,
-                  );
+                  controller.setReleaseGroupFilter(picked.isEmpty ? null : picked);
                 }
               },
             ),
@@ -334,18 +303,12 @@ class LibraryFilterSortStrip extends StatelessWidget {
                 final picked = await showKonataGlassMenu<String>(
                   anchorContext: btnCtx,
                   items: <KonataGlassMenuItem<String>>[
-                    const KonataGlassMenuItem<String>(
-                      value: '',
-                      label: '全部媒体源',
-                      icon: Icons.clear_all_rounded,
-                    ),
+                    const KonataGlassMenuItem<String>(value: '', label: '全部媒体源', icon: Icons.clear_all_rounded),
                     for (final s in sources)
                       KonataGlassMenuItem<String>(
                         value: s.id,
                         label: s.label,
-                        icon: prefs.sourceIdFilter == s.id
-                            ? Icons.check_rounded
-                            : null,
+                        icon: prefs.sourceIdFilter == s.id ? Icons.check_rounded : null,
                       ),
                   ],
                 );
@@ -402,12 +365,8 @@ class _HeaderIconPillState extends State<_HeaderIconPill> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final bg = widget.highlighted
-        ? p.accentBadge.bg
-        : (_hovered ? p.surfaceHover : p.softFill);
-    final borderColor = widget.highlighted
-        ? p.accentBadge.border
-        : (_hovered ? p.hoverBorder : p.hairline);
+    final bg = widget.highlighted ? p.accentBadge.bg : (_hovered ? p.surfaceHover : p.softFill);
+    final borderColor = widget.highlighted ? p.accentBadge.border : (_hovered ? p.hoverBorder : p.hairline);
     final fg = widget.highlighted ? p.accentBadge.fg : p.textSecondary;
 
     return KonataTooltip(
@@ -438,11 +397,7 @@ class _HeaderIconPillState extends State<_HeaderIconPill> {
 }
 
 class _ReviewHeaderPill extends StatefulWidget {
-  const _ReviewHeaderPill({
-    required this.count,
-    required this.compact,
-    required this.onTap,
-  });
+  const _ReviewHeaderPill({required this.count, required this.compact, required this.onTap});
 
   final int count;
   final bool compact;
@@ -468,16 +423,11 @@ class _ReviewHeaderPillState extends State<_ReviewHeaderPill> {
         child: AnimatedContainer(
           duration: KonataTheme.motionMicro,
           constraints: BoxConstraints(minHeight: widget.compact ? 36 : 34),
-          padding: EdgeInsets.symmetric(
-            horizontal: widget.compact ? 11 : 13,
-            vertical: 6,
-          ),
+          padding: EdgeInsets.symmetric(horizontal: widget.compact ? 11 : 13, vertical: 6),
           decoration: BoxDecoration(
             gradient: KonataTheme.opticalSheenGradient(p, hovered: _hovered),
             borderRadius: KonataTheme.borderRadiusPill,
-            border: Border.all(
-              color: p.warning.withValues(alpha: _hovered ? 0.54 : 0.34),
-            ),
+            border: Border.all(color: p.warning.withValues(alpha: _hovered ? 0.54 : 0.34)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -485,10 +435,7 @@ class _ReviewHeaderPillState extends State<_ReviewHeaderPill> {
               Container(
                 width: 6,
                 height: 6,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: p.warning,
-                ),
+                decoration: BoxDecoration(shape: BoxShape.circle, color: p.warning),
               ),
               const SizedBox(width: 7),
               Text(

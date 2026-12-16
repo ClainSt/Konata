@@ -45,14 +45,8 @@ void main() {
       ),
     );
     root = await Directory.systemTemp.createTemp('gallery_isolation_');
-    scheduler = ScanThumbnailScheduler(
-      photosStorage: PhotosStorage(overrideRoot: root),
-    );
-    gallery = ScanGalleryController(
-      databases: db,
-      scopedPrefs: ScopedPrefsStore(db.userState),
-      scheduler: scheduler,
-    );
+    scheduler = ScanThumbnailScheduler(photosStorage: PhotosStorage(overrideRoot: root));
+    gallery = ScanGalleryController(databases: db, scopedPrefs: ScopedPrefsStore(db.userState), scheduler: scheduler);
     setTitle('最初');
     setTitle('另一本', work: other);
     db.library.mediaVariants.upsert(scan(1));
@@ -110,9 +104,7 @@ void main() {
         await finish.future;
         if (mode != '提交') throw StateError('撤回');
       });
-      final finished = mode == '提交'
-          ? pending
-          : expectLater(pending, throwsStateError);
+      final finished = mode == '提交' ? pending : expectLater(pending, throwsStateError);
       await entered.future;
       var released = false;
       final read = gallery.reload(prewarmAspectRatios: false).then((_) {
@@ -121,9 +113,7 @@ void main() {
       await settle();
       final early = released;
       final displayed = gallery.state.workTitle;
-      final next = mode == '切换到其他作品'
-          ? gallery.loadWork(other, prewarmAspectRatios: false)
-          : null;
+      final next = mode == '切换到其他作品' ? gallery.loadWork(other, prewarmAspectRatios: false) : null;
       finish.complete();
       await finished;
       await read;
@@ -157,16 +147,8 @@ void main() {
     final seen = <String>[];
     gallery.addListener(() => seen.add(gallery.state.workTitle));
     engine.execute('BEGIN');
-    engine.execute(
-      'UPDATE works SET title = ? WHERE id = ?',
-      ['未提交标题', id.value],
-      {'works'},
-    );
-    engine.execute(
-      'DELETE FROM media_variants WHERE id = ?',
-      ['album-1'],
-      {'media_variants'},
-    );
+    engine.execute('UPDATE works SET title = ? WHERE id = ?', ['未提交标题', id.value], {'works'});
+    engine.execute('DELETE FROM media_variants WHERE id = ?', ['album-1'], {'media_variants'});
     await settle();
     final early = notices;
     engine.execute('ROLLBACK');

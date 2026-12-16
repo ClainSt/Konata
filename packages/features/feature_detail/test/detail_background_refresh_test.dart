@@ -12,13 +12,7 @@ import 'package:path/path.dart' as p;
 import 'support/detail_test_fixtures.dart';
 
 const _id = WorkId.trusted('subject');
-const _work = Work(
-  id: 'subject',
-  title: '第一季',
-  posterPath: '/cover.jpg',
-  bangumiId: 12,
-  bangumiScore: 7.1,
-);
+const _work = Work(id: 'subject', title: '第一季', posterPath: '/cover.jpg', bangumiId: 12, bangumiScore: 7.1);
 const _episode = Episode(
   id: 'ep',
   workId: 'subject',
@@ -35,8 +29,7 @@ const _file = MediaVariant(
   fileName: 'a.mkv',
   fileSize: 256,
 );
-Future<void> _settle() =>
-    Future<void>.delayed(const Duration(milliseconds: 180));
+Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 180));
 
 Future<void> _until(FutureOr<bool> Function() ready) async {
   for (var i = 0; i < 100; i++) {
@@ -75,32 +68,29 @@ void main() {
     await h.repository.upsertMediaVariant(_file);
   }
 
-  WorkDetailController create({Future<void> Function()? onEncode}) =>
-      h.createController(
-        _id,
-        autoStartWarmupAndBackfill: true,
-        extractor: MainEpisodeFrameExtractor(
-          streamBridge: h.streamBridge,
-          gatewayFactory: h.gatewayFactory,
-          logStore: h.diagnosticLog,
-          pngEncoder: (_) async {
-            if (onEncode != null) await onEncode();
-            return kMinimalValidPngBytes;
-          },
-          clientFactory: () {
-            extracts++;
-            return FakeSoftwareFrameMpvClient(
-              seekDelay: const Duration(milliseconds: 1),
-              onEnterSession: () {},
-              onExitSession: () {},
-            );
-          },
-        ),
-      );
-  Future<String?> still() async =>
-      (await h.repository.getEpisodesByWork(_work.id)).single.stillPath;
-  Future<double?> score() async =>
-      (await h.repository.findWorkById(_work.id))!.bangumiScore;
+  WorkDetailController create({Future<void> Function()? onEncode}) => h.createController(
+    _id,
+    autoStartWarmupAndBackfill: true,
+    extractor: MainEpisodeFrameExtractor(
+      streamBridge: h.streamBridge,
+      gatewayFactory: h.gatewayFactory,
+      logStore: h.diagnosticLog,
+      pngEncoder: (_) async {
+        if (onEncode != null) await onEncode();
+        return kMinimalValidPngBytes;
+      },
+      clientFactory: () {
+        extracts++;
+        return FakeSoftwareFrameMpvClient(
+          seekDelay: const Duration(milliseconds: 1),
+          onEnterSession: () {},
+          onExitSession: () {},
+        );
+      },
+    ),
+  );
+  Future<String?> still() async => (await h.repository.getEpisodesByWork(_work.id)).single.stillPath;
+  Future<double?> score() async => (await h.repository.findWorkById(_work.id))!.bangumiScore;
 
   for (final wait in [false, true]) {
     test('同页换绑后读取新条目评分且忽略旧响应，旧请求等待 $wait', () async {
@@ -127,9 +117,7 @@ void main() {
       final ctrl = create();
       await ctrl.load();
       if (wait) await _until(() => seen.isNotEmpty);
-      await h.repository.upsertWork(
-        _work.copyWith(bangumiId: 34, clearBangumiScore: true, title: '第二季'),
-      );
+      await h.repository.upsertWork(_work.copyWith(bangumiId: 34, clearBangumiScore: true, title: '第二季'));
       await ctrl.load();
       await _settle();
       gate.complete();
@@ -153,9 +141,7 @@ void main() {
         calls++;
         await release.future;
         return KonataHttpResponse.text(
-          missing
-              ? '{}'
-              : '{"id":12,"name":"测试","type":2,"rating":{"score":7.5}}',
+          missing ? '{}' : '{"id":12,"name":"测试","type":2,"rating":{"score":7.5}}',
           statusCode: missing ? 404 : 200,
         );
       });
@@ -197,10 +183,7 @@ void main() {
     var calls = 0;
     h.httpClient.setHandler((method, uri) async {
       calls++;
-      return KonataHttpResponse.text(
-        '{"id":12,"name":"测试","type":2,"rating":{"score":7.5}}',
-        statusCode: 200,
-      );
+      return KonataHttpResponse.text('{"id":12,"name":"测试","type":2,"rating":{"score":7.5}}', statusCode: 200);
     });
     final ctrl = create();
     await ctrl.load();
@@ -224,17 +207,12 @@ void main() {
     final initial = service.lookupDirectorySnapshot('src', 'Show');
     expect(initial?.source?.location, 'https://one.invalid');
     final src = await h.repository.findSourceById('src');
-    await h.repository.upsertMediaSource(
-      src!.copyWith(location: 'https://two.invalid'),
-    );
+    await h.repository.upsertMediaSource(src!.copyWith(location: 'https://two.invalid'));
     await ctrl.load();
     await _settle();
     final next = service.lookupDirectorySnapshot('src', 'Show');
     expect(next?.source?.location, 'https://two.invalid');
-    expect(
-      next?.source?.updatedAtMs,
-      (await h.repository.findSourceById('src'))!.updatedAtMs,
-    );
+    expect(next?.source?.updatedAtMs, (await h.repository.findSourceById('src'))!.updatedAtMs);
     expect(extracts, 0);
   });
 
@@ -265,9 +243,7 @@ void main() {
     );
     await ctrl.load();
     await start.future.timeout(const Duration(seconds: 3));
-    await h.repository.upsertMediaVariant(
-      _file.copyWith(relativePath: 'Show/b.mkv', fileName: 'b.mkv'),
-    );
+    await h.repository.upsertMediaVariant(_file.copyWith(relativePath: 'Show/b.mkv', fileName: 'b.mkv'));
     await ctrl.load();
     gate.complete();
     await _until(() async => await still() != null);

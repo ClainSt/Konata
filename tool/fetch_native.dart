@@ -50,18 +50,14 @@ Future<void> main(List<String> args) async {
   } else if (customRoot == null && pointer.existsSync()) {
     customRoot = pointer.readAsStringSync().trim();
   }
-  if (customRoot != null &&
-      (!File(customRoot).isAbsolute || customRoot.isEmpty)) {
+  if (customRoot != null && (!File(customRoot).isAbsolute || customRoot.isEmpty)) {
     stderr.writeln('错误：原生输入目录必须是绝对路径。');
     exitCode = 64;
     return;
   }
   final nativeRoot = customRoot == null ? manifestRoot : Directory(customRoot);
   // 外部目录仅供读取；缺失或不符时拒绝构建准备，不在共享根下载覆盖。
-  final readOnly =
-      checkOnly ||
-      customRoot != null ||
-      File('${nativeRoot.path}/.konata-shared').existsSync();
+  final readOnly = checkOnly || customRoot != null || File('${nativeRoot.path}/.konata-shared').existsSync();
 
   if (!nativeRoot.existsSync()) {
     stderr.writeln('错误：找不到原生运行时目录：${nativeRoot.path}');
@@ -69,10 +65,8 @@ Future<void> main(List<String> args) async {
     return;
   }
 
-  final runWindows =
-      target == 'all' || target == 'windows' || target == 'windows-x64';
-  final runAndroid =
-      target == 'all' || target == 'android' || target == 'android-arm64';
+  final runWindows = target == 'all' || target == 'windows' || target == 'windows-x64';
+  final runAndroid = target == 'all' || target == 'android' || target == 'android-arm64';
   if (!runWindows && !runAndroid) {
     stderr.writeln('错误：不支持的目标平台参数 "$target"，请使用 windows、android 或 all');
     exitCode = 64;
@@ -119,10 +113,7 @@ Future<String> _computeFileSha256(File file) async {
 }
 
 /// 校验清单登记的所有本地文件是否齐全且字节数与哈希完全匹配。
-Future<bool> _verifyManifestFiles({
-  required Directory nativeRoot,
-  required Map<String, dynamic> filesMap,
-}) async {
+Future<bool> _verifyManifestFiles({required Directory nativeRoot, required Map<String, dynamic> filesMap}) async {
   for (final entry in filesMap.entries) {
     final relPath = entry.key;
     final fileInfo = entry.value as Map<String, dynamic>;
@@ -154,16 +145,13 @@ Future<bool> _ensurePlatform({
   required String manifestName,
   required String platformLabel,
 }) async {
-  final manifestFile = File(
-    '${manifestRoot.path}${Platform.pathSeparator}$manifestName',
-  );
+  final manifestFile = File('${manifestRoot.path}${Platform.pathSeparator}$manifestName');
   if (!manifestFile.existsSync()) {
     stderr.writeln('错误：找不到清单文件：${manifestFile.path}');
     return false;
   }
 
-  final manifestJson =
-      jsonDecode(await manifestFile.readAsString()) as Map<String, dynamic>;
+  final manifestJson = jsonDecode(await manifestFile.readAsString()) as Map<String, dynamic>;
   final filesMap = manifestJson['files'] as Map<String, dynamic>? ?? {};
   final releaseMap = manifestJson['release'] as Map<String, dynamic>?;
 
@@ -198,10 +186,7 @@ Future<bool> _ensurePlatform({
   }
 
   // 解包完成后逐文件复核字节数与 SHA-256，防止归档路径偏移或损坏。
-  final verifiedAfterExtract = await _verifyManifestFiles(
-    nativeRoot: nativeRoot,
-    filesMap: filesMap,
-  );
+  final verifiedAfterExtract = await _verifyManifestFiles(nativeRoot: nativeRoot, filesMap: filesMap);
   if (!verifiedAfterExtract) {
     stderr.writeln('[$platformLabel] 解包后逐文件清单复核失败。');
     return false;
@@ -230,9 +215,7 @@ Future<bool> _downloadAndExtract({
       : '$repo/releases/download/$tag/$archive';
 
   final uri = Uri.parse(urlStr);
-  final tempZip = File(
-    '${nativeRoot.path}${Platform.pathSeparator}.$archive.download',
-  );
+  final tempZip = File('${nativeRoot.path}${Platform.pathSeparator}.$archive.download');
 
   stdout.writeln('[$platformLabel] 正在下载：$uri');
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 30);
@@ -253,9 +236,7 @@ Future<bool> _downloadAndExtract({
     }
 
     if (expectedBytes != null && tempZip.lengthSync() != expectedBytes) {
-      stderr.writeln(
-        '[$platformLabel] 归档字节数不符：期望 $expectedBytes，实际 ${tempZip.lengthSync()}',
-      );
+      stderr.writeln('[$platformLabel] 归档字节数不符：期望 $expectedBytes，实际 ${tempZip.lengthSync()}');
       return false;
     }
 
@@ -291,12 +272,7 @@ Future<bool> _downloadAndExtract({
 /// 跨平台解包 ZIP 归档（优先系统内置命令，零外部 Dart 依赖）。
 Future<bool> _extractZip(File zipFile, Directory targetDir) async {
   if (Platform.isWindows) {
-    final res = await Process.run('tar', [
-      '-xf',
-      zipFile.path,
-      '-C',
-      targetDir.path,
-    ]);
+    final res = await Process.run('tar', ['-xf', zipFile.path, '-C', targetDir.path]);
     if (res.exitCode == 0) return true;
     stderr.writeln(res.stderr);
     return false;

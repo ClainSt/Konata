@@ -15,20 +15,10 @@ void main() {
     for (final unreadable in [false, true]) {
       storage.values[key] = 'synthetic-damaged';
       if (unreadable) storage.unreadable.add(key);
+      await expectLater(store.read(binding), throwsA(isA<SourceAccessException>()));
+      await expectLater(store.save(binding, fixture('user-b', 'wrong')), throwsA(isA<SourceAccessException>()));
       await expectLater(
-        store.read(binding),
-        throwsA(isA<SourceAccessException>()),
-      );
-      await expectLater(
-        store.save(binding, fixture('user-b', 'wrong')),
-        throwsA(isA<SourceAccessException>()),
-      );
-      await expectLater(
-        store.rotate(
-          binding,
-          expected: fixture('user-a', 'old'),
-          refreshToken: 'stale',
-        ),
+        store.rotate(binding, expected: fixture('user-a', 'old'), refreshToken: 'stale'),
         throwsA(isA<SourceAccessException>()),
       );
       expect(storage.values[key], 'synthetic-damaged');
@@ -37,14 +27,8 @@ void main() {
       expect((await store.read('account_b'))!.refreshToken, 'healthy');
     }
     storage.values['cloud.guangyapan.v1.account_a'] = 'synthetic-damaged';
-    await expectLater(
-      store.save('account_a', fixture('user-a', 'fresh')),
-      throwsA(isA<SourceAccessException>()),
-    );
-    expect(
-      storage.values['cloud.guangyapan.v1.account_a'],
-      'synthetic-damaged',
-    );
+    await expectLater(store.save('account_a', fixture('user-a', 'fresh')), throwsA(isA<SourceAccessException>()));
+    expect(storage.values['cloud.guangyapan.v1.account_a'], 'synthetic-damaged');
   });
 
   test('账号凭据隔离与重新授权主体保护', () async {
@@ -54,10 +38,7 @@ void main() {
     await store.save('account_b', fixture('user-b', 'token-b'));
     expect((await store.read('account_a'))!.refreshToken, 'token-a');
     expect((await store.read('account_b'))!.refreshToken, 'token-b');
-    await expectLater(
-      store.save('account_a', fixture('user-b', 'token-c')),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(store.save('account_a', fixture('user-b', 'token-c')), throwsA(isA<SourceAccessException>()));
     expect((await store.read('account_a'))!.subject, 'user-a');
     await store.remove('account_a');
     expect(await store.read('account_a'), isNull);
@@ -87,10 +68,7 @@ void main() {
     expect(results.where((x) => x).length, 1);
     expect((await store.read('account_a'))!.refreshToken, 'token-one');
     final old = (await store.read('account_a'))!;
-    await store.save(
-      'account_a',
-      fixture('user-a', 'new-login', client: 'new-app'),
-    );
+    await store.save('account_a', fixture('user-a', 'new-login', client: 'new-app'));
     await expectLater(
       store.rotate('account_a', expected: old, refreshToken: 'stale'),
       throwsA(isA<SourceAccessException>()),
@@ -113,9 +91,6 @@ void main() {
     final store = GuangYaCredentialStore(storage);
     await expectLater(store.read('../other'), throwsArgumentError);
     storage.values['cloud.guangyapan.v1.account_a'] = 'broken';
-    await expectLater(
-      store.read('account_a'),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(store.read('account_a'), throwsA(isA<SourceAccessException>()));
   });
 }

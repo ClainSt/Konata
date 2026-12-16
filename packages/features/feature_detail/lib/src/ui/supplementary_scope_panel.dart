@@ -30,9 +30,7 @@ class SupplementaryScopeDraft {
 
   /// 相对初始状态是否已发生变更。
   bool get isModified =>
-      scope != initialScope ||
-      (scope == SupplementaryAssetScope.workExclusive &&
-          ownerWorkId != initialOwnerWorkId);
+      scope != initialScope || (scope == SupplementaryAssetScope.workExclusive && ownerWorkId != initialOwnerWorkId);
 }
 
 enum _SuppFilterKind { all, extra, cd, scan }
@@ -65,8 +63,7 @@ class SupplementaryScopePanel extends StatefulWidget {
   final VoidCallback onOpenSeriesManage;
 
   @override
-  State<SupplementaryScopePanel> createState() =>
-      _SupplementaryScopePanelState();
+  State<SupplementaryScopePanel> createState() => _SupplementaryScopePanelState();
 }
 
 class _SupplementaryScopePanelState extends State<SupplementaryScopePanel> {
@@ -82,12 +79,11 @@ class _SupplementaryScopePanelState extends State<SupplementaryScopePanel> {
     super.dispose();
   }
 
-  _SuppFilterKind _kindOf(SupplementaryScopeDraft d) =>
-      switch (d.item.variant.assetKind) {
-        AssetKind.video => _SuppFilterKind.extra,
-        AssetKind.cdAlbum => _SuppFilterKind.cd,
-        AssetKind.scanGallery => _SuppFilterKind.scan,
-      };
+  _SuppFilterKind _kindOf(SupplementaryScopeDraft d) => switch (d.item.variant.assetKind) {
+    AssetKind.video => _SuppFilterKind.extra,
+    AssetKind.cdAlbum => _SuppFilterKind.cd,
+    AssetKind.scanGallery => _SuppFilterKind.scan,
+  };
 
   String _kindBadgeLabel(AssetKind kind) => switch (kind) {
     AssetKind.video => '特典',
@@ -96,11 +92,7 @@ class _SupplementaryScopePanelState extends State<SupplementaryScopePanel> {
   };
 
   String _memberLabel(Work w, int fallbackOrder) {
-    return SeriesSeasonFormatter.formatMemberLabel(
-      w,
-      widget.seriesMembers,
-      fallbackOrder: fallbackOrder,
-    );
+    return SeriesSeasonFormatter.formatMemberLabel(w, widget.seriesMembers, fallbackOrder: fallbackOrder);
   }
 
   String _draftValue(SupplementaryScopeDraft d) {
@@ -167,10 +159,7 @@ class _SupplementaryScopePanelState extends State<SupplementaryScopePanel> {
         .toList(growable: false);
 
     final options = <KonataDropdownOption<String>>[
-      const KonataDropdownOption<String>(
-        value: 'shared',
-        label: '全系列共享（所有季度可见）',
-      ),
+      const KonataDropdownOption<String>(value: 'shared', label: '全系列共享（所有季度可见）'),
       for (var i = 0; i < widget.seriesMembers.length; i++)
         KonataDropdownOption<String>(
           value: 'exclusive::${widget.seriesMembers[i].id}',
@@ -220,13 +209,7 @@ class _SupplementaryScopePanelState extends State<SupplementaryScopePanel> {
         Expanded(
           child: filtered.isEmpty
               ? Center(
-                  child: Text(
-                    '暂无符合条件的附属条目',
-                    style: KonataTheme.bodyLabelStyle(
-                      p,
-                      color: p.textSecondary,
-                    ),
-                  ),
+                  child: Text('暂无符合条件的附属条目', style: KonataTheme.bodyLabelStyle(p, color: p.textSecondary)),
                 )
               : KonataDraggableScrollbar(
                   controller: _scrollCtrl,
@@ -238,16 +221,11 @@ class _SupplementaryScopePanelState extends State<SupplementaryScopePanel> {
                       final draft = filtered[index];
                       final variant = draft.item.variant;
                       return KonataSurfaceCard(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                         borderColor: draft.isModified ? p.accent : null,
                         child: Row(
                           children: [
-                            KonataSpecBadge(
-                              label: _kindBadgeLabel(variant.assetKind),
-                            ),
+                            KonataSpecBadge(label: _kindBadgeLabel(variant.assetKind)),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Column(
@@ -257,20 +235,16 @@ class _SupplementaryScopePanelState extends State<SupplementaryScopePanel> {
                                     variant.fileName,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: KonataTheme.bodyLabelStyle(
-                                      p,
-                                      fontSize: KonataTheme.fontSizeCaption,
-                                    ),
+                                    style: KonataTheme.bodyLabelStyle(p, fontSize: KonataTheme.fontSizeCaption),
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
                                     variant.relativePath,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: KonataTheme.captionStyle(p).copyWith(
-                                      color: p.textMuted,
-                                      fontSize: KonataTheme.fontSizeCaptionXs,
-                                    ),
+                                    style: KonataTheme.captionStyle(
+                                      p,
+                                    ).copyWith(color: p.textMuted, fontSize: KonataTheme.fontSizeCaptionXs),
                                   ),
                                 ],
                               ),
@@ -278,9 +252,7 @@ class _SupplementaryScopePanelState extends State<SupplementaryScopePanel> {
                             const SizedBox(width: 10),
                             Flexible(
                               child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 210,
-                                ),
+                                constraints: const BoxConstraints(maxWidth: 210),
                                 child: KonataDropdown<String>(
                                   value: _draftValue(draft),
                                   dense: true,

@@ -1,18 +1,14 @@
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
-import 'package:flutter_acrylic/flutter_acrylic.dart' as acrylic;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:konata/bootstrap/app_bootstrap.dart';
 import 'package:konata/bootstrap/windows_platform_bridges.dart';
 import 'package:konata/bootstrap/windows_window_host.dart';
-import 'package:konata_contracts/konata_contracts.dart';
-import 'package:konata_design_system/konata_design_system.dart';
-import 'package:konata_storage/konata_storage.dart';
-import 'package:window_manager/window_manager.dart' as wm;
 
 import 'support/large_track_runtime_audit.dart';
+import 'support/windows_test_host.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -31,33 +27,8 @@ void main() {
     try {
       final mediaDir = Directory('${root.path}/media')..createSync();
       final media = await source.copy('${mediaDir.path}/01.mkv');
-      await acrylic.Window.initialize();
-      final win = wm.WindowManager.instance.getCurrent()!;
-      win.isFullScreen = false;
-      if (win.isMaximized) win.unmaximize();
-      win.titleBarStyle = wm.TitleBarStyle.hidden;
-      win.isWindowControlButtonsVisible = false;
-      win.minimumSize = wm.SizeToNative(
-        KonataPlaybackTokens.desktopNormalWindowMinSize,
-      ).toNative();
-      win.setSize(wm.SizeToNative(const Size(1280, 800)).toNative(), false);
-      win.center();
-      win.show();
-      boot = await KonataBootstrapContext.initialize(
-        platform: KonataPlatform.windows,
-        storageRoot: PortableStorageRootService(overrideRootPath: root.path),
-        secureStorage: InMemorySecureStorage(),
-        filePicker: const NoopFilePickerPort(),
-        backupFilePort: const NoopBackupFilePort(),
-        urlOpener: const NoopUrlOpenerPort(),
-        hostWindow: host,
-        desktopSurfaceBridge: WindowsD3d11VideoBridge(),
-        desktopProfileDelegate: createWindowsMpvProfileDelegate(),
-        legacyCodePageDecoder: windowsLegacyCodePageDecoder,
-        useInMemoryDatabases: true,
-        autoStartDetailWarmupAndBackfill: false,
-        autoStartOngoingWorksSync: false,
-      );
+      await showTestWindow();
+      boot = await startWindowsTestHost(root, host: host, bridge: WindowsD3d11VideoBridge());
       final result = await auditLargeTrackRuntime(
         tester: tester,
         bootstrap: boot,
@@ -68,9 +39,7 @@ void main() {
         ),
         media: media,
         capture: (stage) async {
-          const script = String.fromEnvironment(
-            'KONATA_PLAYBACK_CAPTURE_SCRIPT',
-          );
+          const script = String.fromEnvironment('KONATA_PLAYBACK_CAPTURE_SCRIPT');
           expect(script, isNotEmpty, reason: '真实轨道验收必须保留窗口截图');
           final shot = await Process.run('powershell.exe', [
             '-NoProfile',

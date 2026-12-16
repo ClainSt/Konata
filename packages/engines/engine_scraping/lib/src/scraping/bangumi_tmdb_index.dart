@@ -2,21 +2,14 @@ import 'dart:developer' as developer;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:konata_contracts/konata_contracts.dart'
-    show AssetDataLoaderPort, TmdbNetworkConfig;
+import 'package:konata_contracts/konata_contracts.dart' show AssetDataLoaderPort, TmdbNetworkConfig;
 
 import '../models/work.dart';
 
 /// 单条 Bangumi 到 TMDB 的离线映射目标（含可选精确季号、TheTVDB 剧集 ID 与来源标志）。
 class BangumiTmdbTarget {
   /// 创建单条映射目标。
-  const BangumiTmdbTarget({
-    required this.type,
-    required this.id,
-    this.season,
-    this.flags = 0,
-    this.tvdbId,
-  });
+  const BangumiTmdbTarget({required this.type, required this.id, this.season, this.flags = 0, this.tvdbId});
 
   /// 来源标志位：来自 Wikidata CC0 快照。
   static const int flagWikidata = 1 << 0;
@@ -64,12 +57,7 @@ class BangumiTmdbTarget {
 /// 由 TMDB 条目（及可选季号）离线反查得到的 Bangumi 关联条目。
 class BangumiReverseMatch {
   /// 创建反向映射匹配记录。
-  const BangumiReverseMatch({
-    required this.bangumiId,
-    this.season,
-    this.flags = 0,
-    this.tvdbId,
-  });
+  const BangumiReverseMatch({required this.bangumiId, this.season, this.flags = 0, this.tvdbId});
 
   /// 关联的 Bangumi 条目 ID。
   final int bangumiId;
@@ -152,10 +140,7 @@ class BangumiTmdbIndex {
     if (bytes.length < headerBytes) {
       throw const FormatException('映射表二进制头长度不足');
     }
-    if (bytes[0] != _magic0 ||
-        bytes[1] != _magic1 ||
-        bytes[2] != _magic2 ||
-        bytes[3] != _magic3) {
+    if (bytes[0] != _magic0 || bytes[1] != _magic1 || bytes[2] != _magic2 || bytes[3] != _magic3) {
       throw const FormatException('映射表魔数校验失败');
     }
     final view = ByteData.sublistView(bytes);
@@ -171,9 +156,7 @@ class BangumiTmdbIndex {
     final snapshotDate = view.getUint32(16, Endian.little);
     final expectedLen = headerBytes + recordCount * recSize;
     if (bytes.length != expectedLen) {
-      throw FormatException(
-        '映射表字节长度与头声明不一致（实际 ${bytes.length}，期望 $expectedLen）',
-      );
+      throw FormatException('映射表字节长度与头声明不一致（实际 ${bytes.length}，期望 $expectedLen）');
     }
     return BangumiTmdbIndex._(
       bytes: bytes,
@@ -191,26 +174,20 @@ class BangumiTmdbIndex {
     required int snapshotDateYyyymmdd,
     int? formatVersionOverride,
   }) {
-    final sorted =
-        records
-            .where((r) => r.bangumiId > 0 && r.tmdbId > 0 && r.tmdbId <= _maxTmdbId)
-            .toList()
-          ..sort((a, b) {
-            final byBgm = a.bangumiId.compareTo(b.bangumiId);
-            if (byBgm != 0) return byBgm;
-            final byType = a.type.index.compareTo(b.type.index);
-            if (byType != 0) return byType;
-            final byTmdb = a.tmdbId.compareTo(b.tmdbId);
-            if (byTmdb != 0) return byTmdb;
-            return (a.season ?? -1).compareTo(b.season ?? -1);
-          });
+    final sorted = records.where((r) => r.bangumiId > 0 && r.tmdbId > 0 && r.tmdbId <= _maxTmdbId).toList()
+      ..sort((a, b) {
+        final byBgm = a.bangumiId.compareTo(b.bangumiId);
+        if (byBgm != 0) return byBgm;
+        final byType = a.type.index.compareTo(b.type.index);
+        if (byType != 0) return byType;
+        final byTmdb = a.tmdbId.compareTo(b.tmdbId);
+        if (byTmdb != 0) return byTmdb;
+        return (a.season ?? -1).compareTo(b.season ?? -1);
+      });
 
     final hasTvdb = sorted.any((r) => (r.tvdbId ?? 0) > 0);
-    final targetVersion =
-        formatVersionOverride ?? (hasTvdb ? formatVersionV2 : formatVersionV1);
-    final targetRecordSize = targetVersion == formatVersionV2
-        ? recordBytesV2
-        : recordBytesV1;
+    final targetVersion = formatVersionOverride ?? (hasTvdb ? formatVersionV2 : formatVersionV1);
+    final targetRecordSize = targetVersion == formatVersionV2 ? recordBytesV2 : recordBytesV1;
 
     final uniqueBgmIds = <int>{for (final r in sorted) r.bangumiId};
     final out = Uint8List(headerBytes + sorted.length * targetRecordSize);
@@ -229,12 +206,8 @@ class BangumiTmdbIndex {
     for (var i = 0; i < sorted.length; i++) {
       final r = sorted[i];
       final off = headerBytes + i * targetRecordSize;
-      final packed =
-          (r.type == TmdbMediaType.movie ? _movieBitMask : 0) |
-          (r.tmdbId & _maxTmdbId);
-      final encodedSeason = (r.season != null && r.season! >= 0 && r.season! <= 32767)
-          ? r.season!
-          : -1;
+      final packed = (r.type == TmdbMediaType.movie ? _movieBitMask : 0) | (r.tmdbId & _maxTmdbId);
+      final encodedSeason = (r.season != null && r.season! >= 0 && r.season! <= 32767) ? r.season! : -1;
       view.setUint32(off, r.bangumiId, Endian.little);
       view.setUint32(off + 4, packed, Endian.little);
       view.setInt16(off + 8, encodedSeason, Endian.little);
@@ -324,10 +297,7 @@ class BangumiTmdbIndex {
     var hi = recordCount;
     while (lo < hi) {
       final mid = (lo + hi) >> 1;
-      final midId = _view.getUint32(
-        headerBytes + mid * recordSize,
-        Endian.little,
-      );
+      final midId = _view.getUint32(headerBytes + mid * recordSize, Endian.little);
       if (midId < bangumiId) {
         lo = mid + 1;
       } else {
@@ -335,10 +305,7 @@ class BangumiTmdbIndex {
       }
     }
     if (lo >= recordCount) return const [];
-    final firstId = _view.getUint32(
-      headerBytes + lo * recordSize,
-      Endian.little,
-    );
+    final firstId = _view.getUint32(headerBytes + lo * recordSize, Endian.little);
     if (firstId != bangumiId) return const [];
 
     final targets = <BangumiTmdbTarget>[];
@@ -349,9 +316,7 @@ class BangumiTmdbIndex {
       final packed = _view.getUint32(off + 4, Endian.little);
       final rawSeason = _view.getInt16(off + 8, Endian.little);
       final flags = _view.getUint16(off + 10, Endian.little);
-      final rawTvdb = supportsTvdbId
-          ? _view.getUint32(off + 12, Endian.little)
-          : 0;
+      final rawTvdb = supportsTvdbId ? _view.getUint32(off + 12, Endian.little) : 0;
       final isMovie = (packed & _movieBitMask) != 0;
       final tmdbId = packed & _maxTmdbId;
       targets.add(
@@ -378,10 +343,7 @@ class BangumiTmdbIndex {
     final rawPacked = Uint32List(recordCount);
     final order = List<int>.generate(recordCount, (i) => i, growable: false);
     for (var i = 0; i < recordCount; i++) {
-      rawPacked[i] = _view.getUint32(
-        headerBytes + i * recordSize + 4,
-        Endian.little,
-      );
+      rawPacked[i] = _view.getUint32(headerBytes + i * recordSize + 4, Endian.little);
     }
     order.sort((a, b) {
       final cmp = rawPacked[a].compareTo(rawPacked[b]);
@@ -416,15 +378,10 @@ class BangumiTmdbIndex {
   }
 
   /// 按 TMDB 媒体类型与 ID 以 O(log N) 二分反查离线映射表中的 TheTVDB ID（仅 v2 索引生效）。
-  int? lookupTvdbIdByTmdb({
-    required TmdbMediaType mediaType,
-    required int tmdbId,
-  }) {
+  int? lookupTvdbIdByTmdb({required TmdbMediaType mediaType, required int tmdbId}) {
     if (!supportsTvdbId || recordCount == 0 || tmdbId <= 0) return null;
     _ensureReverseIndex();
-    final desiredPacked =
-        (mediaType == TmdbMediaType.movie ? _movieBitMask : 0) |
-        (tmdbId & _maxTmdbId);
+    final desiredPacked = (mediaType == TmdbMediaType.movie ? _movieBitMask : 0) | (tmdbId & _maxTmdbId);
     final keys = _reversePackedKeys!;
     final indices = _reverseRecordIndices!;
     final start = _reverseLowerBound(desiredPacked);
@@ -449,9 +406,7 @@ class BangumiTmdbIndex {
   }) {
     if (recordCount == 0 || tmdbId <= 0) return const [];
     _ensureReverseIndex();
-    final desiredPacked =
-        (mediaType == TmdbMediaType.movie ? _movieBitMask : 0) |
-        (tmdbId & _maxTmdbId);
+    final desiredPacked = (mediaType == TmdbMediaType.movie ? _movieBitMask : 0) | (tmdbId & _maxTmdbId);
     final keys = _reversePackedKeys!;
     final indices = _reverseRecordIndices!;
     final start = _reverseLowerBound(desiredPacked);
@@ -465,9 +420,7 @@ class BangumiTmdbIndex {
       final bgmId = _view.getUint32(off, Endian.little);
       final rawSeason = _view.getInt16(off + 8, Endian.little);
       final flags = _view.getUint16(off + 10, Endian.little);
-      final rawTvdb = supportsTvdbId
-          ? _view.getUint32(off + 12, Endian.little)
-          : 0;
+      final rawTvdb = supportsTvdbId ? _view.getUint32(off + 12, Endian.little) : 0;
       all.add(
         BangumiReverseMatch(
           bangumiId: bgmId,
@@ -532,8 +485,7 @@ class BangumiTmdbIndex {
   /// 由应用宿主读取唯一内置二进制表，在显式索引缺省时提供离线查找。
   static Future<void> loadBundled(AssetDataLoaderPort loader) async {
     final bytes = await loader.loadBytes(TmdbNetworkConfig.bundledMappingAssetPath);
-    if (bytes == null || bytes.isEmpty ||
-        bytes.length > TmdbNetworkConfig.maxMappingBinaryBytes) {
+    if (bytes == null || bytes.isEmpty || bytes.length > TmdbNetworkConfig.maxMappingBinaryBytes) {
       return;
     }
     final BangumiTmdbIndex index;
@@ -553,15 +505,11 @@ class BangumiTmdbIndex {
   }
 
   /// 查询显式索引或宿主已装载的内置快照。
-  static List<BangumiTmdbTarget> resolveTargets(
-    int bangumiId, {
-    BangumiTmdbIndex? index,
-  }) {
+  static List<BangumiTmdbTarget> resolveTargets(int bangumiId, {BangumiTmdbIndex? index}) {
     if (index != null && index.isNotEmpty) {
       return index.lookup(bangumiId);
     }
-    return _bundledSnapshot?.index.lookup(bangumiId) ??
-        const <BangumiTmdbTarget>[];
+    return _bundledSnapshot?.index.lookup(bangumiId) ?? const <BangumiTmdbTarget>[];
   }
 }
 
@@ -669,12 +617,7 @@ enum BangumiTmdbUpdateState {
 /// 单次映射表更新检查的强类型回报。
 class BangumiTmdbUpdateResult {
   /// 创建更新回报。
-  const BangumiTmdbUpdateResult({
-    required this.state,
-    required this.snapshot,
-    required this.message,
-    this.mirrorUsed,
-  });
+  const BangumiTmdbUpdateResult({required this.state, required this.snapshot, required this.message, this.mirrorUsed});
 
   /// 更新结果状态。
   final BangumiTmdbUpdateState state;

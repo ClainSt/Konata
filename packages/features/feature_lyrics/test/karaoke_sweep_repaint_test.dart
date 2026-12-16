@@ -14,8 +14,7 @@ class _EqualProgress extends _Progress {
   _EqualProgress(super.value);
 
   @override
-  bool operator ==(Object other) =>
-      other is _EqualProgress && other.value == value;
+  bool operator ==(Object other) => other is _EqualProgress && other.value == value;
 
   @override
   int get hashCode => value.hashCode;
@@ -26,28 +25,24 @@ const _words = [
   TimedLyricSpan(text: '铃', startSeconds: 14, endSeconds: 15),
 ];
 
-Widget _line(
-  _Progress source, {
-  List<TimedLyricSpan> words = _words,
-  double start = 10,
-  double end = 16,
-}) => Directionality(
-  textDirection: TextDirection.ltr,
-  child: MediaQuery(
-    data: const MediaQueryData(),
-    child: Center(
-      child: ImmersiveKaraokeSweepText(
-        text: '风铃',
-        baseStyle: const TextStyle(fontSize: 24, color: Color(0x55ffffff)),
-        litStyle: const TextStyle(fontSize: 24, color: Color(0xffffffff)),
-        progress: source,
-        windowStartSeconds: start,
-        windowEndSeconds: end,
-        spans: words,
+Widget _line(_Progress source, {List<TimedLyricSpan> words = _words, double start = 10, double end = 16}) =>
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: MediaQuery(
+        data: const MediaQueryData(),
+        child: Center(
+          child: ImmersiveKaraokeSweepText(
+            text: '风铃',
+            baseStyle: const TextStyle(fontSize: 24, color: Color(0x55ffffff)),
+            litStyle: const TextStyle(fontSize: 24, color: Color(0xffffffff)),
+            progress: source,
+            windowStartSeconds: start,
+            windowEndSeconds: end,
+            spans: words,
+          ),
+        ),
       ),
-    ),
-  ),
-);
+    );
 
 void main() {
   testWidgets('只换进度相等的时钟也迁移监听并同步下一帧', (tester) async {
@@ -69,14 +64,7 @@ void main() {
   });
 
   testWidgets('同一和声随窗口切换停顿过滤和连续绘制', (tester) async {
-    const words = [
-      TimedLyricSpan(
-        text: '风铃',
-        startSeconds: 12,
-        endSeconds: 14,
-        isHarmony: true,
-      ),
-    ];
+    const words = [TimedLyricSpan(text: '风铃', startSeconds: 12, endSeconds: 14, isHarmony: true)];
     final source = _Progress(.07);
     addTearDown(source.dispose);
     await tester.pumpWidget(_line(source, words: words));

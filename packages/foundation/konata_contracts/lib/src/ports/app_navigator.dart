@@ -9,11 +9,7 @@ abstract interface class AppNavigator {
   Future<void> openWorkDetail(WorkId workId, {String? initialTabId});
 
   /// 启动全屏视频播放舞台（仅传作品、剧集或物理版本标识）。
-  Future<void> openVideoPlayer({
-    required WorkId workId,
-    EpisodeId? episodeId,
-    VariantId? variantId,
-  });
+  Future<void> openVideoPlayer({required WorkId workId, EpisodeId? episodeId, VariantId? variantId});
 
   /// 启动全屏流光音频播放舞台（可选 CUE 轨号及轨内续播秒数；普通选曲不传断点）。
   Future<void> openAudioPlayer({

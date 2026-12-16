@@ -9,10 +9,7 @@ enum WorkRemovalFollowUp { scrapeCandidates, photos }
 
 /// 作品索引移除的提交结果，不将后置清理错误解释为关系回滚。
 final class WorkRemovalResult {
-  const WorkRemovalResult({
-    required this.removed,
-    this.followUpFailures = const {},
-  });
+  const WorkRemovalResult({required this.removed, this.followUpFailures = const {}});
 
   /// 本次是否实际移除了作品索引。
   final bool removed;
@@ -44,25 +41,16 @@ abstract final class WorkRemovalService {
     if (ignoredSources == null) return const WorkRemovalResult(removed: false);
 
     final failures = <WorkRemovalFollowUp>{};
-    Future<void> followUp(
-      WorkRemovalFollowUp step,
-      Future<void> Function() action,
-    ) async {
+    Future<void> followUp(WorkRemovalFollowUp step, Future<void> Function() action) async {
       try {
         await action();
       } catch (error) {
         failures.add(step);
-        developer.log(
-          '作品索引已移除，后置步骤 ${step.name} 未完成：${error.runtimeType}',
-          name: 'konata.work_removal',
-        );
+        developer.log('作品索引已移除，后置步骤 ${step.name} 未完成：${error.runtimeType}', name: 'konata.work_removal');
       }
     }
 
-    await followUp(
-      WorkRemovalFollowUp.scrapeCandidates,
-      () => repository.clearScrapeCandidates(workId),
-    );
+    await followUp(WorkRemovalFollowUp.scrapeCandidates, () => repository.clearScrapeCandidates(workId));
     await followUp(WorkRemovalFollowUp.photos, () => deleteWorkPhotos(workId));
 
     for (final sourceId in ignoredSources) {
@@ -75,15 +63,8 @@ abstract final class WorkRemovalService {
       );
     }
     eventBus.publish(
-      LibraryWorkChangedEvent(
-        workId: WorkId.trusted(workId),
-        reason: 'deleted',
-        occurredAtMs: occurredAtMs,
-      ),
+      LibraryWorkChangedEvent(workId: WorkId.trusted(workId), reason: 'deleted', occurredAtMs: occurredAtMs),
     );
-    return WorkRemovalResult(
-      removed: true,
-      followUpFailures: Set.unmodifiable(failures),
-    );
+    return WorkRemovalResult(removed: true, followUpFailures: Set.unmodifiable(failures));
   }
 }

@@ -15,13 +15,9 @@ export 'library_catalog_sync_models.dart';
 ///
 /// 基于 `WorkDao` 与 `library.db` 全表集合，完整支持全量作品目录直通、合集编组、
 /// 标签、人工锁定态与软删除墓碑同步；严格执行 `ArtworkRef.localCustom -> null` 序列化铁律。
-final class LibraryCatalogSyncSlice
-    implements SyncSliceContributor<LibraryCatalogMergePlan> {
+final class LibraryCatalogSyncSlice implements SyncSliceContributor<LibraryCatalogMergePlan> {
   /// 创建绑定 `library.db` 的媒体库目录同步切片实例。
-  const LibraryCatalogSyncSlice({
-    required LibraryDatabase this._libraryDb,
-    this._nowMs,
-  });
+  const LibraryCatalogSyncSlice({required LibraryDatabase this._libraryDb, this._nowMs});
 
   /// 创建仅用于元数据声明与纯函数合并规划的未绑定切片实例。
   const LibraryCatalogSyncSlice.unbound() : _libraryDb = null, _nowMs = null;
@@ -56,21 +52,17 @@ final class LibraryCatalogSyncSlice
     // 批量读取子表，保留旧实现的父级过滤及墓碑语义，避免逐作品查询。
     final workIds = works.map((work) => work.id).toSet();
     final sourceIds = sources.map((source) => source.id).toSet();
-    final episodes = db.episodes
-        .listAll(includeDeleted: true)
-        .where((episode) => workIds.contains(episode.workId));
+    final episodes = db.episodes.listAll(includeDeleted: true).where((episode) => workIds.contains(episode.workId));
     final ignored = db.ignoredFolders
         .listAll(includeDeleted: true)
         .where((folder) => sourceIds.contains(folder.sourceId));
 
     final syncSources = <SyncLibrarySourceItem>[
-      for (final s in sources)
-        SyncLibrarySourceItem.fromRecord(s, fallbackDeviceId: localDeviceId),
+      for (final s in sources) SyncLibrarySourceItem.fromRecord(s, fallbackDeviceId: localDeviceId),
     ]..sort((a, b) => a.id.compareTo(b.id));
 
     final syncSeries = <SyncLibrarySeriesItem>[
-      for (final g in series)
-        SyncLibrarySeriesItem.fromRecord(g, fallbackDeviceId: localDeviceId),
+      for (final g in series) SyncLibrarySeriesItem.fromRecord(g, fallbackDeviceId: localDeviceId),
     ]..sort((a, b) => a.id.compareTo(b.id));
 
     final protectedFields = <({String id, String field})>{};
@@ -88,26 +80,19 @@ final class LibraryCatalogSyncSlice
     }
 
     final syncWorks = <SyncLibraryWorkItem>[
-      for (final w in works)
-        SyncLibraryWorkItem.fromRecord(w, fallbackDeviceId: localDeviceId),
+      for (final w in works) SyncLibraryWorkItem.fromRecord(w, fallbackDeviceId: localDeviceId),
     ]..sort((a, b) => a.id.compareTo(b.id));
 
     final syncEpisodes = <SyncLibraryEpisodeItem>[
-      for (final e in episodes)
-        SyncLibraryEpisodeItem.fromRecord(e, fallbackDeviceId: localDeviceId),
+      for (final e in episodes) SyncLibraryEpisodeItem.fromRecord(e, fallbackDeviceId: localDeviceId),
     ]..sort((a, b) => a.id.compareTo(b.id));
 
     final syncVariants = <SyncLibraryVariantItem>[
-      for (final v in variants)
-        SyncLibraryVariantItem.fromRecord(v, fallbackDeviceId: localDeviceId),
+      for (final v in variants) SyncLibraryVariantItem.fromRecord(v, fallbackDeviceId: localDeviceId),
     ]..sort((a, b) => a.id.compareTo(b.id));
 
     final syncIgnored = _effectiveIgnoredFolders([
-      for (final f in ignored)
-        SyncLibraryIgnoredFolderItem.fromRecord(
-          f,
-          fallbackDeviceId: localDeviceId,
-        ),
+      for (final f in ignored) SyncLibraryIgnoredFolderItem.fromRecord(f, fallbackDeviceId: localDeviceId),
     ]);
 
     final now = _nowMs?.call() ?? DateTime.now().millisecondsSinceEpoch;
@@ -118,22 +103,12 @@ final class LibraryCatalogSyncSlice
       sourceDeviceId: localDeviceId,
       localProtectedFields: Set.unmodifiable(protectedFields),
       data: <String, Object?>{
-        'mediaSources': <Map<String, Object?>>[
-          for (final s in syncSources) s.toJson(),
-        ],
-        'seriesGroups': <Map<String, Object?>>[
-          for (final g in syncSeries) g.toJson(),
-        ],
+        'mediaSources': <Map<String, Object?>>[for (final s in syncSources) s.toJson()],
+        'seriesGroups': <Map<String, Object?>>[for (final g in syncSeries) g.toJson()],
         'works': <Map<String, Object?>>[for (final w in syncWorks) w.toJson()],
-        'episodes': <Map<String, Object?>>[
-          for (final e in syncEpisodes) e.toJson(),
-        ],
-        'variants': <Map<String, Object?>>[
-          for (final v in syncVariants) v.toJson(),
-        ],
-        'ignoredFolders': <Map<String, Object?>>[
-          for (final f in syncIgnored) f.toJson(),
-        ],
+        'episodes': <Map<String, Object?>>[for (final e in syncEpisodes) e.toJson()],
+        'variants': <Map<String, Object?>>[for (final v in syncVariants) v.toJson()],
+        'ignoredFolders': <Map<String, Object?>>[for (final f in syncIgnored) f.toJson()],
       },
     );
   }
@@ -153,9 +128,7 @@ final class LibraryCatalogSyncSlice
     var skippedCount = 0;
 
     // 1. 媒体源按 ID -> 归一化协议地址 去重合并，守护本机已有媒体源 ID。
-    final localSourceById = <String, SyncLibrarySourceItem>{
-      for (final s in localCatalog.sources) s.id: s,
-    };
+    final localSourceById = <String, SyncLibrarySourceItem>{for (final s in localCatalog.sources) s.id: s};
     final sourceAliases = _sourceAliases(localCatalog, remoteCatalog);
     final sourceRemap = <String, String>{};
     final sourcesToUpsert = <SyncLibrarySourceItem>[];
@@ -163,8 +136,7 @@ final class LibraryCatalogSyncSlice
     for (final src in remoteCatalog.sources) {
       final matched = localSourceById[src.id] ?? sourceAliases[src.id];
       if (matched != null &&
-          (matched.kind == MediaSourceKind.cloudDrive ||
-              src.kind == MediaSourceKind.cloudDrive) &&
+          (matched.kind == MediaSourceKind.cloudDrive || src.kind == MediaSourceKind.cloudDrive) &&
           matched.normalizedLocationKey != src.normalizedLocationKey) {
         throw const FormatException('云盘媒体源身份冲突，拒绝合并');
       }
@@ -196,17 +168,11 @@ final class LibraryCatalogSyncSlice
 
     _validateSourceRemap(remoteCatalog, sourceRemap);
     final variantPaths = CatalogVariantPaths(localSourceById.values);
-    final remoteActivePaths = _validateActiveVariantPaths(
-      remoteCatalog,
-      sourceRemap,
-      variantPaths,
-    );
+    final remoteActivePaths = _validateActiveVariantPaths(remoteCatalog, sourceRemap, variantPaths);
     _validateActiveVariantPaths(localCatalog, const {}, variantPaths);
 
     // 2. 系列编组按 ID -> TMDB Collection -> 归一化标题 去重合并。
-    final localSeriesById = <String, SyncLibrarySeriesItem>{
-      for (final g in localCatalog.series) g.id: g,
-    };
+    final localSeriesById = <String, SyncLibrarySeriesItem>{for (final g in localCatalog.series) g.id: g};
     final byCollection = catalogAliases(
       local: localCatalog.series,
       remote: remoteCatalog.series,
@@ -269,17 +235,14 @@ final class LibraryCatalogSyncSlice
       aliasUnion.register(w.canonicalWorkKey, w.secondaryWorkKeys);
     }
 
-    final localWorkById = <String, SyncLibraryWorkItem>{
-      for (final w in localCatalog.works) w.id: w,
-    };
+    final localWorkById = <String, SyncLibraryWorkItem>{for (final w in localCatalog.works) w.id: w};
     late final workAliases = catalogAliases(
       local: localCatalog.works,
       remote: remoteCatalog.works,
       id: (row) => row.id,
       deleted: (row) => row.isDeleted,
-      key: (row) => row.canonicalWorkKey.isEmpty
-          ? null
-          : aliasUnion.resolve(row.canonicalWorkKey, row.secondaryWorkKeys),
+      key: (row) =>
+          row.canonicalWorkKey.isEmpty ? null : aliasUnion.resolve(row.canonicalWorkKey, row.secondaryWorkKeys),
     );
     final workRemap = <String, String>{};
     final worksToUpsert = <SyncLibraryWorkItem>[];
@@ -289,10 +252,7 @@ final class LibraryCatalogSyncSlice
       final remappedSeriesId = remoteWork.seriesId == null
           ? null
           : (seriesRemap[remoteWork.seriesId!] ?? remoteWork.seriesId);
-      final incoming = remoteWork.copyWith(
-        seriesId: remappedSeriesId,
-        clearSeriesId: remappedSeriesId == null,
-      );
+      final incoming = remoteWork.copyWith(seriesId: remappedSeriesId, clearSeriesId: remappedSeriesId == null);
       final matched = localWorkById[incoming.id] ?? workAliases[incoming.id];
       if (matched == null) {
         workRemap[incoming.id] = incoming.id;
@@ -328,9 +288,7 @@ final class LibraryCatalogSyncSlice
     }
 
     // 4. 逻辑剧集与特典对齐合并。
-    final localEpById = <String, SyncLibraryEpisodeItem>{
-      for (final e in localCatalog.episodes) e.id: e,
-    };
+    final localEpById = <String, SyncLibraryEpisodeItem>{for (final e in localCatalog.episodes) e.id: e};
     // 分集标识与作品归属都命中时，无需构造整库的分集槽位键。
     late final episodeAliases = catalogAliases(
       local: localCatalog.episodes,
@@ -338,8 +296,7 @@ final class LibraryCatalogSyncSlice
       id: (row) => row.id,
       deleted: (row) => row.isDeleted,
       key: (row) => _episodeSlotKey(row.workId, row),
-      remoteKey: (row) =>
-          _episodeSlotKey(workRemap[row.workId] ?? row.workId, row),
+      remoteKey: (row) => _episodeSlotKey(workRemap[row.workId] ?? row.workId, row),
     );
     // 同一集的多个有效文件仍共用逻辑分集，已明确移除的编号不参与槽位复用。
     late final retiringEpisodeIds = {
@@ -348,29 +305,22 @@ final class LibraryCatalogSyncSlice
     };
     late final activeSlots = {
       for (final row in localCatalog.episodes)
-        if (!row.isDeleted && !retiringEpisodeIds.contains(row.id))
-          _episodeSlotKey(row.workId, row): row.id,
+        if (!row.isDeleted && !retiringEpisodeIds.contains(row.id)) _episodeSlotKey(row.workId, row): row.id,
     };
     final episodeRemap = <String, String>{};
     final episodesToUpsert = <SyncLibraryEpisodeItem>[];
 
     for (final ep in remoteCatalog.episodes) {
       final targetWorkId = workRemap[ep.workId]!;
-      final incoming = ep.workId == targetWorkId
-          ? ep
-          : ep.copyWith(workId: targetWorkId);
+      final incoming = ep.workId == targetWorkId ? ep : ep.copyWith(workId: targetWorkId);
       late final slotKey = _episodeSlotKey(targetWorkId, incoming);
       final existingById = localEpById[incoming.id];
-      final matched =
-          (existingById != null && existingById.workId == targetWorkId)
+      final matched = (existingById != null && existingById.workId == targetWorkId)
           ? existingById
-          : (ep.isDeleted ? null : localEpById[activeSlots[slotKey]]) ??
-                episodeAliases[ep.id];
+          : (ep.isDeleted ? null : localEpById[activeSlots[slotKey]]) ?? episodeAliases[ep.id];
 
       if (matched == null) {
-        final safeId = localEpById.containsKey(incoming.id)
-            ? '$targetWorkId::${incoming.id}'
-            : incoming.id;
+        final safeId = localEpById.containsKey(incoming.id) ? '$targetWorkId::${incoming.id}' : incoming.id;
         if (localEpById.containsKey(safeId)) {
           throw const FormatException('分集备用编号已被其他分集占用，无法安全合并');
         }
@@ -403,16 +353,13 @@ final class LibraryCatalogSyncSlice
     }
 
     // 5. 物理文件变体与人工映射锁对齐合并。
-    final localVarById = <String, SyncLibraryVariantItem>{
-      for (final v in localCatalog.variants) v.id: v,
-    };
+    final localVarById = <String, SyncLibraryVariantItem>{for (final v in localCatalog.variants) v.id: v};
     // 解析与派生标识均已验证唯一性。同一路径只需顺序遍历，无需为每个文件分配集合。
     final localVarIdsByPath = <(String, String), List<String>>{};
     final remoteRetiredIds = <String>{};
     final reusedPaths = <(String, String)>{};
     for (final variant in remoteCatalog.variants) {
-      if (!variant.isDeleted &&
-          !droppedRemoteWorkIds.contains(variant.workId)) {
+      if (!variant.isDeleted && !droppedRemoteWorkIds.contains(variant.workId)) {
         continue;
       }
       final key = variantPaths.key(variant, sourceRemap[variant.sourceId]);
@@ -422,22 +369,15 @@ final class LibraryCatalogSyncSlice
       remoteRetiredIds.add(variant.id);
     }
     for (final variant in localCatalog.variants) {
-      localVarIdsByPath
-          .putIfAbsent(variantPaths.key(variant), () => [])
-          .add(variant.id);
+      localVarIdsByPath.putIfAbsent(variantPaths.key(variant), () => []).add(variant.id);
     }
     final variantsToUpsert = <SyncLibraryVariantItem>[];
 
     for (final v in remoteCatalog.variants) {
       final targetWorkId = workRemap[v.workId]!;
       final targetSourceId = sourceRemap[v.sourceId]!;
-      final targetEpId = v.episodeId == null
-          ? null
-          : (episodeRemap[v.episodeId!] ?? v.episodeId);
-      final incoming =
-          v.workId == targetWorkId &&
-              v.sourceId == targetSourceId &&
-              v.episodeId == targetEpId
+      final targetEpId = v.episodeId == null ? null : (episodeRemap[v.episodeId!] ?? v.episodeId);
+      final incoming = v.workId == targetWorkId && v.sourceId == targetSourceId && v.episodeId == targetEpId
           ? v
           : v.copyWith(
               workId: targetWorkId,
@@ -455,18 +395,14 @@ final class LibraryCatalogSyncSlice
             ? const []
             : [
                 for (final id in pathIds)
-                  if (!remoteRetiredIds.contains(id) &&
-                      !localVarById[id]!.isDeleted)
-                    id,
+                  if (!remoteRetiredIds.contains(id) && !localVarById[id]!.isDeleted) id,
               ],
         localVarById,
         localWorkById,
       );
 
       if (matched == null) {
-        final safeId = localVarById.containsKey(incoming.id)
-            ? '$targetSourceId::${incoming.id}'
-            : incoming.id;
+        final safeId = localVarById.containsKey(incoming.id) ? '$targetSourceId::${incoming.id}' : incoming.id;
         if (localVarById.containsKey(safeId)) {
           throw const FormatException('变体派生标识已被其他物理文件占用');
         }
@@ -491,22 +427,13 @@ final class LibraryCatalogSyncSlice
       if (matched.workId != incoming.workId) {
         final localParent = localWorkById[matched.workId];
         final remoteParent = localWorkById[incoming.workId];
-        if (localParent?.isDeleted == true &&
-            remoteParent?.isDeleted == false &&
-            !incoming.isDeleted) {
+        if (localParent?.isDeleted == true && remoteParent?.isDeleted == false && !incoming.isDeleted) {
           preferRemoteRelation = true;
-        } else if (remoteParent?.isDeleted == true &&
-            localParent?.isDeleted == false &&
-            !matched.isDeleted) {
+        } else if (remoteParent?.isDeleted == true && localParent?.isDeleted == false && !matched.isDeleted) {
           preferRemoteRelation = false;
         }
       }
-      final merged = _mergeVariant(
-        matched,
-        incoming,
-        localEpById,
-        preferRemoteRelation: preferRemoteRelation,
-      );
+      final merged = _mergeVariant(matched, incoming, localEpById, preferRemoteRelation: preferRemoteRelation);
       if (_variantChanged(matched, merged)) {
         if (!matched.isDeleted && merged.isDeleted) {
           deleteCount++;
@@ -521,20 +448,13 @@ final class LibraryCatalogSyncSlice
     }
 
     // 6. 忽略目录合并。
-    final localIgnoredByKey = {
-      for (final f in localCatalog.ignoredFolders) _ignoredKey(f): f,
-    };
+    final localIgnoredByKey = {for (final f in localCatalog.ignoredFolders) _ignoredKey(f): f};
     final ignoredToUpsert = <SyncLibraryIgnoredFolderItem>[];
 
     final remappedIgnored = <SyncLibraryIgnoredFolderItem>[];
     for (final f in remoteCatalog.ignoredFolders) {
       final targetSourceId = sourceRemap[f.sourceId]!;
-      remappedIgnored.add(
-        f.copyWith(
-          id: '$targetSourceId::${f.relativePath}',
-          sourceId: targetSourceId,
-        ),
-      );
+      remappedIgnored.add(f.copyWith(id: '$targetSourceId::${f.relativePath}', sourceId: targetSourceId));
     }
     for (final incoming in _effectiveIgnoredFolders(remappedIgnored)) {
       final key = _ignoredKey(incoming);
@@ -549,13 +469,9 @@ final class LibraryCatalogSyncSlice
         ignoredToUpsert.add(incoming);
         continue;
       }
-      final pickIncoming =
-          incoming.effectiveTimestampMs > matched.effectiveTimestampMs;
+      final pickIncoming = incoming.effectiveTimestampMs > matched.effectiveTimestampMs;
       if (pickIncoming && matched.deletedAtMs != incoming.deletedAtMs) {
-        final next = incoming.copyWith(
-          id: matched.id,
-          sourceId: matched.sourceId,
-        );
+        final next = incoming.copyWith(id: matched.id, sourceId: matched.sourceId);
         if (!matched.isDeleted && next.isDeleted) {
           deleteCount++;
         } else {
@@ -568,11 +484,7 @@ final class LibraryCatalogSyncSlice
       }
     }
 
-    _validateVariantEpisodeRelations(
-      localVarById.values,
-      localEpById,
-      localWorkById,
-    );
+    _validateVariantEpisodeRelations(localVarById.values, localEpById, localWorkById);
 
     // 用合并后的最终归属计算父墓碑级联；预览与实际写入采用同一批作品。
     final reconcileWorkIds = <String>{};
@@ -611,26 +523,14 @@ final class LibraryCatalogSyncSlice
       skippedCount: skippedCount,
       planData: LibraryCatalogMergePlan(
         reconcileWorkIds: Set<String>.unmodifiable(reconcileWorkIds),
-        sourcesToUpsert: List<SyncLibrarySourceItem>.unmodifiable(
-          sourcesToUpsert,
-        ),
-        seriesToUpsert: List<SyncLibrarySeriesItem>.unmodifiable(
-          seriesToUpsert,
-        ),
+        sourcesToUpsert: List<SyncLibrarySourceItem>.unmodifiable(sourcesToUpsert),
+        seriesToUpsert: List<SyncLibrarySeriesItem>.unmodifiable(seriesToUpsert),
         worksToUpsert: List<SyncLibraryWorkItem>.unmodifiable(worksToUpsert),
-        episodesToUpsert: List<SyncLibraryEpisodeItem>.unmodifiable(
-          episodesToUpsert,
-        ),
-        variantsToUpsert: List<SyncLibraryVariantItem>.unmodifiable(
-          variantsToUpsert,
-        ),
-        ignoredFoldersToUpsert: List<SyncLibraryIgnoredFolderItem>.unmodifiable(
-          ignoredToUpsert,
-        ),
+        episodesToUpsert: List<SyncLibraryEpisodeItem>.unmodifiable(episodesToUpsert),
+        variantsToUpsert: List<SyncLibraryVariantItem>.unmodifiable(variantsToUpsert),
+        ignoredFoldersToUpsert: List<SyncLibraryIgnoredFolderItem>.unmodifiable(ignoredToUpsert),
       ),
-      summaryLines: <String>[
-        '媒体库目录：新增 $insertCount 项，更新 $updateCount 项，删除 $deleteCount 项，跳过 $skippedCount 项',
-      ],
+      summaryLines: <String>['媒体库目录：新增 $insertCount 项，更新 $updateCount 项，删除 $deleteCount 项，跳过 $skippedCount 项'],
     );
   }
 
@@ -643,9 +543,7 @@ final class LibraryCatalogSyncSlice
     final remoteCatalog = _parseCatalog(remote.data, strict: true);
     _validateCatalogRelations(remoteCatalog);
 
-    final localSourceById = <String, SyncLibrarySourceItem>{
-      for (final s in localCatalog.sources) s.id: s,
-    };
+    final localSourceById = <String, SyncLibrarySourceItem>{for (final s in localCatalog.sources) s.id: s};
     final sourceAliases = _sourceAliases(localCatalog, remoteCatalog);
 
     final sourceRemap = <String, String>{};
@@ -653,8 +551,7 @@ final class LibraryCatalogSyncSlice
     for (final src in remoteCatalog.sources) {
       final matched = localSourceById[src.id] ?? sourceAliases[src.id];
       if (matched != null &&
-          (matched.kind == MediaSourceKind.cloudDrive ||
-              src.kind == MediaSourceKind.cloudDrive) &&
+          (matched.kind == MediaSourceKind.cloudDrive || src.kind == MediaSourceKind.cloudDrive) &&
           matched.normalizedLocationKey != src.normalizedLocationKey) {
         throw const FormatException('云盘媒体源身份冲突，拒绝合并');
       }
@@ -663,8 +560,7 @@ final class LibraryCatalogSyncSlice
       final keepConnection =
           matched != null &&
           !matched.isDeleted &&
-          (src.kind == MediaSourceKind.webdav ||
-              src.kind == MediaSourceKind.smb) &&
+          (src.kind == MediaSourceKind.webdav || src.kind == MediaSourceKind.smb) &&
           matched.normalizedLocationKey == src.normalizedLocationKey;
       sourceRemap[src.id] = targetId;
       sourcesToUpsert.add(
@@ -684,28 +580,17 @@ final class LibraryCatalogSyncSlice
     }
 
     _validateSourceRemap(remoteCatalog, sourceRemap);
-    _validateActiveVariantPaths(
-      remoteCatalog,
-      sourceRemap,
-      CatalogVariantPaths(sourcesToUpsert),
-    );
+    _validateActiveVariantPaths(remoteCatalog, sourceRemap, CatalogVariantPaths(sourcesToUpsert));
     final variantsToUpsert = <SyncLibraryVariantItem>[
-      for (final v in remoteCatalog.variants)
-        v.copyWith(sourceId: sourceRemap[v.sourceId] ?? v.sourceId),
+      for (final v in remoteCatalog.variants) v.copyWith(sourceId: sourceRemap[v.sourceId] ?? v.sourceId),
     ];
-    final localIgnoredByKey = {
-      for (final folder in localCatalog.ignoredFolders)
-        _ignoredKey(folder): folder,
-    };
+    final localIgnoredByKey = {for (final folder in localCatalog.ignoredFolders) _ignoredKey(folder): folder};
     final remappedIgnored = <SyncLibraryIgnoredFolderItem>[];
     for (final folder in remoteCatalog.ignoredFolders) {
       final targetSourceId = sourceRemap[folder.sourceId] ?? folder.sourceId;
       final matched = localIgnoredByKey[(targetSourceId, folder.relativePath)];
       remappedIgnored.add(
-        folder.copyWith(
-          id: matched?.id ?? '$targetSourceId::${folder.relativePath}',
-          sourceId: targetSourceId,
-        ),
+        folder.copyWith(id: matched?.id ?? '$targetSourceId::${folder.relativePath}', sourceId: targetSourceId),
       );
     }
     final ignoredToUpsert = _effectiveIgnoredFolders(remappedIgnored);
@@ -745,20 +630,12 @@ final class LibraryCatalogSyncSlice
       remoteCatalog.works.where((w) => !w.isDeleted).map((w) => w.id),
     );
     count(
-      localCatalog.episodes
-          .where((e) => !e.isDeleted && !localDeletedWorks.contains(e.workId))
-          .map((e) => e.id),
-      remoteCatalog.episodes
-          .where((e) => !e.isDeleted && !deletedWorks.contains(e.workId))
-          .map((e) => e.id),
+      localCatalog.episodes.where((e) => !e.isDeleted && !localDeletedWorks.contains(e.workId)).map((e) => e.id),
+      remoteCatalog.episodes.where((e) => !e.isDeleted && !deletedWorks.contains(e.workId)).map((e) => e.id),
     );
     count(
-      localCatalog.variants
-          .where((v) => !v.isDeleted && !localDeletedWorks.contains(v.workId))
-          .map((v) => v.id),
-      variantsToUpsert
-          .where((v) => !v.isDeleted && !deletedWorks.contains(v.workId))
-          .map((v) => v.id),
+      localCatalog.variants.where((v) => !v.isDeleted && !localDeletedWorks.contains(v.workId)).map((v) => v.id),
+      variantsToUpsert.where((v) => !v.isDeleted && !deletedWorks.contains(v.workId)).map((v) => v.id),
     );
     count(
       localCatalog.ignoredFolders.where((f) => !f.isDeleted).map((f) => f.id),
@@ -772,38 +649,21 @@ final class LibraryCatalogSyncSlice
       deleteCount: removed,
       skippedCount: 0,
       planData: LibraryCatalogMergePlan(
-        sourcesToUpsert: List<SyncLibrarySourceItem>.unmodifiable(
-          sourcesToUpsert,
-        ),
-        seriesToUpsert: List<SyncLibrarySeriesItem>.unmodifiable(
-          remoteCatalog.series,
-        ),
-        worksToUpsert: List<SyncLibraryWorkItem>.unmodifiable(
-          remoteCatalog.works,
-        ),
-        episodesToUpsert: List<SyncLibraryEpisodeItem>.unmodifiable(
-          remoteCatalog.episodes,
-        ),
-        variantsToUpsert: List<SyncLibraryVariantItem>.unmodifiable(
-          variantsToUpsert,
-        ),
-        ignoredFoldersToUpsert: List<SyncLibraryIgnoredFolderItem>.unmodifiable(
-          ignoredToUpsert,
-        ),
+        sourcesToUpsert: List<SyncLibrarySourceItem>.unmodifiable(sourcesToUpsert),
+        seriesToUpsert: List<SyncLibrarySeriesItem>.unmodifiable(remoteCatalog.series),
+        worksToUpsert: List<SyncLibraryWorkItem>.unmodifiable(remoteCatalog.works),
+        episodesToUpsert: List<SyncLibraryEpisodeItem>.unmodifiable(remoteCatalog.episodes),
+        variantsToUpsert: List<SyncLibraryVariantItem>.unmodifiable(variantsToUpsert),
+        ignoredFoldersToUpsert: List<SyncLibraryIgnoredFolderItem>.unmodifiable(ignoredToUpsert),
         clearExistingBeforeApply: true,
         reconcileWorkIds: Set<String>.unmodifiable(deletedWorks),
       ),
-      summaryLines: <String>[
-        '媒体库目录（覆盖还原）：恢复 ${inserted + updated} 条有效记录，移除 $removed 条',
-      ],
+      summaryLines: <String>['媒体库目录（覆盖还原）：恢复 ${inserted + updated} 条有效记录，移除 $removed 条'],
     );
   }
 
   @override
-  SyncApplyCompletion applyMergePlan(
-    SyncTransactionContext tx,
-    SyncMergePlan<LibraryCatalogMergePlan> plan,
-  ) {
+  SyncApplyCompletion applyMergePlan(SyncTransactionContext tx, SyncMergePlan<LibraryCatalogMergePlan> plan) {
     final data = plan.planData;
     final hasAnyWork =
         plan.hasChanges ||
@@ -856,9 +716,7 @@ final class LibraryCatalogSyncSlice
       if (!sources.contains(variant.sourceId)) {
         throw const FormatException('目录文件引用了不存在的媒体源');
       }
-      if (!works.containsKey(variant.workId) ||
-          variant.episodeId != null &&
-              !episodes.containsKey(variant.episodeId)) {
+      if (!works.containsKey(variant.workId) || variant.episodeId != null && !episodes.containsKey(variant.episodeId)) {
         throw const FormatException('目录文件引用了不存在的作品或分集');
       }
       if (variant.relativePath.isEmpty && !variant.isDeleted) {
@@ -884,23 +742,17 @@ final class LibraryCatalogSyncSlice
       final episodeId = variant.episodeId;
       if (episodeId == null || episodeId.isEmpty) continue;
       final episode = episodes[episodeId];
-      if (episode == null ||
-          episode.isDeleted ||
-          episode.workId != variant.workId) {
+      if (episode == null || episode.isDeleted || episode.workId != variant.workId) {
         throw const FormatException('目录变体引用了无效或非所属作品分集');
       }
     }
   }
 
-  static Map<String, SyncLibrarySourceItem> _sourceAliases(
-    _ParsedCatalog local,
-    _ParsedCatalog remote,
-  ) {
+  static Map<String, SyncLibrarySourceItem> _sourceAliases(_ParsedCatalog local, _ParsedCatalog remote) {
     final remoteById = {for (final row in remote.sources) row.id: row};
     final activeLocations = <String>{};
     for (final source in remote.sources) {
-      if (!source.isDeleted &&
-          !activeLocations.add(source.normalizedLocationKey)) {
+      if (!source.isDeleted && !activeLocations.add(source.normalizedLocationKey)) {
         throw const FormatException('备份存在相同地址的多个有效媒体源');
       }
     }
@@ -924,10 +776,7 @@ final class LibraryCatalogSyncSlice
   }
 
   // 同一主键改址后，另一媒体源可能复用原址。不能把两个不同目录挂到同一本机源。
-  static void _validateSourceRemap(
-    _ParsedCatalog catalog,
-    Map<String, String> sourceRemap,
-  ) {
+  static void _validateSourceRemap(_ParsedCatalog catalog, Map<String, String> sourceRemap) {
     final locations = <String, String>{};
     for (final source in catalog.sources) {
       final target = sourceRemap[source.id]!;
@@ -960,15 +809,8 @@ final class LibraryCatalogSyncSlice
     return seen;
   }
 
-  static _ParsedCatalog _parseCatalog(
-    Map<String, Object?> data, {
-    bool strict = false,
-  }) {
-    List<T> parseList<T>(
-      String key,
-      T? Function(Map<String, Object?> item) parser,
-      String Function(T item) idOf,
-    ) {
+  static _ParsedCatalog _parseCatalog(Map<String, Object?> data, {bool strict = false}) {
+    List<T> parseList<T>(String key, T? Function(Map<String, Object?> item) parser, String Function(T item) idOf) {
       final raw = data[key];
       if (raw is! List) {
         // 旧备份未写入忽略目录，仍支持恢复。
@@ -981,11 +823,7 @@ final class LibraryCatalogSyncSlice
       final ids = <String>{};
       for (final item in raw) {
         if (item is! Map) continue;
-        final parsed = parser(
-          item is Map<String, Object?>
-              ? item
-              : SyncSanitizer.coerceStringKeyMap(item),
-        );
+        final parsed = parser(item is Map<String, Object?> ? item : SyncSanitizer.coerceStringKeyMap(item));
         if (parsed == null) continue;
         if (!ids.add(idOf(parsed))) {
           throw const FormatException('目录同类实体标识重复');
@@ -999,45 +837,22 @@ final class LibraryCatalogSyncSlice
     }
 
     return _ParsedCatalog(
-      sources: parseList(
-        'mediaSources',
-        SyncLibrarySourceItem.tryFromJson,
-        (s) => s.id,
-      ),
-      series: parseList(
-        'seriesGroups',
-        SyncLibrarySeriesItem.tryFromJson,
-        (s) => s.id,
-      ),
+      sources: parseList('mediaSources', SyncLibrarySourceItem.tryFromJson, (s) => s.id),
+      series: parseList('seriesGroups', SyncLibrarySeriesItem.tryFromJson, (s) => s.id),
       works: parseList('works', SyncLibraryWorkItem.tryFromJson, (w) => w.id),
-      episodes: parseList(
-        'episodes',
-        SyncLibraryEpisodeItem.tryFromJson,
-        (e) => e.id,
-      ),
-      variants: parseList(
-        'variants',
-        SyncLibraryVariantItem.tryFromJson,
-        (v) => v.id,
-      ),
+      episodes: parseList('episodes', SyncLibraryEpisodeItem.tryFromJson, (e) => e.id),
+      variants: parseList('variants', SyncLibraryVariantItem.tryFromJson, (v) => v.id),
       ignoredFolders: _effectiveIgnoredFolders(
-        parseList(
-          'ignoredFolders',
-          SyncLibraryIgnoredFolderItem.tryFromJson,
-          (f) => f.id,
-        ),
+        parseList('ignoredFolders', SyncLibraryIgnoredFolderItem.tryFromJson, (f) => f.id),
       ),
     );
   }
 
-  static (String, String) _ignoredKey(SyncLibraryIgnoredFolderItem folder) =>
-      (folder.sourceId, folder.relativePath);
+  static (String, String) _ignoredKey(SyncLibraryIgnoredFolderItem folder) => (folder.sourceId, folder.relativePath);
 
   /// 同一源下的精确目录路径是扫描规则的身份。历史别名只要仍有活跃行，
   /// 该路径就仍被忽略；全部删除后才选择最新墓碑，避免别名墓碑误删有效规则。
-  static List<SyncLibraryIgnoredFolderItem> _effectiveIgnoredFolders(
-    Iterable<SyncLibraryIgnoredFolderItem> folders,
-  ) {
+  static List<SyncLibraryIgnoredFolderItem> _effectiveIgnoredFolders(Iterable<SyncLibraryIgnoredFolderItem> folders) {
     final byKey = <(String, String), SyncLibraryIgnoredFolderItem>{};
     for (final folder in folders) {
       final key = _ignoredKey(folder);
@@ -1046,8 +861,7 @@ final class LibraryCatalogSyncSlice
           (current.isDeleted && !folder.isDeleted) ||
           (current.isDeleted == folder.isDeleted &&
               (folder.effectiveTimestampMs > current.effectiveTimestampMs ||
-                  (folder.effectiveTimestampMs ==
-                          current.effectiveTimestampMs &&
+                  (folder.effectiveTimestampMs == current.effectiveTimestampMs &&
                       folder.id.compareTo(current.id) < 0)))) {
         byKey[key] = folder;
       }
@@ -1055,10 +869,7 @@ final class LibraryCatalogSyncSlice
     return byKey.values.toList()..sort((a, b) => a.id.compareTo(b.id));
   }
 
-  static SyncLibrarySourceItem _mergeSource(
-    SyncLibrarySourceItem local,
-    SyncLibrarySourceItem remote,
-  ) {
+  static SyncLibrarySourceItem _mergeSource(SyncLibrarySourceItem local, SyncLibrarySourceItem remote) {
     if (local.isDeleted || remote.isDeleted) {
       if (remote.effectiveTimestampMs > local.effectiveTimestampMs) {
         return SyncLibrarySourceItem(
@@ -1068,9 +879,7 @@ final class LibraryCatalogSyncSlice
           label: remote.label,
           location: remote.location,
           username: remote.username,
-          createdAtMs: local.createdAtMs > 0
-              ? local.createdAtMs
-              : remote.createdAtMs,
+          createdAtMs: local.createdAtMs > 0 ? local.createdAtMs : remote.createdAtMs,
           updatedAtMs: remote.updatedAtMs,
           sourceDeviceId: remote.sourceDeviceId,
           deletedAtMs: remote.deletedAtMs,
@@ -1087,9 +896,7 @@ final class LibraryCatalogSyncSlice
         location: local.location,
         // 只更新显示信息。更换用户名必须显式编辑本机连接并重新绑定凭据。
         username: local.username,
-        createdAtMs: local.createdAtMs > 0
-            ? local.createdAtMs
-            : remote.createdAtMs,
+        createdAtMs: local.createdAtMs > 0 ? local.createdAtMs : remote.createdAtMs,
         updatedAtMs: remote.updatedAtMs,
         sourceDeviceId: remote.sourceDeviceId,
       );
@@ -1097,10 +904,7 @@ final class LibraryCatalogSyncSlice
     return local;
   }
 
-  static SyncLibrarySeriesItem _mergeSeries(
-    SyncLibrarySeriesItem local,
-    SyncLibrarySeriesItem remote,
-  ) {
+  static SyncLibrarySeriesItem _mergeSeries(SyncLibrarySeriesItem local, SyncLibrarySeriesItem remote) {
     if (local.isDeleted || remote.isDeleted) {
       if (remote.effectiveTimestampMs > local.effectiveTimestampMs) {
         return SyncLibrarySeriesItem(
@@ -1109,9 +913,7 @@ final class LibraryCatalogSyncSlice
           title: remote.title.isNotEmpty ? remote.title : local.title,
           tmdbCollectionId: remote.tmdbCollectionId ?? local.tmdbCollectionId,
           rootFolderHint: remote.rootFolderHint ?? local.rootFolderHint,
-          createdAtMs: local.createdAtMs > 0
-              ? local.createdAtMs
-              : remote.createdAtMs,
+          createdAtMs: local.createdAtMs > 0 ? local.createdAtMs : remote.createdAtMs,
           updatedAtMs: remote.updatedAtMs,
           sourceDeviceId: remote.sourceDeviceId,
           deletedAtMs: remote.deletedAtMs,
@@ -1126,9 +928,7 @@ final class LibraryCatalogSyncSlice
         title: remote.title.isNotEmpty ? remote.title : local.title,
         tmdbCollectionId: remote.tmdbCollectionId ?? local.tmdbCollectionId,
         rootFolderHint: remote.rootFolderHint ?? local.rootFolderHint,
-        createdAtMs: local.createdAtMs > 0
-            ? local.createdAtMs
-            : remote.createdAtMs,
+        createdAtMs: local.createdAtMs > 0 ? local.createdAtMs : remote.createdAtMs,
         updatedAtMs: remote.updatedAtMs,
         sourceDeviceId: remote.sourceDeviceId,
       );
@@ -1142,9 +942,7 @@ final class LibraryCatalogSyncSlice
     Set<({String id, String field})> protectedFields,
   ) {
     if (local.isDeleted && remote.isDeleted) {
-      return remote.effectiveTimestampMs > local.effectiveTimestampMs
-          ? remote.copyWith(id: local.id)
-          : local;
+      return remote.effectiveTimestampMs > local.effectiveTimestampMs ? remote.copyWith(id: local.id) : local;
     }
     if (local.isDeleted || remote.isDeleted) {
       final tomb = local.isDeleted ? local : remote;
@@ -1166,12 +964,10 @@ final class LibraryCatalogSyncSlice
     final winner = incomingWins ? remote : local;
     final loser = incomingWins ? local : remote;
 
-    String? pickNonEmpty(String? a, String? b) =>
-        (a != null && a.trim().isNotEmpty) ? a : b;
+    String? pickNonEmpty(String? a, String? b) => (a != null && a.trim().isNotEmpty) ? a : b;
 
     ArtworkRef? pickArtwork(ArtworkSlot slot, ArtworkRef? a, ArtworkRef? b) {
-      if (protectedFields.isNotEmpty &&
-          protectedFields.contains((id: local.id, field: slot.name))) {
+      if (protectedFields.isNotEmpty && protectedFields.contains((id: local.id, field: slot.name))) {
         return null;
       }
       if (a != null && b != null) {
@@ -1206,21 +1002,10 @@ final class LibraryCatalogSyncSlice
       originalTitle: pickNonEmpty(winner.originalTitle, loser.originalTitle),
       year: winner.year ?? loser.year,
       overview: pickNonEmpty(winner.overview, loser.overview),
-      posterRef: pickArtwork(
-        ArtworkSlot.poster,
-        winner.posterRef,
-        loser.posterRef,
-      ),
+      posterRef: pickArtwork(ArtworkSlot.poster, winner.posterRef, loser.posterRef),
       posterFallback: pickNonEmpty(winner.posterFallback, loser.posterFallback),
-      bangumiPosterPath: pickNonEmpty(
-        winner.bangumiPosterPath,
-        loser.bangumiPosterPath,
-      ),
-      backdropRef: pickArtwork(
-        ArtworkSlot.backdrop,
-        winner.backdropRef,
-        loser.backdropRef,
-      ),
+      bangumiPosterPath: pickNonEmpty(winner.bangumiPosterPath, loser.bangumiPosterPath),
+      backdropRef: pickArtwork(ArtworkSlot.backdrop, winner.backdropRef, loser.backdropRef),
       portraitBackdropRef: pickArtwork(
         ArtworkSlot.portraitBackdrop,
         winner.portraitBackdropRef,
@@ -1232,9 +1017,7 @@ final class LibraryCatalogSyncSlice
       folderTmdbHint: winner.folderTmdbHint ?? loser.folderTmdbHint,
       isManualLocked: local.isManualLocked || remote.isManualLocked,
       metadataLocked: local.metadataLocked || remote.metadataLocked,
-      scrapeStatus:
-          winner.scrapeStatus == ScrapeStatus.unmatched &&
-              loser.scrapeStatus != ScrapeStatus.unmatched
+      scrapeStatus: winner.scrapeStatus == ScrapeStatus.unmatched && loser.scrapeStatus != ScrapeStatus.unmatched
           ? loser.scrapeStatus
           : winner.scrapeStatus,
       reviewReason: winner.scrapeStatus == ScrapeStatus.matched
@@ -1245,16 +1028,11 @@ final class LibraryCatalogSyncSlice
       seriesLabel: pickNonEmpty(winner.seriesLabel, loser.seriesLabel),
       seriesLocked: local.seriesLocked || remote.seriesLocked,
       updatedAtMs: math.max(local.updatedAtMs, remote.updatedAtMs),
-      sourceDeviceId: winner.sourceDeviceId.isNotEmpty
-          ? winner.sourceDeviceId
-          : loser.sourceDeviceId,
+      sourceDeviceId: winner.sourceDeviceId.isNotEmpty ? winner.sourceDeviceId : loser.sourceDeviceId,
     );
   }
 
-  static SyncLibraryEpisodeItem _mergeEpisode(
-    SyncLibraryEpisodeItem local,
-    SyncLibraryEpisodeItem remote,
-  ) {
+  static SyncLibraryEpisodeItem _mergeEpisode(SyncLibraryEpisodeItem local, SyncLibraryEpisodeItem remote) {
     if (local.isDeleted || remote.isDeleted) {
       if (remote.effectiveTimestampMs > local.effectiveTimestampMs) {
         return remote.copyWith(id: local.id, workId: local.workId);
@@ -1263,8 +1041,7 @@ final class LibraryCatalogSyncSlice
     }
     final newer = remote.updatedAtMs >= local.updatedAtMs ? remote : local;
     final older = identical(newer, remote) ? local : remote;
-    String? pickNonEmpty(String? a, String? b) =>
-        (a != null && a.trim().isNotEmpty) ? a : b;
+    String? pickNonEmpty(String? a, String? b) => (a != null && a.trim().isNotEmpty) ? a : b;
     return SyncLibraryEpisodeItem(
       id: local.id,
       canonicalKey: newer.canonicalKey ?? older.canonicalKey,
@@ -1332,9 +1109,7 @@ final class LibraryCatalogSyncSlice
     bool? preferRemoteRelation,
   }) {
     if (local.isDeleted || remote.isDeleted || preferRemoteRelation != null) {
-      final useRemote =
-          preferRemoteRelation ??
-          (_compareVariantDeletionVersion(remote, local, episodes) > 0);
+      final useRemote = preferRemoteRelation ?? (_compareVariantDeletionVersion(remote, local, episodes) > 0);
       if (useRemote) {
         return SyncLibraryVariantItem(
           id: local.id,
@@ -1391,9 +1166,7 @@ final class LibraryCatalogSyncSlice
       bitDepth: local.bitDepth ?? remote.bitDepth,
       resolution: local.resolution ?? remote.resolution,
       audioCodec: local.audioCodec ?? remote.audioCodec,
-      externalSubtitles: local.externalSubtitles.isNotEmpty
-          ? local.externalSubtitles
-          : remote.externalSubtitles,
+      externalSubtitles: local.externalSubtitles.isNotEmpty ? local.externalSubtitles : remote.externalSubtitles,
       mappingLocked: relation.mappingLocked,
       workLocked: local.workLocked || remote.workLocked,
       assetScope: useRemoteScope ? remote.assetScope : local.assetScope,
@@ -1454,10 +1227,7 @@ final class LibraryCatalogSyncSlice
     return (a.episodeId ?? '').compareTo(b.episodeId ?? '');
   }
 
-  static int _compareVariantRelationVersion(
-    SyncLibraryVariantItem a,
-    SyncLibraryVariantItem b,
-  ) {
+  static int _compareVariantRelationVersion(SyncLibraryVariantItem a, SyncLibraryVariantItem b) {
     final timeOrder = a.effectiveTimestampMs.compareTo(b.effectiveTimestampMs);
     if (timeOrder != 0) return timeOrder;
     final deviceOrder = a.sourceDeviceId.compareTo(b.sourceDeviceId);
@@ -1548,10 +1318,7 @@ final class LibraryCatalogSyncSlice
         a.deletedAtMs != b.deletedAtMs;
   }
 
-  static bool _episodeChanged(
-    SyncLibraryEpisodeItem a,
-    SyncLibraryEpisodeItem b,
-  ) {
+  static bool _episodeChanged(SyncLibraryEpisodeItem a, SyncLibraryEpisodeItem b) {
     return a.updatedAtMs != b.updatedAtMs ||
         a.episodeNumber != b.episodeNumber ||
         a.episodeNumberEnd != b.episodeNumberEnd ||
@@ -1562,10 +1329,7 @@ final class LibraryCatalogSyncSlice
         a.deletedAtMs != b.deletedAtMs;
   }
 
-  static bool _variantChanged(
-    SyncLibraryVariantItem a,
-    SyncLibraryVariantItem b,
-  ) {
+  static bool _variantChanged(SyncLibraryVariantItem a, SyncLibraryVariantItem b) {
     if (a.workId != b.workId ||
         a.episodeId != b.episodeId ||
         a.fileName != b.fileName ||

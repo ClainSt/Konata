@@ -145,8 +145,7 @@ class LyricsResolver {
   final Future<bool> Function()? isMeteredNetwork;
 
   /// 可选 Bangumi 关联音乐曲目表拉取器（用于弱文件名补全与跨语种别名）。
-  final Future<List<BangumiMusicTrack>> Function(int animeSubjectId)?
-  bangumiMusicTracksLoader;
+  final Future<List<BangumiMusicTrack>> Function(int animeSubjectId)? bangumiMusicTracksLoader;
 
   /// 并行竞速器。
   final LyricRaceEngine raceEngine;
@@ -162,14 +161,8 @@ class LyricsResolver {
   int _prefetchGeneration = 0;
 
   /// 生成物理曲目缓存键（媒体文件标识 + 文件大小 + 分轨起点）。
-  static String buildTrackKey({
-    required String physicalFileKey,
-    required int fileSize,
-    double? cueStartSeconds,
-  }) {
-    final cue = cueStartSeconds == null
-        ? ''
-        : cueStartSeconds.toStringAsFixed(3);
+  static String buildTrackKey({required String physicalFileKey, required int fileSize, double? cueStartSeconds}) {
+    final cue = cueStartSeconds == null ? '' : cueStartSeconds.toStringAsFixed(3);
     return '$physicalFileKey|$fileSize|$cue';
   }
 
@@ -195,10 +188,7 @@ class LyricsResolver {
   }
 
   /// 判定收束后的最终候选 [settled] 是否相对首屏候选 [first] 具备有效能力升级且时间轴高度一致。
-  static bool shouldApplyProgressiveUpgrade(
-    ScoredLyricCandidate first,
-    ScoredLyricCandidate settled,
-  ) {
+  static bool shouldApplyProgressiveUpgrade(ScoredLyricCandidate first, ScoredLyricCandidate settled) {
     final a = first.candidate;
     final b = settled.candidate;
     if (a.lrcContent == b.lrcContent) return false;
@@ -222,14 +212,11 @@ class LyricsResolver {
 
     final alignment = LyricMerger.crossSourceAlign(firstRows, settledRows);
     return alignment.matchRatio >= progressiveUpgradeMinMatchRatio &&
-        alignment.medianShiftSeconds.abs() <=
-            progressiveUpgradeMaxMedianShiftSeconds;
+        alignment.medianShiftSeconds.abs() <= progressiveUpgradeMaxMedianShiftSeconds;
   }
 
   /// 结合关联 Bangumi 音乐曲目表对弱文件名曲目恢复日文原名并注入额外标题别名。
-  Future<LyricSearchQuery> enrichQueryWithBangumi(
-    LyricResolveRequest request,
-  ) async {
+  Future<LyricSearchQuery> enrichQueryWithBangumi(LyricResolveRequest request) async {
     final loader = bangumiMusicTracksLoader;
     final subjectId = request.bangumiSubjectId;
     final baseQuery = request.query;
@@ -238,9 +225,7 @@ class LyricsResolver {
     }
     final isWeak = BangumiTrackEnricher.isWeakTrackTitle(baseQuery.title);
     // 常规已有清晰曲名时仅设置极短等待预算，绝不拖慢首屏。
-    final budget = isWeak
-        ? const Duration(milliseconds: 1200)
-        : const Duration(milliseconds: 150);
+    final budget = isWeak ? const Duration(milliseconds: 1200) : const Duration(milliseconds: 150);
     try {
       final tracks = await loader(subjectId).timeout(budget);
       if (tracks.isEmpty) return baseQuery;
@@ -257,14 +242,8 @@ class LyricsResolver {
         album: baseQuery.album,
         fileName: baseQuery.fileName,
         durationSeconds: baseQuery.durationSeconds,
-        extraTitleAliases: [
-          ...baseQuery.extraTitleAliases,
-          ...enriched.extraTitleAliases,
-        ],
-        extraAlbumAliases: [
-          ...baseQuery.extraAlbumAliases,
-          ...enriched.extraAlbumAliases,
-        ],
+        extraTitleAliases: [...baseQuery.extraTitleAliases, ...enriched.extraTitleAliases],
+        extraAlbumAliases: [...baseQuery.extraAlbumAliases, ...enriched.extraAlbumAliases],
       );
     } on Object {
       return baseQuery;
@@ -282,9 +261,7 @@ class LyricsResolver {
     void Function(List<ScoredLyricCandidate> candidates)? onCandidatesSettled,
   }) async {
     final lookupGen = ++_lookupGeneration;
-    final ScopedTaskToken? engineToken = playbackEngine?.acquireTaskToken(
-      PlaybackTaskDomain.lyricLookup,
-    );
+    final ScopedTaskToken? engineToken = playbackEngine?.acquireTaskToken(PlaybackTaskDomain.lyricLookup);
     bool isAlive() {
       if (lookupGen != _lookupGeneration) return false;
       if (engineToken != null && playbackEngine != null) {
@@ -297,10 +274,7 @@ class LyricsResolver {
     if (!isAlive()) {
       return const LyricResolveOutcome(staleAborted: true);
     }
-    if (LyricVersionMatcher.isInstrumentalTrack(
-      title: query.title,
-      fileName: query.fileName,
-    )) {
+    if (LyricVersionMatcher.isInstrumentalTrack(title: query.title, fileName: query.fileName)) {
       return const LyricResolveOutcome(shortCircuitedInstrumental: true);
     }
 
@@ -308,15 +282,11 @@ class LyricsResolver {
     if (!isAlive()) {
       return const LyricResolveOutcome(staleAborted: true);
     }
-    final preservedOffset = existingRow?.userOffsetLocked == true
-        ? existingRow!.offsetMillis
-        : 0;
+    final preservedOffset = existingRow?.userOffsetLocked == true ? existingRow!.offsetMillis : 0;
     final preservedLock = existingRow?.userOffsetLocked ?? false;
 
     if (!bypassCache) {
-      if (existingRow != null &&
-          existingRow.userEdited &&
-          existingRow.status == LyricCacheStatus.found) {
+      if (existingRow != null && existingRow.userEdited && existingRow.status == LyricCacheStatus.found) {
         final userOutcome = _buildOutcome(
           existingRow.lrcContent,
           existingRow.source ?? LyricSource.local,
@@ -333,9 +303,7 @@ class LyricsResolver {
       final embedded = request.embeddedLrcText?.trim();
       if (embedded != null && embedded.isNotEmpty) {
         final cleanedEmbedded = LyricCleaner.clean(embedded);
-        final effectiveEmbedded = cleanedEmbedded.isPlaceholder
-            ? embedded
-            : cleanedEmbedded.cleanedLrc;
+        final effectiveEmbedded = cleanedEmbedded.isPlaceholder ? embedded : cleanedEmbedded.cleanedLrc;
         final embeddedOutcome = _buildOutcome(
           effectiveEmbedded,
           LyricSource.local,
@@ -350,17 +318,10 @@ class LyricsResolver {
 
       // 占位曲名无法建立可靠歌曲身份，不采用旧自动缓存或跨文件复用。
       if (BangumiTrackEnricher.isWeakTrackTitle(query.title)) {
-        return LyricResolveOutcome(
-          trackOffsetMillis: preservedOffset,
-          userOffsetLocked: preservedLock,
-        );
+        return LyricResolveOutcome(trackOffsetMillis: preservedOffset, userOffsetLocked: preservedLock);
       }
 
-      final cached = await _readCache(
-        request.trackKey,
-        query.songKey,
-        existingByTrack: existingRow,
-      );
+      final cached = await _readCache(request.trackKey, query.songKey, existingByTrack: existingRow);
       if (!isAlive()) {
         return const LyricResolveOutcome(staleAborted: true);
       }
@@ -378,9 +339,7 @@ class LyricsResolver {
           sourceId: cached.sourceId,
           fromCache: true,
           userEdited: cached.userEdited,
-          trackOffsetMillis: cached.userOffsetLocked
-              ? cached.offsetMillis
-              : preservedOffset,
+          trackOffsetMillis: cached.userOffsetLocked ? cached.offsetMillis : preservedOffset,
           userOffsetLocked: cached.userOffsetLocked || preservedLock,
           candidates: cachedCandidatesForTrack(request.trackKey),
         );
@@ -390,26 +349,15 @@ class LyricsResolver {
 
     // 重试仍属于自动匹配，用户可以通过独立手动检索提供真实曲名。
     if (BangumiTrackEnricher.isWeakTrackTitle(query.title)) {
-      return LyricResolveOutcome(
-        trackOffsetMillis: preservedOffset,
-        userOffsetLocked: preservedLock,
-      );
+      return LyricResolveOutcome(trackOffsetMillis: preservedOffset, userOffsetLocked: preservedLock);
     }
 
     final List<LyricCandidateSource> sources;
     try {
       sources = await sourcesFactory();
     } on Object catch (e, st) {
-      _logWarn(
-        'LYRIC_TRANSPORT_INIT',
-        '歌词检索网络传输初始化失败',
-        error: e,
-        stackTrace: st,
-      );
-      return LyricResolveOutcome(
-        trackOffsetMillis: preservedOffset,
-        userOffsetLocked: preservedLock,
-      );
+      _logWarn('LYRIC_TRANSPORT_INIT', '歌词检索网络传输初始化失败', error: e, stackTrace: st);
+      return LyricResolveOutcome(trackOffsetMillis: preservedOffset, userOffsetLocked: preservedLock);
     }
     if (!isAlive()) {
       return const LyricResolveOutcome(staleAborted: true);
@@ -436,10 +384,7 @@ class LyricsResolver {
         // 只有解锁重搜可改写手选内容，取消后必须撤销这种权限。
         stillCurrent: bypassCache ? isAlive : null,
       );
-      if (onProgressiveUpgrade == null ||
-          first == null ||
-          settlement.cancelled ||
-          !isAlive()) {
+      if (onProgressiveUpgrade == null || first == null || settlement.cancelled || !isAlive()) {
         return;
       }
       final settledBest = settlement.best;
@@ -468,10 +413,7 @@ class LyricsResolver {
       return const LyricResolveOutcome(staleAborted: true);
     }
     if (first == null) {
-      return LyricResolveOutcome(
-        trackOffsetMillis: preservedOffset,
-        userOffsetLocked: preservedLock,
-      );
+      return LyricResolveOutcome(trackOffsetMillis: preservedOffset, userOffsetLocked: preservedLock);
     }
     return _buildOutcome(
           first.candidate.lrcContent,
@@ -481,17 +423,11 @@ class LyricsResolver {
           userOffsetLocked: preservedLock,
           candidates: cachedCandidatesForTrack(request.trackKey),
         ) ??
-        LyricResolveOutcome(
-          trackOffsetMillis: preservedOffset,
-          userOffsetLocked: preservedLock,
-        );
+        LyricResolveOutcome(trackOffsetMillis: preservedOffset, userOffsetLocked: preservedLock);
   }
 
   /// 手动关键词重搜：并行查询全部已启用源并返回所有非占位同步候选（含低置信度结果，供用户自行挑选）。
-  Future<List<ScoredLyricCandidate>> searchCandidatesManual(
-    LyricSearchQuery query, {
-    String? trackKey,
-  }) async {
+  Future<List<ScoredLyricCandidate>> searchCandidatesManual(LyricSearchQuery query, {String? trackKey}) async {
     final List<LyricCandidateSource> sources;
     try {
       sources = await sourcesFactory();
@@ -520,9 +456,7 @@ class LyricsResolver {
             deduped[key] = candidate;
           }
         });
-        await subscription.asFuture<void>().timeout(
-          LyricLookupConfig.raceDeadline,
-        );
+        await subscription.asFuture<void>().timeout(LyricLookupConfig.raceDeadline);
       } on Object catch (e) {
         _logWarn('LYRIC_MANUAL_SOURCE', '${source.label} 手动检索降级忽略', error: e);
       } finally {
@@ -575,26 +509,16 @@ class LyricsResolver {
             durationSeconds: enriched.candidate.durationSeconds,
           ) ??
           0.0;
-      scored.add(
-        ScoredLyricCandidate(
-          enriched.candidate,
-          displayScore,
-          crossSourceAgreed: enriched.crossSourceAgreed,
-        ),
-      );
+      scored.add(ScoredLyricCandidate(enriched.candidate, displayScore, crossSourceAgreed: enriched.crossSourceAgreed));
     }
 
     scored.sort((a, b) {
       final cmp = b.score.compareTo(a.score);
       if (cmp != 0) return cmp;
       final capA =
-          (a.candidate.hasWordTiming ? 4 : 0) +
-          (a.candidate.hasTranslation ? 2 : 0) +
-          (a.candidate.hasRomaji ? 1 : 0);
+          (a.candidate.hasWordTiming ? 4 : 0) + (a.candidate.hasTranslation ? 2 : 0) + (a.candidate.hasRomaji ? 1 : 0);
       final capB =
-          (b.candidate.hasWordTiming ? 4 : 0) +
-          (b.candidate.hasTranslation ? 2 : 0) +
-          (b.candidate.hasRomaji ? 1 : 0);
+          (b.candidate.hasWordTiming ? 4 : 0) + (b.candidate.hasTranslation ? 2 : 0) + (b.candidate.hasRomaji ? 1 : 0);
       return capB.compareTo(capA);
     });
 
@@ -611,9 +535,7 @@ class LyricsResolver {
     required ScoredLyricCandidate selected,
   }) async {
     final existing = await _safeFindByTrackKey(trackKey);
-    final preservedOffset = existing?.userOffsetLocked == true
-        ? existing!.offsetMillis
-        : 0;
+    final preservedOffset = existing?.userOffsetLocked == true ? existing!.offsetMillis : 0;
     final preservedLock = existing?.userOffsetLocked ?? false;
     final outcome = _buildOutcome(
       selected.candidate.lrcContent,
@@ -668,10 +590,7 @@ class LyricsResolver {
   }
 
   /// 读取单曲与所属专辑的持久化偏移（同时适用于本地外挂与在线歌词）。
-  Future<
-    ({int trackOffsetMillis, bool userOffsetLocked, int albumOffsetMillis})
-  >
-  readPersistedOffsets({
+  Future<({int trackOffsetMillis, bool userOffsetLocked, int albumOffsetMillis})> readPersistedOffsets({
     required String trackKey,
     required String albumKey,
     String? fallbackAlbumKey,
@@ -688,15 +607,8 @@ class LyricsResolver {
       final trackMs = await repo.findLockedTrackOffset(trackKey);
       final albumMs = albumKey.trim().isEmpty
           ? 0
-          : await repo.findAlbumOffsetMillis(
-              albumKey,
-              fallbackAlbumKey: fallbackAlbumKey,
-            );
-      return (
-        trackOffsetMillis: trackMs ?? 0,
-        userOffsetLocked: trackMs != null,
-        albumOffsetMillis: albumMs,
-      );
+          : await repo.findAlbumOffsetMillis(albumKey, fallbackAlbumKey: fallbackAlbumKey);
+      return (trackOffsetMillis: trackMs ?? 0, userOffsetLocked: trackMs != null, albumOffsetMillis: albumMs);
     } on Object catch (e) {
       _logWarn('LYRIC_READ_OFFSETS', '读取歌词偏移降级忽略', error: e);
       return unchanged;
@@ -709,28 +621,16 @@ class LyricsResolver {
     if (album.isEmpty || (query.sourceId == null && query.workId == null)) {
       return album;
     }
-    final value = jsonEncode([
-      query.sourceId?.value,
-      query.workId?.value,
-      album,
-    ]);
+    final value = jsonEncode([query.sourceId?.value, query.workId?.value, album]);
     return 'group:${sha256.convert(utf8.encode(value))}';
   }
 
   /// 持久化单曲时间轴偏移并锁定，保证自动缓存刷新不丢失用户校准值。
-  Future<bool> saveTrackOffset(
-    String trackKey, {
-    required int offsetMillis,
-    bool userOffsetLocked = true,
-  }) async {
+  Future<bool> saveTrackOffset(String trackKey, {required int offsetMillis, bool userOffsetLocked = true}) async {
     final repo = cacheRepository;
     if (repo == null) return false;
     try {
-      await repo.updateTrackOffset(
-        trackKey,
-        offsetMillis: offsetMillis,
-        userOffsetLocked: userOffsetLocked,
-      );
+      await repo.updateTrackOffset(trackKey, offsetMillis: offsetMillis, userOffsetLocked: userOffsetLocked);
       return true;
     } on Object catch (e) {
       _logWarn('LYRIC_SAVE_TRACK_OFFSET', '保存单曲歌词偏移失败', error: e);
@@ -764,9 +664,7 @@ class LyricsResolver {
   /// 按当前网络类型分级串行预取队列后续曲目歌词并写入持久缓存（非计量网络 2 首，计量网络 1 首）。
   ///
   /// 返回本次实际通过网络预取并落盘的曲目数量（已命中缓存、内嵌歌词、伴奏或中途被取消的不计入）。
-  Future<int> prefetchUpcomingTracks(
-    List<LyricResolveRequest> upcomingRequests,
-  ) async {
+  Future<int> prefetchUpcomingTracks(List<LyricResolveRequest> upcomingRequests) async {
     if (upcomingRequests.isEmpty || cacheRepository == null) return 0;
     final gen = ++_prefetchGeneration;
     _activePrefetchSession?.cancel();
@@ -794,24 +692,16 @@ class LyricsResolver {
       if (gen != _prefetchGeneration) break;
       final query = await enrichQueryWithBangumi(req);
       if (gen != _prefetchGeneration) break;
-      if (LyricVersionMatcher.isInstrumentalTrack(
-        title: query.title,
-        fileName: query.fileName,
-      )) {
+      if (LyricVersionMatcher.isInstrumentalTrack(title: query.title, fileName: query.fileName)) {
         continue;
       }
-      if (BangumiTrackEnricher.isWeakTrackTitle(query.title) ||
-          (req.embeddedLrcText ?? '').trim().isNotEmpty) {
+      if (BangumiTrackEnricher.isWeakTrackTitle(query.title) || (req.embeddedLrcText ?? '').trim().isNotEmpty) {
         continue;
       }
 
       final existing = await _safeFindByTrackKey(req.trackKey);
       if (gen != _prefetchGeneration) break;
-      final cached = await _readCache(
-        req.trackKey,
-        query.songKey,
-        existingByTrack: existing,
-      );
+      final cached = await _readCache(req.trackKey, query.songKey, existingByTrack: existing);
       if (gen != _prefetchGeneration) break;
       if (cached != null) continue;
 
@@ -843,12 +733,7 @@ class LyricsResolver {
     return fetchedCount;
   }
 
-  void _logWarn(
-    String code,
-    String message, {
-    Object? error,
-    StackTrace? stackTrace,
-  }) {
+  void _logWarn(String code, String message, {Object? error, StackTrace? stackTrace}) {
     logPort?.logEvent(
       subsystem: DiagnosticSubsystem.audio,
       code: code,
@@ -860,14 +745,9 @@ class LyricsResolver {
     );
   }
 
-  void _rememberCandidates(
-    String trackKey,
-    List<ScoredLyricCandidate> candidates,
-  ) {
+  void _rememberCandidates(String trackKey, List<ScoredLyricCandidate> candidates) {
     _candidatesByTrackKey.remove(trackKey);
-    _candidatesByTrackKey[trackKey] = List<ScoredLyricCandidate>.unmodifiable(
-      candidates,
-    );
+    _candidatesByTrackKey[trackKey] = List<ScoredLyricCandidate>.unmodifiable(candidates);
     while (_candidatesByTrackKey.length > _maxCandidateCacheTracks) {
       _candidatesByTrackKey.remove(_candidatesByTrackKey.keys.first);
     }
@@ -898,8 +778,7 @@ class LyricsResolver {
         if (byTrack.userEdited && byTrack.status == LyricCacheStatus.found) {
           return byTrack;
         }
-        if (byTrack.engineVersion == LyricLookupConfig.engineVersion &&
-            (byTrack.songKey ?? '') == (songKey ?? '')) {
+        if (byTrack.engineVersion == LyricLookupConfig.engineVersion && (byTrack.songKey ?? '') == (songKey ?? '')) {
           if (byTrack.status == LyricCacheStatus.found) return byTrack;
           final age = _now().difference(byTrack.updatedAt);
           if (age < LyricLookupConfig.notFoundRetryAfter) return byTrack;
@@ -907,14 +786,10 @@ class LyricsResolver {
       }
       if (songKey == null) return null;
       final bySong = await repo.findFoundBySongKey(songKey);
-      if (bySong == null ||
-          bySong.userEdited ||
-          bySong.engineVersion != LyricLookupConfig.engineVersion) {
+      if (bySong == null || bySong.userEdited || bySong.engineVersion != LyricLookupConfig.engineVersion) {
         return null;
       }
-      final preservedOffset = byTrack?.userOffsetLocked == true
-          ? byTrack!.offsetMillis
-          : 0;
+      final preservedOffset = byTrack?.userOffsetLocked == true ? byTrack!.offsetMillis : 0;
       final preservedLock = byTrack?.userOffsetLocked ?? false;
       await repo.save(
         LyricCacheEntry(
@@ -932,11 +807,7 @@ class LyricsResolver {
           userEdited: false,
         ),
       );
-      return bySong.copyWith(
-        offsetMillis: preservedOffset,
-        userOffsetLocked: preservedLock,
-        userEdited: false,
-      );
+      return bySong.copyWith(offsetMillis: preservedOffset, userOffsetLocked: preservedLock, userEdited: false);
     } on Object catch (e) {
       _logWarn('LYRIC_READ_CACHE', '歌词缓存读取降级忽略', error: e);
       return null;
@@ -958,16 +829,13 @@ class LyricsResolver {
     if (!allowOverwriteUserEdited && existing != null && existing.userEdited) {
       return;
     }
-    final preservedOffset = existing?.userOffsetLocked == true
-        ? existing!.offsetMillis
-        : 0;
+    final preservedOffset = existing?.userOffsetLocked == true ? existing!.offsetMillis : 0;
     final preservedLock = existing?.userOffsetLocked ?? false;
 
     final best = settlement.best;
     final LyricCacheEntry entry;
     if (best != null) {
-      if (_buildOutcome(best.candidate.lrcContent, best.candidate.source) ==
-          null) {
+      if (_buildOutcome(best.candidate.lrcContent, best.candidate.source) == null) {
         return;
       }
       entry = LyricCacheEntry(

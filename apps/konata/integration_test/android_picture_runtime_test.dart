@@ -17,6 +17,8 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 
+import 'support/android_test_host.dart';
+
 const _package = 'com.anime.konata.android_detail_audit.validation';
 const _speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
 
@@ -42,27 +44,11 @@ Uint8List _fixture() {
             ..add(body)
             ..add(List.filled(body.length % 2, 0)))
           .takeBytes();
-  Uint8List list(String tag, List<int> body) =>
-      chunk('LIST', [...ascii.encode(tag), ...body]);
+  Uint8List list(String tag, List<int> body) => chunk('LIST', [...ascii.encode(tag), ...body]);
 
   final avih = chunk(
     'avih',
-    words([
-      1000000 ~/ fps,
-      frameBytes * fps,
-      0,
-      16,
-      frames,
-      0,
-      1,
-      frameBytes,
-      width,
-      height,
-      0,
-      0,
-      0,
-      0,
-    ]),
+    words([1000000 ~/ fps, frameBytes * fps, 0, 16, frames, 0, 1, frameBytes, width, height, 0, 0, 0, 0]),
   );
   final rect = ByteData(8)
     ..setInt16(4, width, Endian.little)
@@ -116,9 +102,7 @@ void main() {
     expect(Platform.isAndroid, isTrue);
     const run = String.fromEnvironment('KONATA_PICTURE_RUN');
     expect(run, matches(RegExp(r'^[0-9a-f]{32}$')));
-    final parent = Directory(
-      await (await createAndroidStorageRoot()).resolveAppRootPath(),
-    );
+    final parent = Directory(await (await createAndroidStorageRoot()).resolveAppRootPath());
     expect(parent.path, contains(_package));
     final root = await parent.createTemp('konata-picture-');
     final host = AndroidPlaybackWindowAdapter();
@@ -143,23 +127,16 @@ void main() {
     }
 
     Future<void> tap(Finder finder) async {
-      await until(
-        () => finder.hitTestable().evaluate().length == 1,
-        '控件不可点击：$finder',
-      );
+      await until(() => finder.hitTestable().evaluate().length == 1, '控件不可点击：$finder');
       await tester.tap(finder.hitTestable());
       await frames();
     }
 
     Future<void> capture(String stage) async {
       await frames();
-      final ack = File(
-        '/data/user/0/$_package/files/konata-picture-$run-$stage.ack',
-      );
+      final ack = File('/data/user/0/$_package/files/konata-picture-$run-$stage.ack');
       expect(ack.existsSync(), isFalse);
-      debugPrint(
-        'PICTURE_CAPTURE=$run/$stage/${view.physicalSize.width.toInt()}x${view.physicalSize.height.toInt()}',
-      );
+      debugPrint('PICTURE_CAPTURE=$run/$stage/${view.physicalSize.width.toInt()}x${view.physicalSize.height.toInt()}');
       await until(ack.existsSync, '真实屏幕截图未确认');
       await ack.delete();
     }
@@ -178,22 +155,12 @@ void main() {
       final original = _fixture();
       await media.writeAsBytes(original, flush: true);
       final modified = media.lastModifiedSync();
-      final boot = await KonataBootstrapContext.initialize(
-        platform: KonataPlatform.androidTablet,
-        storageRoot: PortableStorageRootService(overrideRootPath: root.path),
-        secureStorage: InMemorySecureStorage(),
-        filePicker: const NoopFilePickerPort(),
-        backupFilePort: const NoopBackupFilePort(),
-        urlOpener: const NoopUrlOpenerPort(),
-        hostWindow: host,
-        androidSurfacePort: AndroidVideoSurfaceAdapter(),
-        androidAudioRoutePort: AndroidAudioRouteAdapter(),
-        androidAudioFocusPort: AndroidAudioFocusAdapter(),
-        androidMediaSessionPort: AndroidMediaSessionAdapter(),
-        androidPipPort: AndroidPipAdapter(),
-        useInMemoryDatabases: true,
-        autoStartDetailWarmupAndBackfill: false,
-        autoStartOngoingWorksSync: false,
+      final boot = await startAndroidTestHost(
+        root,
+        KonataPlatform.androidTablet,
+        host: host,
+        surface: AndroidVideoSurfaceAdapter(),
+        route: AndroidAudioRouteAdapter(),
       );
       bootstrap = boot;
       const work = WorkId.trusted('picture-work');
@@ -202,12 +169,7 @@ void main() {
       const variant = VariantId.trusted('picture-variant');
       final db = boot.databases.library;
       db.mediaSources.upsert(
-        MediaSourceRecord(
-          id: source,
-          kind: MediaSourceKind.local,
-          label: '独立画面测试',
-          location: mediaDir.path,
-        ),
+        MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '独立画面测试', location: mediaDir.path),
       );
       db.works.upsert(
         const WorkRecord(
@@ -239,37 +201,23 @@ void main() {
           assetKind: AssetKind.video,
         ),
       );
-      await tester.pumpWidget(
-        KonataBootstrapApp(bootstrap: boot, platformLabel: 'androidTablet'),
-      );
+      await tester.pumpWidget(KonataBootstrapApp(bootstrap: boot, platformLabel: 'androidTablet'));
       final shell = find.byType(KonataAdaptiveShell);
       await until(() => shell.evaluate().isNotEmpty, '生产宿主未挂载');
       final container = ProviderScope.containerOf(tester.element(shell));
       final sessions = container.read(activeVideoSessionManagerProvider);
       manager = sessions;
       unawaited(
-        container
-            .read(appNavigatorProvider)
-            .openVideoPlayer(
-              workId: work,
-              episodeId: episode,
-              variantId: variant,
-            ),
+        container.read(appNavigatorProvider).openVideoPlayer(workId: work, episodeId: episode, variantId: variant),
       );
-      await until(
-        () => sessions.controller?.state.hasFirstFrame == true,
-        '真实libmpv未完成视频首帧',
-      );
+      await until(() => sessions.controller?.state.hasFirstFrame == true, '真实libmpv未完成视频首帧');
       final video = sessions.controller!;
       final client = boot.playbackEngine.activeNativeClient!;
       double position() => client.getPropertyDouble('time-pos') ?? -1;
       await video.setPlaying(false);
       await video.seekToSeconds(10);
       await until(
-        () =>
-            position() >= 9.8 &&
-            position() <= 10.2 &&
-            client.getPropertyFlag('pause') == true,
+        () => position() >= 9.8 && position() <= 10.2 && client.getPropertyFlag('pause') == true,
         '真实暂停定位未完成',
       );
       final initialPosition = position();
@@ -291,20 +239,10 @@ void main() {
       );
       await tap(open);
       await until(() => sheet.evaluate().length == 1, '画面侧栏未打开');
-      final scroller = find
-          .descendant(of: content, matching: find.byType(Scrollable))
-          .first;
-      Future<void> show(
-        Finder finder,
-        Finder scrollable, {
-        double delta = 120,
-      }) async {
+      final scroller = find.descendant(of: content, matching: find.byType(Scrollable)).first;
+      Future<void> show(Finder finder, Finder scrollable, {double delta = 120}) async {
         if (finder.evaluate().isEmpty) {
-          await tester.scrollUntilVisible(
-            finder,
-            delta,
-            scrollable: scrollable,
-          );
+          await tester.scrollUntilVisible(finder, delta, scrollable: scrollable);
         }
         await tester.ensureVisible(finder);
         await frames();
@@ -319,18 +257,10 @@ void main() {
         closeTo(MediaQueryData.fromView(view).textScaler.scale(20), .01),
       );
       expect(
-        tester
-            .widget<KonataDropdown<VideoAspectMode>>(aspect)
-            .options
-            .map((o) => o.value),
+        tester.widget<KonataDropdown<VideoAspectMode>>(aspect).options.map((o) => o.value),
         orderedEquals(VideoAspectMode.values),
       );
-      Future<void> choose<T>(
-        Finder control,
-        String label,
-        String selected, {
-        String? shot,
-      }) async {
+      Future<void> choose<T>(Finder control, String label, String selected, {String? shot}) async {
         await show(control, scroller);
         await tap(control);
         await until(() => menu.evaluate().length == 1, '下拉菜单未打开');
@@ -339,30 +269,14 @@ void main() {
         expect(bounds.right, lessThanOrEqualTo(size.width));
         expect(bounds.top, greaterThanOrEqualTo(0));
         expect(bounds.bottom, lessThanOrEqualTo(size.height));
-        final list = find
-            .descendant(of: menu, matching: find.byType(Scrollable))
-            .first;
-        final previous = find.descendant(
-          of: menu,
-          matching: find.text(selected),
-        );
+        final list = find.descendant(of: menu, matching: find.byType(Scrollable)).first;
+        final previous = find.descendant(of: menu, matching: find.text(selected));
         await show(previous, list);
-        final row = find.ancestor(
-          of: previous,
-          matching: find.byType(KonataPopoverOptionTile),
-        );
+        final row = find.ancestor(of: previous, matching: find.byType(KonataPopoverOptionTile));
         expect(tester.widget<KonataPopoverOptionTile>(row).selected, isTrue);
-        final labels = tester
-            .widget<KonataDropdown<T>>(control)
-            .options
-            .map((o) => o.label)
-            .toList();
+        final labels = tester.widget<KonataDropdown<T>>(control).options.map((o) => o.label).toList();
         final option = find.descendant(of: menu, matching: find.text(label));
-        await show(
-          option,
-          list,
-          delta: labels.indexOf(label) < labels.indexOf(selected) ? -120 : 120,
-        );
+        await show(option, list, delta: labels.indexOf(label) < labels.indexOf(selected) ? -120 : 120);
         if (shot != null) await capture(shot);
         await tap(option);
         await until(() => menu.evaluate().isEmpty, '下拉未关闭');
@@ -377,18 +291,9 @@ void main() {
           shot: mode == VideoAspectMode.cover ? 'aspect-menu' : null,
         );
         expect(video.state.aspectMode, mode);
-        expect(
-          tester.widget<KonataDropdown<VideoAspectMode>>(aspect).value,
-          mode,
-        );
-        expect(
-          client.getPropertyFlag('keepaspect'),
-          mode != VideoAspectMode.stretch,
-        );
-        expect(
-          client.getPropertyDouble('panscan'),
-          closeTo(mode == VideoAspectMode.cover ? 1 : 0, .001),
-        );
+        expect(tester.widget<KonataDropdown<VideoAspectMode>>(aspect).value, mode);
+        expect(client.getPropertyFlag('keepaspect'), mode != VideoAspectMode.stretch);
+        expect(client.getPropertyDouble('panscan'), closeTo(mode == VideoAspectMode.cover ? 1 : 0, .001));
         final nativeRatio = client.getPropertyDouble('video-aspect-override');
         expect(
           nativeRatio,
@@ -400,40 +305,20 @@ void main() {
         );
       }
       await show(speed, scroller);
-      expect(
-        tester
-            .widget<KonataDropdown<double>>(speed)
-            .options
-            .map((o) => o.value),
-        orderedEquals(_speeds),
-      );
+      expect(tester.widget<KonataDropdown<double>>(speed).options.map((o) => o.value), orderedEquals(_speeds));
       for (final rate in _speeds) {
-        await choose<double>(
-          speed,
-          '${rate}x',
-          '${video.state.speed}x',
-          shot: rate == 3 ? 'speed-menu' : null,
-        );
+        await choose<double>(speed, '${rate}x', '${video.state.speed}x', shot: rate == 3 ? 'speed-menu' : null);
         expect(video.state.speed, rate);
         expect(client.getPropertyDouble('speed'), closeTo(rate, .001));
-        expect(
-          video.env.preferencesStore.read().qualityConfig.defaultSpeed,
-          rate,
-        );
+        expect(video.env.preferencesStore.read().qualityConfig.defaultSpeed, rate);
       }
       await choose<double>(speed, '1.25x', '${video.state.speed}x');
-      final close = find.descendant(
-        of: sheet,
-        matching: find.byType(KonataGlassCloseButton),
-      );
+      final close = find.descendant(of: sheet, matching: find.byType(KonataGlassCloseButton));
       await tap(close);
       await until(() => sheet.evaluate().isEmpty, '画面侧栏未关闭');
       await tap(open);
       await show(aspect, scroller);
-      expect(
-        tester.widget<KonataDropdown<VideoAspectMode>>(aspect).value,
-        VideoAspectMode.ratio4x3,
-      );
+      expect(tester.widget<KonataDropdown<VideoAspectMode>>(aspect).value, VideoAspectMode.ratio4x3);
       await show(speed, scroller);
       expect(tester.widget<KonataDropdown<double>>(speed).value, 1.25);
       await capture('restored');

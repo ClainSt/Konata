@@ -18,21 +18,9 @@ void main() {
       );
       await repo.upsertMediaSource(source);
       await repo.upsertWork(
-        const Work(
-          id: 'w',
-          title: 'Show',
-          isManualLocked: true,
-          scrapeStatus: ScrapeStatus.matched,
-        ),
+        const Work(id: 'w', title: 'Show', isManualLocked: true, scrapeStatus: ScrapeStatus.matched),
       );
-      await repo.upsertEpisode(
-        const Episode(
-          id: 'was7',
-          workId: 'w',
-          seasonNumber: 1,
-          episodeNumber: 7,
-        ),
-      );
+      await repo.upsertEpisode(const Episode(id: 'was7', workId: 'w', seasonNumber: 1, episodeNumber: 7));
       await repo.upsertMediaVariant(
         const MediaVariant(
           id: 'file1',
@@ -68,47 +56,29 @@ void main() {
       final gateway = ControlledScanGateway();
       List<RemoteEntry> list(String dir) => [
         if (dir.isEmpty)
-          const RemoteEntry(
-            name: 'Show',
-            relativePath: 'Show',
-            isDirectory: true,
-          )
+          const RemoteEntry(name: 'Show', relativePath: 'Show', isDirectory: true)
         else
           for (final i in [1, 2])
-            RemoteEntry(
-              name: 'Show - 0$i.mkv',
-              relativePath: 'Show/Show - 0$i.mkv',
-              isDirectory: false,
-              size: 100,
-            ),
+            RemoteEntry(name: 'Show - 0$i.mkv', relativePath: 'Show/Show - 0$i.mkv', isDirectory: false, size: 100),
       ];
       gateway.again = (dir) async => list(dir);
-      final pending = offlineScanPipeline(repo, gateway).scanAndScrapeSource(
-        source,
-        scanRootsOverride: scope.startsWith('全量') ? [] : ['Show'],
-      );
+      final pending = offlineScanPipeline(
+        repo,
+        gateway,
+      ).scanAndScrapeSource(source, scanRootsOverride: scope.startsWith('全量') ? [] : ['Show']);
       gateway.reply.complete(list(await gateway.entered.future));
       if (fail) {
-        await expectLater(
-          pending,
-          throwsA(predicate<Object>((e) => e.toString().contains('模拟迁移中断'))),
-        );
+        await expectLater(pending, throwsA(predicate<Object>((e) => e.toString().contains('模拟迁移中断'))));
         expect((await repo.getEpisodesByWork('w')).single.id, 'was7');
       } else {
         await pending;
-        expect(
-          (await repo.getEpisodesByWork('w')).map((e) => e.episodeNumber),
-          unorderedEquals([1, 2]),
-        );
+        expect((await repo.getEpisodesByWork('w')).map((e) => e.episodeNumber), unorderedEquals([1, 2]));
       }
       final history = (await repo.getPlaybacksByWork('w')).single;
       final files = await repo.getVariantsByWork('w');
       expect(files, hasLength(fail ? 1 : 2));
       expect(history.positionSeconds, 343);
-      expect(
-        history.episodeId,
-        files.singleWhere((file) => file.id == 'file1').episodeId,
-      );
+      expect(history.episodeId, files.singleWhere((file) => file.id == 'file1').episodeId);
       expect(history.episodeNumber, fail ? 7 : 1);
     });
   }
@@ -130,12 +100,7 @@ void main() {
       final db = openTestScrapeDatabase();
       final repo = db.repository;
       await repo.upsertMediaSource(
-        const MediaSource(
-          id: 's',
-          kind: MediaSourceKind.webdav,
-          label: '测试',
-          location: 'https://fixture.invalid/dav',
-        ),
+        const MediaSource(id: 's', kind: MediaSourceKind.webdav, label: '测试', location: 'https://fixture.invalid/dav'),
       );
       const work = Work(id: 'w', title: 'Show');
       await repo.upsertWork(work);
@@ -143,21 +108,10 @@ void main() {
       final playback = mode.startsWith('断点');
       String file(int n) => 'Show - 0$n.mkv';
       String path(int n) => 'Show/${file(n)}';
-      RemoteEntry live(int n) => RemoteEntry(
-        name: file(n),
-        relativePath: path(n),
-        isDirectory: false,
-        size: 1024,
-      );
+      RemoteEntry live(int n) => RemoteEntry(name: file(n), relativePath: path(n), isDirectory: false, size: 1024);
       for (final n in [1, if (partial || mode == '合集同步') 2]) {
         await repo.upsertEpisode(
-          Episode(
-            id: 'e$n',
-            workId: 'w',
-            seasonNumber: 1,
-            episodeNumber: playback ? 7 : n,
-            title: '旧标题$n',
-          ),
+          Episode(id: 'e$n', workId: 'w', seasonNumber: 1, episodeNumber: playback ? 7 : n, title: '旧标题$n'),
         );
         await repo.upsertMediaVariant(
           MediaVariant(
@@ -212,13 +166,7 @@ void main() {
       final gateway = ControlledScanGateway();
       gateway.again = (dir) async {
         if (dir.isEmpty) {
-          return [
-            const RemoteEntry(
-              name: 'Show',
-              relativePath: 'Show',
-              isDirectory: true,
-            ),
-          ];
+          return [const RemoteEntry(name: 'Show', relativePath: 'Show', isDirectory: true)];
         }
         checked++;
         if (mode == '核对时异常') throw StateError('远端临时异常');
@@ -226,37 +174,20 @@ void main() {
         if (mode == '清空前加锁') return [];
         return [live(1), if (mode == '漏报一集') live(2), if (!partial) live(3)];
       };
-      final pending = offlineScanPipeline(
-        repo,
-        gateway,
-      ).syncSingleWorkDirectory('w', isCancelled: () => cancelled);
-      expect(
-        await gateway.entered.future.timeout(const Duration(seconds: 5)),
-        'Show',
-      );
+      final pending = offlineScanPipeline(repo, gateway).syncSingleWorkDirectory('w', isCancelled: () => cancelled);
+      expect(await gateway.entered.future.timeout(const Duration(seconds: 5)), 'Show');
       if (mode == '扫描中换绑') {
-        await repo.upsertWork(
-          work.copyWith(bangumiId: 19, metadataLocked: true),
-        );
+        await repo.upsertWork(work.copyWith(bangumiId: 19, metadataLocked: true));
       }
       if (mode == '扫描中编辑分集') {
         await repo.upsertEpisode(
-          const Episode(
-            id: 'e1',
-            workId: 'w',
-            seasonNumber: 2,
-            episodeNumber: 5,
-            title: '新手动标题',
-          ),
+          const Episode(id: 'e1', workId: 'w', seasonNumber: 2, episodeNumber: 5, title: '新手动标题'),
         );
       }
       if (mode == '清空前加锁') {
         await repo.upsertWork(work.copyWith(isManualLocked: true));
       }
-      gateway.reply.complete([
-        if (mode != '清空前加锁') live(1),
-        if (!partial && mode != '清空前加锁') live(3),
-      ]);
+      gateway.reply.complete([if (mode != '清空前加锁') live(1), if (!partial && mode != '清空前加锁') live(3)]);
       final result = await pending;
       final success = mode == '确认少一集' || mode == '断点跟随' || mode == '合集同步';
       expect(result.changed, success);
@@ -266,11 +197,7 @@ void main() {
       final files = await repo.getVariantsByWork('w');
       expect(
         files.map((v) => v.fileName),
-        unorderedEquals([
-          file(1),
-          if (partial && !success) file(2),
-          if (success && !partial) file(3),
-        ]),
+        unorderedEquals([file(1), if (partial && !success) file(2), if (success && !partial) file(3)]),
       );
       if (partial) expect(checked, 1);
       if (mode == '扫描中编辑分集') {
@@ -282,10 +209,7 @@ void main() {
       if (playback) {
         final record = (await repo.getPlaybacksByWork('w')).single;
         expect(record.positionSeconds, 248);
-        expect(
-          record.episodeId,
-          files.singleWhere((v) => v.id == 'v1').episodeId,
-        );
+        expect(record.episodeId, files.singleWhere((v) => v.id == 'v1').episodeId);
         expect(record.episodeNumber, success ? 1 : 7);
       }
     });
@@ -301,12 +225,7 @@ void main() {
       );
       await repo.upsertMediaSource(source);
       await repo.upsertWork(
-        const Work(
-          id: 'w',
-          title: 'Show',
-          isManualLocked: true,
-          scrapeStatus: ScrapeStatus.matched,
-        ),
+        const Work(id: 'w', title: 'Show', isManualLocked: true, scrapeStatus: ScrapeStatus.matched),
       );
       await repo.upsertEpisode(
         Episode(
@@ -345,31 +264,15 @@ void main() {
       final gateway = ControlledScanGateway();
       final files = [
         for (final name in ['Show - 01.mkv', 'Show - 02.mkv', 'Show - 01.mp4'])
-          RemoteEntry(
-            name: name,
-            relativePath: 'Show/$name',
-            isDirectory: false,
-            size: 4096,
-          ),
+          RemoteEntry(name: name, relativePath: 'Show/$name', isDirectory: false, size: 4096),
       ];
       gateway.again = (_) async => files;
       final pipeline = offlineScanPipeline(repo, gateway);
       final pending = mode == '单作品' || mode == '跨季' || mode == '合并集'
           ? pipeline.syncSingleWorkDirectory('w')
-          : pipeline.scanAndScrapeSource(
-              source,
-              scanRootsOverride: mode == '全量' ? [] : ['Show'],
-            );
+          : pipeline.scanAndScrapeSource(source, scanRootsOverride: mode == '全量' ? [] : ['Show']);
       gateway.reply.complete(
-        mode == '全量'
-            ? [
-                const RemoteEntry(
-                  name: 'Show',
-                  relativePath: 'Show',
-                  isDirectory: true,
-                ),
-              ]
-            : files,
+        mode == '全量' ? [const RemoteEntry(name: 'Show', relativePath: 'Show', isDirectory: true)] : files,
       );
       await pending;
       final history = (await repo.getPlaybacksByWork('w')).single;
@@ -381,20 +284,9 @@ void main() {
       final first = episodes.singleWhere((e) => e.episodeNumber == 1);
       expect(first.seasonNumber, 1);
       expect(first.episodeNumberEnd, isNull);
-      expect(
-        variants.singleWhere((v) => v.id == history.variantId).episodeId,
-        first.id,
-      );
-      expect(
-        variants.singleWhere((v) => v.fileName.endsWith('.mp4')).episodeId,
-        first.id,
-      );
-      expect(
-        first.id,
-        mode == '跨季' || mode == '合并集'
-            ? isNot(history.episodeId)
-            : history.episodeId,
-      );
+      expect(variants.singleWhere((v) => v.id == history.variantId).episodeId, first.id);
+      expect(variants.singleWhere((v) => v.fileName.endsWith('.mp4')).episodeId, first.id);
+      expect(first.id, mode == '跨季' || mode == '合并集' ? isNot(history.episodeId) : history.episodeId);
     });
   }
 
@@ -426,18 +318,9 @@ void main() {
     final gateway = ControlledScanGateway();
     gateway.reply.complete([
       for (final name in names)
-        RemoteEntry(
-          name: name,
-          relativePath: 'Show/$name',
-          isDirectory: false,
-          size: 2048,
-          remoteFileId: '新-$name',
-        ),
+        RemoteEntry(name: name, relativePath: 'Show/$name', isDirectory: false, size: 2048, remoteFileId: '新-$name'),
     ]);
-    await offlineScanPipeline(
-      repo,
-      gateway,
-    ).scanAndScrapeSource(source, scanRootsOverride: ['Show']);
+    await offlineScanPipeline(repo, gateway).scanAndScrapeSource(source, scanRootsOverride: ['Show']);
     final stored = await repo.getVariantsBySource(source.id);
     expect(stored, hasLength(2));
     for (final name in names) {
@@ -449,14 +332,7 @@ void main() {
     }
   });
 
-  for (final scenario in [
-    '短暂空目录',
-    '确认清空',
-    '等待期间移动',
-    '取消复查',
-    '新增入库失败',
-    '替换成功',
-  ]) {
+  for (final scenario in ['短暂空目录', '确认清空', '等待期间移动', '取消复查', '新增入库失败', '替换成功']) {
     test('单作品增量同步处理$scenario', () async {
       final db = openTestScrapeDatabase();
       final repo = db.repository;
@@ -503,47 +379,23 @@ void main() {
       gateway.again = (path) async {
         if (path.isEmpty) {
           if (scenario == '取消复查') cancelled = true;
-          return [
-            const RemoteEntry(
-              name: 'Show',
-              relativePath: 'Show',
-              isDirectory: true,
-            ),
-          ];
+          return [const RemoteEntry(name: 'Show', relativePath: 'Show', isDirectory: true)];
         }
         scans++;
         return [
           if (scenario == '短暂空目录')
-            const RemoteEntry(
-              name: '01.mkv',
-              relativePath: 'Show/01.mkv',
-              isDirectory: false,
-              size: 100,
-            ),
+            const RemoteEntry(name: '01.mkv', relativePath: 'Show/01.mkv', isDirectory: false, size: 100),
         ];
       };
       final pipeline = offlineScanPipeline(repo, gateway);
-      final pending = pipeline.syncSingleWorkDirectory(
-        'w',
-        isCancelled: () => cancelled,
-      );
-      expect(
-        await gateway.entered.future.timeout(const Duration(seconds: 5)),
-        'Show',
-      );
+      final pending = pipeline.syncSingleWorkDirectory('w', isCancelled: () => cancelled);
+      expect(await gateway.entered.future.timeout(const Duration(seconds: 5)), 'Show');
       if (scenario == '等待期间移动') {
-        await repo.upsertMediaVariant(
-          original.copyWith(relativePath: 'Kept/01.mkv', workLocked: true),
-        );
+        await repo.upsertMediaVariant(original.copyWith(relativePath: 'Kept/01.mkv', workLocked: true));
       }
       gateway.reply.complete([
         if (scenario == '新增入库失败' || scenario == '替换成功')
-          const RemoteEntry(
-            name: '02.mkv',
-            relativePath: 'Show/02.mkv',
-            isDirectory: false,
-            size: 1024,
-          ),
+          const RemoteEntry(name: '02.mkv', relativePath: 'Show/02.mkv', isDirectory: false, size: 1024),
       ]);
       final result = await pending;
       final deleted = scenario == '确认清空';

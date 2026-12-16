@@ -5,11 +5,7 @@ import 'library_catalog_sync_models.dart';
 import 'sync_models.dart';
 
 /// 只更新墓碑元数据，保留已删除行的版本、原始图片字段、外部字幕和人工锁。
-void _markReplacedCatalog(
-  SqliteTransaction tx,
-  SyncTransactionContext context,
-  LibraryCatalogMergePlan plan,
-) {
+void _markReplacedCatalog(SqliteTransaction tx, SyncTransactionContext context, LibraryCatalogMergePlan plan) {
   // 表名来自库内结构常量，六个目录表的主键和墓碑列同名。
   void mark(String table, {String extra = '', List<String> ids = const []}) {
     tx.execute(
@@ -26,9 +22,7 @@ void _markReplacedCatalog(
       return;
     }
     // 先计算完整差集，再对需要清理的主键分批绑定，避免误删下一批保留项。
-    final active = tx.select(
-      'SELECT id FROM $table WHERE deleted_at_ms IS NULL',
-    );
+    final active = tx.select('SELECT id FROM $table WHERE deleted_at_ms IS NULL');
     final removed = [
       for (final row in active)
         if (!keep.contains(row['id'])) row['id'] as String,
@@ -52,12 +46,8 @@ void _markReplacedCatalog(
   );
   mark(WorksSchema.table);
   mark(SeriesGroupsSchema.table);
-  markExcept(IgnoredFoldersSchema.table, {
-    for (final folder in plan.ignoredFoldersToUpsert) folder.id,
-  });
-  markExcept(MediaSourcesSchema.table, {
-    for (final src in plan.sourcesToUpsert) src.id,
-  });
+  markExcept(IgnoredFoldersSchema.table, {for (final folder in plan.ignoredFoldersToUpsert) folder.id});
+  markExcept(MediaSourcesSchema.table, {for (final src in plan.sourcesToUpsert) src.id});
 }
 
 /// 在宿主已开启的事务内执行目录合并，不另开事务。
@@ -81,14 +71,9 @@ void applyLibraryCatalogTransaction(
   // 事务内重新核对实际图片，保护规划后刚锁定的自定义图。覆盖还原按备份重建。
   final previous = data.clearExistingBeforeApply
       ? const <WorkId, WorkRecord>{}
-      : db.works.findByIds(
-          data.worksToUpsert.map((work) => WorkId.trusted(work.id)),
-          includeDeleted: true,
-        );
+      : db.works.findByIds(data.worksToUpsert.map((work) => WorkId.trusted(work.id)), includeDeleted: true);
   ArtworkRef? preserve(ArtworkRef? current, ArtworkRef? incoming) =>
-      current is LocalCustomArtworkRef && (current.locked || incoming == null)
-      ? current
-      : null;
+      current is LocalCustomArtworkRef && (current.locked || incoming == null) ? current : null;
   for (final work in data.worksToUpsert) {
     final existing = previous[WorkId.trusted(work.id)];
     db.works.upsertInTx(
@@ -96,22 +81,13 @@ void applyLibraryCatalogTransaction(
       work.toRecord(
         preservePosterRef: preserve(existing?.posterRef, work.posterRef),
         preserveBackdropRef: preserve(existing?.backdropRef, work.backdropRef),
-        preservePortraitBackdropRef: preserve(
-          existing?.portraitBackdropRef,
-          work.portraitBackdropRef,
-        ),
+        preservePortraitBackdropRef: preserve(existing?.portraitBackdropRef, work.portraitBackdropRef),
         preserveLogoRef: preserve(existing?.logoRef, work.logoRef),
       ),
     );
   }
-  db.episodes.upsertBatchInTx(
-    libTx,
-    data.episodesToUpsert.map((ep) => ep.toRecord()),
-  );
-  db.mediaVariants.upsertBatchInTx(
-    libTx,
-    data.variantsToUpsert.map((v) => v.toRecord()),
-  );
+  db.episodes.upsertBatchInTx(libTx, data.episodesToUpsert.map((ep) => ep.toRecord()));
+  db.mediaVariants.upsertBatchInTx(libTx, data.variantsToUpsert.map((v) => v.toRecord()));
   // 完成归属重映射后再收敛父墓碑，避免删除已合并到其他作品的资源。
   for (final id in data.reconcileWorkIds) {
     db.works.reconcileDeletedRelationsInTx(libTx, WorkId.trusted(id));
@@ -119,18 +95,13 @@ void applyLibraryCatalogTransaction(
   final activeIgnoredByKey = <(String, String), List<IgnoredFolderRecord>>{};
   if (data.ignoredFoldersToUpsert.any((folder) => folder.isDeleted)) {
     for (final row in db.ignoredFolders.listAll()) {
-      final key = (
-        row.sourceId.value,
-        SyncSanitizer.normalizeRelativePath(row.relativePath),
-      );
+      final key = (row.sourceId.value, SyncSanitizer.normalizeRelativePath(row.relativePath));
       (activeIgnoredByKey[key] ??= []).add(row);
     }
   }
   for (final folder in data.ignoredFoldersToUpsert) {
     if (folder.isDeleted) {
-      for (final alias
-          in activeIgnoredByKey[(folder.sourceId, folder.relativePath)] ??
-              const <IgnoredFolderRecord>[]) {
+      for (final alias in activeIgnoredByKey[(folder.sourceId, folder.relativePath)] ?? const <IgnoredFolderRecord>[]) {
         if (alias.id == folder.id) continue;
         db.ignoredFolders.upsertInTx(
           libTx,

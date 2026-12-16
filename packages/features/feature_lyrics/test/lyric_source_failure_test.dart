@@ -23,11 +23,7 @@ void main() {
     durationSeconds: 210,
     embeddedLrcText: kSampleJapaneseLrc,
   );
-  final query = LyricSearchQuery(
-    title: song.title,
-    artist: song.artist,
-    durationSeconds: 210,
-  );
+  final query = LyricSearchQuery(title: song.title, artist: song.artist, durationSeconds: 210);
   final req = LyricResolveRequest(trackKey: song.trackKey, query: query);
   const selected = ScoredLyricCandidate(manual, 1);
 
@@ -41,10 +37,7 @@ void main() {
     db = KonataDatabaseBundle.openInMemory();
     repo = StorageLyricCacheRepository.fromBundle(db);
     sources = [];
-    resolver = LyricsResolver(
-      cacheRepository: repo,
-      sourcesFactory: () async => sources,
-    );
+    resolver = LyricsResolver(cacheRepository: repo, sourcesFactory: () async => sources);
     controller = LyricDisplayController(
       resolver: resolver,
       preferencesStore: LyricsPreferencesStore(ScopedPrefsStore(db.userState)),
@@ -59,17 +52,9 @@ void main() {
     var online = false;
     final slow = FakeLyricCandidateSource(
       label: '网络波动',
-      streamBuilder: (_) => online
-          ? Stream.value(manual)
-          : Stream.error(TimeoutException('模拟网络超时')),
+      streamBuilder: (_) => online ? Stream.value(manual) : Stream.error(TimeoutException('模拟网络超时')),
     );
-    sources.addAll([
-      slow,
-      FakeLyricCandidateSource(
-        label: '空响应',
-        streamBuilder: (_) => const Stream.empty(),
-      ),
-    ]);
+    sources.addAll([slow, FakeLyricCandidateSource(label: '空响应', streamBuilder: (_) => const Stream.empty())]);
     final first = await resolver.resolve(req);
     expect(first.lrcDocument, isNull);
     online = true;
@@ -81,22 +66,11 @@ void main() {
   for (final isManual in [false, true]) {
     test('一个来源在创建请求时就失败不妨碍其余来源提供候选，手动检索 $isManual', () async {
       sources.addAll([
-        FakeLyricCandidateSource(
-          label: '初始化失败',
-          streamBuilder: (_) => throw StateError('模拟初始化失败'),
-        ),
-        FakeLyricCandidateSource(
-          label: '可用来源',
-          streamBuilder: (_) => Stream.value(manual),
-        ),
+        FakeLyricCandidateSource(label: '初始化失败', streamBuilder: (_) => throw StateError('模拟初始化失败')),
+        FakeLyricCandidateSource(label: '可用来源', streamBuilder: (_) => Stream.value(manual)),
       ]);
       if (isManual) {
-        expect(
-          (await resolver.searchCandidatesManual(
-            query,
-          )).single.candidate.sourceId,
-          'selected',
-        );
+        expect((await resolver.searchCandidatesManual(query)).single.candidate.sourceId, 'selected');
       } else {
         expect((await resolver.resolve(req)).sourceId, 'selected');
       }
@@ -107,21 +81,12 @@ void main() {
     final waiting = StreamController<LyricCandidate>();
     final release = Completer<void>();
     waiting.onCancel = () => release.future;
-    sources.add(
-      FakeLyricCandidateSource(
-        label: '挂起',
-        streamBuilder: (_) => waiting.stream,
-      ),
-    );
+    sources.add(FakeLyricCandidateSource(label: '挂起', streamBuilder: (_) => waiting.stream));
     List<ScoredLyricCandidate>? result;
-    final searching = resolver
-        .searchCandidatesManual(query)
-        .then((items) => result = items);
+    final searching = resolver.searchCandidatesManual(query).then((items) => result = items);
     await tester.pump();
     expect(waiting.hasListener, isTrue);
-    await tester.pump(
-      LyricLookupConfig.raceDeadline + const Duration(milliseconds: 1),
-    );
+    await tester.pump(LyricLookupConfig.raceDeadline + const Duration(milliseconds: 1));
     final finished = result;
     final listening = waiting.hasListener;
     release.complete();
@@ -135,9 +100,7 @@ void main() {
   test('某个文件手选的歌词不会当作另一文件的自动匹配结果', () async {
     await controller.resolveForTrack(song);
     expect(await controller.selectCandidate(selected), isTrue);
-    final second = await resolver.resolve(
-      LyricResolveRequest(trackKey: 'other', query: query),
-    );
+    final second = await resolver.resolve(LyricResolveRequest(trackKey: 'other', query: query));
     expect(second.lrcDocument, isNull);
   });
 

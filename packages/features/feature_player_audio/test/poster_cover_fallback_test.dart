@@ -9,26 +9,15 @@ import 'package:konata_storage/konata_storage.dart';
 
 import 'test_fakes.dart';
 
-Future<Uint8List> _poster({
-  ui.Color background = const ui.Color(0xff242445),
-}) async {
+Future<Uint8List> _poster({ui.Color background = const ui.Color(0xff242445)}) async {
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder);
   canvas.drawColor(background, ui.BlendMode.src);
   // 上方合成头部与暖色面部，下方高频文字模拟版权信息。
-  canvas.drawRect(
-    const ui.Rect.fromLTWH(12, 3, 48, 26),
-    ui.Paint()..color = const ui.Color(0xff111111),
-  );
-  canvas.drawRect(
-    const ui.Rect.fromLTWH(20, 12, 32, 23),
-    ui.Paint()..color = const ui.Color(0xfff2c6a0),
-  );
+  canvas.drawRect(const ui.Rect.fromLTWH(12, 3, 48, 26), ui.Paint()..color = const ui.Color(0xff111111));
+  canvas.drawRect(const ui.Rect.fromLTWH(20, 12, 32, 23), ui.Paint()..color = const ui.Color(0xfff2c6a0));
   for (var y = 87; y < 108; y += 3) {
-    canvas.drawRect(
-      ui.Rect.fromLTWH(2, y.toDouble(), 68, 1),
-      ui.Paint()..color = const ui.Color(0xffffffff),
-    );
+    canvas.drawRect(ui.Rect.fromLTWH(2, y.toDouble(), 68, 1), ui.Paint()..color = const ui.Color(0xffffffff));
   }
   final picture = recorder.endRecording();
   final image = await picture.toImage(72, 108);
@@ -88,34 +77,18 @@ void main() {
         location: 'https://replacement.invalid/music',
       );
       final firstAssets = AudioPlaybackAssets();
-      final oldItem = _item(
-        'same-track',
-        relativePath: 'CD/song.flac',
-        sourceOverride: firstSource,
-        posterPath: null,
-      );
+      final oldItem = _item('same-track', relativePath: 'CD/song.flac', sourceOverride: firstSource, posterPath: null);
       final old = await firstAssets.resolveTrackAuxiliary(
         item: oldItem,
-        gatewayFactory: FakeGatewayFactory({
-          'CD/song.flac': Uint8List(4096),
-          'CD/cover.png': oldPoster,
-        }),
+        gatewayFactory: FakeGatewayFactory({'CD/song.flac': Uint8List(4096), 'CD/cover.png': oldPoster}),
         photosStorage: storage,
         probeLyrics: false,
       );
       expect(old.coverBytes, orderedEquals(oldPoster));
       final secondAssets = reuseAssets ? firstAssets : AudioPlaybackAssets();
       final next = await secondAssets.resolveTrackAuxiliary(
-        item: _item(
-          'same-track',
-          relativePath: 'CD/song.flac',
-          sourceOverride: secondSource,
-          posterPath: null,
-        ),
-        gatewayFactory: FakeGatewayFactory({
-          'CD/song.flac': Uint8List(4096),
-          'CD/folder.png': newPoster,
-        }),
+        item: _item('same-track', relativePath: 'CD/song.flac', sourceOverride: secondSource, posterPath: null),
+        gatewayFactory: FakeGatewayFactory({'CD/song.flac': Uint8List(4096), 'CD/folder.png': newPoster}),
         photosStorage: PhotosStorage(overrideRoot: root),
         probeLyrics: false,
       );
@@ -135,10 +108,7 @@ void main() {
   test('竖版作品海报实际解码后防切头裁为方形且同作品切歌共用衍生字节', () async {
     final poster = await _poster();
     final original = Uint8List.fromList(poster);
-    final alignment = await SmartCoverFraming.computeAlignmentFromBytes(
-      poster,
-      isPosterFallback: true,
-    );
+    final alignment = await SmartCoverFraming.computeAlignmentFromBytes(poster, isPosterFallback: true);
     expect(alignment.y, lessThan(-0.6));
     final requests = <String>[];
     final assets = AudioPlaybackAssets(
@@ -148,16 +118,8 @@ void main() {
       },
     );
     final gateway = FakeGatewayFactory({});
-    final first = await assets.resolveTrackAuxiliary(
-      item: _item('one'),
-      gatewayFactory: gateway,
-      probeLyrics: false,
-    );
-    final second = await assets.resolveTrackAuxiliary(
-      item: _item('two'),
-      gatewayFactory: gateway,
-      probeLyrics: false,
-    );
+    final first = await assets.resolveTrackAuxiliary(item: _item('one'), gatewayFactory: gateway, probeLyrics: false);
+    final second = await assets.resolveTrackAuxiliary(item: _item('two'), gatewayFactory: gateway, probeLyrics: false);
     expect(first.cover, isA<MemoryAudioCover>());
     expect(first.coverCacheKey, startsWith('poster-square::'));
     expect(second.coverCacheKey, first.coverCacheKey);
@@ -169,9 +131,7 @@ void main() {
     try {
       expect(image.width, 72);
       expect(image.height, 72);
-      final pixels = (await image.toByteData(
-        format: ui.ImageByteFormat.rawRgba,
-      ))!;
+      final pixels = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
       const head = (5 * 72 + 36) * 4;
       const face = (20 * 72 + 36) * 4;
       expect(pixels.getUint8(head), 0x11);
@@ -191,10 +151,7 @@ void main() {
         return poster;
       },
     );
-    final gateway = FakeGatewayFactory({
-      'CD/song.flac': Uint8List(4096),
-      'CD/cover.png': poster,
-    });
+    final gateway = FakeGatewayFactory({'CD/song.flac': Uint8List(4096), 'CD/cover.png': poster});
     final dedicated = await assets.resolveTrackAuxiliary(
       item: _item('song', relativePath: 'CD/song.flac'),
       gatewayFactory: gateway,

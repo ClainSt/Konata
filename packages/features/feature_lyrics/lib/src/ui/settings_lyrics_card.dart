@@ -8,19 +8,12 @@ import '../data/lyrics_preferences.dart';
 /// 全端统一在线歌词来源与注音设置卡片（由播放器设置分区与控制面板共用）。
 class SettingsLyricsCard extends StatelessWidget {
   /// 使用分命名空间歌词偏好存取器构造设置卡片。
-  const SettingsLyricsCard({
-    super.key,
-    required this.preferencesStore,
-  });
+  const SettingsLyricsCard({super.key, required this.preferencesStore});
 
   /// 歌词设置偏好存取器。
   final LyricsPreferencesStore preferencesStore;
 
-  Future<void> _handleQqToggle(
-    BuildContext context,
-    LyricsPreferences prefs,
-    bool enabled,
-  ) async {
+  Future<void> _handleQqToggle(BuildContext context, LyricsPreferences prefs, bool enabled) async {
     if (!enabled) {
       preferencesStore.setQqEnabled(false);
       return;
@@ -102,10 +95,7 @@ class SettingsLyricsCard extends StatelessWidget {
                   children: [
                     Text('在线歌词来源与注音', style: KonataTheme.cardTitleStyle(p)),
                     const SizedBox(height: 4),
-                    Text(
-                      '本地同目录外挂 .lrc 与音轨内嵌歌词始终优先，未命中时按所选在线源并行竞速并本地缓存',
-                      style: KonataTheme.captionStyle(p),
-                    ),
+                    Text('本地同目录外挂 .lrc 与音轨内嵌歌词始终优先，未命中时按所选在线源并行竞速并本地缓存', style: KonataTheme.captionStyle(p)),
                   ],
                 ),
               ),
@@ -150,8 +140,7 @@ class SettingsLyricsCard extends StatelessWidget {
                 trailing: KonataSwitch(
                   key: const ValueKey('settings_lyric_source_qq_switch'),
                   value: prefs.qqEnabled,
-                  onChanged: (v) =>
-                      unawaited(_handleQqToggle(context, prefs, v)),
+                  onChanged: (v) => unawaited(_handleQqToggle(context, prefs, v)),
                 ),
               ),
               Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),

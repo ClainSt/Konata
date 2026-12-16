@@ -9,80 +9,38 @@ abstract final class PlaybackStoragePaths {
   static final RegExp _safePlainId = RegExp(r'^[a-zA-Z0-9._-]{1,48}$');
   static final RegExp _nonTagChars = RegExp(r'[^a-zA-Z0-9_-]');
 
-  /// 确保并返回便携 `libmpv` 配置目录（`<userdata>/mpv`）。
-  static Future<Directory> ensureMpvConfigDir(StorageRootPort storageRoot) async {
-    final userdataPath = await storageRoot.ensureUserdataDirPath();
-    final dir = Directory(p.join(userdataPath, StoragePathNames.mpvSubdir));
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
-    }
+  static Directory _ensureDirectory(String root, String name) {
+    final dir = Directory(p.join(root, name));
+    if (!dir.existsSync()) dir.createSync(recursive: true);
     return dir;
   }
+
+  /// 确保并返回便携 `libmpv` 配置目录（`<userdata>/mpv`）。
+  static Future<Directory> ensureMpvConfigDir(StorageRootPort storageRoot) async =>
+      _ensureDirectory(await storageRoot.ensureUserdataDirPath(), StoragePathNames.mpvSubdir);
 
   /// 确保并返回 `libmpv` GPU 着色器编译缓存目录（`<cache>/mpv_shader_cache`）。
-  static Future<Directory> ensureMpvShaderCacheDir(
-    StorageRootPort storageRoot,
-  ) async {
-    final cacheRoot = await storageRoot.resolveCacheRootPath();
-    final dir = Directory(
-      p.join(cacheRoot, StoragePathNames.gpuShaderCacheSubdir),
-    );
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
-    }
-    return dir;
-  }
+  static Future<Directory> ensureMpvShaderCacheDir(StorageRootPort storageRoot) async =>
+      _ensureDirectory(await storageRoot.resolveCacheRootPath(), StoragePathNames.gpuShaderCacheSubdir);
 
   /// 确保并返回 `libmpv` ICC 色彩查找表缓存目录（`<cache>/mpv_icc_cache`）。
-  static Future<Directory> ensureMpvIccCacheDir(
-    StorageRootPort storageRoot,
-  ) async {
-    final cacheRoot = await storageRoot.resolveCacheRootPath();
-    final dir = Directory(p.join(cacheRoot, StoragePathNames.iccCacheSubdir));
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
-    }
-    return dir;
-  }
+  static Future<Directory> ensureMpvIccCacheDir(StorageRootPort storageRoot) async =>
+      _ensureDirectory(await storageRoot.resolveCacheRootPath(), StoragePathNames.iccCacheSubdir);
 
   /// 确保并返回单级字幕字体哈希池目录（`<cache>/font_pool`）。
-  static Future<Directory> ensureFontPoolDir(StorageRootPort storageRoot) async {
-    final cacheRoot = await storageRoot.resolveCacheRootPath();
-    final dir = Directory(p.join(cacheRoot, StoragePathNames.fontPoolSubdir));
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
-    }
-    return dir;
-  }
+  static Future<Directory> ensureFontPoolDir(StorageRootPort storageRoot) async =>
+      _ensureDirectory(await storageRoot.resolveCacheRootPath(), StoragePathNames.fontPoolSubdir);
 
   /// 确保并返回云端字体子集化字幕缓存目录（`<cache>/cloud_subset`）。
-  static Future<Directory> ensureCloudSubsetDir(
-    StorageRootPort storageRoot,
-  ) async {
-    final cacheRoot = await storageRoot.resolveCacheRootPath();
-    final dir = Directory(
-      p.join(cacheRoot, StoragePathNames.cloudSubsetSubdir),
-    );
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
-    }
-    return dir;
-  }
+  static Future<Directory> ensureCloudSubsetDir(StorageRootPort storageRoot) async =>
+      _ensureDirectory(await storageRoot.resolveCacheRootPath(), StoragePathNames.cloudSubsetSubdir);
 
   /// 确保并返回本地影子 `.cue` 暂存目录（`<tmp>/konata_cues`）。
-  static Future<Directory> ensureCueStageDir(StorageRootPort storageRoot) async {
-    final tmpPath = await storageRoot.ensureTempDirPath();
-    final dir = Directory(p.join(tmpPath, 'konata_cues'));
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
-    }
-    return dir;
-  }
+  static Future<Directory> ensureCueStageDir(StorageRootPort storageRoot) async =>
+      _ensureDirectory(await storageRoot.ensureTempDirPath(), 'konata_cues');
 
   /// 扫描便携着色器目录（`<appRoot>/shaders` 与 `<userdata>/shaders`）中的 `.glsl` / `.hook` 文件。
-  static Future<List<File>> discoverShaderFiles(
-    StorageRootPort storageRoot,
-  ) async {
+  static Future<List<File>> discoverShaderFiles(StorageRootPort storageRoot) async {
     final appRoot = await storageRoot.resolveAppRootPath();
     final userdataPath = await storageRoot.ensureUserdataDirPath();
     final candidateDirs = <Directory>[
@@ -137,9 +95,7 @@ abstract final class PlaybackStoragePaths {
       return trimmed;
     }
     final prefix = trimmed.replaceAll(_nonTagChars, '');
-    final head = prefix.isEmpty
-        ? 'w'
-        : (prefix.length > 12 ? prefix.substring(0, 12) : prefix);
+    final head = prefix.isEmpty ? 'w' : (prefix.length > 12 ? prefix.substring(0, 12) : prefix);
     var hash = 2166136261;
     for (final unit in trimmed.codeUnits) {
       hash ^= unit;
@@ -150,10 +106,7 @@ abstract final class PlaybackStoragePaths {
   }
 
   /// 解析当前作品截图目录（`<photos>/work [<tag>]`）。
-  static Future<Directory> resolveWorkScreenshotDir(
-    StorageRootPort storageRoot,
-    String workId,
-  ) async {
+  static Future<Directory> resolveWorkScreenshotDir(StorageRootPort storageRoot, String workId) async {
     final photosRoot = await storageRoot.resolvePhotosDirPath();
     final safeTag = encodeWorkIdTag(workId);
     return Directory(p.join(photosRoot, 'work [$safeTag]'));
@@ -173,13 +126,8 @@ abstract final class PlaybackStoragePaths {
         '${timestamp.hour.toString().padLeft(2, '0')}'
         '${timestamp.minute.toString().padLeft(2, '0')}'
         '${timestamp.second.toString().padLeft(2, '0')}';
-    final cleanTag = (episodeTag ?? '')
-        .replaceAll(_invalidPathChars, '')
-        .replaceAll(RegExp(r'\s+'), '_')
-        .trim();
-    final baseName = cleanTag.isEmpty
-        ? 'konata_$stamp'
-        : 'konata_${cleanTag}_$stamp';
+    final cleanTag = (episodeTag ?? '').replaceAll(_invalidPathChars, '').replaceAll(RegExp(r'\s+'), '_').trim();
+    final baseName = cleanTag.isEmpty ? 'konata_$stamp' : 'konata_${cleanTag}_$stamp';
 
     var candidate = File(p.join(workPhotoDirectory.path, '$baseName.png'));
     var seq = 1;

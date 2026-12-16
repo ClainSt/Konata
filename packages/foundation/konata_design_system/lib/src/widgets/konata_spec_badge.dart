@@ -47,9 +47,7 @@ class KonataSpecBadge extends StatelessWidget {
       textColor = p.textPrimary;
     } else {
       bgColor = KonataPlaybackTokens.softFill(p);
-      borderColor = p.isDark
-          ? KonataPlaybackTokens.glassBorder(p)
-          : KonataTheme.darkInkBorder(p);
+      borderColor = p.isDark ? KonataPlaybackTokens.glassBorder(p) : KonataTheme.darkInkBorder(p);
       textColor = p.isDark ? p.textSecondary : p.textPrimary;
     }
 
@@ -59,18 +57,13 @@ class KonataSpecBadge extends StatelessWidget {
         padding: KonataPlaybackTokens.specBadgePadding,
         decoration: BoxDecoration(
           color: bgColor,
-          borderRadius: BorderRadius.circular(
-            KonataPlaybackTokens.specBadgeRadius,
-          ),
+          borderRadius: BorderRadius.circular(KonataPlaybackTokens.specBadgeRadius),
           border: Border.all(color: borderColor, width: 1),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (icon != null) ...[
-              Icon(icon, size: 12, color: textColor),
-              const SizedBox(width: 4),
-            ],
+            if (icon != null) ...[Icon(icon, size: 12, color: textColor), const SizedBox(width: 4)],
             Flexible(
               child: KonataCapsuleText(
                 label,
@@ -126,9 +119,7 @@ class EpisodeCategoryBadge extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2),
         decoration: BoxDecoration(
           color: bgColor,
-          borderRadius: BorderRadius.circular(
-            KonataPlaybackTokens.specBadgeRadius,
-          ),
+          borderRadius: BorderRadius.circular(KonataPlaybackTokens.specBadgeRadius),
           border: Border.all(color: borderColor, width: 1.0),
         ),
         child: KonataCapsuleText(

@@ -35,21 +35,12 @@ class EpisodeMediaInfoDialog extends StatelessWidget {
       maxHeight: 520,
       title: '媒体文件信息 · $episodeTitle',
       onClose: () => Navigator.of(context).pop(),
-      actions: [
-        KonataPillButton.primary(
-          label: '关闭',
-          compact: true,
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-      ],
+      actions: [KonataPillButton.primary(label: '关闭', compact: true, onPressed: () => Navigator.of(context).pop())],
       child: variants.isEmpty
           ? Padding(
               padding: const EdgeInsets.symmetric(vertical: 28),
               child: Center(
-                child: Text(
-                  '暂无关联的物理媒体文件信息',
-                  style: KonataTheme.bodyLabelStyle(p).copyWith(color: p.textSecondary),
-                ),
+                child: Text('暂无关联的物理媒体文件信息', style: KonataTheme.bodyLabelStyle(p).copyWith(color: p.textSecondary)),
               ),
             )
           : KonataDraggableScrollbar(
@@ -61,21 +52,11 @@ class EpisodeMediaInfoDialog extends StatelessWidget {
                 itemBuilder: (_, index) {
                   final variant = variants[index];
                   final source = sourcesById[variant.sourceId];
-                  final sourceKind = source != null
-                      ? MediaDisplayFormatter.formatSourceKindShort(source.kind)
-                      : '未知来源';
-                  final sourceName = source?.label.trim().isNotEmpty == true
-                      ? source!.label.trim()
-                      : sourceKind;
-                  final techTags = MediaDisplayFormatter.buildVariantTechTags(
-                    variant,
-                  );
-                  final fileSizeLabel = variant.fileSize > 0
-                      ? MediaDisplayFormatter.formatBytes(variant.fileSize)
-                      : '';
-                  final fullPath = variant.relativePath.trim().isNotEmpty
-                      ? variant.relativePath
-                      : variant.fileName;
+                  final sourceKind = source != null ? MediaDisplayFormatter.formatSourceKindShort(source.kind) : '未知来源';
+                  final sourceName = source?.label.trim().isNotEmpty == true ? source!.label.trim() : sourceKind;
+                  final techTags = MediaDisplayFormatter.buildVariantTechTags(variant);
+                  final fileSizeLabel = variant.fileSize > 0 ? MediaDisplayFormatter.formatBytes(variant.fileSize) : '';
+                  final fullPath = variant.relativePath.trim().isNotEmpty ? variant.relativePath : variant.fileName;
 
                   return KonataSurfaceCard(
                     padding: const EdgeInsets.all(14),
@@ -88,10 +69,7 @@ class EpisodeMediaInfoDialog extends StatelessWidget {
                             Expanded(
                               child: SelectableText(
                                 variant.fileName,
-                                style: KonataTheme.cardTitleStyle(
-                                  p,
-                                  fontSize: KonataTheme.fontSizeBody,
-                                ),
+                                style: KonataTheme.cardTitleStyle(p, fontSize: KonataTheme.fontSizeBody),
                               ),
                             ),
                             if (fileSizeLabel.isNotEmpty) ...[
@@ -105,36 +83,20 @@ class EpisodeMediaInfoDialog extends StatelessWidget {
                           Wrap(
                             spacing: 6,
                             runSpacing: 6,
-                            children: [
-                              for (final tag in techTags)
-                                KonataSpecBadge(label: tag),
-                            ],
+                            children: [for (final tag in techTags) KonataSpecBadge(label: tag)],
                           ),
                         ],
                         const SizedBox(height: 10),
-                        _MediaInfoFieldRow(
-                          label: '所属媒体源',
-                          value: '$sourceName ($sourceKind)',
-                        ),
+                        _MediaInfoFieldRow(label: '所属媒体源', value: '$sourceName ($sourceKind)'),
                         const SizedBox(height: 4),
-                        _MediaInfoFieldRow(
-                          label: '相对路径',
-                          value: fullPath,
-                          selectable: true,
-                        ),
+                        _MediaInfoFieldRow(label: '相对路径', value: fullPath, selectable: true),
                         if (variant.releaseGroup?.trim().isNotEmpty ?? false) ...[
                           const SizedBox(height: 4),
-                          _MediaInfoFieldRow(
-                            label: '压制/发布组',
-                            value: variant.releaseGroup!.trim(),
-                          ),
+                          _MediaInfoFieldRow(label: '压制/发布组', value: variant.releaseGroup!.trim()),
                         ],
                         if (variant.subtitleGroup?.trim().isNotEmpty ?? false) ...[
                           const SizedBox(height: 4),
-                          _MediaInfoFieldRow(
-                            label: '字幕组',
-                            value: variant.subtitleGroup!.trim(),
-                          ),
+                          _MediaInfoFieldRow(label: '字幕组', value: variant.subtitleGroup!.trim()),
                         ],
                         if (onRevealSource != null) ...[
                           const SizedBox(height: 10),
@@ -159,11 +121,7 @@ class EpisodeMediaInfoDialog extends StatelessWidget {
 }
 
 class _MediaInfoFieldRow extends StatelessWidget {
-  const _MediaInfoFieldRow({
-    required this.label,
-    required this.value,
-    this.selectable = false,
-  });
+  const _MediaInfoFieldRow({required this.label, required this.value, this.selectable = false});
 
   final String label;
   final String value;
@@ -172,21 +130,15 @@ class _MediaInfoFieldRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final labelStyle = KonataTheme.captionStyle(
-      p,
-    ).copyWith(color: p.textMuted);
-    final valueStyle = KonataTheme.captionStyle(
-      p,
-    ).copyWith(color: p.textSecondary);
+    final labelStyle = KonataTheme.captionStyle(p).copyWith(color: p.textMuted);
+    final valueStyle = KonataTheme.captionStyle(p).copyWith(color: p.textSecondary);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(width: 78, child: Text(label, style: labelStyle)),
         Expanded(
-          child: selectable
-              ? SelectableText(value, style: valueStyle)
-              : Text(value, style: valueStyle),
+          child: selectable ? SelectableText(value, style: valueStyle) : Text(value, style: valueStyle),
         ),
       ],
     );

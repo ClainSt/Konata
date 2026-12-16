@@ -14,23 +14,14 @@ KonataBackupService _service(KonataDatabaseBundle db) => KonataBackupService(
   deviceStore: SyncDeviceStore(db.userState.syncMeta),
   nowMs: () => 1800000000000,
 );
-Future<Uint8List> _fixture(int version, [String extension = 'konata']) => File(
-  'test/fixtures/legacy_backup/legacy-complete-v$version.$extension',
-).readAsBytes();
-Future<Uint8List> _mutate(
-  int version,
-  void Function(Map<String, Object?>) change, {
-  bool rehash = true,
-}) async {
-  final root =
-      jsonDecode(utf8.decode(await _fixture(version, 'json')))
-          as Map<String, Object?>;
+Future<Uint8List> _fixture(int version, [String extension = 'konata']) =>
+    File('test/fixtures/legacy_backup/legacy-complete-v$version.$extension').readAsBytes();
+Future<Uint8List> _mutate(int version, void Function(Map<String, Object?>) change, {bool rehash = true}) async {
+  final root = jsonDecode(utf8.decode(await _fixture(version, 'json'))) as Map<String, Object?>;
   final payload = root['payload']! as Map<String, Object?>;
   change(payload);
   if (rehash) {
-    root['payloadSha256'] = sha256
-        .convert(utf8.encode(jsonEncode(payload)))
-        .toString();
+    root['payloadSha256'] = sha256.convert(utf8.encode(jsonEncode(payload))).toString();
   }
   return Uint8List.fromList(utf8.encode(jsonEncode(root)));
 }
@@ -88,10 +79,7 @@ void main() {
         },
       };
     });
-    await expectLater(
-      _service(db).previewRestore(bytes),
-      throwsFormatException,
-    );
+    await expectLater(_service(db).previewRestore(bytes), throwsFormatException);
     expect(ScopedPrefsStore(db.userState).exportPortableEntries(), isEmpty);
   });
 
@@ -112,9 +100,7 @@ void main() {
       syncPolicy: policy,
       section: section,
       keys: keys,
-      migrate: (owned, previous, _) => convert == null
-          ? {...?previous, 'result': owned.values.single}
-          : convert(owned),
+      migrate: (owned, previous, _) => convert == null ? {...?previous, 'result': owned.values.single} : convert(owned),
     );
     final a = contribution('sample.one');
     final b = contribution('sample.two');
@@ -135,47 +121,33 @@ void main() {
         'values': {'konata.playback.preferences.v1': jsonEncode(fields)},
       };
     });
-    KonataBackupService service(
-      List<LegacyPreferenceMigrationContribution> items,
-    ) => KonataBackupService(
+    KonataBackupService service(List<LegacyPreferenceMigrationContribution> items) => KonataBackupService(
       databases: db,
       scopedPrefs: prefs,
       deviceStore: SyncDeviceStore(db.userState.syncMeta),
       legacyPreferenceMigrations: items,
     );
-    final bytes = await archive({
-      'legacy.shared': 72,
-      'legacy.permission': true,
-    });
+    final bytes = await archive({'legacy.shared': 72, 'legacy.permission': true});
     for (final items in [
       [a, b],
-      [
-        a,
-        b,
-        ignored,
-        contribution('sample.one', section: LegacyPreferenceSection.flat),
-      ],
+      [a, b, ignored, contribution('sample.one', section: LegacyPreferenceSection.flat)],
       [a, b, ignored, contribution('sync_webdav')],
     ]) {
-      await expectLater(
-        service(items).restoreFromArchiveBytes(bytes),
-        throwsFormatException,
-      );
+      await expectLater(service(items).restoreFromArchiveBytes(bytes), throwsFormatException);
       expect(prefs.exportPortableEntries(), isEmpty);
       expect(db.userState.playbackRecords.listAllWithTombstones(), isEmpty);
     }
     await expectLater(
-      service([a, b, ignored]).restoreFromArchiveBytes(
-        await archive({'legacy.shared': 72, 'legacy.permission': 'true'}),
-      ),
+      service([
+        a,
+        b,
+        ignored,
+      ]).restoreFromArchiveBytes(await archive({'legacy.shared': 72, 'legacy.permission': 'true'})),
       throwsFormatException,
     );
     await service([a, b, ignored]).restoreFromArchiveBytes(bytes);
     final entries = prefs.exportPortableEntries();
-    expect(entries.map((item) => item.namespace).toSet(), {
-      'sample.one',
-      'sample.two',
-    });
+    expect(entries.map((item) => item.namespace).toSet(), {'sample.one', 'sample.two'});
     expect(entries.every((item) => item.payload['result'] == 72), isTrue);
   });
 
@@ -236,10 +208,7 @@ void main() {
         deviceStore: SyncDeviceStore(db.userState.syncMeta),
         legacyPreferenceMigrations: contributions,
       );
-      await expectLater(
-        service.restoreFromArchiveBytes(bytes),
-        throwsFormatException,
-      );
+      await expectLater(service.restoreFromArchiveBytes(bytes), throwsFormatException);
       expect(prefs.exportPortableEntries(), isEmpty);
       expect(db.userState.playbackRecords.listAllWithTombstones(), isEmpty);
     }
@@ -254,10 +223,7 @@ void main() {
     );
     await service.restoreFromArchiveBytes(bytes);
     final migrated = prefs.exportPortableEntries();
-    expect(
-      migrated.map((entry) => entry.namespace),
-      containsAll(['sample.display', 'sample.other']),
-    );
+    expect(migrated.map((entry) => entry.namespace), containsAll(['sample.display', 'sample.other']));
     expect(migrated.every((entry) => entry.payload['visible'] == true), isTrue);
   });
 }

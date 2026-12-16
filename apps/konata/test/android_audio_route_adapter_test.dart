@@ -7,12 +7,8 @@ void main() {
 
   test('USB 撤销成功、拒绝、旧响应与平台异常明确区分', () async {
     const channel = MethodChannel('konata/test_audio_route');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final adapter = AndroidAudioRouteAdapter(
-      channel: channel,
-      isSupported: () => true,
-    );
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final adapter = AndroidAudioRouteAdapter(channel: channel, isSupported: () => true);
     addTearDown(adapter.dispose);
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     Map<String, Object>? response;
@@ -23,29 +19,12 @@ void main() {
       if (fail) throw PlatformException(code: 'route_failed');
       return response;
     });
-    response = {
-      'supported': true,
-      'engaged': false,
-      'operationSucceeded': true,
-    };
-    expect(
-      (await adapter.negotiateBitPerfectUsb(enable: false)).operationSucceeded,
-      isTrue,
-    );
-    response = {
-      'supported': true,
-      'engaged': false,
-      'operationSucceeded': false,
-    };
-    expect(
-      (await adapter.negotiateBitPerfectUsb(enable: false)).operationSucceeded,
-      isFalse,
-    );
+    response = {'supported': true, 'engaged': false, 'operationSucceeded': true};
+    expect((await adapter.negotiateBitPerfectUsb(enable: false)).operationSucceeded, isTrue);
+    response = {'supported': true, 'engaged': false, 'operationSucceeded': false};
+    expect((await adapter.negotiateBitPerfectUsb(enable: false)).operationSucceeded, isFalse);
     response = {'supported': true, 'engaged': false};
-    expect(
-      (await adapter.negotiateBitPerfectUsb(enable: false)).operationSucceeded,
-      isFalse,
-    );
+    expect((await adapter.negotiateBitPerfectUsb(enable: false)).operationSucceeded, isFalse);
     fail = true;
     final failed = await adapter.negotiateBitPerfectUsb(enable: false);
     expect(failed.operationSucceeded, isFalse);

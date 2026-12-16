@@ -14,10 +14,7 @@ import 'tmdb_service.dart';
 /// 同作品连续打开「编辑封面」「编辑背景图」「编辑标题徽标」或触发自动补全时共享单次上游响应，避免重复请求。
 class FanartArtworkCache {
   /// 创建整包缓存容器。
-  FanartArtworkCache({
-    this.maxEntries = 128,
-    this.ttl = const Duration(minutes: 15),
-  });
+  FanartArtworkCache({this.maxEntries = 128, this.ttl = const Duration(minutes: 15)});
 
   /// 内存缓存最大条目数。
   final int maxEntries;
@@ -25,11 +22,7 @@ class FanartArtworkCache {
   /// 单条整包结果内存有效期。
   final Duration ttl;
 
-  final LinkedHashMap<
-    String,
-    ({FanartArtworkResult result, DateTime expiresAt})
-  >
-  _entries = LinkedHashMap();
+  final LinkedHashMap<String, ({FanartArtworkResult result, DateTime expiresAt})> _entries = LinkedHashMap();
   final Map<String, Future<FanartArtworkResult>> _inFlight = {};
 
   /// 读取未过期的整包缓存，并刷新 LRU 访问顺序。
@@ -54,10 +47,7 @@ class FanartArtworkCache {
   }
 
   /// 对同键并发请求执行 Single-Flight 合并，消除同时打开弹窗与后台补全产生的重复上游请求。
-  Future<FanartArtworkResult> deduplicate(
-    String key,
-    Future<FanartArtworkResult> Function() loader,
-  ) {
+  Future<FanartArtworkResult> deduplicate(String key, Future<FanartArtworkResult> Function() loader) {
     final existing = _inFlight[key];
     if (existing != null) {
       ScrapeMeter.current?.cache(true);
@@ -93,11 +83,7 @@ enum FanartRelayStatus {
 /// Fanart.tv 内置中继健康与熔断快照。
 class FanartRelayHealthSnapshot {
   /// 创建健康快照。
-  const FanartRelayHealthSnapshot({
-    this.status = FanartRelayStatus.healthy,
-    this.cooldownUntil,
-    this.message,
-  });
+  const FanartRelayHealthSnapshot({this.status = FanartRelayStatus.healthy, this.cooldownUntil, this.message});
 
   /// 正常态常量。
   static const FanartRelayHealthSnapshot ok = FanartRelayHealthSnapshot();
@@ -123,10 +109,7 @@ class FanartRelayHealthSnapshot {
 ///   自动熔断至次日 UTC 00:00 与 6 小时后的较早时刻，彻底避免老版本持续轰炸中继。
 class FanartCircuitBreaker {
   /// 创建熔断器实例。
-  FanartCircuitBreaker({
-    this.maxQuotaCooldown = const Duration(hours: 6),
-    this.failureThreshold = 2,
-  });
+  FanartCircuitBreaker({this.maxQuotaCooldown = const Duration(hours: 6), this.failureThreshold = 2});
 
   /// 额度耗尽或服务端拒绝时的单次最大熔断上限（与次日 UTC 00:00 取较短者）。
   final Duration maxQuotaCooldown;
@@ -148,31 +131,21 @@ class FanartCircuitBreaker {
         reset();
       }
     }
-    return FanartRelayHealthSnapshot(
-      status: _status,
-      cooldownUntil: _openUntil,
-      message: _message,
-    );
+    return FanartRelayHealthSnapshot(status: _status, cooldownUntil: _openUntil, message: _message);
   }
 
   /// 当前内置中继通道是否处于熔断或限流冷却窗口内。
   bool isOpen([DateTime? now]) => snapshot(now).isDegraded;
 
   /// 记录单 IP 频率限流（遵守服务端建议退避时长，最短 60 秒）。
-  void recordRateLimited({
-    Duration retryAfter = const Duration(seconds: 60),
-    DateTime? now,
-  }) {
+  void recordRateLimited({Duration retryAfter = const Duration(seconds: 60), DateTime? now}) {
     final current = now ?? DateTime.now();
     final safeWait = retryAfter < const Duration(seconds: 60)
         ? const Duration(seconds: 60)
-        : (retryAfter > const Duration(minutes: 30)
-              ? const Duration(minutes: 30)
-              : retryAfter);
+        : (retryAfter > const Duration(minutes: 30) ? const Duration(minutes: 30) : retryAfter);
     _status = FanartRelayStatus.rateLimited;
     _openUntil = current.add(safeWait);
-    _message =
-        '内置 Fanart.tv 中继当前请求频繁，已暂缓请求并使用风格化文字兜底；可在「刮削与网络」填写个人 Key 获得更高配额。';
+    _message = '内置 Fanart.tv 中继当前请求频繁，已暂缓请求并使用风格化文字兜底；可在「刮削与网络」填写个人 Key 获得更高配额。';
   }
 
   /// 记录 Cloudflare 免费日额度耗尽（立即熔断至次日 UTC 00:00 或 6 小时取较短者）。
@@ -180,8 +153,7 @@ class FanartCircuitBreaker {
     final current = now ?? DateTime.now();
     _status = FanartRelayStatus.quotaExhausted;
     _openUntil = _computeQuotaCooldownUntil(current);
-    _message =
-        '内置 Fanart.tv 中继今日免费额度已达上限，当前已自动使用风格化文字兜底；可在「刮削与网络」填入个人 Key 或高级自定义 API Key 直连恢复。';
+    _message = '内置 Fanart.tv 中继今日免费额度已达上限，当前已自动使用风格化文字兜底；可在「刮削与网络」填入个人 Key 或高级自定义 API Key 直连恢复。';
   }
 
   /// 记录内置中继返回一次认证拒绝或服务不可用（连续达到阈值后熔断）。
@@ -191,8 +163,7 @@ class FanartCircuitBreaker {
       final current = now ?? DateTime.now();
       _status = FanartRelayStatus.quotaExhausted;
       _openUntil = _computeQuotaCooldownUntil(current);
-      _message =
-          '内置 Fanart.tv 中继暂时不可用，已自动熔断并降级为风格化文字兜底；可在「刮削与网络」高级设置中填写自定义 API Key 直连。';
+      _message = '内置 Fanart.tv 中继暂时不可用，已自动熔断并降级为风格化文字兜底；可在「刮削与网络」高级设置中填写自定义 API Key 直连。';
     }
   }
 
@@ -248,24 +219,16 @@ class FanartService {
   bool get isConfigured => _http.config.isFanartAvailable;
 
   /// 当前是否正通过无状态中继通道运行（未填写自定义 `api-key`）。
-  bool get isUsingRelay =>
-      !_http.config.hasCustomFanartApiKey &&
-      _http.config.normalizedFanartBackupApiBase.isNotEmpty;
+  bool get isUsingRelay => !_http.config.hasCustomFanartApiKey && _http.config.normalizedFanartBackupApiBase.isNotEmpty;
 
   /// 当前内置中继熔断与健康快照。
-  FanartRelayHealthSnapshot get healthSnapshot =>
-      _circuitBreaker.snapshot(_now());
+  FanartRelayHealthSnapshot get healthSnapshot => _circuitBreaker.snapshot(_now());
 
   /// 校验用户输入的个人 `client-key` 是否满足安全字符集格式。
-  static bool isValidClientKeyFormat(String raw) =>
-      _clientKeyPattern.hasMatch(raw.trim());
+  static bool isValidClientKeyFormat(String raw) => _clientKeyPattern.hasMatch(raw.trim());
 
   /// 拼接 Cloudflare Workers 无状态中继路径，统一归一化为 `<base>/fanart/v3/{segment}/{id}`。
-  static String buildRelayEndpointUrl(
-    String rawBase, {
-    required String segment,
-    required int id,
-  }) {
+  static String buildRelayEndpointUrl(String rawBase, {required String segment, required int id}) {
     final trimmed = rawBase.trim().replaceAll(RegExp(r'/+$'), '');
     if (trimmed.endsWith('/fanart/v3')) {
       return '$trimmed/$segment/$id';
@@ -280,11 +243,7 @@ class FanartService {
   }
 
   /// 拼接直连官方或备用 Fanart.tv v3 路径（`<base>/v3/{segment}/{id}`）。
-  static String buildDirectEndpointUrl(
-    String rawBase, {
-    required String segment,
-    required int id,
-  }) {
+  static String buildDirectEndpointUrl(String rawBase, {required String segment, required int id}) {
     final trimmed = rawBase.trim().replaceAll(RegExp(r'/+$'), '');
     if (trimmed.endsWith('/v3')) {
       return '$trimmed/$segment/$id';
@@ -313,8 +272,7 @@ class FanartService {
     }
 
     final segment = mediaType == TmdbMediaType.movie ? 'movies' : 'tv';
-    final cacheKey =
-        '$segment:$targetId:${config.hasFanartClientKey ? 1 : 0}:${config.hasCustomFanartApiKey ? 1 : 0}';
+    final cacheKey = '$segment:$targetId:${config.hasFanartClientKey ? 1 : 0}:${config.hasCustomFanartApiKey ? 1 : 0}';
     final cache = _artworkCache;
     if (cache != null && !forceRefresh) {
       final cached = cache.get(cacheKey, _now());
@@ -324,9 +282,7 @@ class FanartService {
       }
     }
 
-    if (isUsingRelay &&
-        !bypassCircuitBreaker &&
-        _circuitBreaker.isOpen(_now())) {
+    if (isUsingRelay && !bypassCircuitBreaker && _circuitBreaker.isOpen(_now())) {
       return const FanartArtworkResult(authRejected: true);
     }
 
@@ -356,10 +312,7 @@ class FanartService {
         return notFoundResult;
       }
       if (httpResponse.statusCode == 401 || httpResponse.statusCode == 403) {
-        final relayReason = _extractHeader(
-          httpResponse.headers,
-          'x-konata-relay-error',
-        );
+        final relayReason = _extractHeader(httpResponse.headers, 'x-konata-relay-error');
         if (isUsingRelay && relayReason != 'client_key_invalid') {
           _circuitBreaker.recordRelayUnavailable(_now());
         }
@@ -390,11 +343,7 @@ class FanartService {
         cache?.put(cacheKey, result, _now());
         return result;
       } catch (error) {
-        developer.log(
-          '解析 Fanart.tv 艺术图整包响应失败',
-          name: 'konata.fanart_service',
-          error: error,
-        );
+        developer.log('解析 Fanart.tv 艺术图整包响应失败', name: 'konata.fanart_service', error: error);
         return const FanartArtworkResult();
       }
     }
@@ -423,10 +372,7 @@ class FanartService {
   );
 
   /// 解析并按语言优先级、高清档位与社区点赞数排序 Fanart.tv 透明徽标候选列表。
-  static List<FanartLogoCandidate> parseAndSortLogos(
-    Map<String, Object?> json, {
-    required TmdbMediaType mediaType,
-  }) {
+  static List<FanartLogoCandidate> parseAndSortLogos(Map<String, Object?> json, {required TmdbMediaType mediaType}) {
     final kinds = mediaType == TmdbMediaType.movie
         ? const [FanartLogoKind.hdMovieLogo, FanartLogoKind.movieLogo]
         : const [FanartLogoKind.hdTvLogo, FanartLogoKind.clearLogo];
@@ -446,22 +392,12 @@ class FanartService {
         final id = item['id']?.toString().trim() ?? normalizedUrl;
         final lang = _normalizeFanartLang(item['lang']?.toString());
         final likes = _parseInt(item['likes']);
-        parsed.add(
-          FanartLogoCandidate(
-            id: id,
-            url: normalizedUrl,
-            kind: kind,
-            lang: lang,
-            likes: likes,
-          ),
-        );
+        parsed.add(FanartLogoCandidate(id: id, url: normalizedUrl, kind: kind, lang: lang, likes: likes));
       }
     }
 
     parsed.sort((a, b) {
-      final langCmp = fanartLanguageRank(
-        a.lang,
-      ).compareTo(fanartLanguageRank(b.lang));
+      final langCmp = fanartLanguageRank(a.lang).compareTo(fanartLanguageRank(b.lang));
       if (langCmp != 0) return langCmp;
       final qualityCmp = b.kind.qualityRank.compareTo(a.kind.qualityRank);
       if (qualityCmp != 0) return qualityCmp;
@@ -492,22 +428,10 @@ class FanartService {
         final normalizedUrl = FanartUrlHelper.normalizeOriginalUrl(rawUrl);
         if (!seenUrls.add(normalizedUrl)) continue;
         final id = item['id']?.toString().trim() ?? normalizedUrl;
-        final lang = item.containsKey('lang')
-            ? _normalizeFanartLang(item['lang']?.toString())
-            : 'und';
+        final lang = item.containsKey('lang') ? _normalizeFanartLang(item['lang']?.toString()) : 'und';
         final likes = _parseInt(item['likes']);
-        final int? season = hasSeason
-            ? _parseOptionalSeason(item['season'])
-            : null;
-        parsed.add(
-          FanartPosterCandidate(
-            id: id,
-            url: normalizedUrl,
-            lang: lang,
-            likes: likes,
-            season: season,
-          ),
-        );
+        final int? season = hasSeason ? _parseOptionalSeason(item['season']) : null;
+        parsed.add(FanartPosterCandidate(id: id, url: normalizedUrl, lang: lang, likes: likes, season: season));
       }
     }
 
@@ -535,9 +459,7 @@ class FanartService {
     Map<String, Object?> json, {
     required TmdbMediaType mediaType,
   }) {
-    final jsonKey = mediaType == TmdbMediaType.movie
-        ? 'moviebackground'
-        : 'showbackground';
+    final jsonKey = mediaType == TmdbMediaType.movie ? 'moviebackground' : 'showbackground';
     final rawList = json[jsonKey];
     if (rawList is! List) return const [];
 
@@ -551,9 +473,7 @@ class FanartService {
       if (!seenUrls.add(normalizedUrl)) continue;
       final id = item['id']?.toString().trim() ?? normalizedUrl;
       final likes = _parseInt(item['likes']);
-      parsed.add(
-        FanartBackgroundCandidate(id: id, url: normalizedUrl, likes: likes),
-      );
+      parsed.add(FanartBackgroundCandidate(id: id, url: normalizedUrl, likes: likes));
     }
     parsed.sort((a, b) {
       final likesCmp = b.likes.compareTo(a.likes);
@@ -583,13 +503,11 @@ class FanartService {
         lower.contains('exceeded') && lower.contains('daily')) {
       return true;
     }
-    final contentType = (_extractHeader(headers, 'content-type') ?? '')
-        .toLowerCase();
+    final contentType = (_extractHeader(headers, 'content-type') ?? '').toLowerCase();
     return !contentType.contains('application/json');
   }
 
-  Future<({int statusCode, Map<String, String> headers, List<int> bodyBytes})?>
-  _dispatchWithQuotaGuard({
+  Future<({int statusCode, Map<String, String> headers, List<int> bodyBytes})?> _dispatchWithQuotaGuard({
     required ({Uri primary, Uri? backup, Map<String, String> headers}) route,
     required String segment,
     required int targetId,
@@ -606,38 +524,24 @@ class FanartService {
         bucketKey: _fanartBucketKey,
         // 无状态中继自带频率限流与熔断策略，首次 429 立即转交熔断器短暂停用，避免调度器长时退避拖垮全库刮削。
         retryOnRateLimit: !isUsingRelay,
-        timeoutOverride: priority == RequestPriority.background
-            ? const Duration(seconds: 5)
-            : null,
+        timeoutOverride: priority == RequestPriority.background ? const Duration(seconds: 5) : null,
       );
-      return (
-        statusCode: resp.statusCode,
-        headers: resp.headers,
-        bodyBytes: resp.bodyBytes,
-      );
+      return (statusCode: resp.statusCode, headers: resp.headers, bodyBytes: resp.bodyBytes);
     } on RateLimitedHttpException catch (e) {
       if (isUsingRelay) {
         final isQuota =
             e.isQuotaExhausted ||
             (e.bodySnippet != null &&
-                isCloudflareQuotaExhaustedResponse(
-                  statusCode: 429,
-                  headers: e.headers,
-                  bodyText: e.bodySnippet!,
-                ));
+                isCloudflareQuotaExhaustedResponse(statusCode: 429, headers: e.headers, bodyText: e.bodySnippet!));
         if (isQuota) {
           _circuitBreaker.recordQuotaExhausted(_now());
         } else {
-          _circuitBreaker.recordRateLimited(
-            retryAfter: e.retryAfter,
-            now: _now(),
-          );
+          _circuitBreaker.recordRateLimited(retryAfter: e.retryAfter, now: _now());
         }
       }
       return null;
     } catch (error) {
-      if (isUsingRelay &&
-          NetworkErrorSanitizer.isTransientNetworkError(error)) {
+      if (isUsingRelay && NetworkErrorSanitizer.isTransientNetworkError(error)) {
         _circuitBreaker.recordRelayUnavailable(_now());
         return null;
       }
@@ -659,17 +563,11 @@ class FanartService {
     if (config.hasCustomFanartApiKey) {
       headers['api-key'] = config.effectiveFanartApiKey;
       final primary = Uri.parse(
-        buildDirectEndpointUrl(
-          TmdbNetworkConfig.defaultFanartApiBase,
-          segment: segment,
-          id: id,
-        ),
+        buildDirectEndpointUrl(TmdbNetworkConfig.defaultFanartApiBase, segment: segment, id: id),
       );
       final backupRaw = config.normalizedFanartDirectBackupApiBase;
       final backup = backupRaw.isNotEmpty
-          ? Uri.tryParse(
-              buildDirectEndpointUrl(backupRaw, segment: segment, id: id),
-            )
+          ? Uri.tryParse(buildDirectEndpointUrl(backupRaw, segment: segment, id: id))
           : null;
       return (primary: primary, backup: backup, headers: headers);
     }
@@ -679,9 +577,7 @@ class FanartService {
       throw StateError('未配置 Fanart.tv 中继地址或自定义 API Key');
     }
     return (
-      primary: Uri.parse(
-        buildRelayEndpointUrl(relayBase, segment: segment, id: id),
-      ),
+      primary: Uri.parse(buildRelayEndpointUrl(relayBase, segment: segment, id: id)),
       backup: null,
       headers: headers,
     );
@@ -697,8 +593,7 @@ class FanartService {
     return null;
   }
 
-  static String _normalizeFanartUrl(String raw) =>
-      FanartUrlHelper.normalizeOriginalUrl(raw);
+  static String _normalizeFanartUrl(String raw) => FanartUrlHelper.normalizeOriginalUrl(raw);
 
   static int? _parseOptionalSeason(Object? raw) {
     final text = (raw ?? '').toString().trim().toLowerCase();

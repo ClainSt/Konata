@@ -8,19 +8,10 @@ const _items = [
   BangumiEpisodeEntry(id: 8, ep: 1.5, sort: 1.5, name: '特别篇'),
   BangumiEpisodeEntry(id: 9, ep: 13, sort: 25, name: '本季第十三话'),
 ];
-Future<LibraryRepository> _seed(
-  Map<String, String> files, {
-  bool existing = false,
-  LibraryRepository? storage,
-}) async {
+Future<LibraryRepository> _seed(Map<String, String> files, {bool existing = false, LibraryRepository? storage}) async {
   final repo = storage ?? openTestScrapeDatabase().repository;
   await repo.upsertMediaSource(
-    const MediaSource(
-      id: 's',
-      label: '测试',
-      kind: MediaSourceKind.local,
-      location: 'D:/fixture',
-    ),
+    const MediaSource(id: 's', label: '测试', kind: MediaSourceKind.local, location: 'D:/fixture'),
   );
   await repo.upsertWork(const Work(id: 'w', title: '作品', bangumiId: 73));
   if (existing) {
@@ -62,13 +53,7 @@ Future<Map<String, Episode>> _bind(
   final binding = await ManualWorkBinding.begin(repo, 'w');
   final updated = binding.build(
     subject: BangumiSubjectCandidate(id: subject, name: '作品'),
-    tmdb: hybrid
-        ? const TmdbWorkDetail(
-            tmdbId: 91,
-            mediaType: TmdbMediaType.tv,
-            title: '作品',
-          )
-        : null,
+    tmdb: hybrid ? const TmdbWorkDetail(tmdbId: 91, mediaType: TmdbMediaType.tv, title: '作品') : null,
     seasonNumber: 1,
   );
   await binding.commitWithEpisodes(
@@ -78,17 +63,10 @@ Future<Map<String, Episode>> _bind(
     customSlots: overrides,
   );
   final byId = {for (final ep in await repo.getEpisodesByWork('w')) ep.id: ep};
-  return {
-    for (final v in await repo.getVariantsByWork('w')) v.id: byId[v.episodeId]!,
-  };
+  return {for (final v in await repo.getVariantsByWork('w')) v.id: byId[v.episodeId]!};
 }
 
-Future<void> _watch(
-  LibraryRepository repo, {
-  String episode = 'original',
-  String id = 'a',
-  int seconds = 243,
-}) async {
+Future<void> _watch(LibraryRepository repo, {String episode = 'original', String id = 'a', int seconds = 243}) async {
   await repo.recordPlayback(
     PlaybackRecord(
       id: 'w::$episode',
@@ -115,19 +93,12 @@ void main() {
     expect(result['a']?.episodeNumber, last);
   });
   test('无法分配自动补号时不会回绕成负数', () async {
-    final repo = await _seed({
-      'a': '作品 - 01.mkv',
-      'b': '作品.mkv',
-    }, existing: true);
+    final repo = await _seed({'a': '作品 - 01.mkv', 'b': '作品.mkv'}, existing: true);
     await expectLater(_bind(repo, start: 0x7fffffffffffffff), throwsStateError);
     expect((await repo.findVariantById('a'))!.episodeId, 'original');
   });
   test('自动补号跳过已显式按区间占用的集数', () async {
-    final repo = await _seed({
-      'a': '作品 - 01-03.mkv',
-      'b': '作品.mkv',
-      'c': '作品 - 04.mkv',
-    }, existing: true);
+    final repo = await _seed({'a': '作品 - 01-03.mkv', 'b': '作品.mkv', 'c': '作品 - 04.mkv'}, existing: true);
     final rows = await _bind(repo, start: 6);
     expect(rows['a']?.episodeNumberEnd, 8);
     expect(rows['b']?.episodeNumber, 10);
@@ -149,17 +120,11 @@ void main() {
     });
   }
   test('绑定时互换两个分集会同步交换各自进度', () async {
-    final repo = await _seed({
-      'a': '作品 - 01.mkv',
-      'b': '作品 - 02.mkv',
-    }, existing: true);
+    final repo = await _seed({'a': '作品 - 01.mkv', 'b': '作品 - 02.mkv'}, existing: true);
     final byFile = await _bind(repo);
     await _watch(repo);
     await _watch(repo, episode: byFile['b']!.id, id: 'b', seconds: 512);
-    final moved = await _bind(
-      repo,
-      overrides: {'a': (season: 1, episode: 2), 'b': (season: 1, episode: 1)},
-    );
+    final moved = await _bind(repo, overrides: {'a': (season: 1, episode: 2), 'b': (season: 1, episode: 1)});
     final history = await repo.getPlaybacksByWork('w');
     expect(history, hasLength(2));
     for (final rec in history) {
@@ -169,11 +134,7 @@ void main() {
   });
   test('保存断点失败时手动绑定与分集整体撤回', () async {
     final db = openTestScrapeDatabase();
-    final repo = await _seed(
-      {'a': '作品 - 01.mkv'},
-      existing: true,
-      storage: db.repository,
-    );
+    final repo = await _seed({'a': '作品 - 01.mkv'}, existing: true, storage: db.repository);
     await _watch(repo);
     db.bundle.userState.engine.execute("""
       CREATE TRIGGER fail_bind_record BEFORE INSERT ON playback_records
@@ -181,11 +142,7 @@ void main() {
     """);
     await expectLater(
       _bind(repo, subject: 91, start: 13),
-      throwsA(
-        predicate<Object>(
-          (err) => err.toString().contains('bind record failed'),
-        ),
-      ),
+      throwsA(predicate<Object>((err) => err.toString().contains('bind record failed'))),
     );
     expect((await repo.findWorkById('w'))!.bangumiId, 73);
     expect((await repo.findVariantById('a'))!.episodeId, 'original');
@@ -196,29 +153,15 @@ void main() {
     final repo = await _seed({'a': '作品 - 01.mkv'}, existing: true);
     await repo.upsertWork(const Work(id: 'other', title: '另一部作品'));
     final occupied = ScrapeWorkPersister.deterministicId('w::main:1:8::');
-    await repo.upsertEpisode(
-      Episode(
-        id: occupied,
-        workId: 'other',
-        seasonNumber: 1,
-        episodeNumber: 22,
-        title: '独立分集',
-      ),
-    );
+    await repo.upsertEpisode(Episode(id: occupied, workId: 'other', seasonNumber: 1, episodeNumber: 22, title: '独立分集'));
     await expectLater(_bind(repo, start: 8), throwsStateError);
     expect((await repo.getEpisodesByWork('other')).single.title, '独立分集');
     expect((await repo.findVariantById('a'))!.episodeId, 'original');
   });
   test('同作品旧分集占用派生标识时仍能区分两个集号', () async {
-    final repo = await _seed({
-      'a': '作品 - 01.mkv',
-      'b': '作品 - 02.mkv',
-      'c': '作品 - 01.mp4',
-    });
+    final repo = await _seed({'a': '作品 - 01.mkv', 'b': '作品 - 02.mkv', 'c': '作品 - 01.mp4'});
     final occupied = ScrapeWorkPersister.deterministicId('w::main:1:8::');
-    await repo.upsertEpisode(
-      Episode(id: occupied, workId: 'w', seasonNumber: 1, episodeNumber: 9),
-    );
+    await repo.upsertEpisode(Episode(id: occupied, workId: 'w', seasonNumber: 1, episodeNumber: 9));
     final rows = await _bind(repo, start: 8);
     expect(rows['a']!.episodeNumber, 8);
     expect(rows['c']!.id, rows['a']!.id);
@@ -228,10 +171,7 @@ void main() {
   });
   test('手动指定不存在的文件不会悄悄忽略并重新编号', () async {
     final repo = await _seed({'a': '作品 - 02.mkv'}, existing: true);
-    await expectLater(
-      _bind(repo, overrides: {'deleted': (season: 1, episode: 7)}),
-      throwsStateError,
-    );
+    await expectLater(_bind(repo, overrides: {'deleted': (season: 1, episode: 7)}), throwsStateError);
     expect((await repo.findVariantById('a'))!.episodeId, 'original');
   });
   for (final start in [0, -1, 0x7ffffffffffffffe]) {
@@ -258,11 +198,7 @@ void main() {
       expect(await repo.getEpisodesByWork('w'), hasLength(3));
     });
     test('合并文件和同起始集的单文件不能共用一个集号范围 · $hybrid', () async {
-      final repo = await _seed({
-        'a': '作品 - 01.mkv',
-        'b': '作品 - 01-02.mkv',
-        'c': '作品 - 03.mkv',
-      }, existing: true);
+      final repo = await _seed({'a': '作品 - 01.mkv', 'b': '作品 - 01-02.mkv', 'c': '作品 - 03.mkv'}, existing: true);
       final byFile = await _bind(repo, hybrid: hybrid);
       expect(byFile['a']?.id, 'original');
       expect(byFile['b']?.episodeNumber, 1);
@@ -272,46 +208,27 @@ void main() {
     });
     test('更换为其他作品不沿用旧剧照和集名 · $hybrid', () async {
       final repo = await _seed({'a': '作品 - 01.mkv'}, existing: true);
-      final byFile = await _bind(
-        repo,
-        hybrid: hybrid,
-        subject: 79,
-        episodes: const [],
-      );
+      final byFile = await _bind(repo, hybrid: hybrid, subject: 79, episodes: const []);
       expect(byFile['a']?.title, isNot('旧集名'));
       expect(byFile['a']?.stillPath, isNull);
     });
     test('只有片头片尾时不能作为正片推送进度 · $hybrid', () async {
       final repo = await _seed({'op': 'NCOP 01.mkv', 'ed': 'NCED 01.mkv'});
       final byFile = await _bind(repo, hybrid: hybrid);
-      expect(
-        byFile.values.map((v) => v.category),
-        everyElement(EpisodeCategory.extra),
-      );
+      expect(byFile.values.map((v) => v.category), everyElement(EpisodeCategory.extra));
       expect(byFile['op']?.id, isNot(byFile['ed']?.id));
     });
   }
   test('指定偏移保留缺集且不按文件名把第十集排在第二集之前', () async {
-    final repo = await _seed({
-      'one': '作品 - 01.mkv',
-      'two': '作品 - 02.mkv',
-      'ten': '作品 - 10.mkv',
-    });
+    final repo = await _seed({'one': '作品 - 01.mkv', 'two': '作品 - 02.mkv', 'ten': '作品 - 10.mkv'});
     final byFile = await _bind(repo, hybrid: true, start: 13);
     expect(byFile['one']?.episodeNumber, 13);
     expect(byFile['two']?.episodeNumber, 14);
     expect(byFile['ten']?.episodeNumber, 22);
   });
   test('指定另一集后不沿用原集主键，不影响其余文件自动识别', () async {
-    final repo = await _seed({
-      'a': '作品 - 01.mkv',
-      'b': '作品 - 03.mkv',
-    }, existing: true);
-    final byFile = await _bind(
-      repo,
-      hybrid: true,
-      overrides: {'a': (season: 1, episode: 8)},
-    );
+    final repo = await _seed({'a': '作品 - 01.mkv', 'b': '作品 - 03.mkv'}, existing: true);
+    final byFile = await _bind(repo, hybrid: true, overrides: {'a': (season: 1, episode: 8)});
     expect(byFile['a']?.episodeNumber, 8);
     expect(byFile['a']?.id, isNot('original'));
     expect(byFile['a']?.stillPath, isNull);
@@ -322,33 +239,18 @@ void main() {
     test('自动刮削本季第$number集不会把小数集号或其他集的总序号当成本季编号', () async {
       final repo = openTestScrapeDatabase().repository;
       await repo.upsertMediaSource(
-        const MediaSource(
-          id: 's',
-          label: '测试',
-          kind: MediaSourceKind.local,
-          location: 'D:/fixture',
-        ),
+        const MediaSource(id: 's', label: '测试', kind: MediaSourceKind.local, location: 'D:/fixture'),
       );
       const work = Work(id: 'w', title: '作品', bangumiId: 73);
       await repo.upsertWork(work);
       final name = '作品 - ${number.toString().padLeft(2, '0')}.mkv';
       final folder = DirectoryGrouper.groupFiles(
         sourceId: 's',
-        files: [
-          ScannedFileInput(
-            relativePath: '作品/$name',
-            fileName: name,
-            fileSize: 1,
-            assetKind: AssetKind.video,
-          ),
-        ],
+        files: [ScannedFileInput(relativePath: '作品/$name', fileName: name, fileSize: 1, assetKind: AssetKind.video)],
       ).single;
-      await ScrapeWorkPersister(repo).syncEpisodesAndVariants(
-        work: work,
-        folder: folder,
-        tmdbEpisodes: const [],
-        bangumiEpisodes: _items,
-      );
+      await ScrapeWorkPersister(
+        repo,
+      ).syncEpisodesAndVariants(work: work, folder: folder, tmdbEpisodes: const [], bangumiEpisodes: _items);
       final episode = (await repo.getEpisodesByWork('w')).single;
       expect(episode.episodeNumber, number);
       if (number == 13) {

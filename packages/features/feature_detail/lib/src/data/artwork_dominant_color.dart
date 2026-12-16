@@ -28,15 +28,9 @@ abstract final class ArtworkDominantColor {
     ui.Codec? codec;
     ui.FrameInfo? frame;
     try {
-      codec = await ui.instantiateImageCodec(
-        bytes,
-        targetWidth: 48,
-        targetHeight: 48,
-      );
+      codec = await ui.instantiateImageCodec(bytes, targetWidth: 48, targetHeight: 48);
       frame = await codec.getNextFrame();
-      final byteData = await frame.image.toByteData(
-        format: ui.ImageByteFormat.rawRgba,
-      );
+      final byteData = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
       if (byteData == null) return null;
 
       final extracted = _extractBottomEdgeDominantRgb(
@@ -46,11 +40,7 @@ abstract final class ArtworkDominantColor {
       );
       if (extracted == null) return null;
 
-      final adapted = harmonizeWithTheme(
-        extracted,
-        isDark: isDark,
-        themeBackground: themeBackground,
-      );
+      final adapted = harmonizeWithTheme(extracted, isDark: isDark, themeBackground: themeBackground);
       _putCache(fullKey, adapted);
       return adapted;
     } catch (_) {
@@ -62,34 +52,20 @@ abstract final class ArtworkDominantColor {
   }
 
   /// 将原始封面主色柔和映射为适应深色/浅色模式的高对比溶底色，避免刺眼纯色或泥泞灰底。
-  static Color harmonizeWithTheme(
-    Color rawColor, {
-    required bool isDark,
-    required Color themeBackground,
-  }) {
+  static Color harmonizeWithTheme(Color rawColor, {required bool isDark, required Color themeBackground}) {
     final hsl = HSLColor.fromColor(rawColor);
     final tinted =
         (isDark
-                ? hsl
-                      .withSaturation(hsl.saturation.clamp(0.0, 0.64))
-                      .withLightness(hsl.lightness.clamp(0.22, 0.35))
-                : hsl
-                      .withSaturation(hsl.saturation.clamp(0.06, 0.24))
-                      .withLightness(0.93))
+                ? hsl.withSaturation(hsl.saturation.clamp(0.0, 0.64)).withLightness(hsl.lightness.clamp(0.22, 0.35))
+                : hsl.withSaturation(hsl.saturation.clamp(0.06, 0.24)).withLightness(0.93))
             .toColor()
             .withValues(alpha: 1);
     // 溶底色必须独立于底层材质；透明画布不参与混色，避免同色在海报边界两侧呈现不同结果。
-    final base = themeBackground.a == 0
-        ? tinted
-        : themeBackground.withValues(alpha: 1);
+    final base = themeBackground.a == 0 ? tinted : themeBackground.withValues(alpha: 1);
     return Color.lerp(base, tinted, isDark ? 0.88 : 0.52) ?? tinted;
   }
 
-  static Color? _extractBottomEdgeDominantRgb({
-    required Uint8List rgba,
-    required int width,
-    required int height,
-  }) {
+  static Color? _extractBottomEdgeDominantRgb({required Uint8List rgba, required int width, required int height}) {
     if (width <= 0 || height <= 0 || rgba.length < width * height * 4) {
       return null;
     }
@@ -132,8 +108,7 @@ abstract final class ArtworkDominantColor {
     );
   }
 
-  static String _buildKey(String cacheKey, bool isDark) =>
-      '$cacheKey|${isDark ? 'd' : 'l'}';
+  static String _buildKey(String cacheKey, bool isDark) => '$cacheKey|${isDark ? 'd' : 'l'}';
 
   static void _putCache(String key, Color color) {
     if (_cache.length >= _maxCacheEntries && !_cache.containsKey(key)) {

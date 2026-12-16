@@ -75,41 +75,23 @@ void main() {
             await repo.upsertWork(w.copyWith(overview: '待保存的资料'));
           }
           if (mode == '源更新') {
-            await repo.upsertMediaSource(
-              source.copyWith(location: 'https://fixture.invalid/changed'),
-            );
+            await repo.upsertMediaSource(source.copyWith(location: 'https://fixture.invalid/changed'));
           }
           if (mode == '取消后不再请求') cancelled = true;
           if (mode == '父级也丢失') {
-            throw const SourceAccessException(
-              SourceAccessProblemKind.path,
-              '目录不存在',
-            );
+            throw const SourceAccessException(SourceAccessProblemKind.path, '目录不存在');
           }
           return [];
         }
         if (dir.isEmpty) return [];
         if (mode == '父目录临时漏列') {
-          return [
-            RemoteEntry(
-              name: name,
-              relativePath: '$dir/$name',
-              isDirectory: false,
-              size: 345,
-            ),
-          ];
+          return [RemoteEntry(name: name, relativePath: '$dir/$name', isDirectory: false, size: 345)];
         }
         if (mode == '子目录无权限') {
-          throw const SourceAccessException(
-            SourceAccessProblemKind.permission,
-            '读取受限',
-          );
+          throw const SourceAccessException(SourceAccessProblemKind.permission, '读取受限');
         }
         if (mode == '子目录临时为空') return [];
-        throw const SourceAccessException(
-          SourceAccessProblemKind.path,
-          '目录不存在',
-        );
+        throw const SourceAccessException(SourceAccessProblemKind.path, '目录不存在');
       }
 
       gateway.entered.complete('');
@@ -127,14 +109,7 @@ void main() {
       expect(await repo.getVariantsByWork('old'), hasLength(keep ? 1 : 0));
       expect(await repo.getVariantsByWork('new'), hasLength(1));
       if (mode == '取消后不再请求') expect(calls, ['旧版']);
-      if ([
-        '文件路径越界',
-        '候选在范围外',
-        '手选海报',
-        '同名不同年份',
-        '合并不同季',
-        '长文件名大小不同',
-      ].contains(mode)) {
+      if (['文件路径越界', '候选在范围外', '手选海报', '同名不同年份', '合并不同季', '长文件名大小不同'].contains(mode)) {
         expect(calls, isEmpty);
       }
     });
@@ -265,9 +240,7 @@ void main() {
         await repository.upsertMediaVariant(oldFile.copyWith(workLocked: true));
       }
       if (scenario == '移动旧文件') {
-        await repository.upsertMediaVariant(
-          oldFile.copyWith(relativePath: 'Old/Other/episode01.mkv'),
-        );
+        await repository.upsertMediaVariant(oldFile.copyWith(relativePath: 'Old/Other/episode01.mkv'));
       }
       if (scenario == '新增文件') {
         await repository.upsertMediaVariant(
@@ -283,60 +256,33 @@ void main() {
       }
       if (scenario == '更换源地址') {
         final source = (await repository.findSourceById(sourceId))!;
-        await repository.upsertMediaSource(
-          source.copyWith(location: 'https://fixture.invalid/changed'),
-        );
+        await repository.upsertMediaSource(source.copyWith(location: 'https://fixture.invalid/changed'));
       }
       if (scenario == '旧作品改名') {
         await repository.upsertWork(const Work(id: 'old', title: '另一部作品'));
       }
       if (scenario == '新作品已移除') await repository.deleteWork('new');
-      final missingAncestor =
-          scenario == '上级目录证实缺失' || scenario == '上级目录漏列但子目录仍可读';
+      final missingAncestor = scenario == '上级目录证实缺失' || scenario == '上级目录漏列但子目录仍可读';
       if (missingAncestor) {
         gateway.again = (path) async {
           if (path.isEmpty || scenario == '上级目录漏列但子目录仍可读') return [];
-          throw const SourceAccessException(
-            SourceAccessProblemKind.path,
-            '旧目录已迁移',
-          );
+          throw const SourceAccessException(SourceAccessProblemKind.path, '旧目录已迁移');
         };
       }
       if (scenario == '父目录访问失败' || missingAncestor) {
-        gateway.reply.completeError(
-          const SourceAccessException(SourceAccessProblemKind.path, '未能列出目录'),
-        );
+        gateway.reply.completeError(const SourceAccessException(SourceAccessProblemKind.path, '未能列出目录'));
       } else if (scenario == '权限错误') {
-        gateway.reply.completeError(
-          const SourceAccessException(
-            SourceAccessProblemKind.permission,
-            '夹具权限不足',
-          ),
-        );
+        gateway.reply.completeError(const SourceAccessException(SourceAccessProblemKind.permission, '夹具权限不足'));
       } else {
         gateway.reply.complete([
-          if (scenario == '目录存在')
-            const RemoteEntry(
-              name: 'Anime',
-              relativePath: 'Old/Anime',
-              isDirectory: true,
-            ),
+          if (scenario == '目录存在') const RemoteEntry(name: 'Anime', relativePath: 'Old/Anime', isDirectory: true),
         ]);
       }
       await pending;
       final shouldRetain = scenario != '确实缺失' && scenario != '上级目录证实缺失';
-      expect(
-        await repository.findWorkById('old'),
-        shouldRetain ? isNotNull : isNull,
-      );
-      expect(
-        await repository.getVariantsByWork('old'),
-        shouldRetain ? hasLength(scenario == '新增文件' ? 2 : 1) : isEmpty,
-      );
-      expect(
-        (await repository.getPlaybacksByWork('old')).single.positionSeconds,
-        81,
-      );
+      expect(await repository.findWorkById('old'), shouldRetain ? isNotNull : isNull);
+      expect(await repository.getVariantsByWork('old'), shouldRetain ? hasLength(scenario == '新增文件' ? 2 : 1) : isEmpty);
+      expect((await repository.getPlaybacksByWork('old')).single.positionSeconds, 81);
       if (scenario == '新作品已移除') {
         expect(await repository.findWorkById('new'), isNull);
         return;

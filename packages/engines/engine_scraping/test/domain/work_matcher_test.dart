@@ -21,12 +21,7 @@ void main() {
           year: 2023,
           aliases: ['葬送的芙莉莲'],
         ),
-        TmdbWorkDetail(
-          tmdbId: 999999,
-          mediaType: TmdbMediaType.tv,
-          title: '无关动画',
-          year: 2020,
-        ),
+        TmdbWorkDetail(tmdbId: 999999, mediaType: TmdbMediaType.tv, title: '无关动画', year: 2020),
       ];
 
       final decision = WorkMatcher.evaluate(folder, candidates);
@@ -64,10 +59,7 @@ void main() {
 
       final decision = WorkMatcher.evaluate(folder, candidates);
       expect(decision.best?.detail.tmdbId, 220002);
-      expect(
-        decision.topCandidates.first.score,
-        greaterThan(decision.topCandidates.last.score),
-      );
+      expect(decision.topCandidates.first.score, greaterThan(decision.topCandidates.last.score));
     });
 
     test('DirectoryGrouper 正确提取文件夹 [tmdbid=xxx] 与 NFO 显式 ID', () {
@@ -75,8 +67,7 @@ void main() {
         sourceId: 'src-1',
         files: const [
           ScannedFileInput(
-            relativePath:
-                'Frieren [tmdbid=209867]/Season 1/[VCB-Studio] Frieren [01].mkv',
+            relativePath: 'Frieren [tmdbid=209867]/Season 1/[VCB-Studio] Frieren [01].mkv',
             fileName: '[VCB-Studio] Frieren [01].mkv',
             fileSize: 1024,
             assetKind: AssetKind.video,
@@ -88,9 +79,7 @@ void main() {
             assetKind: AssetKind.video,
           ),
         ],
-        nfoByFolder: const {
-          'Demo Show': '<tvshow><tmdbid>123456</tmdbid></tvshow>',
-        },
+        nfoByFolder: const {'Demo Show': '<tvshow><tmdbid>123456</tmdbid></tvshow>'},
       );
 
       expect(groups, hasLength(2));

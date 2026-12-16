@@ -17,12 +17,7 @@ abstract final class DetailManualEdits {
       before.episodeNumberEnd == now.episodeNumberEnd;
 
   /// 只核对用户依赖的身份和字段，未编辑的图片与评分从最新作品保留。
-  static void checkWork(
-    Work? before,
-    Work now, {
-    bool metadata = false,
-    bool series = false,
-  }) {
+  static void checkWork(Work? before, Work now, {bool metadata = false, bool series = false}) {
     if (before == null ||
         before.id != now.id ||
         before.tmdbId != now.tmdbId ||
@@ -52,59 +47,35 @@ abstract final class DetailManualEdits {
     final episodes = await repository.getEpisodesByWork(workId);
     final byId = {for (final ep in episodes) ep.id: ep};
     final variants = {
-      for (final v in await repository.getVariantsByIds([
-        for (final edit in mappings) edit.variantId,
-      ]))
-        v.id: v,
+      for (final v in await repository.getVariantsByIds([for (final edit in mappings) edit.variantId])) v.id: v,
     };
     final reserved = byId.keys.toSet();
     final byNumber = <String, List<Episode>>{};
-    String keyOf(
-      EpisodeCategory category,
-      int season,
-      int? number,
-      int? end,
-      ExtraKind? kind,
-    ) {
+    String keyOf(EpisodeCategory category, int season, int? number, int? end, ExtraKind? kind) {
       final suffix = end == null ? '' : '-$end';
-      final extra = category == EpisodeCategory.extra
-          ? (kind ?? ExtraKind.sp).name
-          : '';
+      final extra = category == EpisodeCategory.extra ? (kind ?? ExtraKind.sp).name : '';
       return '${category.name}:$season:$number$suffix:$extra';
     }
 
-    String identity(Episode ep) => keyOf(
-      ep.category,
-      ep.seasonNumber,
-      ep.episodeNumber,
-      ep.episodeNumberEnd,
-      ep.extraType,
-    );
+    String identity(Episode ep) =>
+        keyOf(ep.category, ep.seasonNumber, ep.episodeNumber, ep.episodeNumberEnd, ep.extraType);
     for (final ep in episodes) {
       (byNumber[identity(ep)] ??= []).add(ep);
     }
-    final hasSeasonZero = episodes.any(
-      (ep) => ep.category == EpisodeCategory.main && ep.seasonNumber == 0,
-    );
+    final hasSeasonZero = episodes.any((ep) => ep.category == EpisodeCategory.main && ep.seasonNumber == 0);
     final seen = <String>{};
     final newEpisodes = <String, Episode>{};
     var anyLocked = false;
     for (final edit in mappings) {
       if (!seen.add(edit.variantId)) throw StateError('同一文件不能同时设置多个分集映射');
       final variant = variants[edit.variantId];
-      if (variant == null ||
-          variant.assetKind != AssetKind.video ||
-          variant.workId != workId) {
+      if (variant == null || variant.assetKind != AssetKind.video || variant.workId != workId) {
         throw StateError('视频文件已删除或移至其他作品，请重新打开编辑窗口');
       }
       final previous = byId[variant.episodeId];
       if (expected != null &&
           (!variant.hasSameScanIdentity(expected.variants[variant.id]) ||
-              (variant.episodeId != null &&
-                  !sameMapping(
-                    expected.episodes[variant.episodeId],
-                    previous,
-                  )))) {
+              (variant.episodeId != null && !sameMapping(expected.episodes[variant.episodeId], previous)))) {
         throw StateError('原视频文件或对应分集已更改，请重新打开编辑窗口');
       }
       final extra = edit.category == EpisodeCategory.extra;
@@ -167,16 +138,11 @@ abstract final class DetailManualEdits {
       final locked = edit.lockMapping || changed || variant.mappingLocked;
       anyLocked |= locked;
       if (changed || locked != variant.mappingLocked) {
-        plan.assign(
-          variant,
-          variant.copyWith(episodeId: target.id, mappingLocked: locked),
-        );
+        plan.assign(variant, variant.copyWith(episodeId: target.id, mappingLocked: locked));
       }
     }
     if (newEpisodes.isNotEmpty) {
-      if ((await repository.getEpisodesByIds(
-        newEpisodes.keys.toList(),
-      )).isNotEmpty) {
+      if ((await repository.getEpisodesByIds(newEpisodes.keys.toList())).isNotEmpty) {
         throw StateError('目标分集编号已被占用，请重新核对映射');
       }
       plan.episodes.addAll(newEpisodes);

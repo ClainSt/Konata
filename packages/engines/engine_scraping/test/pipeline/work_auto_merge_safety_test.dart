@@ -7,31 +7,20 @@ class _MergePhotos implements WorkArtworkStoragePort {
   _MergePhotos(this.onMerge);
   final Future<void> Function(String) onMerge;
   @override
-  Future<void> mergeWorkPhotos({
-    required String sourceWorkId,
-    required String targetWorkId,
-    String? targetTitle,
-  }) => onMerge(sourceWorkId);
+  Future<void> mergeWorkPhotos({required String sourceWorkId, required String targetWorkId, String? targetTitle}) =>
+      onMerge(sourceWorkId);
   @override
-  Future<void> renameWorkFolderIfNeeded(String workId, String newTitle) =>
-      throw UnsupportedError('不应改名');
+  Future<void> renameWorkFolderIfNeeded(String workId, String newTitle) => throw UnsupportedError('不应改名');
   @override
-  Future<void> deleteWorkPhotos(String workId) =>
-      throw UnsupportedError('不应清理图片');
+  Future<void> deleteWorkPhotos(String workId) => throw UnsupportedError('不应清理图片');
   @override
-  Future<bool> deleteManagedStill(String workId, String path) =>
-      throw UnsupportedError('不应移除剧照');
+  Future<bool> deleteManagedStill(String workId, String path) => throw UnsupportedError('不应移除剧照');
 }
 
 void main() {
   late StorageScrapeRepository repo;
   late void Function() rejectHistory;
-  const source = MediaSource(
-    id: 's',
-    kind: MediaSourceKind.local,
-    label: '测试盘',
-    location: 'D:/readonly',
-  );
+  const source = MediaSource(id: 's', kind: MediaSourceKind.local, label: '测试盘', location: 'D:/readonly');
 
   Future<void> add(
     String id, {
@@ -54,9 +43,7 @@ void main() {
         seriesLocked: lock == '系列',
       ),
     );
-    final eid = occupied
-        ? ScrapeWorkPersister.deterministicId('$id::main::S1::E1')
-        : 'ep-$id';
+    final eid = occupied ? ScrapeWorkPersister.deterministicId('$id::main::S1::E1') : 'ep-$id';
     await repo.upsertEpisode(
       Episode(
         id: eid,
@@ -119,10 +106,7 @@ void main() {
     test('自动合并保留人工锁定的源作品 $lock', () async {
       await add('a', target: true);
       await add('b', lock: lock);
-      final outcome = await ReleaseGroupWorkMerger.mergeSameSourceIdentityWorks(
-        repository: repo,
-        sourceId: 's',
-      );
+      final outcome = await ReleaseGroupWorkMerger.mergeSameSourceIdentityWorks(repository: repo, sourceId: 's');
       expect(outcome.absorbedIds, isEmpty);
       expect(await repo.findWorkById('b'), isNotNull);
       expect((await repo.getVariantsByWork('b')).single.episodeId, 'ep-b');
@@ -134,16 +118,11 @@ void main() {
     await add('b', extra: true, copies: 2);
     await add('c', extra: true);
     await history('b');
-    final outcome = await ReleaseGroupWorkMerger.mergeSameSourceIdentityWorks(
-      repository: repo,
-      sourceId: 's',
-    );
+    final outcome = await ReleaseGroupWorkMerger.mergeSameSourceIdentityWorks(repository: repo, sourceId: 's');
     expect(outcome.absorbedIds, {'b', 'c'});
     final eps = await repo.getEpisodesByWork('a');
     expect(eps, hasLength(3));
-    final ids = {
-      for (final v in await repo.getVariantsByWork('a')) v.id: v.episodeId,
-    };
+    final ids = {for (final v in await repo.getVariantsByWork('a')) v.id: v.episodeId};
     expect(ids['v-b-1'], ids['v-b-2']);
     expect(ids.values.toSet(), hasLength(3));
     final record = (await repo.getPlaybacksByWork('a')).single;
@@ -154,15 +133,9 @@ void main() {
   test('自动归并不能用旧编号的主键覆盖已改号的分集', () async {
     await add('a', target: true, occupied: true);
     await add('b');
-    await ReleaseGroupWorkMerger.mergeSameSourceIdentityWorks(
-      repository: repo,
-      sourceId: 's',
-    );
+    await ReleaseGroupWorkMerger.mergeSameSourceIdentityWorks(repository: repo, sourceId: 's');
     final eps = await repo.getEpisodesByWork('a');
-    expect(
-      {for (final ep in eps) ep.episodeNumber: ep.title},
-      {1: '标题b', 7: '标题a'},
-    );
+    expect({for (final ep in eps) ep.episodeNumber: ep.title}, {1: '标题b', 7: '标题a'});
   });
 
   for (final fail in ['图片', '播放记录', '同时']) {
@@ -184,10 +157,7 @@ void main() {
       expect(result.absorbedIds, {'b', 'c'});
       expect(result.targets, {'b': 'a', 'c': 'a'});
       expect(result.followUpFailures, {
-        'b': {
-          if (fail != '图片') WorkMergeFollowUp.playbackHistory,
-          if (fail != '播放记录') WorkMergeFollowUp.photos,
-        },
+        'b': {if (fail != '图片') WorkMergeFollowUp.playbackHistory, if (fail != '播放记录') WorkMergeFollowUp.photos},
       });
       expect(result.warning, contains('1 部已合并'));
       expect(result.warning, isNot(contains('同名图片冲突')));
@@ -218,9 +188,7 @@ void main() {
             case '忽略目录':
               await repo.addIgnoredFolder('s', 'c');
             case '换源':
-              await repo.upsertMediaSource(
-                source.copyWith(location: 'D:/other'),
-              );
+              await repo.upsertMediaSource(source.copyWith(location: 'D:/other'));
             case '删除':
               repo.deleteWorkRelations('c', ignoreFolderOnRescan: false);
             case '重绑':
@@ -231,10 +199,7 @@ void main() {
       expect(result.skippedConflicts, {'c', if (edit == '换源') 'd'});
       expect(result.absorbedIds, {'b', if (edit != '换源') 'd'});
       expect((await repo.findVariantById('v-b-1'))?.workId, 'a');
-      expect(
-        (await repo.findVariantById('v-c-1'))?.workId,
-        edit == '删除' ? null : 'c',
-      );
+      expect((await repo.findVariantById('v-c-1'))?.workId, edit == '删除' ? null : 'c');
       if (edit == '换源') {
         expect((await repo.findVariantById('v-d-1'))?.workId, 'd');
       }

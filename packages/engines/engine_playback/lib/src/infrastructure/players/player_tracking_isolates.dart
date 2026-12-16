@@ -20,12 +20,7 @@ class PlayerTrackingIsolateHandle {
     required SendPort? Function() controlPortGetter,
   }) : this._raw(isolate, receivePort, subscription, controlPortGetter);
 
-  PlayerTrackingIsolateHandle._raw(
-    this._isolate,
-    this._receivePort,
-    this._subscription,
-    this._controlPortGetter,
-  );
+  PlayerTrackingIsolateHandle._raw(this._isolate, this._receivePort, this._subscription, this._controlPortGetter);
 
   final Isolate _isolate;
   final ReceivePort _receivePort;
@@ -52,21 +47,13 @@ class PlayerTrackingIsolateHandle {
 }
 
 /// 在独立后台 Isolate 中执行单次 MPV 命名管道属性查询（确保主线程零 Win32 FFI 阻塞）。
-Future<double?> queryMpvNumericInBackgroundIsolate(
-  String pipePath,
-  String property,
-) {
+Future<double?> queryMpvNumericInBackgroundIsolate(String pipePath, String property) {
   return Isolate.run(() => _queryMpvNumericInIsolate(pipePath, property));
 }
 
 /// 在独立后台 Isolate 中执行单次 PotPlayer Win32 窗口查询（确保主线程零阻塞）。
-Future<IsolatedPlaybackSnapshot?> queryPotPlayerInBackgroundIsolate(
-  int processId,
-) {
-  return Isolate.run(
-    () =>
-        Future<IsolatedPlaybackSnapshot?>.value(_queryPotPlayerOnce(processId)),
-  );
+Future<IsolatedPlaybackSnapshot?> queryPotPlayerInBackgroundIsolate(int processId) {
+  return Isolate.run(() => Future<IsolatedPlaybackSnapshot?>.value(_queryPotPlayerOnce(processId)));
 }
 
 /// 在后台 Isolate 检查系统中是否仍有存活的 PotPlayer 主窗口（用于单实例转发模式存活接管）。
@@ -172,9 +159,7 @@ Future<void> _mpvPipeIsolateMain(List<Object> args) async {
     if (stopped) {
       break;
     }
-    final dur = pos != null
-        ? await _queryMpvNumericInIsolate(pipePath, 'duration')
-        : null;
+    final dur = pos != null ? await _queryMpvNumericInIsolate(pipePath, 'duration') : null;
     if (pos != null && dur != null) {
       final posSec = pos.round().clamp(0, 86400 * 10);
       final durSec = dur.round().clamp(0, 86400 * 10);
@@ -210,10 +195,7 @@ Future<void> _potPlayerIsolateMain(List<Object> args) async {
   });
 
   while (!stopped) {
-    final result = _queryPotPlayerDetailed(
-      processId,
-      enforceSeekSeconds: enforcedInitialSeek ? 0 : startSeconds,
-    );
+    final result = _queryPotPlayerDetailed(processId, enforceSeekSeconds: enforcedInitialSeek ? 0 : startSeconds);
     if (result.windowExists) {
       hadWindowOnce = true;
       missingWindowStreak = 0;
@@ -241,8 +223,10 @@ Future<void> _potPlayerIsolateMain(List<Object> args) async {
   controlPort.close();
 }
 
-({IsolatedPlaybackSnapshot? snapshot, bool windowExists, bool didEnforceSeek})
-_queryPotPlayerDetailed(int processId, {int enforceSeekSeconds = 0}) {
+({IsolatedPlaybackSnapshot? snapshot, bool windowExists, bool didEnforceSeek}) _queryPotPlayerDetailed(
+  int processId, {
+  int enforceSeekSeconds = 0,
+}) {
   const wmUser = 0x0400;
   const potGetTotalTime = 0x5002;
   const potGetCurrentTime = 0x5004;
@@ -274,9 +258,7 @@ _queryPotPlayerDetailed(int processId, {int enforceSeekSeconds = 0}) {
 
     var didSeek = false;
     final targetMs = enforceSeekSeconds * 1000;
-    if (enforceSeekSeconds > 5 &&
-        totalMs > targetMs + 2000 &&
-        currentMs < 2500) {
+    if (enforceSeekSeconds > 5 && totalMs > targetMs + 2000 && currentMs < 2500) {
       bindings.sendMessageW(hwnd, wmUser, potSetCurrentTime, targetMs);
       currentMs = targetMs;
       didSeek = true;
@@ -284,11 +266,7 @@ _queryPotPlayerDetailed(int processId, {int enforceSeekSeconds = 0}) {
 
     final durSec = (totalMs / 1000).round().clamp(1, 86400 * 10);
     final posSec = (currentMs / 1000).round().clamp(0, durSec);
-    return (
-      snapshot: (positionSeconds: posSec, durationSeconds: durSec),
-      windowExists: true,
-      didEnforceSeek: didSeek,
-    );
+    return (snapshot: (positionSeconds: posSec, durationSeconds: durSec), windowExists: true, didEnforceSeek: didSeek);
   }
 
   return (snapshot: null, windowExists: anyValidWindow, didEnforceSeek: false);
@@ -308,10 +286,7 @@ Future<void> _interruptibleWait(int totalMs, bool Function() isStopped) async {
 }
 
 /// 在工作 Isolate 内部通过 Win32 Named Pipe 查询 MPV 单项浮点属性（`time-pos` / `duration`）。
-Future<double?> _queryMpvNumericInIsolate(
-  String pipePath,
-  String property,
-) async {
+Future<double?> _queryMpvNumericInIsolate(String pipePath, String property) async {
   final bindings = Win32FfiBindings.instance;
   if (bindings == null) {
     return null;
@@ -342,13 +317,7 @@ Future<double?> _queryMpvNumericInIsolate(
     final writtenPtr = calloc<Uint32>();
     try {
       writeBuf.asTypedList(cmdBytes.length).setAll(0, cmdBytes);
-      final okWrite = bindings.writeFile(
-        handle,
-        writeBuf,
-        cmdBytes.length,
-        writtenPtr,
-        nullptr,
-      );
+      final okWrite = bindings.writeFile(handle, writeBuf, cmdBytes.length, writtenPtr, nullptr);
       if (okWrite == 0) {
         return null;
       }
@@ -361,14 +330,7 @@ Future<double?> _queryMpvNumericInIsolate(
     var available = 0;
     try {
       for (var i = 0; i < 8; i++) {
-        final okPeek = bindings.peekNamedPipe(
-          handle,
-          nullptr,
-          0,
-          nullptr,
-          availPtr,
-          nullptr,
-        );
+        final okPeek = bindings.peekNamedPipe(handle, nullptr, 0, nullptr, availPtr, nullptr);
         if (okPeek == 0) {
           return null;
         }
@@ -389,20 +351,11 @@ Future<double?> _queryMpvNumericInIsolate(
     final readBuf = calloc<Uint8>(cap);
     final readCountPtr = calloc<Uint32>();
     try {
-      final okRead = bindings.readFile(
-        handle,
-        readBuf,
-        cap,
-        readCountPtr,
-        nullptr,
-      );
+      final okRead = bindings.readFile(handle, readBuf, cap, readCountPtr, nullptr);
       if (okRead == 0 || readCountPtr.value <= 0) {
         return null;
       }
-      final text = utf8.decode(
-        readBuf.asTypedList(readCountPtr.value),
-        allowMalformed: true,
-      );
+      final text = utf8.decode(readBuf.asTypedList(readCountPtr.value), allowMalformed: true);
       for (final line in LineSplitter.split(text)) {
         if (line.trim().isEmpty) {
           continue;

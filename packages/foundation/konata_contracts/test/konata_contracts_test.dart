@@ -20,8 +20,7 @@ final class _FakeSyncTx implements SyncTransactionContext {
 }
 
 /// 测试用切片贡献者，校验导出、纯函数合并预览与事务落地契约。
-final class _FakeSliceContributor
-    implements SyncSliceContributor<List<String>> {
+final class _FakeSliceContributor implements SyncSliceContributor<List<String>> {
   @override
   String get sliceId => 'test_slice';
 
@@ -45,16 +44,9 @@ final class _FakeSliceContributor
   }
 
   @override
-  SyncMergePlan<List<String>> planMerge({
-    required SyncSlicePayload local,
-    required SyncSlicePayload remote,
-  }) {
-    final localItems = (local.data['items'] as List<Object?>? ?? const [])
-        .cast<String>()
-        .toSet();
-    final remoteItems = (remote.data['items'] as List<Object?>? ?? const [])
-        .cast<String>()
-        .toSet();
+  SyncMergePlan<List<String>> planMerge({required SyncSlicePayload local, required SyncSlicePayload remote}) {
+    final localItems = (local.data['items'] as List<Object?>? ?? const []).cast<String>().toSet();
+    final remoteItems = (remote.data['items'] as List<Object?>? ?? const []).cast<String>().toSet();
     final toInsert = remoteItems.difference(localItems).toList()..sort();
     return SyncMergePlan<List<String>>(
       sliceId: sliceId,
@@ -68,10 +60,7 @@ final class _FakeSliceContributor
   }
 
   @override
-  SyncApplyCompletion applyMergePlan(
-    SyncTransactionContext tx,
-    SyncMergePlan<List<String>> plan,
-  ) {
+  SyncApplyCompletion applyMergePlan(SyncTransactionContext tx, SyncMergePlan<List<String>> plan) {
     final target = tx.rawHandleFor('user_state') as List<String>?;
     target?.addAll(plan.planData);
     return SyncApplyCompletion.completed;
@@ -91,9 +80,7 @@ final class _FakeTrackerProvider implements ProgressTrackerProvider {
 
   @override
   Future<TrackerSyncResult> pushProgress(TrackerProgressPayload payload) async {
-    return TrackerSyncResult.succeeded(
-      remoteSummary: '${payload.trackerId}:${payload.externalSubjectId}',
-    );
+    return TrackerSyncResult.succeeded(remoteSummary: '${payload.trackerId}:${payload.externalSubjectId}');
   }
 }
 
@@ -133,9 +120,7 @@ void main() {
     });
 
     test('本机自定义图片仅本地保留路径，同步载荷返回 null 绝不泄漏本机路径', () {
-      const ref = ArtworkRef.localCustom(
-        localPath: r'D:\Anime-Projects\Konata\photos\custom.png',
-      );
+      const ref = ArtworkRef.localCustom(localPath: r'D:\Anime-Projects\Konata\photos\custom.png');
 
       expect(ref.locked, isTrue);
       expect(ref.toSyncJson(), isNull);
@@ -147,18 +132,8 @@ void main() {
 
     test('非法 JSON 还原安全返回 null', () {
       expect(ArtworkRef.tryFromJson(null), isNull);
-      expect(
-        ArtworkRef.tryFromJson(<String, Object?>{'kind': 'unknown'}),
-        isNull,
-      );
-      expect(
-        ArtworkRef.tryFromJson(<String, Object?>{
-          'kind': 'remote',
-          'source': 'invalid',
-          'uri': '/a.jpg',
-        }),
-        isNull,
-      );
+      expect(ArtworkRef.tryFromJson(<String, Object?>{'kind': 'unknown'}), isNull);
+      expect(ArtworkRef.tryFromJson(<String, Object?>{'kind': 'remote', 'source': 'invalid', 'uri': '/a.jpg'}), isNull);
     });
   });
 
@@ -167,21 +142,12 @@ void main() {
       expect(KonataLaneConfig.resolveLane(''), '');
       expect(KonataLaneConfig.resolveLane('main'), '');
       expect(KonataLaneConfig.isolatedDirectoryName('main'), isNull);
-      expect(
-        KonataLaneConfig.resolveDesktopWindowTitle(rawOverride: ''),
-        'Konata',
-      );
+      expect(KonataLaneConfig.resolveDesktopWindowTitle(rawOverride: ''), 'Konata');
 
       expect(KonataLaneConfig.resolveLane('Next_1'), 'next_1');
       expect(KonataLaneConfig.isolatedDirectoryName('next'), 'Konata_next');
-      expect(
-        KonataLaneConfig.resolveDesktopWindowTitle(rawOverride: 'next'),
-        'Konata [NEXT]',
-      );
-      expect(
-        KonataLaneConfig.resolveAndroidLauncherLabel(rawOverride: 'maint'),
-        'Konata (MAINT)',
-      );
+      expect(KonataLaneConfig.resolveDesktopWindowTitle(rawOverride: 'next'), 'Konata [NEXT]');
+      expect(KonataLaneConfig.resolveAndroidLauncherLabel(rawOverride: 'maint'), 'Konata (MAINT)');
       expect(() => KonataLaneConfig.resolveLane('1bad'), throwsArgumentError);
     });
   });
@@ -192,20 +158,8 @@ void main() {
       final workEvents = <LibraryWorkChangedEvent>[];
       final sub = bus.on<LibraryWorkChangedEvent>().listen(workEvents.add);
 
-      bus.publish(
-        MediaSourceChangedEvent(
-          sourceId: SourceId('src-1'),
-          reason: 'scanned',
-          occurredAtMs: 10,
-        ),
-      );
-      bus.publish(
-        LibraryWorkChangedEvent(
-          workId: WorkId('w-1'),
-          reason: 'scraped',
-          occurredAtMs: 20,
-        ),
-      );
+      bus.publish(MediaSourceChangedEvent(sourceId: SourceId('src-1'), reason: 'scanned', occurredAtMs: 10));
+      bus.publish(LibraryWorkChangedEvent(workId: WorkId('w-1'), reason: 'scraped', occurredAtMs: 20));
 
       await Future<void>.delayed(Duration.zero);
       expect(workEvents, hasLength(1));
@@ -214,13 +168,7 @@ void main() {
       await sub.cancel();
       await bus.dispose();
       // 释放后再次发布不得抛出异常。
-      bus.publish(
-        LibraryWorkChangedEvent(
-          workId: WorkId('w-2'),
-          reason: 'deleted',
-          occurredAtMs: 30,
-        ),
-      );
+      bus.publish(LibraryWorkChangedEvent(workId: WorkId('w-2'), reason: 'deleted', occurredAtMs: 30));
     });
   });
 
@@ -259,11 +207,7 @@ void main() {
           return {...?previous, 'show': values['legacy.show']};
         },
       );
-      final manifest = FeatureManifest(
-        id: 'demo',
-        displayName: '演示模块',
-        legacyPreferenceMigrations: [migration],
-      );
+      final manifest = FeatureManifest(id: 'demo', displayName: '演示模块', legacyPreferenceMigrations: [migration]);
       final registered = manifest.legacyPreferenceMigrations.single;
       expect(registered.namespace, 'demo.display');
       expect(registered.schemaVersion, 2);
@@ -271,22 +215,10 @@ void main() {
       expect(registered.section, LegacyPreferenceSection.flat);
       expect(registered.keys, {'legacy.show'});
       final previous = <String, Object?>{'futureField': 7};
-      expect(registered.migrate({'legacy.show': false}, previous, 1), {
-        'futureField': 7,
-        'show': false,
-      });
+      expect(registered.migrate({'legacy.show': false}, previous, 1), {'futureField': 7, 'show': false});
       expect(previous, {'futureField': 7});
-      expect(
-        () => registered.migrate({'legacy.show': 1}, null, null),
-        throwsFormatException,
-      );
-      expect(
-        const FeatureManifest(
-          id: 'other',
-          displayName: '其他模块',
-        ).legacyPreferenceMigrations,
-        isEmpty,
-      );
+      expect(() => registered.migrate({'legacy.show': 1}, null, null), throwsFormatException);
+      expect(const FeatureManifest(id: 'other', displayName: '其他模块').legacyPreferenceMigrations, isEmpty);
     });
 
     test('平台过滤与 SyncSliceContributor 合并契约运转正常', () async {
@@ -332,17 +264,8 @@ void main() {
       expect(desktopOnly.isSupportedOn(KonataPlatform.androidPhone), isFalse);
 
       final audioPanel = manifest.playerSidePanels.single;
-      expect(
-        audioPanel.isSupportedOn(
-          KonataPlatform.androidTablet,
-          PlayerMediaMode.audio,
-        ),
-        isTrue,
-      );
-      expect(
-        audioPanel.isSupportedOn(KonataPlatform.windows, PlayerMediaMode.video),
-        isFalse,
-      );
+      expect(audioPanel.isSupportedOn(KonataPlatform.androidTablet, PlayerMediaMode.audio), isTrue);
+      expect(audioPanel.isSupportedOn(KonataPlatform.windows, PlayerMediaMode.video), isFalse);
 
       final local = await slice.exportSlice(localDeviceId: 'dev-a');
       const remote = SyncSlicePayload(

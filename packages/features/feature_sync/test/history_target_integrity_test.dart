@@ -27,12 +27,7 @@ void _seed(
   final variant = VariantId('$key-file');
   final ep = EpisodeId(audio ? 'cd::${variant.value}' : '$key-ep');
   db.library.mediaSources.upsert(
-    const MediaSourceRecord(
-      id: source,
-      kind: MediaSourceKind.local,
-      location: 'D:/test',
-      label: '本机',
-    ),
+    const MediaSourceRecord(id: source, kind: MediaSourceKind.local, location: 'D:/test', label: '本机'),
   );
   db.library.works.upsert(
     WorkRecord(
@@ -45,9 +40,7 @@ void _seed(
     ),
   );
   if (!audio) {
-    db.library.episodes.upsert(
-      EpisodeRecord(id: ep, workId: work, seasonNumber: 1, episodeNumber: 1),
-    );
+    db.library.episodes.upsert(EpisodeRecord(id: ep, workId: work, seasonNumber: 1, episodeNumber: 1));
   }
   for (final secondary in [false, if (alternate) true]) {
     final name = audio ? '曲目.flac' : '第 1 集.mkv';
@@ -83,12 +76,7 @@ void _seed(
   }
 }
 
-void _addSecondRecording(
-  KonataDatabaseBundle db,
-  String key, {
-  required bool audio,
-  bool watched = true,
-}) {
+void _addSecondRecording(KonataDatabaseBundle db, String key, {required bool audio, bool watched = true}) {
   final id = VariantId('$key-second');
   final ep = EpisodeId(audio ? 'cd::${id.value}' : '$key-op');
   final work = WorkId(key);
@@ -147,26 +135,16 @@ void main() {
     await target.close();
   });
 
-  Future<void> restore({
-    bool includeLibrary = false,
-    bool overwrite = false,
-  }) async {
-    final bytes = await _service(source).exportArchiveBytes(
-      sliceIds: {
-        if (includeLibrary) LibraryCatalogSyncSlice.id,
-        PlaybackHistorySyncSlice.id,
-      },
-    );
-    await _service(target).restoreFromArchiveBytes(
-      bytes,
-      mode: overwrite
-          ? KonataRestoreMode.overwrite
-          : KonataRestoreMode.smartMerge,
-    );
+  Future<void> restore({bool includeLibrary = false, bool overwrite = false}) async {
+    final bytes = await _service(
+      source,
+    ).exportArchiveBytes(sliceIds: {if (includeLibrary) LibraryCatalogSyncSlice.id, PlaybackHistorySyncSlice.id});
+    await _service(
+      target,
+    ).restoreFromArchiveBytes(bytes, mode: overwrite ? KonataRestoreMode.overwrite : KonataRestoreMode.smartMerge);
   }
 
-  List<PlaybackRecordEntity> rows() =>
-      target.userState.playbackRecords.listRecent(limit: 20);
+  List<PlaybackRecordEntity> rows() => target.userState.playbackRecords.listRecent(limit: 20);
 
   for (final audio in [false, true]) {
     for (final overwrite in [false, true]) {
@@ -220,17 +198,10 @@ void main() {
       addTearDown(third.close);
       _seed(third, 'local', audio: audio);
       _addSecondRecording(third, 'local', audio: audio, watched: false);
-      final bytes = await _service(
-        target,
-      ).exportArchiveBytes(sliceIds: {PlaybackHistorySyncSlice.id});
-      await _service(
-        third,
-      ).restoreFromArchiveBytes(bytes, mode: KonataRestoreMode.smartMerge);
+      final bytes = await _service(target).exportArchiveBytes(sliceIds: {PlaybackHistorySyncSlice.id});
+      await _service(third).restoreFromArchiveBytes(bytes, mode: KonataRestoreMode.smartMerge);
       final items = third.userState.playbackRecords.listRecent(limit: 4);
-      expect(
-        {for (final r in items) r.variantId.value: r.positionSeconds},
-        {'local-file': 20, 'local-second': 39},
-      );
+      expect({for (final r in items) r.variantId.value: r.positionSeconds}, {'local-file': 20, 'local-second': 39});
     });
   }
 
@@ -240,8 +211,7 @@ void main() {
       _addSecondRecording(target, 'original', audio: audio, watched: !audio);
       final slice = PlaybackHistorySyncSlice(databases: target);
       final local = await slice.exportSlice(localDeviceId: 'target');
-      final row =
-          (local.data['records'] as List).single as Map<String, Object?>;
+      final row = (local.data['records'] as List).single as Map<String, Object?>;
       final key = row['playbackKey'] as String;
       expect(key, contains(audio ? '::album=' : '::extra='));
       expect(row.toString(), isNot(contains('original/B/')));
@@ -267,10 +237,7 @@ void main() {
       expect(plan.skippedCount, 1);
       final reversed = slice.planMerge(local: remote, remote: local);
       expect(reversed.updateCount, 1);
-      expect(
-        reversed.planData.recordsToUpsert.single.positionSeconds,
-        audio ? 40 : 39,
-      );
+      expect(reversed.planData.recordsToUpsert.single.positionSeconds, audio ? 40 : 39);
     });
   }
 
@@ -299,9 +266,7 @@ void main() {
         ],
       },
     );
-    final local = await PlaybackHistorySyncSlice(
-      databases: target,
-    ).exportSlice(localDeviceId: 'target');
+    final local = await PlaybackHistorySyncSlice(databases: target).exportSlice(localDeviceId: 'target');
     final plan = slice.planMerge(local: local, remote: remote);
     final item = plan.planData.recordsToUpsert.single;
     expect(item.workId, 'original');
@@ -314,26 +279,15 @@ void main() {
     _seed(source, 'foreign', audio: true);
     _addSecondRecording(source, 'foreign', audio: true);
     await restore();
-    final local = rows().singleWhere(
-      (r) => r.variantId == VariantId('local-file'),
-    );
+    final local = rows().singleWhere((r) => r.variantId == VariantId('local-file'));
     expect(local.positionSeconds, 61);
-    expect(
-      rows().map((r) => r.variantId),
-      contains(VariantId('foreign-second')),
-    );
+    expect(rows().map((r) => r.variantId), contains(VariantId('foreign-second')));
   });
 
   for (final conflict in ['季号', '番组编号', '同年同名']) {
     test('匹配历史不能把断点串到另一部作品，冲突字段 $conflict', () async {
       final bangumi = conflict == '番组编号';
-      _seed(
-        source,
-        'original',
-        series: bangumi ? null : 81,
-        bangumiId: bangumi ? 101 : null,
-        watched: true,
-      );
+      _seed(source, 'original', series: bangumi ? null : 81, bangumiId: bangumi ? 101 : null, watched: true);
       _seed(
         target,
         'other',
@@ -345,12 +299,7 @@ void main() {
         season: conflict == '季号' ? 2 : 1,
         bangumiId: bangumi ? 102 : null,
       );
-      _seed(
-        target,
-        'correct',
-        series: bangumi ? null : 81,
-        bangumiId: bangumi ? 101 : null,
-      );
+      _seed(target, 'correct', series: bangumi ? null : 81, bangumiId: bangumi ? 101 : null);
       await restore();
       expect(rows().map((r) => r.workId), [WorkId('correct')]);
       expect(rows().single.variantId, VariantId('correct-file'));
@@ -362,10 +311,7 @@ void main() {
     _seed(target, 'copy1');
     _seed(target, 'copy2');
     await restore();
-    expect(
-      rows().map((r) => r.workId),
-      unorderedEquals([WorkId('copy1'), WorkId('copy2')]),
-    );
+    expect(rows().map((r) => r.workId), unorderedEquals([WorkId('copy1'), WorkId('copy2')]));
     for (final row in rows()) {
       expect(row.variantId.value, '${row.workId.value}-file');
       expect(row.episodeId.value, '${row.workId.value}-ep');
@@ -377,10 +323,7 @@ void main() {
     _seed(target, 'other', series: 9, watched: true, recordId: 'shared');
     await restore();
     await restore();
-    expect(
-      rows().map((r) => r.workId),
-      unorderedEquals([WorkId('other'), WorkId('original')]),
-    );
+    expect(rows().map((r) => r.workId), unorderedEquals([WorkId('other'), WorkId('original')]));
     expect(rows().firstWhere((r) => r.id == 'shared').workId, WorkId('other'));
   });
 
@@ -389,19 +332,14 @@ void main() {
     _seed(target, 'other', series: 9, watched: true, recordId: 'shared');
     _seed(target, 'correct');
     await restore();
-    expect(
-      rows().map((r) => r.workId),
-      unorderedEquals([WorkId('other'), WorkId('correct')]),
-    );
+    expect(rows().map((r) => r.workId), unorderedEquals([WorkId('other'), WorkId('correct')]));
     expect(rows().firstWhere((r) => r.id == 'shared').workId, WorkId('other'));
   });
 
   test('只恢复历史后再导出仍然是音频，不能因未挂载母轨而变成正片', () async {
     _seed(source, 'song', audio: true, watched: true);
     await restore();
-    final snapshot = await PlaybackHistorySyncSlice(
-      databases: target,
-    ).exportSlice(localDeviceId: 'other');
+    final snapshot = await PlaybackHistorySyncSlice(databases: target).exportSlice(localDeviceId: 'other');
     final row = (snapshot.data['records'] as List).single as Map;
     expect(row['isAudio'], isTrue);
     expect(row['playbackKey'], contains('::audio::'));
@@ -422,21 +360,13 @@ void main() {
       _seed(source, 'original', bangumiId: 112, watched: true);
       await restore();
       await restore();
-      expect(
-        {for (final r in rows()) r.workId.value: r.positionSeconds},
-        {'other': 40, 'correct': 20},
-      );
+      expect({for (final r in rows()) r.workId.value: r.positionSeconds}, {'other': 40, 'correct': 20});
     });
   }
 
   for (final changed in ['季号', '番组编号']) {
     test('仅一个外部编号相同而 $changed 冲突时不合并作品卡片', () async {
-      _seed(
-        target,
-        'other',
-        season: changed == '季号' ? 2 : 1,
-        bangumiId: changed == '番组编号' ? 111 : 112,
-      );
+      _seed(target, 'other', season: changed == '季号' ? 2 : 1, bangumiId: changed == '番组编号' ? 111 : 112);
       _seed(source, 'original', bangumiId: 112, watched: true);
       await restore(includeLibrary: true);
       expect(target.library.works.listVisible(), hasLength(2));

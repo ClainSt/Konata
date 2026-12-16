@@ -88,10 +88,7 @@ abstract final class WorkWallEligibility {
   }
 
   /// 判断无 TMDB 且无 Bangumi 主匹配的条目，凭 Fanart.tv 封面或本地目录封面是否具备独立上墙资格。
-  static bool shouldPromoteCoverFallback({
-    required GroupedWorkFolder folder,
-    required String? coverPath,
-  }) {
+  static bool shouldPromoteCoverFallback({required GroupedWorkFolder folder, required String? coverPath}) {
     final cleanCover = coverPath?.trim() ?? '';
     if (cleanCover.isEmpty) return false;
     return hasMainPlayableContent(folder);
@@ -111,10 +108,8 @@ abstract final class WorkWallEligibility {
   static bool isTmdbPosterSuboptimal({
     required String? selectedPosterPath,
     required List<TmdbArtworkImage> candidatePosters,
-  }) => ArtworkRanker.isTmdbPosterSuboptimal(
-    selectedPosterPath: selectedPosterPath,
-    candidatePosters: candidatePosters,
-  );
+  }) =>
+      ArtworkRanker.isTmdbPosterSuboptimal(selectedPosterPath: selectedPosterPath, candidatePosters: candidatePosters);
 
   /// 计算作品在海报墙上的跨来源去重身份键（仅用于识别“不同来源存在相同作品卡片”，绝不用于合并跨源记录）。
   static String buildCrossSourceIdentityKey(Work work) {
@@ -130,9 +125,7 @@ abstract final class WorkWallEligibility {
       return 'tvdb:${work.tvdbId}:s${work.matchedSeason ?? 0}';
     }
     final normTitle = DirectoryAnalyzer.normalize(work.title);
-    final keyTitle = normTitle.isNotEmpty
-        ? normTitle
-        : work.title.trim().toLowerCase();
+    final keyTitle = normTitle.isNotEmpty ? normTitle : work.title.trim().toLowerCase();
     return 'title:$keyTitle:${work.year ?? 0}';
   }
 }

@@ -36,8 +36,7 @@ final class IgnoredSourcePaths {
 
   bool get isEmpty => _paths.isEmpty;
   List<String> get sortedKeys => _paths.toList()..sort();
-  static String normalize(String path) =>
-      path.trim().replaceAll(_slashes, '/').replaceAll(_edges, '');
+  static String normalize(String path) => path.trim().replaceAll(_slashes, '/').replaceAll(_edges, '');
   String _key(String path) => _keys.key(_source.id, normalize(path)).$2;
 
   bool contains(String path) {
@@ -53,11 +52,7 @@ final class IgnoredSourcePaths {
   }
 
   /// 独占目录仍按目录忽略。源根目录和存在同级或下级其他作品时，按实际移走的文件忽略。
-  static Iterable<String> forRemoval(
-    MediaSource source,
-    Iterable<String> moving,
-    Iterable<String> remaining,
-  ) {
+  static Iterable<String> forRemoval(MediaSource source, Iterable<String> moving, Iterable<String> remaining) {
     final selected = IgnoredSourcePaths(source, const []);
     final paths = <String, String>{};
     final parents = <String>{};
@@ -83,10 +78,7 @@ final class IgnoredSourcePaths {
     for (final item in paths.entries) {
       final end = item.key.lastIndexOf('/');
       if (end > 0 && parents.contains(item.key.substring(0, end))) {
-        ignored[item.key.substring(0, end)] = item.value.substring(
-          0,
-          item.value.lastIndexOf('/'),
-        );
+        ignored[item.key.substring(0, end)] = item.value.substring(0, item.value.lastIndexOf('/'));
       } else {
         ignored[item.key] = item.value;
       }

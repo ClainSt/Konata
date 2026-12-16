@@ -24,10 +24,7 @@ class VideoHardwareSurface extends StatefulWidget {
   final Widget Function(BuildContext, int?)? textureBuilder;
   final double cornerRadius;
 
-  static bool hasUnderlay(
-    VideoPlaybackController controller,
-    VideoPlaybackState state,
-  ) {
+  static bool hasUnderlay(VideoPlaybackController controller, VideoPlaybackState state) {
     if (state.audioOnlyMode || state.isClosing || state.errorMessage != null) {
       return false;
     }
@@ -97,9 +94,7 @@ class _VideoHardwareSurfaceState extends State<VideoHardwareSurface> {
         : textureId != null && textureId >= 0
         ? Texture(textureId: textureId)
         : widget.fallback;
-    if (controller.env.platform != KonataPlatform.windows ||
-        textureId == null ||
-        textureId < 0) {
+    if (controller.env.platform != KonataPlatform.windows || textureId == null || textureId < 0) {
       _lastSize = null;
       _lastTextureId = null;
       return surface;
@@ -107,10 +102,7 @@ class _VideoHardwareSurfaceState extends State<VideoHardwareSurface> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final dpr = MediaQuery.devicePixelRatioOf(context);
-        final size = Size(
-          (constraints.maxWidth * dpr).roundToDouble(),
-          (constraints.maxHeight * dpr).roundToDouble(),
-        );
+        final size = Size((constraints.maxWidth * dpr).roundToDouble(), (constraints.maxHeight * dpr).roundToDouble());
         if (constraints.hasBoundedWidth &&
             constraints.hasBoundedHeight &&
             !size.isEmpty &&
@@ -125,12 +117,7 @@ class _VideoHardwareSurfaceState extends State<VideoHardwareSurface> {
                 _lastTextureId != textureId) {
               return;
             }
-            unawaited(
-              controller.resizeDesktopSurfaceTarget(
-                size.width.toInt(),
-                size.height.toInt(),
-              ),
-            );
+            unawaited(controller.resizeDesktopSurfaceTarget(size.width.toInt(), size.height.toInt()));
           });
         }
         return surface;

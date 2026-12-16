@@ -4,45 +4,29 @@ import 'dart:typed_data';
 import 'package:engine_playback/engine_playback.dart';
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:konata_contracts/konata_contracts.dart';
-import 'package:konata_design_system/konata_design_system.dart'
-    show KonataThumbnailByteLru;
+import 'package:konata_design_system/konata_design_system.dart' show KonataThumbnailByteLru;
 import 'package:konata_storage/konata_storage.dart';
 
 /// 详情轨道与完整列表共享的封面读取接口。
-typedef DetailCdCoverLoader =
-    Future<Uint8List?> Function(MediaVariant variant, MediaSource source);
+typedef DetailCdCoverLoader = Future<Uint8List?> Function(MediaVariant variant, MediaSource source);
 
 /// 按物理曲目去重，优先读取播放器缓存，远程探测按来源限流。
 class DetailCdArtworkService {
-  DetailCdArtworkService({
-    required this.databases,
-    required this.photosStorage,
-    required this.gatewayFactory,
-  });
+  DetailCdArtworkService({required this.databases, required this.photosStorage, required this.gatewayFactory});
 
   final KonataDatabaseBundle databases;
   final PhotosStorage photosStorage;
   final MediaSourceGatewayFactoryPort gatewayFactory;
   final _pending = <String, Future<Uint8List?>>{};
 
-  final _memory = KonataThumbnailByteLru(
-    maxEntries: 48,
-    maxBytesPerEntry: 8 * 1024 * 1024,
-  );
+  final _memory = KonataThumbnailByteLru(maxEntries: 48, maxBytesPerEntry: 8 * 1024 * 1024);
   final _missedUntil = <String, DateTime>{};
   final _reads = _CoverReads();
 
   /// 不允许过期页面快照读取已变更来源的缓存或发起新网关请求。
-  ({MediaVariantRecord variant, MediaSourceView source})? _current(
-    MediaVariant variant,
-    MediaSource source,
-  ) {
-    final record = databases.library.mediaVariants.findById(
-      VariantId.trusted(variant.id),
-    );
-    final sourceRecord = databases.library.mediaSources.findById(
-      SourceId.trusted(source.id),
-    );
+  ({MediaVariantRecord variant, MediaSourceView source})? _current(MediaVariant variant, MediaSource source) {
+    final record = databases.library.mediaVariants.findById(VariantId.trusted(variant.id));
+    final sourceRecord = databases.library.mediaSources.findById(SourceId.trusted(source.id));
     if (record == null ||
         sourceRecord == null ||
         record.sourceId.value != variant.sourceId ||
@@ -64,14 +48,8 @@ class DetailCdArtworkService {
   Future<Uint8List?> load(MediaVariant variant, MediaSource source) {
     final current = _current(variant, source);
     if (current == null) return Future.value(null);
-    final trackKey = CdArtworkCacheKeys.track(
-      source: current.source,
-      variant: current.variant,
-    );
-    final albumKey = CdArtworkCacheKeys.album(
-      source: current.source,
-      relativePath: current.variant.relativePath,
-    );
+    final trackKey = CdArtworkCacheKeys.track(source: current.source, variant: current.variant);
+    final albumKey = CdArtworkCacheKeys.album(source: current.source, relativePath: current.variant.relativePath);
 
     final albumId = (variant.workId, albumKey);
     final cached = _memory.get(trackKey);
@@ -82,9 +60,7 @@ class DetailCdArtworkService {
         _pending.remove(trackKey);
       }),
     );
-    return pending.then(
-      (bytes) => _current(variant, source) == null ? null : bytes,
-    );
+    return pending.then((bytes) => _current(variant, source) == null ? null : bytes);
   }
 
   Future<Uint8List?> _readDisk(String workId, String cacheKey) async {
@@ -101,12 +77,7 @@ class DetailCdArtworkService {
     return null;
   }
 
-  Future<Uint8List?> _load(
-    MediaVariant variant,
-    MediaSource source,
-    String trackKey,
-    (String, String) albumId,
-  ) async {
+  Future<Uint8List?> _load(MediaVariant variant, MediaSource source, String trackKey, (String, String) albumId) async {
     // 同目录不同曲目可能各有内嵌封面，目录命中不能抢在曲目专属缓存前面。
     final track = await _readDisk(variant.workId, trackKey);
     if (_current(variant, source) == null) return null;
@@ -114,8 +85,7 @@ class DetailCdArtworkService {
       _memory.put(trackKey, track);
       return track;
     }
-    final folder =
-        _memory.get(albumId) ?? await _readDisk(variant.workId, albumId.$2);
+    final folder = _memory.get(albumId) ?? await _readDisk(variant.workId, albumId.$2);
     if (_current(variant, source) == null) return null;
     if (folder != null) {
       _memory.put(albumId, folder);
@@ -143,9 +113,7 @@ class DetailCdArtworkService {
       }
       if (_current(variant, source) == null) return null;
       if (result == null || result.bytes.isEmpty) {
-        _missedUntil[trackKey] = DateTime.now().add(
-          const Duration(seconds: 30),
-        );
+        _missedUntil[trackKey] = DateTime.now().add(const Duration(seconds: 30));
         if (_missedUntil.length > 64) {
           _missedUntil.remove(_missedUntil.keys.first);
         }
@@ -170,22 +138,11 @@ class DetailCdArtworkService {
 
 /// 远程读取不能堵住磁盘命中。一个目录同一时间只探测一次，优先处理新进入视口的专辑。
 final class _CoverReads {
-  final _queue =
-      <
-        ({
-          MediaSource source,
-          (String, String) album,
-          Future<void> Function() start,
-        })
-      >[];
+  final _queue = <({MediaSource source, (String, String) album, Future<void> Function() start})>[];
   final _albums = <(String, String)>{};
   final _active = <String, int>{};
 
-  Future<Uint8List?> run(
-    MediaSource source,
-    (String, String) album,
-    Future<Uint8List?> Function() read,
-  ) {
+  Future<Uint8List?> run(MediaSource source, (String, String) album, Future<Uint8List?> Function() read) {
     final result = Completer<Uint8List?>();
     _queue.add((
       source: source,

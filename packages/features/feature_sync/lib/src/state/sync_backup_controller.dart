@@ -14,11 +14,7 @@ import 'webdav_sync_coordinator.dart';
 /// 供设置面板动态展示的切片元信息条目。
 final class SyncSliceInfo {
   /// 创建切片元信息条目。
-  const SyncSliceInfo({
-    required this.sliceId,
-    required this.displayName,
-    required this.schemaVersion,
-  });
+  const SyncSliceInfo({required this.sliceId, required this.displayName, required this.schemaVersion});
 
   /// 切片稳定唯一标识。
   final String sliceId;
@@ -149,12 +145,7 @@ final class SyncBackupState {
 
   /// 当前是否存在任意阻塞式后台操作。
   bool get isBusy =>
-      isExporting ||
-      isPreparingImport ||
-      isRestoring ||
-      isTestingWebDav ||
-      isSavingWebDav ||
-      isSyncingWebDav;
+      isExporting || isPreparingImport || isRestoring || isTestingWebDav || isSavingWebDav || isSyncingWebDav;
 
   /// 复制并修改指定状态字段。
   SyncBackupState copyWith({
@@ -195,29 +186,20 @@ final class SyncBackupState {
       deviceId: deviceId ?? this.deviceId,
       deviceName: deviceName ?? this.deviceName,
       availableSlices: availableSlices ?? this.availableSlices,
-      exportSelectedSliceIds:
-          exportSelectedSliceIds ?? this.exportSelectedSliceIds,
+      exportSelectedSliceIds: exportSelectedSliceIds ?? this.exportSelectedSliceIds,
       restoreMode: restoreMode ?? this.restoreMode,
       lastLocalBackupAtMs: lastLocalBackupAtMs ?? this.lastLocalBackupAtMs,
-      lastLocalBackupSummary:
-          lastLocalBackupSummary ?? this.lastLocalBackupSummary,
+      lastLocalBackupSummary: lastLocalBackupSummary ?? this.lastLocalBackupSummary,
       webDavConfig: webDavConfig ?? this.webDavConfig,
-      webDavConfigAvailable:
-          webDavConfigAvailable ?? this.webDavConfigAvailable,
-      webDavCredentialUnavailable:
-          webDavCredentialUnavailable ?? this.webDavCredentialUnavailable,
-      webDavConfigError: clearWebDavConfigError
-          ? null
-          : webDavConfigError ?? this.webDavConfigError,
+      webDavConfigAvailable: webDavConfigAvailable ?? this.webDavConfigAvailable,
+      webDavCredentialUnavailable: webDavCredentialUnavailable ?? this.webDavCredentialUnavailable,
+      webDavConfigError: clearWebDavConfigError ? null : webDavConfigError ?? this.webDavConfigError,
       lastWebDavSyncAtMs: lastWebDavSyncAtMs ?? this.lastWebDavSyncAtMs,
-      lastWebDavSyncSummary:
-          lastWebDavSyncSummary ?? this.lastWebDavSyncSummary,
+      lastWebDavSyncSummary: lastWebDavSyncSummary ?? this.lastWebDavSyncSummary,
       webDavTestSuccessMessage: clearWebDavTestSuccessMessage
           ? null
           : (webDavTestSuccessMessage ?? this.webDavTestSuccessMessage),
-      lastErrorMessage: clearLastErrorMessage
-          ? null
-          : (lastErrorMessage ?? this.lastErrorMessage),
+      lastErrorMessage: clearLastErrorMessage ? null : (lastErrorMessage ?? this.lastErrorMessage),
     );
   }
 }
@@ -264,11 +246,7 @@ final class SyncBackupController extends ChangeNotifier {
 
     final sliceInfos = <SyncSliceInfo>[
       for (final slice in _backupService.registeredSlices)
-        SyncSliceInfo(
-          sliceId: slice.sliceId,
-          displayName: slice.displayName,
-          schemaVersion: slice.schemaVersion,
-        ),
+        SyncSliceInfo(sliceId: slice.sliceId, displayName: slice.displayName, schemaVersion: slice.schemaVersion),
     ];
 
     final allSliceIds = <String>{for (final info in sliceInfos) info.sliceId};
@@ -283,19 +261,10 @@ final class SyncBackupController extends ChangeNotifier {
         deviceName: deviceName,
         availableSlices: List<SyncSliceInfo>.unmodifiable(sliceInfos),
         exportSelectedSliceIds: Set<String>.unmodifiable(selectedExport),
-        lastLocalBackupAtMs: int.tryParse(
-          _deviceStore.readMeta(SyncDeviceStore.metaKeyLocalBackupLastAtMs) ??
-              '',
-        ),
-        lastLocalBackupSummary: _deviceStore.readMeta(
-          SyncDeviceStore.metaKeyLocalBackupLastSummary,
-        ),
-        lastWebDavSyncAtMs: int.tryParse(
-          _deviceStore.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs) ?? '',
-        ),
-        lastWebDavSyncSummary: _deviceStore.readMeta(
-          SyncDeviceStore.metaKeyWebDavLastSummary,
-        ),
+        lastLocalBackupAtMs: int.tryParse(_deviceStore.readMeta(SyncDeviceStore.metaKeyLocalBackupLastAtMs) ?? ''),
+        lastLocalBackupSummary: _deviceStore.readMeta(SyncDeviceStore.metaKeyLocalBackupLastSummary),
+        lastWebDavSyncAtMs: int.tryParse(_deviceStore.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs) ?? ''),
+        lastWebDavSyncSummary: _deviceStore.readMeta(SyncDeviceStore.metaKeyWebDavLastSummary),
       ),
     );
 
@@ -306,11 +275,7 @@ final class SyncBackupController extends ChangeNotifier {
   Future<void> retryWebDavConfig() => _loadWebDavConfig();
 
   Future<void> _loadWebDavConfig({bool triggerStartupAutoSync = false}) async {
-    if (_disposed ||
-        _configLoadInFlight ||
-        !_state.isInitialized ||
-        _state.isBusy ||
-        _state.webDavConfigAvailable) {
+    if (_disposed || _configLoadInFlight || !_state.isInitialized || _state.isBusy || _state.webDavConfigAvailable) {
       return;
     }
     _configLoadInFlight = true;
@@ -331,10 +296,7 @@ final class SyncBackupController extends ChangeNotifier {
       );
       _reschedulePeriodicTimer();
       shouldSyncOnStartup =
-          triggerStartupAutoSync &&
-          config.enabled &&
-          config.autoSyncOnStartup &&
-          config.hasValidServerUrl;
+          triggerStartupAutoSync && config.enabled && config.autoSyncOnStartup && config.hasValidServerUrl;
     } catch (error) {
       _recordConfigReadFailure(error);
     } finally {
@@ -348,11 +310,8 @@ final class SyncBackupController extends ChangeNotifier {
   }
 
   void _recordConfigReadFailure(Object error) {
-    final credentialFailure =
-        error is WebDavCredentialReadException && error.revision != null;
-    _configRevision = error is WebDavCredentialReadException
-        ? error.revision
-        : null;
+    final credentialFailure = error is WebDavCredentialReadException && error.revision != null;
+    _configRevision = error is WebDavCredentialReadException ? error.revision : null;
     final message = switch (error) {
       WebDavCredentialReadException() => WebDavCredentialReadException.message,
       WebDavConfigSaveException() => error.message,
@@ -389,10 +348,7 @@ final class SyncBackupController extends ChangeNotifier {
   }
 
   /// 恢复当前已保存配置的密码，不使用未加载的表单默认值，也不主动发起同步。
-  Future<void> recoverWebDavPassword(
-    String password, {
-    required bool clearPassword,
-  }) async {
+  Future<void> recoverWebDavPassword(String password, {required bool clearPassword}) async {
     if (_disposed ||
         _configLoadInFlight ||
         _state.isBusy ||
@@ -401,16 +357,9 @@ final class SyncBackupController extends ChangeNotifier {
       throw const WebDavSyncException('当前没有可恢复的 WebDAV 密码，请重新读取配置');
     }
     _configLoadInFlight = true;
-    _setState(
-      _state.copyWith(
-        webDavCredentialUnavailable: false,
-        clearWebDavConfigError: true,
-      ),
-    );
+    _setState(_state.copyWith(webDavCredentialUnavailable: false, clearWebDavConfigError: true));
     try {
-      final deviceId = _state.deviceId.isEmpty
-          ? _deviceStore.getOrCreateDeviceId()
-          : _state.deviceId;
+      final deviceId = _state.deviceId.isEmpty ? _deviceStore.getOrCreateDeviceId() : _state.deviceId;
       final snapshot = await _configRepository.recoverPassword(
         password,
         clearPassword: clearPassword,
@@ -455,18 +404,12 @@ final class SyncBackupController extends ChangeNotifier {
     } else {
       next.remove(sliceId);
     }
-    _setState(
-      _state.copyWith(exportSelectedSliceIds: Set<String>.unmodifiable(next)),
-    );
+    _setState(_state.copyWith(exportSelectedSliceIds: Set<String>.unmodifiable(next)));
   }
 
   /// 批量设置本地导出切片勾选集合。
   void setExportSelectedSliceIds(Set<String> sliceIds) {
-    _setState(
-      _state.copyWith(
-        exportSelectedSliceIds: Set<String>.unmodifiable(sliceIds),
-      ),
-    );
+    _setState(_state.copyWith(exportSelectedSliceIds: Set<String>.unmodifiable(sliceIds)));
   }
 
   /// 更新本地恢复默认策略。
@@ -480,9 +423,7 @@ final class SyncBackupController extends ChangeNotifier {
     final targetIds = sliceIds ?? _state.exportSelectedSliceIds;
     _setState(_state.copyWith(isExporting: true, clearLastErrorMessage: true));
     try {
-      final bytes = await _backupService.exportArchiveBytes(
-        sliceIds: targetIds,
-      );
+      final bytes = await _backupService.exportArchiveBytes(sliceIds: targetIds);
       final now = DateTime.fromMillisecondsSinceEpoch(_nowMs());
       final suffix = _formatFileTimestamp(now);
       final savedPath = await _backupFilePort.saveFile(
@@ -496,22 +437,9 @@ final class SyncBackupController extends ChangeNotifier {
 
       final nowMsValue = _nowMs();
       final summary = '已导出 ${targetIds.length} 个切片（${p.basename(savedPath)}）';
-      _deviceStore.writeMeta(
-        SyncDeviceStore.metaKeyLocalBackupLastAtMs,
-        '$nowMsValue',
-        updatedAtMs: nowMsValue,
-      );
-      _deviceStore.writeMeta(
-        SyncDeviceStore.metaKeyLocalBackupLastSummary,
-        summary,
-        updatedAtMs: nowMsValue,
-      );
-      _setState(
-        _state.copyWith(
-          lastLocalBackupAtMs: nowMsValue,
-          lastLocalBackupSummary: summary,
-        ),
-      );
+      _deviceStore.writeMeta(SyncDeviceStore.metaKeyLocalBackupLastAtMs, '$nowMsValue', updatedAtMs: nowMsValue);
+      _deviceStore.writeMeta(SyncDeviceStore.metaKeyLocalBackupLastSummary, summary, updatedAtMs: nowMsValue);
+      _setState(_state.copyWith(lastLocalBackupAtMs: nowMsValue, lastLocalBackupSummary: summary));
       return savedPath;
     } catch (error) {
       _setState(_state.copyWith(lastErrorMessage: _toUserError(error)));
@@ -522,13 +450,9 @@ final class SyncBackupController extends ChangeNotifier {
   }
 
   /// 通过 `BackupFilePort.pickBackupFile` 选择 `.konata` 文件并执行干跑预览，取消选择返回 `null`。
-  Future<PickedBackupArchiveData?> pickAndPreviewBackup({
-    KonataRestoreMode? mode,
-  }) async {
+  Future<PickedBackupArchiveData?> pickAndPreviewBackup({KonataRestoreMode? mode}) async {
     _requireIdleOperation();
-    _setState(
-      _state.copyWith(isPreparingImport: true, clearLastErrorMessage: true),
-    );
+    _setState(_state.copyWith(isPreparingImport: true, clearLastErrorMessage: true));
     try {
       final selectedPath = await _backupFilePort.pickBackupFile(
         dialogTitle: '选择 Konata 备份文件',
@@ -539,10 +463,7 @@ final class SyncBackupController extends ChangeNotifier {
       }
       final bytes = await _readFileBytes(selectedPath);
       final effectiveMode = mode ?? _state.restoreMode;
-      final report = await _backupService.previewRestore(
-        bytes,
-        mode: effectiveMode,
-      );
+      final report = await _backupService.previewRestore(bytes, mode: effectiveMode);
       return PickedBackupArchiveData(
         fileName: p.basename(selectedPath),
         bytes: bytes,
@@ -564,21 +485,11 @@ final class SyncBackupController extends ChangeNotifier {
     KonataRestoreMode? mode,
   }) async {
     _requireIdleOperation();
-    _setState(
-      _state.copyWith(isPreparingImport: true, clearLastErrorMessage: true),
-    );
+    _setState(_state.copyWith(isPreparingImport: true, clearLastErrorMessage: true));
     try {
       final effectiveMode = mode ?? _state.restoreMode;
-      final report = await _backupService.previewRestore(
-        bytes,
-        mode: effectiveMode,
-      );
-      return PickedBackupArchiveData(
-        fileName: fileName,
-        bytes: bytes,
-        report: report,
-        mode: effectiveMode,
-      );
+      final report = await _backupService.previewRestore(bytes, mode: effectiveMode);
+      return PickedBackupArchiveData(fileName: fileName, bytes: bytes, report: report, mode: effectiveMode);
     } catch (error) {
       _setState(_state.copyWith(lastErrorMessage: _toUserError(error)));
       rethrow;
@@ -603,13 +514,8 @@ final class SyncBackupController extends ChangeNotifier {
       );
       _setState(
         _state.copyWith(
-          lastLocalBackupAtMs: int.tryParse(
-            _deviceStore.readMeta(SyncDeviceStore.metaKeyLocalBackupLastAtMs) ??
-                '',
-          ),
-          lastLocalBackupSummary: _deviceStore.readMeta(
-            SyncDeviceStore.metaKeyLocalBackupLastSummary,
-          ),
+          lastLocalBackupAtMs: int.tryParse(_deviceStore.readMeta(SyncDeviceStore.metaKeyLocalBackupLastAtMs) ?? ''),
+          lastLocalBackupSummary: _deviceStore.readMeta(SyncDeviceStore.metaKeyLocalBackupLastSummary),
         ),
       );
       return outcome;
@@ -641,28 +547,16 @@ final class SyncBackupController extends ChangeNotifier {
 
   // 立即同步携带草稿时已持有同步操作状态，复用同一发布路径。
   Future<void> _saveWebDavConfig(WebDavSyncConfig config) async {
-    final deviceId = _state.deviceId.isEmpty
-        ? _deviceStore.getOrCreateDeviceId()
-        : _state.deviceId;
+    final deviceId = _state.deviceId.isEmpty ? _deviceStore.getOrCreateDeviceId() : _state.deviceId;
     final WebDavConfigSnapshot saved;
     try {
-      saved = await _configRepository.save(
-        config,
-        sourceDeviceId: deviceId,
-        expectedRevision: _configRevision!,
-      );
+      saved = await _configRepository.save(config, sourceDeviceId: deviceId, expectedRevision: _configRevision!);
     } catch (error) {
       if (_state.webDavConfigAvailable &&
-          (error is WebDavCredentialReadException ||
-              (error is WebDavConfigSaveException && error.requiresReload))) {
+          (error is WebDavCredentialReadException || (error is WebDavConfigSaveException && error.requiresReload))) {
         _recordConfigReadFailure(error);
       } else if (_state.webDavConfigAvailable) {
-        _setState(
-          _state.copyWith(
-            clearWebDavTestSuccessMessage: true,
-            lastErrorMessage: _toUserError(error),
-          ),
-        );
+        _setState(_state.copyWith(clearWebDavTestSuccessMessage: true, lastErrorMessage: _toUserError(error)));
       }
       rethrow;
     }
@@ -691,13 +585,7 @@ final class SyncBackupController extends ChangeNotifier {
   Future<void> testWebDavConnection(WebDavSyncConfig config) async {
     _requireWebDavConfig();
     _requireIdleOperation();
-    _setState(
-      _state.copyWith(
-        isTestingWebDav: true,
-        clearWebDavTestSuccessMessage: true,
-        clearLastErrorMessage: true,
-      ),
-    );
+    _setState(_state.copyWith(isTestingWebDav: true, clearWebDavTestSuccessMessage: true, clearLastErrorMessage: true));
     try {
       _requireCurrentWebDavRevision();
       await _webDavCoordinator.testConnection(config);
@@ -711,22 +599,13 @@ final class SyncBackupController extends ChangeNotifier {
   }
 
   /// 触发一次 WebDAV 多设备双向同步（若传入草稿配置则先持久化保存再执行）。
-  Future<KonataSyncOutcome?> syncNow({
-    WebDavSyncConfig? draftConfig,
-    bool silent = false,
-  }) async {
-    if (silent &&
-        (_disposed ||
-            !_state.webDavConfigAvailable ||
-            _state.isBusy ||
-            _configLoadInFlight)) {
+  Future<KonataSyncOutcome?> syncNow({WebDavSyncConfig? draftConfig, bool silent = false}) async {
+    if (silent && (_disposed || !_state.webDavConfigAvailable || _state.isBusy || _configLoadInFlight)) {
       return null;
     }
     _requireWebDavConfig();
     _requireIdleOperation();
-    _setState(
-      _state.copyWith(isSyncingWebDav: true, clearLastErrorMessage: true),
-    );
+    _setState(_state.copyWith(isSyncingWebDav: true, clearLastErrorMessage: true));
     try {
       if (draftConfig != null) {
         await _saveWebDavConfig(draftConfig);
@@ -736,13 +615,8 @@ final class SyncBackupController extends ChangeNotifier {
       final outcome = await _webDavCoordinator.syncNow(activeConfig);
       _setState(
         _state.copyWith(
-          lastWebDavSyncAtMs: int.tryParse(
-            _deviceStore.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs) ??
-                '',
-          ),
-          lastWebDavSyncSummary: _deviceStore.readMeta(
-            SyncDeviceStore.metaKeyWebDavLastSummary,
-          ),
+          lastWebDavSyncAtMs: int.tryParse(_deviceStore.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs) ?? ''),
+          lastWebDavSyncSummary: _deviceStore.readMeta(SyncDeviceStore.metaKeyWebDavLastSummary),
         ),
       );
       return outcome;
@@ -778,10 +652,7 @@ final class SyncBackupController extends ChangeNotifier {
   }
 
   void _flushPendingStop() {
-    if (_pendingStop == null ||
-        _disposed ||
-        _state.isBusy ||
-        _configLoadInFlight) {
+    if (_pendingStop == null || _disposed || _state.isBusy || _configLoadInFlight) {
       return;
     }
     final requested = _pendingStop!;
@@ -794,10 +665,7 @@ final class SyncBackupController extends ChangeNotifier {
         requested.password != config.password) {
       return;
     }
-    if (_state.webDavConfigAvailable &&
-        config.enabled &&
-        config.autoSyncOnPlaybackStop &&
-        config.hasValidServerUrl) {
+    if (_state.webDavConfigAvailable && config.enabled && config.autoSyncOnPlaybackStop && config.hasValidServerUrl) {
       unawaited(syncNow(silent: true));
     }
   }
@@ -812,14 +680,11 @@ final class SyncBackupController extends ChangeNotifier {
         !config.hasValidServerUrl) {
       return;
     }
-    _periodicTimer = Timer.periodic(
-      Duration(minutes: config.autoSyncIntervalMinutes),
-      (_) {
-        if (!_disposed) {
-          unawaited(syncNow(silent: true));
-        }
-      },
-    );
+    _periodicTimer = Timer.periodic(Duration(minutes: config.autoSyncIntervalMinutes), (_) {
+      if (!_disposed) {
+        unawaited(syncNow(silent: true));
+      }
+    });
   }
 
   void _setState(SyncBackupState next) {
@@ -837,8 +702,7 @@ final class SyncBackupController extends ChangeNotifier {
     super.dispose();
   }
 
-  static Future<Uint8List> _defaultReadFileBytes(String path) =>
-      KonataBackupService.readArchiveFile(path);
+  static Future<Uint8List> _defaultReadFileBytes(String path) => KonataBackupService.readArchiveFile(path);
 
   static String _formatFileTimestamp(DateTime dt) {
     String two(int n) => n.toString().padLeft(2, '0');

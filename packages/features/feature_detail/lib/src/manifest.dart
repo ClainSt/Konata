@@ -7,9 +7,7 @@ import 'ui/detail_display_settings_panel.dart';
 final FeatureManifest featureDetailManifest = FeatureManifest(
   id: 'feature_detail',
   displayName: '作品详情',
-  legacyPreferenceMigrations: [
-    DetailDisplayPreferences.legacyPreferenceMigration,
-  ],
+  legacyPreferenceMigrations: [DetailDisplayPreferences.legacyPreferenceMigration],
   settingsSections: <SettingsSectionContribution>[
     SettingsSectionContribution(
       id: 'detail_display',

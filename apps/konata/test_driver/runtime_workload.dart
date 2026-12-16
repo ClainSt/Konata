@@ -17,9 +17,7 @@ Future<void> main() async {
       if (file.existsSync()) {
         throw StateError('禁止覆盖已有实测证据');
       }
-      await file.writeAsString(
-        const JsonEncoder.withIndent('  ').convert(data),
-      );
+      await file.writeAsString(const JsonEncoder.withIndent('  ').convert(data));
     },
   );
 }

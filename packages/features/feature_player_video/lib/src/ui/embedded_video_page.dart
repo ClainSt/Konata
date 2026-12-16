@@ -39,8 +39,7 @@ class EmbeddedVideoPage extends ConsumerStatefulWidget {
   final VideoPlaybackController? controller;
 
   /// 可选宿主平台视频画面构建器（接收当前上下文与原生共享纹理编号）。
-  final Widget Function(BuildContext context, int? textureId)?
-  videoSurfaceBuilder;
+  final Widget Function(BuildContext context, int? textureId)? videoSurfaceBuilder;
 
   /// 可选外部扩展播放器侧栏贡献列表（未传时自动读取依赖容器中注册的贡献列表）。
   final List<PlayerSidePanelContribution>? playerSidePanels;
@@ -189,20 +188,18 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
           final viewportSize = mq?.size ?? Size.zero;
           final viewPadding = mq?.viewPadding ?? EdgeInsets.zero;
           final displayFeatures = mq?.displayFeatures ?? const [];
-          final cutoutPadding =
-              VideoCutoutSymmetry.resolveSymmetricCutoutPadding(
-                viewportSize: viewportSize,
-                viewPadding: viewPadding,
-                displayFeatures: displayFeatures,
-                systemBarsHidden: state.isFullscreen,
-              );
+          final cutoutPadding = VideoCutoutSymmetry.resolveSymmetricCutoutPadding(
+            viewportSize: viewportSize,
+            viewPadding: viewPadding,
+            displayFeatures: displayFeatures,
+            systemBarsHidden: state.isFullscreen,
+          );
           final isTouchPlatform = _isAndroidDevice(controller);
           // 原生回调与窗口尺寸变化可能乱序；极小视口先安全隐藏控制层。
           final compactSystemSurface =
               isTouchPlatform &&
               (controller.systemPipActive ||
-                  (viewportSize.width > 0 &&
-                      (viewportSize.width < 320 || viewportSize.height < 180)));
+                  (viewportSize.width > 0 && (viewportSize.width < 320 || viewportSize.height < 180)));
 
           return MouseRegion(
             hitTestBehavior: HitTestBehavior.translucent,
@@ -223,34 +220,18 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
                 }
               }),
               child: KonataNavigationRefractionScope(
-                enabled:
-                    KonataNavigationRefractionScope.prototypeEnabled &&
-                    (!isTouchPlatform || state.audioOnlyMode),
+                enabled: KonataNavigationRefractionScope.prototypeEnabled && (!isTouchPlatform || state.audioOnlyMode),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
                     Padding(
-                      padding: compactSystemSurface
-                          ? EdgeInsets.zero
-                          : cutoutPadding,
-                      child: _buildVideoStage(
-                        context,
-                        state,
-                        controller,
-                        compactSystemSurface: compactSystemSurface,
-                      ),
+                      padding: compactSystemSurface ? EdgeInsets.zero : cutoutPadding,
+                      child: _buildVideoStage(context, state, controller, compactSystemSurface: compactSystemSurface),
                     ),
-                    if (!compactSystemSurface &&
-                        state.windowBrightness < 0.99 &&
-                        !state.audioOnlyMode)
+                    if (!compactSystemSurface && state.windowBrightness < 0.99 && !state.audioOnlyMode)
                       IgnorePointer(
                         child: ColoredBox(
-                          color: Colors.black.withValues(
-                            alpha:
-                                (1.0 -
-                                    state.windowBrightness.clamp(0.15, 1.0)) *
-                                0.65,
-                          ),
+                          color: Colors.black.withValues(alpha: (1.0 - state.windowBrightness.clamp(0.15, 1.0)) * 0.65),
                         ),
                       ),
                     if (!compactSystemSurface)
@@ -263,23 +244,15 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
                           currentBrightness: state.windowBrightness,
                           enableTouchGestures: isTouchPlatform,
                           screenLocked: _screenLocked,
-                          showLockButton: _screenLocked
-                              ? _lockButtonPeek
-                              : _hudVisible,
+                          showLockButton: _screenLocked ? _lockButtonPeek : _hudVisible,
                           onToggleScreenLock: _toggleScreenLock,
                           onSingleTap: _handleCanvasSingleTap,
-                          onDoubleTapCenter: () =>
-                              unawaited(controller.togglePlayPause()),
-                          onDoubleTapLeftSeek: () =>
-                              unawaited(controller.seekRelativeSeconds(-10)),
-                          onDoubleTapRightSeek: () =>
-                              unawaited(controller.seekRelativeSeconds(10)),
-                          onLongPressBoostStart: () =>
-                              controller.setTemporarySpeedBoost(true),
-                          onLongPressBoostEnd: () =>
-                              controller.setTemporarySpeedBoost(false),
-                          onSeekCommitted: (sec) =>
-                              unawaited(controller.seekToSeconds(sec)),
+                          onDoubleTapCenter: () => unawaited(controller.togglePlayPause()),
+                          onDoubleTapLeftSeek: () => unawaited(controller.seekRelativeSeconds(-10)),
+                          onDoubleTapRightSeek: () => unawaited(controller.seekRelativeSeconds(10)),
+                          onLongPressBoostStart: () => controller.setTemporarySpeedBoost(true),
+                          onLongPressBoostEnd: () => controller.setTemporarySpeedBoost(false),
+                          onSeekCommitted: (sec) => unawaited(controller.seekToSeconds(sec)),
                           onVolumeChanged: controller.setVolume,
                           onBrightnessChanged: controller.setWindowBrightness,
                         ),
@@ -302,16 +275,10 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
                           onExitRequested: () => _handleExit(controller),
                           onEnterMiniRequested:
                               widget.onEnterMiniPlayer ??
-                              () => unawaited(
-                                controller.enterMiniPlayer(
-                                  desktopAlwaysOnTop: false,
-                                ),
-                              ),
+                              () => unawaited(controller.enterMiniPlayer(desktopAlwaysOnTop: false)),
                         ),
                       ),
-                    if (!compactSystemSurface &&
-                        state.errorMessage != null &&
-                        state.errorMessage!.isNotEmpty)
+                    if (!compactSystemSurface && state.errorMessage != null && state.errorMessage!.isNotEmpty)
                       Center(
                         child: _FatalStageCard(
                           message: state.errorMessage!,
@@ -350,11 +317,7 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.headphones_rounded,
-              size: 48,
-              color: KonataPlaybackTokens.osdTextSecondary,
-            ),
+            Icon(Icons.headphones_rounded, size: 48, color: KonataPlaybackTokens.osdTextSecondary),
             SizedBox(height: 10),
             Text(
               '纯音频模式 · 画面输出已关闭',
@@ -398,22 +361,13 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.smart_display_outlined,
-                size: 42,
-                color: KonataPlaybackTokens.osdTextSecondary,
-              ),
+              const Icon(Icons.smart_display_outlined, size: 42, color: KonataPlaybackTokens.osdTextSecondary),
               const SizedBox(height: 8),
               Text(
                 state.isInitializing
                     ? '正在初始化视频解码舞台…'
-                    : (state.currentWork?.title.isNotEmpty == true
-                          ? state.currentWork!.title
-                          : '视频播放舞台就绪'),
-                style: const TextStyle(
-                  color: KonataPlaybackTokens.osdTextSecondary,
-                  fontSize: 13,
-                ),
+                    : (state.currentWork?.title.isNotEmpty == true ? state.currentWork!.title : '视频播放舞台就绪'),
+                style: const TextStyle(color: KonataPlaybackTokens.osdTextSecondary, fontSize: 13),
               ),
             ],
           ),
@@ -424,11 +378,7 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
 }
 
 class _FatalStageCard extends StatelessWidget {
-  const _FatalStageCard({
-    required this.message,
-    required this.onRetry,
-    required this.onClose,
-  });
+  const _FatalStageCard({required this.message, required this.onRetry, required this.onClose});
 
   final String message;
   final VoidCallback onRetry;
@@ -460,17 +410,9 @@ class _FatalStageCard extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              KonataPillButton.ghost(
-                compact: true,
-                label: '返回',
-                onPressed: onClose,
-              ),
+              KonataPillButton.ghost(compact: true, label: '返回', onPressed: onClose),
               const SizedBox(width: 8),
-              KonataPillButton.primary(
-                compact: true,
-                label: '重试装载',
-                onPressed: onRetry,
-              ),
+              KonataPillButton.primary(compact: true, label: '重试装载', onPressed: onRetry),
             ],
           ),
         ],

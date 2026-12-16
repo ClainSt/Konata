@@ -34,14 +34,13 @@ Map<String, Object?> _row(
   'deletedAtMs': deleted,
 };
 
-SyncSlicePayload _snapshot(List<Map<String, Object?>> records) =>
-    SyncSlicePayload(
-      sliceId: _slice.sliceId,
-      schemaVersion: _slice.schemaVersion,
-      exportedAtMs: 500,
-      sourceDeviceId: 'fixture',
-      data: {'records': records},
-    );
+SyncSlicePayload _snapshot(List<Map<String, Object?>> records) => SyncSlicePayload(
+  sliceId: _slice.sliceId,
+  schemaVersion: _slice.schemaVersion,
+  exportedAtMs: 500,
+  sourceDeviceId: 'fixture',
+  data: {'records': records},
+);
 
 void main() {
   test('两端强标识传递合并，标题别名不串联不同作品，保留本机身份', () {
@@ -50,13 +49,7 @@ void main() {
         _row('local', 'bgm:1', aliases: ['title:同名', 'bgm:2'], position: 80),
       ]),
       remote: _snapshot([
-        _row(
-          'remote',
-          'title:别名',
-          aliases: ['title:同名', 'tmdb:5', 'tmdb:5'],
-          time: 200,
-          completed: true,
-        ),
+        _row('remote', 'title:别名', aliases: ['title:同名', 'tmdb:5', 'tmdb:5'], time: 200, completed: true),
         _row('bridge', 'bgm:2', aliases: ['tmdb:5'], episode: 2),
         _row('other', 'tmdb:6', aliases: ['title:同名']),
         _row('weak', 'title:同名'),
@@ -103,16 +96,9 @@ void main() {
   });
 
   test('相同进度不重复写入，重新播放可复活旧墓碑，未知来源仍须拒绝', () {
-    final local = _snapshot([
-      _row('same', 'tmdb:1'),
-      _row('replay', 'tmdb:2', deleted: 200),
-    ]);
+    final local = _snapshot([_row('same', 'tmdb:1'), _row('replay', 'tmdb:2', deleted: 200)]);
     final remote = _snapshot([
-      {
-        ..._row('other', 'tmdb:1'),
-        'updatedAtMs': 900,
-        'sourceDeviceId': 'other',
-      },
+      {..._row('other', 'tmdb:1'), 'updatedAtMs': 900, 'sourceDeviceId': 'other'},
       _row('again', 'tmdb:2', time: 300, position: 15),
     ]);
     final plan = _slice.planMerge(local: local, remote: remote);
@@ -139,12 +125,7 @@ void main() {
       local: _snapshot([]),
       remote: _snapshot([
         for (var i = 0; i <= depth; i++)
-          _row(
-            'r$i',
-            'tmdb:$i',
-            aliases: i == 0 ? const [] : ['tmdb:${i - 1}'],
-            episode: i + 1,
-          ),
+          _row('r$i', 'tmdb:$i', aliases: i == 0 ? const [] : ['tmdb:${i - 1}'], episode: i + 1),
       ]),
     );
     final rows = plan.planData.recordsToUpsert;

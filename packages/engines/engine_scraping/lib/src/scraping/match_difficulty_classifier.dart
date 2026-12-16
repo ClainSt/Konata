@@ -45,8 +45,7 @@ abstract final class MatchDifficultyClassifier {
     if (inv?.shape == WorkShape.anthology) {
       return MatchDifficulty.hard;
     }
-    if (!folder.ignoreExplicitTmdb &&
-        (folder.explicitTmdbId != null || folder.explicitBangumiId != null)) {
+    if (!folder.ignoreExplicitTmdb && (folder.explicitTmdbId != null || folder.explicitBangumiId != null)) {
       return MatchDifficulty.easy;
     }
     if (folder.isSplitCluster) {
@@ -55,15 +54,11 @@ abstract final class MatchDifficultyClassifier {
     if (DirectoryAnalyzer.isGenericOrIrregularFolderName(folder.folderName)) {
       return MatchDifficulty.hard;
     }
-    if (inv != null &&
-        inv.fileYear != null &&
-        folder.year != null &&
-        inv.fileYear != folder.year) {
+    if (inv != null && inv.fileYear != null && folder.year != null && inv.fileYear != folder.year) {
       return MatchDifficulty.hard;
     }
     if (folder.year == null &&
-        (DirectoryAnalyzer.isOvaText(folder.cleanTitle) ||
-            (inv != null && DirectoryAnalyzer.isOva(inv)))) {
+        (DirectoryAnalyzer.isOvaText(folder.cleanTitle) || (inv != null && DirectoryAnalyzer.isOva(inv)))) {
       return MatchDifficulty.hard;
     }
     final cleanNorm = DirectoryAnalyzer.normalize(folder.cleanTitle);
@@ -85,9 +80,7 @@ abstract final class MatchDifficultyClassifier {
   }
 
   /// 统计各难度分档的作品数量。
-  static ({int easy, int medium, int hard}) countByDifficulty(
-    Iterable<GroupedWorkFolder> folders,
-  ) {
+  static ({int easy, int medium, int hard}) countByDifficulty(Iterable<GroupedWorkFolder> folders) {
     var easy = 0;
     var medium = 0;
     var hard = 0;
@@ -105,9 +98,7 @@ abstract final class MatchDifficultyClassifier {
   }
 
   /// 按 `简单 -> 中等 -> 困难` 执行确定性稳定排序（同档保持原有相对顺序）。
-  static List<GroupedWorkFolder> sortByDifficulty(
-    List<GroupedWorkFolder> folders,
-  ) {
+  static List<GroupedWorkFolder> sortByDifficulty(List<GroupedWorkFolder> folders) {
     if (folders.length <= 1) {
       return List<GroupedWorkFolder>.of(folders, growable: false);
     }

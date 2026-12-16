@@ -15,10 +15,7 @@ typedef ScanImageIdentity = ({
 });
 
 /// 判断重扫后的图片是否仍能复用旧卡片与宽高比。
-ScanImageIdentity scanImageIdentity(
-  MediaVariant page,
-  MediaSourceView? source,
-) => (
+ScanImageIdentity scanImageIdentity(MediaVariant page, MediaSourceView? source) => (
   id: page.id,
   sourceId: page.sourceId,
   resolvedSourceId: source?.id,
@@ -37,16 +34,12 @@ final class ScanAspectRatios {
   final _latest = <String, ScanImageIdentity?>{};
 
   /// 未指定物理文件时仅供按编号查询最近测得的比例。
-  double? lookup(String id, [ScanImageIdentity? image]) =>
-      _values[(id, image ?? _latest[id])];
+  double? lookup(String id, [ScanImageIdentity? image]) => _values[(id, image ?? _latest[id])];
 
   /// 记录有效比例，仅在画面需要变化时返回真。
   bool store(String id, ScanImageIdentity? image, double value) {
     if (!value.isFinite || value <= 0) return false;
-    final ratio = value.clamp(
-      ImageHeaderParser.minAspectRatio,
-      ImageHeaderParser.maxAspectRatio,
-    );
+    final ratio = value.clamp(ImageHeaderParser.minAspectRatio, ImageHeaderParser.maxAspectRatio);
     final key = (id, image);
     final previous = _values.remove(key);
     _values[key] = ratio;

@@ -34,8 +34,7 @@ abstract final class ManualPlaybackTransfer {
     final targets = library.episodes.findByIds(targetIds);
     for (final file in files.values) {
       final v = file.next;
-      if (v.assetKind == AssetKind.video &&
-          targets[EpisodeId.trusted(v.episodeId!)]?.workId.value != v.workId) {
+      if (v.assetKind == AssetKind.video && targets[EpisodeId.trusted(v.episodeId!)]?.workId.value != v.workId) {
         throw StateError('目标分集归属与视频不一致');
       }
     }
@@ -49,15 +48,12 @@ abstract final class ManualPlaybackTransfer {
         final slot = (owner, record.episodeId);
         originalIds.putIfAbsent(slot, () => record.id);
         final file = files[record.variantId];
-        final audio = record.episodeId.startsWith(
-          PlaybackRecord.audioEpisodePrefix,
-        );
+        final audio = record.episodeId.startsWith(PlaybackRecordHelper.audioEpisodePrefix);
         if (file == null ||
             file.original.workId != owner ||
             (audio
                 ? file.original.assetKind != AssetKind.cdAlbum
-                : file.original.assetKind != AssetKind.video ||
-                      file.original.episodeId != record.episodeId)) {
+                : file.original.assetKind != AssetKind.video || file.original.episodeId != record.episodeId)) {
           // 同集的其他版本、其他作品碰巧同名的分轨或旧文件复用前的记录保持原样。
           remain.putIfAbsent(slot, () => record);
           continue;
@@ -77,20 +73,16 @@ abstract final class ManualPlaybackTransfer {
       final record = item.value;
       if (old != null && !record.playedAt.isAfter(old.playedAt)) continue;
       final (owner, epId) = item.key;
-      final audio = epId.startsWith(PlaybackRecord.audioEpisodePrefix);
+      final audio = epId.startsWith(PlaybackRecordHelper.audioEpisodePrefix);
       final episode = audio ? null : targets[EpisodeId.trusted(epId)]!;
       final preferred = audio
-          ? 'cd::$owner::${epId.substring(PlaybackRecord.audioEpisodePrefix.length)}'
+          ? 'cd::$owner::${epId.substring(PlaybackRecordHelper.audioEpisodePrefix.length)}'
           : '$owner::$epId';
       // 同一逻辑位置复用已有主键，跨作品占用时另取可用主键。
       final id =
           old?.id ??
           originalIds[item.key] ??
-          dao.availableRecordId(
-            preferred,
-            workId: WorkId.trusted(owner),
-            episodeId: EpisodeId.trusted(epId),
-          );
+          dao.availableRecordId(preferred, workId: WorkId.trusted(owner), episodeId: EpisodeId.trusted(epId));
       retire.remove(id);
       final moved = PlaybackRecord(
         id: id,
@@ -98,9 +90,7 @@ abstract final class ManualPlaybackTransfer {
         episodeId: epId,
         variantId: record.variantId,
         seasonNumber: episode?.seasonNumber ?? record.seasonNumber,
-        episodeNumber: episode == null
-            ? record.episodeNumber
-            : episode.episodeNumber,
+        episodeNumber: episode == null ? record.episodeNumber : episode.episodeNumber,
         episodeTitle: episode?.title ?? record.episodeTitle,
         sourceType: record.sourceType,
         playedAt: record.playedAt,

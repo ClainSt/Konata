@@ -18,10 +18,7 @@ void main() {
     db = KonataDatabaseBundle.openInMemory();
     repo = StorageLyricCacheRepository.fromBundle(db);
     controller = LyricDisplayController(
-      resolver: LyricsResolver(
-        cacheRepository: repo,
-        sourcesFactory: () async => const [],
-      ),
+      resolver: LyricsResolver(cacheRepository: repo, sourcesFactory: () async => const []),
       preferencesStore: LyricsPreferencesStore(ScopedPrefsStore(db.userState)),
     );
   });
@@ -30,35 +27,25 @@ void main() {
     await db.close();
   });
 
-  Future<void> play(
-    String track, {
-    String source = 'source1',
-    String work = 'work1',
-    String? album = 'root',
-  }) => controller.resolveForTrack(
-    LyricTrackQuery(
-      trackKey: track,
-      sourceId: SourceId(source),
-      workId: WorkId(work),
-      title: '曲目',
-      albumKey: album,
-      embeddedLrcText: kSampleJapaneseLrc,
-    ),
-  );
+  Future<void> play(String track, {String source = 'source1', String work = 'work1', String? album = 'root'}) =>
+      controller.resolveForTrack(
+        LyricTrackQuery(
+          trackKey: track,
+          sourceId: SourceId(source),
+          workId: WorkId(work),
+          title: '曲目',
+          albumKey: album,
+          embeddedLrcText: kSampleJapaneseLrc,
+        ),
+      );
   int albumMs() => controller.state.offsetSnapshot.albumOffsetMillis;
   int trackMs() => controller.state.offsetSnapshot.trackOffsetMillis;
 
   test('只读偏移无需启动歌词缓存库', () async {
-    final resolver = LyricsResolver(
-      cacheRepository: repo,
-      sourcesFactory: () async => const [],
-    );
+    final resolver = LyricsResolver(cacheRepository: repo, sourcesFactory: () async => const []);
     await resolver.saveTrackOffset('a', offsetMillis: 150);
     expect(db.isCacheOpen, isFalse);
-    final offsets = await resolver.readPersistedOffsets(
-      trackKey: 'a',
-      albumKey: 'root',
-    );
+    final offsets = await resolver.readPersistedOffsets(trackKey: 'a', albumKey: 'root');
     expect(offsets.trackOffsetMillis, 150);
     expect(db.isCacheOpen, isFalse);
   });
@@ -81,11 +68,7 @@ void main() {
       preferencesStore: LyricsPreferencesStore(ScopedPrefsStore(db.userState)),
     );
     final loading = controller.resolveForTrack(
-      const LyricTrackQuery(
-        trackKey: 'a',
-        title: '青春コンプレックス',
-        albumKey: 'root',
-      ),
+      const LyricTrackQuery(trackKey: 'a', title: '青春コンプレックス', albumKey: 'root'),
     );
     await started.future.timeout(const Duration(seconds: 2));
     expect(trackMs(), 150);
@@ -100,9 +83,7 @@ void main() {
   for (final scope in ['track', 'album']) {
     test('连续写入均失败后回到磁盘上的最后有效值 $scope', () async {
       await play('a');
-      final adjust = scope == 'track'
-          ? controller.setTrackOffsetMillis
-          : controller.setAlbumOffsetMillis;
+      final adjust = scope == 'track' ? controller.setTrackOffsetMillis : controller.setAlbumOffsetMillis;
       await adjust(100);
       db.userState.engine.execute('''
 CREATE TRIGGER block_offset BEFORE INSERT ON lyric_user_overrides
@@ -134,17 +115,9 @@ WHEN NEW.scope = '$scope' BEGIN SELECT RAISE(ABORT, '模拟写入失败'); END;
     expect(albumMs(), 200);
   });
 
-  for (final size in const [
-    Size(1440, 900),
-    Size(1024, 700),
-    Size(700, 1024),
-    Size(390, 780),
-    Size(780, 390),
-  ]) {
+  for (final size in const [Size(1440, 900), Size(1024, 700), Size(700, 1024), Size(390, 780), Size(780, 390)]) {
     testWidgets('校准页在写入失败时准确提示，缺少专辑时禁用操作 $size', (tester) async {
-      debugDefaultTargetPlatformOverride = size.width == 1440
-          ? TargetPlatform.windows
-          : TargetPlatform.android;
+      debugDefaultTargetPlatformOverride = size.width == 1440 ? TargetPlatform.windows : TargetPlatform.android;
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
       addTearDown(() {
@@ -160,10 +133,7 @@ WHEN NEW.scope = 'album' BEGIN SELECT RAISE(ABORT, '模拟写入失败'); END;
 ''');
       await tester.pumpWidget(
         wrapLyricsTestApp(
-          child: ImmersiveLyricControlSheet(
-            controller: controller,
-            onClose: () {},
-          ),
+          child: ImmersiveLyricControlSheet(controller: controller, onClose: () {}),
         ),
       );
       await tester.pumpAndSettle();
@@ -184,11 +154,7 @@ WHEN NEW.scope = 'album' BEGIN SELECT RAISE(ABORT, '模拟写入失败'); END;
       await tester.pumpAndSettle();
       expect(tester.widget<KonataPillButton>(apply).onPressed, isNull);
       final step = find.byKey(const ValueKey('lyric_album_offset_plus_100'));
-      await tester.scrollUntilVisible(
-        step,
-        90,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.scrollUntilVisible(step, 90, scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       expect(find.text('当前曲目没有可用的专辑信息'), findsOneWidget);
       await tester.tap(step);
@@ -205,11 +171,7 @@ WHEN NEW.scope = 'album' BEGIN SELECT RAISE(ABORT, '模拟写入失败'); END;
       await controller.setAlbumOffsetMillis(400);
       await play('b');
       expect(albumMs(), 400);
-      await play(
-        'c',
-        source: changeWork ? 'source1' : 'source2',
-        work: changeWork ? 'work2' : 'work1',
-      );
+      await play('c', source: changeWork ? 'source1' : 'source2', work: changeWork ? 'work2' : 'work1');
       expect(albumMs(), 0);
       await controller.setAlbumOffsetMillis(-200);
       await play('a');

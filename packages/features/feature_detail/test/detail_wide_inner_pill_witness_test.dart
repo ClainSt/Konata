@@ -4,13 +4,11 @@ import 'dart:ui' as ui;
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_detail/feature_detail.dart';
-import 'package:feature_detail/src/ui/detail_hero_info.dart'
-    show DetailWideInnerPaintObservation;
+import 'package:feature_detail/src/ui/detail_hero_info.dart' show DetailWideInnerPaintObservation;
 import 'package:feature_detail/src/ui/wide_hero_scroll_controller.dart';
 import 'package:feature_detail/src/ui/work_detail_stage_layouts.dart';
 import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
-import 'package:flutter/rendering.dart'
-    show RenderCustomPaint, RenderRepaintBoundary;
+import 'package:flutter/rendering.dart' show RenderCustomPaint, RenderRepaintBoundary;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
@@ -28,14 +26,8 @@ const _synthetic = Color(0xFFF004A7);
 Future<Uint8List> _art(int width, int height, Color color) async {
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
-  canvas.drawRect(
-    Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-    Paint()..color = color,
-  );
-  canvas.drawRect(
-    const Rect.fromLTWH(15, 5, 25, 50),
-    Paint()..color = const Color(0xFFFEBC65),
-  );
+  canvas.drawRect(Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()), Paint()..color = color);
+  canvas.drawRect(const Rect.fromLTWH(15, 5, 25, 50), Paint()..color = const Color(0xFFFEBC65));
   final picture = recorder.endRecording();
   try {
     final image = await picture.toImage(width, height);
@@ -50,16 +42,10 @@ Future<Uint8List> _art(int width, int height, Color color) async {
   }
 }
 
-Future<void> _waitFor(
-  WidgetTester tester,
-  bool Function() ready,
-  String reason,
-) async {
+Future<void> _waitFor(WidgetTester tester, bool Function() ready, String reason) async {
   for (var i = 0; i < 40; i++) {
     if (ready()) return;
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 10)),
-    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
     await tester.pump(const Duration(milliseconds: 16));
   }
   expect(ready(), isTrue, reason: reason);
@@ -73,19 +59,11 @@ void main() {
     addTearDown(tester.view.reset);
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
-    final a = (await tester.runAsync(
-      () => _art(320, 180, const Color(0xFF36597A)),
-    ))!;
-    final b = (await tester.runAsync(
-      () => _art(240, 135, const Color(0xFFE47652)),
-    ))!;
+    final a = (await tester.runAsync(() => _art(320, 180, const Color(0xFF36597A))))!;
+    final b = (await tester.runAsync(() => _art(240, 135, const Color(0xFFE47652))))!;
     final lateB = Completer<Uint8List>();
     final requests = <String>[];
-    Future<Uint8List> loader(
-      String url, {
-      int? targetWidth,
-      TmdbImageSize? imageSize,
-    }) async {
+    Future<Uint8List> loader(String url, {int? targetWidth, TmdbImageSize? imageSize}) async {
       if (imageSize == TmdbImageSize.w780) return a;
       requests.add(url);
       return switch (url) {
@@ -106,12 +84,8 @@ void main() {
     final observations = <DetailWideInnerPaintObservation>[];
     var presses = 0;
 
-    Widget scrollHost(bool materialDefault, Widget child) => materialDefault
-        ? child
-        : ScrollConfiguration(
-            behavior: const KonataScrollBehavior(),
-            child: child,
-          );
+    Widget scrollHost(bool materialDefault, Widget child) =>
+        materialDefault ? child : ScrollConfiguration(behavior: const KonataScrollBehavior(), child: child);
     Widget stage({
       required String? path,
       bool show = true,
@@ -128,7 +102,7 @@ void main() {
           child: Material(
             type: MaterialType.transparency,
             child: DetailWideOverlayStageLayout(
-              bundle: WorkDetailBundle(
+              content: wideTestContent(
                 work: Work(
                   id: 'wide_inner_witness',
                   title: '合成内层见证',
@@ -137,65 +111,32 @@ void main() {
                 ),
                 episodes: episodes
                     ? const [
-                        Episode(
-                          id: 'wide_inner_ep',
-                          workId: 'wide_inner_witness',
-                          seasonNumber: 1,
-                          episodeNumber: 1,
-                        ),
+                        Episode(id: 'wide_inner_ep', workId: 'wide_inner_witness', seasonNumber: 1, episodeNumber: 1),
                       ]
                     : const [],
-                variants: const [],
-                sourcesById: const {},
-                latestPlayback: null,
+                preferences: DetailDisplayPreferences(showMainHeroBackdrop: show),
+                imageLoader: loader,
+                reviewBanner: tail,
+                onPlayPrimary: () => presses++,
               ),
-              displayPreferences: DetailDisplayPreferences(
-                showMainHeroBackdrop: show,
-              ),
-              rescrapeState: const WorkRescrapeIdle(),
-              imageLoader: loader,
               heroScrollController: controller ?? wide,
               safePad: const EdgeInsets.only(left: 16, top: 12, right: 28),
               bottomClearance: 16,
-              drawerExpanded: false,
-              mergedExternalActions: const [],
-              reviewBanner: tail,
               wideInnerSurfaceWitness: witness ? observations.add : null,
-              onBack: () {},
-              onCollapseDrawer: () {},
-              onDrawerExpandedChanged: (_) {},
-              onPlayPrimary: () => presses++,
-              onSelectSeriesWork: (_) {},
-              onDismissRescrape: () {},
-              onBuiltInAction: (_) {},
-              onInvokeExternalAction: (_) {},
-              onTapEpisode: (_) {},
-              onTapCdVariant: (_) {},
-              onInspectEpisodeInfo: (_) {},
-              onOpenFullList: (_) {},
             ),
           ),
         ),
       ),
     );
-    final raw = find.descendant(
-      of: find.byKey(_plane),
-      matching: find.byType(RawImage),
-    );
+    final raw = find.descendant(of: find.byKey(_plane), matching: find.byType(RawImage));
     final play = find.byKey(_play);
     final materialBar = find.ancestor(of: play, matching: find.byType(Scrollbar));
-    final pill = find.descendant(
-      of: play,
-      matching: find.byType(AnimatedContainer),
-    );
+    final pill = find.descendant(of: play, matching: find.byType(AnimatedContainer));
     final capture = find.byKey(_capture);
     Offset probePoint({bool upper = false}) {
       final fillBounds = tester.getRect(pill);
       // 在圆角内部、文字与图标外的稳定位置取一个像素。
-      return Offset(
-        fillBounds.left + 9,
-        fillBounds.center.dy + (upper ? -9 : 8),
-      );
+      return Offset(fillBounds.left + 9, fillBounds.center.dy + (upper ? -9 : 8));
     }
 
     Future<Color> raster(Offset global) async {
@@ -210,25 +151,16 @@ void main() {
         try {
           expect(x, inInclusiveRange(0, image.width - 1));
           expect(y, inInclusiveRange(0, image.height - 1));
-          final rgba = (await image.toByteData(
-            format: ui.ImageByteFormat.rawRgba,
-          ))!;
+          final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
           final i = (y * image.width + x) * 4;
-          return Color.fromARGB(
-            rgba.getUint8(i + 3),
-            rgba.getUint8(i),
-            rgba.getUint8(i + 1),
-            rgba.getUint8(i + 2),
-          );
+          return Color.fromARGB(rgba.getUint8(i + 3), rgba.getUint8(i), rgba.getUint8(i + 1), rgba.getUint8(i + 2));
         } finally {
           image.dispose();
         }
       }))!;
     }
 
-    int? artworkWidth() => raw.evaluate().length == 1
-        ? tester.widget<RawImage>(raw).image?.width
-        : null;
+    int? artworkWidth() => raw.evaluate().length == 1 ? tester.widget<RawImage>(raw).image?.width : null;
     DetailWideInnerPaintObservation latest({required bool filled}) {
       expect(observations, isNotEmpty, reason: '实际内层必须重新绘制');
       final frame = observations.last;
@@ -243,18 +175,12 @@ void main() {
       expect(tester.widget<KonataPillButton>(play).activeSurfaceResolver, isNull);
       expect(observations, isEmpty);
       expect(tester.getSize(pill).height, 44);
-      final oldFill = (tester.widget<AnimatedContainer>(pill).decoration!
-              as BoxDecoration)
-          .color;
+      final oldFill = (tester.widget<AnimatedContainer>(pill).decoration! as BoxDecoration).color;
       expect(oldFill, tester.element(play).palette.primaryButtonBg);
       expect(await raster(probePoint()), isNot(_synthetic));
 
       await tester.pumpWidget(stage(path: _a));
-      await _waitFor(
-        tester,
-        () => artworkWidth() == 320 && observations.isNotEmpty,
-        '同一个实际原画 A 已解码',
-      );
+      await _waitFor(tester, () => artworkWidth() == 320 && observations.isNotEmpty, '同一个实际原画 A 已解码');
       final currentA = latest(filled: true);
       expect(materialBar, findsNothing, reason: '实际应用滚动行为不造隐式条');
       expect(currentA.generation, isNotNull);
@@ -294,21 +220,13 @@ void main() {
 
       observations.clear();
       await tester.pumpWidget(stage(path: _bad));
-      await _waitFor(
-        tester,
-        () => requests.contains(_bad) && raw.evaluate().isEmpty,
-        '真实走到失败回退',
-      );
+      await _waitFor(tester, () => requests.contains(_bad) && raw.evaluate().isEmpty, '真实走到失败回退');
       expect(latest(filled: false).generation, isNull);
       expect(observations.every((frame) => !frame.usedSyntheticFill), isTrue);
 
       observations.clear();
       await tester.pumpWidget(stage(path: _b));
-      await _waitFor(
-        tester,
-        () => artworkWidth() == 240 && observations.any((f) => f.usedSyntheticFill),
-        '重新接回真实 B',
-      );
+      await _waitFor(tester, () => artworkWidth() == 240 && observations.any((f) => f.usedSyntheticFill), '重新接回真实 B');
       final scrollScene = latest(filled: true);
       final originalOffset = wide.position.pixels;
       final oldMax = wide.position.maxScrollExtent;
@@ -373,8 +291,7 @@ void main() {
       await tester.pump();
       await _waitFor(
         tester,
-        () => artworkWidth() == 240 &&
-            observations.any((frame) => frame.usedSyntheticFill),
+        () => artworkWidth() == 240 && observations.any((frame) => frame.usedSyntheticFill),
         '宽幅控制器重新绑定同一内层目标',
       );
       observations.clear();
@@ -390,8 +307,7 @@ void main() {
       await tester.pumpWidget(stage(path: _b, materialDefault: true));
       await _waitFor(
         tester,
-        () => artworkWidth() == 240 &&
-            observations.any((frame) => frame.generation != null),
+        () => artworkWidth() == 240 && observations.any((frame) => frame.generation != null),
         '默认宿主仍需解码真实 B',
       );
       expect(latest(filled: false).generation, isNotNull);
@@ -403,9 +319,7 @@ void main() {
       final barPaint = find.descendant(
         of: materialBar,
         matching: find.byWidgetPredicate(
-          (widget) =>
-              widget is CustomPaint &&
-              widget.foregroundPainter is ScrollbarPainter,
+          (widget) => widget is CustomPaint && widget.foregroundPainter is ScrollbarPainter,
         ),
       );
       expect(barPaint, findsOneWidget);
@@ -414,10 +328,7 @@ void main() {
       final padding = bar.padding.resolve(bar.textDirection);
       expect(bar.textDirection, TextDirection.ltr);
       expect(bar.scrollbarOrientation, isNull);
-      final pointer = Offset(
-        host.size.width - padding.right - bar.crossAxisMargin - bar.thickness / 2,
-        24,
-      );
+      final pointer = Offset(host.size.width - padding.right - bar.crossAxisMargin - bar.thickness / 2, 24);
       final thumbPoint = host.localToGlobal(pointer);
       final beside = thumbPoint - const Offset(18, 0);
       final beforeThumb = await raster(thumbPoint);

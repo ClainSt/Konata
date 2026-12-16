@@ -8,8 +8,7 @@ final class TableChangeBus {
   /// 创建表级低频变更总线。
   TableChangeBus();
 
-  final StreamController<Set<String>> _controller =
-      StreamController<Set<String>>.broadcast();
+  final StreamController<Set<String>> _controller = StreamController<Set<String>>.broadcast();
 
   bool _disposed = false;
   int _revision = 0;

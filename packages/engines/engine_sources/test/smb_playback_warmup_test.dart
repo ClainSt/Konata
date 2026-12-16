@@ -26,10 +26,7 @@ void main() {
       },
     );
     addTearDown(gateway.close);
-    await Future.wait([
-      gateway.warmupPlayback('01.mkv'),
-      gateway.warmupPlayback('02.mkv'),
-    ]);
+    await Future.wait([gateway.warmupPlayback('01.mkv'), gateway.warmupPlayback('02.mkv')]);
     await gateway.warmupPlayback('03.mkv');
     expect(connects, 1);
     expect(connection.closes, 0);
@@ -47,10 +44,7 @@ void main() {
       },
     );
     addTearDown(gateway.close);
-    await expectLater(
-      gateway.warmupPlayback('../outside.mkv'),
-      throwsArgumentError,
-    );
+    await expectLater(gateway.warmupPlayback('../outside.mkv'), throwsArgumentError);
     expect(connects, 0);
   });
 
@@ -65,10 +59,7 @@ void main() {
         return release.future;
       },
     );
-    final result = expectLater(
-      gateway.warmupPlayback('01.mkv'),
-      throwsStateError,
-    );
+    final result = expectLater(gateway.warmupPlayback('01.mkv'), throwsStateError);
     await entered.future;
     await gateway.close();
     release.complete(connection);

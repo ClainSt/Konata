@@ -180,20 +180,14 @@ void main() {
     final factory = _Factory();
     final bridge = _Bridge();
     final client = FakeLibMpvClient();
-    final service = MpvThumbnailService(
-      streamBridge: bridge,
-      gatewayFactory: factory,
-      clientFactory: () => client,
-    );
+    final service = MpvThumbnailService(streamBridge: bridge, gatewayFactory: factory, clientFactory: () => client);
     addTearDown(() async {
       await service.release();
       service.dispose();
     });
     final pending = service.warmUp(variant: variant, source: source);
     await pumpEventQueue();
-    client.emitEvent(
-      const MpvEndFileEvent(reason: 4, errorCode: -1, playlistEntryId: 1),
-    );
+    client.emitEvent(const MpvEndFileEvent(reason: 4, errorCode: -1, playlistEntryId: 1));
     await pending;
     expect(service.isWarmedUp, isFalse);
     expect(service.hasActiveNativeClient, isFalse);

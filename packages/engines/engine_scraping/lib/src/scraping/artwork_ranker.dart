@@ -81,14 +81,11 @@ abstract final class ArtworkRanker {
   static double bayesianVoteScore(TmdbArtworkImage image) {
     final avg = image.voteAverage ?? 0.0;
     final rawCount = image.voteCount;
-    final count = rawCount != null
-        ? (rawCount < 0 ? 0 : rawCount)
-        : (avg > 0 ? 1 : 0);
+    final count = rawCount != null ? (rawCount < 0 ? 0 : rawCount) : (avg > 0 ? 1 : 0);
     if (count == 0 || avg <= 0) {
       return _bayesianPriorMean;
     }
-    return (count * avg + _bayesianPriorWeight * _bayesianPriorMean) /
-        (count + _bayesianPriorWeight);
+    return (count * avg + _bayesianPriorWeight * _bayesianPriorMean) / (count + _bayesianPriorWeight);
   }
 
   /// 判定横版背景图宽高比是否符合标准 16:9 规范（尺寸未知时默认放行）。
@@ -130,11 +127,7 @@ abstract final class ArtworkRanker {
     final w = image.width;
     final h = image.height;
     final hasDims = w != null && w > 0;
-    if (!hasDims ||
-        h == null ||
-        h <= 0 ||
-        w < hdBackdropMinWidth ||
-        !isStandard16x9Aspect(w, h)) {
+    if (!hasDims || h == null || h <= 0 || w < hdBackdropMinWidth || !isStandard16x9Aspect(w, h)) {
       return BackdropQualityTier.lowResOrMalformed;
     }
     final textless = isTextlessLanguage(image.isoLanguage);
@@ -165,22 +158,8 @@ abstract final class ArtworkRanker {
     return false;
   }
 
-  /// 比较两张 TMDB 候选背景图优劣（返回值 `< 0` 表示 [a] 更优）。
-  static int compareTmdbBackdrops(
-    TmdbArtworkImage a,
-    TmdbArtworkImage b, {
-    String? primaryDefaultPath,
-  }) {
-    final tierCmp = backdropQualityTier(
-      a,
-    ).rank.compareTo(backdropQualityTier(b).rank);
-    if (tierCmp != 0) return tierCmp;
-
-    final langCmp = backdropLanguageRank(
-      a.isoLanguage,
-    ).compareTo(backdropLanguageRank(b.isoLanguage));
-    if (langCmp != 0) return langCmp;
-
+  // 仅在各自的尺寸与语言门槛分出档位后比较票数和默认路径。
+  static int _compareVotesAndDefault(TmdbArtworkImage a, TmdbArtworkImage b, String? primaryDefaultPath) {
     final aScore = bayesianVoteScore(a);
     final bScore = bayesianVoteScore(b);
     if (aScore != bScore) {
@@ -196,6 +175,25 @@ abstract final class ArtworkRanker {
       final bPrimary = b.filePath.trim() == cleanDefault ? 0 : 1;
       if (aPrimary != bPrimary) return aPrimary.compareTo(bPrimary);
     }
+    return 0;
+  }
+
+  static List<TmdbArtworkImage> _rank(Iterable<TmdbArtworkImage> raw, int limit, Comparator<TmdbArtworkImage> compare) {
+    final ranked = raw.where((image) => image.filePath.trim().isNotEmpty).toList()..sort(compare);
+    final seen = <String>{};
+    return List<TmdbArtworkImage>.unmodifiable(ranked.where((item) => seen.add(item.filePath.trim())).take(limit));
+  }
+
+  /// 比较两张 TMDB 候选背景图优劣（返回值 `< 0` 表示 [a] 更优）。
+  static int compareTmdbBackdrops(TmdbArtworkImage a, TmdbArtworkImage b, {String? primaryDefaultPath}) {
+    final tierCmp = backdropQualityTier(a).rank.compareTo(backdropQualityTier(b).rank);
+    if (tierCmp != 0) return tierCmp;
+
+    final langCmp = backdropLanguageRank(a.isoLanguage).compareTo(backdropLanguageRank(b.isoLanguage));
+    if (langCmp != 0) return langCmp;
+
+    final byVotes = _compareVotesAndDefault(a, b, primaryDefaultPath);
+    if (byVotes != 0) return byVotes;
 
     final aArea = (a.width ?? 0) * (a.height ?? 0);
     final bArea = (b.width ?? 0) * (b.height ?? 0);
@@ -208,38 +206,18 @@ abstract final class ArtworkRanker {
     Iterable<TmdbArtworkImage> raw, {
     String? primaryDefaultPath,
     int limit = 24,
-  }) {
-    final ranked = raw.where((item) => item.filePath.trim().isNotEmpty).toList()
-      ..sort(
-        (a, b) =>
-            compareTmdbBackdrops(a, b, primaryDefaultPath: primaryDefaultPath),
-      );
-    final seen = <String>{};
-    return List<TmdbArtworkImage>.unmodifiable(
-      ranked.where((item) => seen.add(item.filePath.trim())).take(limit),
-    );
-  }
+  }) => _rank(raw, limit, (a, b) => compareTmdbBackdrops(a, b, primaryDefaultPath: primaryDefaultPath));
 
   /// 从已排序的 TMDB 候选背景图与接口默认路径中挑选最佳单源背景图。
-  static String? selectBestTmdbBackdrop(
-    List<TmdbArtworkImage> rankedBackdrops, {
-    String? primaryDefaultPath,
-  }) {
+  static String? selectBestTmdbBackdrop(List<TmdbArtworkImage> rankedBackdrops, {String? primaryDefaultPath}) {
     final cleanDefault = _nonEmpty(primaryDefaultPath);
     final bestCleanHd = rankedBackdrops
-        .where(
-          (b) =>
-              backdropQualityTier(b).rank <=
-              BackdropQualityTier.hd720pTextless.rank,
-        )
+        .where((b) => backdropQualityTier(b).rank <= BackdropQualityTier.hd720pTextless.rank)
         .firstOrNull;
     if (bestCleanHd != null) return bestCleanHd.filePath.trim();
     if (cleanDefault != null) return cleanDefault;
-    final bestAnyHd = rankedBackdrops
-        .where((b) => (b.width ?? 0) >= hdBackdropMinWidth)
-        .firstOrNull;
-    return bestAnyHd?.filePath.trim() ??
-        rankedBackdrops.firstOrNull?.filePath.trim();
+    final bestAnyHd = rankedBackdrops.where((b) => (b.width ?? 0) >= hdBackdropMinWidth).firstOrNull;
+    return bestAnyHd?.filePath.trim() ?? rankedBackdrops.firstOrNull?.filePath.trim();
   }
 
   /// 按方案 A 判断当前 TMDB 背景图是否欠佳、需要尝试用 Fanart.tv 精选 `1920×1080` 无字横图升级。
@@ -323,14 +301,8 @@ abstract final class ArtworkRanker {
   /// 2. 语言序：`无字纯画 > 简中 > 繁中 > 日文原版 > 英文 > 其他`；
   /// 3. 同语言内优先全高清（`>= 1000px`）与明确 `zh-CN/SG` 地区标；
   /// 4. 贝叶斯平滑投票分 + 投票人数 + TMDB 默认主封面平票保护 + 像素宽度。
-  static int compareTmdbPosters(
-    TmdbArtworkImage a,
-    TmdbArtworkImage b, {
-    String? primaryDefaultPath,
-  }) {
-    final gateCmp = _posterResolutionGate(
-      a,
-    ).compareTo(_posterResolutionGate(b));
+  static int compareTmdbPosters(TmdbArtworkImage a, TmdbArtworkImage b, {String? primaryDefaultPath}) {
+    final gateCmp = _posterResolutionGate(a).compareTo(_posterResolutionGate(b));
     if (gateCmp != 0) return gateCmp;
 
     final aLang = posterLanguageRank(a.isoLanguage, a.isoCountry);
@@ -348,21 +320,8 @@ abstract final class ArtworkRanker {
       if (aCn != bCn) return aCn.compareTo(bCn);
     }
 
-    final aScore = bayesianVoteScore(a);
-    final bScore = bayesianVoteScore(b);
-    if (aScore != bScore) {
-      return bScore.compareTo(aScore);
-    }
-
-    final votesCmp = (b.voteCount ?? 0).compareTo(a.voteCount ?? 0);
-    if (votesCmp != 0) return votesCmp;
-
-    final cleanDefault = primaryDefaultPath?.trim();
-    if (cleanDefault != null && cleanDefault.isNotEmpty) {
-      final aPrimary = a.filePath.trim() == cleanDefault ? 0 : 1;
-      final bPrimary = b.filePath.trim() == cleanDefault ? 0 : 1;
-      if (aPrimary != bPrimary) return aPrimary.compareTo(bPrimary);
-    }
+    final byVotes = _compareVotesAndDefault(a, b, primaryDefaultPath);
+    if (byVotes != 0) return byVotes;
 
     final widthCmp = (b.width ?? 0).compareTo(a.width ?? 0);
     return widthCmp != 0 ? widthCmp : a.filePath.compareTo(b.filePath);
@@ -373,23 +332,10 @@ abstract final class ArtworkRanker {
     Iterable<TmdbArtworkImage> raw, {
     String? primaryDefaultPath,
     int limit = 24,
-  }) {
-    final ranked = raw.where((item) => item.filePath.trim().isNotEmpty).toList()
-      ..sort(
-        (a, b) =>
-            compareTmdbPosters(a, b, primaryDefaultPath: primaryDefaultPath),
-      );
-    final seen = <String>{};
-    return List<TmdbArtworkImage>.unmodifiable(
-      ranked.where((item) => seen.add(item.filePath.trim())).take(limit),
-    );
-  }
+  }) => _rank(raw, limit, (a, b) => compareTmdbPosters(a, b, primaryDefaultPath: primaryDefaultPath));
 
   /// 从已排序的 TMDB 候选封面与接口默认路径中挑选最佳单源竖版封面。
-  static String? selectBestTmdbPoster(
-    List<TmdbArtworkImage> rankedPosters, {
-    String? primaryDefaultPath,
-  }) {
+  static String? selectBestTmdbPoster(List<TmdbArtworkImage> rankedPosters, {String? primaryDefaultPath}) {
     if (rankedPosters.isNotEmpty) {
       return rankedPosters.first.filePath.trim();
     }
@@ -400,9 +346,7 @@ abstract final class ArtworkRanker {
   ///
   /// 零额外网络请求：优先清晰标准竖版比例（`>= 680px`）、全高清宽度与贝叶斯热度最高者；
   /// 若候选集中不存在无字竖版海报，则返回 `null`（交由 Fanart `00` 兜底或前端溶底常规海报）。
-  static String? selectBestTextlessPortraitBackdrop(
-    Iterable<TmdbArtworkImage> candidatePosters,
-  ) {
+  static String? selectBestTextlessPortraitBackdrop(Iterable<TmdbArtworkImage> candidatePosters) {
     final textless = <TmdbArtworkImage>[];
     for (final item in candidatePosters) {
       final path = item.filePath.trim();
@@ -416,10 +360,7 @@ abstract final class ArtworkRanker {
   }
 
   /// 从已拉取的 Fanart.tv 整包海报中挑选无字竖版原画（`lang == '00'` 或空），优先命中当前季。
-  static String? selectFanartTextlessPortraitBackdrop(
-    FanartArtworkResult bundle, {
-    int? matchedSeason,
-  }) {
+  static String? selectFanartTextlessPortraitBackdrop(FanartArtworkResult bundle, {int? matchedSeason}) {
     if (bundle.posters.isEmpty) return null;
     if (matchedSeason != null) {
       for (final item in bundle.posters) {
@@ -481,46 +422,27 @@ abstract final class ArtworkRanker {
   ///
   /// 当第 1 季（或未分季）的分季海报欠佳（模糊小图或仅英文版）而系列主海报本身为清晰中日/无字图时，
   /// 自动回退采用清晰主海报，避免低质分季图压过主海报或触发多余的跨源补图请求。
-  static ({
-    String? posterPath,
-    String? fallbackPosterPath,
-    bool isSuboptimal,
-    bool isLowResOrMissing,
-  })
-  resolveEffectiveTmdbPoster({
-    required TmdbWorkDetail detail,
-    TmdbSeasonDetail? seasonDetail,
-    int? matchedSeason,
-  }) {
+  static ({String? posterPath, String? fallbackPosterPath, bool isSuboptimal, bool isLowResOrMissing})
+  resolveEffectiveTmdbPoster({required TmdbWorkDetail detail, TmdbSeasonDetail? seasonDetail, int? matchedSeason}) {
     final summary = matchedSeason == null
         ? null
-        : detail.seasons
-              .where((s) => s.seasonNumber == matchedSeason)
-              .firstOrNull;
-    final seasonPoster =
-        _nonEmpty(seasonDetail?.posterPath) ?? _nonEmpty(summary?.posterPath);
+        : detail.seasons.where((s) => s.seasonNumber == matchedSeason).firstOrNull;
+    final seasonPoster = _nonEmpty(seasonDetail?.posterPath) ?? _nonEmpty(summary?.posterPath);
     final seriesPoster = _nonEmpty(detail.posterPath);
-    final seasonCandidates =
-        (seasonDetail?.candidatePosters.isNotEmpty ?? false)
+    final seasonCandidates = (seasonDetail?.candidatePosters.isNotEmpty ?? false)
         ? seasonDetail!.candidatePosters
         : detail.candidatePosters;
 
     final seasonSuboptimal =
         seasonPoster != null &&
-        isTmdbPosterSuboptimal(
-          selectedPosterPath: seasonPoster,
-          candidatePosters: seasonCandidates,
-        );
+        isTmdbPosterSuboptimal(selectedPosterPath: seasonPoster, candidatePosters: seasonCandidates);
     final seriesSuboptimal = isTmdbPosterSuboptimal(
       selectedPosterPath: seriesPoster,
       candidatePosters: detail.candidatePosters,
     );
 
     final useSeriesOverSuboptimalS1 =
-        (matchedSeason == null || matchedSeason == 1) &&
-        seasonSuboptimal &&
-        seriesPoster != null &&
-        !seriesSuboptimal;
+        (matchedSeason == null || matchedSeason == 1) && seasonSuboptimal && seriesPoster != null && !seriesSuboptimal;
     if (useSeriesOverSuboptimalS1) {
       return (
         posterPath: seriesPoster,
@@ -531,9 +453,7 @@ abstract final class ArtworkRanker {
     }
 
     final effectivePath = seasonPoster ?? seriesPoster;
-    final effectiveCandidates = seasonPoster != null
-        ? seasonCandidates
-        : detail.candidatePosters;
+    final effectiveCandidates = seasonPoster != null ? seasonCandidates : detail.candidatePosters;
     return (
       posterPath: effectivePath,
       fallbackPosterPath: seasonPoster != null ? seriesPoster : null,
@@ -557,8 +477,7 @@ abstract final class ArtworkRanker {
     bool requireExactSeasonMatch = false,
   }) {
     if (bundle.posters.isEmpty) return null;
-    bool acceptable(FanartPosterCandidate item) =>
-        allowAnyLanguage || isCjkOrTextlessPoster(item.lang, null);
+    bool acceptable(FanartPosterCandidate item) => allowAnyLanguage || isCjkOrTextlessPoster(item.lang, null);
 
     if (matchedSeason != null) {
       for (final item in bundle.posters) {

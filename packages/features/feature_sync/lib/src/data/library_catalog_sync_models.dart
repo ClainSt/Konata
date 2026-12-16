@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:engine_sources/engine_sources.dart'
-    show SourceLocationValidator;
+import 'package:engine_sources/engine_sources.dart' show SourceLocationValidator;
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
@@ -24,25 +23,18 @@ final class SyncLibrarySourceItem {
   });
 
   /// 从存储层 [MediaSourceRecord] 构建同步条目并清洗潜在内嵌密码。
-  factory SyncLibrarySourceItem.fromRecord(
-    MediaSourceRecord rec, {
-    String fallbackDeviceId = '',
-  }) {
+  factory SyncLibrarySourceItem.fromRecord(MediaSourceRecord rec, {String fallbackDeviceId = ''}) {
     final safeLocation = _safeLocation(rec.kind, rec.location);
     return SyncLibrarySourceItem(
       id: rec.id.value,
-      canonicalKey: rec.kind == MediaSourceKind.cloudDrive
-          ? null
-          : rec.canonicalKey,
+      canonicalKey: rec.kind == MediaSourceKind.cloudDrive ? null : rec.canonicalKey,
       kind: rec.kind,
       label: rec.label,
       location: safeLocation,
       username: rec.kind == MediaSourceKind.cloudDrive ? null : rec.username,
       createdAtMs: rec.createdAtMs,
       updatedAtMs: rec.updatedAtMs,
-      sourceDeviceId: rec.sourceDeviceId.isEmpty
-          ? fallbackDeviceId
-          : rec.sourceDeviceId,
+      sourceDeviceId: rec.sourceDeviceId.isEmpty ? fallbackDeviceId : rec.sourceDeviceId,
       deletedAtMs: rec.deletedAtMs,
     );
   }
@@ -61,12 +53,7 @@ final class SyncLibrarySourceItem {
       return checked.normalizedLocation;
     }
     // 旧库可能在源地址中携带临时签名；跨设备只传递协议、主机与目录。
-    return uri
-        .replace(userInfo: '')
-        .removeFragment()
-        .toString()
-        .split('?')
-        .first;
+    return uri.replace(userInfo: '').removeFragment().toString().split('?').first;
   }
 
   final String id;
@@ -81,11 +68,9 @@ final class SyncLibrarySourceItem {
   final int? deletedAtMs;
 
   bool get isDeleted => deletedAtMs != null;
-  int get effectiveTimestampMs =>
-      deletedAtMs != null ? math.max(deletedAtMs!, updatedAtMs) : updatedAtMs;
+  int get effectiveTimestampMs => deletedAtMs != null ? math.max(deletedAtMs!, updatedAtMs) : updatedAtMs;
 
-  String get normalizedLocationKey =>
-      SyncSanitizer.normalizeSourceLocationKey(kind, location);
+  String get normalizedLocationKey => SyncSanitizer.normalizeSourceLocationKey(kind, location);
 
   MediaSourceRecord toRecord({String? overrideId}) => MediaSourceRecord(
     id: SourceId.trusted(overrideId ?? id),
@@ -102,15 +87,11 @@ final class SyncLibrarySourceItem {
 
   Map<String, Object?> toJson() => <String, Object?>{
     'id': id,
-    if (kind != MediaSourceKind.cloudDrive && canonicalKey != null)
-      'canonicalKey': canonicalKey,
+    if (kind != MediaSourceKind.cloudDrive && canonicalKey != null) 'canonicalKey': canonicalKey,
     'kind': kind.name,
     'label': label,
     'location': _safeLocation(kind, location),
-    if (kind != MediaSourceKind.cloudDrive &&
-        username != null &&
-        username!.isNotEmpty)
-      'username': username,
+    if (kind != MediaSourceKind.cloudDrive && username != null && username!.isNotEmpty) 'username': username,
     'createdAtMs': createdAtMs,
     'updatedAtMs': updatedAtMs,
     if (sourceDeviceId.isNotEmpty) 'sourceDeviceId': sourceDeviceId,
@@ -128,15 +109,11 @@ final class SyncLibrarySourceItem {
     );
     return SyncLibrarySourceItem(
       id: id,
-      canonicalKey: kind == MediaSourceKind.cloudDrive
-          ? null
-          : json['canonicalKey']?.toString(),
+      canonicalKey: kind == MediaSourceKind.cloudDrive ? null : json['canonicalKey']?.toString(),
       kind: kind,
       label: (json['label'] ?? '').toString(),
       location: _safeLocation(kind, location),
-      username: kind == MediaSourceKind.cloudDrive
-          ? null
-          : json['username']?.toString(),
+      username: kind == MediaSourceKind.cloudDrive ? null : json['username']?.toString(),
       createdAtMs: (json['createdAtMs'] as num?)?.toInt() ?? 0,
       updatedAtMs: (json['updatedAtMs'] as num?)?.toInt() ?? 0,
       sourceDeviceId: (json['sourceDeviceId'] ?? '').toString(),
@@ -160,13 +137,8 @@ final class SyncLibrarySeriesItem {
     this.deletedAtMs,
   });
 
-  factory SyncLibrarySeriesItem.fromRecord(
-    SeriesGroupRecord rec, {
-    String fallbackDeviceId = '',
-  }) {
-    final safeHint =
-        rec.rootFolderHint != null &&
-            SyncSanitizer.isLocalFilesystemPath(rec.rootFolderHint!)
+  factory SyncLibrarySeriesItem.fromRecord(SeriesGroupRecord rec, {String fallbackDeviceId = ''}) {
+    final safeHint = rec.rootFolderHint != null && SyncSanitizer.isLocalFilesystemPath(rec.rootFolderHint!)
         ? null
         : rec.rootFolderHint;
     return SyncLibrarySeriesItem(
@@ -177,9 +149,7 @@ final class SyncLibrarySeriesItem {
       rootFolderHint: safeHint,
       createdAtMs: rec.createdAtMs,
       updatedAtMs: rec.updatedAtMs,
-      sourceDeviceId: rec.sourceDeviceId.isEmpty
-          ? fallbackDeviceId
-          : rec.sourceDeviceId,
+      sourceDeviceId: rec.sourceDeviceId.isEmpty ? fallbackDeviceId : rec.sourceDeviceId,
       deletedAtMs: rec.deletedAtMs,
     );
   }
@@ -195,8 +165,7 @@ final class SyncLibrarySeriesItem {
   final int? deletedAtMs;
 
   bool get isDeleted => deletedAtMs != null;
-  int get effectiveTimestampMs =>
-      deletedAtMs != null ? math.max(deletedAtMs!, updatedAtMs) : updatedAtMs;
+  int get effectiveTimestampMs => deletedAtMs != null ? math.max(deletedAtMs!, updatedAtMs) : updatedAtMs;
 
   SeriesGroupRecord toRecord({String? overrideId}) => SeriesGroupRecord(
     id: SeriesGroupId.trusted(overrideId ?? id),
@@ -215,8 +184,7 @@ final class SyncLibrarySeriesItem {
     if (canonicalKey != null) 'canonicalKey': canonicalKey,
     'title': title,
     if (tmdbCollectionId != null) 'tmdbCollectionId': tmdbCollectionId,
-    if (rootFolderHint != null && rootFolderHint!.isNotEmpty)
-      'rootFolderHint': rootFolderHint,
+    if (rootFolderHint != null && rootFolderHint!.isNotEmpty) 'rootFolderHint': rootFolderHint,
     'createdAtMs': createdAtMs,
     'updatedAtMs': updatedAtMs,
     if (sourceDeviceId.isNotEmpty) 'sourceDeviceId': sourceDeviceId,
@@ -227,10 +195,7 @@ final class SyncLibrarySeriesItem {
     final id = (json['id'] ?? '').toString().trim();
     if (id.isEmpty) return null;
     final rawHint = json['rootFolderHint']?.toString();
-    final safeHint =
-        rawHint != null && SyncSanitizer.isLocalFilesystemPath(rawHint)
-        ? null
-        : rawHint;
+    final safeHint = rawHint != null && SyncSanitizer.isLocalFilesystemPath(rawHint) ? null : rawHint;
     return SyncLibrarySeriesItem(
       id: id,
       canonicalKey: json['canonicalKey']?.toString(),
@@ -284,23 +249,14 @@ final class SyncLibraryWorkItem {
   });
 
   /// 从 [WorkRecord] 构建同步作品条目并自动剔除本机自定义艺术图绝对路径。
-  factory SyncLibraryWorkItem.fromRecord(
-    WorkRecord rec, {
-    String fallbackDeviceId = '',
-  }) {
+  factory SyncLibraryWorkItem.fromRecord(WorkRecord rec, {String fallbackDeviceId = ''}) {
     final primaryKey = SyncSanitizer.primaryWorkKeyFor(rec);
-    final secondaryKeys = SyncSanitizer.allWorkKeysFor(
-      rec,
-    ).where((k) => k != primaryKey).toList(growable: false);
+    final secondaryKeys = SyncSanitizer.allWorkKeysFor(rec).where((k) => k != primaryKey).toList(growable: false);
 
     // 通过 `toSyncJson()` -> `tryFromJson()` 确保任意 `LocalCustomArtworkRef` 归零为 `null`。
     final safePosterRef = ArtworkRef.tryFromJson(rec.posterRef?.toSyncJson());
-    final safeBackdropRef = ArtworkRef.tryFromJson(
-      rec.backdropRef?.toSyncJson(),
-    );
-    final safePortraitBackdropRef = ArtworkRef.tryFromJson(
-      rec.portraitBackdropRef?.toSyncJson(),
-    );
+    final safeBackdropRef = ArtworkRef.tryFromJson(rec.backdropRef?.toSyncJson());
+    final safePortraitBackdropRef = ArtworkRef.tryFromJson(rec.portraitBackdropRef?.toSyncJson());
     final safeLogoRef = ArtworkRef.tryFromJson(rec.logoRef?.toSyncJson());
 
     return SyncLibraryWorkItem(
@@ -318,9 +274,7 @@ final class SyncLibraryWorkItem {
       overview: rec.overview,
       posterRef: safePosterRef,
       posterFallback: SyncSanitizer.sanitizeRemotePath(rec.posterFallback),
-      bangumiPosterPath: SyncSanitizer.sanitizeRemotePath(
-        rec.bangumiPosterPath,
-      ),
+      bangumiPosterPath: SyncSanitizer.sanitizeRemotePath(rec.bangumiPosterPath),
       backdropRef: safeBackdropRef,
       portraitBackdropRef: safePortraitBackdropRef,
       logoRef: safeLogoRef,
@@ -336,9 +290,7 @@ final class SyncLibraryWorkItem {
       seriesLabel: rec.seriesLabel,
       seriesLocked: rec.seriesLocked,
       updatedAtMs: rec.updatedAtMs,
-      sourceDeviceId: rec.sourceDeviceId.isEmpty
-          ? fallbackDeviceId
-          : rec.sourceDeviceId,
+      sourceDeviceId: rec.sourceDeviceId.isEmpty ? fallbackDeviceId : rec.sourceDeviceId,
       deletedAtMs: rec.deletedAtMs,
     );
   }
@@ -377,19 +329,14 @@ final class SyncLibraryWorkItem {
   final int? deletedAtMs;
 
   bool get isDeleted => deletedAtMs != null;
-  int get effectiveTimestampMs =>
-      deletedAtMs != null ? math.max(deletedAtMs!, updatedAtMs) : updatedAtMs;
+  int get effectiveTimestampMs => deletedAtMs != null ? math.max(deletedAtMs!, updatedAtMs) : updatedAtMs;
 
   Iterable<String> get allWorkKeys sync* {
     if (canonicalWorkKey.isNotEmpty) yield canonicalWorkKey;
     yield* secondaryWorkKeys;
   }
 
-  SyncLibraryWorkItem copyWith({
-    String? id,
-    String? seriesId,
-    bool clearSeriesId = false,
-  }) {
+  SyncLibraryWorkItem copyWith({String? id, String? seriesId, bool clearSeriesId = false}) {
     return SyncLibraryWorkItem(
       id: id ?? this.id,
       canonicalWorkKey: canonicalWorkKey,
@@ -529,9 +476,7 @@ final class SyncLibraryWorkItem {
 
     ArtworkRef? parseSyncArtwork(Object? raw) {
       if (raw is! Map) return null;
-      final parsed = ArtworkRef.tryFromJson(
-        SyncSanitizer.coerceStringKeyMap(raw),
-      );
+      final parsed = ArtworkRef.tryFromJson(SyncSanitizer.coerceStringKeyMap(raw));
       if (parsed is LocalCustomArtworkRef) {
         return null;
       }
@@ -552,12 +497,8 @@ final class SyncLibraryWorkItem {
       year: (json['year'] as num?)?.toInt(),
       overview: json['overview']?.toString(),
       posterRef: parseSyncArtwork(json['posterRef']),
-      posterFallback: SyncSanitizer.sanitizeRemotePath(
-        json['posterFallback']?.toString(),
-      ),
-      bangumiPosterPath: SyncSanitizer.sanitizeRemotePath(
-        json['bangumiPosterPath']?.toString(),
-      ),
+      posterFallback: SyncSanitizer.sanitizeRemotePath(json['posterFallback']?.toString()),
+      bangumiPosterPath: SyncSanitizer.sanitizeRemotePath(json['bangumiPosterPath']?.toString()),
       backdropRef: parseSyncArtwork(json['backdropRef']),
       portraitBackdropRef: parseSyncArtwork(json['portraitBackdropRef']),
       logoRef: parseSyncArtwork(json['logoRef']),
@@ -599,10 +540,7 @@ final class SyncLibraryEpisodeItem {
     this.deletedAtMs,
   });
 
-  factory SyncLibraryEpisodeItem.fromRecord(
-    EpisodeRecord rec, {
-    String fallbackDeviceId = '',
-  }) {
+  factory SyncLibraryEpisodeItem.fromRecord(EpisodeRecord rec, {String fallbackDeviceId = ''}) {
     return SyncLibraryEpisodeItem(
       id: rec.id.value,
       canonicalKey: rec.canonicalKey,
@@ -616,9 +554,7 @@ final class SyncLibraryEpisodeItem {
       overview: rec.overview,
       stillPath: SyncSanitizer.sanitizeRemotePath(rec.stillPath),
       updatedAtMs: rec.updatedAtMs,
-      sourceDeviceId: rec.sourceDeviceId.isEmpty
-          ? fallbackDeviceId
-          : rec.sourceDeviceId,
+      sourceDeviceId: rec.sourceDeviceId.isEmpty ? fallbackDeviceId : rec.sourceDeviceId,
       deletedAtMs: rec.deletedAtMs,
     );
   }
@@ -639,8 +575,7 @@ final class SyncLibraryEpisodeItem {
   final int? deletedAtMs;
 
   bool get isDeleted => deletedAtMs != null;
-  int get effectiveTimestampMs =>
-      deletedAtMs != null ? math.max(deletedAtMs!, updatedAtMs) : updatedAtMs;
+  int get effectiveTimestampMs => deletedAtMs != null ? math.max(deletedAtMs!, updatedAtMs) : updatedAtMs;
 
   SyncLibraryEpisodeItem copyWith({String? id, String? workId}) {
     return SyncLibraryEpisodeItem(
@@ -661,23 +596,22 @@ final class SyncLibraryEpisodeItem {
     );
   }
 
-  EpisodeRecord toRecord({String? overrideId, String? overrideWorkId}) =>
-      EpisodeRecord(
-        id: EpisodeId.trusted(overrideId ?? id),
-        canonicalKey: canonicalKey,
-        workId: WorkId.trusted(overrideWorkId ?? workId),
-        seasonNumber: seasonNumber,
-        episodeNumber: episodeNumber,
-        episodeNumberEnd: episodeNumberEnd,
-        category: category,
-        extraType: extraType,
-        title: title,
-        overview: overview,
-        stillPath: stillPath,
-        updatedAtMs: updatedAtMs,
-        sourceDeviceId: sourceDeviceId,
-        deletedAtMs: deletedAtMs,
-      );
+  EpisodeRecord toRecord({String? overrideId, String? overrideWorkId}) => EpisodeRecord(
+    id: EpisodeId.trusted(overrideId ?? id),
+    canonicalKey: canonicalKey,
+    workId: WorkId.trusted(overrideWorkId ?? workId),
+    seasonNumber: seasonNumber,
+    episodeNumber: episodeNumber,
+    episodeNumberEnd: episodeNumberEnd,
+    category: category,
+    extraType: extraType,
+    title: title,
+    overview: overview,
+    stillPath: stillPath,
+    updatedAtMs: updatedAtMs,
+    sourceDeviceId: sourceDeviceId,
+    deletedAtMs: deletedAtMs,
+  );
 
   Map<String, Object?> toJson() => <String, Object?>{
     'id': id,
@@ -701,10 +635,7 @@ final class SyncLibraryEpisodeItem {
     final workId = (json['workId'] ?? '').toString().trim();
     if (id.isEmpty || workId.isEmpty) return null;
     final rawCat = (json['category'] ?? '').toString();
-    final category = EpisodeCategory.values.firstWhere(
-      (c) => c.name == rawCat,
-      orElse: () => EpisodeCategory.main,
-    );
+    final category = EpisodeCategory.values.firstWhere((c) => c.name == rawCat, orElse: () => EpisodeCategory.main);
     final rawExtra = json['extraType']?.toString();
     ExtraKind? extraType;
     if (rawExtra != null && rawExtra.isNotEmpty) {
@@ -726,9 +657,7 @@ final class SyncLibraryEpisodeItem {
       extraType: extraType,
       title: json['title']?.toString(),
       overview: json['overview']?.toString(),
-      stillPath: SyncSanitizer.sanitizeRemotePath(
-        json['stillPath']?.toString(),
-      ),
+      stillPath: SyncSanitizer.sanitizeRemotePath(json['stillPath']?.toString()),
       updatedAtMs: (json['updatedAtMs'] as num?)?.toInt() ?? 0,
       sourceDeviceId: (json['sourceDeviceId'] ?? '').toString(),
       deletedAtMs: (json['deletedAtMs'] as num?)?.toInt(),
@@ -766,10 +695,7 @@ final class SyncLibraryVariantItem {
     this.deletedAtMs,
   });
 
-  factory SyncLibraryVariantItem.fromRecord(
-    MediaVariantRecord rec, {
-    String fallbackDeviceId = '',
-  }) {
+  factory SyncLibraryVariantItem.fromRecord(MediaVariantRecord rec, {String fallbackDeviceId = ''}) {
     return SyncLibraryVariantItem(
       id: rec.id.value,
       canonicalKey: rec.canonicalKey,
@@ -793,9 +719,7 @@ final class SyncLibraryVariantItem {
       assetScope: rec.assetScope,
       scopeLocked: rec.scopeLocked,
       updatedAtMs: rec.updatedAtMs,
-      sourceDeviceId: rec.sourceDeviceId.isEmpty
-          ? fallbackDeviceId
-          : rec.sourceDeviceId,
+      sourceDeviceId: rec.sourceDeviceId.isEmpty ? fallbackDeviceId : rec.sourceDeviceId,
       deletedAtMs: rec.deletedAtMs,
     );
   }
@@ -826,11 +750,9 @@ final class SyncLibraryVariantItem {
   final int? deletedAtMs;
 
   bool get isDeleted => deletedAtMs != null;
-  int get effectiveTimestampMs =>
-      deletedAtMs != null ? math.max(deletedAtMs!, updatedAtMs) : updatedAtMs;
+  int get effectiveTimestampMs => deletedAtMs != null ? math.max(deletedAtMs!, updatedAtMs) : updatedAtMs;
 
-  String get normalizedRelativePath =>
-      SyncSanitizer.normalizeRelativePath(relativePath);
+  String get normalizedRelativePath => SyncSanitizer.normalizeRelativePath(relativePath);
 
   SyncLibraryVariantItem copyWith({
     String? id,
@@ -871,9 +793,7 @@ final class SyncLibraryVariantItem {
     id: VariantId.trusted(id),
     canonicalKey: canonicalKey,
     workId: WorkId.trusted(workId),
-    episodeId: episodeId != null && episodeId!.isNotEmpty
-        ? EpisodeId.trusted(episodeId!)
-        : null,
+    episodeId: episodeId != null && episodeId!.isNotEmpty ? EpisodeId.trusted(episodeId!) : null,
     sourceId: SourceId.trusted(sourceId),
     relativePath: relativePath,
     fileName: fileName,
@@ -905,8 +825,7 @@ final class SyncLibraryVariantItem {
     'relativePath': relativePath,
     'fileName': fileName,
     'fileSize': fileSize,
-    if (remoteFileId != null && remoteFileId!.isNotEmpty)
-      'remoteFileId': remoteFileId,
+    if (remoteFileId != null && remoteFileId!.isNotEmpty) 'remoteFileId': remoteFileId,
     'assetKind': assetKind.name,
     if (releaseGroup != null) 'releaseGroup': releaseGroup,
     if (subtitleGroup != null) 'subtitleGroup': subtitleGroup,
@@ -917,8 +836,7 @@ final class SyncLibraryVariantItem {
     if (externalSubtitles.isNotEmpty) 'externalSubtitles': externalSubtitles,
     if (mappingLocked) 'mappingLocked': true,
     if (workLocked) 'workLocked': true,
-    if (assetScope != SupplementaryAssetScope.workExclusive)
-      'assetScope': assetScope.name,
+    if (assetScope != SupplementaryAssetScope.workExclusive) 'assetScope': assetScope.name,
     if (scopeLocked) 'scopeLocked': true,
     'updatedAtMs': updatedAtMs,
     if (sourceDeviceId.isNotEmpty) 'sourceDeviceId': sourceDeviceId,
@@ -931,10 +849,7 @@ final class SyncLibraryVariantItem {
     final sourceId = (json['sourceId'] ?? '').toString().trim();
     if (id.isEmpty || workId.isEmpty || sourceId.isEmpty) return null;
     final rawKind = (json['assetKind'] ?? '').toString();
-    final assetKind = AssetKind.values.firstWhere(
-      (k) => k.name == rawKind,
-      orElse: () => AssetKind.video,
-    );
+    final assetKind = AssetKind.values.firstWhere((k) => k.name == rawKind, orElse: () => AssetKind.video);
     final rawScope = (json['assetScope'] ?? '').toString();
     final assetScope = SupplementaryAssetScope.values.firstWhere(
       (s) => s.name == rawScope,
@@ -953,14 +868,10 @@ final class SyncLibraryVariantItem {
       workId: workId,
       episodeId: json['episodeId']?.toString(),
       sourceId: sourceId,
-      relativePath: SyncSanitizer.normalizeRelativePath(
-        (json['relativePath'] ?? '').toString(),
-      ),
+      relativePath: SyncSanitizer.normalizeRelativePath((json['relativePath'] ?? '').toString()),
       fileName: (json['fileName'] ?? '').toString(),
       fileSize: (json['fileSize'] as num?)?.toInt() ?? 0,
-      remoteFileId:
-          json['remoteFileId'] is String &&
-              (json['remoteFileId'] as String).isNotEmpty
+      remoteFileId: json['remoteFileId'] is String && (json['remoteFileId'] as String).isNotEmpty
           ? json['remoteFileId'] as String
           : null,
       assetKind: assetKind,
@@ -996,10 +907,7 @@ final class SyncLibraryIgnoredFolderItem {
     this.deletedAtMs,
   });
 
-  factory SyncLibraryIgnoredFolderItem.fromRecord(
-    IgnoredFolderRecord rec, {
-    String fallbackDeviceId = '',
-  }) {
+  factory SyncLibraryIgnoredFolderItem.fromRecord(IgnoredFolderRecord rec, {String fallbackDeviceId = ''}) {
     return SyncLibraryIgnoredFolderItem(
       id: rec.id,
       canonicalKey: rec.canonicalKey,
@@ -1007,9 +915,7 @@ final class SyncLibraryIgnoredFolderItem {
       relativePath: SyncSanitizer.normalizeRelativePath(rec.relativePath),
       createdAtMs: rec.createdAtMs,
       updatedAtMs: rec.updatedAtMs,
-      sourceDeviceId: rec.sourceDeviceId.isEmpty
-          ? fallbackDeviceId
-          : rec.sourceDeviceId,
+      sourceDeviceId: rec.sourceDeviceId.isEmpty ? fallbackDeviceId : rec.sourceDeviceId,
       deletedAtMs: rec.deletedAtMs,
     );
   }
@@ -1024,8 +930,7 @@ final class SyncLibraryIgnoredFolderItem {
   final int? deletedAtMs;
 
   bool get isDeleted => deletedAtMs != null;
-  int get effectiveTimestampMs =>
-      deletedAtMs != null ? math.max(deletedAtMs!, updatedAtMs) : updatedAtMs;
+  int get effectiveTimestampMs => deletedAtMs != null ? math.max(deletedAtMs!, updatedAtMs) : updatedAtMs;
 
   SyncLibraryIgnoredFolderItem copyWith({String? id, String? sourceId}) {
     return SyncLibraryIgnoredFolderItem(
@@ -1065,9 +970,7 @@ final class SyncLibraryIgnoredFolderItem {
   static SyncLibraryIgnoredFolderItem? tryFromJson(Map<String, Object?> json) {
     final id = (json['id'] ?? '').toString().trim();
     final sourceId = (json['sourceId'] ?? '').toString().trim();
-    final rel = SyncSanitizer.normalizeRelativePath(
-      (json['relativePath'] ?? '').toString(),
-    );
+    final rel = SyncSanitizer.normalizeRelativePath((json['relativePath'] ?? '').toString());
     if (id.isEmpty || sourceId.isEmpty || rel.isEmpty) return null;
     return SyncLibraryIgnoredFolderItem(
       id: id,

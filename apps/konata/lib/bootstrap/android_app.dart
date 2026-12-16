@@ -16,9 +16,7 @@ import 'host_storage_adapters.dart';
 Future<void> runAndroidKonataApp() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  final platform = detectAndroidFormFactor(
-    ui.PlatformDispatcher.instance.views,
-  );
+  final platform = detectAndroidFormFactor(ui.PlatformDispatcher.instance.views);
   final storageRoot = await createAndroidStorageRoot();
   const filePicker = HostFilePickerAdapter();
   final bootstrap = await KonataBootstrapContext.initialize(
@@ -40,9 +38,7 @@ Future<void> runAndroidKonataApp() async {
   runApp(
     KonataBootstrapApp(
       bootstrap: bootstrap,
-      platformLabel: platform == KonataPlatform.androidTablet
-          ? 'Android 平板'
-          : 'Android 手机',
+      platformLabel: platform == KonataPlatform.androidTablet ? 'Android 平板' : 'Android 手机',
     ),
   );
 }

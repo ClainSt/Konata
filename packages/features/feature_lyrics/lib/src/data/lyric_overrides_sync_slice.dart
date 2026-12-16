@@ -11,13 +11,9 @@ final class LyricOverrideMergePlan {
 }
 
 /// 歌词手选正文与单曲/专辑偏移同步切片贡献者（覆盖软删除墓碑与确定性最后写入胜出合并）。
-final class LyricOverridesSyncSlice
-    implements SyncSliceContributor<LyricOverrideMergePlan> {
+final class LyricOverridesSyncSlice implements SyncSliceContributor<LyricOverrideMergePlan> {
   /// 使用用户态数据库构造歌词用户覆盖同步切片。
-  LyricOverridesSyncSlice({
-    required this._userStateDb,
-    DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+  LyricOverridesSyncSlice({required this._userStateDb, DateTime Function()? now}) : _now = now ?? DateTime.now;
 
   /// 切片全局唯一稳定标识。
   static const String stableSliceId = 'lyric_overrides_slice';
@@ -44,18 +40,13 @@ final class LyricOverridesSyncSlice
       exportedAtMs: _now().toUtc().millisecondsSinceEpoch,
       sourceDeviceId: localDeviceId,
       data: <String, Object?>{
-        'overrides': <Map<String, Object?>>[
-          for (final row in rows) encodeRecord(row),
-        ],
+        'overrides': <Map<String, Object?>>[for (final row in rows) encodeRecord(row)],
       },
     );
   }
 
   @override
-  SyncMergePlan<LyricOverrideMergePlan> planMerge({
-    required SyncSlicePayload local,
-    required SyncSlicePayload remote,
-  }) {
+  SyncMergePlan<LyricOverrideMergePlan> planMerge({required SyncSlicePayload local, required SyncSlicePayload remote}) {
     final localMap = decodeSliceMap(local);
     final remoteMap = decodeSliceMap(remote);
     final sortedKeys = remoteMap.keys.toList()..sort();
@@ -107,18 +98,13 @@ final class LyricOverridesSyncSlice
       updateCount: updateCount,
       deleteCount: deleteCount,
       skippedCount: skippedCount,
-      planData: LyricOverrideMergePlan(
-        upserts: List<LyricUserOverrideRecord>.unmodifiable(upserts),
-      ),
+      planData: LyricOverrideMergePlan(upserts: List<LyricUserOverrideRecord>.unmodifiable(upserts)),
       summaryLines: List<String>.unmodifiable(summary),
     );
   }
 
   @override
-  SyncApplyCompletion applyMergePlan(
-    SyncTransactionContext tx,
-    SyncMergePlan<LyricOverrideMergePlan> plan,
-  ) {
+  SyncApplyCompletion applyMergePlan(SyncTransactionContext tx, SyncMergePlan<LyricOverrideMergePlan> plan) {
     final upserts = plan.planData.upserts;
     if (upserts.isEmpty) return SyncApplyCompletion.completed;
 
@@ -175,17 +161,13 @@ final class LyricOverridesSyncSlice
   }
 
   /// 从切片载荷中解析并按确定性最后写入胜出规则去重构建主键映射。
-  static Map<String, LyricUserOverrideRecord> decodeSliceMap(
-    SyncSlicePayload payload,
-  ) {
+  static Map<String, LyricUserOverrideRecord> decodeSliceMap(SyncSlicePayload payload) {
     final rawList = payload.data['overrides'];
     if (rawList is! List) return const <String, LyricUserOverrideRecord>{};
     final out = <String, LyricUserOverrideRecord>{};
     for (final item in rawList) {
       if (item is! Map) continue;
-      final normalized = <String, Object?>{
-        for (final entry in item.entries) entry.key.toString(): entry.value,
-      };
+      final normalized = <String, Object?>{for (final entry in item.entries) entry.key.toString(): entry.value};
       final record = decodeRecord(normalized);
       if (record == null) continue;
       final prev = out[record.overrideKey];
@@ -196,10 +178,7 @@ final class LyricOverridesSyncSlice
     return out;
   }
 
-  static bool _shouldRemoteWin({
-    required LyricUserOverrideRecord local,
-    required LyricUserOverrideRecord remote,
-  }) {
+  static bool _shouldRemoteWin({required LyricUserOverrideRecord local, required LyricUserOverrideRecord remote}) {
     if (remote.updatedAtMs != local.updatedAtMs) {
       return remote.updatedAtMs > local.updatedAtMs;
     }
@@ -224,10 +203,7 @@ final class LyricOverridesSyncSlice
     return false;
   }
 
-  static bool _recordsEqual(
-    LyricUserOverrideRecord a,
-    LyricUserOverrideRecord b,
-  ) {
+  static bool _recordsEqual(LyricUserOverrideRecord a, LyricUserOverrideRecord b) {
     return a.overrideKey == b.overrideKey &&
         a.scope == b.scope &&
         a.trackKey == b.trackKey &&

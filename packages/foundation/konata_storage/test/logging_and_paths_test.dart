@@ -27,10 +27,7 @@ void main() {
         () => const DiagnosticSnapshotSection(
           id: 'storage',
           title: '存储状态',
-          entries: <String, String>{
-            'dbMode': 'WAL',
-            'webdav_password': 'plain-secret-value',
-          },
+          entries: <String, String>{'dbMode': 'WAL', 'webdav_password': 'plain-secret-value'},
         ),
       );
 
@@ -39,26 +36,15 @@ void main() {
         code: 'WEBDAV_401',
         message: '连接 https://user:myPass99@dav.test/anime?token=abc123 失败',
         error: StateError(r'C:\Users\SecretUser\file.mkv 读取拒绝'),
-        context: const <String, Object?>{
-          'sourceId': 'src-1',
-          'api_key': 'tmdb_secret_key',
-        },
+        context: const <String, Object?>{'sourceId': 'src-1', 'api_key': 'tmdb_secret_key'},
       );
 
       // 灌入超出全局时间线容量上限的普通事件，验证异常环未被冲刷。
       for (var i = 0; i < 10; i++) {
-        store.logEvent(
-          subsystem: DiagnosticSubsystem.playback,
-          code: 'PLAY_STEP',
-          message: '播放里程碑 $i',
-        );
+        store.logEvent(subsystem: DiagnosticSubsystem.playback, code: 'PLAY_STEP', message: '播放里程碑 $i');
       }
 
-      store.recordBreadcrumb(
-        category: 'route',
-        label: '进入作品详情页',
-        detail: 'workId=w-1',
-      );
+      store.recordBreadcrumb(category: 'route', label: '进入作品详情页', detail: 'workId=w-1');
 
       final faults = store.summarizeFaults();
       expect(faults, hasLength(1));
@@ -83,27 +69,14 @@ void main() {
       expect(report, contains('进入作品详情页'));
       expect(report, contains('开发者排查信息'));
       expect(report, contains('WEBDAV_401'));
-      for (final secret in [
-        'myPass99',
-        'abc123',
-        'tmdb_secret_key',
-        'plain-secret-value',
-        'SecretUser',
-      ]) {
+      for (final secret in ['myPass99', 'abc123', 'tmdb_secret_key', 'plain-secret-value', 'SecretUser']) {
         expect(report, isNot(contains(secret)));
       }
 
-      final storageRoot = PortableStorageRootService(
-        overrideRootPath: tempDir.path,
-      );
+      final storageRoot = PortableStorageRootService(overrideRootPath: tempDir.path);
       final exportedPath = await store.exportToLogsDir(storageRoot);
       expect(File(exportedPath).existsSync(), isTrue);
-      expect(
-        exportedPath,
-        contains(
-          p.join(StoragePathNames.userdataDir, StoragePathNames.logsSubdir),
-        ),
-      );
+      expect(exportedPath, contains(p.join(StoragePathNames.userdataDir, StoragePathNames.logsSubdir)));
     });
   });
 
@@ -176,13 +149,8 @@ void main() {
       final sandbox = p.join(tempDir.path, 'android-support');
       final service = PortableStorageRootService(overrideRootPath: sandbox);
       expect(service.resolveAppRootPathSync(), sandbox);
-      final laneService = PortableStorageRootService(
-        overrideRootPath: sandbox,
-        laneOverride: 'next',
-      );
-      final dbPath = await laneService.resolveDatabaseFilePath(
-        StoragePathNames.libraryDbFile,
-      );
+      final laneService = PortableStorageRootService(overrideRootPath: sandbox, laneOverride: 'next');
+      final dbPath = await laneService.resolveDatabaseFilePath(StoragePathNames.libraryDbFile);
       expect(
         dbPath,
         p.join(
@@ -195,12 +163,7 @@ void main() {
       );
       expect(
         await laneService.ensureTempDirPath(),
-        p.join(
-          sandbox,
-          'Konata_next',
-          StoragePathNames.cacheDir,
-          StoragePathNames.tempSubdir,
-        ),
+        p.join(sandbox, 'Konata_next', StoragePathNames.cacheDir, StoragePathNames.tempSubdir),
       );
     });
 
@@ -211,10 +174,7 @@ void main() {
       await storage.write('tracker.bgm', 'pat-xyz');
 
       expect(await storage.read('source.1'), 'pwd-1');
-      expect(
-        (await storage.readAllWithPrefix('source.')).keys.toSet(),
-        equals(<String>{'source.1', 'source.2'}),
-      );
+      expect((await storage.readAllWithPrefix('source.')).keys.toSet(), equals(<String>{'source.1', 'source.2'}));
 
       await storage.write('source.1', '');
       expect(await storage.read('source.1'), isNull);

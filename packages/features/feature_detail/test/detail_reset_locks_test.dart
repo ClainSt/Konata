@@ -15,12 +15,7 @@ Future<WorkDetailController> _seed(
 }) async {
   final repo = h.repository;
   await repo.upsertMediaSource(
-    const MediaSource(
-      id: 'source',
-      kind: MediaSourceKind.local,
-      label: '测试',
-      location: 'D:/Tests',
-    ),
+    const MediaSource(id: 'source', kind: MediaSourceKind.local, label: '测试', location: 'D:/Tests'),
   );
   await repo.upsertWork(
     Work(
@@ -116,14 +111,7 @@ KonataHttpResponse _movie() => KonataHttpResponse.text(
         },
       ],
       'logos': [
-        {
-          'file_path': '/logo.png',
-          'iso_639_1': 'zh',
-          'width': 700,
-          'height': 200,
-          'vote_average': 8,
-          'vote_count': 10,
-        },
+        {'file_path': '/logo.png', 'iso_639_1': 'zh', 'width': 700, 'height': 200, 'vote_average': 8, 'vote_count': 10},
       ],
     },
   }),
@@ -157,14 +145,8 @@ void main() {
       expect(next.portraitBackdropLocked, kind != '竖图');
       expect(next.logoLocked, kind != '徽标');
       expect(next.posterPath, kind == '封面' ? '/portrait.jpg' : old.posterPath);
-      expect(
-        next.backdropPath,
-        kind == '背景' ? '/backdrop.jpg' : old.backdropPath,
-      );
-      expect(
-        next.portraitBackdropPath,
-        kind == '竖图' ? '/portrait.jpg' : old.portraitBackdropPath,
-      );
+      expect(next.backdropPath, kind == '背景' ? '/backdrop.jpg' : old.backdropPath);
+      expect(next.portraitBackdropPath, kind == '竖图' ? '/portrait.jpg' : old.portraitBackdropPath);
       expect(next.logoPath, kind == '徽标' ? '/logo.png' : old.logoPath);
       final files = await repo.getVariantsByWork('item');
       expect(files, hasLength(2));
@@ -203,27 +185,17 @@ void main() {
   test('同时恢复两张图时其中一张没有可用候选，全部保留', () async {
     final h = await DetailTestHarness.create(
       httpHandler: (_, uri) async => uri.path.endsWith('/movie/77')
-          ? KonataHttpResponse.text(
-              jsonEncode({'id': 77, 'title': '新标题', 'poster_path': '/new.jpg'}),
-              statusCode: 200,
-            )
+          ? KonataHttpResponse.text(jsonEncode({'id': 77, 'title': '新标题', 'poster_path': '/new.jpg'}), statusCode: 200)
           : _missing(),
     );
     final ctrl = await _seed(h);
     final old = (await h.repository.findWorkById('item'))!;
-    await expectLater(
-      ctrl.resetArtworkLockToAuto(resetPoster: true, resetBackdrop: true),
-      throwsStateError,
-    );
-    expect(
-      old.hasSameScrapeState((await h.repository.findWorkById('item'))!),
-      isTrue,
-    );
+    await expectLater(ctrl.resetArtworkLockToAuto(resetPoster: true, resetBackdrop: true), throwsStateError);
+    expect(old.hasSameScrapeState((await h.repository.findWorkById('item'))!), isTrue);
   });
   test('恢复自动映射后写分集失败，作品和文件同时回滚', () async {
     final h = await DetailTestHarness.create(
-      httpHandler: (_, uri) async =>
-          uri.path.endsWith('/movie/77') ? _movie() : _missing(),
+      httpHandler: (_, uri) async => uri.path.endsWith('/movie/77') ? _movie() : _missing(),
     );
     final ctrl = await _seed(h);
     final repo = h.repository;
@@ -233,37 +205,22 @@ void main() {
     );
     await expectLater(ctrl.resetFileMappingsToAuto(), throwsA(anything));
     expect(old.hasSameScrapeState((await repo.findWorkById('item'))!), isTrue);
-    expect(
-      (await repo.getVariantsByWork('item')).where((v) => v.mappingLocked),
-      hasLength(2),
-    );
+    expect((await repo.getVariantsByWork('item')).where((v) => v.mappingLocked), hasLength(2));
   });
   for (final kind in ['元数据', '封面', '背景', '竖图', '徽标', '映射']) {
     test('恢复自动$kind时详情不可用，保留人工设置且不发布变更', () async {
-      final h = await DetailTestHarness.create(
-        httpHandler: (_, _) async => _missing(),
-      );
+      final h = await DetailTestHarness.create(httpHandler: (_, _) async => _missing());
       final ctrl = await _seed(h);
       final repo = h.repository;
       final work = (await repo.findWorkById('item'))!;
       final variants = await repo.getVariantsByWork('item');
       final events = <LibraryWorkChangedEvent>[];
-      final sub = h.domainEventBus.on<LibraryWorkChangedEvent>().listen(
-        events.add,
-      );
+      final sub = h.domainEventBus.on<LibraryWorkChangedEvent>().listen(events.add);
       addTearDown(sub.cancel);
       await expectLater(_reset(ctrl, kind), throwsA(anything));
-      final fileMap = {
-        for (final v in await repo.getVariantsByWork('item')) v.id: v,
-      };
-      expect(
-        variants.every((v) => v.hasSameScanIdentity(fileMap[v.id])),
-        isTrue,
-      );
-      expect(
-        work.hasSameScrapeState((await repo.findWorkById('item'))!),
-        isTrue,
-      );
+      final fileMap = {for (final v in await repo.getVariantsByWork('item')) v.id: v};
+      expect(variants.every((v) => v.hasSameScanIdentity(fileMap[v.id])), isTrue);
+      expect(work.hasSameScrapeState((await repo.findWorkById('item'))!), isTrue);
       expect(events, isEmpty);
     });
   }
@@ -276,10 +233,7 @@ void main() {
       "CREATE TEMP TRIGGER abort_reset BEFORE UPDATE ON media_variants WHEN OLD.id='${variants.last.id}' BEGIN SELECT RAISE(ABORT,'reset failed'); END",
     );
     await expectLater(ctrl.resetFileMappingsToAuto(), throwsA(anything));
-    expect(
-      (await repo.getVariantsByWork('item')).where((v) => v.mappingLocked),
-      hasLength(2),
-    );
+    expect((await repo.getVariantsByWork('item')).where((v) => v.mappingLocked), hasLength(2));
   });
   test('仅剩竖版原画锁时解除分集映射不会丢失作品保护', () async {
     final h = await DetailTestHarness.create();
@@ -304,9 +258,7 @@ void main() {
         if (!uri.path.endsWith('/movie/77')) return _missing();
         if (during == null) {
           during = await repo.findWorkById('item');
-          allLocked = (await repo.getVariantsByWork(
-            'item',
-          )).every((v) => v.mappingLocked);
+          allLocked = (await repo.getVariantsByWork('item')).every((v) => v.mappingLocked);
           await repo.upsertWork(during!.copyWith(title: '用户新输入'));
         }
         return _movie();
@@ -314,24 +266,14 @@ void main() {
       await expectLater(_reset(ctrl, kind), throwsA(isA<ScrapeWorkConflict>()));
       expect(original.hasSameScrapeState((during)!), isTrue);
       expect(allLocked, isTrue);
-      expect(
-        original
-            .copyWith(title: '用户新输入')
-            .hasSameScrapeState((await repo.findWorkById('item'))!),
-        isTrue,
-      );
+      expect(original.copyWith(title: '用户新输入').hasSameScrapeState((await repo.findWorkById('item'))!), isTrue);
     });
   }
   test('只绑定番组且获取失败时保留自定海报', () async {
-    final h = await DetailTestHarness.create(
-      httpHandler: (_, _) async => _missing(),
-    );
+    final h = await DetailTestHarness.create(httpHandler: (_, _) async => _missing());
     final ctrl = await _seed(h, bound: false, bangumi: true);
     final original = (await h.repository.findWorkById('item'))!;
     await expectLater(_reset(ctrl, '封面'), throwsA(anything));
-    expect(
-      original.hasSameScrapeState((await h.repository.findWorkById('item'))!),
-      isTrue,
-    );
+    expect(original.hasSameScrapeState((await h.repository.findWorkById('item'))!), isTrue);
   });
 }

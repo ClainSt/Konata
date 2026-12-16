@@ -36,9 +36,7 @@ abstract final class LegacyCodePageTables {
     final archive = _asset.bytes;
     final ranges = _memberRanges ??= _readMemberRanges(archive);
     final range = ranges[page];
-    final section = Uint8List.fromList(
-      gzip.decode(Uint8List.sublistView(archive, range.start, range.end)),
-    );
+    final section = Uint8List.fromList(gzip.decode(Uint8List.sublistView(archive, range.start, range.end)));
     final length = _pageLengths[page];
     if (section.length != length * 2) {
       throw FormatException('传统代码页长度不一致：$page');

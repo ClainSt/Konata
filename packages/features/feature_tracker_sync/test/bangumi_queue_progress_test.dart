@@ -34,11 +34,7 @@ TrackerSyncQueueItem _item(
 
 Map<int, bool> _pending(KonataDatabaseBundle db) {
   final result = <int, bool>{};
-  for (final item in db.userState.trackerSyncQueue.listForSubject(
-    'bangumi',
-    '101',
-    1,
-  )) {
+  for (final item in db.userState.trackerSyncQueue.listForSubject('bangumi', '101', 1)) {
     final data = decodeQueueMetadata(item.payloadJson)!;
     expect(validBangumiProgress(item, data), isTrue);
     final (start, last) = pendingBangumiRange(item.episodeNumber!, data)!;
@@ -50,16 +46,12 @@ Map<int, bool> _pending(KonataDatabaseBundle db) {
   return result;
 }
 
-void enqueueBangumiProgress(
-  KonataDatabaseBundle db,
-  TrackerSyncQueueItem item,
-  int end,
-) => enqueueTrackerProgressBatch(db, [(item, end)]);
+void enqueueBangumiProgress(KonataDatabaseBundle db, TrackerSyncQueueItem item, int end) =>
+    enqueueTrackerProgressBatch(db, [(item, end)]);
 
 void main() {
   test('离线交叉标记后重开磁盘库，保留其余集的原始绑定和重试时间，不影响其他条目和季', () async {
-    final base = Directory('.dart_tool/tracker_queue_tests').absolute
-      ..createSync(recursive: true);
+    final base = Directory('.dart_tool/tracker_queue_tests').absolute..createSync(recursive: true);
     final root = base.createTempSync('case_');
     final paths = PortableStorageRootService(overrideRootPath: root.path);
     var db = await KonataDatabaseBundle.openFromStorageRoot(paths);
@@ -74,19 +66,9 @@ void main() {
     enqueueBangumiProgress(db, _item(3, 3, true), 3);
     await db.close();
     db = await KonataDatabaseBundle.openFromStorageRoot(paths);
-    expect(_pending(db), {
-      1: true,
-      2: false,
-      3: true,
-      4: false,
-      5: true,
-      6: true,
-    });
+    expect(_pending(db), {1: true, 2: false, 3: true, 4: false, 5: true, 6: true});
     final queue = db.userState.trackerSyncQueue;
-    for (final item
-        in queue
-            .listForSubject('bangumi', '101', 1)
-            .where((it) => it.retryCount > 0)) {
+    for (final item in queue.listForSubject('bangumi', '101', 1).where((it) => it.retryCount > 0)) {
       expect(item.retryCount, 3);
       expect(item.nextRetryAtMs, 12000);
       expect(item.lastError, '等待重试');
@@ -94,12 +76,7 @@ void main() {
       expect(data['episodeId'], 'e1-6');
       expect(data['episodeNumberEnd'], 6);
     }
-    expect(
-      queue
-          .listForSubject('bangumi', '101', 1)
-          .where((it) => it.retryCount > 0),
-      hasLength(2),
-    );
+    expect(queue.listForSubject('bangumi', '101', 1).where((it) => it.retryCount > 0), hasLength(2));
     expect(queue.listForSubject('bangumi', '101', 2).single.targetStatus, 0);
     expect(queue.listForSubject('bangumi', '102', 1).single.targetStatus, 0);
   });
@@ -128,17 +105,8 @@ void main() {
     db.userState.engine.execute(
       "CREATE TRIGGER abort_new BEFORE INSERT ON tracker_sync_queue WHEN NEW.target_status=0 BEGIN SELECT RAISE(ABORT,'模拟写入失败'); END;",
     );
-    expect(
-      () => enqueueBangumiProgress(db, _item(2, 2, false), 2),
-      throwsA(anything),
-    );
-    expect(
-      db.userState.trackerSyncQueue
-          .listForSubject('bangumi', '101', 1)
-          .single
-          .queueKey,
-      'bangumi:101:s1:e1-3',
-    );
+    expect(() => enqueueBangumiProgress(db, _item(2, 2, false), 2), throwsA(anything));
+    expect(db.userState.trackerSyncQueue.listForSubject('bangumi', '101', 1).single.queueKey, 'bangumi:101:s1:e1-3');
     expect(_pending(db), {1: true, 2: true, 3: true});
   });
 }

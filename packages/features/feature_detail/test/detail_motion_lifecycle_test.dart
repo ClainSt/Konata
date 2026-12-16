@@ -16,11 +16,7 @@ void main() {
       height: 160,
       child: Focus(
         focusNode: focus,
-        child: ListView.builder(
-          itemCount: 40,
-          itemExtent: 42,
-          itemBuilder: (_, index) => Text('分集 ${index + 1}'),
-        ),
+        child: ListView.builder(itemCount: 40, itemExtent: 42, itemBuilder: (_, index) => Text('分集 ${index + 1}')),
       ),
     );
     await tester.pumpWidget(
@@ -31,10 +27,7 @@ void main() {
             builder: (context, reduced, child) => MediaQuery(
               data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
               child: Center(
-                child: DetailMotionSize(
-                  alignment: Alignment.topCenter,
-                  child: child!,
-                ),
+                child: DetailMotionSize(alignment: Alignment.topCenter, child: child!),
               ),
             ),
             child: content,
@@ -58,10 +51,7 @@ void main() {
       expect(tester.state<ScrollableState>(scroll), same(state));
       expect(state.position.pixels, closeTo(pixels, 0.1));
       expect(focus.hasFocus, isTrue);
-      expect(
-        find.byType(AnimatedSize),
-        reduced ? findsNothing : findsOneWidget,
-      );
+      expect(find.byType(AnimatedSize), reduced ? findsNothing : findsOneWidget);
       expect(tester.takeException(), isNull);
       expect(tester.binding.transientCallbackCount, 0);
     }
@@ -85,11 +75,7 @@ void main() {
                   valueListenable: expanded,
                   builder: (context, open, _) => DetailMotionSize(
                     alignment: Alignment.topCenter,
-                    child: SizedBox(
-                      key: contentKey,
-                      width: 200,
-                      height: open ? 220 : 40,
-                    ),
+                    child: SizedBox(key: contentKey, width: 200, height: open ? 220 : 40),
                   ),
                 ),
               ),

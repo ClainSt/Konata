@@ -36,14 +36,7 @@ abstract interface class AndroidMediaSessionPort {
 
 /// 纯 Dart Android 媒体会话去重与节流调度状态机，供平台实现层复用。
 class AndroidMediaSessionSyncFilter {
-  ({
-    String trackId,
-    String title,
-    String artist,
-    String album,
-    int durationBucket,
-    String coverKey,
-  })?
+  ({String trackId, String title, String artist, String album, int durationBucket, String coverKey})?
   _lastMetaSignature;
   bool? _lastIsPlaying;
   String _lastSentCoverKey = '';
@@ -73,12 +66,8 @@ class AndroidMediaSessionSyncFilter {
       return null;
     }
 
-    final durationMs = durationSeconds > 0
-        ? (durationSeconds * 1000.0).round()
-        : 0;
-    final positionMs = positionSeconds > 0
-        ? (positionSeconds * 1000.0).round()
-        : 0;
+    final durationMs = durationSeconds > 0 ? (durationSeconds * 1000.0).round() : 0;
+    final positionMs = positionSeconds > 0 ? (positionSeconds * 1000.0).round() : 0;
     final now = nowOverride ?? DateTime.now();
 
     final roundedDurationBucket = durationMs ~/ 500;
@@ -91,22 +80,14 @@ class AndroidMediaSessionSyncFilter {
       coverKey: coverKey,
     );
     final coverNeedsPush =
-        coverKey.isNotEmpty &&
-        coverBytes != null &&
-        coverBytes.isNotEmpty &&
-        coverKey != _lastSentCoverKey;
+        coverKey.isNotEmpty && coverBytes != null && coverBytes.isNotEmpty && coverKey != _lastSentCoverKey;
     final metaOrPlayChanged =
-        !_sessionActive ||
-        metaSig != _lastMetaSignature ||
-        isPlaying != _lastIsPlaying ||
-        coverNeedsPush;
+        !_sessionActive || metaSig != _lastMetaSignature || isPlaying != _lastIsPlaying || coverNeedsPush;
 
     var positionDrifted = forcePositionSync;
     if (!positionDrifted && _lastSyncAt != null) {
       final elapsedMs = now.difference(_lastSyncAt!).inMilliseconds;
-      final expectedPosMs = (_lastIsPlaying ?? false)
-          ? _lastSentPositionMs + elapsedMs
-          : _lastSentPositionMs;
+      final expectedPosMs = (_lastIsPlaying ?? false) ? _lastSentPositionMs + elapsedMs : _lastSentPositionMs;
       if ((positionMs - expectedPosMs).abs() >= 1800 || elapsedMs >= 5000) {
         positionDrifted = true;
       }

@@ -22,10 +22,7 @@ void main() {
       expect(AssUueFontDecoder.fontBytesContainCodePoint(ttfBytes), isTrue);
 
       for (final extraLen in const [0, 1, 2]) {
-        final sample = Uint8List.fromList([
-          ...ttfBytes,
-          for (var i = 0; i < extraLen; i++) 0xA0 + i,
-        ]);
+        final sample = Uint8List.fromList([...ttfBytes, for (var i = 0; i < extraLen; i++) 0xA0 + i]);
         final encoded = AssUueFontDecoder.encode(sample);
         final decoded = AssUueFontDecoder.decode(encoded);
         expect(decoded.length, sample.length);
@@ -34,10 +31,7 @@ void main() {
     });
 
     test('从 ASS [Fonts] 段落精准提取多字体与过滤损坏头部字体', () {
-      final ttfA = PlaybackTestFixtures.generateMinimalDualGlyphTtf(
-        familyName: 'KonataFontA',
-        includeCjk: true,
-      );
+      final ttfA = PlaybackTestFixtures.generateMinimalDualGlyphTtf(familyName: 'KonataFontA', includeCjk: true);
       final ttfLatinOnly = PlaybackTestFixtures.generateMinimalDualGlyphTtf(
         familyName: 'KonataLatinOnly',
         includeCjk: false,
@@ -60,14 +54,8 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,测试字幕
       expect(extracted.length, 2);
       expect(extracted[0].fontName, 'KonataFontA_0.ttf');
       expect(extracted[0].bytes, equals(ttfA));
-      expect(
-        AssUueFontDecoder.fontBytesContainCodePoint(extracted[0].bytes),
-        isTrue,
-      );
-      expect(
-        AssUueFontDecoder.fontBytesContainCodePoint(extracted[1].bytes),
-        isFalse,
-      );
+      expect(AssUueFontDecoder.fontBytesContainCodePoint(extracted[0].bytes), isTrue);
+      expect(AssUueFontDecoder.fontBytesContainCodePoint(extracted[1].bytes), isFalse);
     });
   });
 
@@ -87,58 +75,35 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,测试字幕
     });
 
     test('本地视频同级或上级 Fonts 目录原位 0 字节直挂且不创建哈希池目录', () async {
-      final albumDir = Directory(p.join(tempRoot.path, 'Media', 'Episode01'))
-        ..createSync(recursive: true);
-      final siblingFontsDir = Directory(p.join(albumDir.path, 'Fonts'))
-        ..createSync(recursive: true);
+      final albumDir = Directory(p.join(tempRoot.path, 'Media', 'Episode01'))..createSync(recursive: true);
+      final siblingFontsDir = Directory(p.join(albumDir.path, 'Fonts'))..createSync(recursive: true);
       final validFont = File(p.join(siblingFontsDir.path, 'MainSub.ttf'));
-      validFont.writeAsBytesSync(
-        PlaybackTestFixtures.generateMinimalDualGlyphTtf(),
-      );
-      final videoFile = File(p.join(albumDir.path, '01.mkv'))
-        ..writeAsBytesSync(const [0, 1, 2, 3]);
+      validFont.writeAsBytesSync(PlaybackTestFixtures.generateMinimalDualGlyphTtf());
+      final videoFile = File(p.join(albumDir.path, '01.mkv'))..writeAsBytesSync(const [0, 1, 2, 3]);
 
       final pool = SubtitleFontPoolManager(storageRoot: storageRoot);
       final resolved = await pool.resolveInPlaceSiblingFontsDir(videoFile.path);
       expect(resolved, isNotNull);
       expect(resolved!.kind, FontSetResolutionKind.inPlaceSiblingDirectory);
-      expect(
-        p.canonicalize(resolved.directoryPath),
-        p.canonicalize(siblingFontsDir.path),
-      );
+      expect(p.canonicalize(resolved.directoryPath), p.canonicalize(siblingFontsDir.path));
       expect(resolved.fontCount, 1);
 
       final cacheRoot = await storageRoot.resolveCacheRootPath();
-      final poolDir = Directory(
-        p.join(cacheRoot, StoragePathNames.fontPoolSubdir),
-      );
+      final poolDir = Directory(p.join(cacheRoot, StoragePathNames.fontPoolSubdir));
       expect(poolDir.existsSync(), isFalse);
     });
 
     test('Fonts.zip 拦截 Zip-Slip、支持后台 Isolate 解压复用并严格执行 3 集合 LRU 驱逐', () async {
-      final pool = SubtitleFontPoolManager(
-        storageRoot: storageRoot,
-        maxHotSetLeases: 3,
-      );
+      final pool = SubtitleFontPoolManager(storageRoot: storageRoot, maxHotSetLeases: 3);
 
       final maliciousZip = PlaybackTestFixtures.buildMinimalZip({
         '../../evil.ttf': PlaybackTestFixtures.generateMinimalDualGlyphTtf(),
       });
-      await expectLater(
-        pool.ingestFontZipBytes(maliciousZip),
-        throwsA(isA<FormatException>()),
-      );
+      await expectLater(pool.ingestFontZipBytes(maliciousZip), throwsA(isA<FormatException>()));
 
-      final ttfA = PlaybackTestFixtures.generateMinimalDualGlyphTtf(
-        familyName: 'PackA',
-      );
-      final paddedA = Uint8List.fromList([
-        ...ttfA,
-        ...List<int>.filled(70 * 1024, 0),
-      ]);
-      final largeZip = PlaybackTestFixtures.buildMinimalZip({
-        'sub/PackA.ttf': paddedA,
-      });
+      final ttfA = PlaybackTestFixtures.generateMinimalDualGlyphTtf(familyName: 'PackA');
+      final paddedA = Uint8List.fromList([...ttfA, ...List<int>.filled(70 * 1024, 0)]);
+      final largeZip = PlaybackTestFixtures.buildMinimalZip({'sub/PackA.ttf': paddedA});
       final first = await pool.ingestFontZipBytes(largeZip);
       expect(first.kind, FontSetResolutionKind.hashedPoolLease);
       expect(first.reusedFromLease, isFalse);
@@ -150,9 +115,7 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,测试字幕
 
       for (final name in const ['PackB', 'PackC', 'PackD']) {
         final smallZip = PlaybackTestFixtures.buildMinimalZip({
-          '$name.ttf': PlaybackTestFixtures.generateMinimalDualGlyphTtf(
-            familyName: name,
-          ),
+          '$name.ttf': PlaybackTestFixtures.generateMinimalDualGlyphTtf(familyName: name),
         }, deflate: true);
         await pool.ingestFontZipBytes(smallZip);
       }
@@ -163,55 +126,31 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,测试字幕
     });
 
     test('实证筛选真实含中文 cmap 字形系统字体并自动修复 Android 损坏 subfont.ttf', () async {
-      final systemFontsDir = Directory(p.join(tempRoot.path, 'system_fonts'))
-        ..createSync(recursive: true);
+      final systemFontsDir = Directory(p.join(tempRoot.path, 'system_fonts'))..createSync(recursive: true);
 
       File(
         p.join(systemFontsDir.path, 'NotoSansLatin-Regular.ttf'),
-      ).writeAsBytesSync(
-        PlaybackTestFixtures.generateMinimalDualGlyphTtf(
-          familyName: 'NotoLatin',
-          includeCjk: false,
-        ),
-      );
-      File(p.join(systemFontsDir.path, 'NotoColorEmoji.ttf')).writeAsBytesSync(
-        PlaybackTestFixtures.generateMinimalDualGlyphTtf(
-          familyName: 'Emoji',
-          includeCjk: true,
-        ),
-      );
+      ).writeAsBytesSync(PlaybackTestFixtures.generateMinimalDualGlyphTtf(familyName: 'NotoLatin', includeCjk: false));
       File(
-        p.join(systemFontsDir.path, 'CorruptCJK.ttf'),
-      ).writeAsBytesSync(utf8.encode('not-a-valid-sfnt-font'));
-      final realCjkFont =
-          File(p.join(systemFontsDir.path, 'NotoSansCJKsc-Regular.ttf'))
-            ..writeAsBytesSync(
-              PlaybackTestFixtures.generateMinimalDualGlyphTtf(
-                familyName: 'NotoSansCJK',
-                includeCjk: true,
-              ),
-            );
+        p.join(systemFontsDir.path, 'NotoColorEmoji.ttf'),
+      ).writeAsBytesSync(PlaybackTestFixtures.generateMinimalDualGlyphTtf(familyName: 'Emoji', includeCjk: true));
+      File(p.join(systemFontsDir.path, 'CorruptCJK.ttf')).writeAsBytesSync(utf8.encode('not-a-valid-sfnt-font'));
+      final realCjkFont = File(p.join(systemFontsDir.path, 'NotoSansCJKsc-Regular.ttf'))
+        ..writeAsBytesSync(
+          PlaybackTestFixtures.generateMinimalDualGlyphTtf(familyName: 'NotoSansCJK', includeCjk: true),
+        );
 
-      final verified =
-          await SubtitleFontPoolManager.discoverVerifiedSystemCjkFonts(
-            searchRootsOverride: [systemFontsDir],
-          );
-      expect(verified.map((f) => p.basename(f.path)).toList(), [
-        'NotoSansCJKsc-Regular.ttf',
-      ]);
+      final verified = await SubtitleFontPoolManager.discoverVerifiedSystemCjkFonts(
+        searchRootsOverride: [systemFontsDir],
+      );
+      expect(verified.map((f) => p.basename(f.path)).toList(), ['NotoSansCJKsc-Regular.ttf']);
 
-      final mpvDir = Directory(p.join(tempRoot.path, 'mpv_android'))
-        ..createSync(recursive: true);
-      final preFontsDir = Directory(p.join(mpvDir.path, 'fonts'))
-        ..createSync(recursive: true);
-      final brokenStale = File(p.join(preFontsDir.path, 'stale_broken.ttf'))
-        ..writeAsBytesSync(const [1, 2, 3, 4]);
+      final mpvDir = Directory(p.join(tempRoot.path, 'mpv_android'))..createSync(recursive: true);
+      final preFontsDir = Directory(p.join(mpvDir.path, 'fonts'))..createSync(recursive: true);
+      final brokenStale = File(p.join(preFontsDir.path, 'stale_broken.ttf'))..writeAsBytesSync(const [1, 2, 3, 4]);
       final badSubfont = File(p.join(mpvDir.path, 'subfont.ttf'))
         ..writeAsBytesSync(
-          PlaybackTestFixtures.generateMinimalDualGlyphTtf(
-            familyName: 'BrokenLatinSubfont',
-            includeCjk: false,
-          ),
+          PlaybackTestFixtures.generateMinimalDualGlyphTtf(familyName: 'BrokenLatinSubfont', includeCjk: false),
         );
 
       await AndroidCjkFontHelper.preparePortableCjkFontSymlinks(
@@ -228,29 +167,13 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,测试字幕
       );
       expect(brokenStale.existsSync(), isFalse);
       expect(badSubfont.existsSync(), isTrue);
-      expect(
-        AssUueFontDecoder.fontBytesContainCodePoint(
-          badSubfont.readAsBytesSync(),
-        ),
-        isTrue,
-      );
-      expect(
-        File(
-          p.join(preFontsDir.path, p.basename(realCjkFont.path)),
-        ).existsSync(),
-        isTrue,
-      );
+      expect(AssUueFontDecoder.fontBytesContainCodePoint(badSubfont.readAsBytesSync()), isTrue);
+      expect(File(p.join(preFontsDir.path, p.basename(realCjkFont.path))).existsSync(), isTrue);
 
-      final emptySystemFonts = Directory(p.join(tempRoot.path, 'empty_fonts'))
-        ..createSync(recursive: true);
-      final fallbackMpvDir = Directory(
-        p.join(tempRoot.path, 'mpv_asset_fallback'),
-      )..createSync(recursive: true);
+      final emptySystemFonts = Directory(p.join(tempRoot.path, 'empty_fonts'))..createSync(recursive: true);
+      final fallbackMpvDir = Directory(p.join(tempRoot.path, 'mpv_asset_fallback'))..createSync(recursive: true);
       final fallbackBytes = Uint8List.fromList([
-        ...PlaybackTestFixtures.generateMinimalDualGlyphTtf(
-          familyName: 'BundledCJK',
-          includeCjk: true,
-        ),
+        ...PlaybackTestFixtures.generateMinimalDualGlyphTtf(familyName: 'BundledCJK', includeCjk: true),
         ...List<int>.filled(2048, 0),
       ]);
       await AndroidCjkFontHelper.preparePortableCjkFontSymlinks(
@@ -296,9 +219,7 @@ Style: Default,Noto Sans CJK SC,48,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\\an8\\pos(640,120)}第一行字幕
 ''';
-      final validTtf = PlaybackTestFixtures.generateMinimalDualGlyphTtf(
-        familyName: 'SubsetAlias',
-      );
+      final validTtf = PlaybackTestFixtures.generateMinimalDualGlyphTtf(familyName: 'SubsetAlias');
       final validSubsetAss =
           '''
 [Script Info]
@@ -330,10 +251,7 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\\an8\\pos(640,120)}第一行
         if (mode == 'redirect') {
           req.response
             ..statusCode = HttpStatus.temporaryRedirect
-            ..headers.set(
-              HttpHeaders.locationHeader,
-              'https://evil.example/leak',
-            );
+            ..headers.set(HttpHeaders.locationHeader, 'https://evil.example/leak');
           await req.response.close();
           return;
         }
@@ -351,9 +269,7 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\\an8\\pos(640,120)}第一行
       });
 
       final endpoint = Uri.parse('http://127.0.0.1:${server.port}/api/subset');
-      final otherPortEndpoint = Uri.parse(
-        'http://127.0.0.1:${server.port + 1}/api/subset',
-      );
+      final otherPortEndpoint = Uri.parse('http://127.0.0.1:${server.port + 1}/api/subset');
       final persistedKeys = <String>[];
       final authStore = CloudSubsetAuthorizationStore(
         onLoad: () async => persistedKeys,
@@ -364,16 +280,10 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\\an8\\pos(640,120)}第一行
         },
       );
       await authStore.ensureHydrated();
-      final client = FontInAssCloudClient(
-        authorizationStore: authStore,
-        storageRoot: storageRoot,
-      );
+      final client = FontInAssCloudClient(authorizationStore: authStore, storageRoot: storageRoot);
 
       await expectLater(
-        client.requestSubset(
-          endpointUri: endpoint,
-          originalAssContent: originalAss,
-        ),
+        client.requestSubset(endpointUri: endpoint, originalAssContent: originalAss),
         throwsA(isA<CloudSubsetUnauthorizedException>()),
       );
       expect(requestCount, 0);
@@ -383,38 +293,26 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\\an8\\pos(640,120)}第一行
       expect(persistedKeys, ['http://127.0.0.1:${server.port}']);
 
       await expectLater(
-        client.requestSubset(
-          endpointUri: otherPortEndpoint,
-          originalAssContent: originalAss,
-        ),
+        client.requestSubset(endpointUri: otherPortEndpoint, originalAssContent: originalAss),
         throwsA(isA<CloudSubsetUnauthorizedException>()),
       );
 
       mode = 'redirect';
       await expectLater(
-        client.requestSubset(
-          endpointUri: endpoint,
-          originalAssContent: originalAss,
-        ),
+        client.requestSubset(endpointUri: endpoint, originalAssContent: originalAss),
         throwsA(isA<CloudSubsetRedirectBlockedException>()),
       );
       expect(requestCount, 1);
 
       mode = 'tamper_text';
       await expectLater(
-        client.requestSubset(
-          endpointUri: endpoint,
-          originalAssContent: originalAss,
-        ),
+        client.requestSubset(endpointUri: endpoint, originalAssContent: originalAss),
         throwsA(isA<CloudSubsetSemanticRejectedException>()),
       );
       expect(requestCount, 2);
 
       mode = 'ok';
-      final first = await client.requestSubset(
-        endpointUri: endpoint,
-        originalAssContent: originalAss,
-      );
+      final first = await client.requestSubset(endpointUri: endpoint, originalAssContent: originalAss);
       expect(requestCount, 3);
       expect(first.fromLocalCache, isFalse);
       expect(first.verification.isValid, isTrue);
@@ -423,21 +321,14 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\\an8\\pos(640,120)}第一行
       expect(lastHeaders?.value('X-Font-Name-Mode'), 'alias');
       expect(lastHeaders?.value('X-Fonts-Check'), '0');
 
-      final cached = await client.requestSubset(
-        endpointUri: endpoint,
-        originalAssContent: originalAss,
-      );
+      final cached = await client.requestSubset(endpointUri: endpoint, originalAssContent: originalAss);
       expect(cached.fromLocalCache, isTrue);
       expect(cached.cachedFilePath, first.cachedFilePath);
       expect(requestCount, 3);
       // 读取已验证缓存期间意图失效，同样不得向播放器返回结果。
       var checks = 0;
       await expectLater(
-        client.requestSubset(
-          endpointUri: endpoint,
-          originalAssContent: originalAss,
-          isTaskAlive: () => ++checks == 1,
-        ),
+        client.requestSubset(endpointUri: endpoint, originalAssContent: originalAss, isTaskAlive: () => ++checks == 1),
         throwsA(isA<CloudSubsetCancelledException>()),
       );
       expect(requestCount, 3);
@@ -456,15 +347,9 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\\an8\\pos(640,120)}第一行
       });
 
       final engine = UnifiedPlaybackEngine();
-      final rawSubToken = engine.acquireTaskToken(
-        PlaybackTaskDomain.rawSubtitleFetch,
-      );
-      final lyricToken = engine.acquireTaskToken(
-        PlaybackTaskDomain.lyricLookup,
-      );
-      final colorToken = engine.acquireTaskToken(
-        PlaybackTaskDomain.artworkColor,
-      );
+      final rawSubToken = engine.acquireTaskToken(PlaybackTaskDomain.rawSubtitleFetch);
+      final lyricToken = engine.acquireTaskToken(PlaybackTaskDomain.lyricLookup);
+      final colorToken = engine.acquireTaskToken(PlaybackTaskDomain.artworkColor);
 
       final authStore = CloudSubsetAuthorizationStore();
       final client = FontInAssCloudClient(
@@ -472,18 +357,14 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\\an8\\pos(640,120)}第一行
         storageRoot: storageRoot,
         requestTimeout: const Duration(seconds: 5),
       );
-      final coordinator = CloudSubsetCoordinator(
-        playbackEngine: engine,
-        cloudClient: client,
-      );
+      final coordinator = CloudSubsetCoordinator(playbackEngine: engine, cloudClient: client);
 
       final endpoint = Uri.parse('http://127.0.0.1:${server.port}/api/subset');
       coordinator.authorizeOrigin(endpoint);
 
       final future = coordinator.runCloudSubset(
         endpointUri: endpoint,
-        originalAssContent:
-            '[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,测试\n',
+        originalAssContent: '[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,测试\n',
       );
       await arrived.future;
 

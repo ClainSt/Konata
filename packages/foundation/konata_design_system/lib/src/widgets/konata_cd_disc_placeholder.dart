@@ -75,14 +75,8 @@ class _KonataOpticalCdDiscPainter extends CustomPainter {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: isDark
-              ? const [
-                  KonataPlaybackTokens.cdCaseBgDarkTop,
-                  KonataPlaybackTokens.cdCaseBgDarkBottom,
-                ]
-              : const [
-                  KonataPlaybackTokens.cdCaseBgLightTop,
-                  KonataPlaybackTokens.cdCaseBgLightBottom,
-                ],
+              ? const [KonataPlaybackTokens.cdCaseBgDarkTop, KonataPlaybackTokens.cdCaseBgDarkBottom]
+              : const [KonataPlaybackTokens.cdCaseBgLightTop, KonataPlaybackTokens.cdCaseBgLightBottom],
         ).createShader(rect);
       canvas.drawRect(rect, bgPaint);
 
@@ -92,10 +86,9 @@ class _KonataOpticalCdDiscPainter extends CustomPainter {
           center: const Alignment(-0.75, -0.75),
           radius: 1.35,
           colors: [
-            (isDark
-                    ? KonataPlaybackTokens.auroraDefaultGlowA
-                    : KonataTheme.pureWhite)
-                .withValues(alpha: isDark ? 0.22 : 0.45),
+            (isDark ? KonataPlaybackTokens.auroraDefaultGlowA : KonataTheme.pureWhite).withValues(
+              alpha: isDark ? 0.22 : 0.45,
+            ),
             Colors.transparent,
           ],
         ).createShader(rect);
@@ -108,15 +101,9 @@ class _KonataOpticalCdDiscPainter extends CustomPainter {
     // 2. 光盘底部柔和悬浮接触阴影。
     if (!isMicro) {
       final shadowPaint = Paint()
-        ..color = KonataPlaybackTokens.cinemaPureBlack.withValues(
-          alpha: isDark ? 0.46 : 0.16,
-        )
+        ..color = KonataPlaybackTokens.cinemaPureBlack.withValues(alpha: isDark ? 0.46 : 0.16)
         ..maskFilter = MaskFilter.blur(BlurStyle.normal, radius * 0.14);
-      canvas.drawCircle(
-        center.translate(0, radius * 0.08),
-        radius * 0.98,
-        shadowPaint,
-      );
+      canvas.drawCircle(center.translate(0, radius * 0.08), radius * 0.98, shadowPaint);
     }
 
     // 3. 实体光盘环形主体（采用 evenOdd 路径精确挖空中心轴孔）。
@@ -153,26 +140,13 @@ class _KonataOpticalCdDiscPainter extends CustomPainter {
 
     // 3b. 对角双对称光学扫射光泽（真实 CD 蝴蝶结状各向异性高光 + 克制干涉虹彩）。
     final sheenBoost = hovered ? 1.25 : 1.0;
-    Color scaled(Color c, double factor) =>
-        c.withValues(alpha: (c.a * factor * sheenBoost).clamp(0.0, 0.92));
+    Color scaled(Color c, double factor) => c.withValues(alpha: (c.a * factor * sheenBoost).clamp(0.0, 0.92));
     final sheenFactor = isDark ? 0.85 : 0.72;
     final sweepPaint = Paint()
       ..shader = SweepGradient(
         center: Alignment.center,
         transform: const GradientRotation(-math.pi / 4.0),
-        stops: const [
-          0.0,
-          0.08,
-          0.16,
-          0.26,
-          0.38,
-          0.50,
-          0.58,
-          0.66,
-          0.76,
-          0.88,
-          1.0,
-        ],
+        stops: const [0.0, 0.08, 0.16, 0.26, 0.38, 0.50, 0.58, 0.66, 0.76, 0.88, 1.0],
         colors: [
           scaled(KonataPlaybackTokens.cdIridescenceWhite, sheenFactor),
           scaled(KonataPlaybackTokens.cdIridescenceCyan, sheenFactor),
@@ -192,9 +166,7 @@ class _KonataOpticalCdDiscPainter extends CustomPainter {
     // 3c. 微米级数据读取区同心细纹（仅常规尺寸绘制，保持精致质感）。
     if (!isMicro) {
       final groovePaint = Paint()
-        ..color = KonataTheme.pureWhite.withValues(
-          alpha: isDark ? 0.08 : 0.24,
-        )
+        ..color = KonataTheme.pureWhite.withValues(alpha: isDark ? 0.08 : 0.24)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 0.65;
       for (final factor in const [0.88, 0.74, 0.60, 0.46]) {
@@ -206,14 +178,16 @@ class _KonataOpticalCdDiscPainter extends CustomPainter {
     final clampRingOuter = radius * 0.34;
     final clampRingInner = radius * 0.245;
     final clampFill = Paint()
-      ..color = (isDark ? KonataPlaybackTokens.cinemaPureBlack : KonataTheme.pureWhite)
-          .withValues(alpha: isDark ? 0.30 : 0.48)
+      ..color = (isDark ? KonataPlaybackTokens.cinemaPureBlack : KonataTheme.pureWhite).withValues(
+        alpha: isDark ? 0.30 : 0.48,
+      )
       ..style = PaintingStyle.fill;
     canvas.drawCircle(center, clampRingOuter, clampFill);
 
     final clampRim = Paint()
-      ..color = (isDark ? KonataTheme.pureWhite : KonataPlaybackTokens.cinemaPureBlack)
-          .withValues(alpha: isDark ? 0.22 : 0.14)
+      ..color = (isDark ? KonataTheme.pureWhite : KonataPlaybackTokens.cinemaPureBlack).withValues(
+        alpha: isDark ? 0.22 : 0.14,
+      )
       ..style = PaintingStyle.stroke
       ..strokeWidth = isMicro ? 0.8 : 1.0;
     canvas.drawCircle(center, clampRingOuter, clampRim);
@@ -239,9 +213,7 @@ class _KonataOpticalCdDiscPainter extends CustomPainter {
     // 4. 中心镂空轴孔内壁微妙凹陷环与底部高光。
     if (!transparentBackdrop) {
       final holeBg = Paint()
-        ..color = isDark
-            ? KonataPlaybackTokens.cdSpindleHoleDark
-            : KonataPlaybackTokens.cdSpindleHoleLight;
+        ..color = isDark ? KonataPlaybackTokens.cdSpindleHoleDark : KonataPlaybackTokens.cdSpindleHoleLight;
       canvas.drawCircle(center, holeRadius, holeBg);
     }
     final holeBorder = Paint()

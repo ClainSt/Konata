@@ -4,34 +4,29 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
-EditableFileMappingRow _row(String id, int number, {String? episodeId}) =>
-    EditableFileMappingRow(
-      variant: MediaVariant(
-        id: id,
-        episodeId: episodeId,
-        workId: 'w',
-        sourceId: 's',
-        fileSize: 100,
-        fileName: '$id.mkv',
-        relativePath: '$id.mkv',
-      ),
-      category: EpisodeCategory.main,
-      seasonNumber: 1,
-      episodeNumber: number,
-      extraType: ExtraKind.sp,
-    );
+EditableFileMappingRow _row(String id, int number, {String? episodeId}) => EditableFileMappingRow(
+  variant: MediaVariant(
+    id: id,
+    episodeId: episodeId,
+    workId: 'w',
+    sourceId: 's',
+    fileSize: 100,
+    fileName: '$id.mkv',
+    relativePath: '$id.mkv',
+  ),
+  category: EpisodeCategory.main,
+  seasonNumber: 1,
+  episodeNumber: number,
+  extraType: ExtraKind.sp,
+);
 
 Finder _field(String hint) => find.descendant(
-  of: find.byWidgetPredicate(
-    (w) => w is KonataSoftTextField && w.hintText == hint,
-  ),
+  of: find.byWidgetPredicate((w) => w is KonataSoftTextField && w.hintText == hint),
   matching: find.byType(EditableText),
 );
 
-Finder _option(String label) => find.descendant(
-  of: find.byType(KonataPopoverOptionTile),
-  matching: find.textContaining(label),
-);
+Finder _option(String label) =>
+    find.descendant(of: find.byType(KonataPopoverOptionTile), matching: find.textContaining(label));
 
 Future<void> _open(
   WidgetTester tester,
@@ -50,9 +45,7 @@ Future<void> _open(
           rows: rows,
           referenceEpisodes: eps,
           defaultMainSeason: 1,
-          selectedVariantIds: all
-              ? rows.map((r) => r.variant.id).toSet()
-              : <String>{},
+          selectedVariantIds: all ? rows.map((r) => r.variant.id).toSet() : <String>{},
           saving: false,
           hasLockedMappings: false,
           onChanged: () {},
@@ -77,28 +70,9 @@ Future<void> _choose(WidgetTester tester, String text, {int index = 0}) async {
 
 void main() {
   const episodes = [
-    Episode(
-      id: 'range',
-      workId: 'w',
-      seasonNumber: 1,
-      episodeNumber: 1,
-      episodeNumberEnd: 3,
-      title: '合并版',
-    ),
-    Episode(
-      id: 'first',
-      workId: 'w',
-      seasonNumber: 1,
-      episodeNumber: 1,
-      title: '单独版',
-    ),
-    Episode(
-      id: 'second',
-      workId: 'w',
-      seasonNumber: 2,
-      episodeNumber: 1,
-      title: '第二季首集',
-    ),
+    Episode(id: 'range', workId: 'w', seasonNumber: 1, episodeNumber: 1, episodeNumberEnd: 3, title: '合并版'),
+    Episode(id: 'first', workId: 'w', seasonNumber: 1, episodeNumber: 1, title: '单独版'),
+    Episode(id: 'second', workId: 'w', seasonNumber: 2, episodeNumber: 1, title: '第二季首集'),
     Episode(
       id: 'sp',
       workId: 'w',
@@ -128,12 +102,7 @@ void main() {
     await _choose(tester, '特典 · ');
     await _choose(tester, '特典 · ', index: 1);
     expect(rows.map((r) => r.episodeNumber), [4, 5]);
-    expect(
-      rows.every(
-        (r) => r.category == EpisodeCategory.extra && r.seasonNumber == 0,
-      ),
-      isTrue,
-    );
+    expect(rows.every((r) => r.category == EpisodeCategory.extra && r.seasonNumber == 0), isTrue);
   });
   for (final mode in ['集数 -1', '空季号', '集号为零', '无效集号', '整数溢出', '最后一集溢出']) {
     testWidgets('无效的批量输入不应只修改部分文件或按第一集处理 $mode', (tester) async {
@@ -175,14 +144,7 @@ void main() {
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
       expect(rows.map((r) => r.episodeNumber), [4, 5, 4]);
-      expect(
-        rows.every(
-          (r) =>
-              r.category ==
-              (label == '顺延编号' ? EpisodeCategory.main : EpisodeCategory.extra),
-        ),
-        isTrue,
-      );
+      expect(rows.every((r) => r.category == (label == '顺延编号' ? EpisodeCategory.main : EpisodeCategory.extra)), isTrue);
     });
   }
   testWidgets('批量设为正片不会把特典并入已有正片', (tester) async {
@@ -210,11 +172,7 @@ void main() {
     expect(row.isTmdbSpecial, isFalse);
   });
   testWidgets('合并集的多版本共同占据原有跨度，下一集跟在末尾之后', (tester) async {
-    final rows = [
-      _row('a', 1, episodeId: 'range'),
-      _row('b', 1, episodeId: 'range'),
-      _row('c', 4, episodeId: 'next'),
-    ];
+    final rows = [_row('a', 1, episodeId: 'range'), _row('b', 1, episodeId: 'range'), _row('c', 4, episodeId: 'next')];
     rows.first.episodeNumberEnd = 3;
     rows[1].episodeNumberEnd = 3;
     await _open(tester, rows, episodes, all: true);
@@ -241,15 +199,7 @@ void main() {
     await _open(
       tester,
       [row],
-      const [
-        Episode(
-          id: 'max',
-          workId: 'w',
-          seasonNumber: 1,
-          episodeNumber: 0x7fffffffffffffff,
-          title: '极端编号',
-        ),
-      ],
+      const [Episode(id: 'max', workId: 'w', seasonNumber: 1, episodeNumber: 0x7fffffffffffffff, title: '极端编号')],
     );
     await _choose(tester, '极端编号');
     expect(row.episodeNumber, 0x7fffffffffffffff);
@@ -260,15 +210,7 @@ void main() {
     await _open(
       tester,
       [row],
-      const [
-        Episode(
-          id: 'high',
-          workId: 'w',
-          seasonNumber: 1,
-          episodeNumber: 20000,
-          title: '末集',
-        ),
-      ],
+      const [Episode(id: 'high', workId: 'w', seasonNumber: 1, episodeNumber: 20000, title: '末集')],
     );
     await _choose(tester, '末集');
     expect(row.episodeNumber, 20000);

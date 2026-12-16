@@ -8,11 +8,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 import 'support/detail_test_fixtures.dart';
 
 void main() {
-  for (final size in [
-    const Size(390, 844),
-    const Size(844, 390),
-    const Size(1280, 800),
-  ]) {
+  for (final size in [const Size(390, 844), const Size(844, 390), const Size(1280, 800)]) {
     testWidgets('真实拆包弹窗区分归属提交与绑定失败：$size', (tester) async {
       late DetailTestHarness harness;
       late WorkDetailController controller;
@@ -31,22 +27,10 @@ void main() {
         );
         final repo = harness.repository;
         await repo.upsertMediaSource(
-          MediaSource(
-            id: 's',
-            kind: MediaSourceKind.local,
-            label: '隔离来源',
-            location: harness.tempRoot.path,
-          ),
+          MediaSource(id: 's', kind: MediaSourceKind.local, label: '隔离来源', location: harness.tempRoot.path),
         );
         await repo.upsertWork(const Work(id: 'from', title: '源作品'));
-        await repo.upsertEpisode(
-          const Episode(
-            id: 'ep',
-            workId: 'from',
-            seasonNumber: 1,
-            episodeNumber: 1,
-          ),
-        );
+        await repo.upsertEpisode(const Episode(id: 'ep', workId: 'from', seasonNumber: 1, episodeNumber: 1));
         await repo.upsertMediaVariant(
           const MediaVariant(
             id: 'v',
@@ -96,18 +80,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('搜索'));
       for (var i = 0; i < 30 && find.text('目标作品').evaluate().isEmpty; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
       }
       await tester.pumpAndSettle();
       expect(find.text('目标作品'), findsOneWidget);
       await tester.tap(find.text('绑定'));
       for (var i = 0; i < 30 && find.text('作品归属已提交').evaluate().isEmpty; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
         await tester.pump(const Duration(milliseconds: 50));
       }
       await tester.pumpAndSettle();
@@ -126,14 +106,8 @@ void main() {
       final works = await harness.repository.getAllWorks();
       expect(works, hasLength(1));
       expect(works.single.id, isNot('from'));
-      expect(
-        harness.navigator.workDetailCalls.single.workId.value,
-        works.single.id,
-      );
-      expect(
-        (await harness.repository.getVariantsByWork(works.single.id)).single.id,
-        'v',
-      );
+      expect(harness.navigator.workDetailCalls.single.workId.value, works.single.id);
+      expect((await harness.repository.getVariantsByWork(works.single.id)).single.id, 'v');
       expect(tester.takeException(), isNull);
     });
   }

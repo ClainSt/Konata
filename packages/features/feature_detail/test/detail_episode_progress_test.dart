@@ -17,24 +17,12 @@ void main() {
   final events = <EpisodeCompletionChangedEvent>[];
 
   void putWork({int subject = 101, String title = '第一部'}) {
-    db.library.works.upsert(
-      WorkRecord(
-        id: work,
-        title: title,
-        bangumiId: subject,
-        tmdbMediaType: TmdbMediaType.tv,
-      ),
-    );
+    db.library.works.upsert(WorkRecord(id: work, title: title, bangumiId: subject, tmdbMediaType: TmdbMediaType.tv));
   }
 
   void putSource([String path = 'D:/测试一']) {
     db.library.mediaSources.upsert(
-      MediaSourceRecord(
-        id: src,
-        kind: MediaSourceKind.local,
-        label: '本地',
-        location: path,
-      ),
+      MediaSourceRecord(id: src, kind: MediaSourceKind.local, label: '本地', location: path),
     );
   }
 
@@ -106,9 +94,7 @@ void main() {
     controller = harness.createController(work);
     final bundle = await controller.load();
     original = bundle!.episodes.firstWhere((e) => e.id == 'e1');
-    final subscription = harness.domainEventBus
-        .on<EpisodeCompletionChangedEvent>()
-        .listen(events.add);
+    final subscription = harness.domainEventBus.on<EpisodeCompletionChangedEvent>().listen(events.add);
     addTearDown(subscription.cancel);
   });
 
@@ -136,10 +122,7 @@ void main() {
         expect(row.episodeTitle, '新标题');
         expect(row.isCompleted, isTrue);
       } else {
-        await expectLater(
-          controller.markEpisodeWatched(original),
-          throwsStateError,
-        );
+        await expectLater(controller.markEpisodeWatched(original), throwsStateError);
         await Future<void>.delayed(Duration.zero);
         expect(events, isEmpty);
         expect(db.userState.playbackRecords.listRecent(), isEmpty);
@@ -159,29 +142,17 @@ void main() {
       }
       final records = db.userState.playbackRecords;
       expect(records.findLatestByEpisode(ep, workId: work)?.id, 'w::e1~2');
-      final unrelated = records.listAllWithTombstones().where(
-        (r) => r.workId.value == 'other',
-      );
+      final unrelated = records.listAllWithTombstones().where((r) => r.workId.value == 'other');
       expect(unrelated, hasLength(2));
       expect(unrelated.where((r) => r.isDeleted), hasLength(1));
-      expect(
-        unrelated.every((r) => !r.isCompleted && r.positionSeconds == 73),
-        isTrue,
-      );
+      expect(unrelated.every((r) => !r.isCompleted && r.positionSeconds == 73), isTrue);
     });
   }
 
   test('同一批待写记录的后备主键不得与下一集主键相撞', () async {
     insert('w::e1', 1, foreign: true);
     const near = EpisodeId.trusted('e1~1');
-    db.library.episodes.upsert(
-      const EpisodeRecord(
-        id: near,
-        workId: work,
-        seasonNumber: 1,
-        episodeNumber: 4,
-      ),
-    );
+    db.library.episodes.upsert(const EpisodeRecord(id: near, workId: work, seasonNumber: 1, episodeNumber: 4));
     db.library.mediaVariants.upsert(
       const MediaVariantRecord(
         id: VariantId.trusted('v4'),
@@ -195,20 +166,10 @@ void main() {
       ),
     );
     await controller.markAllMainEpisodesWatched();
-    final active = db.userState.playbackRecords.listRecent().where(
-      (r) => r.workId == work,
-    );
-    expect(
-      active.map((r) => r.episodeId.value),
-      unorderedEquals(['e1', 'e2', 'e3', 'e1~1']),
-    );
+    final active = db.userState.playbackRecords.listRecent().where((r) => r.workId == work);
+    expect(active.map((r) => r.episodeId.value), unorderedEquals(['e1', 'e2', 'e3', 'e1~1']));
     expect(active.map((r) => r.id).toSet(), hasLength(4));
-    expect(
-      db.userState.playbackRecords
-          .findLatestByEpisode(ep, workId: const WorkId.trusted('other'))
-          ?.id,
-      'w::e1',
-    );
+    expect(db.userState.playbackRecords.findLatestByEpisode(ep, workId: const WorkId.trusted('other'))?.id, 'w::e1');
   });
 
   for (final all in [false, true]) {
@@ -220,10 +181,7 @@ void main() {
       } else {
         await controller.markEpisodeWatched(original);
       }
-      final current = db.userState.playbackRecords.findLatestByEpisode(
-        ep,
-        workId: work,
-      )!;
+      final current = db.userState.playbackRecords.findLatestByEpisode(ep, workId: work)!;
       expect(current.id, 'valid');
       expect(current.positionSeconds, 73);
       expect(current.durationSeconds, 1370);
@@ -236,14 +194,9 @@ void main() {
     final seen = controller.bundle!;
     putVideo(1, name: 'elsewhere.mkv');
     await controller.load();
-    await expectLater(
-      controller.markEpisodeWatched(original, displayed: seen),
-      throwsStateError,
-    );
+    await expectLater(controller.markEpisodeWatched(original, displayed: seen), throwsStateError);
     expect(db.userState.playbackRecords.listRecent(), isEmpty);
-    final updated = await controller.markEpisodeWatched(
-      controller.bundle!.episodes.firstWhere((e) => e.id == 'e1'),
-    );
+    final updated = await controller.markEpisodeWatched(controller.bundle!.episodes.firstWhere((e) => e.id == 'e1'));
     expect(updated.isCompleted, isTrue);
   });
 
@@ -251,10 +204,7 @@ void main() {
     db.userState.engine.execute(
       "CREATE TRIGGER fail_second BEFORE INSERT ON playback_records WHEN (SELECT count(*) FROM playback_records)>0 BEGIN SELECT RAISE(ABORT,'写入中断'); END;",
     );
-    await expectLater(
-      controller.markAllMainEpisodesWatched(),
-      throwsA(anything),
-    );
+    await expectLater(controller.markAllMainEpisodesWatched(), throwsA(anything));
     await Future<void>.delayed(Duration.zero);
     expect(events, isEmpty);
     expect(db.userState.playbackRecords.listRecent(), isEmpty);
@@ -283,10 +233,7 @@ void main() {
     await controller.clearWorkPlaybackHistory();
     final rows = db.userState.playbackRecords.listAllWithTombstones();
     expect(rows, hasLength(4));
-    expect(
-      rows.where((r) => r.isDeleted).map((r) => r.id),
-      unorderedEquals(['one', 'two', 'already']),
-    );
+    expect(rows.where((r) => r.isDeleted).map((r) => r.id), unorderedEquals(['one', 'two', 'already']));
     expect(rows.firstWhere((r) => r.id == 'already').deletedAtMs, 10);
     expect(rows.firstWhere((r) => r.id == 'other').isDeleted, isFalse);
   });

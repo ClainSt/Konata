@@ -1,7 +1,6 @@
 import 'package:konata_contracts/konata_contracts.dart';
 
-export 'package:konata_contracts/konata_contracts.dart'
-    show EpisodeCategory, ExtraKind;
+export 'package:konata_contracts/konata_contracts.dart' show EpisodeCategory, ExtraKind;
 
 /// 逻辑剧集与特典条目领域实体。
 class Episode {
@@ -120,9 +119,7 @@ class Episode {
     final bNum = b.episodeNumber ?? 999999;
     if (aNum != bNum) return aNum.compareTo(bNum);
 
-    final titleCmp = (a.title ?? '').toLowerCase().compareTo(
-      (b.title ?? '').toLowerCase(),
-    );
+    final titleCmp = (a.title ?? '').toLowerCase().compareTo((b.title ?? '').toLowerCase());
     if (titleCmp != 0) return titleCmp;
     return a.id.compareTo(b.id);
   }

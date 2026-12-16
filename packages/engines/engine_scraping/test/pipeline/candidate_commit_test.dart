@@ -46,10 +46,7 @@ void main() {
         } else {
           await rollback();
         }
-        expect(
-          (await repo.getScrapeCandidates(original.id)).single.tmdbId,
-          nested ? 16 : 12,
-        );
+        expect((await repo.getScrapeCandidates(original.id)).single.tmdbId, nested ? 16 : 12);
         await repo.runInTransaction(write);
         final rows = await repo.getScrapeCandidates(original.id);
         expect(rows.map((r) => r.tmdbId), clear ? <int>[] : [22]);

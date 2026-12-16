@@ -50,9 +50,7 @@ class WorkArtworkOption {
 
   /// 格式化原图分辨率文本。
   String? get resolutionLabel =>
-      (width != null && height != null && width! > 0 && height! > 0)
-      ? '$width×$height'
-      : (isHd ? 'HD' : null);
+      (width != null && height != null && width! > 0 && height! > 0) ? '$width×$height' : (isHd ? 'HD' : null);
 }
 
 /// 作品可用的候选海报、背景图、竖版原画与透明徽标集合。
@@ -102,14 +100,10 @@ final class WorkArtworkOptionsService {
   final Future<BangumiTmdbIndex?> Function()? mappingIndexProvider;
 
   /// 查询当前 Fanart.tv 中继健康快照。
-  FanartRelayHealthSnapshot get fanartRelayHealth =>
-      circuitBreaker?.snapshot() ?? FanartRelayHealthSnapshot.ok;
+  FanartRelayHealthSnapshot get fanartRelayHealth => circuitBreaker?.snapshot() ?? FanartRelayHealthSnapshot.ok;
 
   /// 拉取作品对应 Bangumi、TMDB 与 Fanart.tv 候选图像集合。
-  Future<WorkArtworkOptions> fetchForWork(
-    Work work, {
-    bool includeLogos = false,
-  }) async {
+  Future<WorkArtworkOptions> fetchForWork(Work work, {bool includeLogos = false}) async {
     final logos = <WorkArtworkOption>[];
     var bangumiPosterPath = work.bangumiPosterPath;
     final config = _httpClient.config;
@@ -121,23 +115,14 @@ final class WorkArtworkOptionsService {
 
     if (!includeLogos && bangumiPosterPath == null && work.bangumiId != null) {
       try {
-        final subject = await _bangumiService.getSubjectDetail(
-          work.bangumiId!,
-          priority: RequestPriority.interactive,
-        );
+        final subject = await _bangumiService.getSubjectDetail(work.bangumiId!, priority: RequestPriority.interactive);
         bangumiPosterPath = subject?.posterUrl;
       } catch (error) {
-        developer.log(
-          '拉取 Bangumi 封面补充失败，继续其他来源',
-          name: 'konata.work_artwork_options',
-          error: error,
-        );
+        developer.log('拉取 Bangumi 封面补充失败，继续其他来源', name: 'konata.work_artwork_options', error: error);
       }
     }
 
-    if (work.tmdbId != null &&
-        work.tmdbMediaType != null &&
-        config.credential.trim().isNotEmpty) {
+    if (work.tmdbId != null && work.tmdbMediaType != null && config.credential.trim().isNotEmpty) {
       try {
         tmdbDetail = await _tmdbService.getWorkDetail(
           work.tmdbId!,
@@ -147,9 +132,7 @@ final class WorkArtworkOptionsService {
         );
         if (tmdbDetail != null) {
           resolvedTvdbId ??= tmdbDetail.tvdbId;
-          if (!includeLogos &&
-              work.tmdbMediaType == TmdbMediaType.tv &&
-              work.matchedSeason != null) {
+          if (!includeLogos && work.tmdbMediaType == TmdbMediaType.tv && work.matchedSeason != null) {
             try {
               tmdbSeasonDetail = await _tmdbService.getSeasonDetail(
                 work.tmdbId!,
@@ -157,20 +140,12 @@ final class WorkArtworkOptionsService {
                 priority: RequestPriority.interactive,
               );
             } catch (error) {
-              developer.log(
-                '拉取 TMDB 单季候选海报失败，回退系列候选集',
-                name: 'konata.work_artwork_options',
-                error: error,
-              );
+              developer.log('拉取 TMDB 单季候选海报失败，回退系列候选集', name: 'konata.work_artwork_options', error: error);
             }
           }
         }
       } catch (error) {
-        developer.log(
-          '拉取 TMDB 候选图集失败，继续尝试其他来源',
-          name: 'konata.work_artwork_options',
-          error: error,
-        );
+        developer.log('拉取 TMDB 候选图集失败，继续尝试其他来源', name: 'konata.work_artwork_options', error: error);
       }
     }
 
@@ -189,31 +164,18 @@ final class WorkArtworkOptionsService {
                 }
               }
             }
-            if (resolvedTvdbId == null &&
-                work.tmdbId != null &&
-                work.tmdbMediaType == TmdbMediaType.tv) {
-              resolvedTvdbId = index.lookupTvdbIdByTmdb(
-                mediaType: TmdbMediaType.tv,
-                tmdbId: work.tmdbId!,
-              );
+            if (resolvedTvdbId == null && work.tmdbId != null && work.tmdbMediaType == TmdbMediaType.tv) {
+              resolvedTvdbId = index.lookupTvdbIdByTmdb(mediaType: TmdbMediaType.tv, tmdbId: work.tmdbId!);
             }
           }
         } catch (error) {
-          developer.log(
-            '离线查询 TVDB 映射失败已忽略',
-            name: 'konata.work_artwork_options',
-            error: error,
-          );
+          developer.log('离线查询 TVDB 映射失败已忽略', name: 'konata.work_artwork_options', error: error);
         }
       }
-      final effectiveMediaType =
-          work.tmdbMediaType ??
-          (resolvedTvdbId != null ? TmdbMediaType.tv : null);
+      final effectiveMediaType = work.tmdbMediaType ?? (resolvedTvdbId != null ? TmdbMediaType.tv : null);
       final canQueryFanart =
           effectiveMediaType != null &&
-          (effectiveMediaType == TmdbMediaType.movie
-              ? work.tmdbId != null
-              : resolvedTvdbId != null);
+          (effectiveMediaType == TmdbMediaType.movie ? work.tmdbId != null : resolvedTvdbId != null);
       if (canQueryFanart) {
         try {
           fanartBundle = await _fanartService.fetchArtworkBundle(
@@ -223,11 +185,7 @@ final class WorkArtworkOptionsService {
             priority: RequestPriority.interactive,
           );
         } catch (error) {
-          developer.log(
-            '拉取 Fanart.tv 整包艺术图失败',
-            name: 'konata.work_artwork_options',
-            error: error,
-          );
+          developer.log('拉取 Fanart.tv 整包艺术图失败', name: 'konata.work_artwork_options', error: error);
         }
       }
     }
@@ -241,8 +199,7 @@ final class WorkArtworkOptionsService {
     );
     final backdrops = mergeBackdropOptions(
       tmdbDetail: tmdbDetail,
-      fanartBackgrounds:
-          fanartBundle?.backgrounds ?? const <FanartBackgroundCandidate>[],
+      fanartBackgrounds: fanartBundle?.backgrounds ?? const <FanartBackgroundCandidate>[],
     );
     final portraitBackdrops = mergePortraitBackdropOptions(
       currentPortraitBackdropPath: work.portraitBackdropPath,
@@ -265,9 +222,7 @@ final class WorkArtworkOptionsService {
         logos.add(
           WorkArtworkOption(
             filePath: item.filePath,
-            sourceLabel: item.source == LogoSourceKind.fanart
-                ? 'Fanart.tv'
-                : 'TMDB',
+            sourceLabel: item.source == LogoSourceKind.fanart ? 'Fanart.tv' : 'TMDB',
             isFanart: item.source == LogoSourceKind.fanart,
             langTag: formatLanguageTag(item.isoLanguage, item.isoCountry),
             isHd: item.isHd,
@@ -292,8 +247,7 @@ final class WorkArtworkOptionsService {
     TmdbWorkDetail? tmdbDetail,
     TmdbSeasonDetail? tmdbSeasonDetail,
     int? matchedSeason,
-    List<FanartPosterCandidate> fanartPosters =
-        const <FanartPosterCandidate>[],
+    List<FanartPosterCandidate> fanartPosters = const <FanartPosterCandidate>[],
   }) {
     final posters = <WorkArtworkOption>[];
     final seenPosters = <String>{};
@@ -331,21 +285,13 @@ final class WorkArtworkOptionsService {
     addPoster(bangumiPosterPath, sourceLabel: 'Bangumi', isBangumi: true);
 
     final seriesPosterByPath = <String, TmdbArtworkImage>{
-      for (final item
-          in tmdbDetail?.candidatePosters ?? const <TmdbArtworkImage>[])
-        item.filePath.trim(): item,
+      for (final item in tmdbDetail?.candidatePosters ?? const <TmdbArtworkImage>[]) item.filePath.trim(): item,
     };
 
-    if (matchedSeason != null &&
-        (tmdbDetail?.mediaType == TmdbMediaType.tv ||
-            tmdbSeasonDetail != null)) {
-      final seasonLabel = matchedSeason == 0
-          ? 'TMDB·SP'
-          : 'TMDB·S$matchedSeason';
+    if (matchedSeason != null && (tmdbDetail?.mediaType == TmdbMediaType.tv || tmdbSeasonDetail != null)) {
+      final seasonLabel = matchedSeason == 0 ? 'TMDB·SP' : 'TMDB·S$matchedSeason';
       final seasonMetaByPath = <String, TmdbArtworkImage>{
-        for (final item
-            in tmdbSeasonDetail?.candidatePosters ?? const <TmdbArtworkImage>[])
-          item.filePath.trim(): item,
+        for (final item in tmdbSeasonDetail?.candidatePosters ?? const <TmdbArtworkImage>[]) item.filePath.trim(): item,
       };
       if (tmdbSeasonDetail != null) {
         final rankedSeasonPosters = ArtworkRanker.rankTmdbPosters(
@@ -354,16 +300,12 @@ final class WorkArtworkOptionsService {
         );
         final topSeasonPath = tmdbSeasonDetail.posterPath?.trim();
         if (topSeasonPath != null && topSeasonPath.isNotEmpty) {
-          final meta =
-              seasonMetaByPath[topSeasonPath] ??
-              seriesPosterByPath[topSeasonPath];
+          final meta = seasonMetaByPath[topSeasonPath] ?? seriesPosterByPath[topSeasonPath];
           addPoster(
             topSeasonPath,
             sourceLabel: seasonLabel,
             isSeasonPoster: true,
-            langTag: meta != null
-                ? formatLanguageTag(meta.isoLanguage, meta.isoCountry)
-                : null,
+            langTag: meta != null ? formatLanguageTag(meta.isoLanguage, meta.isoCountry) : null,
             width: meta?.width,
             height: meta?.height,
           );
@@ -379,20 +321,15 @@ final class WorkArtworkOptionsService {
           );
         }
       }
-      final seasonSummary = tmdbDetail?.seasons
-          .where((s) => s.seasonNumber == matchedSeason)
-          .firstOrNull;
+      final seasonSummary = tmdbDetail?.seasons.where((s) => s.seasonNumber == matchedSeason).firstOrNull;
       final summaryPath = seasonSummary?.posterPath?.trim();
       if (summaryPath != null && summaryPath.isNotEmpty) {
-        final meta =
-            seasonMetaByPath[summaryPath] ?? seriesPosterByPath[summaryPath];
+        final meta = seasonMetaByPath[summaryPath] ?? seriesPosterByPath[summaryPath];
         addPoster(
           summaryPath,
           sourceLabel: seasonLabel,
           isSeasonPoster: true,
-          langTag: meta != null
-              ? formatLanguageTag(meta.isoLanguage, meta.isoCountry)
-              : null,
+          langTag: meta != null ? formatLanguageTag(meta.isoLanguage, meta.isoCountry) : null,
           width: meta?.width,
           height: meta?.height,
         );
@@ -426,9 +363,7 @@ final class WorkArtworkOptionsService {
         addPoster(
           defPath,
           sourceLabel: 'TMDB',
-          langTag: meta != null
-              ? formatLanguageTag(meta.isoLanguage, meta.isoCountry)
-              : null,
+          langTag: meta != null ? formatLanguageTag(meta.isoLanguage, meta.isoCountry) : null,
           width: meta?.width,
           height: meta?.height,
         );
@@ -476,8 +411,7 @@ final class WorkArtworkOptionsService {
   /// 合并横版背景图候选集，确保与自动选图口径一致。
   static List<WorkArtworkOption> mergeBackdropOptions({
     TmdbWorkDetail? tmdbDetail,
-    List<FanartBackgroundCandidate> fanartBackgrounds =
-        const <FanartBackgroundCandidate>[],
+    List<FanartBackgroundCandidate> fanartBackgrounds = const <FanartBackgroundCandidate>[],
   }) {
     final backdrops = <WorkArtworkOption>[];
     final seenBackdrops = <String>{};
@@ -492,9 +426,7 @@ final class WorkArtworkOptionsService {
     if (tmdbDetail != null) {
       rawTmdb.addAll(tmdbDetail.candidateBackdrops);
       final defPath = tmdbDetail.backdropPath?.trim();
-      if (defPath != null &&
-          defPath.isNotEmpty &&
-          !rawTmdb.any((item) => item.filePath.trim() == defPath)) {
+      if (defPath != null && defPath.isNotEmpty && !rawTmdb.any((item) => item.filePath.trim() == defPath)) {
         rawTmdb.add(TmdbArtworkImage(filePath: defPath));
       }
     }
@@ -509,9 +441,7 @@ final class WorkArtworkOptionsService {
         WorkArtworkOption(
           filePath: item.filePath.trim(),
           sourceLabel: 'TMDB',
-          langTag: withLangTag
-              ? formatLanguageTag(item.isoLanguage, item.isoCountry)
-              : null,
+          langTag: withLangTag ? formatLanguageTag(item.isoLanguage, item.isoCountry) : null,
           width: item.width,
           height: item.height,
         ),
@@ -519,14 +449,12 @@ final class WorkArtworkOptionsService {
     }
 
     for (final item in rankedTmdb) {
-      if (ArtworkRanker.backdropQualityTier(item) ==
-          BackdropQualityTier.ultraHdTextless) {
+      if (ArtworkRanker.backdropQualityTier(item) == BackdropQualityTier.ultraHdTextless) {
         pushTmdb(item);
       }
     }
     for (final item in rankedTmdb) {
-      if (ArtworkRanker.backdropQualityTier(item) ==
-              BackdropQualityTier.standard1080pTextless &&
+      if (ArtworkRanker.backdropQualityTier(item) == BackdropQualityTier.standard1080pTextless &&
           ArtworkRanker.isHighConfidenceCleanTmdbBackdrop(item)) {
         pushTmdb(item);
       }
@@ -544,32 +472,25 @@ final class WorkArtworkOptionsService {
       );
     }
     for (final item in rankedTmdb) {
-      if (ArtworkRanker.backdropQualityTier(item) ==
-              BackdropQualityTier.standard1080pTextless &&
+      if (ArtworkRanker.backdropQualityTier(item) == BackdropQualityTier.standard1080pTextless &&
           !ArtworkRanker.isHighConfidenceCleanTmdbBackdrop(item)) {
         pushTmdb(item);
       }
     }
     for (final item in rankedTmdb) {
-      if (ArtworkRanker.backdropQualityTier(item) ==
-          BackdropQualityTier.nonStandardHiResTextless) {
+      if (ArtworkRanker.backdropQualityTier(item) == BackdropQualityTier.nonStandardHiResTextless) {
         pushTmdb(item);
       }
     }
     for (final item in rankedTmdb) {
-      if (ArtworkRanker.backdropQualityTier(item) ==
-          BackdropQualityTier.hd720pTextless) {
+      if (ArtworkRanker.backdropQualityTier(item) == BackdropQualityTier.hd720pTextless) {
         pushTmdb(item);
       }
     }
     for (final item in rankedTmdb) {
       final tier = ArtworkRanker.backdropQualityTier(item);
-      if (tier == BackdropQualityTier.textedHd ||
-          tier == BackdropQualityTier.lowResOrMalformed) {
-        pushTmdb(
-          item,
-          withLangTag: !ArtworkRanker.isTextlessLanguage(item.isoLanguage),
-        );
+      if (tier == BackdropQualityTier.textedHd || tier == BackdropQualityTier.lowResOrMalformed) {
+        pushTmdb(item, withLangTag: !ArtworkRanker.isTextlessLanguage(item.isoLanguage));
       }
     }
 
@@ -582,8 +503,7 @@ final class WorkArtworkOptionsService {
     TmdbWorkDetail? tmdbDetail,
     TmdbSeasonDetail? tmdbSeasonDetail,
     int? matchedSeason,
-    List<FanartPosterCandidate> fanartPosters =
-        const <FanartPosterCandidate>[],
+    List<FanartPosterCandidate> fanartPosters = const <FanartPosterCandidate>[],
   }) {
     final mergedPosters = mergePosterOptions(
       tmdbDetail: tmdbDetail,
@@ -603,14 +523,7 @@ final class WorkArtworkOptionsService {
     final current = currentPortraitBackdropPath?.trim();
     if (current != null && current.isNotEmpty) {
       final matched = mergedPosters.where((e) => e.filePath == current).firstOrNull;
-      pushUnique(
-        matched ??
-            WorkArtworkOption(
-              filePath: current,
-              sourceLabel: '当前竖版原画',
-              langTag: '当前',
-            ),
-      );
+      pushUnique(matched ?? WorkArtworkOption(filePath: current, sourceLabel: '当前竖版原画', langTag: '当前'));
     }
 
     for (final item in mergedPosters) {

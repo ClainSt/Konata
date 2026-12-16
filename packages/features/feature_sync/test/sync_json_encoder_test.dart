@@ -25,14 +25,8 @@ void main() {
       );
 
       expect(encode(raw.length, expected.length), orderedEquals(expected));
-      expect(
-        () => encode(raw.length - 1, expected.length),
-        throwsA(same(decodedError)),
-      );
-      expect(
-        () => encode(raw.length, expected.length - 1),
-        throwsA(same(outputError)),
-      );
+      expect(() => encode(raw.length - 1, expected.length), throwsA(same(decodedError)));
+      expect(() => encode(raw.length, expected.length - 1), throwsA(same(outputError)));
       expect(() => encode(raw.length - 1, 1), throwsA(same(decodedError)));
       expect(encode(raw.length, expected.length), orderedEquals(expected));
     });
@@ -46,10 +40,7 @@ void main() {
         maxDecodedBytes: 1 << 20,
         decodedTooLarge: decodedError,
       );
-      expect(
-        () => encode(['字' * 10000, double.nan]),
-        throwsA(isA<JsonUnsupportedObjectError>()),
-      );
+      expect(() => encode(['字' * 10000, double.nan]), throwsA(isA<JsonUnsupportedObjectError>()));
       final bytes = encode(null);
       final original = bytes.toList();
       bytes[0] ^= 1;

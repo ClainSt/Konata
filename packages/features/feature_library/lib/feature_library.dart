@@ -4,11 +4,9 @@
 library;
 
 export 'src/data/chinese_pinyin_collator.dart' show ChinesePinyinCollator;
-export 'src/data/library_filter_prefs.dart'
-    show LibraryFilterPrefs, LibraryPrefsState;
+export 'src/data/library_filter_prefs.dart' show LibraryFilterPrefs, LibraryPrefsState;
 export 'src/data/library_models.dart'
     show
-        HybridMatchRequest,
         LibrarySortMode,
         LibrarySortOrder,
         MediaDisplayFormatter,
@@ -17,8 +15,7 @@ export 'src/data/library_models.dart'
         WorkLibraryItem,
         WorkMergeOutcome,
         annotateCrossSourceBadges;
-export 'src/data/library_search_matcher.dart'
-    show LibrarySearchMatcher, LibrarySearchIndex;
+export 'src/data/library_search_matcher.dart' show LibrarySearchMatcher, LibrarySearchIndex;
 export 'src/manifest.dart' show featureLibraryManifest;
 export 'src/providers.dart'
     show
@@ -29,14 +26,10 @@ export 'src/providers.dart'
         libraryControllerProvider,
         workManagementControllerProvider,
         workManageDialogPortProvider;
-export 'src/state/library_controller.dart'
-    show LibraryController, desktopKeepAliveWorkLimit;
-export 'src/state/work_management_controller.dart'
-    show WorkManagementController;
-export 'src/ui/delete_work_dialog.dart'
-    show DeleteWorkConfirmResult, showDeleteWorkDialog;
-export 'src/ui/library_artwork_view.dart'
-    show ManagedImage, quantizeManagedImageWidth;
+export 'src/state/library_controller.dart' show LibraryController, desktopKeepAliveWorkLimit;
+export 'src/state/work_management_controller.dart' show WorkManagementController;
+export 'src/ui/delete_work_dialog.dart' show DeleteWorkConfirmResult, showDeleteWorkDialog;
+export 'src/ui/library_artwork_view.dart' show ManagedImage, quantizeManagedImageWidth;
 export 'src/ui/library_page.dart' show LibraryPage;
 export 'src/ui/poster_card.dart' show PosterCard;
 export 'src/ui/review_dialog.dart' show showReviewDialog;

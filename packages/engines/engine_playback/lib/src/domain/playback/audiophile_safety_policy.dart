@@ -34,27 +34,18 @@ class AudioDeviceSafetyState {
   final bool sessionFullScaleUnlocked;
 
   /// 是否允许解除 `-12 dBFS` 末级安全上限进入满幅旁路（未实证后端永远为 `false`）。
-  bool get allowFullScaleBypass =>
-      isBackendMeterVerified && sessionFullScaleUnlocked;
+  bool get allowFullScaleBypass => isBackendMeterVerified && sessionFullScaleUnlocked;
 
   /// 当检测到新插入或切换音频外设时，强制恢复安全衰减起步，必须当次会话重新确认后才解锁。
-  AudioDeviceSafetyState onDeviceChanged(
-    String nextDeviceFingerprint, {
-    bool? nextBackendMeterVerified,
-  }) {
-    final normalized = nextDeviceFingerprint.trim().isEmpty
-        ? 'default'
-        : nextDeviceFingerprint.trim();
+  AudioDeviceSafetyState onDeviceChanged(String nextDeviceFingerprint, {bool? nextBackendMeterVerified}) {
+    final normalized = nextDeviceFingerprint.trim().isEmpty ? 'default' : nextDeviceFingerprint.trim();
     if (normalized == deviceFingerprint &&
-        (nextBackendMeterVerified == null ||
-            nextBackendMeterVerified == isBackendMeterVerified)) {
+        (nextBackendMeterVerified == null || nextBackendMeterVerified == isBackendMeterVerified)) {
       return this;
     }
     return AudioDeviceSafetyState(
       deviceFingerprint: normalized,
-      isBackendMeterVerified:
-          nextBackendMeterVerified ??
-          (normalized == deviceFingerprint && isBackendMeterVerified),
+      isBackendMeterVerified: nextBackendMeterVerified ?? (normalized == deviceFingerprint && isBackendMeterVerified),
       sessionFullScaleUnlocked: false,
     );
   }
@@ -135,18 +126,13 @@ class AudiophileSafetyPolicy {
   static const String defaultSpdifCodecs = 'ac3,eac3,dts,dts-hd,truehd';
 
   /// 末级防炸耳安全限幅滤镜表达式（强制排在所有正向增益 DSP 之后）。
-  static const String postDspSafetyLimiterFilter =
-      'lavfi=[alimiter=limit=0.251:attack=2:release=50:level=disabled]';
+  static const String postDspSafetyLimiterFilter = 'lavfi=[alimiter=limit=0.251:attack=2:release=50:level=disabled]';
 
   /// 未获 P4 物理硬件电平仪实证时的满幅旁路默认锁定提示。
-  static const String unverifiedFullScaleLockReason =
-      '当前音频后端尚未完成物理硬件电平仪实证，满幅旁路档位默认锁定关闭，持续启用 -12 dBFS 末级安全上限';
+  static const String unverifiedFullScaleLockReason = '当前音频后端尚未完成物理硬件电平仪实证，满幅旁路档位默认锁定关闭，持续启用 -12 dBFS 末级安全上限';
 
   /// 计算 S 型微淡入余弦斜坡增益系数（范围 `[0.0, 1.0]`，起止一阶导数均为 0，消除直流台阶爆音）。
-  static double sCurveFadeGain({
-    required double elapsedMs,
-    int durationMs = defaultMicroFadeInMs,
-  }) {
+  static double sCurveFadeGain({required double elapsedMs, int durationMs = defaultMicroFadeInMs}) {
     final safeDur = durationMs.clamp(minMicroFadeInMs, maxMicroFadeInMs);
     if (elapsedMs <= 0.0) return 0.0;
     if (elapsedMs >= safeDur) return 1.0;
@@ -167,10 +153,7 @@ class AudiophileSafetyPolicy {
     List<String> upstreamDspFilters = const [],
     int microFadeInMs = defaultMicroFadeInMs,
   }) {
-    final clampedFadeMs = microFadeInMs.clamp(
-      minMicroFadeInMs,
-      maxMicroFadeInMs,
-    );
+    final clampedFadeMs = microFadeInMs.clamp(minMicroFadeInMs, maxMicroFadeInMs);
 
     // 1. 比特流源码透传：与软件 DSP 严格互斥，严禁串联任何重采样或软滤镜。
     if (requestedMode == AudioOutputRouteMode.bitstreamPassthrough) {
@@ -203,16 +186,11 @@ class AudiophileSafetyPolicy {
       );
     }
 
-    final cleanUpstream = upstreamDspFilters
-        .map((f) => f.trim())
-        .where((f) => f.isNotEmpty)
-        .toList();
+    final cleanUpstream = upstreamDspFilters.map((f) => f.trim()).where((f) => f.isNotEmpty).toList();
 
     final lockNotice = !safetyState.isBackendMeterVerified
         ? unverifiedFullScaleLockReason
-        : (isBitPerfectRequested
-              ? '新接入外设默认以 -12 dBFS 安全衰减起步，确认后可解锁本次会话满幅直通'
-              : null);
+        : (isBitPerfectRequested ? '新接入外设默认以 -12 dBFS 安全衰减起步，确认后可解锁本次会话满幅直通' : null);
 
     // 3. 常规无 DSP 共享模式：系统混音器与软件音量已可安全控幅，免挂 lavfi alimiter 以零额外 CPU 开销直出完整动态，
     //    同时继续保留 150ms S 型微淡入斜坡消除启播与跳转爆音。
@@ -230,10 +208,7 @@ class AudiophileSafetyPolicy {
     }
 
     // 4. 存在用户正向增益 DSP 或请求逐位独占但尚未解锁满幅：一切用户 DSP 在前，-12 dBFS 安全上限稳居最末级。
-    final filterChain = <String>[
-      ...cleanUpstream,
-      postDspSafetyLimiterFilter,
-    ].join(',');
+    final filterChain = <String>[...cleanUpstream, postDspSafetyLimiterFilter].join(',');
 
     return AudioSafetyChainPlan(
       routeMode: requestedMode,

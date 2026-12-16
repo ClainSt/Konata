@@ -59,10 +59,7 @@ void main() {
       }
     });
     final slice = PlaybackHistorySyncSlice(databases: db, nowMs: () => 3000);
-    expect(
-      (await slice.exportSlice(localDeviceId: 'benchmark')).data['records'],
-      isEmpty,
-    );
+    expect((await slice.exportSlice(localDeviceId: 'benchmark')).data['records'], isEmpty);
     db.userState.engine.runTransaction((tx) {
       for (var i = 0; i < works; i++) {
         for (final n in [1, 2, 11, 12]) {
@@ -71,13 +68,9 @@ void main() {
           db.userState.playbackRecords.upsertInTx(
             tx,
             PlaybackRecordEntity(
-              id: audio
-                  ? 'cd::bench-work-$i::${variant.value}#cue:2'
-                  : 'bench-work-$i::ep-$n',
+              id: audio ? 'cd::bench-work-$i::${variant.value}#cue:2' : 'bench-work-$i::ep-$n',
               workId: WorkId.trusted('bench-work-$i'),
-              episodeId: EpisodeId.trusted(
-                audio ? 'cd::${variant.value}#cue:2' : 'ep-$n',
-              ),
+              episodeId: EpisodeId.trusted(audio ? 'cd::${variant.value}#cue:2' : 'ep-$n'),
               variantId: variant,
               seasonNumber: audio ? 0 : 1,
               episodeNumber: audio ? 2 : n,
@@ -96,32 +89,22 @@ void main() {
     final rows = (warm.data['records']! as List).cast<Map<String, Object?>>();
     expect(rows, hasLength(4000));
     expect(rows.where((r) => r['isAudio'] == true), hasLength(2000));
-    expect(
-      rows.where((r) => r['deletedAtMs'] != null && r['isAudio'] == true),
-      hasLength(1000),
+    expect(rows.where((r) => r['deletedAtMs'] != null && r['isAudio'] == true), hasLength(1000));
+    String hash(SyncSlicePayload payload) => SyncSanitizer.computeSliceDataSha256(
+      sliceId: slice.sliceId,
+      schemaVersion: slice.schemaVersion,
+      data: payload.data,
     );
-    String hash(SyncSlicePayload payload) =>
-        SyncSanitizer.computeSliceDataSha256(
-          sliceId: slice.sliceId,
-          schemaVersion: slice.schemaVersion,
-          data: payload.data,
-        );
     // 按夹具独立计算每条音轨的新后缀，去除已验证的部分后仍须与原归档逐字节一致。
     final withoutAlbum = rows.map((row) {
       if (row['isAudio'] != true) return row;
       final variant = (row['variantId'] as String).split('-');
       final input = 'work-${variant[2]}/${variant[3]}';
-      final tag = sha256
-          .convert(utf8.encode(input))
-          .toString()
-          .substring(0, 32);
+      final tag = sha256.convert(utf8.encode(input)).toString().substring(0, 32);
       final suffix = '::album=$tag';
       final key = row['playbackKey'] as String;
       expect(key, endsWith(suffix));
-      return {
-        ...row,
-        'playbackKey': key.substring(0, key.length - suffix.length),
-      };
+      return {...row, 'playbackKey': key.substring(0, key.length - suffix.length)};
     }).toList();
     expect(
       SyncSanitizer.computeSliceDataSha256(
@@ -132,10 +115,7 @@ void main() {
       '4c3a3c62142d13fb7e3d014f85751de612a269fc52364dad348a0dd53a16b7e8',
     );
     final digest = hash(warm);
-    expect(
-      digest,
-      '18c4d36d99bc4031d6c4cc3b10d91709570acef982cbc22c3f2ab4805342ecd9',
-    );
+    expect(digest, '18c4d36d99bc4031d6c4cc3b10d91709570acef982cbc22c3f2ab4805342ecd9');
     final times = <int>[];
     for (var i = 0; i < 5; i++) {
       final timer = Stopwatch()..start();

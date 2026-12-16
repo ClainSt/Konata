@@ -1,3 +1,5 @@
+import '../../engine/sql_upsert.dart';
+
 /// `artwork_negative_cache` 表结构与列名常量（封面/背景/透明 Logo 无图负缓存冷却表）。
 abstract final class ArtworkNegativeCacheSchema {
   /// 物理表名。
@@ -18,8 +20,16 @@ abstract final class ArtworkNegativeCacheSchema {
   /// 最近写入时间（UTC 毫秒）。
   static const String colUpdatedAtMs = 'updated_at_ms';
 
+  /// 写入时按键列和数据列的声明顺序绑定参数，冲突时只更新数据列。
+  static final upsertSql = buildUpsertSql(
+    table,
+    keys: const [colWorkId, colSlot],
+    fields: const [colNegativeUntilMs, colProbedSourceMask, colUpdatedAtMs],
+  );
+
   /// 建表 DDL 语句。
-  static const String createTableSql = '''
+  static const String createTableSql =
+      '''
 CREATE TABLE IF NOT EXISTS $table (
   $colWorkId TEXT NOT NULL,
   $colSlot TEXT NOT NULL,

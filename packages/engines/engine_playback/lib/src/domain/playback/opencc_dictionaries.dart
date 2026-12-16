@@ -45,22 +45,13 @@ abstract final class OpenCcDictionaries {
     _simplifiedToTraditional = null;
   }
 
-  static _OpenCcCompiledBundle get _tsBundle =>
-      _traditionalToSimplified ??= _readBundle(0);
+  static _OpenCcCompiledBundle get _tsBundle => _traditionalToSimplified ??= _readBundle(0);
 
-  static _OpenCcCompiledBundle get _stBundle =>
-      _simplifiedToTraditional ??= _readBundle(2);
+  static _OpenCcCompiledBundle get _stBundle => _simplifiedToTraditional ??= _readBundle(2);
 
   static _OpenCcCompiledBundle _readBundle(int index) {
-    final sections = _sections ??= PlaybackTableAssets.decodeSections(
-      _asset.bytes,
-      'KOC1',
-      4,
-    );
-    return _OpenCcCompiledBundle.fromBytes(
-      charsBytes: sections[index],
-      phrasesBytes: sections[index + 1],
-    );
+    final sections = _sections ??= PlaybackTableAssets.decodeSections(_asset.bytes, 'KOC1', 4);
+    return _OpenCcCompiledBundle.fromBytes(charsBytes: sections[index], phrasesBytes: sections[index + 1]);
   }
 
   /// 执行基于标准 OpenCC 词库的最长前向匹配（FMM）繁简转换。
@@ -91,10 +82,7 @@ class _OpenCcCompiledBundle {
     required this.maxPhraseRunes,
   });
 
-  factory _OpenCcCompiledBundle.fromBytes({
-    required Uint8List charsBytes,
-    required Uint8List phrasesBytes,
-  }) {
+  factory _OpenCcCompiledBundle.fromBytes({required Uint8List charsBytes, required Uint8List phrasesBytes}) {
     final chars = <int, String>{};
     final charLines = utf8.decode(charsBytes).split('\n');
     for (final line in charLines) {

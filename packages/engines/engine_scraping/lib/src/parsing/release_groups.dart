@@ -32,8 +32,7 @@ abstract final class ReleaseGroups {
     }
   }
 
-  static Future<Uint8List> _readBundled() async =>
-      await _loader?.loadBytes(_assetPath) ?? _readFromCheckout();
+  static Future<Uint8List> _readBundled() async => await _loader?.loadBytes(_assetPath) ?? _readFromCheckout();
 
   /// 接收宿主已读取的压缩词表。
   static void usePrepared(Uint8List bytes) => _archive ??= bytes;
@@ -45,17 +44,13 @@ abstract final class ReleaseGroups {
     _decoded = null;
   }
 
-  static Set<String> get _names => _decoded ??= utf8
-      .decode(gzip.decode(_archive ??= _readFromCheckout()))
-      .split('\n')
-      .toSet();
+  static Set<String> get _names =>
+      _decoded ??= utf8.decode(gzip.decode(_archive ??= _readFromCheckout())).split('\n').toSet();
 
   static Uint8List _readFromCheckout() {
     var directory = Directory.current.absolute;
     while (true) {
-      final file = File.fromUri(
-        directory.uri.resolve('apps/konata/$_assetPath'),
-      );
+      final file = File.fromUri(directory.uri.resolve('apps/konata/$_assetPath'));
       if (file.existsSync()) return file.readAsBytesSync();
       final parent = directory.parent;
       if (parent.path == directory.path) throw StateError('未装载发行组词表');

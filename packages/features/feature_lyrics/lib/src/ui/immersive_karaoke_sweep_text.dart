@@ -58,8 +58,7 @@ class ImmersiveKaraokeSweepText extends StatefulWidget {
   final TextAlign textAlign;
 
   @override
-  State<ImmersiveKaraokeSweepText> createState() =>
-      _ImmersiveKaraokeSweepTextState();
+  State<ImmersiveKaraokeSweepText> createState() => _ImmersiveKaraokeSweepTextState();
 }
 
 /// 单个字符或逐字片段落在某一视觉行上的预缓存水平矩形切片。
@@ -161,18 +160,13 @@ class _KaraokeSweepGeometryCache {
       final m = metrics[i];
       lineFullWidths[i] = m.width;
       lineLefts[i] = m.left;
-      lineFeathers[i] = math.min(
-        KonataPlaybackTokens.lyricKaraokeFeatherMaxPx,
-        math.max(6.0, m.width * 0.12),
-      );
+      lineFeathers[i] = math.min(KonataPlaybackTokens.lyricKaraokeFeatherMaxPx, math.max(6.0, m.width * 0.12));
       totalLineWidth += m.width;
       final lineTop = m.baseline - m.ascent;
       lineCenterYs[i] = lineTop + m.height * 0.5;
       final prev = i > 0 ? metrics[i - 1] : null;
       final next = i + 1 < lineCount ? metrics[i + 1] : null;
-      bandTops[i] = prev == null
-          ? -8.0
-          : ((prev.baseline + prev.descent) + lineTop) * 0.5;
+      bandTops[i] = prev == null ? -8.0 : ((prev.baseline + prev.descent) + lineTop) * 0.5;
       bandBottoms[i] = next == null
           ? painter.height + 8.0
           : ((m.baseline + m.descent) + (next.baseline - next.ascent)) * 0.5;
@@ -199,9 +193,7 @@ class _KaraokeSweepGeometryCache {
       if (clampedEnd <= clampedStart || lineCount == 0) {
         return const <_CachedBoxSlice>[];
       }
-      final boxes = painter.getBoxesForSelection(
-        TextSelection(baseOffset: clampedStart, extentOffset: clampedEnd),
-      );
+      final boxes = painter.getBoxesForSelection(TextSelection(baseOffset: clampedStart, extentOffset: clampedEnd));
       if (boxes.isEmpty) return const <_CachedBoxSlice>[];
 
       final slices = <_CachedBoxSlice>[];
@@ -256,11 +248,7 @@ class _KaraokeSweepGeometryCache {
         );
       }
     } else if (lineCount > 0 && text.isNotEmpty) {
-      final profile = MoraPaceEstimator.buildLineProfile(
-        text,
-        romajiText: romajiText,
-        isJapaneseSong: isJapaneseSong,
-      );
+      final profile = MoraPaceEstimator.buildLineProfile(text, romajiText: romajiText, isJapaneseSong: isJapaneseSong);
       for (final seg in profile.segments) {
         final slices = extractSlices(seg.startOffset, seg.endOffset);
         var totalBoxW = 0.0;
@@ -290,8 +278,7 @@ class _KaraokeSweepGeometryCache {
         canFilterPauses = false;
       }
       if (prev.endTime < cur.startTime) hasInnerPause = true;
-      if (cur.startTime + 1e-5 < prev.startTime ||
-          prev.endTime > cur.startTime + 1e-3) {
+      if (cur.startTime + 1e-5 < prev.startTime || prev.endTime > cur.startTime + 1e-3) {
         monotonic = false;
       }
     }
@@ -319,8 +306,7 @@ class _KaraokeSweepGeometryCache {
       segments: List<_CachedSweepSegment>.unmodifiable(segments),
       usesRealSeconds: usesRealSeconds,
       isStrictlyMonotonic: monotonic,
-      canFilterPauses:
-          canFilterPauses && segments.last.endTime >= segments.last.startTime,
+      canFilterPauses: canFilterPauses && segments.last.endTime >= segments.last.startTime,
       hasInnerPause: hasInnerPause,
       prefixLitWidths: prefixLitWidths,
       totalLineWidth: totalLineWidth,
@@ -482,12 +468,7 @@ class _ImmersiveKaraokeSweepTextState extends State<ImmersiveKaraokeSweepText> {
             windowStartSeconds: widget.windowStartSeconds,
             windowEndSeconds: widget.windowEndSeconds,
           ),
-          child: Text(
-            widget.text,
-            textAlign: widget.textAlign,
-            softWrap: true,
-            style: resolvedBase,
-          ),
+          child: Text(widget.text, textAlign: widget.textAlign, softWrap: true, style: resolvedBase),
         );
       },
     );
@@ -545,8 +526,7 @@ class _KaraokeSweepForegroundPainter extends CustomPainter {
     }
 
     final targetTime = geometry.usesRealSeconds
-        ? windowStartSeconds +
-              clamped * math.max(0.01, windowEndSeconds - windowStartSeconds)
+        ? windowStartSeconds + clamped * math.max(0.01, windowEndSeconds - windowStartSeconds)
         : clamped;
 
     if (geometry.isStrictlyMonotonic) {
@@ -588,13 +568,9 @@ class _KaraokeSweepForegroundPainter extends CustomPainter {
     }
     final segment = segments[activeIdx];
     _applySegmentPartialLit(segment, targetTime);
-    if (signal != null &&
-        segment.endTime > segment.startTime &&
-        targetTime >= segment.endTime) {
+    if (signal != null && segment.endTime > segment.startTime && targetTime >= segment.endTime) {
       signal!.from = segment.endTime;
-      signal!.until = activeIdx + 1 < segments.length
-          ? segments[activeIdx + 1].startTime
-          : double.infinity;
+      signal!.until = activeIdx + 1 < segments.length ? segments[activeIdx + 1].startTime : double.infinity;
     }
   }
 
@@ -618,10 +594,7 @@ class _KaraokeSweepForegroundPainter extends CustomPainter {
     } else if (targetTime >= seg.endTime || seg.invDuration <= 0.0) {
       segProg = 1.0;
     } else {
-      segProg = ((targetTime - seg.startTime) * seg.invDuration).clamp(
-        0.0,
-        1.0,
-      );
+      segProg = ((targetTime - seg.startTime) * seg.invDuration).clamp(0.0, 1.0);
     }
 
     if (segProg >= 1.0) {
@@ -638,10 +611,7 @@ class _KaraokeSweepForegroundPainter extends CustomPainter {
       final within = targetPx - slice.cumStartPx;
       if (within <= 0.0) break;
       final take = math.min(slice.width, within);
-      final rightEdge = math.min(
-        geometry.lineFullWidths[slice.lineIndex],
-        slice.localLeft + take,
-      );
+      final rightEdge = math.min(geometry.lineFullWidths[slice.lineIndex], slice.localLeft + take);
       if (rightEdge > scratchWidths[slice.lineIndex]) {
         scratchWidths[slice.lineIndex] = rightEdge;
       }
@@ -705,9 +675,7 @@ class _KaraokeSweepForegroundPainter extends CustomPainter {
         litPainter.paint(canvas, Offset.zero);
         final maskPaint = Paint()
           ..blendMode = BlendMode.dstIn
-          ..shader = _featherGradient.createShader(
-            Rect.fromLTRB(gradStart, yTop, gradEnd, yBottom),
-          );
+          ..shader = _featherGradient.createShader(Rect.fromLTRB(gradStart, yTop, gradEnd, yBottom));
         canvas.drawRect(bandRect, maskPaint);
         canvas.restore();
       }

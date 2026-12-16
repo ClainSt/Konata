@@ -62,9 +62,7 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
   @override
   void initState() {
     super.initState();
-    _mode = widget._isPartialMove
-        ? MergeVideoCategoryMode.asExtra
-        : MergeVideoCategoryMode.preserve;
+    _mode = widget._isPartialMove ? MergeVideoCategoryMode.asExtra : MergeVideoCategoryMode.preserve;
     unawaited(_loadWorks());
   }
 
@@ -144,10 +142,7 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
           targetCategory: forceCategory ?? EpisodeCategory.extra,
         );
       } else {
-        outcome = await widget.controller.mergeWorkIntoExisting(
-          targetWorkId: targetId,
-          forceCategory: forceCategory,
-        );
+        outcome = await widget.controller.mergeWorkIntoExisting(targetWorkId: targetId, forceCategory: forceCategory);
       }
       if (!mounted) return;
       if (outcome.followUpComplete) {
@@ -176,12 +171,7 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
     return KonataGlassDialog(
       title: '作品归属已提交',
       width: 480,
-      actions: [
-        KonataPillButton.primary(
-          label: '完成',
-          onPressed: () => Navigator.of(context).pop(outcome),
-        ),
-      ],
+      actions: [KonataPillButton.primary(label: '完成', onPressed: () => Navigator.of(context).pop(outcome))],
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -192,10 +182,7 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
               style: KonataTheme.bodyLabelStyle(p),
             ),
             const SizedBox(height: 12),
-            Text(
-              '以下独立处理未完成：',
-              style: KonataTheme.bodyLabelStyle(p, color: p.textSecondary),
-            ),
+            Text('以下独立处理未完成：', style: KonataTheme.bodyLabelStyle(p, color: p.textSecondary)),
             for (final step in steps)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -214,9 +201,7 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
     final committed = _committedOutcome;
     return PopScope<WorkMergeOutcome>(
       canPop: !_submitting && committed == null,
-      child: committed == null
-          ? _buildSelection(context)
-          : _buildCommittedResult(context, committed),
+      child: committed == null ? _buildSelection(context) : _buildCommittedResult(context, committed),
     );
   }
 
@@ -229,9 +214,7 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
       maxHeight: 590,
       title:
           widget.dialogTitle ??
-          (widget._isPartialMove
-              ? '移至其他库内作品 (${widget.variantIds.length} 个文件)'
-              : '并入已有作品 · ${widget.sourceWorkTitle}'),
+          (widget._isPartialMove ? '移至其他库内作品 (${widget.variantIds.length} 个文件)' : '并入已有作品 · ${widget.sourceWorkTitle}'),
       onClose: _submitting ? null : () => Navigator.of(context).pop(),
       actions: [
         KonataPillButton.ghost(
@@ -243,18 +226,13 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
           label: _submitting ? '正在迁移...' : '确认并入目标作品',
           icon: Icons.merge_type_rounded,
           compact: true,
-          onPressed: (_submitting || _selectedTargetId == null)
-              ? null
-              : _submit,
+          onPressed: (_submitting || _selectedTargetId == null) ? null : _submit,
         ),
       ],
       child: LayoutBuilder(
         builder: (dialogCtx, outerConstraints) {
-          final targetH = outerConstraints.maxHeight.isFinite
-              ? math.min(430.0, outerConstraints.maxHeight)
-              : 430.0;
-          final landscapeCompact =
-              KonataGlassDialog.isLandscapeCompactInputActive(dialogCtx);
+          final targetH = outerConstraints.maxHeight.isFinite ? math.min(430.0, outerConstraints.maxHeight) : 430.0;
+          final landscapeCompact = KonataGlassDialog.isLandscapeCompactInputActive(dialogCtx);
           return SizedBox(
             height: targetH,
             child: Column(
@@ -294,18 +272,9 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
                             onChanged: (next) => setState(() => _mode = next),
                             options: [
                               if (!widget._isPartialMove)
-                                const KonataSegmentOption(
-                                  value: MergeVideoCategoryMode.preserve,
-                                  label: '保持原分类',
-                                ),
-                              const KonataSegmentOption(
-                                value: MergeVideoCategoryMode.asExtra,
-                                label: '全部作为特典',
-                              ),
-                              const KonataSegmentOption(
-                                value: MergeVideoCategoryMode.asMain,
-                                label: '归入正片分集',
-                              ),
+                                const KonataSegmentOption(value: MergeVideoCategoryMode.preserve, label: '保持原分类'),
+                              const KonataSegmentOption(value: MergeVideoCategoryMode.asExtra, label: '全部作为特典'),
+                              const KonataSegmentOption(value: MergeVideoCategoryMode.asMain, label: '归入正片分集'),
                             ],
                           ),
                         ],
@@ -319,44 +288,29 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
                       ? const Center(child: CircularProgressIndicator())
                       : candidates.isEmpty
                       ? Center(
-                          child: Text(
-                            '未找到可并入的其他作品',
-                            style: KonataTheme.bodyLabelStyle(
-                              p,
-                              color: p.textSecondary,
-                            ),
-                          ),
+                          child: Text('未找到可并入的其他作品', style: KonataTheme.bodyLabelStyle(p, color: p.textSecondary)),
                         )
                       : KonataDraggableScrollbar(
                           controller: _listCtrl,
                           builder: (_, ctrl) => ListView.separated(
                             controller: ctrl,
                             itemCount: candidates.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 6),
+                            separatorBuilder: (_, _) => const SizedBox(height: 6),
                             itemBuilder: (_, index) {
                               final work = candidates[index];
                               final selected = _selectedTargetId == work.id;
                               final poster = work.posterPath?.trim() ?? '';
                               return GestureDetector(
                                 behavior: HitTestBehavior.opaque,
-                                onTap: _submitting
-                                    ? null
-                                    : () => setState(
-                                        () => _selectedTargetId = work.id,
-                                      ),
+                                onTap: _submitting ? null : () => setState(() => _selectedTargetId = work.id),
                                 child: KonataSurfaceCard(
                                   enableHover: true,
                                   borderColor: selected ? p.accent : null,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 8,
-                                  ),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                                   child: Row(
                                     children: [
                                       ClipRRect(
-                                        borderRadius:
-                                            KonataTheme.borderRadiusChip,
+                                        borderRadius: KonataTheme.borderRadiusChip,
                                         child: SizedBox(
                                           width: 34,
                                           height: 48,
@@ -365,22 +319,16 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
                                                   poster,
                                                   loader: widget.imageLoader,
                                                   owner: work.id,
-                                                  artwork:
-                                                      ManagedArtwork.poster,
+                                                  artwork: ManagedArtwork.poster,
                                                   decodeWidth: 160,
                                                 )
-                                              : DecoratedBox(
-                                                  decoration: BoxDecoration(
-                                                    color: p.softFill,
-                                                  ),
-                                                ),
+                                              : DecoratedBox(decoration: BoxDecoration(color: p.softFill)),
                                         ),
                                       ),
                                       const SizedBox(width: 10),
                                       Expanded(
                                         child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
+                                          crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
                                             Text(
                                               work.title,
@@ -388,35 +336,24 @@ class _WorkMergeTargetDialogState extends State<WorkMergeTargetDialog> {
                                               overflow: TextOverflow.ellipsis,
                                               style: KonataTheme.cardTitleStyle(
                                                 p,
-                                                fontSize:
-                                                    KonataTheme.fontSizeBodySm,
+                                                fontSize: KonataTheme.fontSizeBodySm,
                                               ),
                                             ),
                                             const SizedBox(height: 2),
                                             Text(
                                               [
-                                                if (work.year != null)
-                                                  '${work.year}',
-                                                if (work.tmdbId != null)
-                                                  'TMDB ${work.tmdbId}',
-                                                if (work.bangumiId != null)
-                                                  'BGM ${work.bangumiId}',
+                                                if (work.year != null) '${work.year}',
+                                                if (work.tmdbId != null) 'TMDB ${work.tmdbId}',
+                                                if (work.bangumiId != null) 'BGM ${work.bangumiId}',
                                               ].join(' · '),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
-                                              style: KonataTheme.captionStyle(
-                                                p,
-                                              ).copyWith(color: p.textMuted),
+                                              style: KonataTheme.captionStyle(p).copyWith(color: p.textMuted),
                                             ),
                                           ],
                                         ),
                                       ),
-                                      if (selected)
-                                        Icon(
-                                          Icons.check_circle_rounded,
-                                          size: 18,
-                                          color: p.accent,
-                                        ),
+                                      if (selected) Icon(Icons.check_circle_rounded, size: 18, color: p.accent),
                                     ],
                                   ),
                                 ),

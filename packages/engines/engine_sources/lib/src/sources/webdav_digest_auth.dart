@@ -51,10 +51,7 @@ class WebDavDigestAuth {
     final qopRaw = params['qop'];
     String? selectedQop;
     if (qopRaw != null) {
-      final options = qopRaw
-          .split(',')
-          .map((e) => e.trim().toLowerCase())
-          .toSet();
+      final options = qopRaw.split(',').map((e) => e.trim().toLowerCase()).toSet();
       if (options.contains('auth')) {
         selectedQop = 'auth';
       }
@@ -72,11 +69,7 @@ class WebDavDigestAuth {
       'algorithm=$algorithm',
       'response="$responseDigest"',
       if (params['opaque'] != null) 'opaque="${_escape(params['opaque']!)}"',
-      if (selectedQop != null) ...<String>[
-        'qop=$selectedQop',
-        'nc=$nc',
-        'cnonce="$cnonce"',
-      ],
+      if (selectedQop != null) ...<String>['qop=$selectedQop', 'nc=$nc', 'cnonce="$cnonce"'],
     ];
     return 'Digest ${parts.join(', ')}';
   }
@@ -95,10 +88,7 @@ class WebDavDigestAuth {
 
   static String _randomHex(int length) {
     const chars = '0123456789abcdef';
-    return List<String>.generate(
-      length,
-      (_) => chars[_rng.nextInt(16)],
-    ).join();
+    return List<String>.generate(length, (_) => chars[_rng.nextInt(16)]).join();
   }
 
   static String _escape(String value) => value.replaceAll('"', r'\"');

@@ -46,16 +46,13 @@ class OngoingWorkAutoSyncPlanner {
   }) {
     if (maxCount <= 0) return const [];
     final current = now ?? DateTime.now();
-    final cutoff = current.subtract(
-      const Duration(days: OngoingWorkAutoSyncConfig.recentPlaybackWindowDays),
-    );
+    final cutoff = current.subtract(const Duration(days: OngoingWorkAutoSyncConfig.recentPlaybackWindowDays));
 
     final picked = <String>[];
     final seen = <String>{};
 
     // 梯队 1：近期实际在追/刚看过的作品（按最近播放时间倒序）。
-    final sortedPlaybacks = List<PlaybackRecord>.of(recentPlaybacks)
-      ..sort((a, b) => b.playedAt.compareTo(a.playedAt));
+    final sortedPlaybacks = List<PlaybackRecord>.of(recentPlaybacks)..sort((a, b) => b.playedAt.compareTo(a.playedAt));
     for (final rec in sortedPlaybacks) {
       if (picked.length >= maxCount) break;
       if (rec.playedAt.isBefore(cutoff)) continue;
@@ -74,8 +71,7 @@ class OngoingWorkAutoSyncPlanner {
       if (seen.contains(w.id)) continue;
       final epCount = w.episodeCount;
       final isRecentYear = w.year != null && w.year! >= minOngoingYear;
-      final isLikelyIncompleteTv =
-          epCount != null && epCount >= 1 && epCount < 12;
+      final isLikelyIncompleteTv = epCount != null && epCount >= 1 && epCount < 12;
       if (isRecentYear || isLikelyIncompleteTv) {
         secondary.add(w);
       }

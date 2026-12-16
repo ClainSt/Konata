@@ -8,9 +8,7 @@ import '../parsing/bdrip_parser.dart';
 /// 2. 在完整查询无果或缺少母系列条目时，按「净化原词 -> 去分部/季后缀 -> 核心主标识/副标题」生成去重分级回退查询词；
 /// 3. 从原始视频文件名及父目录名提取一键可填入的清洗关键词（如 `EIGHTY SIX`）。
 abstract final class SearchQuerySanitizer {
-  static final RegExp _decorativeDashOrTilde = RegExp(
-    r'(?<!\d)[-–—―~～]|[-–—―~～](?!\d)',
-  );
+  static final RegExp _decorativeDashOrTilde = RegExp(r'(?<!\d)[-–—―~～]|[-–—―~～](?!\d)');
   static final RegExp _decorativePunct = RegExp(r'[:：/／|｜・･]+');
   static final RegExp _trailingPartOrSeason = RegExp(
     r'(?:\s+|^)(?:'
@@ -92,19 +90,13 @@ abstract final class SearchQuerySanitizer {
       addTerm(strippedPrefix);
     }
 
-    final level2 = stripPartAndSeasonSuffix(
-      strippedPrefix.isNotEmpty ? strippedPrefix : level1,
-    );
+    final level2 = stripPartAndSeasonSuffix(strippedPrefix.isNotEmpty ? strippedPrefix : level1);
     if (level2.isNotEmpty && level2 != level1) {
       addTerm(level2);
     }
 
-    final stemSource = level2.isNotEmpty
-        ? level2
-        : (strippedPrefix.isNotEmpty ? strippedPrefix : level1);
-    final strippedMidPart = stemSource
-        .replaceFirst(_midPartOrSubtitle, '')
-        .trim();
+    final stemSource = level2.isNotEmpty ? level2 : (strippedPrefix.isNotEmpty ? strippedPrefix : level1);
+    final strippedMidPart = stemSource.replaceFirst(_midPartOrSubtitle, '').trim();
     if (strippedMidPart.isNotEmpty &&
         strippedMidPart != stemSource &&
         !_genericMediaTypeToken.hasMatch(strippedMidPart)) {
@@ -122,26 +114,17 @@ abstract final class SearchQuerySanitizer {
         addTerm(tail);
       }
     } else {
-      final tokens = stemSource
-          .split(RegExp(r'\s+'))
-          .where((t) => t.isNotEmpty)
-          .toList(growable: false);
+      final tokens = stemSource.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList(growable: false);
       if (tokens.length >= 3) {
         final parentStem = tokens.take(tokens.length - 1).join(' ').trim();
-        if (parentStem.length >= 3 &&
-            !_genericMediaTypeToken.hasMatch(parentStem)) {
+        if (parentStem.length >= 3 && !_genericMediaTypeToken.hasMatch(parentStem)) {
           addTerm(parentStem);
         }
       }
       if (tokens.length >= 2) {
-        final meaningful = tokens.firstWhere(
-          (t) => !_genericMediaTypeToken.hasMatch(t),
-          orElse: () => '',
-        );
+        final meaningful = tokens.firstWhere((t) => !_genericMediaTypeToken.hasMatch(t), orElse: () => '');
         if (meaningful.length >= 2 &&
-            (RegExp(r'^\d+$').hasMatch(meaningful) ||
-                _cjkChar.hasMatch(meaningful) ||
-                meaningful.length >= 3)) {
+            (RegExp(r'^\d+$').hasMatch(meaningful) || _cjkChar.hasMatch(meaningful) || meaningful.length >= 3)) {
           addTerm(meaningful);
         }
       }
@@ -158,9 +141,7 @@ abstract final class SearchQuerySanitizer {
   }) {
     final out = <String>[];
     final seen = <String>{};
-    final excludeKey = excludeQuery == null
-        ? ''
-        : sanitize(excludeQuery).toLowerCase();
+    final excludeKey = excludeQuery == null ? '' : sanitize(excludeQuery).toLowerCase();
 
     void addCandidate(String raw) {
       final clean = sanitize(raw);
@@ -173,23 +154,15 @@ abstract final class SearchQuerySanitizer {
     }
 
     for (final item in files) {
-      final fileTitle = BdripParser.parseFileName(
-        item.fileName,
-        relativePath: item.relativePath,
-      ).cleanTitle;
+      final fileTitle = BdripParser.parseFileName(item.fileName, relativePath: item.relativePath).cleanTitle;
       if (fileTitle.trim().isNotEmpty) {
         addCandidate(fileTitle);
       }
       final normPath = item.relativePath.replaceAll('\\', '/');
-      final segments = normPath
-          .split('/')
-          .where((s) => s.trim().isNotEmpty)
-          .toList(growable: false);
+      final segments = normPath.split('/').where((s) => s.trim().isNotEmpty).toList(growable: false);
       if (segments.length >= 2) {
         for (var i = segments.length - 2; i >= 0 && out.length < limit; i--) {
-          final folderTitle = BdripFolderCleaner.parseFolderName(
-            segments[i],
-          ).cleanTitle;
+          final folderTitle = BdripFolderCleaner.parseFolderName(segments[i]).cleanTitle;
           if (folderTitle.trim().isNotEmpty) {
             addCandidate(folderTitle);
           }

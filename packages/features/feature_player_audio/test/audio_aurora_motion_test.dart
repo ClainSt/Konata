@@ -37,10 +37,7 @@ class _PaletteCache extends ArtworkPaletteCache {
   };
 
   @override
-  Future<ArtworkAuroraPalette> getOrExtract(
-    String cacheKey,
-    Uint8List encodedBytes,
-  ) =>
+  Future<ArtworkAuroraPalette> getOrExtract(String cacheKey, Uint8List encodedBytes) =>
       pending.putIfAbsent(cacheKey, Completer<ArtworkAuroraPalette>.new).future;
 }
 
@@ -61,30 +58,23 @@ class _ForegroundState extends State<_Foreground> {
   }
 }
 
-Widget _stage({
-  required String tag,
-  required _PaletteCache cache,
-  required Widget foreground,
-  bool reduce = false,
-}) => MediaQuery(
-  data: MediaQueryData(size: const Size(800, 600), disableAnimations: reduce),
-  child: Directionality(
-    textDirection: TextDirection.ltr,
-    child: AudioAuroraBackdrop(
-      cover: MemoryAudioCover(Uint8List.fromList([1])),
-      coverVariantTag: tag,
-      paletteCache: cache,
-      child: foreground,
-    ),
-  ),
-);
+Widget _stage({required String tag, required _PaletteCache cache, required Widget foreground, bool reduce = false}) =>
+    MediaQuery(
+      data: MediaQueryData(size: const Size(800, 600), disableAnimations: reduce),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: AudioAuroraBackdrop(
+          cover: MemoryAudioCover(Uint8List.fromList([1])),
+          coverVariantTag: tag,
+          paletteCache: cache,
+          child: foreground,
+        ),
+      ),
+    );
 
 List<Color> _glowColors(WidgetTester tester) {
   final boxes = tester.widgetList<DecoratedBox>(
-    find.descendant(
-      of: find.byKey(const ValueKey('salt_audio_aurora_backdrop')),
-      matching: find.byType(DecoratedBox),
-    ),
+    find.descendant(of: find.byKey(const ValueKey('salt_audio_aurora_backdrop')), matching: find.byType(DecoratedBox)),
   );
   return boxes
       .map((box) => box.decoration)
@@ -109,16 +99,12 @@ void main() {
     final cache = _PaletteCache();
     final key = GlobalKey<_ForegroundState>();
     final foreground = _Foreground(key: key);
-    await tester.pumpWidget(
-      _stage(tag: 'warm', cache: cache, foreground: foreground),
-    );
+    await tester.pumpWidget(_stage(tag: 'warm', cache: cache, foreground: foreground));
     await tester.pumpAndSettle();
     final state = key.currentState!;
     final builds = state.builds;
     expect(_glowColors(tester), _expected(_warm));
-    await tester.pumpWidget(
-      _stage(tag: 'cool', cache: cache, foreground: foreground),
-    );
+    await tester.pumpWidget(_stage(tag: 'cool', cache: cache, foreground: foreground));
     expect(_glowColors(tester), _expected(_warm), reason: '切换首帧不应跳到目标色');
     await tester.pump(const Duration(milliseconds: 130));
     final intermediate = _glowColors(tester);
@@ -127,9 +113,7 @@ void main() {
       expect(intermediate[i], isNot(_expected(_warm)[i]));
       expect(intermediate[i], isNot(_expected(_cool)[i]));
     }
-    await tester.pumpWidget(
-      _stage(tag: 'warm', cache: cache, foreground: foreground),
-    );
+    await tester.pumpWidget(_stage(tag: 'warm', cache: cache, foreground: foreground));
     expect(_glowColors(tester), intermediate, reason: '反向从当前显示颜色开始');
     await tester.pumpAndSettle();
     expect(_glowColors(tester), _expected(_warm));
@@ -143,23 +127,15 @@ void main() {
     final cache = _PaletteCache();
     final key = GlobalKey<_ForegroundState>();
     final foreground = _Foreground(key: key);
-    await tester.pumpWidget(
-      _stage(tag: 'warm', cache: cache, foreground: foreground),
-    );
+    await tester.pumpWidget(_stage(tag: 'warm', cache: cache, foreground: foreground));
     await tester.pumpAndSettle();
     final state = key.currentState;
-    await tester.pumpWidget(
-      _stage(tag: 'cool', cache: cache, foreground: foreground),
-    );
+    await tester.pumpWidget(_stage(tag: 'cool', cache: cache, foreground: foreground));
     await tester.pump(const Duration(milliseconds: 80));
     expect(_glowColors(tester), isNot(_expected(_cool)));
-    await tester.pumpWidget(
-      _stage(tag: 'cool', cache: cache, foreground: foreground, reduce: true),
-    );
+    await tester.pumpWidget(_stage(tag: 'cool', cache: cache, foreground: foreground, reduce: true));
     expect(_glowColors(tester), _expected(_cool));
-    await tester.pumpWidget(
-      _stage(tag: 'warm', cache: cache, foreground: foreground, reduce: true),
-    );
+    await tester.pumpWidget(_stage(tag: 'warm', cache: cache, foreground: foreground, reduce: true));
     expect(_glowColors(tester), _expected(_warm));
     await tester.pump();
     expect(tester.binding.transientCallbackCount, 0);
@@ -170,18 +146,9 @@ void main() {
   testWidgets('旧封面异步取色结果不能覆盖当前封面', (tester) async {
     final cache = _PaletteCache();
     const foreground = SizedBox.expand();
-    await tester.pumpWidget(
-      _stage(
-        tag: 'pending',
-        cache: cache,
-        foreground: foreground,
-        reduce: true,
-      ),
-    );
+    await tester.pumpWidget(_stage(tag: 'pending', cache: cache, foreground: foreground, reduce: true));
     expect(cache.pending.containsKey('pending'), isTrue);
-    await tester.pumpWidget(
-      _stage(tag: 'cool', cache: cache, foreground: foreground, reduce: true),
-    );
+    await tester.pumpWidget(_stage(tag: 'cool', cache: cache, foreground: foreground, reduce: true));
     expect(_glowColors(tester), _expected(_cool));
     cache.pending['pending']!.complete(_warm);
     await tester.pumpAndSettle();

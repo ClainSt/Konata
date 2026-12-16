@@ -74,10 +74,7 @@ class LyricRaceEngine {
   final void Function(String label, Object error)? onSourceError;
 
   /// 启动一次竞速会话。
-  LyricRaceSession start(
-    LyricSearchQuery query,
-    List<LyricCandidateSource> sources,
-  ) {
+  LyricRaceSession start(LyricSearchQuery query, List<LyricCandidateSource> sources) {
     return LyricRaceSession._(this, query, sources).._run();
   }
 }
@@ -93,15 +90,8 @@ class LyricRaceSession {
   final Completer<ScoredLyricCandidate?> _firstPaint = Completer();
   final Completer<LyricRaceSettlement> _settled = Completer();
   final List<StreamSubscription<LyricCandidate>> _subs = [];
-  final Map<
-    String,
-    ({
-      LyricCandidate candidate,
-      double baseScore,
-      LyricIdentityEvidence identity,
-    })
-  >
-  _qualifiedByKey = {};
+  final Map<String, ({LyricCandidate candidate, double baseScore, LyricIdentityEvidence identity})> _qualifiedByKey =
+      {};
   final LyricCrossSourceCache _crossCache = LyricCrossSourceCache();
   Timer? _graceTimer;
   Timer? _softPaintTimer;
@@ -146,11 +136,7 @@ class LyricRaceSession {
       }
 
       try {
-        _subs.add(
-          source
-              .candidates(_query)
-              .listen(_onCandidate, onError: failed, onDone: finished),
-        );
+        _subs.add(source.candidates(_query).listen(_onCandidate, onError: failed, onDone: finished));
       } on Object catch (error) {
         // 来源创建或订阅失败时，让其他来源继续参与匹配。
         failed(error);
@@ -161,14 +147,8 @@ class LyricRaceSession {
 
   void _onCandidate(LyricCandidate candidate) {
     if (_settled.isCompleted) return;
-    final precleaned = candidate.isSynced
-        ? _crossCache.cleanedFor(candidate)
-        : null;
-    final baseScore = LyricCandidateScorer.score(
-      _query,
-      candidate,
-      precleaned: precleaned,
-    );
+    final precleaned = candidate.isSynced ? _crossCache.cleanedFor(candidate) : null;
+    final baseScore = LyricCandidateScorer.score(_query, candidate, precleaned: precleaned);
     if (baseScore == null || baseScore < LyricMatchThresholds.lowConfidence) {
       return;
     }
@@ -186,27 +166,16 @@ class LyricRaceSession {
     final key = '${candidate.source.name}::${candidate.sourceId}';
     final prev = _qualifiedByKey[key];
     if (prev != null &&
-        (prev.identity == LyricIdentityEvidence.confirmed &&
-                identity != LyricIdentityEvidence.confirmed ||
+        (prev.identity == LyricIdentityEvidence.confirmed && identity != LyricIdentityEvidence.confirmed ||
             prev.identity == identity &&
-                !_isBetter(
-                  baseScore,
-                  candidate,
-                  ScoredLyricCandidate(prev.candidate, prev.baseScore),
-                ))) {
+                !_isBetter(baseScore, candidate, ScoredLyricCandidate(prev.candidate, prev.baseScore)))) {
       return;
     }
-    _qualifiedByKey[key] = (
-      candidate: candidate,
-      baseScore: baseScore,
-      identity: identity,
-    );
+    _qualifiedByKey[key] = (candidate: candidate, baseScore: baseScore, identity: identity);
     if (identity != LyricIdentityEvidence.confirmed) return;
     _recomputeDirty = true;
 
-    if (baseScore >= LyricMatchThresholds.autoAccept &&
-        _graceTimer == null &&
-        !_firstPaint.isCompleted) {
+    if (baseScore >= LyricMatchThresholds.autoAccept && _graceTimer == null && !_firstPaint.isCompleted) {
       _graceTimer = Timer(_engine.firstPaintGrace, _completeFirstPaintIfAny);
     }
 
@@ -250,12 +219,8 @@ class LyricRaceSession {
             .where((entry) => entry.identity == LyricIdentityEvidence.confirmed)
             .toList(growable: false)
           ..sort((a, b) {
-            final richA =
-                (a.candidate.hasTranslation ? 2 : 0) +
-                (a.candidate.hasRomaji ? 1 : 0);
-            final richB =
-                (b.candidate.hasTranslation ? 2 : 0) +
-                (b.candidate.hasRomaji ? 1 : 0);
+            final richA = (a.candidate.hasTranslation ? 2 : 0) + (a.candidate.hasRomaji ? 1 : 0);
+            final richB = (b.candidate.hasTranslation ? 2 : 0) + (b.candidate.hasRomaji ? 1 : 0);
             if (richA != richB) return richB.compareTo(richA);
             return b.baseScore.compareTo(a.baseScore);
           });
@@ -267,24 +232,20 @@ class LyricRaceSession {
         final maxB = _maxEnrichedScore(b.candidate, b.baseScore);
         final cmp = maxB.compareTo(maxA);
         if (cmp != 0) return cmp;
-        final capDiff =
-            _capabilityRank(b.candidate) - _capabilityRank(a.candidate);
+        final capDiff = _capabilityRank(b.candidate) - _capabilityRank(a.candidate);
         if (capDiff != 0) return capDiff;
-        return _sourceWordPriority(b.candidate) -
-            _sourceWordPriority(a.candidate);
+        return _sourceWordPriority(b.candidate) - _sourceWordPriority(a.candidate);
       });
 
     ScoredLyricCandidate? best;
     for (final entry in evalOrder) {
       final raw = entry.candidate;
-      if (best != null &&
-          _maxEnrichedScore(raw, entry.baseScore) < best.score - 1e-6) {
+      if (best != null && _maxEnrichedScore(raw, entry.baseScore) < best.score - 1e-6) {
         break;
       }
       final others = <LyricCandidate>[
         for (final p in partnerPool)
-          if (!identical(p.candidate, raw) && p.candidate.source != raw.source)
-            p.candidate,
+          if (!identical(p.candidate, raw) && p.candidate.source != raw.source) p.candidate,
       ];
       final enriched = others.isEmpty
           ? CrossSourceEnrichment(
@@ -301,11 +262,7 @@ class LyricRaceSession {
         precleaned: _crossCache.cleanedFor(raw),
       );
       if (score == null || score < LyricMatchThresholds.lowConfidence) continue;
-      final scored = ScoredLyricCandidate(
-        enriched.candidate,
-        score,
-        crossSourceAgreed: enriched.crossSourceAgreed,
-      );
+      final scored = ScoredLyricCandidate(enriched.candidate, score, crossSourceAgreed: enriched.crossSourceAgreed);
       if (best == null || _isBetter(scored.score, scored.candidate, best)) {
         best = scored;
       }
@@ -330,25 +287,17 @@ class LyricRaceSession {
   }
 
   /// 得分更高者胜；得分持平时按能力（逐字大于译文大于罗马音）与逐字源优先级择优。
-  static bool _isBetter(
-    double score,
-    LyricCandidate candidate,
-    ScoredLyricCandidate current,
-  ) {
+  static bool _isBetter(double score, LyricCandidate candidate, ScoredLyricCandidate current) {
     const epsilon = 1e-6;
     if (score > current.score + epsilon) return true;
     if (score < current.score - epsilon) return false;
-    final capDiff =
-        _capabilityRank(candidate) - _capabilityRank(current.candidate);
+    final capDiff = _capabilityRank(candidate) - _capabilityRank(current.candidate);
     if (capDiff != 0) return capDiff > 0;
-    return _sourceWordPriority(candidate) >
-        _sourceWordPriority(current.candidate);
+    return _sourceWordPriority(candidate) > _sourceWordPriority(current.candidate);
   }
 
   static int _capabilityRank(LyricCandidate c) =>
-      (c.hasWordTiming ? 4 : 0) +
-      (c.hasTranslation ? 2 : 0) +
-      (c.hasRomaji ? 1 : 0);
+      (c.hasWordTiming ? 4 : 0) + (c.hasTranslation ? 2 : 0) + (c.hasRomaji ? 1 : 0);
 
   /// 同能力逐字来源优先级：社区精校 TTML 大于官方逐字大于普通来源。
   static int _sourceWordPriority(LyricCandidate c) {
@@ -376,8 +325,7 @@ class LyricRaceSession {
     }
     if (!_firstPaint.isCompleted) _firstPaint.complete(_best);
     final allScored = <ScoredLyricCandidate>[
-      for (final entry in _qualifiedByKey.values)
-        ScoredLyricCandidate(entry.candidate, entry.baseScore),
+      for (final entry in _qualifiedByKey.values) ScoredLyricCandidate(entry.candidate, entry.baseScore),
     ]..sort((a, b) => b.score.compareTo(a.score));
 
     _settled.complete(

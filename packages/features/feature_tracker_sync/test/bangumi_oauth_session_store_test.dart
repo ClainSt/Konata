@@ -17,12 +17,11 @@ void main() {
   late BangumiOAuthSessionStore store;
   Completer<void>? refreshBarrier;
 
-  BangumiOAuthTokens tokens(String suffix, {bool expired = false}) =>
-      BangumiOAuthTokens(
-        accessToken: 'access-$suffix',
-        refreshToken: 'refresh-$suffix',
-        expiresAt: now.add(Duration(minutes: expired ? -1 : 30)),
-      );
+  BangumiOAuthTokens tokens(String suffix, {bool expired = false}) => BangumiOAuthTokens(
+    accessToken: 'access-$suffix',
+    refreshToken: 'refresh-$suffix',
+    expiresAt: now.add(Duration(minutes: expired ? -1 : 30)),
+  );
 
   setUp(() {
     storage = InMemorySecureStorage();
@@ -56,14 +55,8 @@ void main() {
       oauthClient: oauth,
       apiClient: BangumiSyncClient(
         httpClient: MockClient(
-          (_) async => http.Response(
-            jsonEncode({
-              'id': accountId,
-              'username': 'test',
-              'nickname': 'Test',
-            }),
-            profileStatus,
-          ),
+          (_) async =>
+              http.Response(jsonEncode({'id': accountId, 'username': 'test', 'nickname': 'Test'}), profileStatus),
         ),
       ),
       clock: () => now,
@@ -82,26 +75,12 @@ void main() {
       localOAuthClientId: 'test-app',
     );
     expect(await config.hasLocalOAuthSecret(), isFalse);
-    await expectLater(
-      config.saveLocalOAuthSecret('  '),
-      throwsA(isA<BangumiOAuthException>()),
-    );
+    await expectLater(config.saveLocalOAuthSecret('  '), throwsA(isA<BangumiOAuthException>()));
     await config.saveLocalOAuthSecret('fixture-only');
     expect(await config.hasLocalOAuthSecret(), isTrue);
-    expect(
-      await storage.read(
-        BangumiSyncConfigStore.localOAuthSecretKey('test-app'),
-      ),
-      'fixture-only',
-    );
-    expect(
-      jsonEncode(config.readConfig().toJson()),
-      isNot(contains('fixture-only')),
-    );
-    expect(
-      db.userState.syncMeta.readAllMap().values,
-      isNot(contains('fixture-only')),
-    );
+    expect(await storage.read(BangumiSyncConfigStore.localOAuthSecretKey('test-app')), 'fixture-only');
+    expect(jsonEncode(config.readConfig().toJson()), isNot(contains('fixture-only')));
+    expect(db.userState.syncMeta.readAllMap().values, isNot(contains('fixture-only')));
     expect(await config.hasToken(), isFalse);
   });
 
@@ -125,23 +104,14 @@ void main() {
     refreshStatus = 502;
     await expectLater(
       config.readToken(),
-      throwsA(
-        isA<BangumiApiException>().having(
-          (error) => error.retryable,
-          '可重试',
-          isTrue,
-        ),
-      ),
+      throwsA(isA<BangumiApiException>().having((error) => error.retryable, '可重试', isTrue)),
     );
     expect(await config.readLegacyToken(), 'old-pat');
     refreshStatus = 401;
     await expectLater(config.readToken(), throwsA(isA<BangumiAuthException>()));
     refreshStatus = 200;
     expect(await config.readToken(), 'access-new');
-    await expectLater(
-      config.saveToken('other-pat'),
-      throwsA(isA<BangumiOAuthException>()),
-    );
+    await expectLater(config.saveToken('other-pat'), throwsA(isA<BangumiOAuthException>()));
     expect(await config.readLegacyToken(), 'old-pat');
     await config.deleteToken();
     expect(await config.hasToken(), isFalse);
@@ -153,10 +123,7 @@ void main() {
     await storage.write(BangumiSyncConfigStore.patStorageKey, 'old-pat');
     await store.stageAuthorization(tokens('first'));
     profileStatus = 502;
-    await expectLater(
-      store.confirmAuthorization(),
-      throwsA(isA<BangumiApiException>()),
-    );
+    await expectLater(store.confirmAuthorization(), throwsA(isA<BangumiApiException>()));
     expect(await store.hasPendingAuthorization(), isTrue);
     expect(await store.hasSession(), isFalse);
     expect(await store.accessToken(loadClientSecret: secret), isNull);
@@ -172,10 +139,7 @@ void main() {
     await store.confirmAuthorization(expectedAccountId: 1);
     accountId = 2;
     await store.stageAuthorization(tokens('second'));
-    await expectLater(
-      store.confirmAuthorization(),
-      throwsA(isA<BangumiOAuthException>()),
-    );
+    await expectLater(store.confirmAuthorization(), throwsA(isA<BangumiOAuthException>()));
     expect(await store.accessToken(loadClientSecret: secret), 'access-first');
     expect(await store.hasPendingAuthorization(), isFalse);
   });
@@ -183,9 +147,7 @@ void main() {
   test('并发刷新只交换一次并持久化完整新令牌', () async {
     await store.stageAuthorization(tokens('first', expired: true));
     await store.confirmAuthorization();
-    final results = await Future.wait(
-      List.generate(6, (_) => store.accessToken(loadClientSecret: secret)),
-    );
+    final results = await Future.wait(List.generate(6, (_) => store.accessToken(loadClientSecret: secret)));
     expect(results, List.filled(6, 'access-new'));
     expect(refreshCount, 1);
     final raw = (await storage.read(BangumiOAuthSessionStore.storageKey))!;
@@ -199,10 +161,7 @@ void main() {
     await store.confirmAuthorization();
     final before = await storage.read(BangumiOAuthSessionStore.storageKey);
     refreshStatus = 502;
-    await expectLater(
-      store.accessToken(loadClientSecret: secret),
-      throwsA(isA<BangumiOAuthException>()),
-    );
+    await expectLater(store.accessToken(loadClientSecret: secret), throwsA(isA<BangumiOAuthException>()));
     expect(await storage.read(BangumiOAuthSessionStore.storageKey), before);
     refreshStatus = 200;
     refreshBarrier = Completer<void>();

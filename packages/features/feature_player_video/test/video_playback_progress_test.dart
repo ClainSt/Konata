@@ -30,11 +30,7 @@ void main() {
     buffer.dispose();
   });
 
-  Future<void> mount(
-    WidgetTester tester, {
-    ValueNotifier<Duration>? source,
-    int variant = 1,
-  }) async {
+  Future<void> mount(WidgetTester tester, {ValueNotifier<Duration>? source, int variant = 1}) async {
     tester.view.physicalSize = const Size(1280, 720);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -54,18 +50,8 @@ void main() {
             durationListenable: duration,
             bufferedListenable: buffer,
             chapters: const [
-              PlaybackChapter(
-                index: 8,
-                title: '正片',
-                startSeconds: 600,
-                endSeconds: 1200,
-              ),
-              PlaybackChapter(
-                index: 3,
-                title: '序幕',
-                startSeconds: 120,
-                endSeconds: 600,
-              ),
+              PlaybackChapter(index: 8, title: '正片', startSeconds: 600, endSeconds: 1200),
+              PlaybackChapter(index: 3, title: '序幕', startSeconds: 120, endSeconds: 600),
             ],
             onTogglePlayPause: () {},
             onSeek: seeks.add,
@@ -87,9 +73,7 @@ void main() {
 
   Future<TestGesture> dragToChapter(WidgetTester tester) async {
     final rect = tester.getRect(rail);
-    final drag = await tester.startGesture(
-      rect.centerLeft + const Offset(45, 0),
-    );
+    final drag = await tester.startGesture(rect.centerLeft + const Offset(45, 0));
     await drag.moveBy(const Offset(50, 0));
     await tester.pump();
     await drag.moveTo(rect.center + const Offset(2, 0));
@@ -101,11 +85,8 @@ void main() {
 
   testWidgets('同一区间复用标记，正反跨过乱序章节起点时即时变色', (tester) async {
     await mount(tester);
-    CustomPainter painter() => tester
-        .widget<CustomPaint>(
-          find.descendant(of: marker, matching: find.byType(CustomPaint)),
-        )
-        .painter!;
+    CustomPainter painter() =>
+        tester.widget<CustomPaint>(find.descendant(of: marker, matching: find.byType(CustomPaint))).painter!;
     final before = painter();
     position.value = const Duration(milliseconds: 599999);
     await tester.pump();
@@ -229,9 +210,7 @@ void main() {
     tester.view.physicalSize = const Size(1280, 720);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final harness = await VideoTestHarness.create();
-    addTearDown(harness.dispose);
-    final seeded = await harness.seedSampleAnime();
+    final (:harness, :seeded) = await seedVideoTest();
     final alternate = MediaVariantRecord(
       id: const VariantId.trusted('same_episode_alternate'),
       workId: seeded.work.id,
@@ -243,7 +222,6 @@ void main() {
     );
     harness.databases.library.mediaVariants.upsert(alternate);
     final controller = harness.createController(enablePeriodicTimers: false);
-    addTearDown(controller.dispose);
     final request = VideoLaunchRequest(workId: seeded.work.id);
     await controller.initialize(request);
     controller.handleDurationUpdate(1200);
@@ -255,16 +233,12 @@ void main() {
     );
     await tester.pump();
     final rect = tester.getRect(rail);
-    final drag = await tester.startGesture(
-      rect.centerLeft + const Offset(42, 0),
-    );
+    final drag = await tester.startGesture(rect.centerLeft + const Offset(42, 0));
     await drag.moveBy(const Offset(55, 0));
     await drag.moveTo(rect.center);
     await tester.pump();
     expect(bubble, findsOneWidget);
-    final next = controller.state.currentVariant.id == seeded.v1.id
-        ? alternate
-        : seeded.v1;
+    final next = controller.state.currentVariant.id == seeded.v1.id ? alternate : seeded.v1;
     await controller.switchVariant(next);
     expect(controller.state.currentVariant.id, next.id);
     final preserved = controller.positionNotifier.value;

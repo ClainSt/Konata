@@ -9,11 +9,7 @@ final class _FocusPort implements AndroidAudioFocusPort {
   int releases = 0;
 
   @override
-  Future<bool> requestAudioFocus({
-    void Function()? onLoss,
-    void Function()? onDuck,
-    void Function()? onGain,
-  }) {
+  Future<bool> requestAudioFocus({void Function()? onLoss, void Function()? onDuck, void Function()? onGain}) {
     final result = Completer<bool>();
     requests.add(result);
     return result.future;

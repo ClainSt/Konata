@@ -5,10 +5,7 @@
 /// - 其它合法标识（如 `next`、`maint`）：自动启用同机存储分流至 `Konata_<lane>` 与标题徽标隔离。
 abstract final class KonataLaneConfig {
   /// 编译期注入的原始车道参数（由 `--dart-define=KONATA_LANE=...` 传入）。
-  static const String rawCompileTimeLane = String.fromEnvironment(
-    'KONATA_LANE',
-    defaultValue: '',
-  );
+  static const String rawCompileTimeLane = String.fromEnvironment('KONATA_LANE', defaultValue: '');
 
   /// 正式主干车道的保留标识字面量。
   static const String mainLaneName = 'main';
@@ -28,18 +25,13 @@ abstract final class KonataLaneConfig {
       return '';
     }
     if (!_validLanePattern.hasMatch(normalized)) {
-      throw ArgumentError.value(
-        rawOverride ?? rawCompileTimeLane,
-        'KONATA_LANE',
-        '车道标识仅允许字母开头的字母、数字与下划线（长度不超过 32 位）',
-      );
+      throw ArgumentError.value(rawOverride ?? rawCompileTimeLane, 'KONATA_LANE', '车道标识仅允许字母开头的字母、数字与下划线（长度不超过 32 位）');
     }
     return normalized;
   }
 
   /// 当前是否运行在非主干的独立隔离车道。
-  static bool isIsolatedLane([String? rawOverride]) =>
-      resolveLane(rawOverride).isNotEmpty;
+  static bool isIsolatedLane([String? rawOverride]) => resolveLane(rawOverride).isNotEmpty;
 
   /// 返回隔离车道专属数据子目录名（如 `Konata_next`）；主干环境返回空。
   static String? isolatedDirectoryName([String? rawOverride]) {
@@ -51,10 +43,7 @@ abstract final class KonataLaneConfig {
   }
 
   /// 生成桌面端窗口与任务栏显示标题；主干保持 `Konata`，隔离车道追加 `[<LANE>]`。
-  static String resolveDesktopWindowTitle({
-    String baseTitle = defaultAppTitle,
-    String? rawOverride,
-  }) {
+  static String resolveDesktopWindowTitle({String baseTitle = defaultAppTitle, String? rawOverride}) {
     final lane = resolveLane(rawOverride);
     if (lane.isEmpty) {
       return baseTitle;
@@ -63,10 +52,7 @@ abstract final class KonataLaneConfig {
   }
 
   /// 生成 Android 启动器应用名；主干保持 `Konata`，隔离车道追加 `(<LANE>)`。
-  static String resolveAndroidLauncherLabel({
-    String baseLabel = defaultAppTitle,
-    String? rawOverride,
-  }) {
+  static String resolveAndroidLauncherLabel({String baseLabel = defaultAppTitle, String? rawOverride}) {
     final lane = resolveLane(rawOverride);
     if (lane.isEmpty) {
       return baseLabel;

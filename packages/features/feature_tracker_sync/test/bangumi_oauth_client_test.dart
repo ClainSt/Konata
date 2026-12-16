@@ -9,10 +9,7 @@ import 'package:http/testing.dart';
 void main() {
   final redirect = Uri.parse('http://127.0.0.1:18765/bangumi/callback');
   final now = DateTime.utc(2026, 11, 30);
-  BangumiOAuthClient create(
-    http.Client client, {
-    Future<void> Function(Duration)? delay,
-  }) => BangumiOAuthClient(
+  BangumiOAuthClient create(http.Client client, {Future<void> Function(Duration)? delay}) => BangumiOAuthClient(
     clientId: 'test-client',
     redirectUri: redirect,
     httpClient: client,
@@ -20,15 +17,8 @@ void main() {
     delay: delay,
   );
 
-  Uri callback(
-    BangumiAuthorizationRequest request, {
-    String code = 'test-code',
-  }) => redirect.replace(
-    queryParameters: {
-      'code': code,
-      'state': request.uri.queryParameters['state']!,
-    },
-  );
+  Uri callback(BangumiAuthorizationRequest request, {String code = 'test-code'}) =>
+      redirect.replace(queryParameters: {'code': code, 'state': request.uri.queryParameters['state']!});
   http.Response tokenResponse() => http.Response(
     jsonEncode({
       'access_token': 'test-access',
@@ -46,10 +36,7 @@ void main() {
     expect(a.uri.host, 'bgm.tv');
     expect(a.uri.path, '/oauth/authorize');
     expect(a.uri.queryParameters['redirect_uri'], redirect.toString());
-    expect(
-      a.uri.queryParameters['state'],
-      isNot(b.uri.queryParameters['state']),
-    );
+    expect(a.uri.queryParameters['state'], isNot(b.uri.queryParameters['state']));
     expect(a.uri.queryParameters.containsKey('client_secret'), isFalse);
   });
 
@@ -73,27 +60,17 @@ void main() {
     expect(
       () => client.exchange(
         request: req,
-        callback: redirect.replace(
-          queryParameters: {'code': 'test-code', 'state': 'incorrect'},
-        ),
+        callback: redirect.replace(queryParameters: {'code': 'test-code', 'state': 'incorrect'}),
         clientSecret: 'test-secret',
       ),
       throwsA(isA<BangumiOAuthException>()),
     );
     expect(calls, 0);
-    final tokens = await client.exchange(
-      request: req,
-      callback: callback(req),
-      clientSecret: 'test-secret',
-    );
+    final tokens = await client.exchange(request: req, callback: callback(req), clientSecret: 'test-secret');
     expect(tokens.expiresAt, now.add(const Duration(days: 7)));
     expect(calls, 1);
     expect(
-      () => client.exchange(
-        request: req,
-        callback: callback(req),
-        clientSecret: 'test-secret',
-      ),
+      () => client.exchange(request: req, callback: callback(req), clientSecret: 'test-secret'),
       throwsA(isA<BangumiOAuthException>()),
     );
     expect(calls, 1);
@@ -112,15 +89,8 @@ void main() {
       }),
     );
     final req = client.begin();
-    final tokens = await client.exchange(
-      request: req,
-      callback: callback(req),
-      clientSecret: 'test-secret',
-    );
-    final next = await client.refresh(
-      current: tokens,
-      clientSecret: 'test-secret',
-    );
+    final tokens = await client.exchange(request: req, callback: callback(req), clientSecret: 'test-secret');
+    final next = await client.refresh(current: tokens, clientSecret: 'test-secret');
     expect(next.refreshToken, 'test-refresh');
     expect(grants, ['authorization_code', 'refresh_token']);
   });
@@ -135,11 +105,7 @@ void main() {
     );
     final req = client.begin();
     await expectLater(
-      client.exchange(
-        request: req,
-        callback: callback(req),
-        clientSecret: 'test-secret',
-      ),
+      client.exchange(request: req, callback: callback(req), clientSecret: 'test-secret'),
       throwsA(
         isA<BangumiOAuthException>()
             .having((e) => e.retryable, '可重试', true)
@@ -174,9 +140,7 @@ void main() {
             expiresAt: now.add(const Duration(days: 7)),
           ),
         ),
-        throwsA(
-          isA<BangumiApiException>().having((e) => e.retryable, '可重试', true),
-        ),
+        throwsA(isA<BangumiApiException>().having((e) => e.retryable, '可重试', true)),
       );
       expect(calls, 1);
     } finally {
@@ -202,9 +166,7 @@ void main() {
           expiresAt: now.add(const Duration(days: 7)),
         ),
       ),
-      throwsA(
-        isA<BangumiApiException>().having((e) => e.statusCode, '限流', 429),
-      ),
+      throwsA(isA<BangumiApiException>().having((e) => e.statusCode, '限流', 429)),
     );
     expect(calls, 1);
   });
@@ -218,10 +180,7 @@ void main() {
         expect(request.headers['authorization'], 'Bearer test-access');
         calls++;
         if (calls < 3) return http.Response('temporary', 502);
-        return http.Response(
-          '{"id":1,"username":"tester","nickname":"Tester"}',
-          200,
-        );
+        return http.Response('{"id":1,"username":"tester","nickname":"Tester"}', 200);
       }),
     );
     final client = create(

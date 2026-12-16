@@ -9,7 +9,6 @@ import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
 
 import '../../domain/models/external_player_config.dart';
-import '../../domain/models/playback_record_helpers.dart';
 import '../../domain/playback/cue_and_lrc_parser.dart';
 import '../../domain/repositories/external_player_launcher.dart';
 import '../playback_source_error_formatter.dart';
@@ -21,8 +20,7 @@ import 'potplayer_win32_tracker.dart';
 import 'windows_player_discovery.dart';
 
 /// 外部播放器进程拉起抽象（方便单测注入替身）。
-typedef ProcessStarter =
-    Future<Process> Function(String executable, List<String> arguments);
+typedef ProcessStarter = Future<Process> Function(String executable, List<String> arguments);
 
 /// 基于本地 HTTP 流网桥 + MPV IPC / PotPlayer Win32 / Foobar Beefweb 的真实外部程序启动器。
 class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
@@ -52,18 +50,13 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
   final StorageRootPort storageRoot;
 
   /// 可选外部影子 .cue 写入回调覆盖。
-  final Future<String> Function({
-    required String seedKey,
-    required String normalizedCueText,
-  })?
-  shadowCueWriter;
+  final Future<String> Function({required String seedKey, required String normalizedCueText})? shadowCueWriter;
 
   /// 可选外部专辑会话心跳保活回调。
   final void Function(String albumToken)? onTouchAlbumSession;
 
   /// 可选底层源访问异常翻译回调。
-  final String Function(Object error, MediaSourceKind sourceKind)?
-  sourceErrorFormatter;
+  final String Function(Object error, MediaSourceKind sourceKind)? sourceErrorFormatter;
 
   /// MPV 命名管道查询客户端。
   final MpvPipeClient mpvPipeClient;
@@ -90,17 +83,11 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
     int beefwebPort = FoobarBeefwebConfig.defaultPort,
   }) async {
     if (player == null || player.executablePath.trim().isEmpty) {
-      return FoobarComponentStatusSnapshot(
-        state: FoobarComponentState.unconfigured,
-        port: beefwebPort,
-      );
+      return FoobarComponentStatusSnapshot(state: FoobarComponentState.unconfigured, port: beefwebPort);
     }
-    if (beefwebBaseUrlOverride != null &&
-        FoobarBeefwebTracker.isFoobarExecutable(player.executablePath)) {
+    if (beefwebBaseUrlOverride != null && FoobarBeefwebTracker.isFoobarExecutable(player.executablePath)) {
       final parsed = Uri.tryParse(beefwebBaseUrlOverride!);
-      final effectivePort = parsed?.hasPort == true
-          ? parsed!.port
-          : beefwebPort;
+      final effectivePort = parsed?.hasPort == true ? parsed!.port : beefwebPort;
       return FoobarBeefwebTracker.inspectStatus(
         executablePath: player.executablePath,
         port: effectivePort,
@@ -117,14 +104,9 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
   }
 
   @override
-  Future<void> stopActiveExternalAudioSession({
-    int beefwebPort = FoobarBeefwebConfig.defaultPort,
-  }) async {
+  Future<void> stopActiveExternalAudioSession({int beefwebPort = FoobarBeefwebConfig.defaultPort}) async {
     _audioSessionEpoch += 1;
-    await FoobarBeefwebTracker.stopKonataSessionIfActive(
-      port: beefwebPort,
-      baseUrlOverride: beefwebBaseUrlOverride,
-    );
+    await FoobarBeefwebTracker.stopKonataSessionIfActive(port: beefwebPort, baseUrlOverride: beefwebBaseUrlOverride);
   }
 
   @override
@@ -139,36 +121,24 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
     final effectivePlayer = await _resolvePlayerConfig(player);
     if (effectivePlayer == null) {
       if (player?.kind == ExternalPlayerKind.audioPlayer) {
-        return LaunchPlaybackResult(
-          launched: false,
-          message: '外部音频播放器路径不存在：${player!.executablePath}',
-        );
+        return LaunchPlaybackResult(launched: false, message: '外部音频播放器路径不存在：${player!.executablePath}');
       }
-      return const LaunchPlaybackResult(
-        launched: false,
-        message: '未检测到可用的外部播放器，请在「设置 -> 外部调用」中配置路径',
-      );
+      return const LaunchPlaybackResult(launched: false, message: '未检测到可用的外部播放器，请在「设置 -> 外部调用」中配置路径');
     }
 
     final source = request.source;
     if (source == null) {
-      return const LaunchPlaybackResult(
-        launched: false,
-        message: '未找到所属媒体源配置，无法启动外部程序',
-      );
+      return const LaunchPlaybackResult(launched: false, message: '未找到所属媒体源配置，无法启动外部程序');
     }
 
     final protocolKind = _detectProtocolKind(effectivePlayer);
     final initialTrack = request.initialTrack;
 
     // 若用户将外部音频回退或显式指向 MPV / PotPlayer，复用其原生命令行时间轴通道并换算子轨相对进度。
-    if (protocolKind == ExternalPlayerKind.mpv ||
-        protocolKind == ExternalPlayerKind.potplayer) {
+    if (protocolKind == ExternalPlayerKind.mpv || protocolKind == ExternalPlayerKind.potplayer) {
       final cueOffset = initialTrack.cueStartSeconds ?? 0.0;
       final absStart = (cueOffset + request.startSeconds).round();
-      final absExact =
-          cueOffset +
-          (request.exactStartSeconds ?? request.startSeconds.toDouble());
+      final absExact = cueOffset + (request.exactStartSeconds ?? request.startSeconds.toDouble());
       final tempEpisode = EpisodeSummaryView(
         id: initialTrack.episodeId,
         workId: request.work.id,
@@ -189,14 +159,10 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
             ? null
             : (rawPos, rawDur, {required isFinal}) async {
                 final relDur = initialTrack.isCueSubtrack
-                    ? ((initialTrack.cueEndSeconds ?? rawDur.toDouble()) -
-                              cueOffset)
-                          .round()
+                    ? ((initialTrack.cueEndSeconds ?? rawDur.toDouble()) - cueOffset).round()
                     : rawDur;
                 final safeDur = relDur > 0 ? relDur : rawDur;
-                final relPos = initialTrack.isCueSubtrack
-                    ? (rawPos - cueOffset.round()).clamp(0, safeDur)
-                    : rawPos;
+                final relPos = initialTrack.isCueSubtrack ? (rawPos - cueOffset.round()).clamp(0, safeDur) : rawPos;
                 final done = PlaybackRecordHelper.computeCompleted(
                   positionSeconds: relPos,
                   durationSeconds: safeDur,
@@ -213,17 +179,11 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
       );
     }
 
-    final isFoobar = FoobarBeefwebTracker.isFoobarExecutable(
-      effectivePlayer.executablePath,
-    );
+    final isFoobar = FoobarBeefwebTracker.isFoobarExecutable(effectivePlayer.executablePath);
     FoobarComponentStatusSnapshot? foobarStatus;
     if (isFoobar) {
-      foobarStatus = await probeAudioPlayerStatus(
-        player: effectivePlayer,
-        beefwebPort: request.beefwebPort,
-      );
-      if (foobarStatus.state == FoobarComponentState.missingComponent &&
-          !request.allowWithoutBeefweb) {
+      foobarStatus = await probeAudioPlayerStatus(player: effectivePlayer, beefwebPort: request.beefwebPort);
+      if (foobarStatus.state == FoobarComponentState.missingComponent && !request.allowWithoutBeefweb) {
         return const LaunchPlaybackResult(
           launched: false,
           requiresBeefwebPrompt: true,
@@ -234,9 +194,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
 
     final sessionEpoch = ++_audioSessionEpoch;
     final useBeefweb = foobarStatus?.isBeefwebReady ?? false;
-    final baseUrl =
-        beefwebBaseUrlOverride ??
-        FoobarBeefwebConfig.buildLoopbackBaseUrl(request.beefwebPort);
+    final baseUrl = beefwebBaseUrlOverride ?? FoobarBeefwebConfig.buildLoopbackBaseUrl(request.beefwebPort);
 
     List<String> playlistLoadItems = const [];
     String? fallbackSingleStreamItem;
@@ -255,15 +213,9 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
             final relative = t.variant.relativePath;
             var absAudio = checkedPaths[relative];
             if (absAudio == null) {
-              absAudio = PlaybackSidecarHelpers.resolveLocalSafePath(
-                source.location,
-                relative,
-              );
+              absAudio = PlaybackSidecarHelpers.resolveLocalSafePath(source.location, relative);
               if (!File(absAudio).existsSync()) {
-                return LaunchPlaybackResult(
-                  launched: false,
-                  message: '本地音频文件不存在或已移动：$absAudio',
-                );
+                return LaunchPlaybackResult(launched: false, message: '本地音频文件不存在或已移动：$absAudio');
               }
               checkedPaths[relative] = absAudio;
             }
@@ -275,13 +227,10 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
           final cueText = CueSheetSerializer.buildNormalizedCueText(
             sheet: cueSheet,
             resolvedFileByTrackNumber: resolvedByTrack,
-            fallbackAlbumTitle: initialTrack.albumTitle.isNotEmpty
-                ? initialTrack.albumTitle
-                : request.work.title,
+            fallbackAlbumTitle: initialTrack.albumTitle.isNotEmpty ? initialTrack.albumTitle : request.work.title,
           );
           final shadowCuePath = await _writeLocalShadowCue(
-            seedKey:
-                '${request.work.id}_${request.pairedCueVariant?.id ?? initialTrack.variant.id}',
+            seedKey: '${request.work.id}_${request.pairedCueVariant?.id ?? initialTrack.variant.id}',
             normalizedCueText: cueText,
           );
           playlistLoadItems = <String>[shadowCuePath];
@@ -290,15 +239,9 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
         } else {
           final absTrackPaths = <String>[];
           for (final t in request.tracks) {
-            final abs = PlaybackSidecarHelpers.resolveLocalSafePath(
-              source.location,
-              t.variant.relativePath,
-            );
+            final abs = PlaybackSidecarHelpers.resolveLocalSafePath(source.location, t.variant.relativePath);
             if (!File(abs).existsSync()) {
-              return LaunchPlaybackResult(
-                launched: false,
-                message: '专辑中有音频文件不存在或已移动：$abs',
-              );
+              return LaunchPlaybackResult(launched: false, message: '专辑中有音频文件不存在或已移动：$abs');
             }
             absTrackPaths.add(abs);
           }
@@ -307,15 +250,9 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
               source.location,
               initialTrack.variant.relativePath,
             );
-            return LaunchPlaybackResult(
-              launched: false,
-              message: '本地音频文件不存在或已移动：$expected',
-            );
+            return LaunchPlaybackResult(launched: false, message: '本地音频文件不存在或已移动：$expected');
           }
-          final safeInitIdx = request.initialTrackIndex.clamp(
-            0,
-            absTrackPaths.length - 1,
-          );
+          final safeInitIdx = request.initialTrackIndex.clamp(0, absTrackPaths.length - 1);
           playlistLoadItems = absTrackPaths;
           fallbackSingleStreamItem = absTrackPaths[safeInitIdx];
           cliLaunchTarget = absTrackPaths[safeInitIdx];
@@ -324,10 +261,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
         final gw = await gatewayFactory.create(source);
         if (gw is! ByteRangeReadableGateway) {
           await gw.close();
-          return const LaunchPlaybackResult(
-            launched: false,
-            message: '当前媒体源网关不支持 HTTP Range 流式透传',
-          );
+          return const LaunchPlaybackResult(launched: false, message: '当前媒体源网关不支持 HTTP Range 流式透传');
         }
         final readableGw = gw as ByteRangeReadableGateway;
         final cueSheet = request.parsedCueSheet;
@@ -346,9 +280,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
                 VirtualAlbumAudioEntry(
                   entryFileName: exposedName,
                   relativePath: t.variant.relativePath,
-                  knownLength: t.variant.fileSize > 0
-                      ? t.variant.fileSize
-                      : null,
+                  knownLength: t.variant.fileSize > 0 ? t.variant.fileSize : null,
                 ),
               );
             }
@@ -356,9 +288,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
           final cueText = CueSheetSerializer.buildNormalizedCueText(
             sheet: cueSheet,
             resolvedFileByTrackNumber: resolvedByTrack,
-            fallbackAlbumTitle: initialTrack.albumTitle.isNotEmpty
-                ? initialTrack.albumTitle
-                : request.work.title,
+            fallbackAlbumTitle: initialTrack.albumTitle.isNotEmpty ? initialTrack.albumTitle : request.work.title,
           );
           final reg = await streamBridge.registerCueAlbumSession(
             gateway: readableGw,
@@ -380,9 +310,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
                 knownLength: t.variant.fileSize > 0 ? t.variant.fileSize : null,
                 title: t.title,
                 performer: t.performer,
-                durationSeconds: t.resolvedDurationSeconds > 0
-                    ? t.resolvedDurationSeconds
-                    : -1,
+                durationSeconds: t.resolvedDurationSeconds > 0 ? t.resolvedDurationSeconds : -1,
               ),
           ];
           final reg = await streamBridge.registerPlaylistM3u8Session(
@@ -392,10 +320,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
             sourceKind: source.kind,
           );
           activeAlbumToken = reg.albumToken;
-          final safeIdx = request.initialTrackIndex.clamp(
-            0,
-            reg.audioUrls.length - 1,
-          );
+          final safeIdx = request.initialTrackIndex.clamp(0, reg.audioUrls.length - 1);
           playlistLoadItems = <String>[reg.manifestUrl.toString()];
           fallbackSingleStreamItem = reg.audioUrls[safeIdx].toString();
           cliLaunchTarget = reg.audioUrls[safeIdx].toString();
@@ -404,9 +329,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
             gateway: readableGw,
             relativePath: initialTrack.variant.relativePath,
             fileName: initialTrack.variant.fileName,
-            knownLength: initialTrack.variant.fileSize > 0
-                ? initialTrack.variant.fileSize
-                : null,
+            knownLength: initialTrack.variant.fileSize > 0 ? initialTrack.variant.fileSize : null,
             ownsGateway: true,
             sourceKind: source.kind,
           );
@@ -433,18 +356,12 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
       Process? spawned;
       if (foobarStatus!.state != FoobarComponentState.connected) {
         try {
-          spawned = await _startAndDrainProcess(
-            effectivePlayer.executablePath,
-            const <String>[],
-          );
+          spawned = await _startAndDrainProcess(effectivePlayer.executablePath, const <String>[]);
         } catch (error) {
           if (activeAlbumToken != null) {
             await streamBridge.unregisterAlbumSession(activeAlbumToken);
           }
-          return LaunchPlaybackResult(
-            launched: false,
-            message: '无法启动播放器 ${_displayName(effectivePlayer)}：$error',
-          );
+          return LaunchPlaybackResult(launched: false, message: '无法启动播放器 ${_displayName(effectivePlayer)}：$error');
         }
       }
 
@@ -472,29 +389,18 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
             argumentsTemplate: effectivePlayer.argumentsTemplate,
             targetUrlOrPath: cliLaunchTarget,
           );
-          await _startAndDrainProcess(
-            effectivePlayer.executablePath,
-            fallbackArgs,
-          );
+          await _startAndDrainProcess(effectivePlayer.executablePath, fallbackArgs);
         } catch (error) {
           if (activeAlbumToken != null) {
             await streamBridge.unregisterAlbumSession(activeAlbumToken);
           }
-          return LaunchPlaybackResult(
-            launched: false,
-            message: '无法启动播放器 ${_displayName(effectivePlayer)}：$error',
-          );
+          return LaunchPlaybackResult(launched: false, message: '无法启动播放器 ${_displayName(effectivePlayer)}：$error');
         }
       }
 
-      _bindDeferredStreamCleanup(
-        trackingDone: attachRes.trackingDone,
-        albumToken: activeAlbumToken,
-      );
+      _bindDeferredStreamCleanup(trackingDone: attachRes.trackingDone, albumToken: activeAlbumToken);
 
-      final trackCountHint = request.tracks.length > 1
-          ? '（共 ${request.tracks.length} 首曲目）'
-          : '';
+      final trackCountHint = request.tracks.length > 1 ? '（共 ${request.tracks.length} 首曲目）' : '';
       final resumeHint = attachRes.attachedToBeefweb && request.startSeconds > 0
           ? ' · 从 ${PlaybackRecordHelper.formatClock(request.startSeconds)} 续播'
           : '';
@@ -513,18 +419,12 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
         argumentsTemplate: effectivePlayer.argumentsTemplate,
         targetUrlOrPath: cliLaunchTarget,
       );
-      process = await _startAndDrainProcess(
-        effectivePlayer.executablePath,
-        cliArgs,
-      );
+      process = await _startAndDrainProcess(effectivePlayer.executablePath, cliArgs);
     } catch (error) {
       if (activeAlbumToken != null) {
         await streamBridge.unregisterAlbumSession(activeAlbumToken);
       }
-      return LaunchPlaybackResult(
-        launched: false,
-        message: '无法启动播放器 ${_displayName(effectivePlayer)}：$error',
-      );
+      return LaunchPlaybackResult(launched: false, message: '无法启动播放器 ${_displayName(effectivePlayer)}：$error');
     }
 
     if (activeAlbumToken != null) {
@@ -532,20 +432,14 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
       unawaited(
         process.exitCode
             .then((_) async {
-              final exitedFast =
-                  DateTime.now().difference(startedAt) <
-                  const Duration(seconds: 4);
+              final exitedFast = DateTime.now().difference(startedAt) < const Duration(seconds: 4);
               // 单实例转发秒退时保留远程流交由空闲回收器托管，独立窗口自然关闭时立即释放。
               if (!exitedFast && _audioSessionEpoch == sessionEpoch) {
                 await streamBridge.unregisterAlbumSession(activeAlbumToken!);
               }
             })
             .catchError((Object error) {
-              developer.log(
-                '等待无组件外部音频进程退出忽略',
-                name: 'konata.real_external_player_launcher',
-                error: error,
-              );
+              developer.log('等待无组件外部音频进程退出忽略', name: 'konata.real_external_player_launcher', error: error);
             }),
       );
     }
@@ -555,8 +449,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
         : '';
     return LaunchPlaybackResult(
       launched: true,
-      message:
-          '已启动 ${_displayName(effectivePlayer)}$manualSeekHint · 未连接进度同步组件',
+      message: '已启动 ${_displayName(effectivePlayer)}$manualSeekHint · 未连接进度同步组件',
     );
   }
 
@@ -575,22 +468,13 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
     final effectivePlayer = await _resolvePlayerConfig(player);
     if (effectivePlayer == null) {
       if (player?.kind == ExternalPlayerKind.audioPlayer) {
-        return LaunchPlaybackResult(
-          launched: false,
-          message: '外部音频播放器路径不存在：${player!.executablePath}',
-        );
+        return LaunchPlaybackResult(launched: false, message: '外部音频播放器路径不存在：${player!.executablePath}');
       }
-      return const LaunchPlaybackResult(
-        launched: false,
-        message: '未检测到可用的外部播放器，请在「设置 -> 外部调用」中配置路径',
-      );
+      return const LaunchPlaybackResult(launched: false, message: '未检测到可用的外部播放器，请在「设置 -> 外部调用」中配置路径');
     }
 
     if (source == null) {
-      return const LaunchPlaybackResult(
-        launched: false,
-        message: '未找到所属媒体源配置，无法启动外部程序',
-      );
+      return const LaunchPlaybackResult(launched: false, message: '未找到所属媒体源配置，无法启动外部程序');
     }
 
     String targetUrlOrPath;
@@ -599,29 +483,17 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
 
     try {
       if (MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
-        final absMediaPath = PlaybackSidecarHelpers.resolveLocalSafePath(
-          source.location,
-          variant.relativePath,
-        );
+        final absMediaPath = PlaybackSidecarHelpers.resolveLocalSafePath(source.location, variant.relativePath);
         if (!File(absMediaPath).existsSync()) {
-          return LaunchPlaybackResult(
-            launched: false,
-            message: '本地媒体文件不存在或已移动：$absMediaPath',
-          );
+          return LaunchPlaybackResult(launched: false, message: '本地媒体文件不存在或已移动：$absMediaPath');
         }
         targetUrlOrPath = absMediaPath;
-        localSubtitlePaths = await _resolveLocalSubtitles(
-          source.location,
-          variant.externalSubtitles,
-        );
+        localSubtitlePaths = await _resolveLocalSubtitles(source.location, variant.externalSubtitles);
       } else {
         final gw = await gatewayFactory.create(source);
         if (gw is! ByteRangeReadableGateway) {
           await gw.close();
-          return const LaunchPlaybackResult(
-            launched: false,
-            message: '当前媒体源网关不支持 HTTP Range 流式透传',
-          );
+          return const LaunchPlaybackResult(launched: false, message: '当前媒体源网关不支持 HTTP Range 流式透传');
         }
         final readableGw = gw as ByteRangeReadableGateway;
         final session = await streamBridge.registerSession(
@@ -657,9 +529,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
 
     final protocolKind = _detectProtocolKind(effectivePlayer);
     final pipePath = protocolKind == ExternalPlayerKind.mpv
-        ? MpvIpcTracker.createPipePath(
-            '${variant.id}_${DateTime.now().microsecondsSinceEpoch}',
-          )
+        ? MpvIpcTracker.createPipePath('${variant.id}_${DateTime.now().microsecondsSinceEpoch}')
         : '';
 
     final displayTitle = EpisodeTitleFormatter.formatPlayerMediaTitle(
@@ -683,18 +553,12 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
 
     Process process;
     try {
-      process = await _startAndDrainProcess(
-        effectivePlayer.executablePath,
-        arguments,
-      );
+      process = await _startAndDrainProcess(effectivePlayer.executablePath, arguments);
     } catch (error) {
       if (activeSessionToken != null) {
         await streamBridge.unregisterSession(activeSessionToken);
       }
-      return LaunchPlaybackResult(
-        launched: false,
-        message: '无法启动播放器 ${_displayName(effectivePlayer)}：$error',
-      );
+      return LaunchPlaybackResult(launched: false, message: '无法启动播放器 ${_displayName(effectivePlayer)}：$error');
     }
 
     _attachProgressTracker(
@@ -708,50 +572,29 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
       sessionToken: activeSessionToken,
     );
 
-    final resumeHint = startSeconds > 0
-        ? ' · 从 ${PlaybackRecordHelper.formatClock(startSeconds)} 续播'
-        : '';
-    final subHint = localSubtitlePaths.isNotEmpty
-        ? '（已挂载 ${localSubtitlePaths.length} 个外挂字幕）'
-        : '';
-    return LaunchPlaybackResult(
-      launched: true,
-      message: '已启动 ${_displayName(effectivePlayer)}$resumeHint$subHint',
-    );
+    final resumeHint = startSeconds > 0 ? ' · 从 ${PlaybackRecordHelper.formatClock(startSeconds)} 续播' : '';
+    final subHint = localSubtitlePaths.isNotEmpty ? '（已挂载 ${localSubtitlePaths.length} 个外挂字幕）' : '';
+    return LaunchPlaybackResult(launched: true, message: '已启动 ${_displayName(effectivePlayer)}$resumeHint$subHint');
   }
 
-  Future<Process> _startAndDrainProcess(
-    String executablePath,
-    List<String> arguments,
-  ) async {
+  Future<Process> _startAndDrainProcess(String executablePath, List<String> arguments) async {
     final process = await _processStarter(executablePath, arguments);
     // 必须在 Process.start 返回后的第一时间持续排空 stdout / stderr 匿名管道，
     // 防止播放器日志写满 Windows 4KB 缓冲区引发子进程阻塞死锁。
     unawaited(
       process.stdout.drain<void>().catchError((Object error) {
-        developer.log(
-          '排空外部进程标准输出忽略',
-          name: 'konata.real_external_player_launcher',
-          error: error,
-        );
+        developer.log('排空外部进程标准输出忽略', name: 'konata.real_external_player_launcher', error: error);
       }),
     );
     unawaited(
       process.stderr.drain<void>().catchError((Object error) {
-        developer.log(
-          '排空外部进程错误输出忽略',
-          name: 'konata.real_external_player_launcher',
-          error: error,
-        );
+        developer.log('排空外部进程错误输出忽略', name: 'konata.real_external_player_launcher', error: error);
       }),
     );
     return process;
   }
 
-  void _bindDeferredStreamCleanup({
-    required Future<bool> trackingDone,
-    required String? albumToken,
-  }) {
+  void _bindDeferredStreamCleanup({required Future<bool> trackingDone, required String? albumToken}) {
     if (albumToken == null) return;
     unawaited(
       trackingDone
@@ -761,11 +604,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
             }
           })
           .catchError((Object error) async {
-            developer.log(
-              '外部音频追踪收尾清理记录',
-              name: 'konata.real_external_player_launcher',
-              error: error,
-            );
+            developer.log('外部音频追踪收尾清理记录', name: 'konata.real_external_player_launcher', error: error);
             await streamBridge.unregisterAlbumSession(albumToken);
           }),
     );
@@ -784,13 +623,10 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
   }
 
   ExternalPlayerKind _detectProtocolKind(ExternalPlayerConfig player) {
-    if (player.kind == ExternalPlayerKind.mpv ||
-        player.kind == ExternalPlayerKind.potplayer) {
+    if (player.kind == ExternalPlayerKind.mpv || player.kind == ExternalPlayerKind.potplayer) {
       return player.kind;
     }
-    final normalized = player.executablePath
-        .replaceAll('/', '\\')
-        .toLowerCase();
+    final normalized = player.executablePath.replaceAll('/', '\\').toLowerCase();
     final idx = normalized.lastIndexOf('\\');
     final exe = idx >= 0 ? normalized.substring(idx + 1) : normalized;
     if (exe == 'mpv.exe' || exe == 'mpvnet.exe' || exe == 'mpv') {
@@ -799,8 +635,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
     if (exe.contains('potplayer')) {
       return ExternalPlayerKind.potplayer;
     }
-    if (player.kind == ExternalPlayerKind.audioPlayer ||
-        exe.contains('foobar')) {
+    if (player.kind == ExternalPlayerKind.audioPlayer || exe.contains('foobar')) {
       return ExternalPlayerKind.audioPlayer;
     }
     return player.kind;
@@ -884,8 +719,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
             onPersist: persist,
             startSeconds: startSeconds,
             keepRemoteSessionAlive: sessionToken != null,
-            baseUrl:
-                beefwebBaseUrlOverride ?? FoobarBeefwebTracker.defaultBaseUrl,
+            baseUrl: beefwebBaseUrlOverride ?? FoobarBeefwebTracker.defaultBaseUrl,
           );
         } else {
           await process.exitCode;
@@ -898,10 +732,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
     }());
   }
 
-  Future<List<String>> _resolveLocalSubtitles(
-    String rootPath,
-    List<String> relativeSubtitles,
-  ) async {
+  Future<List<String>> _resolveLocalSubtitles(String rootPath, List<String> relativeSubtitles) async {
     final result = <String>[];
     for (final rel in relativeSubtitles) {
       final abs = PlaybackSidecarHelpers.resolveLocalSafePath(rootPath, rel);
@@ -912,36 +743,24 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
     return result;
   }
 
-  Future<ExternalPlayerConfig?> _resolvePlayerConfig(
-    ExternalPlayerConfig? provided,
-  ) async {
+  Future<ExternalPlayerConfig?> _resolvePlayerConfig(ExternalPlayerConfig? provided) async {
     if (provided != null && provided.executablePath.trim().isNotEmpty) {
       final candidate = provided.executablePath.trim();
       final hasSeparator = candidate.contains('\\') || candidate.contains('/');
-      if (!verifyExecutableExists ||
-          !hasSeparator ||
-          File(candidate).existsSync()) {
+      if (!verifyExecutableExists || !hasSeparator || File(candidate).existsSync()) {
         return provided;
       }
       if (provided.kind == ExternalPlayerKind.audioPlayer) {
         return null;
       }
     }
-    return Platform.isWindows
-        ? discoverWindowsExternalPlayer(Platform.environment)
-        : null;
+    return Platform.isWindows ? discoverWindowsExternalPlayer(Platform.environment) : null;
   }
 
-  Future<String> _writeLocalShadowCue({
-    required String seedKey,
-    required String normalizedCueText,
-  }) async {
+  Future<String> _writeLocalShadowCue({required String seedKey, required String normalizedCueText}) async {
     final overrideWriter = shadowCueWriter;
     if (overrideWriter != null) {
-      return overrideWriter(
-        seedKey: seedKey,
-        normalizedCueText: normalizedCueText,
-      );
+      return overrideWriter(seedKey: seedKey, normalizedCueText: normalizedCueText);
     }
     final stageDir = await PlaybackStoragePaths.ensureCueStageDir(storageRoot);
     final hash = sha1.convert(utf8.encode(seedKey)).toString().substring(0, 16);
@@ -949,11 +768,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
     final destFile = File(p.join(stageDir.path, '$hash.cue'));
     final bytes = CueSheetSerializer.encodeCueWithUtf8Bom(normalizedCueText);
     await partFile.writeAsBytes(bytes, flush: true);
-    await AtomicFileWriter.replaceFile(
-      partFile,
-      destFile,
-      expectedLength: bytes.length,
-    );
+    await AtomicFileWriter.replaceFile(partFile, destFile, expectedLength: bytes.length);
     return destFile.path;
   }
 }

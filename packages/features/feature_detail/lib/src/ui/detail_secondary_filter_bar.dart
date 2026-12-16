@@ -93,30 +93,18 @@ class DetailSecondaryFilterBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final options = <({String id, String label, int? count})>[
-      if (mainEpisodeCount > 0 ||
-          (extraEpisodeCount == 0 && cdCount == 0 && externalTabs.isEmpty))
+      if (mainEpisodeCount > 0 || (extraEpisodeCount == 0 && cdCount == 0 && externalTabs.isEmpty))
         (id: DetailDrawerTabIds.episodes, label: '正片', count: mainEpisodeCount),
-      if (extraEpisodeCount > 0)
-        (id: DetailDrawerTabIds.extras, label: '特典', count: extraEpisodeCount),
+      if (extraEpisodeCount > 0) (id: DetailDrawerTabIds.extras, label: '特典', count: extraEpisodeCount),
       if (cdCount > 0) (id: DetailDrawerTabIds.cd, label: 'CD', count: cdCount),
       for (final ext in externalTabs)
-        (
-          id: ext.id,
-          label: ext.label,
-
-          count: ext.kind == DetailTabKind.scan ? scanCount : null,
-        ),
+        (id: ext.id, label: ext.label, count: ext.kind == DetailTabKind.scan ? scanCount : null),
     ];
 
     final useDarkGlass = onDarkBackdrop || p.isDark;
-    final capsuleTheme = useDarkGlass && !p.isDark
-        ? KonataTheme.darkTheme()
-        : Theme.of(context);
-    final dividerColor = useDarkGlass
-        ? KonataTheme.overlayWhiteBorderStrong
-        : p.hairline;
-    final showFullListReveal =
-        expanded && canOpenFullList && onOpenFullList != null;
+    final capsuleTheme = useDarkGlass && !p.isDark ? KonataTheme.darkTheme() : Theme.of(context);
+    final dividerColor = useDarkGlass ? KonataTheme.overlayWhiteBorderStrong : p.hairline;
+    final showFullListReveal = expanded && canOpenFullList && onOpenFullList != null;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -144,15 +132,12 @@ class DetailSecondaryFilterBar extends StatelessWidget {
                           for (var i = 0; i < options.length; i++) ...[
                             if (i > 0) const SizedBox(width: 4),
                             _TabSegmentButton(
-                              key: ValueKey<String>(
-                                'detail_tab_${options[i].id}',
-                              ),
+                              key: ValueKey<String>('detail_tab_${options[i].id}'),
                               label: options[i].count != null
                                   ? '${options[i].label} ${options[i].count}'
                                   : options[i].label,
 
-                              selected:
-                                  expanded && activeTabId == options[i].id,
+                              selected: expanded && activeTabId == options[i].id,
                               onDarkBackdrop: useDarkGlass,
                               compact: compact,
                               onTap: () => onSelectTab(options[i].id),
@@ -167,15 +152,11 @@ class DetailSecondaryFilterBar extends StatelessWidget {
                                       Container(
                                         width: 1,
                                         height: 18,
-                                        margin: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                        ),
+                                        margin: const EdgeInsets.symmetric(horizontal: 6),
                                         color: dividerColor,
                                       ),
                                       _CapsuleFullListButton(
-                                        key: const Key(
-                                          'detail_drawer_view_all_button',
-                                        ),
+                                        key: const Key('detail_drawer_view_all_button'),
                                         onDarkBackdrop: useDarkGlass,
                                         compact: compact,
                                         onTap: onOpenFullList!,
@@ -191,10 +172,7 @@ class DetailSecondaryFilterBar extends StatelessWidget {
                 ),
               ),
             ),
-            if (trailingGear != null) ...[
-              const SizedBox(width: 10),
-              trailingGear!,
-            ],
+            if (trailingGear != null) ...[const SizedBox(width: 10), trailingGear!],
           ],
         ),
         if (expanded && subFilterChips.length > 1 && onSelectSubFilter != null)
@@ -214,8 +192,7 @@ class DetailSubFilterBar extends StatelessWidget {
   static const double topInset = 6;
 
   /// 外部轨道布局与实际筛选条使用同一尺寸。
-  static double heightFor(BuildContext context) =>
-      topInset + KonataSecondaryFilterBar.heightFor(context);
+  static double heightFor(BuildContext context) => topInset + KonataSecondaryFilterBar.heightFor(context);
 
   /// 创建横向二级筛选条。
   const DetailSubFilterBar({
@@ -242,10 +219,7 @@ class DetailSubFilterBar extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: topInset),
     child: KonataSecondaryFilterBar<String>(
-      items: [
-        for (final chip in chips)
-          (value: chip.id, label: '${chip.label} (${chip.count})'),
-      ],
+      items: [for (final chip in chips) (value: chip.id, label: '${chip.label} (${chip.count})')],
       selected: activeId ?? '',
       onSelected: onSelected,
       onDarkBackdrop: onDarkBackdrop,
@@ -283,21 +257,11 @@ class _TabSegmentButtonState extends State<_TabSegmentButton> {
     final p = context.palette;
     final selected = widget.selected;
     final bg = selected
-        ? (widget.onDarkBackdrop
-              ? KonataTheme.pureWhite.withValues(alpha: 0.20)
-              : p.primaryButtonBg)
-        : (_hovered
-              ? (widget.onDarkBackdrop
-                    ? KonataTheme.overlayWhiteSubtle
-                    : p.softFill)
-              : const Color(0x00000000));
+        ? (widget.onDarkBackdrop ? KonataTheme.pureWhite.withValues(alpha: 0.20) : p.primaryButtonBg)
+        : (_hovered ? (widget.onDarkBackdrop ? KonataTheme.overlayWhiteSubtle : p.softFill) : const Color(0x00000000));
     final fg = selected
-        ? (widget.onDarkBackdrop
-              ? KonataTheme.overlayWhiteTextHigh
-              : p.primaryButtonFg)
-        : (widget.onDarkBackdrop
-              ? KonataTheme.overlayWhiteTextMid
-              : p.textSecondary);
+        ? (widget.onDarkBackdrop ? KonataTheme.overlayWhiteTextHigh : p.primaryButtonFg)
+        : (widget.onDarkBackdrop ? KonataTheme.overlayWhiteTextMid : p.textSecondary);
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -307,19 +271,10 @@ class _TabSegmentButtonState extends State<_TabSegmentButton> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: KonataTheme.motionDuration(
-            context,
-            KonataTheme.motionMicro,
-          ),
+          duration: KonataTheme.motionDuration(context, KonataTheme.motionMicro),
           curve: KonataTheme.interactionCurve,
-          padding: EdgeInsets.symmetric(
-            horizontal: widget.compact ? 11 : 14,
-            vertical: widget.compact ? 6.5 : 7.5,
-          ),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: KonataTheme.borderRadiusPill,
-          ),
+          padding: EdgeInsets.symmetric(horizontal: widget.compact ? 11 : 14, vertical: widget.compact ? 6.5 : 7.5),
+          decoration: BoxDecoration(color: bg, borderRadius: KonataTheme.borderRadiusPill),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -327,9 +282,7 @@ class _TabSegmentButtonState extends State<_TabSegmentButton> {
                 widget.label,
                 style: TextStyle(
                   color: fg,
-                  fontSize: widget.compact
-                      ? KonataTheme.fontSizeCaption
-                      : KonataTheme.fontSizeBodySm,
+                  fontSize: widget.compact ? KonataTheme.fontSizeCaption : KonataTheme.fontSizeBodySm,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                 ),
               ),
@@ -342,12 +295,7 @@ class _TabSegmentButtonState extends State<_TabSegmentButton> {
 }
 
 class _CapsuleFullListButton extends StatefulWidget {
-  const _CapsuleFullListButton({
-    super.key,
-    required this.onDarkBackdrop,
-    required this.compact,
-    required this.onTap,
-  });
+  const _CapsuleFullListButton({super.key, required this.onDarkBackdrop, required this.compact, required this.onTap});
 
   final bool onDarkBackdrop;
   final bool compact;
@@ -363,12 +311,8 @@ class _CapsuleFullListButtonState extends State<_CapsuleFullListButton> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final fg = widget.onDarkBackdrop
-        ? KonataTheme.overlayWhiteTextHigh
-        : p.textPrimary;
-    final hoverBg = widget.onDarkBackdrop
-        ? KonataTheme.overlayWhiteMuted
-        : p.softFill;
+    final fg = widget.onDarkBackdrop ? KonataTheme.overlayWhiteTextHigh : p.textPrimary;
+    final hoverBg = widget.onDarkBackdrop ? KonataTheme.overlayWhiteMuted : p.softFill;
 
     return KonataTooltip(
       message: '查看全部',
@@ -380,24 +324,14 @@ class _CapsuleFullListButtonState extends State<_CapsuleFullListButton> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           child: AnimatedContainer(
-            duration: KonataTheme.motionDuration(
-              context,
-              KonataTheme.motionMicro,
-            ),
+            duration: KonataTheme.motionDuration(context, KonataTheme.motionMicro),
             curve: KonataTheme.interactionCurve,
-            padding: EdgeInsets.symmetric(
-              horizontal: widget.compact ? 9 : 10,
-              vertical: widget.compact ? 6.5 : 7.5,
-            ),
+            padding: EdgeInsets.symmetric(horizontal: widget.compact ? 9 : 10, vertical: widget.compact ? 6.5 : 7.5),
             decoration: BoxDecoration(
               color: _hovered ? hoverBg : const Color(0x00000000),
               borderRadius: KonataTheme.borderRadiusPill,
             ),
-            child: Icon(
-              Icons.grid_view_rounded,
-              size: widget.compact ? 16 : 17,
-              color: fg,
-            ),
+            child: Icon(Icons.grid_view_rounded, size: widget.compact ? 16 : 17, color: fg),
           ),
         ),
       ),

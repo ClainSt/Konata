@@ -25,12 +25,10 @@ enum ScrapePhase {
   failed,
 }
 
-/// 强类型刮削进度状态快照。
-class ScrapeProgress {
-  /// 创建刮削进度快照。
-  const ScrapeProgress({
+/// 引擎进度与媒体源界面共享的统计快照。阶段由各自的状态机定义。
+abstract class ScrapeSnapshot {
+  const ScrapeSnapshot({
     this.performance,
-    this.phase = ScrapePhase.idle,
     this.sourceId,
     this.sourceLabel = '',
     this.currentItemName = '',
@@ -53,9 +51,6 @@ class ScrapeProgress {
     this.cancelRequested = false,
     this.errorMessage,
   });
-
-  /// 当前所处阶段。
-  final ScrapePhase phase;
 
   /// 当前正在处理的媒体源 ID。
   final String? sourceId;
@@ -121,19 +116,15 @@ class ScrapeProgress {
   /// 失败时的错误提示，或已提交归并的未完成步骤提示。
   final String? errorMessage;
 
-  /// 是否处于运行中。
-  bool get isRunning =>
-      phase == ScrapePhase.scanning ||
-      phase == ScrapePhase.grouping ||
-      phase == ScrapePhase.scraping;
+  static final RegExp _edgeSlashes = RegExp(r'^/+|/+$');
 
-  /// 按目录层级顺序排列的已访问目录列表。
+  /// 按目录层级排序后的已遍历目录路径列表。
   List<String> get visitedFolders {
     final list = folderVideoCounts.keys.toList()..sort();
     return list;
   }
 
-  /// 统计本次发现的纯视频文件总数。
+  /// 本次扫描已发现的纯视频文件总数。
   int get totalVideos {
     var sum = 0;
     for (final v in folderVideoCounts.values) {
@@ -144,17 +135,11 @@ class ScrapeProgress {
 
   /// 统计指定勾选子目录树下累计发现的视频文件数。
   int videosUnderRoot(String root) {
-    final norm = root
-        .trim()
-        .replaceAll('\\', '/')
-        .replaceAll(RegExp(r'^/+|/+$'), '');
+    final norm = root.trim().replaceAll('\\', '/').replaceAll(_edgeSlashes, '');
     if (norm.isEmpty) return totalVideos;
     var sum = 0;
     folderVideoCounts.forEach((folder, count) {
-      final f = folder
-          .trim()
-          .replaceAll('\\', '/')
-          .replaceAll(RegExp(r'^/+|/+$'), '');
+      final f = folder.trim().replaceAll('\\', '/').replaceAll(_edgeSlashes, '');
       if (f == norm || f.startsWith('$norm/')) {
         sum += count;
       }
@@ -162,12 +147,50 @@ class ScrapeProgress {
     return sum;
   }
 
-  /// 计算当前刮削进度比例（0.0 ~ 1.0）。
-  double get fraction {
-    if (phase == ScrapePhase.completed) return 1.0;
-    if (totalWorks <= 0) return 0.0;
-    return (processedWorks / totalWorks).clamp(0.0, 1.0);
-  }
+  /// 未知总数返回空值，界面可据此显示不定长进度。
+  double? get progressRatio => totalWorks <= 0 ? null : (processedWorks / totalWorks).clamp(0.0, 1.0);
+
+  /// 百分比计算在总数未知时从零开始。
+  double get fraction => progressRatio ?? 0.0;
+}
+
+/// 强类型刮削进度状态快照。
+class ScrapeProgress extends ScrapeSnapshot {
+  /// 创建刮削进度快照。
+  const ScrapeProgress({
+    super.performance,
+    this.phase = ScrapePhase.idle,
+    super.sourceId,
+    super.sourceLabel,
+    super.currentItemName,
+    super.scannedDirectories,
+    super.foundFiles,
+    super.totalWorks,
+    super.processedWorks,
+    super.matchedWorks,
+    super.reviewWorks,
+    super.unmatchedWorks,
+    super.easyWorks,
+    super.mediumWorks,
+    super.hardWorks,
+    super.currentDifficulty,
+    super.hardRescuedWorks,
+    super.lastMatchedTitle,
+    super.selectedRoots,
+    super.folderVideoCounts,
+    super.completedFolders,
+    super.cancelRequested,
+    super.errorMessage,
+  });
+
+  /// 当前所处阶段。
+  final ScrapePhase phase;
+
+  /// 是否处于运行中。
+  bool get isRunning => phase == ScrapePhase.scanning || phase == ScrapePhase.grouping || phase == ScrapePhase.scraping;
+
+  @override
+  double? get progressRatio => phase == ScrapePhase.completed ? 1.0 : super.progressRatio;
 
   /// 生成更新部分字段后的新进度快照。
   ScrapeProgress copyWith({
@@ -260,5 +283,4 @@ class WorkRescrapeProgress {
 }
 
 /// 单部作品重新抓取实时阶段进度监听回调。
-typedef WorkRescrapeProgressListener =
-    void Function(WorkRescrapeProgress progress);
+typedef WorkRescrapeProgressListener = void Function(WorkRescrapeProgress progress);

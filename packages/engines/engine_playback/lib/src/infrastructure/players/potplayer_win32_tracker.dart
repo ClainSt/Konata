@@ -1,15 +1,14 @@
 import 'dart:async';
 
-import '../../domain/models/playback_record_helpers.dart';
+import 'package:konata_contracts/konata_contracts.dart';
+
 import 'mpv_ipc_tracker.dart';
 import 'player_tracking_isolates.dart';
 
 /// PotPlayer Win32 窗口控制消息探针抽象（可注入测试桩）。
 abstract interface class PotPlayerWindowProbe {
   /// 查询当前运行中的 PotPlayer 视频精确秒数与总时长；若窗口未就绪或无有效媒体返回 `null`。
-  Future<({int positionSeconds, int durationSeconds})?> queryProgress({
-    required int processId,
-  });
+  Future<({int positionSeconds, int durationSeconds})?> queryProgress({required int processId});
 }
 
 /// 基于后台工作 Isolate 与 Windows `user32.dll` (`EnumWindows` + `SendMessageW WM_USER`) 的非阻塞 PotPlayer 探针。
@@ -18,9 +17,7 @@ class Win32PotPlayerWindowProbe implements PotPlayerWindowProbe {
   const Win32PotPlayerWindowProbe();
 
   @override
-  Future<({int positionSeconds, int durationSeconds})?> queryProgress({
-    required int processId,
-  }) {
+  Future<({int positionSeconds, int durationSeconds})?> queryProgress({required int processId}) {
     return queryPotPlayerInBackgroundIsolate(processId);
   }
 }
@@ -71,9 +68,7 @@ class PotPlayerWin32Tracker {
           pollInterval: pollInterval,
           startSeconds: startSeconds,
           onSnapshot: (snap) {
-            unawaited(
-              stabilizer.accept(snap.positionSeconds, snap.durationSeconds),
-            );
+            unawaited(stabilizer.accept(snap.positionSeconds, snap.durationSeconds));
           },
           onWindowClosed: () {
             if (!windowClosedCompleter.isCompleted) {
@@ -83,8 +78,7 @@ class PotPlayerWin32Tracker {
         );
         await exitCodeFuture;
         // 若启动子进程在 4 秒内迅速退出，说明 PotPlayer 处于单实例转发模式，继续追踪已存在的真实窗口直至其关闭
-        if (DateTime.now().difference(startedAt) < const Duration(seconds: 4) &&
-            !windowClosedCompleter.isCompleted) {
+        if (DateTime.now().difference(startedAt) < const Duration(seconds: 4) && !windowClosedCompleter.isCompleted) {
           final alive = await hasAnyPotPlayerWindowInBackgroundIsolate();
           if (alive && !windowClosedCompleter.isCompleted) {
             await windowClosedCompleter.future;
@@ -107,10 +101,7 @@ class PotPlayerWin32Tracker {
         if (snapshot == null) {
           return;
         }
-        await stabilizer.accept(
-          snapshot.positionSeconds,
-          snapshot.durationSeconds,
-        );
+        await stabilizer.accept(snapshot.positionSeconds, snapshot.durationSeconds);
       }());
     });
 

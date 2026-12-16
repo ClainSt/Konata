@@ -64,18 +64,9 @@ abstract final class ClearLogoLegibility {
   static const double _alphaThreshold = 32.0;
 
   /// 从解码后的徽标像素采样统计其有效前景亮度分布（自动降采样至最多 64×64）。
-  static ClearLogoLumaStats analyzeRgbaBytes(
-    Uint8List rgba,
-    int width,
-    int height,
-  ) {
+  static ClearLogoLumaStats analyzeRgbaBytes(Uint8List rgba, int width, int height) {
     if (width <= 0 || height <= 0 || rgba.length < width * height * 4) {
-      return const ClearLogoLumaStats(
-        opaquePixelCount: 0,
-        averageLuma: 0.5,
-        darkPixelRatio: 0,
-        brightPixelRatio: 0,
-      );
+      return const ClearLogoLumaStats(opaquePixelCount: 0, averageLuma: 0.5, darkPixelRatio: 0, brightPixelRatio: 0);
     }
 
     final stepX = width > 64 ? (width / 64).ceil() : 1;
@@ -110,12 +101,7 @@ abstract final class ClearLogoLegibility {
     }
 
     if (opaqueCount == 0 || weightSum <= 0) {
-      return const ClearLogoLumaStats(
-        opaquePixelCount: 0,
-        averageLuma: 0.5,
-        darkPixelRatio: 0,
-        brightPixelRatio: 0,
-      );
+      return const ClearLogoLumaStats(opaquePixelCount: 0, averageLuma: 0.5, darkPixelRatio: 0, brightPixelRatio: 0);
     }
 
     return ClearLogoLumaStats(
@@ -130,18 +116,9 @@ abstract final class ClearLogoLegibility {
   static Future<ClearLogoLumaStats> analyzeImage(ui.Image image) async {
     final byteData = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
     if (byteData == null) {
-      return const ClearLogoLumaStats(
-        opaquePixelCount: 0,
-        averageLuma: 0.5,
-        darkPixelRatio: 0,
-        brightPixelRatio: 0,
-      );
+      return const ClearLogoLumaStats(opaquePixelCount: 0, averageLuma: 0.5, darkPixelRatio: 0, brightPixelRatio: 0);
     }
-    final bytes = Uint8List.view(
-      byteData.buffer,
-      byteData.offsetInBytes,
-      byteData.lengthInBytes,
-    );
+    final bytes = Uint8List.view(byteData.buffer, byteData.offsetInBytes, byteData.lengthInBytes);
     return analyzeRgbaBytes(bytes, image.width, image.height);
   }
 
@@ -180,10 +157,7 @@ abstract final class ClearLogoLegibility {
   }
 
   /// 针对预览网格暗底或亮底返回徽标边缘柔光提亮参数。
-  static Color? resolvePreviewGlowTint({
-    required ClearLogoLumaStats stats,
-    required bool isDarkSurface,
-  }) {
+  static Color? resolvePreviewGlowTint({required ClearLogoLumaStats stats, required bool isDarkSurface}) {
     if (stats.opaquePixelCount == 0) return null;
     if (isDarkSurface && stats.darkPixelRatio >= 0.58) {
       return KonataTheme.pureWhite.withValues(alpha: 0.32);

@@ -10,17 +10,7 @@ import 'cloud_media_file_classifier.dart';
 class PersonalFilenameParser {
   PersonalFilenameParser._();
 
-  static const identityPunctuation = [
-    "'",
-    '’',
-    '‘',
-    '‐',
-    '‑',
-    '‒',
-    '﹘',
-    '﹣',
-    '－',
-  ];
+  static const identityPunctuation = ["'", '’', '‘', '‐', '‑', '‒', '﹘', '﹣', '－'];
   static String unifyIdentityPunctuation(String value) {
     for (final mark in identityPunctuation) {
       value = value.replaceAll(mark, '');
@@ -28,30 +18,19 @@ class PersonalFilenameParser {
     return value;
   }
 
-  static String normalizeIdentity(String title) =>
-      unifyIdentityPunctuation(title)
-          .toLowerCase()
-          .replaceAll(_reHot1, ' ')
-          .replaceAll(_reHot2, ' ')
-          .replaceAll(_reHot3, '')
-          .trim();
+  static String normalizeIdentity(String title) => unifyIdentityPunctuation(
+    title,
+  ).toLowerCase().replaceAll(_reHot1, ' ').replaceAll(_reHot2, ' ').replaceAll(_reHot3, '').trim();
 
   static final _tmdbMarkers = [
-    RegExp(
-      r'\{\s*tmdb(?:tv|movie|id)?\s*[-=:_]\s*(\d+)\s*\}',
-      caseSensitive: false,
-    ),
-    RegExp(
-      r'\[\s*tmdb(?:tv|movie|id)?\s*[-=:_]\s*(\d+)\s*\]',
-      caseSensitive: false,
-    ),
+    RegExp(r'\{\s*tmdb(?:tv|movie|id)?\s*[-=:_]\s*(\d+)\s*\}', caseSensitive: false),
+    RegExp(r'\[\s*tmdb(?:tv|movie|id)?\s*[-=:_]\s*(\d+)\s*\]', caseSensitive: false),
     RegExp(r'\{\s*\[\s*tmdbid\s*=\s*(\d+)[^\]]*\]\s*\}', caseSensitive: false),
   ];
   static Set<int> tmdbIds(String title) => {
     for (final pattern in _tmdbMarkers)
       for (final match in pattern.allMatches(title))
-        if ((int.tryParse(match.group(1)!) ?? 0) > 0)
-          int.parse(match.group(1)!),
+        if ((int.tryParse(match.group(1)!) ?? 0) > 0) int.parse(match.group(1)!),
   };
   static int? tmdbId(String title) {
     final ids = tmdbIds(title);
@@ -199,10 +178,7 @@ class PersonalFilenameParser {
       _groupLikeSuffix.hasMatch(value) ||
       _camelRawSuffix.hasMatch(value);
 
-  static final _groupJoiner = RegExp(
-    r'(?<!\s)[&＆](?!\s)|\s+[&＆]\s+|[ _.]feat[ _.]+|×',
-    caseSensitive: false,
-  );
+  static final _groupJoiner = RegExp(r'(?<!\s)[&＆](?!\s)|\s+[&＆]\s+|[ _.]feat[ _.]+|×', caseSensitive: false);
 
   /// 判断方括号标签是否为压制组/字幕组：命中组名词典、带典型组名后缀（`-Raws`、`Sub`、`Studio`、`字幕组` 等），
   /// 或由 `&`/`feat.` 连接且至少一段可识别为组名的联合发布标签（如 `ANK&VCB-Studio`、`FLsnow_feat.AO`）。
@@ -210,18 +186,11 @@ class PersonalFilenameParser {
     final trimmed = tag.trim();
     if (trimmed.isEmpty) return false;
     if (_looksLikeGroupName(trimmed)) return true;
-    final parts = trimmed
-        .split(_groupJoiner)
-        .map((s) => s.trim())
-        .where((s) => s.isNotEmpty)
-        .toList(growable: false);
+    final parts = trimmed.split(_groupJoiner).map((s) => s.trim()).where((s) => s.isNotEmpty).toList(growable: false);
     if (parts.length < 2) return false;
-    bool groupPart(String part) =>
-        _looksLikeGroupName(part) || _cjkGroupSuffix.hasMatch(part);
+    bool groupPart(String part) => _looksLikeGroupName(part) || _cjkGroupSuffix.hasMatch(part);
     // 带空格的 ` & ` 多见于片名（`TIGER & BUNNY`），要求每段都像组名；紧贴的 `A&B` 只需任一段可识别。
-    return _reHot6.hasMatch(trimmed)
-        ? parts.every(groupPart)
-        : parts.any(groupPart);
+    return _reHot6.hasMatch(trimmed) ? parts.every(groupPart) : parts.any(groupPart);
   }
 
   static final _bracketBlockPattern = RegExp(r'\[([^\]]*)\]|【([^】]*)】');
@@ -246,16 +215,9 @@ class PersonalFilenameParser {
   );
 
   static bool _isLanguageOrPackageBlock(String block) {
-    final parts = block
-        .split(_reHot7)
-        .where((s) => s.isNotEmpty)
-        .toList(growable: false);
+    final parts = block.split(_reHot7).where((s) => s.isNotEmpty).toList(growable: false);
     return parts.isNotEmpty &&
-        parts.every(
-          (part) =>
-              _languageOrPackageToken.hasMatch(part) ||
-              _technicalPart.hasMatch(part),
-        );
+        parts.every((part) => _languageOrPackageToken.hasMatch(part) || _technicalPart.hasMatch(part));
   }
 
   /// 拆解全方括号文件名（`[组名][片名][副标题][集号][规格]`）：返回片名块与集号块之前的附加限定块文本。
@@ -281,14 +243,10 @@ class PersonalFilenameParser {
     final pool = before.isNotEmpty ? before : after;
     if (pool.isEmpty) return null;
     var titleIndex = 0;
-    if (pool.length >= 2 &&
-        (isReleaseGroupTag(pool.first) ||
-            !_genericMarkerBlock.hasMatch(pool[1]))) {
+    if (pool.length >= 2 && (isReleaseGroupTag(pool.first) || !_genericMarkerBlock.hasMatch(pool[1]))) {
       titleIndex = 1;
     }
-    final qualifier = identical(pool, before)
-        ? pool.skip(titleIndex + 1).join(' ')
-        : '';
+    final qualifier = identical(pool, before) ? pool.skip(titleIndex + 1).join(' ') : '';
     return (title: pool[titleIndex], qualifier: qualifier);
   }
 
@@ -312,9 +270,7 @@ class PersonalFilenameParser {
     }).trim();
     final separators = _reHot10.allMatches(stripped).toList();
     // 限制尾缀探测深度；部分字幕组名内部自带连字符，须保持名称整体性。
-    for (final match in separators.skip(
-      separators.length > 8 ? separators.length - 8 : 0,
-    )) {
+    for (final match in separators.skip(separators.length > 8 ? separators.length - 8 : 0)) {
       if (ReleaseGroups.contains(stripped.substring(match.end))) {
         stripped = stripped.substring(0, match.start).trimRight();
         break;
@@ -333,16 +289,11 @@ class PersonalFilenameParser {
     if (base.replaceAll(pattern, '').replaceAll(_reHot11, '').isNotEmpty) {
       return const [];
     }
-    final blocks = pattern
-        .allMatches(base)
-        .map((m) => (m[1] ?? m[2]!).trim())
-        .toList();
+    final blocks = pattern.allMatches(base).map((m) => (m[1] ?? m[2]!).trim()).toList();
     final result = <String>[];
     for (var i = 0; i < blocks.length; i++) {
       final block = blocks[i];
-      if (block.isEmpty ||
-          tmdbIds('[$block]').isNotEmpty ||
-          _reHot12.hasMatch(block)) {
+      if (block.isEmpty || tmdbIds('[$block]').isNotEmpty || _reHot12.hasMatch(block)) {
         continue;
       }
       if (_reHot13.hasMatch(block)) {
@@ -356,10 +307,7 @@ class PersonalFilenameParser {
           _isLanguageOrPackageBlock(block) ||
           _episodeLikeBlock.hasMatch(block) ||
           _genericMarkerBlock.hasMatch(block) ||
-          block
-              .split(_reHot15)
-              .where((s) => s.isNotEmpty)
-              .every(_technicalPart.hasMatch)) {
+          block.split(_reHot15).where((s) => s.isNotEmpty).every(_technicalPart.hasMatch)) {
         continue;
       }
       final technical = block.toLowerCase().split(_reHot16);
@@ -372,9 +320,7 @@ class PersonalFilenameParser {
   }
 
   static ({String title, int episode})? bareEpisode(String filename) {
-    final base = _stripTrailingTags(
-      _stripLeadingGroupTags(baseNameWithoutExtension(filename)),
-    );
+    final base = _stripTrailingTags(_stripLeadingGroupTags(baseNameWithoutExtension(filename)));
     final match = _reHot18.firstMatch(base);
     if (match == null || _reHot19.hasMatch(match[1]!)) return null;
     return (title: match[1]!.trim(), episode: int.parse(match[2]!));
@@ -382,9 +328,7 @@ class PersonalFilenameParser {
 
   static Set<String> sequentialEpisodePrefixes(Iterable<String> filenames) {
     final numbers = <String, Set<int>>{};
-    for (final filename in filenames.expand(
-      (name) => [name, ?withoutKnownReleaseGroups(name)],
-    )) {
+    for (final filename in filenames.expand((name) => [name, ?withoutKnownReleaseGroups(name)])) {
       final parsed = bareEpisode(filename);
       if (parsed != null) {
         (numbers[parsed.title.toLowerCase()] ??= {}).add(parsed.episode);
@@ -392,10 +336,7 @@ class PersonalFilenameParser {
     }
     return {
       for (final entry in numbers.entries)
-        if (entry.value.any(
-          (n) => entry.value.contains(n + 1) && entry.value.contains(n + 2),
-        ))
-          entry.key,
+        if (entry.value.any((n) => entry.value.contains(n + 1) && entry.value.contains(n + 2))) entry.key,
     };
   }
 
@@ -415,10 +356,7 @@ class PersonalFilenameParser {
     return _extractAnimeTitleKeyword(pathOrName);
   }
 
-  static final _crc32Bracket = RegExp(
-    r'[\[(【（]\s*[0-9a-f]{8}\s*[\])】）]',
-    caseSensitive: false,
-  );
+  static final _crc32Bracket = RegExp(r'[\[(【（]\s*[0-9a-f]{8}\s*[\])】）]', caseSensitive: false);
 
   static final _technicalPart = RegExp(
     r'^(?:\d{3,4}[pi]|\d{3,5}x\d{3,5}|[248]k|(?:ma|hi)?\d{1,2}p|\d{1,3}(?:\.\d{1,3})?fps|'
@@ -442,14 +380,13 @@ class PersonalFilenameParser {
     return parts.isNotEmpty && parts.every(_technicalPart.hasMatch);
   }
 
-  static String _stripTechnicalBrackets(String input) =>
-      input.replaceAllMapped(_reHot22, (m) {
-        final raw = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? '').trim();
-        if (isTechnicalBracketBlock(raw)) {
-          return ' ';
-        }
-        return m[0]!;
-      });
+  static String _stripTechnicalBrackets(String input) => input.replaceAllMapped(_reHot22, (m) {
+    final raw = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? '').trim();
+    if (isTechnicalBracketBlock(raw)) {
+      return ' ';
+    }
+    return m[0]!;
+  });
 
   static final RegExp _unbracketedTechCueRegex = RegExp(
     r'(?<![a-z0-9])(?:'
@@ -520,8 +457,7 @@ class PersonalFilenameParser {
     if (episodeMarker != null) {
       name = name.substring(0, episodeMarker.start).trim();
     }
-    final delimitedEpisode = CloudMediaFileClassifier.delimitedEpisode
-        .firstMatch(name);
+    final delimitedEpisode = CloudMediaFileClassifier.delimitedEpisode.firstMatch(name);
     if (delimitedEpisode != null) {
       name = name.substring(0, delimitedEpisode.start).trim();
     }
@@ -557,10 +493,7 @@ class PersonalFilenameParser {
   ///
   /// 用于在线名称搜索，不读取视频或计算哈希。调用方仍应保留
   /// [extractAnimeTitleKeyword] 作为更保守的候选，避免数字属于作品名时丢失信息。
-  static String extractAnimeSearchKeyword(
-    String pathOrName, {
-    int? episodeNumber,
-  }) {
+  static String extractAnimeSearchKeyword(String pathOrName, {int? episodeNumber}) {
     final title = extractAnimeTitleKeyword(pathOrName);
     if (title.isEmpty) return '';
 
@@ -634,76 +567,43 @@ class PersonalFilenameParser {
   static final RegExp _reHot1 = RegExp(r'\{tmdb-\d+\}', caseSensitive: false);
   static final RegExp _reHot2 = RegExp(r'\((?:19|20)\d{2}\)');
   static final RegExp _reHot3 = RegExp(r'[\s\-_—–:：.()（）\[\]【】{}!?！？・·,，、]');
-  static final RegExp _reHot4 = RegExp(
-    r'tmdbmovie\s*[-=:]|type\s*=\s*(movie|film)',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot5 = RegExp(
-    r'tmdbtv\s*[-=:]|type\s*=\s*tv',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot4 = RegExp(r'tmdbmovie\s*[-=:]|type\s*=\s*(movie|film)', caseSensitive: false);
+  static final RegExp _reHot5 = RegExp(r'tmdbtv\s*[-=:]|type\s*=\s*tv', caseSensitive: false);
   static final RegExp _reHot6 = RegExp(r'\s[&＆]\s');
   static final RegExp _reHot7 = RegExp(r'[\s_+,&/|-]+');
   static final RegExp _reHot8 = RegExp(r'[\s._-]*\d{1,4}(?:v\d+)?\s*$');
   static final RegExp _reHot9 = RegExp(r'\[([^\]]+)\]|【([^】]+)】');
   static final RegExp _reHot10 = RegExp(r'-');
   static final RegExp _reHot11 = RegExp(r'[\s._-]');
-  static final RegExp _reHot12 = RegExp(
-    r'^(?:S\d{1,2}(?:E\d{1,3})?|EP?\d{1,3})$',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot13 = RegExp(
-    r'^\d{1,4}(?:v\d+)?$',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot12 = RegExp(r'^(?:S\d{1,2}(?:E\d{1,3})?|EP?\d{1,3})$', caseSensitive: false);
+  static final RegExp _reHot13 = RegExp(r'^\d{1,4}(?:v\d+)?$', caseSensitive: false);
   static final RegExp _reHot14 = RegExp(r'^\d{1,3}$');
   static final RegExp _reHot15 = RegExp(r'[\s_+.,/|&-]+');
   static final RegExp _reHot16 = RegExp(r'[\s_+,-]+');
   static final RegExp _reHot17 = RegExp(
     r'^(?:\d{3,4}[pi]|\d{3,5}x\d{3,5}|[248]k|(?:ma|hi)?\d{1,2}p|(?:x|h)\.?26[45]|hevc|avc|av1|(?:aac|flac|opus|ac3|eac3|dts|truehd|ass|ssa|srt)(?:x\d+)?|yuv(?:420|422|444)p?\d*|\d{1,2}\.\d|10bit|8bit|bdrip|bluray|web-?dl|webrip|jpsc|jptc|chs|cht|gb|big5|mp4|mkv|[0-9a-f]{8})$',
   );
-  static final RegExp _reHot18 = RegExp(
-    r'^(.+\S)\s+(\d{1,3})(?:v\d+)?$',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot18 = RegExp(r'^(.+\S)\s+(\d{1,3})(?:v\d+)?$', caseSensitive: false);
   static final RegExp _reHot19 = RegExp(r'[-_#]$');
   static final RegExp _reHot20 = RegExp(r'^\d+$');
   static final RegExp _reHot21 = RegExp(r'[\s_+.,/|+&-]+');
-  static final RegExp _reHot22 = RegExp(
-    r'\[([^\]]+)\]|【([^】]+)】|\(([^)]+)\)|（([^）]+)）',
-  );
+  static final RegExp _reHot22 = RegExp(r'\[([^\]]+)\]|【([^】]+)】|\(([^)]+)\)|（([^）]+)）');
   static final RegExp _reHot23 = RegExp(r'\s+');
   static final RegExp _reHot24 = RegExp(r'[\s._-]+$');
-  static final RegExp _reHot25 = RegExp(
-    r'(?<=\])\s+[-–—]\s+[a-zA-Z][a-zA-Z0-9._-]{3,24}\s*$',
-  );
+  static final RegExp _reHot25 = RegExp(r'(?<=\])\s+[-–—]\s+[a-zA-Z][a-zA-Z0-9._-]{3,24}\s*$');
   static final RegExp _reHot26 = RegExp(r'_|(?<!\d)\.|\.(?!5\b)');
   static final RegExp _reHot27 = RegExp(
     r'[／/]?\s*\b(?:S\d{1,2}E\d{1,3}(?:\.5)?(?:v\d+)?|EP\s*\d{1,3}(?:\.5)?(?:v\d+)?|E\d{1,3}(?:\.5)?(?:v\d+)?)\b|'
     r'第\s*\d{1,3}(?:\.5)?\s*[话話集]',
     caseSensitive: false,
   );
-  static final RegExp _reHot28 = RegExp(
-    r'\bS\d{1,2}E\d{1,3}(?:\.5)?(?:v\d+)?\b',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot29 = RegExp(
-    r'\bS\d{1,2}(?:\s*[+&~～]\s*S\d{1,2})+\b|\bS\d{1,2}\b',
-    caseSensitive: false,
-  );
-  static final RegExp _reHot30 = RegExp(
-    r'\b(?:EP|Ep|ep)\s*\d{1,3}(?:\.5)?(?:v\d+)?\b',
-  );
-  static final RegExp _reHot31 = RegExp(
-    r'\bE\d{1,3}(?:\.5)?(?:v\d+)?\b',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot28 = RegExp(r'\bS\d{1,2}E\d{1,3}(?:\.5)?(?:v\d+)?\b', caseSensitive: false);
+  static final RegExp _reHot29 = RegExp(r'\bS\d{1,2}(?:\s*[+&~～]\s*S\d{1,2})+\b|\bS\d{1,2}\b', caseSensitive: false);
+  static final RegExp _reHot30 = RegExp(r'\b(?:EP|Ep|ep)\s*\d{1,3}(?:\.5)?(?:v\d+)?\b');
+  static final RegExp _reHot31 = RegExp(r'\bE\d{1,3}(?:\.5)?(?:v\d+)?\b', caseSensitive: false);
   static final RegExp _reHot32 = RegExp(r'第\s*\d{1,3}(?:\.5)?\s*[话話集期]');
   static final RegExp _reHot33 = RegExp(r'\d{1,3}(?:\.5)?\s*[话話集期]\b');
-  static final RegExp _reHot34 = RegExp(
-    r'^[\[【]\s*\d{1,3}(?:\.5)?(?:v\d+)?\s*[\]】]$',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot34 = RegExp(r'^[\[【]\s*\d{1,3}(?:\.5)?(?:v\d+)?\s*[\]】]$', caseSensitive: false);
   static final RegExp _reHot35 = RegExp(
     r'[\[【]\s*\d{1,3}(?:\.5)?(?:v\d+)?(?:\s*[-–—~&+]\s*\d{1,3}(?:v\d+)?)?\s*[\]】]',
     caseSensitive: false,
@@ -730,16 +630,11 @@ class PersonalFilenameParser {
   );
   static final RegExp _reHot39 = RegExp(r'^[\[\]【】()（）{}]+|[\[\]【】()（）{}]+$');
   static final RegExp _reHot40 = RegExp(r'\[[^\]]*\]|【[^】]*】');
-  static final RegExp _reHot41 = RegExp(
-    r'\b(?:S\d+E\d+|EP?\d+|\d+)\b',
-    caseSensitive: false,
-  );
+  static final RegExp _reHot41 = RegExp(r'\b(?:S\d+E\d+|EP?\d+|\d+)\b', caseSensitive: false);
   static final RegExp _reHot42 = RegExp(
     r'\b(?:\d{3,4}p|x26[45]|h26[45]|hevc|avc|flac|aac|bdrip|bluray|chs|cht)\b',
     caseSensitive: false,
   );
   static final RegExp _reHot43 = RegExp(r'[\s._-]+');
-  static final RegExp _reHot44 = RegExp(
-    r'\s*(?:\[[^\]]*\]|【[^】]*】|\([^)]*\)|（[^）]*）)\s*$',
-  );
+  static final RegExp _reHot44 = RegExp(r'\s*(?:\[[^\]]*\]|【[^】]*】|\([^)]*\)|（[^）]*）)\s*$');
 }

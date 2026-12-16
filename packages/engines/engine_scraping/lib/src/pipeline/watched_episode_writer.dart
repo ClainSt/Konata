@@ -21,32 +21,19 @@ List<EpisodeWatchResult> prepareWatchedEpisodes({
 }) {
   final targets = {
     for (final ep in episodes)
-      if (episodeId == null
-          ? ep.category == EpisodeCategory.main
-          : ep.id == episodeId)
-        ep.id: ep,
+      if (episodeId == null ? ep.category == EpisodeCategory.main : ep.id == episodeId) ep.id: ep,
   };
   if (episodeId != null && targets.isEmpty) throw StateError('分集已不存在');
   final videos = <String, Map<String, MediaVariant>>{};
   for (final v in variants) {
     final key = v.episodeId;
-    if (v.assetKind == AssetKind.video &&
-        key != null &&
-        targets.containsKey(key) &&
-        sources.containsKey(v.sourceId)) {
+    if (v.assetKind == AssetKind.video && key != null && targets.containsKey(key) && sources.containsKey(v.sourceId)) {
       (videos[key] ??= {})[v.id] = v;
     }
   }
   if (expected != null) {
     final current = targets[episodeId];
-    if (current == null ||
-        !_matches(
-          expected,
-          work,
-          current,
-          videos[episodeId] ?? const {},
-          sources,
-        )) {
+    if (current == null || !_matches(expected, work, current, videos[episodeId] ?? const {}, sources)) {
       throw StateError('分集或文件已变更，请刷新后重试');
     }
   }
@@ -139,10 +126,7 @@ bool _matches(
   for (final old in files) {
     final current = videos[old.id];
     if (current == null || !current.hasSamePhysicalFile(old)) return false;
-    if (expected.sources != null &&
-        !sources[current.sourceId]!.hasSameConnection(
-          expected.sources![old.sourceId],
-        )) {
+    if (expected.sources != null && !sources[current.sourceId]!.hasSameConnection(expected.sources![old.sourceId])) {
       return false;
     }
   }

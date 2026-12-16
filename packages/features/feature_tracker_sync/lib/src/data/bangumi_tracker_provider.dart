@@ -25,8 +25,7 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
 
   // 通用推送结果不带状态码，只识别适配器生成的鉴权标记，条目编号可能包含 401 或 403。
   static const _authPrefix = '鉴权失效：';
-  static bool isAuthFailure(TrackerSyncResult result) =>
-      result.errorMessage?.startsWith(_authPrefix) ?? false;
+  static bool isAuthFailure(TrackerSyncResult result) => result.errorMessage?.startsWith(_authPrefix) ?? false;
 
   final BangumiSyncConfigStore _configStore;
   final BangumiSyncClient _client;
@@ -41,9 +40,7 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
   Future<bool> isConfigured() => _configStore.hasToken();
 
   @override
-  Future<TrackerSyncResult> pushProgress(
-    TrackerProgressPayload payload,
-  ) async => (await pushBatch([payload])).single;
+  Future<TrackerSyncResult> pushProgress(TrackerProgressPayload payload) async => (await pushBatch([payload])).single;
 
   /// 同一条目且目标状态一致的事件共享远端快照，结果仍按入参逐集返回。
   Future<List<TrackerSyncResult>> pushBatch(
@@ -54,42 +51,25 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
   }) async {
     if (batch.isEmpty) return [];
     final first = batch.first;
-    if (batch.any(
-      (p) =>
-          p.externalSubjectId != first.externalSubjectId ||
-          p.completed != first.completed,
-    )) {
+    if (batch.any((p) => p.externalSubjectId != first.externalSubjectId || p.completed != first.completed)) {
       throw ArgumentError('补推批次必须属于相同条目和状态');
     }
     final subjectId = int.tryParse(first.externalSubjectId.trim());
     if (subjectId == null || subjectId <= 0) {
       return List.filled(
         batch.length,
-        const TrackerSyncResult.failed(
-          errorMessage: '缺少有效的 Bangumi 条目编号',
-          retryable: false,
-        ),
+        const TrackerSyncResult.failed(errorMessage: '缺少有效的 Bangumi 条目编号', retryable: false),
       );
     }
     final results = <TrackerProgressPayload, TrackerSyncResult>{};
     for (final p in batch) {
       if ((p.episodeNumber ?? 0) <= 0) {
-        results[p] = const TrackerSyncResult.failed(
-          errorMessage: '缺少有效的正片集号映射',
-          retryable: false,
-        );
+        results[p] = const TrackerSyncResult.failed(errorMessage: '缺少有效的正片集号映射', retryable: false);
       }
     }
     final valid = batch.where((p) => !results.containsKey(p)).toList();
     if (valid.isEmpty) return [for (final p in batch) results[p]!];
-    final common = await _pushValid(
-      subjectId,
-      valid,
-      results,
-      canContinue,
-      localByWork,
-      isStillComplete,
-    );
+    final common = await _pushValid(subjectId, valid, results, canContinue, localByWork, isStillComplete);
     return [for (final p in batch) results[p] ?? common];
   }
 
@@ -110,29 +90,16 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
       final token = await _configStore.readToken();
       checkActive();
       if (token == null || token.isEmpty) {
-        return const TrackerSyncResult.failed(
-          errorMessage: '$_authPrefix尚未登录 Bangumi',
-          retryable: false,
-        );
+        return const TrackerSyncResult.failed(errorMessage: '$_authPrefix尚未登录 Bangumi', retryable: false);
       }
       var collectionChanged = false;
-      final existingCollection = await _client.fetchUserSubjectCollection(
-        token: token,
-        subjectId: subjectId,
-      );
+      final existingCollection = await _client.fetchUserSubjectCollection(token: token, subjectId: subjectId);
       checkActive();
 
-      final remoteEpisodes = await _client.fetchSubjectEpisodes(
-        token: token,
-        subjectId: subjectId,
-        type: 0,
-      );
+      final remoteEpisodes = await _client.fetchSubjectEpisodes(token: token, subjectId: subjectId, type: 0);
       checkActive();
-      final targetStatus = completed
-          ? BangumiEpisodeWatchStatus.watched
-          : BangumiEpisodeWatchStatus.unwatched;
-      final indexes =
-          <BangumiLocalEpisodes?, Map<int, BangumiRemoteEpisodeProgress>>{};
+      final targetStatus = completed ? BangumiEpisodeWatchStatus.watched : BangumiEpisodeWatchStatus.unwatched;
+      final indexes = <BangumiLocalEpisodes?, Map<int, BangumiRemoteEpisodeProgress>>{};
       final changed = <int>{};
       final completionCandidates = <String, int>{};
       for (final payload in valid) {
@@ -141,25 +108,15 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
         final local = localByWork[meta['workId']];
         final byNumber = indexes.putIfAbsent(
           local,
-          () => BangumiEpisodeAligner.indexRemoteMainEpisodes(
-            remoteEpisodes,
-            local: local,
-          ),
+          () => BangumiEpisodeAligner.indexRemoteMainEpisodes(remoteEpisodes, local: local),
         );
         final range = pendingBangumiRange(number, meta);
         if (range == null) {
-          results[payload] = const TrackerSyncResult.failed(
-            errorMessage: '正片集号范围无效',
-            retryable: false,
-          );
+          results[payload] = const TrackerSyncResult.failed(errorMessage: '正片集号范围无效', retryable: false);
           continue;
         }
         final (first, last) = range;
-        final missing = BangumiEpisodeAligner.firstMissingNumber(
-          byNumber,
-          first,
-          last,
-        );
+        final missing = BangumiEpisodeAligner.firstMissingNumber(byNumber, first, last);
         if (missing != null) {
           results[payload] = TrackerSyncResult.failed(
             errorMessage: 'Bangumi 条目 $subjectId 未找到第 $missing 集',
@@ -187,9 +144,7 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
       if (valid.every(results.containsKey)) {
         return results[valid.first]!;
       }
-      if (completed &&
-          (existingCollection == null ||
-              existingCollection == BangumiCollectionType.wish)) {
+      if (completed && (existingCollection == null || existingCollection == BangumiCollectionType.wish)) {
         await _client.upsertUserSubjectCollection(
           token: token,
           subjectId: subjectId,
@@ -200,11 +155,7 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
       }
 
       if (changed.length == 1) {
-        await _client.setEpisodeStatus(
-          token: token,
-          episodeId: changed.single,
-          status: targetStatus,
-        );
+        await _client.setEpisodeStatus(token: token, episodeId: changed.single, status: targetStatus);
       } else if (changed.isNotEmpty) {
         await _client.patchSubjectEpisodes(
           token: token,
@@ -218,30 +169,17 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
       // 离线期间可能有新增分集或撤销操作。升为看过前，按当前绑定、完播记录和远端完整性复核一次。
       bool canMarkAll(MapEntry<String, int> entry) {
         final local = localByWork[entry.key];
-        if (local == null ||
-            local.main.length != entry.value ||
-            isStillComplete?.call(local) == false) {
+        if (local == null || local.main.length != entry.value || isStillComplete?.call(local) == false) {
           return false;
         }
         final byNumber = indexes.putIfAbsent(
           local,
-          () => BangumiEpisodeAligner.indexRemoteMainEpisodes(
-            remoteEpisodes,
-            local: local,
-          ),
+          () => BangumiEpisodeAligner.indexRemoteMainEpisodes(remoteEpisodes, local: local),
         );
         return local.main.every((ep) {
-          final start = BangumiEpisodeAligner.resolveMainEpisodeNumberForPush(
-            work: local.work,
-            episode: ep,
-          );
+          final start = BangumiEpisodeAligner.resolveMainEpisodeNumberForPush(work: local.work, episode: ep);
           return start != null &&
-              BangumiEpisodeAligner.firstMissingNumber(
-                    byNumber,
-                    start,
-                    ep.episodeNumberEnd,
-                  ) ==
-                  null;
+              BangumiEpisodeAligner.firstMissingNumber(byNumber, start, ep.episodeNumberEnd) == null;
         });
       }
 
@@ -251,9 +189,7 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
           config.autoMarkCollectionCompleted &&
           remoteEpisodes.isNotEmpty &&
           remoteEpisodes.every(
-            (ep) =>
-                changed.contains(ep.episodeId) ||
-                ep.status == BangumiEpisodeWatchStatus.watched,
+            (ep) => changed.contains(ep.episodeId) || ep.status == BangumiEpisodeWatchStatus.watched,
           ) &&
           completionCandidates.entries.any(canMarkAll)) {
         await _client.upsertUserSubjectCollection(
@@ -272,21 +208,12 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
     } on BangumiLocalCredentialUnavailable {
       rethrow;
     } on BangumiAuthException catch (error) {
-      return TrackerSyncResult.failed(
-        errorMessage: '$_authPrefix${error.message}',
-        retryable: false,
-      );
+      return TrackerSyncResult.failed(errorMessage: '$_authPrefix${error.message}', retryable: false);
     } on BangumiApiException catch (error) {
-      return TrackerSyncResult.failed(
-        errorMessage: error.message,
-        retryable: error.retryable,
-      );
+      return TrackerSyncResult.failed(errorMessage: error.message, retryable: error.retryable);
     } catch (error) {
       final redacted = NetworkErrorSanitizer.redactSecrets(error.toString());
-      return TrackerSyncResult.failed(
-        errorMessage: DiagnosticTextSanitizer.redactSecrets(redacted),
-        retryable: true,
-      );
+      return TrackerSyncResult.failed(errorMessage: DiagnosticTextSanitizer.redactSecrets(redacted), retryable: true);
     }
   }
 }
@@ -294,8 +221,7 @@ final class BangumiTrackerProvider implements ProgressTrackerProvider {
 /// 供静态模块清单使用的延迟代理提供者。
 ///
 /// 在运行时依赖完成装配后自动委派至真实 [BangumiTrackerProvider] 实例。
-final class DelegatingBangumiTrackerProvider
-    implements ProgressTrackerProvider {
+final class DelegatingBangumiTrackerProvider implements ProgressTrackerProvider {
   /// 创建延迟代理实例。
   DelegatingBangumiTrackerProvider();
 
@@ -332,10 +258,7 @@ final class DelegatingBangumiTrackerProvider
   Future<TrackerSyncResult> pushProgress(TrackerProgressPayload payload) async {
     final delegate = _delegate;
     if (delegate == null) {
-      return const TrackerSyncResult.failed(
-        errorMessage: 'Bangumi 同步提供者尚未完成装配',
-        retryable: true,
-      );
+      return const TrackerSyncResult.failed(errorMessage: 'Bangumi 同步提供者尚未完成装配', retryable: true);
     }
     return delegate.pushProgress(payload);
   }

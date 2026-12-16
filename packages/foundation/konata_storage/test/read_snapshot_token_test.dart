@@ -3,8 +3,7 @@ import 'dart:io';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:test/test.dart';
 
-KonataSqliteEngine _memory() =>
-    KonataSqliteEngine.openInMemory(databaseName: 'test', migrations: const []);
+KonataSqliteEngine _memory() => KonataSqliteEngine.openInMemory(databaseName: 'test', migrations: const []);
 
 void main() {
   test('写事务只能核对先前的快照，事务内写入后不能沿用旧快照', () async {
@@ -90,14 +89,10 @@ void main() {
   });
 
   test('同一文件的其他连接和后台事务提交均使旧快照失效', () async {
-    final base = Directory('.dart_tool/konata_read_snapshot').absolute
-      ..createSync(recursive: true);
+    final base = Directory('.dart_tool/konata_read_snapshot').absolute..createSync(recursive: true);
     final root = base.createTempSync('case_');
-    KonataSqliteEngine open() => KonataSqliteEngine.openFile(
-      databaseName: 'fixture',
-      filePath: '${root.path}/test.db',
-      migrations: const [],
-    );
+    KonataSqliteEngine open() =>
+        KonataSqliteEngine.openFile(databaseName: 'fixture', filePath: '${root.path}/test.db', migrations: const []);
     final first = open();
     final second = open();
     try {

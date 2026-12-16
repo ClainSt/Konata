@@ -35,8 +35,7 @@ void main() {
     late File part;
     setUp(() async {
       dir = await Directory.systemTemp.createTemp('atomic_check_');
-      target = File(p.join(dir.path, 'cached.jpg'))
-        ..writeAsBytesSync([9, 8, 7]);
+      target = File(p.join(dir.path, 'cached.jpg'))..writeAsBytesSync([9, 8, 7]);
       part = File(p.join(dir.path, 'incoming.part'));
     });
     tearDown(() => dir.delete(recursive: true));
@@ -62,11 +61,7 @@ void main() {
     test('多次占用后同长度不同内容仍要报告失败并保留原文件', () async {
       part.writeAsBytesSync([1, 2, 3]);
       await expectLater(
-        AtomicFileWriter.replaceFile(
-          _OccupiedPart(part),
-          target,
-          expectedLength: 3,
-        ),
+        AtomicFileWriter.replaceFile(_OccupiedPart(part), target, expectedLength: 3),
         throwsA(isA<FileSystemException>()),
       );
       expect(target.readAsBytesSync(), [9, 8, 7]);
@@ -75,11 +70,7 @@ void main() {
     });
     test('另一写入已发布完全相同内容可安全复用', () async {
       part.writeAsBytesSync([9, 8, 7]);
-      await AtomicFileWriter.replaceFile(
-        _OccupiedPart(part),
-        target,
-        expectedLength: 3,
-      );
+      await AtomicFileWriter.replaceFile(_OccupiedPart(part), target, expectedLength: 3);
       expect(target.readAsBytesSync(), [9, 8, 7]);
       expect(part.existsSync(), isFalse);
       expect(dir.listSync(), hasLength(1));
@@ -94,12 +85,7 @@ void main() {
         },
       );
       await expectLater(
-        AtomicFileWriter.replaceFile(
-          blocked,
-          target,
-          expectedLength: 3,
-          canPublish: () => attempts == 0,
-        ),
+        AtomicFileWriter.replaceFile(blocked, target, expectedLength: 3, canPublish: () => attempts == 0),
         throwsA(isA<FileSystemException>()),
       );
       expect(attempts, 1);
@@ -115,8 +101,7 @@ void main() {
         alreadyExists: true,
         onAttempt: () {
           attempts++;
-          if (!target.existsSync() &&
-              dir.listSync().any((f) => f.path.contains('.bak.'))) {
+          if (!target.existsSync() && dir.listSync().any((f) => f.path.contains('.bak.'))) {
             observedBackup = true;
           }
         },
@@ -157,11 +142,7 @@ void main() {
       bytes.last = 4;
       part.writeAsBytesSync(bytes);
       await expectLater(
-        AtomicFileWriter.replaceFile(
-          _OccupiedPart(part),
-          target,
-          expectedLength: bytes.length,
-        ),
+        AtomicFileWriter.replaceFile(_OccupiedPart(part), target, expectedLength: bytes.length),
         throwsA(isA<FileSystemException>()),
       );
       expect(target.readAsBytesSync().last, 3);
@@ -181,18 +162,13 @@ final class _OccupiedPart implements File {
   @override
   Future<File> rename(String newPath) async {
     onAttempt?.call();
-    throw FileSystemException(
-      '模拟占用',
-      path,
-      alreadyExists ? OSError('文件已存在', Platform.isWindows ? 183 : 17) : null,
-    );
+    throw FileSystemException('模拟占用', path, alreadyExists ? OSError('文件已存在', Platform.isWindows ? 183 : 17) : null);
   }
 
   @override
   bool existsSync() => file.existsSync();
   @override
-  Future<FileSystemEntity> delete({bool recursive = false}) =>
-      file.delete(recursive: recursive);
+  Future<FileSystemEntity> delete({bool recursive = false}) => file.delete(recursive: recursive);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -52,10 +52,7 @@ class ClearLogoInFlightRegistry {
   final Map<String, Future<ClearLogoResolveOutcome>> _inFlight = {};
 
   /// 按共享媒体标识键合并并发在途探测。
-  Future<ClearLogoResolveOutcome> deduplicate(
-    String key,
-    Future<ClearLogoResolveOutcome> Function() task,
-  ) {
+  Future<ClearLogoResolveOutcome> deduplicate(String key, Future<ClearLogoResolveOutcome> Function() task) {
     final existing = _inFlight[key];
     if (existing != null) return existing;
     final future = task().whenComplete(() {
@@ -132,8 +129,7 @@ class ClearLogoResolver {
     int? matchedSeason,
   }) {
     if (tmdbLogos.isEmpty) return const [];
-    final mistagged =
-        (mediaType == TmdbMediaType.tv && tmdbId != null)
+    final mistagged = (mediaType == TmdbMediaType.tv && tmdbId != null)
         ? TmdbService.tmdbMistaggedTvLogoTargets[tmdbId]
         : null;
     final out = <RankedLogoCandidate>[];
@@ -222,14 +218,9 @@ class ClearLogoResolver {
   }
 
   /// 判断作品当前是否应当触发详情页按需透明徽标补全或一次性多源联合择优升级。
-  static bool shouldAttemptDetailLogoBackfill({
-    required Work work,
-    required TmdbNetworkConfig config,
-    DateTime? now,
-  }) {
+  static bool shouldAttemptDetailLogoBackfill({required Work work, required TmdbNetworkConfig config, DateTime? now}) {
     if (work.logoLocked) return false;
-    final hasAnyId =
-        work.tmdbId != null || work.tvdbId != null || work.bangumiId != null;
+    final hasAnyId = work.tmdbId != null || work.tvdbId != null || work.bangumiId != null;
     if (!hasAnyId) return false;
 
     final capability = capabilityMaskForConfig(config);
@@ -251,15 +242,10 @@ class ClearLogoResolver {
       // 已有非锁定 TMDB 徽标时，若尚未经过 TMDB + Fanart 联合择优且 Fanart 可用，仅执行一次静默升级检查。
       if (!existingLogo.startsWith('/')) return false;
       if (!config.isFanartAvailable) return false;
-      final alreadyUpgraded =
-          (work.logoNegativeMask & ClearLogoNegativeMask.multiSourceUpgraded) !=
-          0;
+      final alreadyUpgraded = (work.logoNegativeMask & ClearLogoNegativeMask.multiSourceUpgraded) != 0;
       if (alreadyUpgraded) {
         final needsClientKeyCheck =
-            config.hasFanartClientKey &&
-            (work.logoNegativeMask &
-                    ClearLogoNegativeMask.fanartWithClientKey) ==
-                0;
+            config.hasFanartClientKey && (work.logoNegativeMask & ClearLogoNegativeMask.fanartWithClientKey) == 0;
         if (!needsClientKeyCheck) return false;
       }
       final negativeUntil = work.logoNegativeUntil;
@@ -272,22 +258,16 @@ class ClearLogoResolver {
     final negativeUntil = work.logoNegativeUntil;
     if (negativeUntil != null && current.isBefore(negativeUntil)) {
       // 若用户新增了更强能力源（例如新填了 Fanart 个人 Key 或自定义 Key），立刻破冰补查。
-      final hasUncoveredCapability =
-          (capability & ~work.logoNegativeMask) != 0;
+      final hasUncoveredCapability = (capability & ~work.logoNegativeMask) != 0;
       return hasUncoveredCapability;
     }
     return true;
   }
 
   /// 根据作品发行年份计算确定无图后的分层冷却截止时间。
-  static DateTime computeDefinitiveCooldownUntil({
-    required int? workYear,
-    required DateTime now,
-  }) {
+  static DateTime computeDefinitiveCooldownUntil({required int? workYear, required DateTime now}) {
     final isRecent = workYear != null && workYear >= now.year - 1;
-    return now.add(
-      isRecent ? recentAnimeNegativeCooldown : archiveAnimeNegativeCooldown,
-    );
+    return now.add(isRecent ? recentAnimeNegativeCooldown : archiveAnimeNegativeCooldown);
   }
 
   /// 对单部作品执行去重后的多源透明徽标、无字背景与封面整包协同解析（TMDB + Fanart.tv）。
@@ -323,15 +303,10 @@ class ClearLogoResolver {
         !work.backdropLocked &&
         (existingBackdrop.isEmpty || existingBackdrop.startsWith('/'));
     final needsPoster =
-        fillPosterIfMissing &&
-        !work.posterLocked &&
-        (work.posterPath == null || work.posterPath!.trim().isEmpty);
+        fillPosterIfMissing && !work.posterLocked && (work.posterPath == null || work.posterPath!.trim().isEmpty);
 
     if (!needsLogo && !needsBackdrop && !needsPoster) {
-      return ClearLogoResolveOutcome(
-        logoPath: work.logoPath,
-        resolvedTvdbId: work.tvdbId,
-      );
+      return ClearLogoResolveOutcome(logoPath: work.logoPath, resolvedTvdbId: work.tvdbId);
     }
 
     final dedupeKey = _dedupeKeyFor(work, forceRefresh: forceRefresh);
@@ -385,11 +360,7 @@ class ClearLogoResolver {
           }
         } catch (error) {
           hadTransientError = true;
-          developer.log(
-            '补全 TMDB 透明徽标遇到瞬态异常',
-            name: 'konata.clear_logo_resolver',
-            error: error,
-          );
+          developer.log('补全 TMDB 透明徽标遇到瞬态异常', name: 'konata.clear_logo_resolver', error: error);
         }
       }
 
@@ -404,9 +375,7 @@ class ClearLogoResolver {
           : const <RankedLogoCandidate>[];
       // 若 TMDB 仅返回基础 logoPath 而无 candidateLogos 明细，按单条候选补录。
       final effectiveTmdbRanked =
-          tmdbRanked.isNotEmpty ||
-              tmdbDetail?.logoPath == null ||
-              tmdbDetail!.logoPath!.trim().isEmpty
+          tmdbRanked.isNotEmpty || tmdbDetail?.logoPath == null || tmdbDetail!.logoPath!.trim().isEmpty
           ? tmdbRanked
           : <RankedLogoCandidate>[
               RankedLogoCandidate(
@@ -429,10 +398,7 @@ class ClearLogoResolver {
       final hasTopZhCnTmdbLogo =
           effectiveTmdbRanked.isNotEmpty &&
           !topTmdbMismatch &&
-          ClearLogoRanker.languageRank(
-                effectiveTmdbRanked.first.isoLanguage,
-                effectiveTmdbRanked.first.isoCountry,
-              ) ==
+          ClearLogoRanker.languageRank(effectiveTmdbRanked.first.isoLanguage, effectiveTmdbRanked.first.isoCountry) ==
               0 &&
           effectiveTmdbRanked.first.isHd;
 
@@ -451,20 +417,13 @@ class ClearLogoResolver {
           );
 
       // Stage 2: Fanart.tv 整包请求（当 TMDB 缺失/非简中高清徽标，或背景需升级/缺封面时触发，命中缓存零额外往返）
-      final effectiveMediaType =
-          work.tmdbMediaType ??
-          (resolvedTvdbId != null ? TmdbMediaType.tv : null);
+      final effectiveMediaType = work.tmdbMediaType ?? (resolvedTvdbId != null ? TmdbMediaType.tv : null);
       final canProbeFanart =
           _fanart.isConfigured &&
           effectiveMediaType != null &&
-          (effectiveMediaType == TmdbMediaType.movie
-              ? work.tmdbId != null
-              : resolvedTvdbId != null);
+          (effectiveMediaType == TmdbMediaType.movie ? work.tmdbId != null : resolvedTvdbId != null);
       final shouldProbeFanart =
-          canProbeFanart &&
-          ((needsLogo && !hasTopZhCnTmdbLogo) ||
-              tmdbBestBackdropSuboptimal ||
-              needsPoster);
+          canProbeFanart && ((needsLogo && !hasTopZhCnTmdbLogo) || tmdbBestBackdropSuboptimal || needsPoster);
 
       FanartArtworkResult? fanartRes;
       var fanartCheckedCleanly = false;
@@ -490,11 +449,7 @@ class ClearLogoResolver {
           }
         } catch (error) {
           hadTransientError = true;
-          developer.log(
-            '补全 Fanart.tv 整包艺术图遇到瞬态异常',
-            name: 'konata.clear_logo_resolver',
-            error: error,
-          );
+          developer.log('补全 Fanart.tv 整包艺术图遇到瞬态异常', name: 'konata.clear_logo_resolver', error: error);
         }
       }
 
@@ -528,8 +483,7 @@ class ClearLogoResolver {
 
       String? upgradedBackdropPath;
       if (needsBackdrop) {
-        if (tmdbBestBackdropSuboptimal &&
-            fanartRes?.bestBackgroundUrl != null) {
+        if (tmdbBestBackdropSuboptimal && fanartRes?.bestBackgroundUrl != null) {
           upgradedBackdropPath = fanartRes!.bestBackgroundUrl;
         } else if (!tmdbBestBackdropSuboptimal &&
             tmdbDetail != null &&
@@ -539,27 +493,20 @@ class ClearLogoResolver {
           if (bestPath != existingBackdrop) {
             final currentCandidate = existingBackdrop.isEmpty
                 ? null
-                : tmdbDetail.candidateBackdrops
-                      .where((b) => b.filePath.trim() == existingBackdrop)
-                      .firstOrNull;
-            final bestCandidate = tmdbDetail.candidateBackdrops
-                .where((b) => b.filePath.trim() == bestPath)
-                .firstOrNull;
+                : tmdbDetail.candidateBackdrops.where((b) => b.filePath.trim() == existingBackdrop).firstOrNull;
+            final bestCandidate = tmdbDetail.candidateBackdrops.where((b) => b.filePath.trim() == bestPath).firstOrNull;
             final tierUpgraded =
                 currentCandidate != null &&
                 bestCandidate != null &&
                 ArtworkRanker.backdropQualityTier(bestCandidate).rank <
                     ArtworkRanker.backdropQualityTier(currentCandidate).rank;
-            if (existingBackdrop.isEmpty ||
-                currentWorkBackdropSuboptimal ||
-                tierUpgraded) {
+            if (existingBackdrop.isEmpty || currentWorkBackdropSuboptimal || tierUpgraded) {
               upgradedBackdropPath = bestPath;
             }
           }
         }
       }
-      final String? fallbackPosterPath =
-          (needsPoster && fanartRes != null)
+      final String? fallbackPosterPath = (needsPoster && fanartRes != null)
           ? fanartRes.bestPosterUrlForSeason(work.matchedSeason)
           : null;
 
@@ -573,8 +520,7 @@ class ClearLogoResolver {
               fallbackPosterPath: fallbackPosterPath,
               resolvedTvdbId: resolvedTvdbId,
               negativeUntil: null,
-              negativeMask:
-                  probedMask | ClearLogoNegativeMask.multiSourceUpgraded,
+              negativeMask: probedMask | ClearLogoNegativeMask.multiSourceUpgraded,
               didProbeOnline: didProbeOnline,
             );
           }
@@ -625,13 +571,12 @@ class ClearLogoResolver {
     });
   }
 
-  int? _lookupOfflineTvdbId(Work work) =>
-      ScrapeArtworkEnricher.lookupOfflineTvdbId(
-        mappingIndex: _mappingIndex,
-        bangumiId: work.bangumiId,
-        tmdbId: work.tmdbId,
-        mediaType: work.tmdbMediaType,
-      );
+  int? _lookupOfflineTvdbId(Work work) => ScrapeArtworkEnricher.lookupOfflineTvdbId(
+    mappingIndex: _mappingIndex,
+    bangumiId: work.bangumiId,
+    tmdbId: work.tmdbId,
+    mediaType: work.tmdbMediaType,
+  );
 
   String _dedupeKeyFor(Work work, {required bool forceRefresh}) {
     final suffix = forceRefresh ? ':force' : '';

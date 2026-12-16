@@ -5,13 +5,11 @@ import 'package:flutter/widgets.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
-import '../data/detail_cd_artwork.dart';
-import '../data/detail_display_preferences.dart';
 import '../state/detail_supplementary_view_data.dart';
+import 'detail_media_list_content.dart';
 import 'detail_motion_size.dart';
 import 'detail_secondary_filter_bar.dart';
 import 'episode_drawer_card.dart';
-import 'supplementary_asset_cards.dart';
 
 /// 详情页底部内容抽屉：聚合正片（支持分季）、特典（支持按类型细分）、CD 专辑与动态扩展标签页视图。
 ///
@@ -20,16 +18,7 @@ class DetailBottomDrawer extends StatefulWidget {
   /// 创建详情页底部内容抽屉。
   const DetailBottomDrawer({
     super.key,
-    required this.bundle,
-    required this.imageLoader,
-    this.cdCoverLoader,
-    required this.displayPreferences,
-    required this.onTapEpisode,
-    required this.onTapCdVariant,
-    required this.onInspectEpisodeInfo,
-    this.onMarkEpisodeWatched,
-    this.onAdjustEpisodeMapping,
-    this.onPlayExternalEpisode,
+    required this.content,
     required this.onOpenFullList,
     this.initialTabId,
     this.expanded,
@@ -41,15 +30,7 @@ class DetailBottomDrawer extends StatefulWidget {
     this.inlineMode = false,
   });
 
-  /// 作品详情聚合包。
-  final WorkDetailBundle bundle;
-
-  /// 受管图片加载器。
-  final ManagedImageLoader imageLoader;
-  final DetailCdCoverLoader? cdCoverLoader;
-
-  /// 展示偏好快照。
-  final DetailDisplayPreferences displayPreferences;
+  final DetailMediaListContent content;
 
   /// 初始高亮标签页标识（外部深链跳转时使用）。
   final String? initialTabId;
@@ -59,24 +40,6 @@ class DetailBottomDrawer extends StatefulWidget {
 
   /// 展开状态变更回调（点击当前激活分类标签时触发收起）。
   final ValueChanged<bool>? onExpandedChanged;
-
-  /// 点击正片或特典卡片回调。
-  final ValueChanged<Episode> onTapEpisode;
-
-  /// 点击音乐 CD 专辑卡片回调。
-  final ValueChanged<MediaVariant> onTapCdVariant;
-
-  /// 右键/更多查看单集物理变体技术信息回调。
-  final ValueChanged<Episode> onInspectEpisodeInfo;
-
-  /// 标记单集观看状态的实际业务回调。
-  final Future<PlaybackRecord?> Function(Episode)? onMarkEpisodeWatched;
-
-  /// 编辑当前作品的单集文件映射。
-  final ValueChanged<Episode>? onAdjustEpisodeMapping;
-
-  /// 桌面外部视频播放入口。
-  final ValueChanged<Episode>? onPlayExternalEpisode;
 
   /// 点击胶囊右端弹性 `⊞` 打开完整列表回调（传入当前内置标签页标识）。
   final ValueChanged<String> onOpenFullList;
@@ -103,7 +66,7 @@ class DetailBottomDrawer extends StatefulWidget {
 class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
   final ScrollController _trackScrollCtrl = ScrollController();
   late String _activeTabId;
-  late DetailListIndex _index = DetailListIndex(widget.bundle);
+  late DetailListIndex _index = DetailListIndex(widget.content.bundle);
   late bool _localExpanded;
   String? _activeSeasonFilterId;
   String? _activeExtraKindFilterId;
@@ -114,14 +77,10 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
   static const double _filteredGap = 6;
   static const double _plainGap = 8;
   static const double _emptyRailHeight = 112;
-  double get _episodeCardWidth => widget.compact
-      ? EpisodeDrawerCard.compactWidth
-      : EpisodeDrawerCard.standardWidth;
+  double get _episodeCardWidth => widget.compact ? EpisodeDrawerCard.compactWidth : EpisodeDrawerCard.standardWidth;
   double get _episodeRailHeight =>
       _episodeCardWidth / EpisodeDrawerCard.thumbnailAspectRatio +
-      (widget.displayPreferences.showRawVideoFilename
-          ? (widget.compact ? 68.0 : 82.0)
-          : 46.0);
+      (widget.content.displayPreferences.showRawVideoFilename ? (widget.compact ? 68.0 : 82.0) : 46.0);
   double get _cdCardWidth => widget.compact ? 132.0 : 148.0;
   double get _cdRailHeight => _cdCardWidth + 62;
 
@@ -141,10 +100,7 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
     required List<DetailTabContribution> externalTabs,
   }) {
     double total(double content, bool filtered) =>
-        content +
-        (filtered
-            ? DetailSubFilterBar.heightFor(context) + _filteredGap
-            : _plainGap);
+        content + (filtered ? DetailSubFilterBar.heightFor(context) + _filteredGap : _plainGap);
     return <double>[
       total(_emptyRailHeight, false),
       if (hasMain) total(_episodeRailHeight, hasSeasonFilter),
@@ -166,22 +122,18 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
   @override
   void didUpdateWidget(covariant DetailBottomDrawer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.bundle, widget.bundle)) {
-      _index = DetailListIndex(widget.bundle);
+    if (!identical(oldWidget.content.bundle, widget.content.bundle)) {
+      _index = DetailListIndex(widget.content.bundle);
       final kind = _activeExtraKindFilterId;
-      if (kind != null &&
-          kind != 'all' &&
-          !_index.extrasByKind.containsKey(kind)) {
+      if (kind != null && kind != 'all' && !_index.extrasByKind.containsKey(kind)) {
         _activeExtraKindFilterId = 'all';
       }
       final season = _activeSeasonFilterId;
-      if (season != null &&
-          season != 'all' &&
-          !_index.seasonGroups.any((g) => 's_${g.seasonNumber}' == season)) {
+      if (season != null && season != 'all' && !_index.seasonGroups.any((g) => 's_${g.seasonNumber}' == season)) {
         _activeSeasonFilterId = 'all';
       }
     }
-    if (oldWidget.bundle.work.id != widget.bundle.work.id ||
+    if (oldWidget.content.bundle.work.id != widget.content.bundle.work.id ||
         oldWidget.initialTabId != widget.initialTabId) {
       _localExpanded = widget.initialTabId?.trim().isNotEmpty ?? false;
       _activeTabId = _resolveInitialTabId(widget.initialTabId);
@@ -199,19 +151,20 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
   }
 
   List<DetailTabContribution> _visibleExternalTabs() =>
-      widget.displayPreferences.filterTabs(widget.bundle.visibleTabs);
+      widget.content.displayPreferences.filterTabs(widget.content.bundle.visibleTabs);
 
   List<MediaVariant> _visibleCdVariants() {
-    if (!widget.displayPreferences.showCdTab) return const <MediaVariant>[];
-    return widget.bundle.cdVariants;
+    if (!widget.content.displayPreferences.showCdTab) {
+      return const <MediaVariant>[];
+    }
+    return widget.content.bundle.cdVariants;
   }
 
   bool _isTabCurrentlyAvailable(String tabId) {
     final visibleCds = _visibleCdVariants();
     final visibleTabs = _visibleExternalTabs();
     if (tabId == DetailDrawerTabIds.episodes) {
-      return _index.mains.isNotEmpty ||
-          (_index.extras.isEmpty && visibleCds.isEmpty && visibleTabs.isEmpty);
+      return _index.mains.isNotEmpty || (_index.extras.isEmpty && visibleCds.isEmpty && visibleTabs.isEmpty);
     }
     if (tabId == DetailDrawerTabIds.extras) {
       return _index.extras.isNotEmpty;
@@ -225,9 +178,7 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
   String _resolveInitialTabId(String? requested) {
     final visibleCds = _visibleCdVariants();
     final visibleTabs = _visibleExternalTabs();
-    if (requested != null &&
-        requested.isNotEmpty &&
-        _isTabCurrentlyAvailable(requested)) {
+    if (requested != null && requested.isNotEmpty && _isTabCurrentlyAvailable(requested)) {
       return requested;
     }
     if (_index.mains.isNotEmpty) {
@@ -247,9 +198,7 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
 
   void _syncDefaultSubFilters() {
     final seasons = _index.seasonGroups;
-    _activeSeasonFilterId = seasons.isNotEmpty
-        ? 's_${seasons.first.seasonNumber}'
-        : null;
+    _activeSeasonFilterId = seasons.isNotEmpty ? 's_${seasons.first.seasonNumber}' : null;
     _activeExtraKindFilterId = 'all';
     _activeCdGroup = 'all';
   }
@@ -286,47 +235,15 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
     final seasonGroups = _index.seasonGroups;
     final multiSeason = seasonGroups.length > 1;
 
-    final subFilters = <({String id, String label, int count})>[];
-    String? activeSubId;
-    if (_activeTabId == DetailDrawerTabIds.episodes && multiSeason) {
-      subFilters.add((id: 'all', label: '全部分季', count: mains.length));
-      for (final g in seasonGroups) {
-        subFilters.add((
-          id: 's_${g.seasonNumber}',
-          label: g.label,
-          count: g.episodes.length,
-        ));
-      }
-      activeSubId = _activeSeasonFilterId ?? 'all';
-    } else if (_activeTabId == DetailDrawerTabIds.extras && extras.isNotEmpty) {
-      if (_index.extrasByKind.length > 1) {
-        subFilters.add((id: 'all', label: '全部特典', count: extras.length));
-        for (final kind in SupplementarySubclassifier.extraKindDisplayOrder) {
-          final items = _index.extrasByKind[kind.name];
-          if (items == null) continue;
-          subFilters.add((
-            id: kind.name,
-            label: DetailSupplementaryHelper.extraKindLabel(kind),
-            count: items.length,
-          ));
-        }
-        activeSubId = _activeExtraKindFilterId ?? 'all';
-      }
-    }
-
-    late final cdGroups = _index.cdGroups;
-    if (_activeTabId == DetailDrawerTabIds.cd && cdGroups.chips.isNotEmpty) {
-      subFilters.add((id: 'all', label: '全部', count: cds.length));
-      for (final chip in cdGroups.chips) {
-        subFilters.add((id: chip.key, label: chip.label, count: chip.count));
-      }
-      activeSubId = cdGroups.chips.any((c) => c.key == _activeCdGroup)
-          ? _activeCdGroup
-          : 'all';
-    }
-    late final visibleCds =
-        _activeTabId == DetailDrawerTabIds.cd && cds.isNotEmpty
-        ? _index.tracksForAlbum(activeSubId ?? 'all')
+    final subFilters = _index.filtersFor(_activeTabId, fullList: false, cdCount: cds.length);
+    final activeSubId = switch (_activeTabId) {
+      DetailDrawerTabIds.episodes => _activeSeasonFilterId ?? 'all',
+      DetailDrawerTabIds.extras => _activeExtraKindFilterId ?? 'all',
+      DetailDrawerTabIds.cd when _index.cdGroups.chips.any((c) => c.key == _activeCdGroup) => _activeCdGroup,
+      _ => 'all',
+    };
+    late final visibleCds = _activeTabId == DetailDrawerTabIds.cd && cds.isNotEmpty
+        ? _index.tracksForAlbum(activeSubId)
         : cds;
 
     final canOpenFullList =
@@ -348,9 +265,7 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
           scanCount: _index.scanCount,
           expanded: _isExpanded,
           canOpenFullList: canOpenFullList,
-          onOpenFullList: canOpenFullList
-              ? () => widget.onOpenFullList(_activeTabId)
-              : null,
+          onOpenFullList: canOpenFullList ? () => widget.onOpenFullList(_activeTabId) : null,
           trailingGear: widget.showGearButton ? widget.gearButton : null,
           onDarkBackdrop: widget.onDarkBackdrop,
           compact: widget.compact,
@@ -388,21 +303,15 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
                             setState(() {
                               if (_activeTabId == DetailDrawerTabIds.episodes) {
                                 _activeSeasonFilterId = subId;
-                              } else if (_activeTabId ==
-                                  DetailDrawerTabIds.extras) {
+                              } else if (_activeTabId == DetailDrawerTabIds.extras) {
                                 _activeExtraKindFilterId = subId;
-                              } else if (_activeTabId ==
-                                  DetailDrawerTabIds.cd) {
+                              } else if (_activeTabId == DetailDrawerTabIds.cd) {
                                 _activeCdGroup = subId;
                               }
                             });
                           },
                         ),
-                      SizedBox(
-                        height: subFilters.length > 1
-                            ? _filteredGap
-                            : _plainGap,
-                      ),
+                      SizedBox(height: subFilters.length > 1 ? _filteredGap : _plainGap),
                       _buildActiveContent(
                         context,
                         mains: mains,
@@ -431,10 +340,10 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
       final slotResult = extTab.viewBuilder(
         ViewSlotContext(
           platformContext: context,
-          workId: WorkId.trusted(widget.bundle.work.id),
+          workId: WorkId.trusted(widget.content.bundle.work.id),
           arguments: <String, Object?>{
-            'workTitle': widget.bundle.work.title,
-            'seriesId': widget.bundle.work.seriesId,
+            'workTitle': widget.content.bundle.work.title,
+            'seriesId': widget.content.bundle.work.seriesId,
             'inlineRail': true,
             'onDarkBackdrop': widget.onDarkBackdrop,
           },
@@ -451,161 +360,59 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
     }
 
     if (_activeTabId == DetailDrawerTabIds.cd) {
-      return _buildCdTrack(context, cds);
+      if (cds.isEmpty) return _buildEmptyPlaceholder(context, '暂无音乐 CD 专辑');
+      return _buildRail(
+        _cdRailHeight,
+        cds.length,
+        (_, index) => widget.content.cdCard(cds[index], onDarkBackdrop: widget.onDarkBackdrop, cardWidth: _cdCardWidth),
+      );
     }
 
     final List<Episode> displayed;
     if (_activeTabId == DetailDrawerTabIds.extras) {
       final filter = _activeExtraKindFilterId;
-      displayed = (filter == null || filter == 'all')
-          ? extras
-          : _index.extrasByKind[filter] ?? const <Episode>[];
+      displayed = (filter == null || filter == 'all') ? extras : _index.extrasByKind[filter] ?? const <Episode>[];
     } else {
       final filter = _activeSeasonFilterId;
       if (filter == null || filter == 'all' || !multiSeason) {
         displayed = mains;
       } else {
         final seasonNum = int.tryParse(filter.replaceFirst('s_', ''));
-        displayed = seasonNum == null
-            ? mains
-            : mains
-                  .where((e) => e.seasonNumber == seasonNum)
-                  .toList(growable: false);
+        displayed = seasonNum == null ? mains : mains.where((e) => e.seasonNumber == seasonNum).toList(growable: false);
       }
     }
 
     if (displayed.isEmpty) {
-      return _buildEmptyPlaceholder(
-        context,
-        _activeTabId == DetailDrawerTabIds.extras ? '暂无特典视频' : '暂无可播放正片剧集',
-      );
+      return _buildEmptyPlaceholder(context, _activeTabId == DetailDrawerTabIds.extras ? '暂无特典视频' : '暂无可播放正片剧集');
     }
 
-    return _buildEpisodeTrack(
-      context,
-      displayed,
-      multiSeason: multiSeason,
-      mainCount: mains.length,
-    );
-  }
-
-  Widget _buildEpisodeTrack(
-    BuildContext context,
-    List<Episode> episodes, {
-    required bool multiSeason,
-    required int mainCount,
-  }) {
-    final b = widget.bundle;
-    final showRawFileName = widget.displayPreferences.showRawVideoFilename;
-    final cardWidth = _episodeCardWidth;
-    final cardHeight = _episodeRailHeight;
-
-    return Listener(
-      onPointerSignal: (event) =>
-          KonataWheel.horizontalList(event, _trackScrollCtrl),
-      child: SizedBox(
-        height: cardHeight,
-        child: ListView.separated(
-          controller: _trackScrollCtrl,
-          scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
-          itemCount: episodes.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 14),
-          itemBuilder: (_, index) {
-            final ep = episodes[index];
-            return EpisodeDrawerCard(
-              key: ValueKey<String>('episode_card_${ep.id}'),
-              episode: ep,
-              variants: b.variantsForEpisode(ep.id),
-              playback: b.playbackByEpisodeId[ep.id],
-              imageLoader: widget.imageLoader,
-              workTitle: b.work.title,
-              workMediaType: b.work.tmdbMediaType,
-              mainEpisodeCount: mainCount,
-              showSeasonPrefix:
-                  multiSeason && ep.category == EpisodeCategory.main,
-              showStillThumbnail:
-                  widget.displayPreferences.showEpisodeStillThumbnails,
-              showOriginalFileName: showRawFileName,
-              workBackdropFallbackPath: b.effectiveHeroBackdropPath,
-              workPosterFallbackPath:
-                  b.work.posterPath ?? b.work.bangumiPosterPath,
-              workPosterOwnerId: b.effectiveHeroBackdropOwnerId,
-              onDarkBackdrop: widget.onDarkBackdrop,
-              cardWidth: cardWidth,
-              compactMeta: widget.compact,
-              onTap: () => widget.onTapEpisode(ep),
-              onShowMediaInfo: () => widget.onInspectEpisodeInfo(ep),
-              onPlayExternal:
-                  widget.onPlayExternalEpisode != null &&
-                      b
-                          .variantsForEpisode(ep.id)
-                          .any((v) => v.assetKind == AssetKind.video)
-                  ? () => widget.onPlayExternalEpisode!(ep)
-                  : null,
-              onAdjustEpisodeMapping:
-                  widget.onAdjustEpisodeMapping != null &&
-                      ep.workId == b.work.id &&
-                      b
-                          .variantsForEpisode(ep.id)
-                          .any((v) => v.assetKind == AssetKind.video)
-                  ? () => widget.onAdjustEpisodeMapping!(ep)
-                  : null,
-              onMarkWatched:
-                  widget.onMarkEpisodeWatched != null &&
-                      b
-                          .variantsForEpisode(ep.id)
-                          .any((v) => v.assetKind == AssetKind.video)
-                  ? () async {
-                      await widget.onMarkEpisodeWatched!(ep);
-                    }
-                  : null,
-            );
-          },
-        ),
+    return _buildRail(
+      _episodeRailHeight,
+      displayed.length,
+      (_, index) => widget.content.episodeCard(
+        displayed[index],
+        index: _index,
+        onDarkBackdrop: widget.onDarkBackdrop,
+        cardWidth: _episodeCardWidth,
+        compact: widget.compact,
       ),
     );
   }
 
-  Widget _buildCdTrack(BuildContext context, List<MediaVariant> cds) {
-    if (cds.isEmpty) {
-      return _buildEmptyPlaceholder(context, '暂无音乐 CD 专辑');
-    }
-    final b = widget.bundle;
-    final cardWidth = _cdCardWidth;
-    final cardHeight = _cdRailHeight;
-
-    return Listener(
-      onPointerSignal: (event) =>
-          KonataWheel.horizontalList(event, _trackScrollCtrl),
-      child: SizedBox(
-        height: cardHeight,
-        child: ListView.separated(
-          controller: _trackScrollCtrl,
-          scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
-          itemCount: cds.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 14),
-          itemBuilder: (_, index) {
-            final v = cds[index];
-            return CdDrawerCard(
-              key: ValueKey<String>('cd_card_${v.id}'),
-              variant: v,
-              coverLoader: widget.cdCoverLoader,
-              source: b.sourcesById[v.sourceId],
-              workId: b.work.id,
-              workPosterPath: b.work.posterPath ?? b.work.bangumiPosterPath,
-              imageLoader: widget.imageLoader,
-              showSeriesSharedBadge: b.seriesMembers.length >= 2,
-              onDarkBackdrop: widget.onDarkBackdrop,
-              cardWidth: cardWidth,
-              onTap: () => widget.onTapCdVariant(v),
-            );
-          },
-        ),
+  Widget _buildRail(double height, int count, IndexedWidgetBuilder itemBuilder) => Listener(
+    onPointerSignal: (event) => KonataWheel.horizontalList(event, _trackScrollCtrl),
+    child: SizedBox(
+      height: height,
+      child: ListView.separated(
+        controller: _trackScrollCtrl,
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        itemCount: count,
+        separatorBuilder: (_, _) => const SizedBox(width: 14),
+        itemBuilder: itemBuilder,
       ),
-    );
-  }
+    ),
+  );
 
   Widget _buildEmptyPlaceholder(BuildContext context, String message) {
     final p = context.palette;
@@ -615,9 +422,7 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
         child: Text(
           message,
           style: TextStyle(
-            color: widget.onDarkBackdrop
-                ? KonataTheme.overlayWhiteTextDim
-                : p.textMuted,
+            color: widget.onDarkBackdrop ? KonataTheme.overlayWhiteTextDim : p.textMuted,
             fontSize: KonataTheme.fontSizeBodySm,
           ),
         ),

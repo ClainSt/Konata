@@ -1,3 +1,5 @@
+import '../../engine/sql_upsert.dart';
+
 /// `lyric_user_overrides` 表结构与列名常量（用户手动编辑歌词与单曲/专辑偏移表）。
 ///
 /// 物理隔离于 `user_state.db`，确保清理 `cache.db` 时永不丢失用户校准过的歌词与时间轴偏移。
@@ -38,8 +40,27 @@ abstract final class LyricUserOverridesSchema {
   /// 软删除墓碑时间戳（UTC 毫秒）。
   static const String colDeletedAtMs = 'deleted_at_ms';
 
+  /// 写入时按键列和数据列的声明顺序绑定参数，冲突时只更新数据列。
+  static final upsertSql = buildUpsertSql(
+    table,
+    keys: const [colOverrideKey],
+    fields: const [
+      colScope,
+      colTrackKey,
+      colAlbumKey,
+      colLrcContent,
+      colOffsetMillis,
+      colUserOffsetLocked,
+      colUserEdited,
+      colUpdatedAtMs,
+      colSourceDeviceId,
+      colDeletedAtMs,
+    ],
+  );
+
   /// 建表 DDL 语句。
-  static const String createTableSql = '''
+  static const String createTableSql =
+      '''
 CREATE TABLE IF NOT EXISTS $table (
   $colOverrideKey TEXT NOT NULL PRIMARY KEY,
   $colScope TEXT NOT NULL DEFAULT 'track',

@@ -43,8 +43,7 @@ final class KonataBackupService {
     required KonataDatabaseBundle databases,
     required ScopedPrefsStore scopedPrefs,
     required this._deviceStore,
-    List<SyncSliceContributor<Object?>> extraSlices =
-        const <SyncSliceContributor<Object?>>[],
+    List<SyncSliceContributor<Object?>> extraSlices = const <SyncSliceContributor<Object?>>[],
     this._appVersion = KonataAppVersion.release,
     int Function()? nowMs,
     this._eventBus,
@@ -82,10 +81,7 @@ final class KonataBackupService {
   }
 
   /// 将选定的切片集合导出为 `.konata` 字节流（默认采用高压缩率 `gzip` 封装，未选切片或为空则抛出 [ArgumentError]）。
-  Future<Uint8List> exportArchiveBytes({
-    Set<String>? sliceIds,
-    bool compressGzip = true,
-  }) async {
+  Future<Uint8List> exportArchiveBytes({Set<String>? sliceIds, bool compressGzip = true}) async {
     final selected = <SyncSliceContributor<Object?>>[
       for (final slice in _slices)
         if (sliceIds == null || sliceIds.contains(slice.sliceId)) slice,
@@ -123,12 +119,8 @@ final class KonataBackupService {
   }
 
   /// 解析并校验 `.konata` 备份字节流（自动识别 `gzip` 或明文结构，并验证 `SHA-256` 完整性）。
-  Future<KonataBackupArchive> decodeAndVerifyArchiveBytes(
-    Uint8List rawBytes,
-  ) async {
-    return KonataBackupArchive.fromDecodedAndVerify(
-      _decodeArchiveJson(rawBytes),
-    );
+  Future<KonataBackupArchive> decodeAndVerifyArchiveBytes(Uint8List rawBytes) async {
+    return KonataBackupArchive.fromDecodedAndVerify(_decodeArchiveJson(rawBytes));
   }
 
   Object? _decodeArchiveJson(Uint8List rawBytes) {
@@ -141,10 +133,7 @@ final class KonataBackupService {
     }
     List<int> jsonBytes = rawBytes;
     if (rawBytes.length >= 2 && rawBytes[0] == 0x1f && rawBytes[1] == 0x8b) {
-      final output = _BoundedArchiveSink(
-        maxDecodedArchiveBytes,
-        '备份解压后超过 128 MiB 安全上限',
-      );
+      final output = _BoundedArchiveSink(maxDecodedArchiveBytes, '备份解压后超过 128 MiB 安全上限');
       try {
         final decoder = gzip.decoder.startChunkedConversion(output);
         // 分段输入，解码器不能一次接收整个压缩文件。
@@ -169,10 +158,7 @@ final class KonataBackupService {
     );
   }
 
-  Future<(KonataBackupArchive, int?)> _decodeForRestore(
-    Uint8List rawBytes,
-    KonataRestoreMode mode,
-  ) async {
+  Future<(KonataBackupArchive, int?)> _decodeForRestore(Uint8List rawBytes, KonataRestoreMode mode) async {
     final decoded = _decodeArchiveJson(rawBytes);
     if (!LegacyBackupMigration.isLegacy(decoded)) {
       return (KonataBackupArchive.fromDecodedAndVerify(decoded), null);
@@ -180,16 +166,12 @@ final class KonataBackupService {
     if (mode != KonataRestoreMode.smartMerge) {
       throw const FormatException('旧版 Konata v1/v2 备份仅支持智能合并；未导入任何数据');
     }
-    final localCatalog = await findSlice(
-      LibraryCatalogSyncSlice.id,
-    )!.exportSlice(localDeviceId: '');
+    final localCatalog = await findSlice(LibraryCatalogSyncSlice.id)!.exportSlice(localDeviceId: '');
     try {
       final archive = await LegacyBackupMigration.convert(
         decoded,
         localCatalog: localCatalog.data,
-        localPrefs: ScopedPrefsStore(
-          _databases.userState,
-        ).exportPortableEntries(),
+        localPrefs: ScopedPrefsStore(_databases.userState).exportPortableEntries(),
         readCue: readLegacyCue,
         preferenceMigrations: legacyPreferenceMigrations,
       );
@@ -232,9 +214,7 @@ final class KonataBackupService {
         continue;
       }
 
-      final localPayload = await contributor.exportSlice(
-        localDeviceId: deviceId,
-      );
+      final localPayload = await contributor.exportSlice(localDeviceId: deviceId);
       final plan = _planForContributor(
         contributor: contributor,
         localPayload: localPayload,
@@ -280,9 +260,7 @@ final class KonataBackupService {
     KonataRestoreMode mode = KonataRestoreMode.smartMerge,
   }) async {
     final (archive, legacyVersion) = await _decodeForRestore(rawBytes, mode);
-    if (legacyVersion == 2 &&
-        selectedSliceIds != null &&
-        !selectedSliceIds.containsAll(archive.sliceIds)) {
+    if (legacyVersion == 2 && selectedSliceIds != null && !selectedSliceIds.containsAll(archive.sliceIds)) {
       throw const FormatException('旧版完整目录必须与备份中其余切片一次性恢复，避免部分导入后无法继续迁移');
     }
     final deviceId = _deviceStore.getOrCreateDeviceId();
@@ -293,8 +271,7 @@ final class KonataBackupService {
     final updatedSliceIds = <String>{};
 
     for (final contributor in _slices) {
-      if (selectedSliceIds != null &&
-          !selectedSliceIds.contains(contributor.sliceId)) {
+      if (selectedSliceIds != null && !selectedSliceIds.contains(contributor.sliceId)) {
         continue;
       }
       final remotePayload = archive.slices[contributor.sliceId];
@@ -302,9 +279,7 @@ final class KonataBackupService {
         continue;
       }
 
-      final localPayload = await contributor.exportSlice(
-        localDeviceId: deviceId,
-      );
+      final localPayload = await contributor.exportSlice(localDeviceId: deviceId);
       final plan = _planForContributor(
         contributor: contributor,
         localPayload: localPayload,
@@ -324,8 +299,7 @@ final class KonataBackupService {
       );
       outcomes.add(preview);
 
-      final shouldApply =
-          plan.hasChanges || mode == KonataRestoreMode.overwrite;
+      final shouldApply = plan.hasChanges || mode == KonataRestoreMode.overwrite;
       if (shouldApply) {
         updatedSliceIds.add(contributor.sliceId);
       }
@@ -349,11 +323,7 @@ final class KonataBackupService {
         item.apply(txCtx);
       }
       // 恢复成功元信息必须与选中切片进入同一持久提交。
-      _deviceStore.writeMeta(
-        SyncDeviceStore.metaKeyLocalBackupLastAtMs,
-        '$now',
-        updatedAtMs: now,
-      );
+      _deviceStore.writeMeta(SyncDeviceStore.metaKeyLocalBackupLastAtMs, '$now', updatedAtMs: now);
       _deviceStore.writeMeta(
         SyncDeviceStore.metaKeyLocalBackupLastSummary,
         result.toSummaryMessage(),
@@ -395,35 +365,22 @@ final class KonataBackupService {
         ? contributor.canReadVersion(remotePayload.schemaVersion)
         : remotePayload.schemaVersion == contributor.schemaVersion;
     if (!compatible) {
-      throw FormatException(
-        '备份切片 ${contributor.sliceId} 版本不兼容：${remotePayload.schemaVersion}',
-      );
+      throw FormatException('备份切片 ${contributor.sliceId} 版本不兼容：${remotePayload.schemaVersion}');
     }
     if (mode == KonataRestoreMode.smartMerge) {
       return contributor.planMerge(local: localPayload, remote: remotePayload);
     }
 
     if (contributor is PrefsSyncSlice) {
-      return contributor.planOverwrite(
-        local: localPayload,
-        remote: remotePayload,
-        localDeviceId: localDeviceId,
-      );
+      return contributor.planOverwrite(local: localPayload, remote: remotePayload, localDeviceId: localDeviceId);
     }
 
     if (contributor is LibraryCatalogSyncSlice) {
-      return contributor.planOverwrite(
-        local: localPayload,
-        remote: remotePayload,
-      );
+      return contributor.planOverwrite(local: localPayload, remote: remotePayload);
     }
 
     if (contributor is PlaybackHistorySyncSlice) {
-      return contributor.planMerge(
-        local: localPayload,
-        remote: remotePayload,
-        overwrite: true,
-      );
+      return contributor.planMerge(local: localPayload, remote: remotePayload, overwrite: true);
     }
 
     final emptyLocal = SyncSlicePayload(
@@ -443,11 +400,7 @@ final class KonataBackupService {
     required int Function()? nowMs,
   }) {
     final result = <SyncSliceContributor<Object?>>[
-      PrefsSyncSlice(
-        userStateDb: databases.userState,
-        scopedPrefs: scopedPrefs,
-        nowMs: nowMs,
-      ),
+      PrefsSyncSlice(userStateDb: databases.userState, scopedPrefs: scopedPrefs, nowMs: nowMs),
       // 断点解析依赖写入后的作品和物理版本，目录必须先于进度应用。
       LibraryCatalogSyncSlice(libraryDb: databases.library, nowMs: nowMs),
       PlaybackHistorySyncSlice(databases: databases, nowMs: nowMs),

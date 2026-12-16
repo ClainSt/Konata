@@ -18,10 +18,7 @@ final class UserStateDatabase {
       trackerSyncQueue = TrackerSyncQueueDao(engine);
 
   /// 打开物理文件型 `user_state.db`（默认分配 4 MiB 页缓存）。
-  factory UserStateDatabase.openFile(
-    String filePath, {
-    int cacheSizeKib = 4096,
-  }) {
+  factory UserStateDatabase.openFile(String filePath, {int cacheSizeKib = 4096}) {
     final engine = KonataSqliteEngine.openFile(
       filePath: filePath,
       databaseName: 'user_state',
@@ -61,8 +58,7 @@ final class UserStateDatabase {
   final TrackerSyncQueueDao trackerSyncQueue;
 
   /// 构造跨包只读播放进度查询端口适配器。
-  PlaybackReadPort createPlaybackReadPort() =>
-      StoragePlaybackReadAdapter(this);
+  PlaybackReadPort createPlaybackReadPort() => StoragePlaybackReadAdapter(this);
 
   /// 关闭数据库连接。
   Future<void> close() => engine.close();

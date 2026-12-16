@@ -17,11 +17,9 @@ final class _BangumiMemoEntry {
 /// Bangumi 官方在线 API 服务（官方地址优先 + 社区镜像自动回退；严格只拉取条目/单集/关联元数据，不请求角色与声优接口）。
 class BangumiService {
   /// 创建 Bangumi 在线服务实例。
-  BangumiService({
-    required KonataHttpClientPort httpClient,
-    DateTime Function()? nowProvider,
-  }) : _http = httpClient,
-       _now = nowProvider ?? DateTime.now;
+  BangumiService({required KonataHttpClientPort httpClient, DateTime Function()? nowProvider})
+    : _http = httpClient,
+      _now = nowProvider ?? DateTime.now;
   final DateTime Function() _now;
   static const _emptyLifetime = Duration(minutes: 1);
   static const _positiveLifetime = Duration(minutes: 30);
@@ -57,21 +55,15 @@ class BangumiService {
   }
 
   (Uri, Uri?) _endpoints(String subPath, [Map<String, String>? query]) {
-    final primaryBase = Uri.parse(
-      '${TmdbNetworkConfig.defaultBangumiApiBase}$subPath',
-    );
-    final primary = query == null
-        ? primaryBase
-        : primaryBase.replace(queryParameters: query);
+    final primaryBase = Uri.parse('${TmdbNetworkConfig.defaultBangumiApiBase}$subPath');
+    final primary = query == null ? primaryBase : primaryBase.replace(queryParameters: query);
 
     final backupRaw = _http.config.normalizedBangumiBackupApiBase;
     Uri? backup;
     if (backupRaw.isNotEmpty) {
       final parsed = Uri.tryParse('$backupRaw$subPath');
       if (parsed != null) {
-        backup = query == null
-            ? parsed
-            : parsed.replace(queryParameters: query);
+        backup = query == null ? parsed : parsed.replace(queryParameters: query);
       }
     }
     return (primary, backup);
@@ -196,29 +188,18 @@ class BangumiService {
     if (subjectId <= 0 || (limit != null && limit <= 0)) return const [];
     final prefix = 'episodes:$subjectId:${type ?? 'all'}:';
     final fullKey = '${prefix}full';
-    if (ScrapeMeter.current == null &&
-        priority == RequestPriority.interactive) {
+    if (ScrapeMeter.current == null && priority == RequestPriority.interactive) {
       // 手动取样不能把旧整季键误用为样本的存放位置。仍在请求中的整季可以安全截取。
-      _sharedMemo.removeWhere(
-        (key, entry) => key.startsWith(prefix) && entry.expiresAt != null,
-      );
+      _sharedMemo.removeWhere((key, entry) => key.startsWith(prefix) && entry.expiresAt != null);
     }
     final full = _memo[fullKey];
-    final key =
-        limit == null ||
-            (full != null && (full.expiresAt?.isAfter(_now()) ?? true))
+    final key = limit == null || (full != null && (full.expiresAt?.isAfter(_now()) ?? true))
         ? fullKey
         : '$prefix$limit';
     final raw = await _memoized(
       key,
       priority,
-      () => _loadEpisodes(
-        subjectId,
-        type,
-        key == fullKey ? null : limit,
-        priority,
-        prefix,
-      ),
+      () => _loadEpisodes(subjectId, type, key == fullKey ? null : limit, priority, prefix),
     );
     final episodes = raw as List<BangumiEpisodeEntry>;
     return List.of(limit == null ? episodes : episodes.take(limit));
@@ -239,9 +220,7 @@ class BangumiService {
     int? expected;
     for (var page = 0; page < maxPages; page++) {
       final offset = episodes.length;
-      final take = limit == null
-          ? pageSize
-          : (limit - offset).clamp(1, pageSize);
+      final take = limit == null ? pageSize : (limit - offset).clamp(1, pageSize);
       final query = <String, String>{
         'subject_id': subjectId.toString(),
         'limit': take.toString(),
@@ -262,8 +241,7 @@ class BangumiService {
       final body = readMetadataJson<Map<String, Object?>>(response, operation);
       final total = body['total'];
       final size = body['limit'];
-      if ((body.containsKey('offset') &&
-              (body['offset'] is! int || body['offset'] != offset)) ||
+      if ((body.containsKey('offset') && (body['offset'] is! int || body['offset'] != offset)) ||
           (size != null && (size is! int || size <= 0)) ||
           (body.containsKey('total') && (total is! int || total < 0)) ||
           (expected != null && total != expected)) {
@@ -318,9 +296,7 @@ class BangumiService {
     if (subjectId <= 0) return const [];
     final key = 'related:$subjectId';
     final raw = await _memoized(key, priority, () async {
-      final (primaryUri, backupUri) = _endpoints(
-        '/subjects/$subjectId/subjects',
-      );
+      final (primaryUri, backupUri) = _endpoints('/subjects/$subjectId/subjects');
       final response = await _http.getWithFallback(
         primaryUri,
         backupUri: backupUri,
@@ -353,15 +329,7 @@ class BangumiService {
     return raw is List<BangumiRelatedSubject> ? raw : const [];
   }
 
-  static const Set<String> _musicRelationLabels = <String>{
-    '片头曲',
-    '片尾曲',
-    '插入歌',
-    '原声集',
-    '角色歌',
-    '印象曲',
-    '广播剧',
-  };
+  static const Set<String> _musicRelationLabels = <String>{'片头曲', '片尾曲', '插入歌', '原声集', '角色歌', '印象曲', '广播剧'};
 
   /// 查询动画主条目关联的音乐条目曲目清单（复用已记忆化接口，限制最多 6 张碟以控流）。
   Future<List<BangumiMusicTrack>> getRelatedMusicTracks(
@@ -372,10 +340,7 @@ class BangumiService {
     if (animeSubjectId <= 0) return const [];
     final key = 'music_tracks:$animeSubjectId:$maxMusicSubjects';
     final raw = await _memoized(key, priority, () async {
-      final related = await getRelatedSubjects(
-        animeSubjectId,
-        priority: priority,
-      );
+      final related = await getRelatedSubjects(animeSubjectId, priority: priority);
       final musicSubjects = <BangumiRelatedSubject>[
         for (final r in related)
           if (_musicRelationLabels.contains(r.relation)) r,
@@ -384,12 +349,7 @@ class BangumiService {
       final limited = musicSubjects.take(maxMusicSubjects).toList();
       final tracks = <BangumiMusicTrack>[];
       for (final subj in limited) {
-        final eps = await getSubjectEpisodes(
-          subj.id,
-          type: null,
-          limit: 60,
-          priority: priority,
-        );
+        final eps = await getSubjectEpisodes(subj.id, type: null, limit: 60, priority: priority);
         for (final ep in eps) {
           final trackNo = (ep.sort ?? ep.ep)?.round();
           if (ep.name.isEmpty && ep.nameCn.isEmpty) continue;
@@ -412,10 +372,7 @@ class BangumiService {
   }
 
   /// 查询续集条目 ID 列表（用于分割放送识别，不查询任何角色或制作人员接口）。
-  Future<List<int>> getSequelSubjectIds(
-    int subjectId, {
-    RequestPriority priority = RequestPriority.background,
-  }) async {
+  Future<List<int>> getSequelSubjectIds(int subjectId, {RequestPriority priority = RequestPriority.background}) async {
     final related = await getRelatedSubjects(subjectId, priority: priority);
     return [
       for (final item in related)
@@ -424,8 +381,7 @@ class BangumiService {
   }
 
   /// 将 Bangumi 原始 JSON 对象解析为纯领域 `BangumiSubjectCandidate`。
-  static BangumiSubjectCandidate parseSubjectJson(Map<String, Object?> row) =>
-      _parseSubject(row);
+  static BangumiSubjectCandidate parseSubjectJson(Map<String, Object?> row) => _parseSubject(row);
 
   static BangumiSubjectCandidate _parseSubject(Map<String, Object?> row) {
     final id = (row['id'] as num?)?.toInt() ?? 0;
@@ -475,9 +431,7 @@ class BangumiService {
               addAlias(text);
             }
           }
-        } else if (key.contains('放送开始') ||
-            key.contains('上映年度') ||
-            key.contains('发售日')) {
+        } else if (key.contains('放送开始') || key.contains('上映年度') || key.contains('发售日')) {
           year ??= _parseYear(value);
           airDate ??= _parseFullDate(value);
         }
@@ -485,17 +439,11 @@ class BangumiService {
     }
 
     if (!isSpecialFormat) {
-      final ovaWord = RegExp(
-        r'(?<![a-z0-9])(?:ova|oad)(?![a-z0-9])',
-        caseSensitive: false,
-      );
-      isSpecialFormat =
-          ovaWord.hasMatch(title) || aliases.any(ovaWord.hasMatch);
+      final ovaWord = RegExp(r'(?<![a-z0-9])(?:ova|oad)(?![a-z0-9])', caseSensitive: false);
+      isSpecialFormat = ovaWord.hasMatch(title) || aliases.any(ovaWord.hasMatch);
     }
 
-    final eps =
-        (row['total_episodes'] as num?)?.toInt() ??
-        (row['eps'] as num?)?.toInt();
+    final eps = (row['total_episodes'] as num?)?.toInt() ?? (row['eps'] as num?)?.toInt();
     double? score;
     final rating = row['rating'];
     if (rating is Map) {
@@ -534,9 +482,7 @@ class BangumiService {
 
   static String? _parseFullDate(Object? raw) {
     if (raw == null) return null;
-    final m = RegExp(
-      r'((?:19|20)\d{2})\D+(\d{1,2})\D+(\d{1,2})',
-    ).firstMatch(raw.toString());
+    final m = RegExp(r'((?:19|20)\d{2})\D+(\d{1,2})\D+(\d{1,2})').firstMatch(raw.toString());
     if (m == null) return null;
     final y = m.group(1)!;
     final mo = m.group(2)!.padLeft(2, '0');
@@ -550,10 +496,7 @@ class BangumiService {
     return m == null ? null : int.tryParse(m.group(0)!);
   }
 
-  static BangumiSubjectCandidate _readSubject(
-    Map<String, Object?> row,
-    String operation,
-  ) {
+  static BangumiSubjectCandidate _readSubject(Map<String, Object?> row, String operation) {
     metadataId(row['id'], operation);
     try {
       return _parseSubject(row);
@@ -567,11 +510,7 @@ class BangumiService {
     return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
   }
 
-  Future<Object?> _memoized(
-    String key,
-    RequestPriority priority,
-    Future<Object?> Function() load,
-  ) {
+  Future<Object?> _memoized(String key, RequestPriority priority, Future<Object?> Function() load) {
     final scan = ScrapeMeter.current;
     final memo = _memo;
     final shared = identical(memo, _sharedMemo);
@@ -579,9 +518,7 @@ class BangumiService {
     final cached = memo.remove(key);
     // 同一轮任务只请求一次。前台点击重新读取，后台短时复用已确认的空结果。
     if (cached != null &&
-        (cached.expiresAt == null ||
-            (priority == RequestPriority.background &&
-                cached.expiresAt!.isAfter(_now())))) {
+        (cached.expiresAt == null || (priority == RequestPriority.background && cached.expiresAt!.isAfter(_now())))) {
       scan?.cache(true);
       memo[key] = cached;
       return cached.result;
@@ -593,11 +530,8 @@ class BangumiService {
       try {
         final result = await Future.sync(load);
         if (shared) {
-          final empty =
-              result == null || (result is List<Object?> && result.isEmpty);
-          entry.expiresAt = _now().add(
-            empty ? _emptyLifetime : _positiveLifetime,
-          );
+          final empty = result == null || (result is List<Object?> && result.isEmpty);
+          entry.expiresAt = _now().add(empty ? _emptyLifetime : _positiveLifetime);
         }
         return result;
       } catch (_) {

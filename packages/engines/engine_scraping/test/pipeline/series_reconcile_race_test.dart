@@ -14,9 +14,7 @@ final class _DelayedRelations implements BangumiService {
   }) async {
     if (subjectId != 13) return [];
     await beforeReturn();
-    return const [
-      BangumiRelatedSubject(id: 14, relation: '续集', name: '另一部', nameCn: '另一部'),
-    ];
+    return const [BangumiRelatedSubject(id: 14, relation: '续集', name: '另一部', nameCn: '另一部')];
   }
 
   @override
@@ -24,33 +22,12 @@ final class _DelayedRelations implements BangumiService {
 }
 
 void main() {
-  for (final action in [
-    '正常',
-    '取消',
-    '写入中取消',
-    '手动修改',
-    '移除',
-    '重命名系列',
-    '新成员加入',
-    '第二个成员写失败',
-  ]) {
+  for (final action in ['正常', '取消', '写入中取消', '手动修改', '移除', '重命名系列', '新成员加入', '第二个成员写失败']) {
     test('系列归组获取远端关联期间$action，不能留下部分修改', () async {
       final db = openTestScrapeDatabase();
       final repo = db.repository;
-      const first = Work(
-        id: 'a',
-        title: '原作',
-        bangumiId: 13,
-        year: 2018,
-        scrapeStatus: ScrapeStatus.matched,
-      );
-      const second = Work(
-        id: 'b',
-        title: '另一部',
-        bangumiId: 14,
-        year: 2021,
-        scrapeStatus: ScrapeStatus.matched,
-      );
+      const first = Work(id: 'a', title: '原作', bangumiId: 13, year: 2018, scrapeStatus: ScrapeStatus.matched);
+      const second = Work(id: 'b', title: '另一部', bangumiId: 14, year: 2021, scrapeStatus: ScrapeStatus.matched);
       await repo.upsertWork(first);
       await repo.upsertWork(second);
       final existing = SeriesGroup(
@@ -72,24 +49,11 @@ void main() {
           case '移除':
             await repo.deleteWork('b');
           case '手动修改':
-            await repo.upsertWork(
-              second.copyWith(
-                title: '已手动修改',
-                seriesLocked: true,
-                metadataLocked: true,
-              ),
-            );
+            await repo.upsertWork(second.copyWith(title: '已手动修改', seriesLocked: true, metadataLocked: true));
           case '重命名系列':
             await repo.upsertSeriesGroup(existing.copyWith(title: '手动更新'));
           case '新成员加入':
-            await repo.upsertWork(
-              const Work(
-                id: 'c',
-                title: '新增',
-                seriesId: 'old',
-                seriesLocked: true,
-              ),
-            );
+            await repo.upsertWork(const Work(id: 'c', title: '新增', seriesId: 'old', seriesLocked: true));
           case '第二个成员写失败':
             db.bundle.library.engine.execute(
               "CREATE TEMP TRIGGER fail_second BEFORE UPDATE OF series_id ON works "
@@ -103,17 +67,10 @@ void main() {
         isCancelled: () =>
             cancelled ||
             (action == '写入中取消' &&
-                db.bundle.library.engine
-                    .select(
-                      'SELECT id FROM works WHERE series_id IS NOT NULL LIMIT 1',
-                    )
-                    .isNotEmpty),
+                db.bundle.library.engine.select('SELECT id FROM works WHERE series_id IS NOT NULL LIMIT 1').isNotEmpty),
       );
       if (action == '第二个成员写失败') {
-        await expectLater(
-          running,
-          throwsA(predicate<Object>((e) => e.toString().contains('第二个成员写失败'))),
-        );
+        await expectLater(running, throwsA(predicate<Object>((e) => e.toString().contains('第二个成员写失败'))));
       } else {
         expect(await running, action == '正常');
       }
@@ -128,10 +85,7 @@ void main() {
       } else {
         if (hasExisting) {
           expect(groups.single.id, existing.id);
-          expect(
-            groups.single.title,
-            action == '重命名系列' ? '手动更新' : existing.title,
-          );
+          expect(groups.single.title, action == '重命名系列' ? '手动更新' : existing.title);
           expect(groups.single.rootFolderHint, existing.rootFolderHint);
           if (action == '新成员加入') {
             expect((await repo.findWorkById('c'))?.seriesId, 'old');

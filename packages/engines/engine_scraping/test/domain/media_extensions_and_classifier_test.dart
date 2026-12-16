@@ -14,10 +14,7 @@ class _InMemoryGateway implements MediaSourceGateway {
   }
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) async => null;
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) async => null;
 
   @override
   Future<String?> testConnection() async => null;
@@ -77,57 +74,25 @@ void main() {
         '.mka',
       ];
       for (final ext in expectedAudios) {
-        expect(
-          KonataMediaExtensions.playableAudio.contains(ext),
-          isTrue,
-          reason: ext,
-        );
-        expect(
-          KonataMediaExtensions.scannableAudio.contains(ext),
-          isTrue,
-          reason: ext,
-        );
-        expect(
-          KonataMediaExtensions.externalAudio.contains(ext),
-          isTrue,
-          reason: ext,
-        );
+        expect(KonataMediaExtensions.playableAudio.contains(ext), isTrue, reason: ext);
+        expect(KonataMediaExtensions.scannableAudio.contains(ext), isTrue, reason: ext);
+        expect(KonataMediaExtensions.externalAudio.contains(ext), isTrue, reason: ext);
       }
       expect(KonataMediaExtensions.scannableAudio.contains('.cue'), isTrue);
 
-      const expectedSubtitles = [
-        '.ass',
-        '.ssa',
-        '.srt',
-        '.vtt',
-        '.sup',
-        '.idx',
-        '.sub',
-      ];
+      const expectedSubtitles = ['.ass', '.ssa', '.srt', '.vtt', '.sup', '.idx', '.sub'];
       for (final ext in expectedSubtitles) {
         expect(KonataMediaExtensions.subtitle.contains(ext), isTrue, reason: ext);
         expect(SubtitleMatcher.isSubtitleFile('ep01$ext'), isTrue);
       }
 
       // 验证各模块全部直接复用权威集合引用
-      expect(
-        identical(
-          SubtitleMatcher.supportedExtensions,
-          KonataMediaExtensions.subtitle,
-        ),
-        isTrue,
-      );
+      expect(identical(SubtitleMatcher.supportedExtensions, KonataMediaExtensions.subtitle), isTrue);
     });
 
     test('ScrapeDirectoryScanner 正确扫描新增老番容器、无损音频与 VobSub 字幕', () async {
       final gw = _InMemoryGateway({
-        '': const [
-          RemoteEntry(
-            name: 'ClassicShow',
-            relativePath: 'ClassicShow',
-            isDirectory: true,
-          ),
-        ],
+        '': const [RemoteEntry(name: 'ClassicShow', relativePath: 'ClassicShow', isDirectory: true)],
         'ClassicShow': const [
           RemoteEntry(
             name: 'Classic 01 [LDRip][720x480].vob',
@@ -139,126 +104,44 @@ void main() {
             relativePath: 'ClassicShow/Classic 02 [HDTV].mpg',
             isDirectory: false,
           ),
-          RemoteEntry(
-            name: 'Classic 03.mov',
-            relativePath: 'ClassicShow/Classic 03.mov',
-            isDirectory: false,
-          ),
-          RemoteEntry(
-            name: 'Classic 01.idx',
-            relativePath: 'ClassicShow/Classic 01.idx',
-            isDirectory: false,
-          ),
-          RemoteEntry(
-            name: 'Classic 01.sub',
-            relativePath: 'ClassicShow/Classic 01.sub',
-            isDirectory: false,
-          ),
-          RemoteEntry(
-            name: 'CDs',
-            relativePath: 'ClassicShow/CDs',
-            isDirectory: true,
-          ),
+          RemoteEntry(name: 'Classic 03.mov', relativePath: 'ClassicShow/Classic 03.mov', isDirectory: false),
+          RemoteEntry(name: 'Classic 01.idx', relativePath: 'ClassicShow/Classic 01.idx', isDirectory: false),
+          RemoteEntry(name: 'Classic 01.sub', relativePath: 'ClassicShow/Classic 01.sub', isDirectory: false),
+          RemoteEntry(name: 'CDs', relativePath: 'ClassicShow/CDs', isDirectory: true),
         ],
         'ClassicShow/CDs': const [
-          RemoteEntry(
-            name: '01 Theme.wv',
-            relativePath: 'ClassicShow/CDs/01 Theme.wv',
-            isDirectory: false,
-          ),
-          RemoteEntry(
-            name: '02 HiRes.dsf',
-            relativePath: 'ClassicShow/CDs/02 HiRes.dsf',
-            isDirectory: false,
-          ),
-          RemoteEntry(
-            name: '03 Studio.dff',
-            relativePath: 'ClassicShow/CDs/03 Studio.dff',
-            isDirectory: false,
-          ),
-          RemoteEntry(
-            name: '04 Master.aiff',
-            relativePath: 'ClassicShow/CDs/04 Master.aiff',
-            isDirectory: false,
-          ),
+          RemoteEntry(name: '01 Theme.wv', relativePath: 'ClassicShow/CDs/01 Theme.wv', isDirectory: false),
+          RemoteEntry(name: '02 HiRes.dsf', relativePath: 'ClassicShow/CDs/02 HiRes.dsf', isDirectory: false),
+          RemoteEntry(name: '03 Studio.dff', relativePath: 'ClassicShow/CDs/03 Studio.dff', isDirectory: false),
+          RemoteEntry(name: '04 Master.aiff', relativePath: 'ClassicShow/CDs/04 Master.aiff', isDirectory: false),
         ],
       });
 
       final res = await const ScrapeDirectoryScanner().scan(gw);
-      final videos = res.files
-          .where((f) => f.assetKind == AssetKind.video)
-          .map((f) => f.fileName)
-          .toList();
-      final audios = res.files
-          .where((f) => f.assetKind == AssetKind.cdAlbum)
-          .map((f) => f.fileName)
-          .toList();
-      expect(
-        videos,
-        containsAll([
-          'Classic 01 [LDRip][720x480].vob',
-          'Classic 02 [HDTV].mpg',
-          'Classic 03.mov',
-        ]),
-      );
-      expect(
-        audios,
-        containsAll([
-          '01 Theme.wv',
-          '02 HiRes.dsf',
-          '03 Studio.dff',
-          '04 Master.aiff',
-        ]),
-      );
+      final videos = res.files.where((f) => f.assetKind == AssetKind.video).map((f) => f.fileName).toList();
+      final audios = res.files.where((f) => f.assetKind == AssetKind.cdAlbum).map((f) => f.fileName).toList();
+      expect(videos, containsAll(['Classic 01 [LDRip][720x480].vob', 'Classic 02 [HDTV].mpg', 'Classic 03.mov']));
+      expect(audios, containsAll(['01 Theme.wv', '02 HiRes.dsf', '03 Studio.dff', '04 Master.aiff']));
       final vobFile = res.files.firstWhere((f) => f.fileName.endsWith('.vob'));
-      expect(
-        vobFile.externalSubtitles,
-        containsAll(['ClassicShow/Classic 01.idx', 'ClassicShow/Classic 01.sub']),
-      );
+      expect(vobFile.externalSubtitles, containsAll(['ClassicShow/Classic 01.idx', 'ClassicShow/Classic 01.sub']));
     });
 
-
     test('CloudMediaFileClassifier 正确剥离 ldrip/hdtv/main12/alac/truehd/dtshd/yuv444p10 技术标签并识别新扩展名', () {
-      const sample1 =
-          '[Group] Neon Classic - 07 [LDRip 720x480 AC3].vob';
-      const sample2 =
-          '[Group] Modern Show - 12 [HDTV Main12 yuv444p10 ALAC].m4v';
-      const sample3 =
-          '[Group] Cinema Movie [2160p TrueHD DTSHD].mpg';
-      expect(
-        CloudMediaFileClassifier.stripTechnicalNoise(sample1),
-        equals('[Group] Neon Classic - 07.vob'),
-      );
-      expect(
-        CloudMediaFileClassifier.episodeNumberFromName(sample1),
-        equals(7),
-      );
-      expect(
-        CloudMediaFileClassifier.stripTechnicalNoise(sample2),
-        equals('[Group] Modern Show - 12.m4v'),
-      );
-      expect(
-        CloudMediaFileClassifier.episodeNumberFromName(sample2),
-        equals(12),
-      );
-      expect(
-        CloudMediaFileClassifier.stripTechnicalNoise(sample3),
-        equals('[Group] Cinema Movie.mpg'),
-      );
+      const sample1 = '[Group] Neon Classic - 07 [LDRip 720x480 AC3].vob';
+      const sample2 = '[Group] Modern Show - 12 [HDTV Main12 yuv444p10 ALAC].m4v';
+      const sample3 = '[Group] Cinema Movie [2160p TrueHD DTSHD].mpg';
+      expect(CloudMediaFileClassifier.stripTechnicalNoise(sample1), equals('[Group] Neon Classic - 07.vob'));
+      expect(CloudMediaFileClassifier.episodeNumberFromName(sample1), equals(7));
+      expect(CloudMediaFileClassifier.stripTechnicalNoise(sample2), equals('[Group] Modern Show - 12.m4v'));
+      expect(CloudMediaFileClassifier.episodeNumberFromName(sample2), equals(12));
+      expect(CloudMediaFileClassifier.stripTechnicalNoise(sample3), equals('[Group] Cinema Movie.mpg'));
       expect(
         KonataMediaExtensions.sourceTags,
         containsAll(['bdrip', 'dvdrip', 'ldrip', 'tvrip', 'hdtv', 'webrip', 'web-dl']),
       );
+      expect(MediaTechParser.parse('[Group] Classic Show 01 [LDRip][720x480].ogm').mediaSourceTag, equals('LDRip'));
       expect(
-        MediaTechParser.parse(
-          '[Group] Classic Show 01 [LDRip][720x480].ogm',
-        ).mediaSourceTag,
-        equals('LDRip'),
-      );
-      expect(
-        PersonalFilenameParser.stripUnbracketedTechTokens(
-          'Classic Show 01 LDRip 720p x264',
-        ).toLowerCase(),
+        PersonalFilenameParser.stripUnbracketedTechTokens('Classic Show 01 LDRip 720p x264').toLowerCase(),
         isNot(contains('ldrip')),
       );
       expect(KonataMediaExtensions.isVideoFile('Disc1.iso'), isTrue);

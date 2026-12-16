@@ -19,20 +19,10 @@ void main() {
     harness = await DetailTestHarness.create();
     final repository = harness.repository;
     await repository.upsertMediaSource(
-      const MediaSource(
-        id: 'fixture',
-        kind: MediaSourceKind.local,
-        label: '隔离夹具',
-        location: 'D:/AuditOnly',
-      ),
+      const MediaSource(id: 'fixture', kind: MediaSourceKind.local, label: '隔离夹具', location: 'D:/AuditOnly'),
     );
     await repository.upsertSeriesGroup(
-      SeriesGroup(
-        id: 'fixture-series',
-        title: '隔离系列',
-        createdAt: DateTime.utc(2025),
-        updatedAt: DateTime.utc(2025),
-      ),
+      SeriesGroup(id: 'fixture-series', title: '隔离系列', createdAt: DateTime.utc(2025), updatedAt: DateTime.utc(2025)),
     );
     for (final id in [sourceWork, targetWork]) {
       final season = id == sourceWork ? 1 : 2;
@@ -82,15 +72,10 @@ void main() {
     controller = harness.createController(const WorkId.trusted(sourceWork));
   });
 
-  Future<void> moveToTarget(List<String> ids) =>
-      controller.updateSupplementaryScopes([
-        for (final id in ids)
-          SupplementaryScopeEdit(
-            variantId: id,
-            scope: SupplementaryAssetScope.workExclusive,
-            targetWorkId: targetWork,
-          ),
-      ]);
+  Future<void> moveToTarget(List<String> ids) => controller.updateSupplementaryScopes([
+    for (final id in ids)
+      SupplementaryScopeEdit(variantId: id, scope: SupplementaryAssetScope.workExclusive, targetWorkId: targetWork),
+  ]);
 
   Future<String> expectGroupedAtTarget({String overview = '特典简介'}) async {
     final repository = harness.repository;
@@ -108,14 +93,8 @@ void main() {
     }
 
     final episodes = await repository.getEpisodesByWork(targetWork);
-    expect(
-      episodes.map((episode) => episode.id),
-      unorderedEquals(['unrelated-sp', movedEpisodeId]),
-    );
-    expect(
-      episodes.singleWhere((episode) => episode.id == movedEpisodeId).overview,
-      overview,
-    );
+    expect(episodes.map((episode) => episode.id), unorderedEquals(['unrelated-sp', movedEpisodeId]));
+    expect(episodes.singleWhere((episode) => episode.id == movedEpisodeId).overview, overview);
     expect(await repository.getEpisodesByWork(sourceWork), isEmpty);
     expect(await repository.getVariantsByWork(sourceWork), isEmpty);
     return movedEpisodeId!;
@@ -128,23 +107,11 @@ void main() {
 
     await controller.updateSupplementaryScopes([
       for (final id in [firstVariant, secondVariant])
-        SupplementaryScopeEdit(
-          variantId: id,
-          scope: SupplementaryAssetScope.seriesShared,
-          targetWorkId: sourceWork,
-        ),
+        SupplementaryScopeEdit(variantId: id, scope: SupplementaryAssetScope.seriesShared, targetWorkId: sourceWork),
     ]);
-    final sharedVariants = controller.bundle!.variantsForEpisode(
-      movedEpisodeId,
-    );
-    expect(
-      sharedVariants.map((variant) => variant.id),
-      unorderedEquals([firstVariant, secondVariant]),
-    );
-    expect(
-      sharedVariants.map((variant) => variant.workId),
-      everyElement(targetWork),
-    );
+    final sharedVariants = controller.bundle!.variantsForEpisode(movedEpisodeId);
+    expect(sharedVariants.map((variant) => variant.id), unorderedEquals([firstVariant, secondVariant]));
+    expect(sharedVariants.map((variant) => variant.workId), everyElement(targetWork));
   });
 
   test('分两次移入的版本复用由原分集生成的目标分集', () async {
@@ -152,14 +119,9 @@ void main() {
     final kept = await harness.repository.getVariantsByWork(sourceWork);
     expect(kept.single.id, secondVariant);
     expect(kept.single.episodeId, sourceEpisode);
-    expect(
-      (await harness.repository.getEpisodesByWork(sourceWork)).single.id,
-      sourceEpisode,
-    );
+    expect((await harness.repository.getEpisodesByWork(sourceWork)).single.id, sourceEpisode);
     final repository = harness.repository;
-    final moved = (await repository.getVariantsByWork(
-      targetWork,
-    )).singleWhere((variant) => variant.id == firstVariant);
+    final moved = (await repository.getVariantsByWork(targetWork)).singleWhere((variant) => variant.id == firstVariant);
     final movedEpisode = (await repository.getEpisodesByWork(
       targetWork,
     )).singleWhere((episode) => episode.id == moved.episodeId);
@@ -176,28 +138,16 @@ BEGIN SELECT RAISE(ABORT, 'audit second scope edit'); END;
 """);
     await expectLater(
       moveToTarget([firstVariant, secondVariant]),
-      throwsA(
-        predicate<Object>(
-          (error) => error.toString().contains('audit second scope edit'),
-        ),
-      ),
+      throwsA(predicate<Object>((error) => error.toString().contains('audit second scope edit'))),
     );
     final source = await harness.repository.getVariantsByWork(sourceWork);
-    expect(
-      source.map((variant) => variant.id),
-      unorderedEquals([firstVariant, secondVariant]),
-    );
-    expect(
-      source.map((variant) => variant.episodeId),
-      everyElement(sourceEpisode),
-    );
+    expect(source.map((variant) => variant.id), unorderedEquals([firstVariant, secondVariant]));
+    expect(source.map((variant) => variant.episodeId), everyElement(sourceEpisode));
     expect(source.map((variant) => variant.scopeLocked), everyElement(isFalse));
     final target = await harness.repository.getEpisodesByWork(targetWork);
     expect(target.single.id, 'unrelated-sp');
 
-    harness.databases.library.engine.execute(
-      'DROP TRIGGER fail_second_scope_edit;',
-    );
+    harness.databases.library.engine.execute('DROP TRIGGER fail_second_scope_edit;');
     await moveToTarget([firstVariant, secondVariant]);
     await expectGroupedAtTarget();
   });

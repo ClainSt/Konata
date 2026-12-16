@@ -35,8 +35,7 @@ class DirectoryScanSnapshotNode {
       relativePath: json['relativePath'] as String? ?? '',
       cacheValidator: json['cacheValidator'] as String?,
       childDirs: List<String>.unmodifiable(childDirs),
-      hasNonSupplementarySubdir:
-          json['hasNonSupplementarySubdir'] as bool? ?? false,
+      hasNonSupplementarySubdir: json['hasNonSupplementarySubdir'] as bool? ?? false,
       fileEntries: List<RemoteEntry>.unmodifiable(entries),
       nfoText: json['nfoText'] as String?,
       localCoverPath: json['localCoverPath'] as String?,
@@ -72,24 +71,19 @@ class DirectoryScanSnapshotNode {
     if (cacheValidator != null) 'cacheValidator': cacheValidator,
     'childDirs': childDirs,
     'hasNonSupplementarySubdir': hasNonSupplementarySubdir,
-    'fileEntries': <Map<String, Object?>>[
-      for (final entry in fileEntries) _remoteEntryToJson(entry),
-    ],
+    'fileEntries': <Map<String, Object?>>[for (final entry in fileEntries) _remoteEntryToJson(entry)],
     if (nfoText != null) 'nfoText': nfoText,
     if (localCoverPath != null) 'localCoverPath': localCoverPath,
   };
 
-  static Map<String, Object?> _remoteEntryToJson(RemoteEntry entry) =>
-      <String, Object?>{
-        'n': entry.name,
-        'p': entry.relativePath,
-        if (entry.size > 0) 's': entry.size,
-        if (entry.modifiedAt != null)
-          'm': entry.modifiedAt!.toUtc().microsecondsSinceEpoch,
-        if (entry.etag != null && entry.etag!.isNotEmpty) 'e': entry.etag,
-        if (entry.remoteFileId != null && entry.remoteFileId!.isNotEmpty)
-          'i': entry.remoteFileId,
-      };
+  static Map<String, Object?> _remoteEntryToJson(RemoteEntry entry) => <String, Object?>{
+    'n': entry.name,
+    'p': entry.relativePath,
+    if (entry.size > 0) 's': entry.size,
+    if (entry.modifiedAt != null) 'm': entry.modifiedAt!.toUtc().microsecondsSinceEpoch,
+    if (entry.etag != null && entry.etag!.isNotEmpty) 'e': entry.etag,
+    if (entry.remoteFileId != null && entry.remoteFileId!.isNotEmpty) 'i': entry.remoteFileId,
+  };
 
   static RemoteEntry _remoteEntryFromJson(Map<String, Object?> json) {
     final micros = json['m'];
@@ -98,13 +92,9 @@ class DirectoryScanSnapshotNode {
       relativePath: json['p'] as String? ?? '',
       isDirectory: false,
       size: (json['s'] as num?)?.toInt() ?? 0,
-      modifiedAt: micros is num
-          ? DateTime.fromMicrosecondsSinceEpoch(micros.toInt(), isUtc: true)
-          : null,
+      modifiedAt: micros is num ? DateTime.fromMicrosecondsSinceEpoch(micros.toInt(), isUtc: true) : null,
       etag: json['e'] as String?,
-      remoteFileId: json['i'] is String && (json['i'] as String).isNotEmpty
-          ? json['i'] as String
-          : null,
+      remoteFileId: json['i'] is String && (json['i'] as String).isNotEmpty ? json['i'] as String : null,
     );
   }
 }
@@ -152,9 +142,7 @@ class DirectoryScanSnapshot {
     final sourceId = json['sourceId'] as String? ?? '';
     final startedAtMicros = json['startedAtMicros'];
     final lastFullScanAtMicros = json['lastFullScanAtMicros'];
-    if (startedAtMicros is! int ||
-        lastFullScanAtMicros is! int ||
-        lastFullScanAtMicros > startedAtMicros) {
+    if (startedAtMicros is! int || lastFullScanAtMicros is! int || lastFullScanAtMicros > startedAtMicros) {
       return null;
     }
 
@@ -200,14 +188,8 @@ class DirectoryScanSnapshot {
       sourceId: sourceId,
       scanRoots: List<String>.unmodifiable(roots),
       detectLocalCovers: json['detectLocalCovers'] as bool? ?? false,
-      startedAt: DateTime.fromMicrosecondsSinceEpoch(
-        startedAtMicros,
-        isUtc: true,
-      ),
-      lastFullScanAt: DateTime.fromMicrosecondsSinceEpoch(
-        lastFullScanAtMicros,
-        isUtc: true,
-      ),
+      startedAt: DateTime.fromMicrosecondsSinceEpoch(startedAtMicros, isUtc: true),
+      lastFullScanAt: DateTime.fromMicrosecondsSinceEpoch(lastFullScanAtMicros, isUtc: true),
       isComplete: json['isComplete'] as bool? ?? false,
       nodes: Map<String, DirectoryScanSnapshotNode>.unmodifiable(nodes),
       pendingQueue: List<String>.unmodifiable(pendingQueue),
@@ -248,8 +230,7 @@ class DirectoryScanSnapshot {
   static bool isStaticSupplementaryChildDir(
     String childName, {
     required bool parentIsStaticSupplementary,
-    bool Function(String) isSupplementary =
-        SourcePathRules.isSupplementarySegment,
+    bool Function(String) isSupplementary = SourcePathRules.isSupplementarySegment,
   }) {
     if (parentIsStaticSupplementary) return true;
     final trimmed = childName.trim();
@@ -263,10 +244,7 @@ class DirectoryScanSnapshot {
   }
 
   /// 校验快照是否仍处于有效期内。
-  bool isFresh({
-    required DateTime now,
-    Duration maxAge = defaultSnapshotMaxAge,
-  }) {
+  bool isFresh({required DateTime now, Duration maxAge = defaultSnapshotMaxAge}) {
     final age = now.difference(lastFullScanAt);
     return !age.isNegative && age <= maxAge;
   }
@@ -373,9 +351,7 @@ class DirectoryScanSnapshot {
     'startedAtMicros': startedAt.microsecondsSinceEpoch,
     'lastFullScanAtMicros': lastFullScanAt.microsecondsSinceEpoch,
     'isComplete': isComplete,
-    'nodes': <String, Object?>{
-      for (final entry in nodes.entries) entry.key: entry.value.toJson(),
-    },
+    'nodes': <String, Object?>{for (final entry in nodes.entries) entry.key: entry.value.toJson()},
     if (pendingQueue.isNotEmpty) 'pendingQueue': pendingQueue,
     if (pendingValidators.isNotEmpty) 'pendingValidators': pendingValidators,
   };

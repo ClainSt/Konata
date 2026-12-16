@@ -38,13 +38,8 @@ void main() {
       addTearDown(h.dispose);
       expect(h.preferencesStore.read().fontInAssEndpoint, endpoint);
       expect(h.preferencesStore.read().enableCloudSubset, isFalse);
-      h.preferencesStore.updateCloudSubsetSettings(
-        endpointUrl: custom.fontInAssEndpoint,
-      );
-      expect(
-        h.preferencesStore.read().fontInAssEndpoint,
-        custom.fontInAssEndpoint,
-      );
+      h.preferencesStore.updateCloudSubsetSettings(endpointUrl: custom.fontInAssEndpoint);
+      expect(h.preferencesStore.read().fontInAssEndpoint, custom.fontInAssEndpoint);
       expect(h.preferencesStore.read().authorizedCloudSubsetOrigins, isEmpty);
     });
     test('自动画中画默认开启且可持久关闭，旧载荷安全兼容', () async {
@@ -65,27 +60,15 @@ void main() {
       final h = await VideoTestHarness.create();
       addTearDown(h.dispose);
       final store = h.preferencesStore;
-      store.setAudioOutputRoute(
-        AudioOutputRouteMode.androidBitPerfectUsb,
-        platform: KonataPlatform.androidPhone,
-      );
-      store.setAudioOutputRoute(
-        AudioOutputRouteMode.exclusiveAudioOutput,
-        platform: KonataPlatform.windows,
-      );
+      store.setAudioOutputRoute(AudioOutputRouteMode.androidBitPerfectUsb, platform: KonataPlatform.androidPhone);
+      store.setAudioOutputRoute(AudioOutputRouteMode.exclusiveAudioOutput, platform: KonataPlatform.windows);
       expect(store.read().qualityConfig.exclusiveAudioOutput, isTrue);
       expect(store.read().bitstreamPassthrough, isFalse);
       expect(store.read().androidBitPerfectUsb, isTrue);
-      store.setAudioOutputRoute(
-        AudioOutputRouteMode.bitstreamPassthrough,
-        platform: KonataPlatform.windows,
-      );
+      store.setAudioOutputRoute(AudioOutputRouteMode.bitstreamPassthrough, platform: KonataPlatform.windows);
       expect(store.read().qualityConfig.exclusiveAudioOutput, isFalse);
       expect(store.read().bitstreamPassthrough, isTrue);
-      store.setAudioOutputRoute(
-        AudioOutputRouteMode.sharedResampled,
-        platform: KonataPlatform.windows,
-      );
+      store.setAudioOutputRoute(AudioOutputRouteMode.sharedResampled, platform: KonataPlatform.windows);
       expect(store.read().bitstreamPassthrough, isFalse);
       expect(store.read().androidBitPerfectUsb, isTrue);
       final restored = VideoPlaybackPreferences.fromJson({
@@ -100,9 +83,7 @@ void main() {
       addTearDown(harness.dispose);
 
       final events = <PrefsSliceChangedEvent>[];
-      final eventSub = harness.domainEventBus
-          .on<PrefsSliceChangedEvent>()
-          .listen(events.add);
+      final eventSub = harness.domainEventBus.on<PrefsSliceChangedEvent>().listen(events.add);
       addTearDown(eventSub.cancel);
 
       final initial = harness.preferencesStore.read();
@@ -112,9 +93,7 @@ void main() {
       expect(initial.autoSkipChapters, isFalse);
 
       final streamEmissions = <VideoPlaybackPreferences>[];
-      final streamSub = harness.preferencesStore.watch().listen(
-        streamEmissions.add,
-      );
+      final streamSub = harness.preferencesStore.watch().listen(streamEmissions.add);
       addTearDown(streamSub.cancel);
 
       harness.preferencesStore.update(
@@ -126,9 +105,7 @@ void main() {
           autoSkipChapters: true,
           enableCloudSubset: true,
           fontInAssEndpoint: 'https://subset.example.com/api',
-          authorizedCloudSubsetOrigins: const <String>[
-            'https://subset.example.com',
-          ],
+          authorizedCloudSubsetOrigins: const <String>['https://subset.example.com'],
           qualityConfig: cur.qualityConfig.copyWith(
             preset: VideoQualityPreset.standard,
             outputPipelineMode: VideoOutputPipelineMode.layered10Bit,
@@ -149,15 +126,10 @@ void main() {
       expect(reloaded.enableCloudSubset, isTrue);
       expect(reloaded.fontInAssEndpoint, 'https://subset.example.com/api');
       expect(reloaded.qualityConfig.preset, VideoQualityPreset.standard);
-      expect(
-        reloaded.qualityConfig.outputPipelineMode,
-        VideoOutputPipelineMode.layered10Bit,
-      );
+      expect(reloaded.qualityConfig.outputPipelineMode, VideoOutputPipelineMode.layered10Bit);
       expect(reloaded.qualityConfig.hardwareDecode, isFalse);
       expect(reloaded.qualityConfig.debandEnabled, isTrue);
-      expect(reloaded.qualityConfig.activeShaderPaths, <String>[
-        'anime4k.glsl',
-      ]);
+      expect(reloaded.qualityConfig.activeShaderPaths, <String>['anime4k.glsl']);
 
       expect(streamEmissions, isNotEmpty);
       expect(events, hasLength(1));
@@ -186,10 +158,7 @@ void main() {
         {'isPlaying': 'yes'},
         {'updatedAtMs': 'now'},
       ]) {
-        expect(
-          PipPlaybackRecoverySnapshot.tryFromJson({...valid, ...bad}),
-          isNull,
-        );
+        expect(PipPlaybackRecoverySnapshot.tryFromJson({...valid, ...bad}), isNull);
       }
     });
     test('磁盘关闭重开仍保留本机快照，错配物理版本被拒绝', () async {
@@ -213,20 +182,10 @@ void main() {
       try {
         first.library.works.upsert(const WorkRecord(id: work, title: '恢复测试'));
         first.library.episodes.upsert(
-          const EpisodeRecord(
-            id: episode,
-            workId: work,
-            seasonNumber: 1,
-            episodeNumber: 1,
-          ),
+          const EpisodeRecord(id: episode, workId: work, seasonNumber: 1, episodeNumber: 1),
         );
         first.library.episodes.upsert(
-          const EpisodeRecord(
-            id: otherEpisode,
-            workId: work,
-            seasonNumber: 1,
-            episodeNumber: 2,
-          ),
+          const EpisodeRecord(id: otherEpisode, workId: work, seasonNumber: 1, episodeNumber: 2),
         );
         first.library.mediaSources.upsert(
           MediaSourceRecord(
@@ -249,17 +208,13 @@ void main() {
             fileSize: 1,
           ),
         );
-        await ScopedPrefsPipRecoveryStore(
-          ScopedPrefsStore(first.userState),
-        ).saveSnapshot(snapshot);
+        await ScopedPrefsPipRecoveryStore(ScopedPrefsStore(first.userState)).saveSnapshot(snapshot);
       } finally {
         await first.close();
       }
       final reopened = await KonataDatabaseBundle.openFromStorageRoot(root);
       try {
-        final store = ScopedPrefsPipRecoveryStore(
-          ScopedPrefsStore(reopened.userState),
-        );
+        final store = ScopedPrefsPipRecoveryStore(ScopedPrefsStore(reopened.userState));
         final recovered = await store.readFreshSnapshot();
         expect(recovered?.toJson(), snapshot.toJson());
         expect(recovered!.matchesLibrary(reopened), isTrue);
@@ -296,16 +251,12 @@ void main() {
       );
       await harness.pipStore.saveSnapshot(snap);
 
-      final fresh = await harness.pipStore.readFreshSnapshot(
-        now: now.add(const Duration(hours: 2)),
-      );
+      final fresh = await harness.pipStore.readFreshSnapshot(now: now.add(const Duration(hours: 2)));
       expect(fresh, isNotNull);
       expect(fresh!.positionSeconds, 425);
       expect(fresh.isPlaying, isTrue);
 
-      final expired = await harness.pipStore.readFreshSnapshot(
-        now: now.add(const Duration(hours: 7)),
-      );
+      final expired = await harness.pipStore.readFreshSnapshot(now: now.add(const Duration(hours: 7)));
       expect(expired, isNull);
     });
   });
@@ -315,50 +266,29 @@ void main() {
       final harness = await VideoTestHarness.create();
       addTearDown(harness.dispose);
 
-      final res = await harness.shaderService
-          .importShaderFiles(<ShaderImportSource>[
-            ShaderImportSource(
-              name: 'test_upscale.glsl',
-              bytes: Uint8List.fromList('//!HOOK LUMA'.codeUnits),
-            ),
-            ShaderImportSource(
-              name: 'malicious.txt',
-              bytes: Uint8List.fromList('ignored'.codeUnits),
-            ),
-          ]);
+      final res = await harness.shaderService.importShaderFiles(<ShaderImportSource>[
+        ShaderImportSource(name: 'test_upscale.glsl', bytes: Uint8List.fromList('//!HOOK LUMA'.codeUnits)),
+        ShaderImportSource(name: 'malicious.txt', bytes: Uint8List.fromList('ignored'.codeUnits)),
+      ]);
       expect(res.imported, hasLength(1));
       expect(res.skippedUnsupported, 1);
       expect(harness.shaderService.state.files, hasLength(1));
 
       final importedPath = res.imported.single.path;
       harness.preferencesStore.toggleShaderPath(importedPath, true);
-      expect(
-        harness.preferencesStore.read().qualityConfig.activeShaderPaths,
-        contains(importedPath),
-      );
+      expect(harness.preferencesStore.read().qualityConfig.activeShaderPaths, contains(importedPath));
 
-      final deleted = await harness.shaderService.deleteShaderFile(
-        importedPath,
-      );
+      final deleted = await harness.shaderService.deleteShaderFile(importedPath);
       expect(deleted, isTrue);
       expect(harness.shaderService.state.files, isEmpty);
-      expect(
-        harness.preferencesStore.read().qualityConfig.activeShaderPaths,
-        isNot(contains(importedPath)),
-      );
+      expect(harness.preferencesStore.read().qualityConfig.activeShaderPaths, isNot(contains(importedPath)));
     });
   });
 
   group('ThumbnailBucketCache 时间桶量化与邻近兜底', () {
     test('区分本地与远程分桶步长并按容量上限淘汰旧缓存', () {
-      expect(
-        ThumbnailBucketCache.quantizeBucketSeconds(12.4, isRemote: false),
-        closeTo(12.0, 1e-6),
-      );
-      expect(
-        ThumbnailBucketCache.quantizeBucketSeconds(12.4, isRemote: true),
-        closeTo(10.0, 1e-6),
-      );
+      expect(ThumbnailBucketCache.quantizeBucketSeconds(12.4, isRemote: false), closeTo(12.0, 1e-6));
+      expect(ThumbnailBucketCache.quantizeBucketSeconds(12.4, isRemote: true), closeTo(10.0, 1e-6));
 
       final cache = ThumbnailBucketCache(capacity: 2);
       cache.put(5.0, Uint8List.fromList(<int>[1, 2]));
@@ -379,10 +309,7 @@ void main() {
       final playbackSection = featurePlayerVideoManifest.settingsSections[0];
       expect(playbackSection.id, 'playback_settings');
       expect(playbackSection.isSupportedOn(KonataPlatform.windows), isTrue);
-      expect(
-        playbackSection.isSupportedOn(KonataPlatform.androidPhone),
-        isTrue,
-      );
+      expect(playbackSection.isSupportedOn(KonataPlatform.androidPhone), isTrue);
 
       final extSection = featurePlayerVideoManifest.settingsSections[1];
       expect(extSection.id, 'external_tools');

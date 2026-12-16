@@ -1,8 +1,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart'
-    show debugDefaultTargetPlatformOverride;
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,24 +15,17 @@ import 'detail_visual_parity_audit.dart';
 
 /// Windows 测试进程仅模拟平板宿主和逻辑视口，不冒充 Android 平板真机。
 void registerTabletDetailVisualSimulation() {
-  for (final (label, size) in [
-    ('landscape', const Size(1280, 800)),
-    ('portrait', const Size(768, 1024)),
-  ]) {
+  for (final (label, size) in [('landscape', const Size(1280, 800)), ('portrait', const Size(768, 1024))]) {
     testWidgets('平板 $label 同素材逻辑视口截图模拟', (tester) async {
       expect(Platform.isWindows, isTrue);
       const fixture = String.fromEnvironment('KONATA_PLAYBACK_FIXTURE');
-      const captureScript = String.fromEnvironment(
-        'KONATA_PLAYBACK_CAPTURE_SCRIPT',
-      );
+      const captureScript = String.fromEnvironment('KONATA_PLAYBACK_CAPTURE_SCRIPT');
       expect(fixture, isNotEmpty);
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final root = await File(
-        Platform.resolvedExecutable,
-      ).parent.createTemp('konata-tablet-visual-sim-');
+      final root = await File(Platform.resolvedExecutable).parent.createTemp('konata-tablet-visual-sim-');
       KonataBootstrapContext? bootstrap;
       final repaintKey = GlobalKey();
       final previousPlatform = debugDefaultTargetPlatformOverride;
@@ -56,17 +48,10 @@ void registerTabletDetailVisualSimulation() {
         await tester.pumpWidget(
           RepaintBoundary(
             key: repaintKey,
-            child: KonataBootstrapApp(
-              bootstrap: boot,
-              platformLabel: 'Android',
-            ),
+            child: KonataBootstrapApp(bootstrap: boot, platformLabel: 'Android'),
           ),
         );
-        for (
-          var i = 0;
-          i < 50 && find.byType(KonataAdaptiveShell).evaluate().isEmpty;
-          i++
-        ) {
+        for (var i = 0; i < 50 && find.byType(KonataAdaptiveShell).evaluate().isEmpty; i++) {
           await tester.pump(const Duration(milliseconds: 100));
           await Future<void>.delayed(const Duration(milliseconds: 100));
         }
@@ -78,29 +63,17 @@ void registerTabletDetailVisualSimulation() {
         final container = ProviderScope.containerOf(tester.element(shell));
         Future<void> capture(String stage) async {
           await tester.pump(const Duration(milliseconds: 450));
-          final boundary =
-              repaintKey.currentContext!.findRenderObject()!
-                  as RenderRepaintBoundary;
+          final boundary = repaintKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
           expect(boundary.size, size);
           final image = await boundary.toImage(pixelRatio: 1);
           try {
-            expect(
-              (image.width, image.height),
-              (size.width.toInt(), size.height.toInt()),
-            );
-            final bytes = (await image.toByteData(
-              format: ui.ImageByteFormat.png,
-            ))!;
+            expect((image.width, image.height), (size.width.toInt(), size.height.toInt()));
+            final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
             if (captureScript.isNotEmpty) {
               final output = File(captureScript).parent;
               final file = File('${output.path}/tablet-$label-$stage.png');
               expect(file.existsSync(), isFalse);
-              await file.writeAsBytes(
-                bytes.buffer.asUint8List(
-                  bytes.offsetInBytes,
-                  bytes.lengthInBytes,
-                ),
-              );
+              await file.writeAsBytes(bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes));
             }
           } finally {
             image.dispose();

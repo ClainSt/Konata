@@ -81,13 +81,7 @@ void main() {
     final result = client.post(uri, headers: headers, body: payload);
     headers['X-Mode'] = 'changed';
     payload[0] = 50;
-    expect(jsonDecode(data(await result)), [
-      'POST',
-      '/lookup',
-      'initial',
-      null,
-      '1',
-    ]);
+    expect(jsonDecode(data(await result)), ['POST', '/lookup', 'initial', null, '1']);
   });
 
   test('不同客户端即使共用一个调度器也不共用响应', () async {
@@ -108,30 +102,10 @@ void main() {
   test('同一个合并键在不同域桶和不同结果类型中独立执行', () async {
     final scheduler = PriorityHttpScheduler();
     final results = await Future.wait<Object>([
-      scheduler.schedule<String>(
-        bg,
-        () async => 'a',
-        dedupeKey: 'lookup',
-        bucketKey: 'tmdb',
-      ),
-      scheduler.schedule<String>(
-        bg,
-        () async => 'b',
-        dedupeKey: 'lookup',
-        bucketKey: 'bangumi',
-      ),
-      scheduler.schedule<int>(
-        bg,
-        () async => 3,
-        dedupeKey: 'lookup',
-        bucketKey: 'tmdb',
-      ),
-      scheduler.schedule<String>(
-        bg,
-        () async => 'd',
-        dedupeKey: 'lookup',
-        bucketKey: ' TMDB ',
-      ),
+      scheduler.schedule<String>(bg, () async => 'a', dedupeKey: 'lookup', bucketKey: 'tmdb'),
+      scheduler.schedule<String>(bg, () async => 'b', dedupeKey: 'lookup', bucketKey: 'bangumi'),
+      scheduler.schedule<int>(bg, () async => 3, dedupeKey: 'lookup', bucketKey: 'tmdb'),
+      scheduler.schedule<String>(bg, () async => 'd', dedupeKey: 'lookup', bucketKey: ' TMDB '),
     ]);
     expect(results, ['a', 'b', 3, 'a']);
   });
@@ -156,26 +130,15 @@ void main() {
         started.complete();
         await release.future;
         watch.start();
-        throw const RateLimitedHttpException(
-          Duration(milliseconds: 250),
-          'HTTP 429',
-        );
+        throw const RateLimitedHttpException(Duration(milliseconds: 250), 'HTTP 429');
       }
       return 'ok';
     }, bucketKey: 'tmdb');
     await started.future;
-    final second = scheduler.schedule(
-      bg,
-      () async => watch.elapsedMilliseconds,
-      bucketKey: 'tmdb',
-    );
+    final second = scheduler.schedule(bg, () async => watch.elapsedMilliseconds, bucketKey: 'tmdb');
     await Future<void>.delayed(Duration.zero);
     release.complete();
-    final third = await scheduler.schedule(
-      bg,
-      () async => 'unblocked',
-      bucketKey: 'bangumi',
-    );
+    final third = await scheduler.schedule(bg, () async => 'unblocked', bucketKey: 'bangumi');
     expect(third, 'unblocked');
     final delay = await second;
     expect(await first, 'ok');
@@ -208,10 +171,7 @@ void main() {
       switch (action) {
         case '切换代理':
           transport.updateConfig(
-            const KonataNetworkConfig(
-              proxyMode: ProxyMode.custom,
-              proxyUrl: 'http://127.0.0.1:9000',
-            ),
+            const KonataNetworkConfig(proxyMode: ProxyMode.custom, proxyUrl: 'http://127.0.0.1:9000'),
           );
         case '释放连接':
           transport.close();
@@ -220,9 +180,7 @@ void main() {
       }
       final done = expectLater(
         pending,
-        action == '重复加载同一设置'
-            ? completes
-            : throwsA(isA<http.RequestAbortedException>()),
+        action == '重复加载同一设置' ? completes : throwsA(isA<http.RequestAbortedException>()),
       );
       hold.complete();
       await gate;
@@ -230,10 +188,7 @@ void main() {
       if (action != '释放连接') {
         await transport.get(uri.resolve('/new'));
       }
-      expect(called, [
-        if (action == '重复加载同一设置') '/old',
-        if (action != '释放连接') '/new',
-      ]);
+      expect(called, [if (action == '重复加载同一设置') '/old', if (action != '释放连接') '/new']);
     });
   }
 
@@ -258,23 +213,15 @@ void main() {
       addTearDown(transport.close);
       final pending = transport.getWithFallback(
         uri,
-        backupUri: mode == '服务错误'
-            ? Uri.https('old-backup.invalid', '/lookup')
-            : null,
+        backupUri: mode == '服务错误' ? Uri.https('old-backup.invalid', '/lookup') : null,
       );
       await started.future;
       transport.updateConfig(const KonataNetworkConfig(credential: 'another'));
-      final done = expectLater(
-        pending,
-        throwsA(isA<http.RequestAbortedException>()),
-      );
+      final done = expectLater(pending, throwsA(isA<http.RequestAbortedException>()));
       release.complete();
       await done;
       expect(called, ['local.invalid']);
-      expect(
-        transport.cooldownRegistry.isCoolingDown(uri.host, DateTime.now()),
-        isFalse,
-      );
+      expect(transport.cooldownRegistry.isCoolingDown(uri.host, DateTime.now()), isFalse);
     });
   }
 
@@ -314,11 +261,7 @@ void main() {
       }),
     );
     addTearDown(transport.close);
-    final pending = transport.sendWithFallback(
-      method: 'PATCH',
-      primaryUri: uri,
-      body: '{}',
-    );
+    final pending = transport.sendWithFallback(method: 'PATCH', primaryUri: uri, body: '{}');
     await sent.future;
     transport.updateConfig(const KonataNetworkConfig(credential: 'another'));
     ack.complete();

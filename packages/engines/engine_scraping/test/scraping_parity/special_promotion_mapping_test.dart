@@ -2,16 +2,9 @@ import 'package:engine_scraping/engine_scraping.dart';
 import 'package:test/test.dart';
 
 void main() {
-  const episode = <String, dynamic>{
-    'name': 'OVA story',
-    'episode_number': 1,
-  };
+  const episode = <String, dynamic>{'name': 'OVA story', 'episode_number': 1};
 
-  Map<String, Object?> asset(String name) => {
-    'name': name,
-    'relative_path': 'Bonus/$name',
-    'category': 'extra',
-  };
+  Map<String, Object?> asset(String name) => {'name': name, 'relative_path': 'Bonus/$name', 'category': 'extra'};
 
   for (final name in [
     '[LoliHouse] Sasaki to Miyano - OVA CM [BDRip 1080p HEVC-10bit FLAC].mkv',
@@ -22,15 +15,11 @@ void main() {
   ]) {
     test('宣传片 CM/PV 不得误消费 OVA 正片故事条目: $name', () {
       final file = asset(name);
+      expect(CloudMediaAssetPresentation.mapSpecialEpisodes(assets: [file], specials: [episode]), isEmpty);
       expect(
-        CloudMediaAssetPresentation.mapSpecialEpisodes(
-          assets: [file],
-          specials: [episode],
-        ),
-        isEmpty,
-      );
-      expect(
-        CloudMediaAssetPresentation.specialEpisode(file, {'0': [episode]}),
+        CloudMediaAssetPresentation.specialEpisode(file, {
+          '0': [episode],
+        }),
         isNull,
       );
     });
@@ -40,10 +29,7 @@ void main() {
     test('常规 OVA/OAD 特典正常映射到 Season 0 对应集条目: $name', () {
       final file = asset(name);
       expect(
-        CloudMediaAssetPresentation.mapSpecialEpisodes(
-          assets: [file],
-          specials: [episode],
-        )[file['relative_path']],
+        CloudMediaAssetPresentation.mapSpecialEpisodes(assets: [file], specials: [episode])[file['relative_path']],
         episode,
       );
     });
@@ -69,11 +55,7 @@ void main() {
       fileSize: 100,
       assetKind: AssetKind.video,
     );
-    const s0Ep = TmdbEpisodeDetail(
-      seasonNumber: 0,
-      episodeNumber: 1,
-      title: 'OVA story',
-    );
+    const s0Ep = TmdbEpisodeDetail(seasonNumber: 0, episodeNumber: 1, title: 'OVA story');
     final mapped = mapSpecialEpisodes(
       work: work,
       extraVariants: const [extraOva, extraCm],

@@ -6,10 +6,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 /// 点击「去配置」将通过 `AppNavigator` 直接跳转宿主设置中的网络代理与 API 页。
 class TmdbScrapeGuardBanner extends StatelessWidget {
   /// 创建 TMDB 未配置提示条。
-  const TmdbScrapeGuardBanner({
-    super.key,
-    required this.onConfigureTap,
-  });
+  const TmdbScrapeGuardBanner({super.key, required this.onConfigureTap});
 
   /// 引导前往设置配置凭据的回调。
   final VoidCallback onConfigureTap;
@@ -17,10 +14,7 @@ class TmdbScrapeGuardBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final tintBg = Color.alphaBlend(
-      p.warning.withValues(alpha: p.isDark ? 0.14 : 0.09),
-      p.surface,
-    );
+    final tintBg = Color.alphaBlend(p.warning.withValues(alpha: p.isDark ? 0.14 : 0.09), p.surface);
     final tintBorder = p.warning.withValues(alpha: p.isDark ? 0.36 : 0.32);
 
     return KonataSurfaceCard(
@@ -42,11 +36,7 @@ class TmdbScrapeGuardBanner extends StatelessWidget {
                 border: Border.all(color: p.warningBadge.border),
               ),
               alignment: Alignment.center,
-              child: Icon(
-                Icons.key_off_rounded,
-                size: 17,
-                color: p.warningBadge.fg,
-              ),
+              child: Icon(Icons.key_off_rounded, size: 17, color: p.warningBadge.fg),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -54,21 +44,11 @@ class TmdbScrapeGuardBanner extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    '尚未配置 TMDB API 凭证',
-                    style: KonataTheme.cardTitleStyle(
-                      p,
-                      fontSize: KonataTheme.fontSizeBody,
-                    ),
-                  ),
+                  Text('尚未配置 TMDB API 凭证', style: KonataTheme.cardTitleStyle(p, fontSize: KonataTheme.fontSizeBody)),
                   const SizedBox(height: 3),
                   Text(
                     '未填写 TMDB v3 Key 或 v4 Token 时将回退 Bangumi / Fanart 与本地封面建卡，可能影响官方季集简介与剧照完整度。',
-                    style: KonataTheme.captionStyle(
-                      p,
-                      fontSize: KonataTheme.fontSizeCaption,
-                      height: 1.45,
-                    ),
+                    style: KonataTheme.captionStyle(p, fontSize: KonataTheme.fontSizeCaption, height: 1.45),
                   ),
                 ],
               ),
@@ -103,11 +83,7 @@ Future<bool> confirmScrapeWithoutTmdbIfNeeded(
         width: 440,
         title: 'TMDB API 未配置',
         actions: [
-          KonataPillButton.secondary(
-            label: '关闭',
-            compact: true,
-            onPressed: () => Navigator.of(dialogCtx).pop('close'),
-          ),
+          KonataPillButton.secondary(label: '关闭', compact: true, onPressed: () => Navigator.of(dialogCtx).pop('close')),
           if (allowBangumiFallback)
             KonataPillButton.secondary(
               label: '仅用 Bangumi 扫描',
@@ -127,11 +103,7 @@ Future<bool> confirmScrapeWithoutTmdbIfNeeded(
                     '您可以前往「设置 -> 刮削与网络」配置密钥，或直接继续仅用 Bangumi / Fanart.tv 与本地封面建卡。'
               : '尚未配置 TMDB API 密钥（API Key 或 Read Access Token），'
                     '无法请求 TMDB 检索剧照、条目简介与分集信息。请前往「设置 -> 刮削与网络」完成配置。',
-          style: TextStyle(
-            color: p.textSecondary,
-            fontSize: KonataTheme.fontSizeBody,
-            height: 1.55,
-          ),
+          style: TextStyle(color: p.textSecondary, fontSize: KonataTheme.fontSizeBody, height: 1.55),
         ),
       );
     },

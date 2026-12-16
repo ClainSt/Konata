@@ -7,129 +7,96 @@ import 'package:test/test.dart';
 /// - 档位 3（复杂不规范目录名 + 内部视频文件名一致）：要求 >= 97.0% 精准命中。
 void main() {
   group('档位 1：显式 Bangumi ID 与 TMDB ID 直连 100% 精准命中', () {
-    test(
-      '目录携带 {bgm-N} / [bgmid=N] 时直接按 ID 拉取 Bangumi 并经离线映射零检索直绑 TMDB',
-      () async {
-        final bgmService = _FakeBangumiService(
-          byId: const {
-            404427: BangumiSubjectCandidate(
-              id: 404427,
-              name: 'アイカツ! 10th STORY ～未来へのSTARWAY～',
-              nameCn: '偶像活动! 10th STORY ～通往未来的STARWAY～',
-              year: 2023,
-              airDate: '2023-01-20',
-              totalEpisodes: 3,
-              platform: '剧场版',
-            ),
-            23685: BangumiSubjectCandidate(
-              id: 23685,
-              name: 'アクセル・ワールド',
-              nameCn: '加速世界',
-              year: 2012,
-              airDate: '2012-04-07',
-              totalEpisodes: 24,
-              platform: 'TV',
-            ),
-          },
-        );
-        final tmdbService = _FakeTmdbService(
-          details: const {
-            'movie:1066946': TmdbWorkDetail(
-              tmdbId: 1066946,
-              mediaType: TmdbMediaType.movie,
-              title: '偶像活动！10th STORY ～通往未来的STARWAY～',
-              originalTitle: 'アイカツ! 10th STORY ～未来へのSTARWAY～',
-              year: 2023,
-              voteCount: 18,
-              genreIds: [16, 10402],
-            ),
-            'tv:43167': TmdbWorkDetail(
-              tmdbId: 43167,
-              mediaType: TmdbMediaType.tv,
-              title: '加速世界',
-              originalTitle: 'アクセル・ワールド',
-              year: 2012,
-              voteCount: 164,
-              genreIds: [16, 10759],
-              seasons: [
-                TmdbSeasonSummary(
-                  seasonNumber: 1,
-                  name: '加速世界',
-                  episodeCount: 24,
-                  airDate: '2012-04-07',
-                ),
-              ],
-            ),
-          },
-        );
-        final index = BangumiTmdbIndex.fromBytes(
-          BangumiTmdbIndex.encode(const [
-            BangumiTmdbRecord(
-              bangumiId: 404427,
-              type: TmdbMediaType.movie,
-              tmdbId: 1066946,
-              season: null,
-            ),
-            BangumiTmdbRecord(
-              bangumiId: 23685,
-              type: TmdbMediaType.tv,
-              tmdbId: 43167,
-              season: 1,
-              tvdbId: 257516,
-            ),
-          ], snapshotDateYyyymmdd: 20261121),
-        );
-        final fetcher = ScrapeCandidateFetcher(
-          tmdbService,
-          bangumiService: bgmService,
-        );
-        final resolver = ScrapeMatchResolver(
-          fetcher: fetcher,
-          mappingIndex: index,
-        );
+    test('目录携带 {bgm-N} / [bgmid=N] 时直接按 ID 拉取 Bangumi 并经离线映射零检索直绑 TMDB', () async {
+      final bgmService = _FakeBangumiService(
+        byId: const {
+          404427: BangumiSubjectCandidate(
+            id: 404427,
+            name: 'アイカツ! 10th STORY ～未来へのSTARWAY～',
+            nameCn: '偶像活动! 10th STORY ～通往未来的STARWAY～',
+            year: 2023,
+            airDate: '2023-01-20',
+            totalEpisodes: 3,
+            platform: '剧场版',
+          ),
+          23685: BangumiSubjectCandidate(
+            id: 23685,
+            name: 'アクセル・ワールド',
+            nameCn: '加速世界',
+            year: 2012,
+            airDate: '2012-04-07',
+            totalEpisodes: 24,
+            platform: 'TV',
+          ),
+        },
+      );
+      final tmdbService = _FakeTmdbService(
+        details: const {
+          'movie:1066946': TmdbWorkDetail(
+            tmdbId: 1066946,
+            mediaType: TmdbMediaType.movie,
+            title: '偶像活动！10th STORY ～通往未来的STARWAY～',
+            originalTitle: 'アイカツ! 10th STORY ～未来へのSTARWAY～',
+            year: 2023,
+            voteCount: 18,
+            genreIds: [16, 10402],
+          ),
+          'tv:43167': TmdbWorkDetail(
+            tmdbId: 43167,
+            mediaType: TmdbMediaType.tv,
+            title: '加速世界',
+            originalTitle: 'アクセル・ワールド',
+            year: 2012,
+            voteCount: 164,
+            genreIds: [16, 10759],
+            seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '加速世界', episodeCount: 24, airDate: '2012-04-07')],
+          ),
+        },
+      );
+      final index = BangumiTmdbIndex.fromBytes(
+        BangumiTmdbIndex.encode(const [
+          BangumiTmdbRecord(bangumiId: 404427, type: TmdbMediaType.movie, tmdbId: 1066946, season: null),
+          BangumiTmdbRecord(bangumiId: 23685, type: TmdbMediaType.tv, tmdbId: 43167, season: 1, tvdbId: 257516),
+        ], snapshotDateYyyymmdd: 20261121),
+      );
+      final fetcher = ScrapeCandidateFetcher(tmdbService, bangumiService: bgmService);
+      final resolver = ScrapeMatchResolver(fetcher: fetcher, mappingIndex: index);
 
-        final movieFolder = _buildGroupedFolder(
-          folderPath: '动画/偶像活动 10th STORY {bgm-404427}',
-          fileNames: const [
-            '[FLsnow][Aikatsu_10th][01].mkv',
-            '[FLsnow][Aikatsu_10th][02].mkv',
-            '[FLsnow][Aikatsu_10th][03].mkv',
-          ],
-        );
-        expect(movieFolder.explicitBangumiId, 404427);
-        final movieRes = await resolver.resolve(movieFolder);
-        expect(bgmService.searchCalls, 0);
-        expect(movieRes.decision.level, MatchLevel.autoBind);
-        expect(movieRes.decision.best?.detail.mediaType, TmdbMediaType.movie);
-        expect(movieRes.decision.best?.detail.tmdbId, 1066946);
-        expect(movieRes.decision.bestBangumi?.subject.id, 404427);
+      final movieFolder = _buildGroupedFolder(
+        folderPath: '动画/偶像活动 10th STORY {bgm-404427}',
+        fileNames: const [
+          '[FLsnow][Aikatsu_10th][01].mkv',
+          '[FLsnow][Aikatsu_10th][02].mkv',
+          '[FLsnow][Aikatsu_10th][03].mkv',
+        ],
+      );
+      expect(movieFolder.explicitBangumiId, 404427);
+      final movieRes = await resolver.resolve(movieFolder);
+      expect(bgmService.searchCalls, 0);
+      expect(movieRes.decision.level, MatchLevel.autoBind);
+      expect(movieRes.decision.best?.detail.mediaType, TmdbMediaType.movie);
+      expect(movieRes.decision.best?.detail.tmdbId, 1066946);
+      expect(movieRes.decision.bestBangumi?.subject.id, 404427);
 
-        final tvFolder = _buildGroupedFolder(
-          folderPath: '动画/加速世界 [bgmid=23685]',
-          fileNames: [
-            for (var i = 1; i <= 24; i++)
-              '[VCB-Studio] Accel World [${'$i'.padLeft(2, '0')}].mkv',
-          ],
-        );
-        expect(tvFolder.explicitBangumiId, 23685);
-        final tvRes = await resolver.resolve(tvFolder);
-        expect(bgmService.searchCalls, 0);
-        expect(tvRes.decision.level, MatchLevel.autoBind);
-        expect(tvRes.decision.best?.detail.tmdbId, 43167);
-        expect(tvRes.decision.matchedSeason, 1);
+      final tvFolder = _buildGroupedFolder(
+        folderPath: '动画/加速世界 [bgmid=23685]',
+        fileNames: [for (var i = 1; i <= 24; i++) '[VCB-Studio] Accel World [${'$i'.padLeft(2, '0')}].mkv'],
+      );
+      expect(tvFolder.explicitBangumiId, 23685);
+      final tvRes = await resolver.resolve(tvFolder);
+      expect(bgmService.searchCalls, 0);
+      expect(tvRes.decision.level, MatchLevel.autoBind);
+      expect(tvRes.decision.best?.detail.tmdbId, 43167);
+      expect(tvRes.decision.matchedSeason, 1);
 
-        // 盲测模式屏蔽显式 Bangumi ID，确保不泄露标签。
-        expect(tvFolder.withoutExplicitTmdb().explicitBangumiId, isNull);
-      },
-    );
+      // 盲测模式屏蔽显式 Bangumi ID，确保不泄露标签。
+      expect(tvFolder.withoutExplicitTmdb().explicitBangumiId, isNull);
+    });
 
     test('显式 {tmdb-N} 配合 Bangumi 联合定季准确命中多季续作与 Season 0 特别篇', () {
       final natsumeS6 = _buildGroupedFolder(
         folderPath: '动画/夏目友人帐 陆 (2017) {tmdb-69500}',
-        fileNames: [
-          for (var i = 1; i <= 11; i++)
-            '[VCB-Studio] Natsume Yuujinchou Roku [${'$i'.padLeft(2, '0')}].mkv',
-        ],
+        fileNames: [for (var i = 1; i <= 11; i++) '[VCB-Studio] Natsume Yuujinchou Roku [${'$i'.padLeft(2, '0')}].mkv'],
       );
       final natsumeDecision = evaluateMatch(
         natsumeS6,
@@ -143,18 +110,8 @@ void main() {
             voteCount: 300,
             genreIds: [16, 18],
             seasons: [
-              TmdbSeasonSummary(
-                seasonNumber: 1,
-                name: '第 1 季',
-                episodeCount: 13,
-                airDate: '2008-07-08',
-              ),
-              TmdbSeasonSummary(
-                seasonNumber: 6,
-                name: '夏目友人帐 陆',
-                episodeCount: 11,
-                airDate: '2017-04-12',
-              ),
+              TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 13, airDate: '2008-07-08'),
+              TmdbSeasonSummary(seasonNumber: 6, name: '夏目友人帐 陆', episodeCount: 11, airDate: '2017-04-12'),
             ],
           ),
         ],
@@ -194,18 +151,8 @@ void main() {
             voteCount: 2000,
             genreIds: [16, 10759],
             seasons: [
-              TmdbSeasonSummary(
-                seasonNumber: 0,
-                name: '特别篇',
-                episodeCount: 8,
-                airDate: '2015-06-17',
-              ),
-              TmdbSeasonSummary(
-                seasonNumber: 1,
-                name: '第 1 季',
-                episodeCount: 24,
-                airDate: '2014-10-05',
-              ),
+              TmdbSeasonSummary(seasonNumber: 0, name: '特别篇', episodeCount: 8, airDate: '2015-06-17'),
+              TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 24, airDate: '2014-10-05'),
             ],
           ),
         ],
@@ -244,8 +191,7 @@ void main() {
       final specs = <_MessyCaseSpec>[
         _MessyCaseSpec(
           label: '葬送的芙莉莲 (VCB 罗马音)',
-          filePattern: (i) =>
-              '[VCB-Studio] Sousou no Frieren [${'$i'.padLeft(2, '0')}][Ma10p_1080p].mkv',
+          filePattern: (i) => '[VCB-Studio] Sousou no Frieren [${'$i'.padLeft(2, '0')}][Ma10p_1080p].mkv',
           episodeCount: 28,
           tmdb: const TmdbWorkDetail(
             tmdbId: 209867,
@@ -256,14 +202,7 @@ void main() {
             year: 2023,
             voteCount: 900,
             genreIds: [16, 18],
-            seasons: [
-              TmdbSeasonSummary(
-                seasonNumber: 1,
-                name: '第 1 季',
-                episodeCount: 28,
-                airDate: '2023-09-29',
-              ),
-            ],
+            seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 28, airDate: '2023-09-29')],
           ),
           bangumi: const BangumiSubjectCandidate(
             id: 400602,
@@ -277,8 +216,7 @@ void main() {
         ),
         _MessyCaseSpec(
           label: '孤独摇滚！ (LoliHouse 英文)',
-          filePattern: (i) =>
-              '[LoliHouse] Bocchi the Rock! - ${'$i'.padLeft(2, '0')} [WebRip 1080p].mkv',
+          filePattern: (i) => '[LoliHouse] Bocchi the Rock! - ${'$i'.padLeft(2, '0')} [WebRip 1080p].mkv',
           episodeCount: 12,
           tmdb: const TmdbWorkDetail(
             tmdbId: 154524,
@@ -289,14 +227,7 @@ void main() {
             year: 2022,
             voteCount: 520,
             genreIds: [16, 35],
-            seasons: [
-              TmdbSeasonSummary(
-                seasonNumber: 1,
-                name: '第 1 季',
-                episodeCount: 12,
-                airDate: '2022-10-09',
-              ),
-            ],
+            seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 12, airDate: '2022-10-09')],
           ),
           bangumi: const BangumiSubjectCandidate(
             id: 328609,
@@ -310,8 +241,7 @@ void main() {
         ),
         _MessyCaseSpec(
           label: '轻音少女 短片名 K-ON! (<10字符)',
-          filePattern: (i) =>
-              '[VCB-Studio] K-ON! [${'$i'.padLeft(2, '0')}][Ma10p_1080p].mkv',
+          filePattern: (i) => '[VCB-Studio] K-ON! [${'$i'.padLeft(2, '0')}][Ma10p_1080p].mkv',
           episodeCount: 13,
           tmdb: const TmdbWorkDetail(
             tmdbId: 30991,
@@ -322,14 +252,7 @@ void main() {
             year: 2009,
             voteCount: 410,
             genreIds: [16, 35],
-            seasons: [
-              TmdbSeasonSummary(
-                seasonNumber: 1,
-                name: '第 1 季',
-                episodeCount: 13,
-                airDate: '2009-04-03',
-              ),
-            ],
+            seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 13, airDate: '2009-04-03')],
           ),
           bangumi: const BangumiSubjectCandidate(
             id: 1424,
@@ -343,8 +266,7 @@ void main() {
         ),
         _MessyCaseSpec(
           label: '紫罗兰永恒花园 (中文全方括号字幕组)',
-          filePattern: (i) =>
-              '【悠哈璃羽字幕社】[紫罗兰永恒花园][${'$i'.padLeft(2, '0')}][1080p].mkv',
+          filePattern: (i) => '【悠哈璃羽字幕社】[紫罗兰永恒花园][${'$i'.padLeft(2, '0')}][1080p].mkv',
           episodeCount: 13,
           tmdb: const TmdbWorkDetail(
             tmdbId: 75214,
@@ -355,14 +277,7 @@ void main() {
             year: 2018,
             voteCount: 1200,
             genreIds: [16, 18],
-            seasons: [
-              TmdbSeasonSummary(
-                seasonNumber: 1,
-                name: '第 1 季',
-                episodeCount: 13,
-                airDate: '2018-01-11',
-              ),
-            ],
+            seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 13, airDate: '2018-01-11')],
           ),
           bangumi: const BangumiSubjectCandidate(
             id: 183878,
@@ -383,14 +298,7 @@ void main() {
         year: 2025,
         voteCount: 40,
         genreIds: [18],
-        seasons: [
-          TmdbSeasonSummary(
-            seasonNumber: 1,
-            name: '第 1 季',
-            episodeCount: 12,
-            airDate: '2025-01-01',
-          ),
-        ],
+        seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 12, airDate: '2025-01-01')],
       );
 
       var passed = 0;
@@ -401,31 +309,19 @@ void main() {
         for (final messyName in messyFolders) {
           final f = _buildGroupedFolder(
             folderPath: '网盘/$messyName',
-            fileNames: [
-              for (var i = 1; i <= spec.episodeCount; i++) spec.filePattern(i),
-            ],
+            fileNames: [for (var i = 1; i <= spec.episodeCount; i++) spec.filePattern(i)],
           );
           // 确认首波查询（前 3 词）必然包含规范视频文件名主干。
           final queries = buildSearchQueries(f);
-          final top3Norm = queries
-              .take(3)
-              .map(DirectoryAnalyzer.normalize)
-              .toList();
+          final top3Norm = queries.take(3).map(DirectoryAnalyzer.normalize).toList();
           final expectedFileNorm = DirectoryAnalyzer.normalize(
             f.fileHints.isNotEmpty ? f.fileHints.first : f.cleanTitle,
           );
           final fileInWave1 = top3Norm.any(
-            (q) =>
-                q == expectedFileNorm ||
-                q.contains(expectedFileNorm) ||
-                expectedFileNorm.contains(q),
+            (q) => q == expectedFileNorm || q.contains(expectedFileNorm) || expectedFileNorm.contains(q),
           );
 
-          final decision = evaluateMatch(
-            f,
-            [noiseTmdb, spec.tmdb],
-            bangumiCandidates: [spec.bangumi],
-          );
+          final decision = evaluateMatch(f, [noiseTmdb, spec.tmdb], bangumiCandidates: [spec.bangumi]);
           final ok =
               fileInWave1 &&
               decision.level == MatchLevel.autoBind &&
@@ -446,8 +342,7 @@ void main() {
       expect(
         rate,
         greaterThanOrEqualTo(0.97),
-        reason:
-            '档位 3 精准命中率 $passed/$total (${(rate * 100).toStringAsFixed(1)}%) 低于 97%：\n${failures.join('\n')}',
+        reason: '档位 3 精准命中率 $passed/$total (${(rate * 100).toStringAsFixed(1)}%) 低于 97%：\n${failures.join('\n')}',
       );
       expect(passed, total, reason: failures.join('\n'));
     });
@@ -456,11 +351,8 @@ void main() {
   group('全库 3492 部深水区防退化回归（短名、单集 TV SP、巨型主片花絮降级、平行多版本与目录净化）', () {
     test('中置信单集 TV 特别篇经离线映射指向母剧 S0 时自动锚定母剧第 0 季', () {
       final f = _buildGroupedFolder(
-        folderPath:
-            '少女福尔摩斯系列/Tantei Opera Milky Holmes - Arsene Karei Naru Yokubou',
-        fileNames: const [
-          '[BDRip] Tantei Opera Milky Holmes - Arsene Karei Naru Yokubou [1080p].mkv',
-        ],
+        folderPath: '少女福尔摩斯系列/Tantei Opera Milky Holmes - Arsene Karei Naru Yokubou',
+        fileNames: const ['[BDRip] Tantei Opera Milky Holmes - Arsene Karei Naru Yokubou [1080p].mkv'],
       );
       const bgm = BangumiSubjectCandidate(
         id: 230295,
@@ -486,21 +378,11 @@ void main() {
       );
       final mapIndex = BangumiTmdbIndex.fromBytes(
         BangumiTmdbIndex.encode(const [
-          BangumiTmdbRecord(
-            bangumiId: 230295,
-            type: TmdbMediaType.tv,
-            tmdbId: 51492,
-            season: 0,
-          ),
+          BangumiTmdbRecord(bangumiId: 230295, type: TmdbMediaType.tv, tmdbId: 51492, season: 0),
         ], snapshotDateYyyymmdd: 20261121),
       );
 
-      final decision = evaluateMatch(
-        f,
-        const [parentTv],
-        bangumiCandidates: const [bgm],
-        mappingIndex: mapIndex,
-      );
+      final decision = evaluateMatch(f, const [parentTv], bangumiCandidates: const [bgm], mappingIndex: mapIndex);
       expect(decision.level, MatchLevel.autoBind);
       expect(decision.best?.detail.tmdbId, 51492);
       expect(decision.matchedSeason, 0);
@@ -589,60 +471,26 @@ void main() {
       );
       final dtsQueries = buildSearchQueries(dts);
       expect(dtsQueries.any((q) => q.toUpperCase().contains('DTS')), isFalse);
-      expect(
-        PersonalFilenameParser.isTechnicalBracketBlock('x265_DTS-HDMA_flac×2'),
-        isTrue,
-      );
+      expect(PersonalFilenameParser.isTechnicalBracketBlock('x265_DTS-HDMA_flac×2'), isTrue);
     });
 
     test('单部巨型剧场版配大量小花絮短片自动降级花絮不误判合集，4 组完整平行配音版本不误判合集', () {
-      final brokenBladeInv =
-          DirectoryAnalyzer.analyze('破刃之剑 第一章 觉醒之刻 (2010) {tmdb-55426}', const [
-            (
-              path: '[VCB-Studio]劇場版 ブレイクブレイド 第一章「覚醒ノ刻」(BDrip 1920x1080).mkv',
-              size: 2912 * 1024 * 1024,
-            ),
-            (
-              path: '[VCB-Studio]劇場版 ブレイクブレイド イリオス兵軍学校.mkv',
-              size: 287 * 1024 * 1024,
-            ),
-            (
-              path: '[VCB-Studio]劇場版 ブレイクブレイド クリシュナ9世、御前試合.mkv',
-              size: 305 * 1024 * 1024,
-            ),
-            (
-              path: '[VCB-Studio]劇場版 ブレイクブレイド ミレニル部隊、結成！.mkv',
-              size: 192 * 1024 * 1024,
-            ),
-            (
-              path: '[VCB-Studio]劇場版 ブレイクブレイド 潜入！ボルキュス邸.mkv',
-              size: 203 * 1024 * 1024,
-            ),
-            (
-              path: '[VCB-Studio]劇場版 ブレイクブレイド 運命に抗おう.mkv',
-              size: 291 * 1024 * 1024,
-            ),
-            (
-              path: '[VCB-Studio]劇場版 ブレイクブレイド アッサム国立士官学校.mkv',
-              size: 160 * 1024 * 1024,
-            ),
-          ]);
+      final brokenBladeInv = DirectoryAnalyzer.analyze('破刃之剑 第一章 觉醒之刻 (2010) {tmdb-55426}', const [
+        (path: '[VCB-Studio]劇場版 ブレイクブレイド 第一章「覚醒ノ刻」(BDrip 1920x1080).mkv', size: 2912 * 1024 * 1024),
+        (path: '[VCB-Studio]劇場版 ブレイクブレイド イリオス兵軍学校.mkv', size: 287 * 1024 * 1024),
+        (path: '[VCB-Studio]劇場版 ブレイクブレイド クリシュナ9世、御前試合.mkv', size: 305 * 1024 * 1024),
+        (path: '[VCB-Studio]劇場版 ブレイクブレイド ミレニル部隊、結成！.mkv', size: 192 * 1024 * 1024),
+        (path: '[VCB-Studio]劇場版 ブレイクブレイド 潜入！ボルキュス邸.mkv', size: 203 * 1024 * 1024),
+        (path: '[VCB-Studio]劇場版 ブレイクブレイド 運命に抗おう.mkv', size: 291 * 1024 * 1024),
+        (path: '[VCB-Studio]劇場版 ブレイクブレイド アッサム国立士官学校.mkv', size: 160 * 1024 * 1024),
+      ]);
       expect(brokenBladeInv.shape, WorkShape.feature);
       expect(brokenBladeInv.main.length, 1);
 
       final tonoInv = DirectoryAnalyzer.analyze('殿下与狗 (2024) {tmdb-270657}', [
-        for (final ver in [
-          'Mofu Mofu!',
-          'Pote Pote!',
-          'Woof Woof!',
-          'Kyu Kyu!',
-        ])
+        for (final ver in ['Mofu Mofu!', 'Pote Pote!', 'Woof Woof!', 'Kyu Kyu!'])
           for (var e = 1; e <= 24; e++)
-            (
-              path:
-                  '$ver/[LoliHouse] Tono to Inu $ver - ${'$e'.padLeft(2, '0')} [1080p].mkv',
-              size: 120 * 1024 * 1024,
-            ),
+            (path: '$ver/[LoliHouse] Tono to Inu $ver - ${'$e'.padLeft(2, '0')} [1080p].mkv', size: 120 * 1024 * 1024),
       ]);
       expect(tonoInv.shape, WorkShape.series);
       final tonoFolder = GroupedWorkFolder(
@@ -657,65 +505,43 @@ void main() {
     });
 
     test('压制组前缀与纯规格目录名清洗：保留片名方括号、剥离组名规格、技术目录自动提升文件片名', () {
+      expect(DirectoryAnalyzer.cleanTitle('[VCB-Studio] 幻想万华镜 (2011) {tmdb-83958}'), '幻想万华镜');
       expect(
-        DirectoryAnalyzer.cleanTitle('[VCB-Studio] 幻想万华镜 (2011) {tmdb-83958}'),
-        '幻想万华镜',
-      );
-      expect(
-        DirectoryAnalyzer.cleanTitle(
-          '[FLsnow_feat.AO][Aikatsu_Planet!-Bloomy_Cafe][WEBDL]',
-        ),
+        DirectoryAnalyzer.cleanTitle('[FLsnow_feat.AO][Aikatsu_Planet!-Bloomy_Cafe][WEBDL]'),
         'Aikatsu Planet!-Bloomy Cafe',
       );
+      expect(DirectoryAnalyzer.cleanTitle('剧场版 魔法少女小圆 [前篇] 起始的物语 (2012) {tmdb-152042}'), '剧场版 魔法少女小圆 [前篇] 起始的物语');
       expect(
-        DirectoryAnalyzer.cleanTitle(
-          '剧场版 魔法少女小圆 [前篇] 起始的物语 (2012) {tmdb-152042}',
-        ),
-        '剧场版 魔法少女小圆 [前篇] 起始的物语',
-      );
-      expect(
-        DirectoryAnalyzer.cleanTitle(
-          'Fate stay night [Unlimited Blade Works] (2014)',
-        ),
+        DirectoryAnalyzer.cleanTitle('Fate stay night [Unlimited Blade Works] (2014)'),
         'Fate stay night [Unlimited Blade Works]',
       );
-      final techDirInv = DirectoryAnalyzer.analyze(
-        'SourceUnknown.AVI.702x480.enHard (1)',
-        const [
-          (path: '[SpA] Saiyuki Premium OVA 1.avi', size: 220 * 1024 * 1024),
-        ],
-      );
+      final techDirInv = DirectoryAnalyzer.analyze('SourceUnknown.AVI.702x480.enHard (1)', const [
+        (path: '[SpA] Saiyuki Premium OVA 1.avi', size: 220 * 1024 * 1024),
+      ]);
       expect(techDirInv.title, contains('Saiyuki Premium OVA'));
 
       // 拆簇中纯通用名 Movie Edition 自动拼接父目录作品名。
-      final clusters = MultiWorkSplitter.split(
-        '锁链战记～赫克瑟塔斯之光～ (2017) {tmdb-69237}',
-        [
-          for (var e = 1; e <= 12; e++)
-            {
-              'id': 'tv$e',
-              'relative_path':
-                  '[Moozzi2] Chain Chronicle Hekuseitasu no Hikari - ${'$e'.padLeft(2, '0')} (BD 1920x1080).mkv',
-              'file_size': 1200 * 1024 * 1024,
-            },
+      final clusters = MultiWorkSplitter.split('锁链战记～赫克瑟塔斯之光～ (2017) {tmdb-69237}', [
+        for (var e = 1; e <= 12; e++)
           {
-            'id': 'm1',
+            'id': 'tv$e',
             'relative_path':
-                '[Moozzi2] Movie Edition - 01 [ EP.01~04 ] (BD 1920x1080).mkv',
-            'file_size': 3500 * 1024 * 1024,
+                '[Moozzi2] Chain Chronicle Hekuseitasu no Hikari - ${'$e'.padLeft(2, '0')} (BD 1920x1080).mkv',
+            'file_size': 1200 * 1024 * 1024,
           },
-          {
-            'id': 'm2',
-            'relative_path':
-                '[Moozzi2] Movie Edition - 02 [ EP.05~08 ] (BD 1920x1080).mkv',
-            'file_size': 3500 * 1024 * 1024,
-          },
-        ],
-      );
+        {
+          'id': 'm1',
+          'relative_path': '[Moozzi2] Movie Edition - 01 [ EP.01~04 ] (BD 1920x1080).mkv',
+          'file_size': 3500 * 1024 * 1024,
+        },
+        {
+          'id': 'm2',
+          'relative_path': '[Moozzi2] Movie Edition - 02 [ EP.05~08 ] (BD 1920x1080).mkv',
+          'file_size': 3500 * 1024 * 1024,
+        },
+      ]);
       expect(clusters.length, 2);
-      final movieCluster = clusters.firstWhere(
-        (c) => c.inventory.title.contains('剧场版'),
-      );
+      final movieCluster = clusters.firstWhere((c) => c.inventory.title.contains('剧场版'));
       expect(movieCluster.inventory.title, contains('锁链战记'));
     });
 
@@ -744,11 +570,7 @@ void main() {
         totalEpisodes: 1,
         platform: '剧场版',
       );
-      final hoshiDec = evaluateMatch(
-        hoshi,
-        const [hoshiTmdb],
-        bangumiCandidates: const [hoshiBgm],
-      );
+      final hoshiDec = evaluateMatch(hoshi, const [hoshiTmdb], bangumiCandidates: const [hoshiBgm]);
       expect(hoshiDec.level, MatchLevel.autoBind);
       expect(hoshiDec.best?.detail.tmdbId, 79707);
 
@@ -774,103 +596,88 @@ void main() {
         totalEpisodes: 1,
         platform: '其他',
       );
-      final shelterDec = evaluateMatch(
-        shelter,
-        const [liveActionShelter],
-        bangumiCandidates: const [shelterBgm],
-      );
+      final shelterDec = evaluateMatch(shelter, const [liveActionShelter], bangumiCandidates: const [shelterBgm]);
       expect(shelterDec.best, isNull);
       expect(shelterDec.bestBangumi?.subject.id, 195249);
     });
 
-    test(
-      '档位 3 实战深化：Demon Lord 2099/Babylon/逐集公共前缀/双语假名/OVA前缀与 Wave4 零召回回退',
-      () async {
-        // 1) Demon Lord 2099 保留科幻年份 2099，不被年份剥离规则截成 Demon Lord
-        final dl = _buildGroupedFolder(
-          folderPath: '乱目录测试/经典老番_未整理_2025',
-          fileNames: const [
-            '[VCB-Studio] Demon Lord 2099 [01][Ma10p_1080p].mkv',
-            '[VCB-Studio] Demon Lord 2099 [02][Ma10p_1080p].mkv',
-          ],
-        );
-        expect(buildSearchQueries(dl), contains('Demon Lord 2099'));
+    test('档位 3 实战深化：Demon Lord 2099/Babylon/逐集公共前缀/双语假名/OVA前缀与 Wave4 零召回回退', () async {
+      // 1) Demon Lord 2099 保留科幻年份 2099，不被年份剥离规则截成 Demon Lord
+      final dl = _buildGroupedFolder(
+        folderPath: '乱目录测试/经典老番_未整理_2025',
+        fileNames: const [
+          '[VCB-Studio] Demon Lord 2099 [01][Ma10p_1080p].mkv',
+          '[VCB-Studio] Demon Lord 2099 [02][Ma10p_1080p].mkv',
+        ],
+      );
+      expect(buildSearchQueries(dl), contains('Demon Lord 2099'));
 
-        // 2) Babylon 同名压制组放行主文件片名
-        final babylon = _buildGroupedFolder(
-          folderPath: '乱目录测试/新建文件夹 (3)',
-          fileNames: const [
-            '[subbers] Babylon - 01 [BDRip HEVC-yuv420p10 FLAC].mkv',
-            '[subbers] Babylon - 02 [BDRip HEVC-yuv420p10 FLAC].mkv',
-          ],
-        );
-        expect(buildSearchQueries(babylon), contains('Babylon'));
+      // 2) Babylon 同名压制组放行主文件片名
+      final babylon = _buildGroupedFolder(
+        folderPath: '乱目录测试/新建文件夹 (3)',
+        fileNames: const [
+          '[subbers] Babylon - 01 [BDRip HEVC-yuv420p10 FLAC].mkv',
+          '[subbers] Babylon - 02 [BDRip HEVC-yuv420p10 FLAC].mkv',
+        ],
+      );
+      expect(buildSearchQueries(babylon), contains('Babylon'));
 
-        // 3) 逐集副标题自动提取公共前缀 `小哥斯拉的逆袭`
-        final chibi = _buildGroupedFolder(
-          folderPath: '乱目录测试/新建文件夹 (3)',
-          fileNames: const [
-            '[Sub] 小哥斯拉的逆袭 黑多老师的长篇大论 - 01 [1080p].mkv',
-            '[Sub] 小哥斯拉的逆袭 小迷你拉很靠谱 - 02 [1080p].mkv',
-            '[Sub] 小哥斯拉的逆袭 手机真方便 - 03 [1080p].mkv',
-            '[Sub] 小哥斯拉的逆袭 新朋友来了 - 04 [1080p].mkv',
-          ],
-        );
-        expect(chibi.cleanTitle, '小哥斯拉的逆袭');
+      // 3) 逐集副标题自动提取公共前缀 `小哥斯拉的逆袭`
+      final chibi = _buildGroupedFolder(
+        folderPath: '乱目录测试/新建文件夹 (3)',
+        fileNames: const [
+          '[Sub] 小哥斯拉的逆袭 黑多老师的长篇大论 - 01 [1080p].mkv',
+          '[Sub] 小哥斯拉的逆袭 小迷你拉很靠谱 - 02 [1080p].mkv',
+          '[Sub] 小哥斯拉的逆袭 手机真方便 - 03 [1080p].mkv',
+          '[Sub] 小哥斯拉的逆袭 新朋友来了 - 04 [1080p].mkv',
+        ],
+      );
+      expect(chibi.cleanTitle, '小哥斯拉的逆袭');
 
-        // 4) 双语假名文件与 OVA/OAD 尾缀提取母系列检索词
-        final pedal = _buildGroupedFolder(
-          folderPath: '乱目录测试/新建文件夹 (3)',
-          fileNames: const [
-            '[BDRip] Yowamushi Pedal 弱虫ペダル SPECIAL RIDE OAD [1080p].mkv',
-          ],
-        );
-        final pedalQueries = buildSearchQueries(pedal);
-        expect(pedalQueries, contains('Yowamushi Pedal'));
-        expect(pedalQueries, contains('弱虫ペダル'));
+      // 4) 双语假名文件与 OVA/OAD 尾缀提取母系列检索词
+      final pedal = _buildGroupedFolder(
+        folderPath: '乱目录测试/新建文件夹 (3)',
+        fileNames: const ['[BDRip] Yowamushi Pedal 弱虫ペダル SPECIAL RIDE OAD [1080p].mkv'],
+      );
+      final pedalQueries = buildSearchQueries(pedal);
+      expect(pedalQueries, contains('Yowamushi Pedal'));
+      expect(pedalQueries, contains('弱虫ペダル'));
 
-        // 5) Wave 4 零召回末词回退：4 词英文外传名零命中时自动裁去末词搜母系列
-        final queried = <String>[];
-        final fakeTmdb = _RecordingTmdbService(
-          onSearch: (query, year, lang) {
-            queried.add(query);
-            if (query == 'Gundam Build Fighters') {
-              return const [
-                TmdbSearchResult(
-                  tmdbId: 60667,
-                  mediaType: TmdbMediaType.tv,
-                  title: '高达创战者',
-                  year: 2013,
-                  genreIds: [16],
-                ),
-              ];
-            }
-            return const [];
-          },
-          details: const {
-            'tv:60667': TmdbWorkDetail(
-              tmdbId: 60667,
-              mediaType: TmdbMediaType.tv,
-              title: '高达创战者',
-              originalTitle: 'ガンダムビルドファイターズ',
-              year: 2013,
-              genreIds: [16],
-            ),
-          },
-        );
-        final fetcher = ScrapeCandidateFetcher(fakeTmdb);
-        final gbf = _buildGroupedFolder(
-          folderPath: '乱目录测试/新建文件夹 (3)',
-          fileNames: const [
-            '[BDRip] Gundam Build Fighters Battlogue - 01 [1080p].mkv',
-            '[BDRip] Gundam Build Fighters Battlogue - 02 [1080p].mkv',
-          ],
-        );
-        final details = await fetcher.fetchCandidateDetails(gbf);
-        expect(queried, contains('Gundam Build Fighters'));
-        expect(details.map((d) => d.tmdbId), contains(60667));
-      },
-    );
+      // 5) Wave 4 零召回末词回退：4 词英文外传名零命中时自动裁去末词搜母系列
+      final queried = <String>[];
+      final fakeTmdb = _RecordingTmdbService(
+        onSearch: (query, year, lang) {
+          queried.add(query);
+          if (query == 'Gundam Build Fighters') {
+            return const [
+              TmdbSearchResult(tmdbId: 60667, mediaType: TmdbMediaType.tv, title: '高达创战者', year: 2013, genreIds: [16]),
+            ];
+          }
+          return const [];
+        },
+        details: const {
+          'tv:60667': TmdbWorkDetail(
+            tmdbId: 60667,
+            mediaType: TmdbMediaType.tv,
+            title: '高达创战者',
+            originalTitle: 'ガンダムビルドファイターズ',
+            year: 2013,
+            genreIds: [16],
+          ),
+        },
+      );
+      final fetcher = ScrapeCandidateFetcher(fakeTmdb);
+      final gbf = _buildGroupedFolder(
+        folderPath: '乱目录测试/新建文件夹 (3)',
+        fileNames: const [
+          '[BDRip] Gundam Build Fighters Battlogue - 01 [1080p].mkv',
+          '[BDRip] Gundam Build Fighters Battlogue - 02 [1080p].mkv',
+        ],
+      );
+      final details = await fetcher.fetchCandidateDetails(gbf);
+      expect(queried, contains('Gundam Build Fighters'));
+      expect(details.map((d) => d.tmdbId), contains(60667));
+    });
 
     test('档位 3 实战深化：电影未要求续作号降权、文件名 Movie 标记压制 TV S0 与连续续季集号 13..24 自动升格', () {
       // 1) 未要求续作号 Ⅱ 降权（亚尔斯兰战记 vs 亚尔斯兰战记 Ⅱ）
@@ -903,10 +710,7 @@ void main() {
       // 2) 连续续季编号 Season 2 (13..24) 无年份时不被 cumulativeWithoutYear 误拦
       final bisque = _buildGroupedFolder(
         folderPath: '乱目录测试/新建文件夹 (3)',
-        fileNames: [
-          for (var e = 13; e <= 24; e++)
-            'Sono Bisque Doll wa Koi wo Suru Season 2 - $e.mkv',
-        ],
+        fileNames: [for (var e = 13; e <= 24; e++) 'Sono Bisque Doll wa Koi wo Suru Season 2 - $e.mkv'],
       );
       const bisqueTmdb = TmdbWorkDetail(
         tmdbId: 123249,
@@ -918,18 +722,8 @@ void main() {
         voteCount: 700,
         genreIds: [16, 35],
         seasons: [
-          TmdbSeasonSummary(
-            seasonNumber: 1,
-            name: '第 1 季',
-            episodeCount: 12,
-            airDate: '2022-01-09',
-          ),
-          TmdbSeasonSummary(
-            seasonNumber: 2,
-            name: '第 2 季',
-            episodeCount: 12,
-            airDate: '2025-07-06',
-          ),
+          TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 12, airDate: '2022-01-09'),
+          TmdbSeasonSummary(seasonNumber: 2, name: '第 2 季', episodeCount: 12, airDate: '2025-07-06'),
         ],
       );
       final bisqueDec = evaluateMatch(bisque, const [bisqueTmdb]);
@@ -941,101 +735,76 @@ void main() {
     test('第 6 轮无 ID 全库与乱目录共性规则：双部电影自动分篇、括号副标题拆簇、父目录季名归属与污染前缀消歧', () {
       // 1) 同目录 TV + 2 部共享主干的无分篇词剧场版（DDDD 模式）自动标注前篇/后篇；
       //    自带独立章节副标题的双部剧场版（薄樱鬼 第一章/第二章）不被覆盖。
-      final ddddClusters = MultiWorkSplitter.split(
-        '动画-单作品/DDDD 恶魔的破坏 (2024) {tmdb-254987}',
-        [
-          for (var i = 1; i <= 12; i++)
-            {
-              'id': 'tv_$i',
-              'name':
-                  "[Moozzi2] Dead Dead Demon's Dededededestruction - ${'$i'.padLeft(2, '0')} (BD 1920x1080).mkv",
-              'relative_path':
-                  "动画-单作品/DDDD 恶魔的破坏 (2024) {tmdb-254987}/[Moozzi2] Dead Dead Demon's Dededededestruction - ${'$i'.padLeft(2, '0')} (BD 1920x1080).mkv",
-              'size': 800 * 1024 * 1024,
-            },
+      final ddddClusters = MultiWorkSplitter.split('动画-单作品/DDDD 恶魔的破坏 (2024) {tmdb-254987}', [
+        for (var i = 1; i <= 12; i++)
           {
-            'id': 'm1',
-            'name':
-                "[Moozzi2] Dead Dead Demon's Dededededestruction The Movie - 01 (BD 1920x1080).mkv",
+            'id': 'tv_$i',
+            'name': "[Moozzi2] Dead Dead Demon's Dededededestruction - ${'$i'.padLeft(2, '0')} (BD 1920x1080).mkv",
             'relative_path':
-                "动画-单作品/DDDD 恶魔的破坏 (2024) {tmdb-254987}/[Moozzi2] Dead Dead Demon's Dededededestruction The Movie - 01 (BD 1920x1080).mkv",
-            'size': 4 * 1024 * 1024 * 1024,
+                "动画-单作品/DDDD 恶魔的破坏 (2024) {tmdb-254987}/[Moozzi2] Dead Dead Demon's Dededededestruction - ${'$i'.padLeft(2, '0')} (BD 1920x1080).mkv",
+            'size': 800 * 1024 * 1024,
           },
-          {
-            'id': 'm2',
-            'name':
-                "[Moozzi2] Dead Dead Demon's Dededededestruction The Movie - 02 (BD 1920x1080).mkv",
-            'relative_path':
-                "动画-单作品/DDDD 恶魔的破坏 (2024) {tmdb-254987}/[Moozzi2] Dead Dead Demon's Dededededestruction The Movie - 02 (BD 1920x1080).mkv",
-            'size': 4 * 1024 * 1024 * 1024,
-          },
-        ],
-      );
+        {
+          'id': 'm1',
+          'name': "[Moozzi2] Dead Dead Demon's Dededededestruction The Movie - 01 (BD 1920x1080).mkv",
+          'relative_path':
+              "动画-单作品/DDDD 恶魔的破坏 (2024) {tmdb-254987}/[Moozzi2] Dead Dead Demon's Dededededestruction The Movie - 01 (BD 1920x1080).mkv",
+          'size': 4 * 1024 * 1024 * 1024,
+        },
+        {
+          'id': 'm2',
+          'name': "[Moozzi2] Dead Dead Demon's Dededededestruction The Movie - 02 (BD 1920x1080).mkv",
+          'relative_path':
+              "动画-单作品/DDDD 恶魔的破坏 (2024) {tmdb-254987}/[Moozzi2] Dead Dead Demon's Dededededestruction The Movie - 02 (BD 1920x1080).mkv",
+          'size': 4 * 1024 * 1024 * 1024,
+        },
+      ]);
       expect(ddddClusters.length, 3);
-      final movieTitles = ddddClusters
-          .where((c) => c.inventory.movieMarker)
-          .map((c) => c.inventory.title)
-          .toList();
+      final movieTitles = ddddClusters.where((c) => c.inventory.movieMarker).map((c) => c.inventory.title).toList();
       expect(movieTitles.any((t) => t.contains('前篇')), isTrue);
       expect(movieTitles.any((t) => t.contains('后篇')), isTrue);
 
       // 2) 剧场版序号后方括号非技术副标题提取，且 `#01 前編` / `#02 後編` 不注入多余罗马数字 I/II。
-      final dqClusters = MultiWorkSplitter.split(
-        '动画-多作品/勇者斗恶龙系列/勇者斗恶龙 达伊的大冒险 (2020) {tmdb-96884}',
-        [
-          for (var i = 1; i <= 12; i++)
-            {
-              'id': 'dq_tv_$i',
-              'name':
-                  '[Moozzi2] Dragon Quest Dai no Daibouken - ${'$i'.padLeft(2, '0')} (BD 1080p).mkv',
-              'relative_path':
-                  '动画-多作品/勇者斗恶龙系列/勇者斗恶龙 达伊的大冒险 (2020) {tmdb-96884}/[Moozzi2] Dragon Quest Dai no Daibouken - ${'$i'.padLeft(2, '0')} (BD 1080p).mkv',
-              'size': 600 * 1024 * 1024,
-            },
+      final dqClusters = MultiWorkSplitter.split('动画-多作品/勇者斗恶龙系列/勇者斗恶龙 达伊的大冒险 (2020) {tmdb-96884}', [
+        for (var i = 1; i <= 12; i++)
           {
-            'id': 'dq_m2',
-            'name':
-                '[Moozzi2] Dragon Quest Dai no Daibouken The Movie - 02 [ Tachiagare!! Avan no Shito ] (BD 1080p).mkv',
+            'id': 'dq_tv_$i',
+            'name': '[Moozzi2] Dragon Quest Dai no Daibouken - ${'$i'.padLeft(2, '0')} (BD 1080p).mkv',
             'relative_path':
-                '动画-多作品/勇者斗恶龙系列/勇者斗恶龙 达伊的大冒险 (2020) {tmdb-96884}/[Moozzi2] Dragon Quest Dai no Daibouken The Movie - 02 [ Tachiagare!! Avan no Shito ] (BD 1080p).mkv',
-            'size': 2 * 1024 * 1024 * 1024,
+                '动画-多作品/勇者斗恶龙系列/勇者斗恶龙 达伊的大冒险 (2020) {tmdb-96884}/[Moozzi2] Dragon Quest Dai no Daibouken - ${'$i'.padLeft(2, '0')} (BD 1080p).mkv',
+            'size': 600 * 1024 * 1024,
           },
-        ],
-      );
+        {
+          'id': 'dq_m2',
+          'name':
+              '[Moozzi2] Dragon Quest Dai no Daibouken The Movie - 02 [ Tachiagare!! Avan no Shito ] (BD 1080p).mkv',
+          'relative_path':
+              '动画-多作品/勇者斗恶龙系列/勇者斗恶龙 达伊的大冒险 (2020) {tmdb-96884}/[Moozzi2] Dragon Quest Dai no Daibouken The Movie - 02 [ Tachiagare!! Avan no Shito ] (BD 1080p).mkv',
+          'size': 2 * 1024 * 1024 * 1024,
+        },
+      ]);
       final dqMovie = dqClusters.firstWhere((c) => c.inventory.movieMarker);
-      expect(
-        dqMovie.inventory.titleHints.join(' '),
-        contains('Tachiagare!! Avan no Shito'),
-      );
+      expect(dqMovie.inventory.titleHints.join(' '), contains('Tachiagare!! Avan no Shito'));
 
-      final freeClusters = MultiWorkSplitter.split(
-        '动画-多作品/Free!系列/剧场版 Free!-the Final Stroke- (2021) {tmdb-738091}',
-        [
-          {
-            'id': 'f1',
-            'name':
-                '[AI-Raws] 劇場版 Free!-the Final Stroke- #01 前編 (BD HEVC 1920x1080 FLAC).mkv',
-            'relative_path':
-                '动画-多作品/Free!系列/剧场版 Free!-the Final Stroke- (2021) {tmdb-738091}/[AI-Raws] 劇場版 Free!-the Final Stroke- #01 前編 (BD HEVC 1920x1080 FLAC).mkv',
-            'size': 5 * 1024 * 1024 * 1024,
-          },
-          {
-            'id': 'f2',
-            'name':
-                '[AI-Raws] 劇場版 Free!-the Final Stroke- #02 後編 (BD HEVC 1920x1080 FLAC).mkv',
-            'relative_path':
-                '动画-多作品/Free!系列/剧场版 Free!-the Final Stroke- (2021) {tmdb-738091}/[AI-Raws] 劇場版 Free!-the Final Stroke- #02 後編 (BD HEVC 1920x1080 FLAC).mkv',
-            'size': 5 * 1024 * 1024 * 1024,
-          },
-        ],
-      );
+      final freeClusters = MultiWorkSplitter.split('动画-多作品/Free!系列/剧场版 Free!-the Final Stroke- (2021) {tmdb-738091}', [
+        {
+          'id': 'f1',
+          'name': '[AI-Raws] 劇場版 Free!-the Final Stroke- #01 前編 (BD HEVC 1920x1080 FLAC).mkv',
+          'relative_path':
+              '动画-多作品/Free!系列/剧场版 Free!-the Final Stroke- (2021) {tmdb-738091}/[AI-Raws] 劇場版 Free!-the Final Stroke- #01 前編 (BD HEVC 1920x1080 FLAC).mkv',
+          'size': 5 * 1024 * 1024 * 1024,
+        },
+        {
+          'id': 'f2',
+          'name': '[AI-Raws] 劇場版 Free!-the Final Stroke- #02 後編 (BD HEVC 1920x1080 FLAC).mkv',
+          'relative_path':
+              '动画-多作品/Free!系列/剧场版 Free!-the Final Stroke- (2021) {tmdb-738091}/[AI-Raws] 劇場版 Free!-the Final Stroke- #02 後編 (BD HEVC 1920x1080 FLAC).mkv',
+          'size': 5 * 1024 * 1024 * 1024,
+        },
+      ]);
       expect(freeClusters.length, 2);
       expect(
-        freeClusters.every(
-          (c) =>
-              !c.inventory.title.contains(' I ') &&
-              !c.inventory.title.contains(' II '),
-        ),
+        freeClusters.every((c) => !c.inventory.title.contains(' I ') && !c.inventory.title.contains(' II ')),
         isTrue,
       );
 
@@ -1061,18 +830,8 @@ void main() {
           voteCount: 900,
           genreIds: [16, 18],
           seasons: [
-            TmdbSeasonSummary(
-              seasonNumber: 1,
-              name: '化物语',
-              episodeCount: 12,
-              airDate: '2009-07-03',
-            ),
-            TmdbSeasonSummary(
-              seasonNumber: 3,
-              name: '物语系列 第二季',
-              episodeCount: 23,
-              airDate: '2013-07-07',
-            ),
+            TmdbSeasonSummary(seasonNumber: 1, name: '化物语', episodeCount: 12, airDate: '2009-07-03'),
+            TmdbSeasonSummary(seasonNumber: 3, name: '物语系列 第二季', episodeCount: 23, airDate: '2013-07-07'),
           ],
         ),
       ]);
@@ -1101,18 +860,8 @@ void main() {
           voteCount: 120,
           genreIds: [16],
           seasons: [
-            TmdbSeasonSummary(
-              seasonNumber: 0,
-              name: '特别篇',
-              episodeCount: 10,
-              airDate: '2017-05-12',
-            ),
-            TmdbSeasonSummary(
-              seasonNumber: 1,
-              name: '第 1 季',
-              episodeCount: 12,
-              airDate: '2017-04-15',
-            ),
+            TmdbSeasonSummary(seasonNumber: 0, name: '特别篇', episodeCount: 10, airDate: '2017-05-12'),
+            TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 12, airDate: '2017-04-15'),
           ],
         ),
         TmdbWorkDetail(
@@ -1125,18 +874,8 @@ void main() {
           voteCount: 4000,
           genreIds: [16],
           seasons: [
-            TmdbSeasonSummary(
-              seasonNumber: 0,
-              name: '特别篇',
-              episodeCount: 20,
-              airDate: '2015-01-04',
-            ),
-            TmdbSeasonSummary(
-              seasonNumber: 1,
-              name: '第 1 季',
-              episodeCount: 24,
-              airDate: '2014-10-05',
-            ),
+            TmdbSeasonSummary(seasonNumber: 0, name: '特别篇', episodeCount: 20, airDate: '2015-01-04'),
+            TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 24, airDate: '2014-10-05'),
           ],
         ),
       ]);
@@ -1147,19 +886,10 @@ void main() {
 
     test('第 7 轮共性回归：防假名短词误碰撞、前后篇单字卷尾消歧与乱目录文件名季/年/演唱会/Dash 识别', () {
       // 1) 4 字符片假名短词不得与长拉丁词误碰撞（防止 `扶桑花之舞` 劫持 `Dance with Devils Fortuna`）
-      expect(
-        TitleNormalizer.matchingRomajiKanaSimilarity(
-          'Dance with Devils Fortuna',
-          'フラ・フラダンス',
-        ),
-        equals(0.0),
-      );
+      expect(TitleNormalizer.matchingRomajiKanaSimilarity('Dance with Devils Fortuna', 'フラ・フラダンス'), equals(0.0));
       final fortuna = _buildGroupedFolder(
-        folderPath:
-            '动画-单作品/与魔共舞 (2015) {tmdb-68768}::1dancewithdevilsfortunathemovie',
-        fileNames: const [
-          '[BDRip] Dance with Devils Fortuna The Movie [1080p].mkv',
-        ],
+        folderPath: '动画-单作品/与魔共舞 (2015) {tmdb-68768}::1dancewithdevilsfortunathemovie',
+        fileNames: const ['[BDRip] Dance with Devils Fortuna The Movie [1080p].mkv'],
       );
       const hulaBgm = BangumiSubjectCandidate(
         id: 318543,
@@ -1198,10 +928,7 @@ void main() {
         voteCount: 35,
         genreIds: [16, 878],
       );
-      final chikyuuDec = evaluateMatch(chikyuuFront, const [
-        chikyuuPart1,
-        chikyuuPart2,
-      ]);
+      final chikyuuDec = evaluateMatch(chikyuuFront, const [chikyuuPart1, chikyuuPart2]);
       expect(chikyuuDec.level, MatchLevel.autoBind);
       expect(chikyuuDec.best?.detail.tmdbId, 890579);
 
@@ -1224,18 +951,8 @@ void main() {
         voteCount: 160,
         genreIds: [16, 35],
         seasons: [
-          TmdbSeasonSummary(
-            seasonNumber: 1,
-            name: '第 1 季',
-            episodeCount: 10,
-            airDate: '2018-04-20',
-          ),
-          TmdbSeasonSummary(
-            seasonNumber: 2,
-            name: '第 2 季',
-            episodeCount: 10,
-            airDate: '2019-06-14',
-          ),
+          TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 10, airDate: '2018-04-20'),
+          TmdbSeasonSummary(seasonNumber: 2, name: '第 2 季', episodeCount: 10, airDate: '2019-06-14'),
         ],
       );
       const retsukoS1Bgm = BangumiSubjectCandidate(
@@ -1248,11 +965,7 @@ void main() {
         totalEpisodes: 10,
         platform: 'WEB',
       );
-      final retsukoDec = evaluateMatch(
-        retsuko,
-        const [retsukoTmdb],
-        bangumiCandidates: const [retsukoS1Bgm],
-      );
+      final retsukoDec = evaluateMatch(retsuko, const [retsukoTmdb], bangumiCandidates: const [retsukoS1Bgm]);
       expect(retsukoDec.level, MatchLevel.autoBind);
       expect(retsukoDec.best?.detail.tmdbId, 78941);
       expect(retsukoDec.matchedSeason, 2);
@@ -1261,39 +974,25 @@ void main() {
       final vendingS2 = _buildGroupedFolder(
         folderPath: '乱目录测试/阿伟推荐的神作2 (2026)',
         fileNames: [
-          for (var i = 1; i <= 12; i++)
-            '[CheeseAni] Jidou Hanbaiki S2 [${i.toString().padLeft(2, '0')}][1080p].mkv',
+          for (var i = 1; i <= 12; i++) '[CheeseAni] Jidou Hanbaiki S2 [${i.toString().padLeft(2, '0')}][1080p].mkv',
         ],
       );
       expect(vendingS2.seasonHint, 2);
 
       final bisqueS2 = _buildGroupedFolder(
         folderPath: '乱目录测试/新建文件夹 (3)',
-        fileNames: [
-          for (var i = 13; i <= 24; i++)
-            'Sono Bisque Doll wa Koi wo Suru Season 2 - $i [1080p].mkv',
-        ],
+        fileNames: [for (var i = 13; i <= 24; i++) 'Sono Bisque Doll wa Koi wo Suru Season 2 - $i [1080p].mkv'],
       );
       const bisqueTmdb = TmdbWorkDetail(
         tmdbId: 123249,
         mediaType: TmdbMediaType.tv,
         title: '更衣人偶坠入爱河',
         originalTitle: 'その着せ替え人形は恋をする',
-        aliases: [
-          'Sono Bisque Doll wa Koi wo Suru',
-          'Sono Bisque Doll wa Koi wo Suru Season 2',
-        ],
+        aliases: ['Sono Bisque Doll wa Koi wo Suru', 'Sono Bisque Doll wa Koi wo Suru Season 2'],
         year: 2022,
         voteCount: 540,
         genreIds: [16, 35],
-        seasons: [
-          TmdbSeasonSummary(
-            seasonNumber: 1,
-            name: '第 1 季',
-            episodeCount: 24,
-            airDate: '2022-01-09',
-          ),
-        ],
+        seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 24, airDate: '2022-01-09')],
       );
       final bisqueDec = evaluateMatch(bisqueS2, const [bisqueTmdb]);
       expect(bisqueDec.level, MatchLevel.autoBind);
@@ -1303,9 +1002,7 @@ void main() {
       // 5) 乱目录演唱会 `Special Live` 经文件名识别放行音乐分类 (10402)
       final live = _buildGroupedFolder(
         folderPath: '乱目录测试/阿伟推荐的神作2 (2026)',
-        fileNames: const [
-          '[VCB-Studio] Rhodanthe Special Live 2014 HELLO KONNICHIWA [Ma10p_1080p].mkv',
-        ],
+        fileNames: const ['[VCB-Studio] Rhodanthe Special Live 2014 HELLO KONNICHIWA [Ma10p_1080p].mkv'],
       );
       const liveTmdb = TmdbWorkDetail(
         tmdbId: 992325,
@@ -1339,18 +1036,8 @@ void main() {
         voteCount: 120,
         genreIds: [16, 35],
         seasons: [
-          TmdbSeasonSummary(
-            seasonNumber: 1,
-            name: '邪神与厨二病少女',
-            episodeCount: 11,
-            airDate: '2018-07-09',
-          ),
-          TmdbSeasonSummary(
-            seasonNumber: 2,
-            name: '邪神与厨二病少女’',
-            episodeCount: 11,
-            airDate: '2020-04-06',
-          ),
+          TmdbSeasonSummary(seasonNumber: 1, name: '邪神与厨二病少女', episodeCount: 11, airDate: '2018-07-09'),
+          TmdbSeasonSummary(seasonNumber: 2, name: '邪神与厨二病少女’', episodeCount: 11, airDate: '2020-04-06'),
         ],
       );
       final jashinDec = evaluateMatch(jashinS2, const [jashinTmdb]);
@@ -1363,9 +1050,7 @@ void main() {
       // 1) TVSP 识别为载体词与 OVA/SP 标记，准确归入母剧第 0 季。
       final iseleve = _buildGroupedFolder(
         folderPath: '乱目录测试/Downloads_042',
-        fileNames: const [
-          '[LoliHouse] Iseleve - TVSP [WebRip 1080p HEVC-10bit AAC].mkv',
-        ],
+        fileNames: const ['[LoliHouse] Iseleve - TVSP [WebRip 1080p HEVC-10bit AAC].mkv'],
       );
       expect(DirectoryAnalyzer.isOva(iseleve.inventory!), isTrue);
       const iseleveTmdb = TmdbWorkDetail(
@@ -1390,9 +1075,7 @@ void main() {
       // 2) [SP] 括号标记与 Kanketsuhen 完结篇母系列提取，精准落入母剧第 0 季。
       final saiki = _buildGroupedFolder(
         folderPath: '乱目录测试/随便命名的测试目录',
-        fileNames: const [
-          '[BeanSub&FZSD][Saiki_Kusuo_no_Ψ-nan_Kanketsuhen][SP][1080P_Ma10P].mkv',
-        ],
+        fileNames: const ['[BeanSub&FZSD][Saiki_Kusuo_no_Ψ-nan_Kanketsuhen][SP][1080P_Ma10P].mkv'],
       );
       expect(DirectoryAnalyzer.isOva(saiki.inventory!), isTrue);
       expect(saiki.fileHints, contains('Saiki Kusuo no Ψ-nan'));
@@ -1418,9 +1101,7 @@ void main() {
       // 3) 乱目录携带伪年份 (2026) 时仍提取文件名真实发行年份 (1988)，检索与打分均以文件年份为准。
       final seiya = _buildGroupedFolder(
         folderPath: '乱目录测试/阿伟推荐的神作2 (2026)',
-        fileNames: const [
-          '[Kagura] Saint Seiya the Movie 2 - Kamigami no Atsuki Tatakai (1988) [BDRip 1080p].mkv',
-        ],
+        fileNames: const ['[Kagura] Saint Seiya the Movie 2 - Kamigami no Atsuki Tatakai (1988) [BDRip 1080p].mkv'],
       );
       expect(seiya.inventory!.fileYear, 1988);
       expect(extractSearchYear(seiya), 1988);
@@ -1445,8 +1126,7 @@ void main() {
       final magia = _buildGroupedFolder(
         folderPath: '乱目录测试/BDMV_1080p_x265_FLAC',
         fileNames: [
-          for (var i = 1; i <= 13; i++)
-            '[VCB-Studio] Magia Record [${i.toString().padLeft(2, '0')}][1080p].mkv',
+          for (var i = 1; i <= 13; i++) '[VCB-Studio] Magia Record [${i.toString().padLeft(2, '0')}][1080p].mkv',
         ],
       );
       const magiaTv = TmdbWorkDetail(
@@ -1458,9 +1138,7 @@ void main() {
         year: 2020,
         voteCount: 60,
         genreIds: [16, 18],
-        seasons: [
-          TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 13),
-        ],
+        seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 13)],
       );
       const liveNoise = TmdbWorkDetail(
         tmdbId: 204490,
@@ -1470,9 +1148,7 @@ void main() {
         year: 2024,
         voteCount: 90,
         genreIds: [80, 18],
-        seasons: [
-          TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 8),
-        ],
+        seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 8)],
       );
       final magiaDec = evaluateMatch(magia, const [magiaTv, liveNoise]);
       expect(magiaDec.level, MatchLevel.autoBind);
@@ -1546,10 +1222,7 @@ void main() {
       // 7) 简写文件名五重守卫唯一动画候选跨源互证（Maou Gun -> tv:248951 S1）。
       final maouGun = _buildGroupedFolder(
         folderPath: '乱目录测试/【高清蓝光】我的动画收藏合集',
-        fileNames: [
-          for (var i = 1; i <= 12; i++)
-            '[Judas] Maou Gun - S01E${i.toString().padLeft(2, '0')}.mkv',
-        ],
+        fileNames: [for (var i = 1; i <= 12; i++) '[Judas] Maou Gun - S01E${i.toString().padLeft(2, '0')}.mkv'],
       );
       const maouTmdb = TmdbWorkDetail(
         tmdbId: 248951,
@@ -1560,9 +1233,7 @@ void main() {
         year: 2024,
         voteCount: 40,
         genreIds: [16, 10759],
-        seasons: [
-          TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 12),
-        ],
+        seasons: [TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 12)],
       );
       const maouBgm = BangumiSubjectCandidate(
         id: 475933,
@@ -1575,12 +1246,7 @@ void main() {
       );
       final maouMap = BangumiTmdbIndex.fromBytes(
         BangumiTmdbIndex.encode(const [
-          BangumiTmdbRecord(
-            bangumiId: 475933,
-            type: TmdbMediaType.tv,
-            tmdbId: 248951,
-            season: 1,
-          ),
+          BangumiTmdbRecord(bangumiId: 475933, type: TmdbMediaType.tv, tmdbId: 248951, season: 1),
         ], snapshotDateYyyymmdd: 20261121),
       );
       final maouDec = evaluateMatch(
@@ -1622,16 +1288,8 @@ void main() {
             voteCount: 30,
             genreIds: [16, 35],
             seasons: [
-              TmdbSeasonSummary(
-                seasonNumber: 1,
-                name: '第 1 季',
-                episodeCount: 22,
-              ),
-              TmdbSeasonSummary(
-                seasonNumber: 2,
-                name: '第 2 季',
-                episodeCount: 8,
-              ),
+              TmdbSeasonSummary(seasonNumber: 1, name: '第 1 季', episodeCount: 22),
+              TmdbSeasonSummary(seasonNumber: 2, name: '第 2 季', episodeCount: 8),
             ],
           ),
         },
@@ -1643,9 +1301,7 @@ void main() {
             '[SFEO-Raws] Denshin Mamotte Shugogetten - ${i.toString().padLeft(2, '0')} (BD 1080P).mkv',
         ],
       );
-      final wave4Details = await ScrapeCandidateFetcher(
-        fakeWave4,
-      ).fetchCandidateDetails(denshin);
+      final wave4Details = await ScrapeCandidateFetcher(fakeWave4).fetchCandidateDetails(denshin);
       expect(wave4Queries, contains('Mamotte Shugogetten'));
       expect(wave4Details.map((d) => d.tmdbId), contains(24019));
       final denshinDec = evaluateMatch(denshin, wave4Details);
@@ -1656,10 +1312,7 @@ void main() {
   });
 }
 
-GroupedWorkFolder _buildGroupedFolder({
-  required String folderPath,
-  required List<String> fileNames,
-}) {
+GroupedWorkFolder _buildGroupedFolder({required String folderPath, required List<String> fileNames}) {
   final inv = DirectoryAnalyzer.analyze(folderPath, [
     for (final name in fileNames) (path: name, size: 500 * 1024 * 1024),
   ]);
@@ -1669,9 +1322,7 @@ GroupedWorkFolder _buildGroupedFolder({
     folderName: folderPath.split('/').last,
     cleanTitle: inv.title,
     explicitTmdbId: inv.tmdbId,
-    explicitMediaType: inv.tmdbType == 'movie'
-        ? TmdbMediaType.movie
-        : (inv.tmdbType == 'tv' ? TmdbMediaType.tv : null),
+    explicitMediaType: inv.tmdbType == 'movie' ? TmdbMediaType.movie : (inv.tmdbType == 'tv' ? TmdbMediaType.tv : null),
     year: inv.year,
     seasonHint: inv.season,
     mainEpisodeNumbers: eps,
@@ -1772,8 +1423,7 @@ class _RecordingTmdbService implements TmdbService {
 
   _RecordingTmdbService({required this.onSearch, required this.details});
 
-  final List<TmdbSearchResult> Function(String query, int? year, String lang)
-  onSearch;
+  final List<TmdbSearchResult> Function(String query, int? year, String lang) onSearch;
   final Map<String, TmdbWorkDetail> details;
 
   @override

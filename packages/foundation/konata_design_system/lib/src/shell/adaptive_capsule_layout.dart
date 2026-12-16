@@ -101,24 +101,18 @@ class AdaptiveCapsuleLayout {
   }
 
   /// 是否为平板视口（`shortestSide >= 600dp`）。
-  bool get tablet =>
-      android && size.shortestSide >= KonataAdaptiveTokens.tabletBreakpoint;
+  bool get tablet => android && size.shortestSide >= KonataAdaptiveTokens.tabletBreakpoint;
 
   /// 是否为手机矮横屏视口（`height < 500dp`）。
-  bool get shortPhone =>
-      android &&
-      !tablet &&
-      size.height < KonataAdaptiveTokens.shortViewportHeight;
+  bool get shortPhone => android && !tablet && size.height < KonataAdaptiveTokens.shortViewportHeight;
 
   /// 是否使用左侧垂直居中导航胶囊（仅平板模式启用；手机横竖屏统一采用底部水平居中胶囊）。
   bool get verticalNavigation => tablet;
 
   /// 导航胶囊短边厚度。
   double get navigationThickness => verticalNavigation
-      ? (KonataAdaptiveTokens.tabletNavItemSize +
-            KonataAdaptiveTokens.tabletNavPadding * 2)
-      : (KonataAdaptiveTokens.touchTarget +
-            KonataAdaptiveTokens.navigationPadding * 2);
+      ? (KonataAdaptiveTokens.tabletNavItemSize + KonataAdaptiveTokens.tabletNavPadding * 2)
+      : (KonataAdaptiveTokens.touchTarget + KonataAdaptiveTokens.navigationPadding * 2);
 
   /// 导航胶囊长边长度。
   double get navigationLength {
@@ -127,15 +121,12 @@ class AdaptiveCapsuleLayout {
         ? (KonataAdaptiveTokens.tabletNavItemSize * count +
               KonataAdaptiveTokens.tabletNavItemGap * (count - 1) +
               KonataAdaptiveTokens.tabletNavPadding * 2)
-        : (KonataAdaptiveTokens.touchTarget * count +
-              KonataAdaptiveTokens.navigationPadding * 2);
+        : (KonataAdaptiveTokens.touchTarget * count + KonataAdaptiveTokens.navigationPadding * 2);
   }
 
   /// 左侧工作区避让宽度。
   double get leftClearance => verticalNavigation && navigationVisible
-      ? (KonataAdaptiveTokens.tabletNavEdgeGap +
-            navigationThickness +
-            KonataAdaptiveTokens.safeGap)
+      ? (KonataAdaptiveTokens.tabletNavEdgeGap + navigationThickness + KonataAdaptiveTokens.safeGap)
       : 0;
 
   /// 主导航胶囊在屏幕中的定位矩形。
@@ -148,24 +139,12 @@ class AdaptiveCapsuleLayout {
         navigationLength,
       );
     }
-    final top =
-        size.height -
-        safe.bottom -
-        KonataAdaptiveTokens.safeGap -
-        navigationThickness;
-    return Rect.fromLTWH(
-      (size.width - navigationLength) / 2,
-      top,
-      navigationLength,
-      navigationThickness,
-    );
+    final top = size.height - safe.bottom - KonataAdaptiveTokens.safeGap - navigationThickness;
+    return Rect.fromLTWH((size.width - navigationLength) / 2, top, navigationLength, navigationThickness);
   }
 
   double get _effectiveTopSafeInset => !android && desktopTopBarVisible
-      ? math.max(
-          safe.top,
-          KonataPlaybackTokens.floatingMiniDesktopTopBarClearance,
-        )
+      ? math.max(safe.top, KonataPlaybackTokens.floatingMiniDesktopTopBarClearance)
       : safe.top;
 
   /// 解析指定类型悬浮小窗的精确尺寸（视频按真实画面比例无黑边自适应，音频按三态自适应）。
@@ -174,16 +153,10 @@ class AdaptiveCapsuleLayout {
       return Size.zero;
     }
     if (visualState == FloatingMiniVisualState.tucked) {
-      return const Size(
-        KonataPlaybackTokens.floatingMiniEarTabWidth,
-        KonataPlaybackTokens.floatingMiniEarTabHeight,
-      );
+      return const Size(KonataPlaybackTokens.floatingMiniEarTabWidth, KonataPlaybackTokens.floatingMiniEarTabHeight);
     }
     const margin = KonataPlaybackTokens.floatingMiniEdgeMargin;
-    final maxW = math.max(
-      KonataAdaptiveTokens.touchTarget * 2,
-      size.width - safe.horizontal - margin * 2,
-    );
+    final maxW = math.max(KonataAdaptiveTokens.touchTarget * 2, size.width - safe.horizontal - margin * 2);
     final maxH = math.max(
       KonataAdaptiveTokens.touchTarget * 2,
       size.height - _effectiveTopSafeInset - safe.bottom - margin * 2,
@@ -192,22 +165,16 @@ class AdaptiveCapsuleLayout {
       case FloatingMiniPlayerKind.none:
         return Size.zero;
       case FloatingMiniPlayerKind.video:
-        final ar =
-            (videoAspectRatio != null &&
-                videoAspectRatio!.isFinite &&
-                videoAspectRatio! > 0)
+        final ar = (videoAspectRatio != null && videoAspectRatio!.isFinite && videoAspectRatio! > 0)
             ? videoAspectRatio!.clamp(
                 KonataPlaybackTokens.floatingMiniVideoAspectRatioMin,
                 KonataPlaybackTokens.floatingMiniVideoAspectRatioMax,
               )
             : (16.0 / 9.0);
-        final baseLong =
-            (size.shortestSide *
-                    KonataPlaybackTokens.floatingMiniVideoViewportRatio)
-                .clamp(
-                  KonataPlaybackTokens.floatingMiniVideoLongSideMin,
-                  KonataPlaybackTokens.floatingMiniVideoLongSideMax,
-                );
+        final baseLong = (size.shortestSide * KonataPlaybackTokens.floatingMiniVideoViewportRatio).clamp(
+          KonataPlaybackTokens.floatingMiniVideoLongSideMin,
+          KonataPlaybackTokens.floatingMiniVideoLongSideMax,
+        );
         double w;
         double h;
         if (ar >= 1.0) {
@@ -234,62 +201,39 @@ class AdaptiveCapsuleLayout {
         return Size(w, h);
       case FloatingMiniPlayerKind.audio:
         if (visualState == FloatingMiniVisualState.expanded) {
-          final targetPillW =
-              (size.width *
-                      KonataPlaybackTokens.floatingMiniAudioPillWidthRatio)
-                  .clamp(
-                    KonataPlaybackTokens.floatingMiniAudioPillWidth,
-                    KonataPlaybackTokens.floatingMiniAudioPillMaxWidth,
-                  );
-          final pillW = math.min(
-            targetPillW,
-            math.max(220.0, size.width - safe.horizontal - 32.0),
+          final targetPillW = (size.width * KonataPlaybackTokens.floatingMiniAudioPillWidthRatio).clamp(
+            KonataPlaybackTokens.floatingMiniAudioPillWidth,
+            KonataPlaybackTokens.floatingMiniAudioPillMaxWidth,
           );
-          final pillH =
-              (size.shortestSide *
-                      KonataPlaybackTokens.floatingMiniAudioPillHeightRatio)
-                  .clamp(
-                    KonataPlaybackTokens.floatingMiniAudioPillHeight,
-                    KonataPlaybackTokens.floatingMiniAudioPillMaxHeight,
-                  );
+          final pillW = math.min(targetPillW, math.max(220.0, size.width - safe.horizontal - 32.0));
+          final pillH = (size.shortestSide * KonataPlaybackTokens.floatingMiniAudioPillHeightRatio).clamp(
+            KonataPlaybackTokens.floatingMiniAudioPillHeight,
+            KonataPlaybackTokens.floatingMiniAudioPillMaxHeight,
+          );
           return Size(pillW, pillH);
         }
-        final discSide =
-            (size.shortestSide *
-                    KonataPlaybackTokens.floatingMiniAudioDiscViewportRatio)
-                .clamp(
-                  KonataPlaybackTokens.floatingMiniAudioDiscSize,
-                  KonataPlaybackTokens.floatingMiniAudioDiscMaxSize,
-                );
+        final discSide = (size.shortestSide * KonataPlaybackTokens.floatingMiniAudioDiscViewportRatio).clamp(
+          KonataPlaybackTokens.floatingMiniAudioDiscSize,
+          KonataPlaybackTokens.floatingMiniAudioDiscMaxSize,
+        );
         return Size.square(discSide);
     }
   }
 
   /// 计算悬浮小窗允许活动的左上角坐标闭区间边界 `(minX, minY, maxX, maxY)`。
-  ({double minX, double minY, double maxX, double maxY}) safeBoundsFor(
-    Size miniSize,
-  ) {
+  ({double minX, double minY, double maxX, double maxY}) safeBoundsFor(Size miniSize) {
     const margin = KonataPlaybackTokens.floatingMiniEdgeMargin;
     final minX = safe.left + margin;
     final minY = _effectiveTopSafeInset + margin;
-    final maxX = math.max(
-      minX,
-      size.width - safe.right - margin - miniSize.width,
-    );
-    final maxY = math.max(
-      minY,
-      size.height - safe.bottom - margin - miniSize.height,
-    );
+    final maxX = math.max(minX, size.width - safe.right - margin - miniSize.width);
+    final maxY = math.max(minY, size.height - safe.bottom - margin - miniSize.height);
     return (minX: minX, minY: minY, maxX: maxX, maxY: maxY);
   }
 
   /// 拖拽跟手期间实时钳制坐标，严格禁止小窗越出系统安全区。
   Offset clampMiniWindowOffset(Offset rawTopLeft, Size miniSize) {
     final b = safeBoundsFor(miniSize);
-    return Offset(
-      rawTopLeft.dx.clamp(b.minX, b.maxX),
-      rawTopLeft.dy.clamp(b.minY, b.maxY),
-    );
+    return Offset(rawTopLeft.dx.clamp(b.minX, b.maxX), rawTopLeft.dy.clamp(b.minY, b.maxY));
   }
 
   /// 松手后计算最近合法停靠坐标：移动端横向吸附至左右安全边缘并避开主导航胶囊，桌面端支持窗口安全区内任意位置自由停放。
@@ -307,9 +251,7 @@ class AdaptiveCapsuleLayout {
       return primary;
     }
 
-    final navAvoid = navigationRect.inflate(
-      KonataPlaybackTokens.floatingMiniNavigationGap,
-    );
+    final navAvoid = navigationRect.inflate(KonataPlaybackTokens.floatingMiniNavigationGap);
     final primaryRect = primary & miniSize;
     if (!primaryRect.overlaps(navAvoid)) {
       return primary;
@@ -341,10 +283,7 @@ class AdaptiveCapsuleLayout {
         .toList(growable: false);
 
     if (legalCandidates.isEmpty) {
-      return Offset(
-        snappedX,
-        math.max(b.minY, math.min(b.maxY, navAvoid.top - miniSize.height)),
-      );
+      return Offset(snappedX, math.max(b.minY, math.min(b.maxY, navAvoid.top - miniSize.height)));
     }
 
     var best = legalCandidates.first;
@@ -364,20 +303,14 @@ class AdaptiveCapsuleLayout {
     final b = safeBoundsFor(miniSize);
     final spanX = b.maxX - b.minX;
     final spanY = b.maxY - b.minY;
-    final dx = spanX > 0.5
-        ? ((settledTopLeft.dx - b.minX) / spanX).clamp(0.0, 1.0)
-        : 1.0;
-    final dy = spanY > 0.5
-        ? ((settledTopLeft.dy - b.minY) / spanY).clamp(0.0, 1.0)
-        : 1.0;
+    final dx = spanX > 0.5 ? ((settledTopLeft.dx - b.minX) / spanX).clamp(0.0, 1.0) : 1.0;
+    final dy = spanY > 0.5 ? ((settledTopLeft.dy - b.minY) / spanY).clamp(0.0, 1.0) : 1.0;
     return Offset(dx, dy);
   }
 
   /// 解析当前稳态悬浮小窗在视口中的矩形（无活跃小窗时返回 `null`）。
   Rect? get floatingMiniWindowRect {
-    if (miniKind == FloatingMiniPlayerKind.none ||
-        size.width <= 0 ||
-        size.height <= 0) {
+    if (miniKind == FloatingMiniPlayerKind.none || size.width <= 0 || size.height <= 0) {
       return null;
     }
     final miniSize = resolveMiniWindowSize(miniKind);
@@ -388,13 +321,10 @@ class AdaptiveCapsuleLayout {
           : math.max(safe.left, size.width - safe.right - miniSize.width);
       final rawY = normalizedMiniAnchor == null
           ? b.maxY
-          : b.minY +
-                normalizedMiniAnchor!.dy.clamp(0.0, 1.0) * (b.maxY - b.minY);
+          : b.minY + normalizedMiniAnchor!.dy.clamp(0.0, 1.0) * (b.maxY - b.minY);
       var earY = rawY.clamp(b.minY, b.maxY);
       if (android && navigationVisible) {
-        final navAvoid = navigationRect.inflate(
-          KonataPlaybackTokens.floatingMiniNavigationGap,
-        );
+        final navAvoid = navigationRect.inflate(KonataPlaybackTokens.floatingMiniNavigationGap);
         final rect = Rect.fromLTWH(earX, earY, miniSize.width, miniSize.height);
         if (rect.overlaps(navAvoid)) {
           final aboveY = navAvoid.top - miniSize.height;
@@ -411,10 +341,8 @@ class AdaptiveCapsuleLayout {
     final rawTarget = normalizedMiniAnchor == null
         ? Offset(b.maxX, b.maxY)
         : Offset(
-            b.minX +
-                normalizedMiniAnchor!.dx.clamp(0.0, 1.0) * (b.maxX - b.minX),
-            b.minY +
-                normalizedMiniAnchor!.dy.clamp(0.0, 1.0) * (b.maxY - b.minY),
+            b.minX + normalizedMiniAnchor!.dx.clamp(0.0, 1.0) * (b.maxX - b.minX),
+            b.minY + normalizedMiniAnchor!.dy.clamp(0.0, 1.0) * (b.maxY - b.minY),
           );
     final settled = snapMiniWindowOffset(rawTarget, miniSize);
     return settled & miniSize;
@@ -438,16 +366,11 @@ class AdaptiveCapsuleLayout {
     if (miniRect == null) {
       return baseNavClearance;
     }
-    final inBottomZone =
-        miniRect.bottom >=
-        size.height * KonataPlaybackTokens.floatingMiniBottomZoneThresholdRatio;
+    final inBottomZone = miniRect.bottom >= size.height * KonataPlaybackTokens.floatingMiniBottomZoneThresholdRatio;
     if (!inBottomZone) {
       return baseNavClearance;
     }
-    final miniClearance =
-        size.height -
-        miniRect.top +
-        KonataPlaybackTokens.floatingMiniBottomClearanceGap;
+    final miniClearance = size.height - miniRect.top + KonataPlaybackTokens.floatingMiniBottomClearanceGap;
     return math.max(baseNavClearance, miniClearance);
   }
 }

@@ -46,12 +46,7 @@ Widget _host(Widget child, {bool dark = true}) => MaterialApp(
 void main() {
   test('粤语可用原名、中文及语言代码识别，香港繁体标签保持独立', () {
     VideoTrackRowData row(String language) => VideoTrackRowData.subtitle(
-      SubtitleChoice(
-        mpvTrackId: language == 'yue' ? 66 : 65,
-        title: 'Full',
-        language: language,
-        codec: 'subrip',
-      ),
+      SubtitleChoice(mpvTrackId: language == 'yue' ? 66 : 65, title: 'Full', language: language, codec: 'subrip'),
       0,
       () {},
     );
@@ -102,10 +97,7 @@ void main() {
     final current = find.byKey(const ValueKey('video_track_id:90'));
     expect(current, findsNothing);
     final locate = find.byKey(const ValueKey('video_track_locate'));
-    final control = find.descendant(
-      of: locate,
-      matching: find.byType(KonataCapsuleIconButton),
-    );
+    final control = find.descendant(of: locate, matching: find.byType(KonataCapsuleIconButton));
     Focus.of(tester.element(control)).requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -119,10 +111,7 @@ void main() {
     await tester.drag(scroll, const Offset(0, 90));
     await tester.pumpAndSettle();
     expect(previous.hitTestable(), findsOneWidget);
-    expect(
-      tester.getTopLeft(previous).dy,
-      lessThan(tester.getTopLeft(current).dy),
-    );
+    expect(tester.getTopLeft(previous).dy, lessThan(tester.getTopLeft(current).dy));
     await tester.tap(previous);
     expect(actions, [87]);
     expect(tester.takeException(), isNull);
@@ -130,34 +119,17 @@ void main() {
 
   test('真实轨道语言、来源、格式和未知编码均可查询，重复语言保留 ID', () {
     final a = VideoTrackRowData.subtitle(
-      const SubtitleChoice(
-        mpvTrackId: 31,
-        title: 'Full',
-        language: 'por',
-        codec: 'subrip',
-        isDefault: true,
-      ),
+      const SubtitleChoice(mpvTrackId: 31, title: 'Full', language: 'por', codec: 'subrip', isDefault: true),
       0,
       () {},
     );
     final b = VideoTrackRowData.subtitle(
-      const SubtitleChoice(
-        mpvTrackId: 56,
-        title: 'SDH',
-        language: 'pt-BR',
-        codec: 'hdmv_pgs_subtitle',
-        isForced: true,
-      ),
+      const SubtitleChoice(mpvTrackId: 56, title: 'SDH', language: 'pt-BR', codec: 'hdmv_pgs_subtitle', isForced: true),
       1,
       () {},
     );
     final unknown = VideoTrackRowData.subtitle(
-      const SubtitleChoice(
-        mpvTrackId: 99,
-        title: '',
-        language: 'qaa',
-        codec: 'ass',
-      ),
+      const SubtitleChoice(mpvTrackId: 99, title: '', language: 'qaa', codec: 'ass'),
       2,
       () {},
     );
@@ -218,15 +190,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       final search = find.byKey(const ValueKey('video_track_search'));
-      final edit = find.descendant(
-        of: search,
-        matching: find.byType(EditableText),
-      );
+      final edit = find.descendant(of: search, matching: find.byType(EditableText));
       final scroll = find
-          .descendant(
-            of: find.byKey(const ValueKey('video_track_scroll')),
-            matching: find.byType(Scrollable),
-          )
+          .descendant(of: find.byKey(const ValueKey('video_track_scroll')), matching: find.byType(Scrollable))
           .first;
       expect(search, findsOneWidget);
       expect(find.byKey(const ValueKey('video_track_id:159')), findsNothing);
@@ -234,9 +200,7 @@ void main() {
       await tester.enterText(edit, count == 60 ? 'vie pgs' : 'Tiếng Việt');
       await tester.pumpAndSettle();
       expect(actions, isEmpty);
-      final target = find.byKey(
-        ValueKey('video_track_id:${count == 60 ? 159 : 129}'),
-      );
+      final target = find.byKey(ValueKey('video_track_id:${count == 60 ? 159 : 129}'));
       await tester.scrollUntilVisible(target, 100, scrollable: scroll);
       await tester.tap(target);
       await tester.pumpAndSettle();
@@ -292,10 +256,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.enterText(
-      find.descendant(
-        of: find.byKey(const ValueKey('video_track_search')),
-        matching: find.byType(EditableText),
-      ),
+      find.descendant(of: find.byKey(const ValueKey('video_track_search')), matching: find.byType(EditableText)),
       'fr aac',
     );
     await tester.pumpAndSettle();
@@ -380,10 +341,7 @@ void main() {
     final first = find.byKey(const ValueKey('video_track_id:6'));
     final list = find.byKey(const ValueKey('video_track_scroll'));
     expect(first.hitTestable(), findsOneWidget);
-    expect(
-      tester.getRect(first).bottom,
-      lessThanOrEqualTo(tester.getRect(list).bottom),
-    );
+    expect(tester.getRect(first).bottom, lessThanOrEqualTo(tester.getRect(list).bottom));
     expect(find.text('找到 2 条轨道').hitTestable(), findsOneWidget);
     final disable = find.byKey(const ValueKey('video_track_disable'));
     final external = find.byKey(const ValueKey('video_track_add_external'));
@@ -410,22 +368,12 @@ void main() {
           label: '字幕轨',
           tracks: [
             VideoTrackRowData.subtitle(
-              const SubtitleChoice(
-                mpvTrackId: 1,
-                title: 'Full',
-                language: 'eng',
-                codec: 'ass',
-              ),
+              const SubtitleChoice(mpvTrackId: 1, title: 'Full', language: 'eng', codec: 'ass'),
               0,
               () => id = 1,
             ),
             VideoTrackRowData.subtitle(
-              const SubtitleChoice(
-                mpvTrackId: 2,
-                title: 'SDH',
-                language: 'eng',
-                codec: 'subrip',
-              ),
+              const SubtitleChoice(mpvTrackId: 2, title: 'SDH', language: 'eng', codec: 'subrip'),
               1,
               () => id = 2,
             ),

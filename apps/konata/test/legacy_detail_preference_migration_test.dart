@@ -73,11 +73,7 @@ void main() {
     expect(preview.legacyFormatVersion, 1);
     expect(prefs.read(detail), before);
     await service.restoreFromArchiveBytes(bytes);
-    expect(prefs.read(_appearance), {
-      'themeMode': 'light',
-      'windowMaterial': 'mica',
-      'ambientBackdropEnabled': true,
-    });
+    expect(prefs.read(_appearance), {'themeMode': 'light', 'windowMaterial': 'mica', 'ambientBackdropEnabled': true});
     final expected = {
       'showTitleText': true,
       'showTitleLogo': false,
@@ -122,11 +118,7 @@ void main() {
       'showOverview': false,
     }, updatedAtMs: 1800000000000);
     await service.restoreFromArchiveBytes(bytes);
-    expect(prefs.read(detail), {
-      'showTitleLogo': true,
-      'showTitleText': false,
-      'showOverview': false,
-    });
+    expect(prefs.read(detail), {'showTitleLogo': true, 'showTitleText': false, 'showOverview': false});
     final invalid = await mutateBackup(1, (p) {
       p['preferences'] = {
         'updatedAtMs': 1800000000001,
@@ -134,15 +126,9 @@ void main() {
       };
     });
     await expectLater(service.previewRestore(invalid), throwsFormatException);
-    prefs.write(detail, {
-      'showTitleLogo': true,
-      'localPath': 'D:/private',
-    }, updatedAtMs: 100);
+    prefs.write(detail, {'showTitleLogo': true, 'localPath': 'D:/private'}, updatedAtMs: 100);
     final before = prefs.read(detail);
-    await expectLater(
-      service.restoreFromArchiveBytes(bytes),
-      throwsFormatException,
-    );
+    await expectLater(service.restoreFromArchiveBytes(bytes), throwsFormatException);
     expect(prefs.read(detail), before);
   });
 }

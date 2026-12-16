@@ -17,16 +17,10 @@ class SettingsAboutPanel extends ConsumerWidget {
   /// 可选直传设置控制器；为空时从 [settingsControllerProvider] 获取。
   final SettingsController? controller;
 
-  static final Uri _githubRepoUri = Uri.parse(
-    KonataNetworkConfig.githubRepoUrl,
-  );
+  static final Uri _githubRepoUri = Uri.parse(KonataNetworkConfig.githubRepoUrl);
   static final Uri _tmdbHomeUri = Uri.parse(KonataNetworkConfig.tmdbHomeUrl);
 
-  Future<void> _exportReport(
-    BuildContext context,
-    SettingsController ctrl, {
-    required bool asJson,
-  }) async {
+  Future<void> _exportReport(BuildContext context, SettingsController ctrl, {required bool asJson}) async {
     try {
       final savedPath = await ctrl.exportDiagnosticBundle(asJson: asJson);
       if (!context.mounted) return;
@@ -46,10 +40,7 @@ class SettingsAboutPanel extends ConsumerWidget {
     }
   }
 
-  Future<void> _copyDiagnosticSummary(
-    BuildContext context,
-    SettingsController ctrl,
-  ) async {
+  Future<void> _copyDiagnosticSummary(BuildContext context, SettingsController ctrl) async {
     try {
       final summary = await ctrl.buildCompactDiagnosticSummary();
       await Clipboard.setData(ClipboardData(text: summary));
@@ -68,10 +59,7 @@ class SettingsAboutPanel extends ConsumerWidget {
   }
 
   Widget _buildLeadingBox(Widget child, {Color? backgroundColor}) {
-    return KonataSettingsLeadingBox(
-      backgroundColor: backgroundColor,
-      child: child,
-    );
+    return KonataSettingsLeadingBox(backgroundColor: backgroundColor, child: child);
   }
 
   Widget _buildFallbackLogo(KonataPalette p) {
@@ -90,8 +78,7 @@ class SettingsAboutPanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final direct = controller;
-    final SettingsController effectiveController =
-        direct ?? ref.watch(settingsControllerProvider);
+    final SettingsController effectiveController = direct ?? ref.watch(settingsControllerProvider);
     final p = context.palette;
 
     return AnimatedBuilder(
@@ -100,10 +87,7 @@ class SettingsAboutPanel extends ConsumerWidget {
         final counts = effectiveController.diagnosticCounts;
         final verboseEnabled = effectiveController.verboseDiagnosticsEnabled;
         final hasLogs =
-            counts.totalEvents > 0 ||
-            counts.errorCount > 0 ||
-            counts.warningCount > 0 ||
-            counts.breadcrumbCount > 0;
+            counts.totalEvents > 0 || counts.errorCount > 0 || counts.warningCount > 0 || counts.breadcrumbCount > 0;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -141,10 +125,7 @@ class SettingsAboutPanel extends ConsumerWidget {
                           '版本 ${effectiveController.appVersion}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: p.textSecondary,
-                            fontSize: KonataTheme.fontSizeBodySm,
-                          ),
+                          style: TextStyle(color: p.textSecondary, fontSize: KonataTheme.fontSizeBodySm),
                         ),
                       ],
                     ),
@@ -170,126 +151,53 @@ class SettingsAboutPanel extends ConsumerWidget {
                   KonataListTile(
                     title: '详细日志',
                     subtitle: '排查问题时开启，记录更多信息。',
-                    leading: _buildLeadingBox(
-                      Icon(
-                        Icons.bug_report_outlined,
-                        size: 20,
-                        color: p.textSecondary,
-                      ),
-                    ),
+                    leading: _buildLeadingBox(Icon(Icons.bug_report_outlined, size: 20, color: p.textSecondary)),
                     trailing: KonataSwitch(
                       key: const ValueKey('settings_about_verbose_switch'),
                       value: verboseEnabled,
                       onChanged: effectiveController.setDiagnosticVerbose,
                     ),
                   ),
-                  Divider(
-                    height: 1,
-                    color: p.hairline,
-                    indent: 18,
-                    endIndent: 18,
-                  ),
+                  Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
                   KonataListTile(
                     key: const ValueKey('settings_export_diagnostics_txt'),
                     title: '导出日志（TXT）',
                     subtitle: '便于阅读的问题报告',
-                    leading: _buildLeadingBox(
-                      Icon(
-                        Icons.description_outlined,
-                        size: 20,
-                        color: p.textSecondary,
-                      ),
-                    ),
-                    trailing: Icon(
-                      Icons.chevron_right_rounded,
-                      size: 20,
-                      color: p.textMuted,
-                    ),
+                    leading: _buildLeadingBox(Icon(Icons.description_outlined, size: 20, color: p.textSecondary)),
+                    trailing: Icon(Icons.chevron_right_rounded, size: 20, color: p.textMuted),
                     onTap: effectiveController.isExportingDiagnostics
                         ? null
-                        : () => _exportReport(
-                            context,
-                            effectiveController,
-                            asJson: false,
-                          ),
+                        : () => _exportReport(context, effectiveController, asJson: false),
                   ),
-                  Divider(
-                    height: 1,
-                    color: p.hairline,
-                    indent: 18,
-                    endIndent: 18,
-                  ),
+                  Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
                   KonataListTile(
                     key: const ValueKey('settings_export_diagnostics_json'),
                     title: '导出日志（JSON）',
                     subtitle: '供开发者排查问题',
-                    leading: _buildLeadingBox(
-                      Icon(
-                        Icons.data_object_rounded,
-                        size: 20,
-                        color: p.textSecondary,
-                      ),
-                    ),
-                    trailing: Icon(
-                      Icons.chevron_right_rounded,
-                      size: 20,
-                      color: p.textMuted,
-                    ),
+                    leading: _buildLeadingBox(Icon(Icons.data_object_rounded, size: 20, color: p.textSecondary)),
+                    trailing: Icon(Icons.chevron_right_rounded, size: 20, color: p.textMuted),
                     onTap: effectiveController.isExportingDiagnostics
                         ? null
-                        : () => _exportReport(
-                            context,
-                            effectiveController,
-                            asJson: true,
-                          ),
+                        : () => _exportReport(context, effectiveController, asJson: true),
                   ),
-                  Divider(
-                    height: 1,
-                    color: p.hairline,
-                    indent: 18,
-                    endIndent: 18,
-                  ),
+                  Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
                   KonataListTile(
                     key: const ValueKey('settings_copy_diagnostic_summary'),
                     title: '复制问题摘要',
-                    leading: _buildLeadingBox(
-                      Icon(
-                        Icons.content_copy_rounded,
-                        size: 19,
-                        color: p.textSecondary,
-                      ),
-                    ),
-                    trailing: Icon(
-                      Icons.chevron_right_rounded,
-                      size: 20,
-                      color: p.textMuted,
-                    ),
-                    onTap: () =>
-                        _copyDiagnosticSummary(context, effectiveController),
+                    leading: _buildLeadingBox(Icon(Icons.content_copy_rounded, size: 19, color: p.textSecondary)),
+                    trailing: Icon(Icons.chevron_right_rounded, size: 20, color: p.textMuted),
+                    onTap: () => _copyDiagnosticSummary(context, effectiveController),
                   ),
                   if (hasLogs) ...[
-                    Divider(
-                      height: 1,
-                      color: p.hairline,
-                      indent: 18,
-                      endIndent: 18,
-                    ),
+                    Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
                     KonataListTile(
                       key: const ValueKey('settings_clear_diagnostics'),
                       title: '清空日志',
                       subtitle: '仅清除本次运行记录',
                       leading: _buildLeadingBox(
-                        Icon(
-                          Icons.cleaning_services_outlined,
-                          size: 19,
-                          color: p.textSecondary,
-                        ),
+                        Icon(Icons.cleaning_services_outlined, size: 19, color: p.textSecondary),
                       ),
-                      trailing: Icon(
-                        Icons.chevron_right_rounded,
-                        size: 20,
-                        color: p.textMuted,
-                      ),
+                      trailing: Icon(Icons.chevron_right_rounded, size: 20, color: p.textMuted),
                       onTap: () {
                         effectiveController.clearDiagnosticLogs();
                         showKonataToast(context, '已清空日志');
@@ -308,23 +216,11 @@ class SettingsAboutPanel extends ConsumerWidget {
                     key: const ValueKey('settings_about_github_tile'),
                     title: 'ClainSt/Konata',
                     subtitle: KonataNetworkConfig.githubRepoUrl,
-                    leading: _buildLeadingBox(
-                      _GitHubOctocatIcon(color: p.textPrimary, size: 22),
-                    ),
-                    trailing: Icon(
-                      Icons.chevron_right_rounded,
-                      size: 20,
-                      color: p.textMuted,
-                    ),
-                    onTap: () =>
-                        effectiveController.openExternalUrl(_githubRepoUri),
+                    leading: _buildLeadingBox(_GitHubOctocatIcon(color: p.textPrimary, size: 22)),
+                    trailing: Icon(Icons.chevron_right_rounded, size: 20, color: p.textMuted),
+                    onTap: () => effectiveController.openExternalUrl(_githubRepoUri),
                   ),
-                  Divider(
-                    height: 1,
-                    color: p.hairline,
-                    indent: 18,
-                    endIndent: 18,
-                  ),
+                  Divider(height: 1, color: p.hairline, indent: 18, endIndent: 18),
                   KonataListTile(
                     key: const ValueKey('settings_about_tmdb_tile'),
                     title: 'TMDB',
@@ -343,17 +239,10 @@ class SettingsAboutPanel extends ConsumerWidget {
                           letterSpacing: 0.4,
                         ),
                       ),
-                      backgroundColor: KonataTheme.tmdbCyan.withValues(
-                        alpha: 0.14,
-                      ),
+                      backgroundColor: KonataTheme.tmdbCyan.withValues(alpha: 0.14),
                     ),
-                    trailing: Icon(
-                      Icons.chevron_right_rounded,
-                      size: 20,
-                      color: p.textMuted,
-                    ),
-                    onTap: () =>
-                        effectiveController.openExternalUrl(_tmdbHomeUri),
+                    trailing: Icon(Icons.chevron_right_rounded, size: 20, color: p.textMuted),
+                    onTap: () => effectiveController.openExternalUrl(_tmdbHomeUri),
                   ),
                 ],
               ),
@@ -374,10 +263,7 @@ class _GitHubOctocatIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(
-      size: Size.square(size),
-      painter: _OctocatPainter(color),
-    );
+    return CustomPaint(size: Size.square(size), painter: _OctocatPainter(color));
   }
 }
 
@@ -432,6 +318,5 @@ class _OctocatPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _OctocatPainter oldDelegate) =>
-      oldDelegate.color != color;
+  bool shouldRepaint(covariant _OctocatPainter oldDelegate) => oldDelegate.color != color;
 }

@@ -43,11 +43,7 @@ final class WebDavCredentialReadException implements Exception {
 /// 保存失败或提交后的旧凭据清理失败；不暴露底层异常内容。
 final class WebDavConfigSaveException implements Exception {
   /// 创建配置写入异常，保留故障原因及是否必须重新读取生效配置。
-  const WebDavConfigSaveException(
-    this.message,
-    this.cause, {
-    this.requiresReload = false,
-  });
+  const WebDavConfigSaveException(this.message, this.cause, {this.requiresReload = false});
 
   /// 安全的用户提示。
   final String message;
@@ -62,26 +58,15 @@ final class WebDavConfigSaveException implements Exception {
   String toString() => message;
 }
 
-typedef _StoredWebDavConfig = ({
-  WebDavSyncConfig config,
-  String? credentialKey,
-  String? retiredKey,
-});
+typedef _StoredWebDavConfig = ({WebDavSyncConfig config, String? credentialKey, String? retiredKey});
 
-typedef _StoredSnapshot = ({
-  _StoredWebDavConfig value,
-  ScopedPrefRecord? record,
-});
+typedef _StoredSnapshot = ({_StoredWebDavConfig value, ScopedPrefRecord? record});
 
 /// WebDAV 配置与密码采用不可变凭据版本：先写入独立安全存储槽，
 /// 再原子提交非敏感配置和引用。旧密码不会与新服务器地址组合。
 final class WebDavSyncConfigRepository {
   /// 创建 WebDAV 同步配置仓储。
-  const WebDavSyncConfigRepository({
-    required this._scopedPrefs,
-    required this._secureStorage,
-    this._storageRoot,
-  });
+  const WebDavSyncConfigRepository({required this._scopedPrefs, required this._secureStorage, this._storageRoot});
 
   /// 非敏感同步配置在 ScopedPrefsStore 中的固定命名空间。
   static const String prefsNamespace = 'sync_webdav';
@@ -102,10 +87,7 @@ final class WebDavSyncConfigRepository {
   static Future<T> _serialize<T>(Future<T> Function() action) {
     final result = _tail?.then((_) => action()) ?? Future<T>.sync(action);
     // 调用方持有原始结果及异常；队列只等待上一操作结束。
-    final tail = result.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace _) {},
-    );
+    final tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     _tail = tail;
     unawaited(
       tail.then((_) {
@@ -117,36 +99,29 @@ final class WebDavSyncConfigRepository {
 
   /// 宿主注入真实存储根后，所有凭据准备、读取与清理共享跨进程独占权。
   /// 未注入根目录的内存/协议夹具仍可验证独立的 SQLite 条件发布契约。
-  Future<T> _runWithJournal<T>(
-    Future<T> Function(WebDavCredentialStageJournal? journal) action,
-  ) => _serialize(() async {
-    final root = _storageRoot;
-    if (root == null) return action(null);
-    final journal = WebDavCredentialStageJournal(root, _scopedPrefs);
-    try {
-      return await journal.runExclusive(() async {
-        await _recoverPending(journal);
-        return action(journal);
+  Future<T> _runWithJournal<T>(Future<T> Function(WebDavCredentialStageJournal? journal) action) =>
+      _serialize(() async {
+        final root = _storageRoot;
+        if (root == null) return action(null);
+        final journal = WebDavCredentialStageJournal(root, _scopedPrefs);
+        try {
+          return await journal.runExclusive(() async {
+            await _recoverPending(journal);
+            return action(journal);
+          });
+        } on WebDavStageJournalException catch (error, stack) {
+          Error.throwWithStackTrace(
+            WebDavConfigSaveException('WebDAV 凭据准备或回收状态无法确认，请重新读取配置', error.cause, requiresReload: true),
+            stack,
+          );
+        }
       });
-    } on WebDavStageJournalException catch (error, stack) {
-      Error.throwWithStackTrace(
-        WebDavConfigSaveException(
-          'WebDAV 凭据准备或回收状态无法确认，请重新读取配置',
-          error.cause,
-          requiresReload: true,
-        ),
-        stack,
-      );
-    }
-  });
 
   Future<void> _recoverPending(WebDavCredentialStageJournal journal) async {
     final slot = journal.readPending();
     if (slot == null) return;
     if (!_versionKeyPattern.hasMatch(slot)) {
-      throw const WebDavStageJournalException(
-        FormatException('无效的 WebDAV 暂存槽引用'),
-      );
+      throw const WebDavStageJournalException(FormatException('无效的 WebDAV 暂存槽引用'));
     }
     // 只有已取得稳定进程锁且拥有持久登记的槽才可恢复。
     // 生效槽和有退役引用的槽由配置生命周期管理，不按孤立槽删除。
@@ -161,11 +136,7 @@ final class WebDavSyncConfigRepository {
     namespace: prefsNamespace,
     schemaVersion: 2,
     syncPolicy: SyncPolicy.deviceLocal,
-    defaultValue: (
-      config: WebDavSyncConfig(),
-      credentialKey: null,
-      retiredKey: null,
-    ),
+    defaultValue: (config: WebDavSyncConfig(), credentialKey: null, retiredKey: null),
     encode: _encodeStored,
     decode: _decodeStored,
   );
@@ -177,16 +148,9 @@ final class WebDavSyncConfigRepository {
     'retiredKey': stored.retiredKey,
   };
 
-  static _StoredWebDavConfig _decodeStored(
-    Map<String, Object?> json,
-    int schema,
-  ) {
+  static _StoredWebDavConfig _decodeStored(Map<String, Object?> json, int schema) {
     if (schema == 1) {
-      return (
-        config: _decodeNonSecretPrefs(json, schema),
-        credentialKey: passwordSecretKey,
-        retiredKey: null,
-      );
+      return (config: _decodeNonSecretPrefs(json, schema), credentialKey: passwordSecretKey, retiredKey: null);
     }
     if (schema != 2) throw const FormatException('不支持的 WebDAV 配置版本');
     final key = json['credentialKey'] as String?;
@@ -194,43 +158,30 @@ final class WebDavSyncConfigRepository {
     if (!json.containsKey('credentialKey') ||
         (key != null && !_versionKeyPattern.hasMatch(key)) ||
         (retired != null &&
-            (retired == key ||
-                (retired != passwordSecretKey &&
-                    !_versionKeyPattern.hasMatch(retired))))) {
+            (retired == key || (retired != passwordSecretKey && !_versionKeyPattern.hasMatch(retired))))) {
       throw const FormatException('无效的 WebDAV 凭据版本引用');
     }
     return (
-      config: _decodeNonSecretPrefs(
-        Map<String, Object?>.from(json['config'] as Map),
-        schema,
-      ),
+      config: _decodeNonSecretPrefs(Map<String, Object?>.from(json['config'] as Map), schema),
       credentialKey: key,
       retiredKey: retired,
     );
   }
 
-  _StoredSnapshot _readStored() =>
-      _scopedPrefs.readDeviceLocalSnapshot(_prefsSlice);
+  _StoredSnapshot _readStored() => _scopedPrefs.readDeviceLocalSnapshot(_prefsSlice);
 
-  WebDavConfigSaveException _versionConflict({bool cleaned = true}) =>
-      WebDavConfigSaveException(
-        cleaned
-            ? 'WebDAV 配置已被其他实例修改，请重新读取配置'
-            : 'WebDAV 配置已被其他实例修改，暂存凭据未能清理，请重新读取配置',
-        StateError('WebDAV 配置版本冲突'),
-        requiresReload: true,
-      );
+  WebDavConfigSaveException _versionConflict({bool cleaned = true}) => WebDavConfigSaveException(
+    cleaned ? 'WebDAV 配置已被其他实例修改，请重新读取配置' : 'WebDAV 配置已被其他实例修改，暂存凭据未能清理，请重新读取配置',
+    StateError('WebDAV 配置版本冲突'),
+    requiresReload: true,
+  );
 
   _StoredSnapshot _readConfirmed() {
     try {
       return _readStored();
     } catch (error, stack) {
       Error.throwWithStackTrace(
-        WebDavConfigSaveException(
-          '无法确认 WebDAV 生效配置，请重新读取配置',
-          error,
-          requiresReload: true,
-        ),
+        WebDavConfigSaveException('无法确认 WebDAV 生效配置，请重新读取配置', error, requiresReload: true),
         stack,
       );
     }
@@ -241,8 +192,7 @@ final class WebDavSyncConfigRepository {
     if (_readConfirmed().record != revision._record) throw _versionConflict();
   }
 
-  void _requireUnchanged(_StoredSnapshot snapshot) =>
-      requireCurrent(WebDavConfigRevision._(snapshot.record));
+  void _requireUnchanged(_StoredSnapshot snapshot) => requireCurrent(WebDavConfigRevision._(snapshot.record));
 
   _StoredSnapshot _readForWrite(WebDavConfigRevision? expected) {
     // 未绑定版本的直接仓储调用保留严格读取异常；已加载的表单必须停止使用旧版本。
@@ -269,20 +219,14 @@ final class WebDavSyncConfigRepository {
       // 旧槽在读取期间被另一实例退役时，不应误报当前生效密码损坏。
       _requireUnchanged(snapshot);
       Error.throwWithStackTrace(
-        WebDavCredentialReadException(
-          error.cause,
-          revision: WebDavConfigRevision._(snapshot.record),
-        ),
+        WebDavCredentialReadException(error.cause, revision: WebDavConfigRevision._(snapshot.record)),
         stack,
       );
     }
     _requireUnchanged(snapshot);
     if (key == null || key == passwordSecretKey) return password ?? '';
     if (password == null || password.isEmpty) {
-      throw WebDavCredentialReadException(
-        StateError('生效凭据版本缺失'),
-        revision: WebDavConfigRevision._(snapshot.record),
-      );
+      throw WebDavCredentialReadException(StateError('生效凭据版本缺失'), revision: WebDavConfigRevision._(snapshot.record));
     }
     return password;
   }
@@ -298,11 +242,7 @@ final class WebDavSyncConfigRepository {
       await _secureStorage.delete(key);
     } catch (error, stack) {
       Error.throwWithStackTrace(
-        WebDavConfigSaveException(
-          'WebDAV 旧凭据清理失败，请重新读取配置',
-          error,
-          requiresReload: true,
-        ),
+        WebDavConfigSaveException('WebDAV 旧凭据清理失败，请重新读取配置', error, requiresReload: true),
         stack,
       );
     }
@@ -326,12 +266,9 @@ final class WebDavSyncConfigRepository {
       baseUrl: config.baseUrl.trim(),
       remoteDir: config.normalizedRemoteDir,
       username: config.username.trim(),
-      autoSyncIntervalMinutes: WebDavSyncConfig.normalizeIntervalMinutes(
-        config.autoSyncIntervalMinutes,
-      ),
+      autoSyncIntervalMinutes: WebDavSyncConfig.normalizeIntervalMinutes(config.autoSyncIntervalMinutes),
     );
-    if ((normalized.enabled || normalized.baseUrl.isNotEmpty) &&
-        !normalized.hasValidServerUrl) {
+    if ((normalized.enabled || normalized.baseUrl.isNotEmpty) && !normalized.hasValidServerUrl) {
       throw const FormatException('请输入有效且不含内嵌认证或查询的 WebDAV 地址');
     }
     if (normalized.validatedRemoteSegments == null) {
@@ -376,13 +313,7 @@ final class WebDavSyncConfigRepository {
     try {
       await _activePassword(previous);
     } on WebDavCredentialReadException {
-      return _publish(
-        next,
-        previous,
-        previousPassword: null,
-        sourceDeviceId: sourceDeviceId,
-        journal: journal,
-      );
+      return _publish(next, previous, previousPassword: null, sourceDeviceId: sourceDeviceId, journal: journal);
     }
     throw const FormatException('已存密码已恢复可读，请重新读取配置');
   });
@@ -396,10 +327,7 @@ final class WebDavSyncConfigRepository {
     required WebDavCredentialStageJournal? journal,
   }) async {
     final previousKey = previous.value.credentialKey;
-    final reuse =
-        previousKey != null &&
-        previousKey != passwordSecretKey &&
-        normalized.password == previousPassword;
+    final reuse = previousKey != null && previousKey != passwordSecretKey && normalized.password == previousPassword;
     final nextKey = normalized.password.isEmpty
         ? null
         : reuse
@@ -476,8 +404,7 @@ final class WebDavSyncConfigRepository {
     // 此时新配置已生效；旧引用仍保存在同一行，重启可继续清理。
     // 发布后只确认本次意图对应的配置，不能把其他实例的新地址作为本次保存结果。
     final committed = _readConfirmed();
-    if (jsonEncode(_encodeStored(committed.value)) !=
-        jsonEncode(_encodeStored(nextStored))) {
+    if (jsonEncode(_encodeStored(committed.value)) != jsonEncode(_encodeStored(nextStored))) {
       throw _versionConflict();
     }
     await _cleanRetired(retired);
@@ -491,10 +418,7 @@ final class WebDavSyncConfigRepository {
 
   static String _newCredentialKey() {
     final random = Random.secure();
-    final id = List.generate(
-      16,
-      (_) => random.nextInt(256),
-    ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final id = List.generate(16, (_) => random.nextInt(256)).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
     return '$_versionPrefix$id';
   }
 
@@ -516,18 +440,12 @@ final class WebDavSyncConfigRepository {
       'username': value.username.trim(),
       'autoSyncOnStartup': value.autoSyncOnStartup,
       'autoSyncOnPlaybackStop': value.autoSyncOnPlaybackStop,
-      'autoSyncIntervalMinutes': WebDavSyncConfig.normalizeIntervalMinutes(
-        value.autoSyncIntervalMinutes,
-      ),
-      if (value.selectedSliceIds != null)
-        'selectedSliceIds': (value.selectedSliceIds!.toList()..sort()),
+      'autoSyncIntervalMinutes': WebDavSyncConfig.normalizeIntervalMinutes(value.autoSyncIntervalMinutes),
+      if (value.selectedSliceIds != null) 'selectedSliceIds': (value.selectedSliceIds!.toList()..sort()),
     };
   }
 
-  static WebDavSyncConfig _decodeNonSecretPrefs(
-    Map<String, Object?> json,
-    int storedSchemaVersion,
-  ) {
+  static WebDavSyncConfig _decodeNonSecretPrefs(Map<String, Object?> json, int storedSchemaVersion) {
     final rawSelected = json['selectedSliceIds'];
     Set<String>? selectedIds;
     if (rawSelected is List) {
@@ -539,9 +457,7 @@ final class WebDavSyncConfigRepository {
     return WebDavSyncConfig(
       enabled: json['enabled'] == true,
       baseUrl: (json['baseUrl'] as String? ?? '').trim(),
-      remoteDir:
-          (json['remoteDir'] as String? ?? WebDavSyncConfig.defaultRemoteDir)
-              .trim(),
+      remoteDir: (json['remoteDir'] as String? ?? WebDavSyncConfig.defaultRemoteDir).trim(),
       username: (json['username'] as String? ?? '').trim(),
       password: '',
       autoSyncOnStartup: json['autoSyncOnStartup'] == true,

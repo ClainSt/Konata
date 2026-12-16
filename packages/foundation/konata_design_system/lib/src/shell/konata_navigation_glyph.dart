@@ -30,8 +30,7 @@ class KonataNavigationGlyph extends StatefulWidget {
   State<KonataNavigationGlyph> createState() => _KonataNavigationGlyphState();
 }
 
-class _KonataNavigationGlyphState extends State<KonataNavigationGlyph>
-    with SingleTickerProviderStateMixin {
+class _KonataNavigationGlyphState extends State<KonataNavigationGlyph> with SingleTickerProviderStateMixin {
   static const _duration = Duration(milliseconds: 800);
   static const _animatedIds = {'library', 'sources', 'history', 'settings'};
   late final AnimationController _gesture;
@@ -40,11 +39,7 @@ class _KonataNavigationGlyphState extends State<KonataNavigationGlyph>
   @override
   void initState() {
     super.initState();
-    _gesture = AnimationController(
-      vsync: this,
-      duration: _duration,
-      value: widget.selected ? 1 : 0,
-    );
+    _gesture = AnimationController(vsync: this, duration: _duration, value: widget.selected ? 1 : 0);
   }
 
   @override
@@ -116,10 +111,7 @@ class _KonataNavigationGlyphState extends State<KonataNavigationGlyph>
                 if (context.palette.isDark)
                   RepaintBoundary(
                     child: ImageFiltered(
-                      imageFilter: ui.ImageFilter.dilate(
-                        radiusX: size * 1.35 / 128,
-                        radiusY: size * 1.35 / 128,
-                      ),
+                      imageFilter: ui.ImageFilter.dilate(radiusX: size * 1.35 / 128, radiusY: size * 1.35 / 128),
                       child: mark(tint: const Color(0x998B939F)),
                     ),
                   ),
@@ -177,10 +169,7 @@ class _KonataWinkPainter extends CustomPainter {
         ..quadraticBezierTo(70, 82, 68, 76)
         ..lineTo(65.5, 70)
         ..close();
-      canvas.drawPath(
-        lid,
-        Paint()..color = const Color(0xFFF7F7F7).withValues(alpha: close),
-      );
+      canvas.drawPath(lid, Paint()..color = const Color(0xFFF7F7F7).withValues(alpha: close));
       final lash = Path()
         ..moveTo(82, 67.6)
         ..lineTo(68.8, 74.1)
@@ -200,10 +189,7 @@ class _KonataWinkPainter extends CustomPainter {
       final travel = starTime;
       final alpha = (math.sin(math.pi * starTime) * 1.55).clamp(0.0, 1.0);
       final radius = 16.0 * math.sin(math.pi * starTime);
-      final center = Offset(
-        88 + 28 * travel,
-        69 - 48 * travel * (1 - travel) - 2 * travel,
-      );
+      final center = Offset(88 + 28 * travel, 69 - 48 * travel * (1 - travel) - 2 * travel);
       final star = Path();
       for (var i = 0; i < 10; i++) {
         final angle = -math.pi / 2 + i * math.pi / 5 + travel * .38;
@@ -216,10 +202,7 @@ class _KonataWinkPainter extends CustomPainter {
         }
       }
       star.close();
-      canvas.drawPath(
-        star,
-        Paint()..color = Colors.white.withValues(alpha: alpha),
-      );
+      canvas.drawPath(star, Paint()..color = Colors.white.withValues(alpha: alpha));
       canvas.drawPath(
         star,
         Paint()
@@ -233,8 +216,7 @@ class _KonataWinkPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _KonataWinkPainter oldDelegate) =>
-      progress != oldDelegate.progress;
+  bool shouldRepaint(covariant _KonataWinkPainter oldDelegate) => progress != oldDelegate.progress;
 }
 
 class _NavigationGlyphPainter extends CustomPainter {
@@ -244,20 +226,8 @@ class _NavigationGlyphPainter extends CustomPainter {
   final Color color;
   final double progress;
 
-  static final RRect _filmFrame = RRect.fromLTRBR(
-    2.65,
-    2.65,
-    21.35,
-    21.35,
-    const Radius.circular(3.15),
-  );
-  static final RRect _caseSpine = RRect.fromLTRBR(
-    -2.55,
-    -18,
-    2.55,
-    0,
-    const Radius.circular(1.65),
-  );
+  static final RRect _filmFrame = RRect.fromLTRBR(2.65, 2.65, 21.35, 21.35, const Radius.circular(3.15));
+  static final RRect _caseSpine = RRect.fromLTRBR(-2.55, -18, 2.55, 0, const Radius.circular(1.65));
   static final Path _playTriangle = Path()
     ..moveTo(-2.65, -4.2)
     ..quadraticBezierTo(-3.1, -4.45, -3.1, -3.65)
@@ -271,9 +241,7 @@ class _NavigationGlyphPainter extends CustomPainter {
     const body = Color(0xFFE4E6EC);
     const ink = Color(0xFF292D35);
     final vanish = Curves.easeInOut.transform((progress / .42).clamp(0.0, 1.0));
-    final enter = Curves.easeOutCubic.transform(
-      ((progress - .24) / .76).clamp(0.0, 1.0),
-    );
+    final enter = Curves.easeOutCubic.transform(((progress - .24) / .76).clamp(0.0, 1.0));
     canvas.drawRRect(_filmFrame, Paint()..color = body);
     canvas.save();
     canvas.clipRRect(_filmFrame);
@@ -282,10 +250,7 @@ class _NavigationGlyphPainter extends CustomPainter {
       canvas.translate(12, 12);
       final scale = 1 - .35 * vanish;
       canvas.scale(scale, scale);
-      canvas.drawPath(
-        _playTriangle,
-        Paint()..color = ink.withValues(alpha: 1 - vanish),
-      );
+      canvas.drawPath(_playTriangle, Paint()..color = ink.withValues(alpha: 1 - vanish));
       canvas.restore();
     }
     if (enter > 0) {
@@ -293,16 +258,10 @@ class _NavigationGlyphPainter extends CustomPainter {
       canvas.save();
       canvas.translate(18.7 * (1 - enter), 0);
       for (final y in [2.65, 17.2]) {
-        canvas.drawRect(
-          Rect.fromLTWH(2.65, y, 18.7, 4.15),
-          Paint()..color = ink,
-        );
+        canvas.drawRect(Rect.fromLTWH(2.65, y, 18.7, 4.15), Paint()..color = ink);
         for (var i = 0; i < 4; i++) {
           canvas.drawRRect(
-            RRect.fromRectAndRadius(
-              Rect.fromLTWH(4.25 + i * 4, y + 1.1, 3, 1.95),
-              const Radius.circular(.45),
-            ),
+            RRect.fromRectAndRadius(Rect.fromLTWH(4.25 + i * 4, y + 1.1, 3, 1.95), const Radius.circular(.45)),
             Paint()..color = body,
           );
         }
@@ -343,10 +302,7 @@ class _NavigationGlyphPainter extends CustomPainter {
     switch (id) {
       case 'library':
         if (color.a < 1) {
-          canvas.saveLayer(
-            const Rect.fromLTWH(0, 0, 24, 24),
-            Paint()..color = Colors.white.withValues(alpha: color.a),
-          );
+          canvas.saveLayer(const Rect.fromLTWH(0, 0, 24, 24), Paint()..color = Colors.white.withValues(alpha: color.a));
         }
         _paintLibrary(canvas);
         if (color.a < 1) canvas.restore();
@@ -358,9 +314,7 @@ class _NavigationGlyphPainter extends CustomPainter {
           canvas.save();
           final pose = Curves.easeInOut.transform(progress);
           canvas.translate(x, 21 - w.abs() * 1.2 - (i == 1 ? .8 * pose : 0));
-          canvas.rotate(
-            (i == 2 ? -.17 : 0) + w * .20 + [0.08, -.06, -.09][i] * pose,
-          );
+          canvas.rotate((i == 2 ? -.17 : 0) + w * .20 + [0.08, -.06, -.09][i] * pose);
           canvas.drawRRect(_caseSpine, fill);
           canvas.restore();
         }
@@ -369,12 +323,9 @@ class _NavigationGlyphPainter extends CustomPainter {
         final dial = Path()..addOval(const Rect.fromLTWH(3.5, 3.5, 17, 17));
         final t = Curves.easeInOutCubic.transform(progress);
         const center = Offset(12, 12);
-        final minute = progress == 1
-            ? -math.pi / 2
-            : -math.pi / 2 + 2 * math.pi * t;
+        final minute = progress == 1 ? -math.pi / 2 : -math.pi / 2 + 2 * math.pi * t;
         final hour = math.pi / 6 * t;
-        Offset tip(double angle, double length) =>
-            center + Offset(math.cos(angle), math.sin(angle)) * length;
+        Offset tip(double angle, double length) => center + Offset(math.cos(angle), math.sin(angle)) * length;
         dial
           ..moveTo(tip(minute, 5.5).dx, tip(minute, 5.5).dy)
           ..lineTo(center.dx, center.dy)
@@ -402,7 +353,5 @@ class _NavigationGlyphPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _NavigationGlyphPainter oldDelegate) =>
-      id != oldDelegate.id ||
-      color != oldDelegate.color ||
-      progress != oldDelegate.progress;
+      id != oldDelegate.id || color != oldDelegate.color || progress != oldDelegate.progress;
 }

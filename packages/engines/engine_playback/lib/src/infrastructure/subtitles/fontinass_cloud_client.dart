@@ -27,10 +27,7 @@ class CloudSubsetUnauthorizedException implements Exception {
 /// 云端子集化响应触发跨源或任意 HTTP 重定向时抛出的拦截异常。
 class CloudSubsetRedirectBlockedException implements Exception {
   /// 创建重定向拦截异常。
-  const CloudSubsetRedirectBlockedException({
-    required this.statusCode,
-    this.location,
-  });
+  const CloudSubsetRedirectBlockedException({required this.statusCode, this.location});
 
   /// 被拦截的 HTTP 3xx 状态码。
   final int statusCode;
@@ -39,8 +36,7 @@ class CloudSubsetRedirectBlockedException implements Exception {
   final String? location;
 
   @override
-  String toString() =>
-      'CloudSubsetRedirectBlockedException: 严禁跟随云端子集化重定向 ($statusCode -> $location)';
+  String toString() => 'CloudSubsetRedirectBlockedException: 严禁跟随云端子集化重定向 ($statusCode -> $location)';
 }
 
 /// 云端子集化响应未通过逐事件语义同构或字形魔数校验时抛出的安全异常。
@@ -70,11 +66,7 @@ class CloudSubsetCancelledException implements Exception {
 /// 逐 Origin（`scheme + host + port`）云端子集化授权管理器（支持本地持久化落盘防重启丢失）。
 class CloudSubsetAuthorizationStore {
   /// 创建逐 Origin 授权仓储；可选注入异步持久化读写回调与变更通知。
-  CloudSubsetAuthorizationStore({
-    this.onLoad,
-    this.onPersist,
-    this.onHydrated,
-  }) {
+  CloudSubsetAuthorizationStore({this.onLoad, this.onPersist, this.onHydrated}) {
     if (onLoad != null) {
       _hydrationFuture = _hydrateFromStorage();
     }
@@ -127,11 +119,7 @@ class CloudSubsetAuthorizationStore {
       }
     } on Object catch (error) {
       // 无插件或存储受限环境下保持空授权集合，严禁默认放行未授权源。
-      developer.log(
-        '可恢复异常已记录',
-        name: 'konata.fontinass_cloud_client',
-        error: error,
-      );
+      developer.log('可恢复异常已记录', name: 'konata.fontinass_cloud_client', error: error);
     }
   }
 
@@ -144,11 +132,7 @@ class CloudSubsetAuthorizationStore {
         await persister(snapshot);
       } on Object catch (error) {
         // 持久化失败不影响内存态本次撤权/授权立即生效。
-        developer.log(
-          '可恢复异常已记录',
-          name: 'konata.fontinass_cloud_client',
-          error: error,
-        );
+        developer.log('可恢复异常已记录', name: 'konata.fontinass_cloud_client', error: error);
       }
     });
   }
@@ -211,11 +195,7 @@ class CloudSubsetCancellationHandle {
       try {
         fn();
       } catch (error) {
-        developer.log(
-          '可恢复异常已记录',
-          name: 'konata.fontinass_cloud_client',
-          error: error,
-        );
+        developer.log('可恢复异常已记录', name: 'konata.fontinass_cloud_client', error: error);
       }
     }
   }
@@ -297,22 +277,14 @@ class FontInAssCloudClient {
 
     final srcBytes = utf8.encode(originalAssContent);
     final srcSha1 = sha1.convert(srcBytes).toString();
-    final cacheDir = await PlaybackStoragePaths.ensureCloudSubsetDir(
-      _storageRoot,
-    );
-    final originHash = sha1
-        .convert(utf8.encode(origin.key))
-        .toString()
-        .substring(0, 12);
+    final cacheDir = await PlaybackStoragePaths.ensureCloudSubsetDir(_storageRoot);
+    final originHash = sha1.convert(utf8.encode(origin.key)).toString().substring(0, 12);
     final cacheFile = File(p.join(cacheDir.path, '${originHash}_$srcSha1.ass'));
 
     // 命中此前已通过语义校验并原子落盘的本地缓存时直接复用。
     if (cacheFile.existsSync() && cacheFile.lengthSync() > 0) {
       final cachedText = await cacheFile.readAsString();
-      final cachedVerify = AssSemanticVerifier.verify(
-        originalAss: originalAssContent,
-        subsettedAss: cachedText,
-      );
+      final cachedVerify = AssSemanticVerifier.verify(originalAss: originalAssContent, subsettedAss: cachedText);
       if (cachedVerify.isValid) {
         _throwIfAborted(cancellation, isTaskAlive, endpointUri);
         return CloudSubsetResult(
@@ -379,26 +351,16 @@ class FontInAssCloudClient {
       }
 
       _throwIfAborted(cancellation, isTaskAlive, endpointUri);
-      final subsettedAss = utf8.decode(
-        builder.takeBytes(),
-        allowMalformed: false,
-      );
+      final subsettedAss = utf8.decode(builder.takeBytes(), allowMalformed: false);
 
       // 落盘前强制逐事件时间/图层/文本/标签语义同构 + 零字形退化核验。
-      final verification = AssSemanticVerifier.verify(
-        originalAss: originalAssContent,
-        subsettedAss: subsettedAss,
-      );
+      final verification = AssSemanticVerifier.verify(originalAss: originalAssContent, subsettedAss: subsettedAss);
       if (!verification.isValid) {
-        throw CloudSubsetSemanticRejectedException(
-          verification.failureReason ?? '未知语义失配',
-        );
+        throw CloudSubsetSemanticRejectedException(verification.failureReason ?? '未知语义失配');
       }
 
       // 同卷 .part 临时文件校验后原子 rename 入库，严禁留下损坏缓存。
-      final partFile = File(
-        '${cacheFile.path}.part.${DateTime.now().microsecondsSinceEpoch}',
-      );
+      final partFile = File('${cacheFile.path}.part.${DateTime.now().microsecondsSinceEpoch}');
       try {
         await partFile.writeAsBytes(utf8.encode(subsettedAss), flush: true);
         _throwIfAborted(cancellation, isTaskAlive, endpointUri);
@@ -439,11 +401,7 @@ class FontInAssCloudClient {
     }
   }
 
-  void _throwIfAborted(
-    CloudSubsetCancellationHandle? cancellation,
-    bool Function()? isTaskAlive,
-    Uri endpointUri,
-  ) {
+  void _throwIfAborted(CloudSubsetCancellationHandle? cancellation, bool Function()? isTaskAlive, Uri endpointUri) {
     if (cancellation?.isCancelled ?? false) {
       throw const CloudSubsetCancelledException('云端子集化任务已主动取消');
     }

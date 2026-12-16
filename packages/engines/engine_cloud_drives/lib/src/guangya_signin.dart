@@ -7,12 +7,7 @@ import 'guangya_protocol.dart';
 
 /// 实验性短信授权事务，仅由用户主动发起，不自动重发。
 final class LegacyGuangYaSignIn {
-  LegacyGuangYaSignIn({
-    required this.clientId,
-    required this.deviceId,
-    required this._request,
-    this.deviceSign,
-  }) {
+  LegacyGuangYaSignIn({required this.clientId, required this.deviceId, required this._request, this.deviceSign}) {
     if (clientId.isEmpty || !RegExp(r'^[a-fA-F0-9]{32}$').hasMatch(deviceId)) {
       throw ArgumentError('云盘应用或设备配置无效');
     }
@@ -33,11 +28,7 @@ final class LegacyGuangYaSignIn {
   bool _risk = false;
   int _generation = 0;
 
-  Future<Map<String, dynamic>> _post(
-    String path,
-    Map<String, Object?> body, {
-    String? captchaToken,
-  }) async {
+  Future<Map<String, dynamic>> _post(String path, Map<String, Object?> body, {String? captchaToken}) async {
     if (_risk) throw const RiskControlled();
     final generation = _generation;
     KonataHttpResponse response;
@@ -52,8 +43,7 @@ final class LegacyGuangYaSignIn {
           'X-Client-Id': clientId,
           'X-Device-Id': deviceId,
           'X-Captcha-Token': ?captchaToken,
-          if (deviceSign case final sign? when sign.isNotEmpty)
-            'X-Device-Sign': sign,
+          if (deviceSign case final sign? when sign.isNotEmpty) 'X-Device-Sign': sign,
         },
         {...body, 'client_id': clientId},
       );
@@ -62,16 +52,10 @@ final class LegacyGuangYaSignIn {
     } on SourceRateLimitException {
       rethrow;
     } catch (_) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.network,
-        '光鸭授权网络请求失败',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.network, '光鸭授权网络请求失败');
     }
     if (generation != _generation) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.authentication,
-        '授权事务已取消',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.authentication, '授权事务已取消');
     }
     Map<String, dynamic>? obj;
     if (response.bodyBytes.length <= 128 * 1024) {
@@ -82,13 +66,8 @@ final class LegacyGuangYaSignIn {
     }
     final status = response.statusCode;
     final rawCode = obj?['code'] ?? obj?['error_code'];
-    final code = rawCode is int && rawCode >= 0 && rawCode <= 999999
-        ? rawCode
-        : null;
-    final diagnostic = CloudAuthorizationDiagnostic(
-      httpStatus: status,
-      serviceCode: code,
-    );
+    final code = rawCode is int && rawCode >= 0 && rawCode <= 999999 ? rawCode : null;
+    final diagnostic = CloudAuthorizationDiagnostic(httpStatus: status, serviceCode: code);
     final error = [
       obj?['error'],
       obj?['error_code'],
@@ -109,14 +88,9 @@ final class LegacyGuangYaSignIn {
       cancel();
       throw RiskControlled(diagnostic);
     }
-    if (status == 429 ||
-        error.contains('rate_limit') ||
-        error.contains('too_many_requests')) {
+    if (status == 429 || error.contains('rate_limit') || error.contains('too_many_requests')) {
       _risk = true;
-      throw const SourceRateLimitException(
-        statusCode: 429,
-        message: '光鸭授权请求受到频率限制',
-      );
+      throw const SourceRateLimitException(statusCode: 429, message: '光鸭授权请求受到频率限制');
     }
     if (status == 401 ||
         status == 403 ||
@@ -124,34 +98,16 @@ final class LegacyGuangYaSignIn {
         error.contains('unauthorized_client') ||
         error.contains('client_id not registered')) {
       _risk = true;
-      throw SourceAccessException(
-        SourceAccessProblemKind.permission,
-        '服务端拒绝客户端或授权权限（HTTP $status）',
-        diagnostic,
-      );
+      throw SourceAccessException(SourceAccessProblemKind.permission, '服务端拒绝客户端或授权权限（HTTP $status）', diagnostic);
     }
     if (status >= 500 && status <= 599) {
-      throw SourceAccessException(
-        SourceAccessProblemKind.network,
-        '光鸭授权服务异常（HTTP $status）',
-        diagnostic,
-      );
+      throw SourceAccessException(SourceAccessProblemKind.network, '光鸭授权服务异常（HTTP $status）', diagnostic);
     }
     if (status == 404 || status == 405 || obj == null) {
-      throw SourceAccessException(
-        SourceAccessProblemKind.unknown,
-        '光鸭授权接口或响应格式不兼容（HTTP $status）',
-        diagnostic,
-      );
+      throw SourceAccessException(SourceAccessProblemKind.unknown, '光鸭授权接口或响应格式不兼容（HTTP $status）', diagnostic);
     }
-    if (status != 200 ||
-        obj['error'] != null ||
-        (obj['code'] != null && obj['code'] != 0)) {
-      throw SourceAccessException(
-        SourceAccessProblemKind.authentication,
-        '光鸭授权请求未获接受（HTTP $status）',
-        diagnostic,
-      );
+    if (status != 200 || obj['error'] != null || (obj['code'] != null && obj['code'] != 0)) {
+      throw SourceAccessException(SourceAccessProblemKind.authentication, '光鸭授权请求未获接受（HTTP $status）', diagnostic);
     }
     return obj;
   }
@@ -161,11 +117,7 @@ final class LegacyGuangYaSignIn {
     final obj = await _post('/v1/shield/captcha/init', {
       'device_id': deviceId,
       'action': 'POST:/v1/auth/verification',
-      'meta': {
-        'username': phone,
-        'phone_number': phone,
-        'VERIFICATION_PHONE': phone,
-      },
+      'meta': {'username': phone, 'phone_number': phone, 'VERIFICATION_PHONE': phone},
     });
     const knownFields = {
       'captcha_token',
@@ -200,27 +152,16 @@ final class LegacyGuangYaSignIn {
   /// 仅申请一次短信验证码，手机号与验证 ID 保存在当前内存事务。
   Future<void> sendSms(String phone) async {
     if (_risk) throw const RiskControlled();
-    if (_busy ||
-        _verificationId != null ||
-        !RegExp(r'^\+[1-9]\d{6,14}$').hasMatch(phone)) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.authentication,
-        '手机号格式不合法或授权已在进行',
-      );
+    if (_busy || _verificationId != null || !RegExp(r'^\+[1-9]\d{6,14}$').hasMatch(phone)) {
+      throw const SourceAccessException(SourceAccessProblemKind.authentication, '手机号格式不合法或授权已在进行');
     }
     _busy = true;
     try {
       final token = await _prepareVerification(phone);
-      final obj = await _post('/v1/auth/verification', {
-        'phone_number': phone,
-        'target': 'ANY',
-      }, captchaToken: token);
+      final obj = await _post('/v1/auth/verification', {'phone_number': phone, 'target': 'ANY'}, captchaToken: token);
       final id = obj['verification_id'];
       if (id is! String || id.isEmpty) {
-        throw const SourceAccessException(
-          SourceAccessProblemKind.authentication,
-          '光鸭未返回验证会话',
-        );
+        throw const SourceAccessException(SourceAccessProblemKind.authentication, '光鸭未返回验证会话');
       }
       _phone = phone;
       _verificationId = id;
@@ -234,28 +175,16 @@ final class LegacyGuangYaSignIn {
     if (_risk) throw const RiskControlled();
     final id = _verificationId;
     final phone = _phone;
-    if (_busy ||
-        id == null ||
-        phone == null ||
-        !RegExp(r'^\d{4,8}$').hasMatch(code)) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.authentication,
-        '无有效验证会话或短信验证码格式异常',
-      );
+    if (_busy || id == null || phone == null || !RegExp(r'^\d{4,8}$').hasMatch(code)) {
+      throw const SourceAccessException(SourceAccessProblemKind.authentication, '无有效验证会话或短信验证码格式异常');
     }
     _busy = true;
     cancel();
     try {
-      final result = await _post('/v1/auth/verification/verify', {
-        'verification_id': id,
-        'verification_code': code,
-      });
+      final result = await _post('/v1/auth/verification/verify', {'verification_id': id, 'verification_code': code});
       final verification = result['verification_token'];
       if (verification is! String || verification.isEmpty) {
-        throw const SourceAccessException(
-          SourceAccessProblemKind.authentication,
-          '光鸭验证码校验失败',
-        );
+        throw const SourceAccessException(SourceAccessProblemKind.authentication, '光鸭验证码校验失败');
       }
       final obj = await _post('/v1/auth/signin', {
         'verification_code': code,
@@ -272,27 +201,18 @@ final class LegacyGuangYaSignIn {
   Future<GuangYaCredentials> importRefresh(String refreshToken) async {
     if (_risk) throw const RiskControlled();
     if (_busy || _verificationId != null || refreshToken.isEmpty) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.authentication,
-        '导入会话无效或已有授权在途',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.authentication, '导入会话无效或已有授权在途');
     }
     _busy = true;
     try {
-      final obj = await _post('/v1/auth/token', {
-        'grant_type': 'refresh_token',
-        'refresh_token': refreshToken,
-      });
+      final obj = await _post('/v1/auth/token', {'grant_type': 'refresh_token', 'refresh_token': refreshToken});
       return _credentials(obj, fallbackRefresh: refreshToken);
     } finally {
       _busy = false;
     }
   }
 
-  GuangYaCredentials _credentials(
-    Map<String, dynamic> obj, {
-    String? fallbackRefresh,
-  }) {
+  GuangYaCredentials _credentials(Map<String, dynamic> obj, {String? fallbackRefresh}) {
     final subject = obj['sub'];
     final refresh = obj['refresh_token'] ?? fallbackRefresh;
     final access = obj['access_token'];
@@ -305,10 +225,7 @@ final class LegacyGuangYaSignIn {
         access.isEmpty ||
         expiry is! int ||
         expiry <= 0) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.authentication,
-        '光鸭授权结果缺失必要字段',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.authentication, '光鸭授权结果缺失必要字段');
     }
     return GuangYaCredentials(
       clientId: clientId,

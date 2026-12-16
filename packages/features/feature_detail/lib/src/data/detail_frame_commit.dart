@@ -48,13 +48,11 @@ final class DetailFrameSource {
   /// 原图的来源是否仍与已保存的自动剧照一致。
   bool get needsStill {
     final path = episode.stillPath?.trim() ?? '';
-    if (path.isEmpty ||
-        VideoFrameSamplePlan.isLegacyAutoEpisodeStillPath(path)) {
+    if (path.isEmpty || VideoFrameSamplePlan.isLegacyAutoEpisodeStillPath(path)) {
       return true;
     }
     final name = p.basename(path);
-    return name.startsWith('video_still_v2_src_') &&
-        name != PhotosStorage.videoFrameName(cacheKey, backdrop: false);
+    return name.startsWith('video_still_v2_src_') && name != PhotosStorage.videoFrameName(cacheKey, backdrop: false);
   }
 
   /// 只在存在匹配的正片文件时生成图片。相同大小用稳定的主键裁定。
@@ -76,16 +74,14 @@ final class DetailFrameSource {
       final previous = chosen[id];
       if (previous == null ||
           v.fileSize > previous.fileSize ||
-          (v.fileSize == previous.fileSize &&
-              v.id.compareTo(previous.id) < 0)) {
+          (v.fileSize == previous.fileSize && v.id.compareTo(previous.id) < 0)) {
         chosen[id] = v;
       }
     }
     return [
       for (final ep in episodes)
         if (ep.workId == work.id && ep.category == EpisodeCategory.main)
-          if (chosen[ep.id] case final variant?)
-            DetailFrameSource._(work, ep, variant, sources[variant.sourceId]!),
+          if (chosen[ep.id] case final variant?) DetailFrameSource._(work, ep, variant, sources[variant.sourceId]!),
     ];
   }
 
@@ -95,20 +91,12 @@ final class DetailFrameSource {
     return !work.backdropLocked &&
         inputs.isNotEmpty &&
         name.startsWith('video_frame_auto_v2_src_') &&
-        !inputs.any(
-          (item) =>
-              PhotosStorage.videoFrameName(item.cacheKey, backdrop: true) ==
-              name,
-        );
+        !inputs.any((item) => PhotosStorage.videoFrameName(item.cacheKey, backdrop: true) == name);
   }
 }
 
 /// 已完成磁盘写入的画面。剧照或背景可以独立缺省。
-typedef DetailPreparedFrame = ({
-  DetailFrameSource input,
-  String? still,
-  String? backdrop,
-});
+typedef DetailPreparedFrame = ({DetailFrameSource input, String? still, String? backdrop});
 
 /// 仅提交仍属于当前文件的结果。网络、视频解码和文件操作均在事务外执行。
 Future<({bool backdrop, List<(String?, String)> stills})> commitDetailFrames({
@@ -124,20 +112,13 @@ Future<({bool backdrop, List<(String?, String)> stills})> commitDetailFrames({
     if (now == null || cancelled()) return empty;
     WorkResetField.verifyArtwork(work, now, const {});
     final eps = {
-      for (final ep in await repository.getEpisodesByIds([
-        for (final f in frames) f.input.episode.id,
-      ]))
-        ep.id: ep,
+      for (final ep in await repository.getEpisodesByIds([for (final f in frames) f.input.episode.id])) ep.id: ep,
     };
     final variants = {
-      for (final v in await repository.getVariantsByIds([
-        for (final f in frames) f.input.variant.id,
-      ]))
-        v.id: v,
+      for (final v in await repository.getVariantsByIds([for (final f in frames) f.input.variant.id])) v.id: v,
     };
     final sources = {
-      for (final id in frames.map((f) => f.input.source.id).toSet())
-        id: await repository.findSourceById(id),
+      for (final id in frames.map((f) => f.input.source.id).toSet()) id: await repository.findSourceById(id),
     };
     final edits = <Episode>[];
     final stills = <(String?, String)>[];
@@ -153,8 +134,7 @@ Future<({bool backdrop, List<(String?, String)> stills})> commitDetailFrames({
       }
       if (frame.still != null &&
           ep.stillPath == item.episode.stillPath &&
-          (item.needsStill ||
-              VideoFrameSamplePlan.isAutoExtractedStillPath(ep.stillPath))) {
+          (item.needsStill || VideoFrameSamplePlan.isAutoExtractedStillPath(ep.stillPath))) {
         edits.add(ep.copyWith(stillPath: frame.still));
         stills.add((ep.stillPath, frame.still!));
       }
@@ -167,10 +147,7 @@ Future<({bool backdrop, List<(String?, String)> stills})> commitDetailFrames({
     }
     if (cancelled()) return empty;
     if (backdrop != null) {
-      await repository.upsertWork(
-        now.copyWith(backdropPath: backdrop),
-        expected: now,
-      );
+      await repository.upsertWork(now.copyWith(backdropPath: backdrop), expected: now);
     }
     if (edits.isNotEmpty) await repository.upsertEpisodesBatch(edits);
     return (backdrop: backdrop != null, stills: stills);
@@ -190,15 +167,13 @@ Future<Set<String>> missingVideoStills(String directory, Set<String> names) {
 /// 校验本机生成的图片头和结尾，避免残缺文件被反复作为有效缓存引用。
 bool isReadableVideoFrame(File file) {
   try {
-    if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
-        FileSystemEntityType.file) {
+    if (FileSystemEntity.typeSync(file.path, followLinks: false) != FileSystemEntityType.file) {
       return false;
     }
     final handle = file.openSync();
     try {
       final length = handle.lengthSync();
-      if (length < 45 ||
-          ImageHeaderParser.parseDimensions(handle.readSync(32)) == null) {
+      if (length < 45 || ImageHeaderParser.parseDimensions(handle.readSync(32)) == null) {
         return false;
       }
       handle.setPositionSync(length - 8);

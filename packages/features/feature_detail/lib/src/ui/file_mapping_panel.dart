@@ -65,9 +65,7 @@ class FileMappingPanel extends StatefulWidget {
 class _FileMappingPanelState extends State<FileMappingPanel> {
   final TextEditingController _searchCtrl = TextEditingController();
   final TextEditingController _seqSeasonCtrl = TextEditingController();
-  final TextEditingController _seqStartEpCtrl = TextEditingController(
-    text: '1',
-  );
+  final TextEditingController _seqStartEpCtrl = TextEditingController(text: '1');
   final ScrollController _listScrollCtrl = ScrollController();
   final _toolsKey = GlobalKey();
 
@@ -91,12 +89,8 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
   }
 
   bool get _isShiftPressed =>
-      HardwareKeyboard.instance.logicalKeysPressed.contains(
-        LogicalKeyboardKey.shiftLeft,
-      ) ||
-      HardwareKeyboard.instance.logicalKeysPressed.contains(
-        LogicalKeyboardKey.shiftRight,
-      );
+      HardwareKeyboard.instance.logicalKeysPressed.contains(LogicalKeyboardKey.shiftLeft) ||
+      HardwareKeyboard.instance.logicalKeysPressed.contains(LogicalKeyboardKey.shiftRight);
 
   String _parentFolder(String relativePath) {
     final norm = relativePath.replaceAll('\\', '/');
@@ -109,17 +103,14 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
     final q = _query.trim().toLowerCase();
     return widget.rows
         .where((r) {
-          if (_filter == _MappingCategoryFilter.main &&
-              r.category != EpisodeCategory.main) {
+          if (_filter == _MappingCategoryFilter.main && r.category != EpisodeCategory.main) {
             return false;
           }
-          if (_filter == _MappingCategoryFilter.extra &&
-              r.category != EpisodeCategory.extra) {
+          if (_filter == _MappingCategoryFilter.extra && r.category != EpisodeCategory.extra) {
             return false;
           }
           if (q.isEmpty) return true;
-          return r.variant.relativePath.toLowerCase().contains(q) ||
-              r.variant.fileName.toLowerCase().contains(q);
+          return r.variant.relativePath.toLowerCase().contains(q) || r.variant.fileName.toLowerCase().contains(q);
         })
         .toList(growable: false);
   }
@@ -127,9 +118,7 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
   void _handleCheckboxTap(List<EditableFileMappingRow> visibleRows, int index) {
     final row = visibleRows[index];
     final nextSelected = !widget.selectedVariantIds.contains(row.variant.id);
-    final anchor = _isShiftPressed && _anchorId != null
-        ? visibleRows.indexWhere((r) => r.variant.id == _anchorId)
-        : -1;
+    final anchor = _isShiftPressed && _anchorId != null ? visibleRows.indexWhere((r) => r.variant.id == _anchorId) : -1;
     if (anchor >= 0) {
       final start = math.min(anchor, index);
       final end = math.max(anchor, index);
@@ -163,13 +152,10 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
     widget.onChanged();
   }
 
-  int get _mainSeason => widget.defaultMainSeason == 0 && _hasSeasonZero
-      ? 0
-      : math.max(1, widget.defaultMainSeason);
+  int get _mainSeason => widget.defaultMainSeason == 0 && _hasSeasonZero ? 0 : math.max(1, widget.defaultMainSeason);
 
-  bool get _hasSeasonZero => widget.referenceEpisodes.any(
-    (ep) => ep.category == EpisodeCategory.main && ep.seasonNumber == 0,
-  );
+  bool get _hasSeasonZero =>
+      widget.referenceEpisodes.any((ep) => ep.category == EpisodeCategory.main && ep.seasonNumber == 0);
 
   void _editSelection(void Function(List<EditableFileMappingRow>) change) {
     if (widget.saving) return;
@@ -221,14 +207,9 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
     ];
     final selectedCount = selectedIds.length;
     final hidden = widget.selectedVariantIds.length - selectedCount;
-    final folderSet = <String>{
-      for (final r in visibleRows) _parentFolder(r.variant.relativePath),
-    };
+    final folderSet = <String>{for (final r in visibleRows) _parentFolder(r.variant.relativePath)};
     final allVisibleSelected =
-        visibleRows.isNotEmpty &&
-        visibleRows.every(
-          (r) => widget.selectedVariantIds.contains(r.variant.id),
-        );
+        visibleRows.isNotEmpty && visibleRows.every((r) => widget.selectedVariantIds.contains(r.variant.id));
 
     final tools = Column(
       key: _toolsKey,
@@ -255,18 +236,9 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
                 _anchorId = null;
               }),
               options: const [
-                KonataSegmentOption(
-                  value: _MappingCategoryFilter.all,
-                  label: '全部',
-                ),
-                KonataSegmentOption(
-                  value: _MappingCategoryFilter.main,
-                  label: '正片',
-                ),
-                KonataSegmentOption(
-                  value: _MappingCategoryFilter.extra,
-                  label: '特典',
-                ),
+                KonataSegmentOption(value: _MappingCategoryFilter.all, label: '全部'),
+                KonataSegmentOption(value: _MappingCategoryFilter.main, label: '正片'),
+                KonataSegmentOption(value: _MappingCategoryFilter.extra, label: '特典'),
               ],
             );
             if (constraints.maxWidth < 420) {
@@ -311,11 +283,7 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
                       widget.onChanged();
                     },
             ),
-            if (hidden > 0)
-              Text(
-                '已隐藏 $hidden 项勾选，本次批量操作不含这些文件',
-                style: KonataTheme.captionStyle(p),
-              ),
+            if (hidden > 0) Text('已隐藏 $hidden 项勾选，本次批量操作不含这些文件', style: KonataTheme.captionStyle(p)),
             if (widget.hasLockedMappings)
               KonataPillButton.ghost(
                 label: '恢复自动映射',
@@ -323,9 +291,7 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
                 compact: true,
                 onPressed: widget.saving ? null : widget.onResetAutoMappings,
               ),
-            if (folderSet.isNotEmpty &&
-                (folderSet.length > 1 ||
-                    visibleRows.length != widget.rows.length))
+            if (folderSet.isNotEmpty && (folderSet.length > 1 || visibleRows.length != widget.rows.length))
               SizedBox(
                 width: 220,
                 child: KonataDropdown<String>(
@@ -336,11 +302,7 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
                   menuWidth: 480,
                   options: [
                     for (final dir in folderSet)
-                      KonataDropdownOption(
-                        value: dir,
-                        label: dir.split('/').last,
-                        subtitle: dir,
-                      ),
+                      KonataDropdownOption(value: dir, label: dir.split('/').last, subtitle: dir),
                   ],
                   onChanged: _selectSubfolder,
                 ),
@@ -367,50 +329,30 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
                 KonataPillButton.secondary(
                   label: '设为正片',
                   compact: true,
-                  onPressed: widget.saving
-                      ? null
-                      : () => _applyCategoryToSelected(EpisodeCategory.main),
+                  onPressed: widget.saving ? null : () => _applyCategoryToSelected(EpisodeCategory.main),
                 ),
                 KonataPillButton.secondary(
                   label: '设为特典',
                   compact: true,
-                  onPressed: widget.saving
-                      ? null
-                      : () => _applyCategoryToSelected(EpisodeCategory.extra),
+                  onPressed: widget.saving ? null : () => _applyCategoryToSelected(EpisodeCategory.extra),
                 ),
                 KonataPillButton.ghost(
                   label: '集数 -1',
                   compact: true,
-                  onPressed: widget.saving
-                      ? null
-                      : () => _editSelection(
-                          (rows) => FileMappingBatch.offset(rows, -1),
-                        ),
+                  onPressed: widget.saving ? null : () => _editSelection((rows) => FileMappingBatch.offset(rows, -1)),
                 ),
                 KonataPillButton.ghost(
                   label: '集数 +1',
                   compact: true,
-                  onPressed: widget.saving
-                      ? null
-                      : () => _editSelection(
-                          (rows) => FileMappingBatch.offset(rows, 1),
-                        ),
+                  onPressed: widget.saving ? null : () => _editSelection((rows) => FileMappingBatch.offset(rows, 1)),
                 ),
                 SizedBox(
                   width: 58,
-                  child: KonataSoftTextField(
-                    controller: _seqSeasonCtrl,
-                    dense: true,
-                    hintText: '季',
-                  ),
+                  child: KonataSoftTextField(controller: _seqSeasonCtrl, dense: true, hintText: '季'),
                 ),
                 SizedBox(
                   width: 66,
-                  child: KonataSoftTextField(
-                    controller: _seqStartEpCtrl,
-                    dense: true,
-                    hintText: '起始集',
-                  ),
+                  child: KonataSoftTextField(controller: _seqStartEpCtrl, dense: true, hintText: '起始集'),
                 ),
                 KonataPillButton.secondary(
                   label: '顺延编号',
@@ -421,18 +363,13 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
                   KonataPillButton.secondary(
                     label: '拆为独立作品',
                     compact: true,
-                    onPressed: widget.saving
-                        ? null
-                        : () => widget.onSplitSelectedToNewWork!(selectedIds),
+                    onPressed: widget.saving ? null : () => widget.onSplitSelectedToNewWork!(selectedIds),
                   ),
                 if (widget.onMoveSelectedToExistingWork != null)
                   KonataPillButton.secondary(
                     label: '移至已有作品',
                     compact: true,
-                    onPressed: widget.saving
-                        ? null
-                        : () =>
-                              widget.onMoveSelectedToExistingWork!(selectedIds),
+                    onPressed: widget.saving ? null : () => widget.onMoveSelectedToExistingWork!(selectedIds),
                   ),
               ],
             ),
@@ -445,10 +382,7 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
         ? SliverFillRemaining(
             hasScrollBody: false,
             child: Center(
-              child: Text(
-                '未找到匹配的物理文件记录',
-                style: KonataTheme.bodyLabelStyle(p, color: p.textSecondary),
-              ),
+              child: Text('未找到匹配的物理文件记录', style: KonataTheme.bodyLabelStyle(p, color: p.textSecondary)),
             ),
           )
         : SliverList.separated(
@@ -456,9 +390,7 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
             separatorBuilder: (_, _) => const SizedBox(height: 6),
             itemBuilder: (_, index) {
               final row = visibleRows[index];
-              final checked = widget.selectedVariantIds.contains(
-                row.variant.id,
-              );
+              final checked = widget.selectedVariantIds.contains(row.variant.id);
               return _FileMappingRowTile(
                 key: ValueKey(row.variant.id),
                 rows: widget.rows,
@@ -488,9 +420,7 @@ class _FileMappingPanelState extends State<FileMappingPanel> {
     return LayoutBuilder(
       builder: (context, bounds) {
         final fixed =
-            bounds.maxHeight >= 400 &&
-            bounds.maxWidth >= 640 &&
-            MediaQuery.textScalerOf(context).scale(16) < 21;
+            bounds.maxHeight >= 400 && bounds.maxWidth >= 640 && MediaQuery.textScalerOf(context).scale(16) < 21;
         final list = KonataDraggableScrollbar(
           controller: _listScrollCtrl,
           builder: (_, ctrl) => CustomScrollView(
@@ -558,14 +488,12 @@ class _FileMappingRowTile extends StatelessWidget {
                       KonataPillButton.secondary(
                         label: '复制文件名',
                         compact: true,
-                        onPressed: () =>
-                            Navigator.of(dialogContext).pop('name'),
+                        onPressed: () => Navigator.of(dialogContext).pop('name'),
                       ),
                       KonataPillButton.primary(
                         label: '复制相对路径',
                         compact: true,
-                        onPressed: () =>
-                            Navigator.of(dialogContext).pop('path'),
+                        onPressed: () => Navigator.of(dialogContext).pop('path'),
                       ),
                     ],
                     child: SingleChildScrollView(
@@ -574,17 +502,11 @@ class _FileMappingRowTile extends StatelessWidget {
                         children: [
                           Text('文件名', style: KonataTheme.captionStyle(p)),
                           const SizedBox(height: 6),
-                          SelectableText(
-                            row.variant.fileName,
-                            style: KonataTheme.bodyLabelStyle(p),
-                          ),
+                          SelectableText(row.variant.fileName, style: KonataTheme.bodyLabelStyle(p)),
                           const SizedBox(height: 16),
                           Text('相对路径', style: KonataTheme.captionStyle(p)),
                           const SizedBox(height: 6),
-                          SelectableText(
-                            row.variant.relativePath,
-                            style: KonataTheme.bodyLabelStyle(p),
-                          ),
+                          SelectableText(row.variant.relativePath, style: KonataTheme.bodyLabelStyle(p)),
                         ],
                       ),
                     ),
@@ -592,11 +514,7 @@ class _FileMappingRowTile extends StatelessWidget {
                 );
                 if (choice == null || !anchorContext.mounted) return;
                 await Clipboard.setData(
-                  ClipboardData(
-                    text: choice == 'name'
-                        ? row.variant.fileName
-                        : row.variant.relativePath,
-                  ),
+                  ClipboardData(text: choice == 'name' ? row.variant.fileName : row.variant.relativePath),
                 );
                 if (anchorContext.mounted) {
                   showKonataToast(anchorContext, '已复制');
@@ -609,8 +527,7 @@ class _FileMappingRowTile extends StatelessWidget {
                 onLongPress: openFileMenu,
                 onSecondaryTap: openFileMenu,
                 child: KonataTooltip(
-                  message:
-                      '${row.variant.fileName}\n${row.variant.relativePath}',
+                  message: '${row.variant.fileName}\n${row.variant.relativePath}',
                   triggerMode: TooltipTriggerMode.manual,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -619,20 +536,16 @@ class _FileMappingRowTile extends StatelessWidget {
                         row.variant.fileName,
                         maxLines: narrow ? 3 : 1,
                         overflow: TextOverflow.ellipsis,
-                        style: KonataTheme.bodyLabelStyle(
-                          p,
-                          fontSize: KonataTheme.fontSizeCaption,
-                        ),
+                        style: KonataTheme.bodyLabelStyle(p, fontSize: KonataTheme.fontSizeCaption),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         row.variant.relativePath,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: KonataTheme.captionStyle(p).copyWith(
-                          color: p.textMuted,
-                          fontSize: KonataTheme.fontSizeCaptionXs,
-                        ),
+                        style: KonataTheme.captionStyle(
+                          p,
+                        ).copyWith(color: p.textMuted, fontSize: KonataTheme.fontSizeCaptionXs),
                       ),
                     ],
                   ),
@@ -661,18 +574,9 @@ class _FileMappingRowTile extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: checked ? p.accent : p.softFill,
                       borderRadius: KonataTheme.borderRadiusXs,
-                      border: Border.all(
-                        color: checked ? p.accent : p.hairline,
-                        width: 1.2,
-                      ),
+                      border: Border.all(color: checked ? p.accent : p.hairline, width: 1.2),
                     ),
-                    child: checked
-                        ? const Icon(
-                            Icons.check_rounded,
-                            size: 13,
-                            color: KonataTheme.pureWhite,
-                          )
-                        : null,
+                    child: checked ? const Icon(Icons.check_rounded, size: 13, color: KonataTheme.pureWhite) : null,
                   ),
                 ),
               ),
@@ -685,10 +589,7 @@ class _FileMappingRowTile extends StatelessWidget {
                       )
                     : fileInfo,
               ),
-              if (!narrow) ...[
-                const SizedBox(width: 10),
-                SizedBox(width: 170, child: picker),
-              ],
+              if (!narrow) ...[const SizedBox(width: 10), SizedBox(width: 170, child: picker)],
             ],
           );
         },

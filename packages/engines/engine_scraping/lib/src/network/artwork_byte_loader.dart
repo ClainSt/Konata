@@ -23,16 +23,7 @@ ArtworkByteLoader createArtworkByteLoader({
 }) {
   final tmdb = TmdbService(httpClient: httpClient, artworkCache: artworkCache);
   // 仅合并进行中的同一艺术图请求；作品、子目录及实际请求档位必须一致。
-  final inFlight =
-      <
-        ({
-          String path,
-          TmdbImageSize size,
-          String? owner,
-          PhotoSubfolder? folder,
-        }),
-        Future<Uint8List?>
-      >{};
+  final inFlight = <({String path, TmdbImageSize size, String? owner, PhotoSubfolder? folder}), Future<Uint8List?>>{};
   return (
     String path, {
     int targetWidth = 384,
@@ -43,12 +34,7 @@ ArtworkByteLoader createArtworkByteLoader({
     final trimmed = path.trim();
     if (trimmed.isEmpty) return null;
     // 显式档位决定编码图片的请求尺寸，解码宽度仍由各自的图片组件控制。
-    final key = (
-      path: trimmed,
-      size: imageSize,
-      owner: ownerWorkId,
-      folder: subfolder,
-    );
+    final key = (path: trimmed, size: imageSize, owner: ownerWorkId, folder: subfolder);
     final running = inFlight[key];
     if (running != null) return running;
     Future<Uint8List?> fetch() async {

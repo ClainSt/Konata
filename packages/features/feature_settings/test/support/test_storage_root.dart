@@ -25,8 +25,7 @@ final class TestStorageRoot implements StorageRootPort {
   Future<String> resolveCacheRootPath() async => '$rootPath/cache';
 
   @override
-  Future<String> resolveDatabaseFilePath(String dbFileName) async =>
-      '$rootPath/userdata/db/$dbFileName';
+  Future<String> resolveDatabaseFilePath(String dbFileName) async => '$rootPath/userdata/db/$dbFileName';
 
   @override
   Future<String> resolvePhotosDirPath() async => '$rootPath/photos';

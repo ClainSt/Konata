@@ -2,8 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:engine_playback/engine_playback.dart';
-import 'package:engine_sources/engine_sources.dart'
-    show WorkDetailWarmupService, SubtitleDirectoryIndex;
+import 'package:engine_sources/engine_sources.dart' show WorkDetailWarmupService, SubtitleDirectoryIndex;
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
@@ -12,15 +11,7 @@ import 'package:test/test.dart';
 import '../support/playback_test_fixtures.dart';
 
 class _FailOnReleaseSurface extends FakeAndroidVideoSurfacePort {
-  _FailOnReleaseSurface()
-    : super(
-        const AndroidSurfaceDescriptor(
-          wid: 62,
-          width: 1280,
-          height: 720,
-          hdrPeak: 0,
-        ),
-      );
+  _FailOnReleaseSurface() : super(const AndroidSurfaceDescriptor(wid: 62, width: 1280, height: 720, hdrPeak: 0));
 
   final failure = StateError('模拟表面释放失败');
 
@@ -43,11 +34,9 @@ void main() {
     });
 
     test('四档预设正确映射滤波器与硬解选项，WASAPI 独占失败自动退回共享模式', () {
-      final mpvDir = Directory(p.join(tempRoot.path, 'userdata', 'mpv'))
-        ..createSync(recursive: true);
+      final mpvDir = Directory(p.join(tempRoot.path, 'userdata', 'mpv'))..createSync(recursive: true);
       final client = FakeLibMpvClient()..failProps.add('audio-exclusive');
-      final shaderFile = File(p.join(tempRoot.path, 'test.glsl'))
-        ..writeAsStringSync('// 模拟着色器');
+      final shaderFile = File(p.join(tempRoot.path, 'test.glsl'))..writeAsStringSync('// 模拟着色器');
 
       final config = PlaybackQualityConfig(
         preset: VideoQualityPreset.highFidelity,
@@ -56,10 +45,7 @@ void main() {
         debandEnabled: true,
         exclusiveAudioOutput: true,
         audioResamplerPrecision: 28,
-        activeShaderPaths: [
-          shaderFile.path,
-          p.join(tempRoot.path, 'missing.glsl'),
-        ],
+        activeShaderPaths: [shaderFile.path, p.join(tempRoot.path, 'missing.glsl')],
       );
 
       MpvQualityProfile.applyPreInitVideoOptions(
@@ -80,10 +66,7 @@ void main() {
       expect(client.options['hdr-compute-peak'], equals('no'));
       expect(client.options['cache-pause'], equals('no'));
       expect(client.options['deband'], equals('yes'));
-      expect(
-        client.options['audio-swresample-o'],
-        equals('resampler=soxr,precision=28'),
-      );
+      expect(client.options['audio-swresample-o'], equals('resampler=soxr,precision=28'));
       expect(client.options['glsl-shaders'], equals(shaderFile.path));
 
       final notices = <String>[];
@@ -99,9 +82,7 @@ void main() {
 
       expect(
         MpvQualityProfile.resolveHwdecValue(
-          config: const PlaybackQualityConfig(
-            preset: VideoQualityPreset.softwareFallback,
-          ),
+          config: const PlaybackQualityConfig(preset: VideoQualityPreset.softwareFallback),
           isWindows: true,
           isAndroid: false,
         ),
@@ -159,8 +140,7 @@ void main() {
     });
 
     test('移动端视频与纯音频前置配置规避 soxr，字幕样式热更新精准写入属性', () {
-      final mpvDir = Directory(p.join(tempRoot.path, 'android_mpv'))
-        ..createSync(recursive: true);
+      final mpvDir = Directory(p.join(tempRoot.path, 'android_mpv'))..createSync(recursive: true);
       final client = FakeLibMpvClient();
 
       MpvQualityProfile.applyPreInitVideoOptions(
@@ -184,14 +164,8 @@ void main() {
         mpvConfigDir: mpvDir,
         isWindowsOverride: false,
       );
-      expect(
-        audioClient.options['audio-swresample-o'],
-        contains('resampler=swr'),
-      );
-      expect(
-        audioClient.options['audio-swresample-o'],
-        isNot(contains('soxr')),
-      );
+      expect(audioClient.options['audio-swresample-o'], contains('resampler=swr'));
+      expect(audioClient.options['audio-swresample-o'], isNot(contains('soxr')));
 
       MpvQualityProfile.applyLiveSubtitleStyleUpdate(
         client,
@@ -221,103 +195,78 @@ void main() {
       }
     });
 
-    test(
-      'Hi10P 重配置立即切软解，gpu-next 失败回落 gpu 并推送 renderBackendChanges 流',
-      () async {
-        final storage = PortableStorageRootService(
-          overrideRootPath: tempRoot.path,
-        );
-        final bridge = FakeLocalStreamBridge();
-        final client = FakeLibMpvClient()
-          ..failStringAssignments.add('vo=gpu-next')
-          ..stringProps['video-format'] = 'h264'
-          ..stringProps['video-params/profile'] = 'High 10'
-          ..stringProps['video-params/pixelformat'] = 'yuv420p10le';
-        final notices = <String>[];
-        final backends = <String>[];
+    test('Hi10P 重配置立即切软解，gpu-next 失败回落 gpu 并推送 renderBackendChanges 流', () async {
+      final storage = PortableStorageRootService(overrideRootPath: tempRoot.path);
+      final bridge = FakeLocalStreamBridge();
+      final client = FakeLibMpvClient()
+        ..failStringAssignments.add('vo=gpu-next')
+        ..stringProps['video-format'] = 'h264'
+        ..stringProps['video-params/profile'] = 'High 10'
+        ..stringProps['video-params/pixelformat'] = 'yuv420p10le';
+      final notices = <String>[];
+      final backends = <String>[];
 
-        final session = EmbeddedMpvSession(
-          storageRoot: storage,
-          streamBridge: bridge,
-          clientFactory: () => client,
-          isWindowsOverride: false,
-          isAndroidOverride: true,
-        )..onNotice = notices.add;
-        final backendSub = session.renderBackendChanges.listen(backends.add);
-        addTearDown(() async {
-          await backendSub.cancel();
-          await session.dispose();
-        });
+      final session = EmbeddedMpvSession(
+        storageRoot: storage,
+        streamBridge: bridge,
+        clientFactory: () => client,
+        isWindowsOverride: false,
+        isAndroidOverride: true,
+      )..onNotice = notices.add;
+      final backendSub = session.renderBackendChanges.listen(backends.add);
+      addTearDown(() async {
+        await backendSub.cancel();
+        await session.dispose();
+      });
 
-        final surface = FakeAndroidVideoSurfacePort(
-          const AndroidSurfaceDescriptor(
-            wid: 88,
-            width: 1920,
-            height: 1080,
-            hdrPeak: 1000,
-          ),
-        )..rgb10A2Supported = true;
-        addTearDown(surface.dispose);
+      final surface = FakeAndroidVideoSurfacePort(
+        const AndroidSurfaceDescriptor(wid: 88, width: 1920, height: 1080, hdrPeak: 1000),
+      )..rgb10A2Supported = true;
+      addTearDown(surface.dispose);
 
-        const variant = MediaVariantRecord(
-          id: VariantId.trusted('v_hi10'),
-          workId: WorkId.trusted('w_hi10'),
-          sourceId: SourceId.trusted('s_hi10'),
-          relativePath: '01_hi10p.mkv',
-          fileName: '01_hi10p.mkv',
-          fileSize: 2048,
-        );
+      const variant = MediaVariantRecord(
+        id: VariantId.trusted('v_hi10'),
+        workId: WorkId.trusted('w_hi10'),
+        sourceId: SourceId.trusted('s_hi10'),
+        relativePath: '01_hi10p.mkv',
+        fileName: '01_hi10p.mkv',
+        fileSize: 2048,
+      );
 
-        await session.initializeAndLoad(
-          request: const EmbeddedVideoLoadRequest(
-            workId: 'w_hi10',
-            variant: variant,
-          ),
-          qualityConfig: const PlaybackQualityConfig(),
-          androidSurfaceSupplier: () async => surface,
-        );
+      await session.initializeAndLoad(
+        request: const EmbeddedVideoLoadRequest(workId: 'w_hi10', variant: variant),
+        qualityConfig: const PlaybackQualityConfig(),
+        androidSurfaceSupplier: () async => surface,
+      );
 
-        await Future<void>.delayed(Duration.zero);
-        expect(client.options['egl-output-format'], 'rgb10_a2');
-        expect(client.stringProps['vo'], equals('gpu'));
-        expect(session.renderBackend, equals('gpu'));
-        expect(backends, contains('gpu'));
+      await Future<void>.delayed(Duration.zero);
+      expect(client.options['egl-output-format'], 'rgb10_a2');
+      expect(client.stringProps['vo'], equals('gpu'));
+      expect(session.renderBackend, equals('gpu'));
+      expect(backends, contains('gpu'));
 
-        client.emitEvent(const MpvFileLoadedEvent());
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+      client.emitEvent(const MpvFileLoadedEvent());
+      await Future<void>.delayed(const Duration(milliseconds: 20));
 
-        expect(client.stringProps['hwdec'], equals('no'));
-        expect(client.stringProps['vd-lavc-threads'], equals('0'));
-        expect(session.isUsingSoftwareFallback, isTrue);
-        expect(notices.any((m) => m.contains('Hi10P')), isTrue);
-        session.applyLiveQualityConfig(
-          const PlaybackQualityConfig(debandEnabled: true),
-        );
-        await Future<void>.delayed(Duration.zero);
-        expect(client.boolProps['deband'], isTrue);
-        expect(client.stringProps['hwdec'], 'no');
-        expect(session.isUsingSoftwareFallback, isTrue);
-        expect(
-          client.commands.any(
-            (cmd) => cmd.length == 1 && cmd.first == 'video-reload',
-          ),
-          isTrue,
-        );
-      },
-    );
+      expect(client.stringProps['hwdec'], equals('no'));
+      expect(client.stringProps['vd-lavc-threads'], equals('0'));
+      expect(session.isUsingSoftwareFallback, isTrue);
+      expect(notices.any((m) => m.contains('Hi10P')), isTrue);
+      session.applyLiveQualityConfig(const PlaybackQualityConfig(debandEnabled: true));
+      await Future<void>.delayed(Duration.zero);
+      expect(client.boolProps['deband'], isTrue);
+      expect(client.stringProps['hwdec'], 'no');
+      expect(session.isUsingSoftwareFallback, isTrue);
+      expect(client.commands.any((cmd) => cmd.length == 1 && cmd.first == 'video-reload'), isTrue);
+    });
 
     test('预读接续第五个字幕目录，连播复用补全清单并保留字体目录，换源后重读', () async {
       final gateway = _WarmGateway();
-      final warmup = WorkDetailWarmupService(
-        gatewayFactory: gateway,
-        directoryIndex: SubtitleDirectoryIndex(),
-      );
+      final warmup = WorkDetailWarmupService(gatewayFactory: gateway, directoryIndex: SubtitleDirectoryIndex());
       final client = FakeLibMpvClient();
       final bridge = _SidecarPrivacyBridge();
       final session = EmbeddedMpvSession(
-        storageRoot: PortableStorageRootService(
-          overrideRootPath: tempRoot.path,
-        ),
+        storageRoot: PortableStorageRootService(overrideRootPath: tempRoot.path),
         streamBridge: bridge,
         gatewayFactory: gateway,
         logStore: _SidecarPrivacyLog(),
@@ -346,18 +295,10 @@ void main() {
       );
       const parent = _SidecarPrivacyGateway.directory;
       final request = build('https://one.invalid');
-      final snapshot = await warmup.warmupDirectory(
-        source: request.source!,
-        dirRelativePath: parent,
-      );
-      expect(snapshot?.unscannedSubdirs, [
-        gateway.child(_SidecarPrivacyGateway.subdirs.last),
-      ]);
+      final snapshot = await warmup.warmupDirectory(source: request.source!, dirRelativePath: parent);
+      expect(snapshot?.unscannedSubdirs, [gateway.child(_SidecarPrivacyGateway.subdirs.last)]);
       final first = bridge.nextMaterialization();
-      await session.initializeAndLoad(
-        request: request,
-        qualityConfig: const PlaybackQualityConfig(),
-      );
+      await session.initializeAndLoad(request: request, qualityConfig: const PlaybackQualityConfig());
       client.emitEvent(const MpvFileLoadedEvent());
       final firstPaths = await first.timeout(const Duration(seconds: 3));
       final second = bridge.nextMaterialization();
@@ -371,16 +312,8 @@ void main() {
       final lastPaths = await third.timeout(const Duration(seconds: 3));
       expect(firstPaths, contains(_WarmGateway.latePath));
       expect(secondPaths, contains(_WarmGateway.latePath));
-      expect(
-        beforeSwitch.where(
-          (key) => key == gateway.child(_SidecarPrivacyGateway.subdirs.last),
-        ),
-        hasLength(1),
-      );
-      expect(
-        beforeSwitch.where((key) => key == gateway.child('Fonts')),
-        hasLength(2),
-      );
+      expect(beforeSwitch.where((key) => key == gateway.child(_SidecarPrivacyGateway.subdirs.last)), hasLength(1));
+      expect(beforeSwitch.where((key) => key == gateway.child('Fonts')), hasLength(2));
       expect(lastPaths, contains(_WarmGateway.newPath));
       expect(lastPaths, isNot(contains(_WarmGateway.latePath)));
       expect(bridge.resolvedScopes, bridge.materializedScopes);
@@ -400,9 +333,7 @@ void main() {
         final client = FakeLibMpvClient();
         final log = _SidecarPrivacyLog();
         final session = EmbeddedMpvSession(
-          storageRoot: PortableStorageRootService(
-            overrideRootPath: tempRoot.path,
-          ),
+          storageRoot: PortableStorageRootService(overrideRootPath: tempRoot.path),
           streamBridge: bridge,
           gatewayFactory: gateway,
           logStore: log,
@@ -432,17 +363,11 @@ void main() {
         );
         const quality = PlaybackQualityConfig();
         final first = bridge.nextMaterialization();
-        await session.initializeAndLoad(
-          request: request,
-          qualityConfig: quality,
-        );
+        await session.initializeAndLoad(request: request, qualityConfig: quality);
         client.emitEvent(const MpvFileLoadedEvent());
         expect(
           await first.timeout(const Duration(seconds: 3)),
-          containsAll([
-            _SidecarPrivacyGateway.discoveredSubtitle,
-            request.variant.externalSubtitles.single,
-          ]),
+          containsAll([_SidecarPrivacyGateway.discoveredSubtitle, request.variant.externalSubtitles.single]),
         );
         expect(gateway.visited, [
           _SidecarPrivacyGateway.directory,
@@ -454,10 +379,7 @@ void main() {
           client.emitEvent(const MpvFileLoadedEvent());
           expect(
             await second.timeout(const Duration(seconds: 3)),
-            containsAll([
-              _SidecarPrivacyGateway.discoveredSubtitle,
-              request.variant.externalSubtitles.single,
-            ]),
+            containsAll([_SidecarPrivacyGateway.discoveredSubtitle, request.variant.externalSubtitles.single]),
           );
           expect(gateway.visited, [
             _SidecarPrivacyGateway.directory,
@@ -465,15 +387,10 @@ void main() {
           ]);
         }
 
-        expect(
-          client.commands.where((cmd) => cmd.first == 'loadfile'),
-          hasLength(resume ? 2 : 1),
-        );
+        expect(client.commands.where((cmd) => cmd.first == 'loadfile'), hasLength(resume ? 2 : 1));
         expect(bridge.activeSessionCount, 1);
         final warnings = log.store.snapshotEvents().where(
-          (event) =>
-              event.code == 'mpv-sidecar' &&
-              event.message.startsWith('$phase远程字幕子目录'),
+          (event) => event.code == 'mpv-sidecar' && event.message.startsWith('$phase远程字幕子目录'),
         );
         expect(warnings, hasLength(1));
         final warning = warnings.single;
@@ -500,9 +417,7 @@ void main() {
 
     test('暂停界面订阅不阻塞会话关闭，恢复后仍能收到完成信号', () async {
       final session = EmbeddedMpvSession(
-        storageRoot: PortableStorageRootService(
-          overrideRootPath: tempRoot.path,
-        ),
+        storageRoot: PortableStorageRootService(overrideRootPath: tempRoot.path),
         streamBridge: FakeLocalStreamBridge(),
         clientFactory: FakeLibMpvClient.new,
         isWindowsOverride: false,
@@ -518,11 +433,7 @@ void main() {
       };
       final subs = [
         for (final entry in streams.entries)
-          entry.value.listen(
-            (_) {},
-            onDone: () => completed.add(entry.key),
-            onError: errors.add,
-          )..pause(),
+          entry.value.listen((_) {}, onDone: () => completed.add(entry.key), onError: errors.add)..pause(),
       ];
       final pending = session.dispose();
       try {
@@ -541,15 +452,12 @@ void main() {
 
     test('销毁同时到达必须等同一原生释放完成，并在表面报错后注销远程流', () async {
       final client = FakeLibMpvClient();
-      final bridge = FakeLocalStreamBridge()
-        ..activeSessions['remote'] = '01.mkv';
+      final bridge = FakeLocalStreamBridge()..activeSessions['remote'] = '01.mkv';
       final surface = _FailOnReleaseSurface();
       final releaseStarted = Completer<void>();
       final allowRelease = Completer<void>();
       final session = EmbeddedMpvSession(
-        storageRoot: PortableStorageRootService(
-          overrideRootPath: tempRoot.path,
-        ),
+        storageRoot: PortableStorageRootService(overrideRootPath: tempRoot.path),
         streamBridge: bridge,
         clientFactory: () => client,
         nativeClientReleaser: (active) async {
@@ -603,9 +511,7 @@ void main() {
     test('暂停起播遇到硬解失败，自动重载仍保持暂停', () async {
       final client = FakeLibMpvClient();
       final session = EmbeddedMpvSession(
-        storageRoot: PortableStorageRootService(
-          overrideRootPath: tempRoot.path,
-        ),
+        storageRoot: PortableStorageRootService(overrideRootPath: tempRoot.path),
         streamBridge: FakeLocalStreamBridge(),
         clientFactory: () => client,
         isWindowsOverride: false,
@@ -629,9 +535,7 @@ void main() {
       );
       expect(client.boolProps['pause'], isTrue);
       client.emitEvent(const MpvStartFileEvent(1));
-      client.emitEvent(
-        const MpvEndFileEvent(reason: 4, errorCode: -16, playlistEntryId: 1),
-      );
+      client.emitEvent(const MpvEndFileEvent(reason: 4, errorCode: -16, playlistEntryId: 1));
       await Future<void>.delayed(Duration.zero);
       expect(client.commands.where((c) => c.first == 'loadfile'), hasLength(2));
       expect(client.stringProps['hwdec'], 'no');
@@ -641,18 +545,11 @@ void main() {
     test('关闭时在途 Android 表面事件不得重新挂载原生输出', () async {
       final client = FakeLibMpvClient();
       final surface = FakeAndroidVideoSurfacePort(
-        const AndroidSurfaceDescriptor(
-          wid: 88,
-          width: 1920,
-          height: 1080,
-          hdrPeak: 0,
-        ),
+        const AndroidSurfaceDescriptor(wid: 88, width: 1920, height: 1080, hdrPeak: 0),
       );
       addTearDown(surface.dispose);
       final session = EmbeddedMpvSession(
-        storageRoot: PortableStorageRootService(
-          overrideRootPath: tempRoot.path,
-        ),
+        storageRoot: PortableStorageRootService(overrideRootPath: tempRoot.path),
         streamBridge: FakeLocalStreamBridge(),
         clientFactory: () => client,
         isWindowsOverride: false,
@@ -677,23 +574,9 @@ void main() {
       expect(client.options['egl-output-format'], 'auto');
       expect(client.stringProps['vo'], 'gpu-next');
       expect(client.stringProps['wid'], '88');
-      surface.pushDescriptor(
-        const AndroidSurfaceDescriptor(
-          wid: 88,
-          width: 640,
-          height: 360,
-          hdrPeak: 0,
-        ),
-      );
+      surface.pushDescriptor(const AndroidSurfaceDescriptor(wid: 88, width: 640, height: 360, hdrPeak: 0));
       session.silenceAndDetachForClose();
-      surface.pushDescriptor(
-        const AndroidSurfaceDescriptor(
-          wid: 99,
-          width: 960,
-          height: 540,
-          hdrPeak: 0,
-        ),
-      );
+      surface.pushDescriptor(const AndroidSurfaceDescriptor(wid: 99, width: 960, height: 540, hdrPeak: 0));
       await Future<void>.delayed(Duration.zero);
       expect(client.stringProps['wid'], '0');
       expect(client.stringProps['vo'], 'null');
@@ -703,17 +586,10 @@ void main() {
     test('原生异步尺寸请求合并、失败重试、表面替换及关闭顺序', () async {
       final client = _GatedAsyncMpvClient();
       AndroidSurfaceDescriptor descriptor(int wid, int width) =>
-          AndroidSurfaceDescriptor(
-            wid: wid,
-            width: width,
-            height: 360,
-            hdrPeak: 0,
-          );
+          AndroidSurfaceDescriptor(wid: wid, width: width, height: 360, hdrPeak: 0);
       final surface = FakeAndroidVideoSurfacePort(descriptor(88, 1920));
       final session = EmbeddedMpvSession(
-        storageRoot: PortableStorageRootService(
-          overrideRootPath: tempRoot.path,
-        ),
+        storageRoot: PortableStorageRootService(overrideRootPath: tempRoot.path),
         streamBridge: FakeLocalStreamBridge(),
         clientFactory: () => client,
         isWindowsOverride: false,
@@ -781,16 +657,9 @@ void main() {
     });
 
     test('注入宿主 Android 表面端口在连续播放会话之间保持可复用', () async {
-      final storage = PortableStorageRootService(
-        overrideRootPath: tempRoot.path,
-      );
+      final storage = PortableStorageRootService(overrideRootPath: tempRoot.path);
       final bridge = FakeLocalStreamBridge();
-      const descriptor = AndroidSurfaceDescriptor(
-        wid: 88,
-        width: 1920,
-        height: 1080,
-        hdrPeak: 0,
-      );
+      const descriptor = AndroidSurfaceDescriptor(wid: 88, width: 1920, height: 1080, hdrPeak: 0);
       final surface = FakeAndroidVideoSurfacePort(descriptor);
       addTearDown(surface.dispose);
       const variant = MediaVariantRecord(
@@ -813,10 +682,7 @@ void main() {
           androidSurfacePort: surface,
         );
         await session.initializeAndLoad(
-          request: const EmbeddedVideoLoadRequest(
-            workId: 'w_repeat',
-            variant: variant,
-          ),
+          request: const EmbeddedVideoLoadRequest(workId: 'w_repeat', variant: variant),
           qualityConfig: const PlaybackQualityConfig(),
         );
         expect(client.stringProps['vo'], 'gpu-next');
@@ -826,9 +692,7 @@ void main() {
       }
     });
     test('双模原画截图支持桌面直存与 MediaStore 接口发布并清理临时文件', () async {
-      final storage = PortableStorageRootService(
-        overrideRootPath: tempRoot.path,
-      );
+      final storage = PortableStorageRootService(overrideRootPath: tempRoot.path);
       final bridge = FakeLocalStreamBridge();
       final client = FakeLibMpvClient();
       final session = EmbeddedMpvSession(
@@ -849,10 +713,7 @@ void main() {
         fileSize: 1024,
       );
       await session.initializeAndLoad(
-        request: const EmbeddedVideoLoadRequest(
-          workId: 'w_cap',
-          variant: variant,
-        ),
+        request: const EmbeddedVideoLoadRequest(workId: 'w_cap', variant: variant),
         qualityConfig: const PlaybackQualityConfig(),
       );
 
@@ -865,10 +726,7 @@ void main() {
       expect(pureRes, isNotNull);
       expect(pureRes!.file, isNotNull);
       expect(pureRes.file!.existsSync(), isTrue);
-      expect(
-        client.commands.last,
-        equals(['screenshot-to-file', pureRes.file!.path, 'video']),
-      );
+      expect(client.commands.last, equals(['screenshot-to-file', pureRes.file!.path, 'video']));
 
       File? publishedTempFile;
       final subRes = await session.captureScreenshot(
@@ -883,23 +741,15 @@ void main() {
         },
       );
       expect(subRes, isNotNull);
-      expect(
-        subRes!.galleryUri,
-        equals('content://media/external/images/media/9527'),
-      );
+      expect(subRes!.galleryUri, equals('content://media/external/images/media/9527'));
       expect(subRes.file, isNull);
       expect(publishedTempFile, isNotNull);
       expect(publishedTempFile!.existsSync(), isFalse);
       expect(client.commands.last[2], equals('subtitles'));
     });
 
-    Future<EmbeddedMpvSession> startClockSession(
-      FakeLibMpvClient client,
-      List<double> receivedPositions,
-    ) async {
-      final storage = PortableStorageRootService(
-        overrideRootPath: tempRoot.path,
-      );
+    Future<EmbeddedMpvSession> startClockSession(FakeLibMpvClient client, List<double> receivedPositions) async {
+      final storage = PortableStorageRootService(overrideRootPath: tempRoot.path);
       final bridge = FakeLocalStreamBridge();
       final session = EmbeddedMpvSession(
         storageRoot: storage,
@@ -921,10 +771,7 @@ void main() {
         fileSize: 1024,
       );
       await session.initializeAndLoad(
-        request: const EmbeddedVideoLoadRequest(
-          workId: 'w_osd',
-          variant: variant,
-        ),
+        request: const EmbeddedVideoLoadRequest(workId: 'w_osd', variant: variant),
         qualityConfig: const PlaybackQualityConfig(),
       );
       return session;
@@ -932,9 +779,7 @@ void main() {
 
     for (final action in ['异常结束', '软解重载', '拒绝跳转', '新位置到达']) {
       test('跳转后原生时间缺失时，$action使用正确的位置', () async {
-        final client = action == '拒绝跳转'
-            ? _RejectSeekClient()
-            : FakeLibMpvClient();
+        final client = action == '拒绝跳转' ? _RejectSeekClient() : FakeLibMpvClient();
         final received = <double>[];
         final session = await startClockSession(client, received);
         client.emitEvent(const MpvFileLoadedEvent());
@@ -955,37 +800,19 @@ void main() {
         await Future<void>.delayed(Duration.zero);
         expect(session.readPositionForPersistence(), isNull);
         if (action == '软解重载') {
-          client.emitEvent(
-            const MpvLogMessageEvent(
-              prefix: 'vd',
-              level: 'fatal',
-              text: 'hwdec',
-            ),
-          );
+          client.emitEvent(const MpvLogMessageEvent(prefix: 'vd', level: 'fatal', text: 'hwdec'));
           await Future<void>.delayed(Duration.zero);
           expect(client.doubleProps['start'], 123);
-          expect(
-            client.commands.where((command) => command.first == 'loadfile'),
-            hasLength(2),
-          );
+          expect(client.commands.where((command) => command.first == 'loadfile'), hasLength(2));
         } else {
           if (action == '新位置到达') {
             client.doubleProps['time-pos'] = 124.5;
             expect(session.readPositionForPersistence(), 124.5);
             client.doubleProps.remove('time-pos');
           }
-          client.emitEvent(
-            const MpvEndFileEvent(
-              reason: MpvEndFileReason.error,
-              errorCode: -1,
-              playlistEntryId: 1,
-            ),
-          );
+          client.emitEvent(const MpvEndFileEvent(reason: MpvEndFileReason.error, errorCode: -1, playlistEntryId: 1));
           await Future<void>.delayed(Duration.zero);
-          expect(
-            session.readPositionForPersistence(),
-            action == '新位置到达' ? 124.5 : null,
-          );
+          expect(session.readPositionForPersistence(), action == '新位置到达' ? 124.5 : null);
         }
         expect(received, isEmpty);
       });
@@ -1022,8 +849,7 @@ class _RejectSeekClient extends FakeLibMpvClient {
       args.first == 'seek' ? -1 : super.commandAsync(replyUserdata, args);
 }
 
-class _GatedAsyncMpvClient extends FakeLibMpvClient
-    implements LibMpvAsyncProperties {
+class _GatedAsyncMpvClient extends FakeLibMpvClient implements LibMpvAsyncProperties {
   final sizes = <String>[];
   final acks = <Completer<int>>[];
   bool autoComplete = false;
@@ -1039,25 +865,14 @@ class _GatedAsyncMpvClient extends FakeLibMpvClient
   }
 
   @override
-  Future<String?> getPropertyStringAsync(String name) async =>
-      getPropertyString(name);
+  Future<String?> getPropertyStringAsync(String name) async => getPropertyString(name);
 }
 
-class _SidecarPrivacyGateway
-    implements
-        MediaSourceGateway,
-        ByteRangeReadableGateway,
-        MediaSourceGatewayFactoryPort {
+class _SidecarPrivacyGateway implements MediaSourceGateway, ByteRangeReadableGateway, MediaSourceGatewayFactoryPort {
   _SidecarPrivacyGateway({required this.resume});
   final bool resume;
   static const directory = 'synthetic-work';
-  static const subdirs = [
-    'Subs_83619427',
-    'Subs_2',
-    'Subs_3',
-    'Subs_4',
-    'Subs_17509327',
-  ];
+  static const subdirs = ['Subs_83619427', 'Subs_2', 'Subs_3', 'Subs_4', 'Subs_17509327'];
   static const discoveredSubtitle = '$directory/Subs_2/episode.jpn.ass';
   final visited = <String>[];
   String child(String name) => '$directory/$name';
@@ -1077,32 +892,20 @@ class _SidecarPrivacyGateway
   Future<List<RemoteEntry>> listDirectory(String relativePath) async {
     visited.add(relativePath);
     if (relativePath == directory) {
-      return [
-        for (final name in subdirs)
-          RemoteEntry(name: name, relativePath: child(name), isDirectory: true),
-      ];
+      return [for (final name in subdirs) RemoteEntry(name: name, relativePath: child(name), isDirectory: true)];
     }
     if (relativePath == child(failedDir)) {
       if (resume) throw StateError(errorMarker);
       throw FormatException(errorMarker);
     }
     if (relativePath == child('Subs_2')) {
-      return const [
-        RemoteEntry(
-          name: 'episode.jpn.ass',
-          relativePath: discoveredSubtitle,
-          isDirectory: false,
-        ),
-      ];
+      return const [RemoteEntry(name: 'episode.jpn.ass', relativePath: discoveredSubtitle, isDirectory: false)];
     }
     return const [];
   }
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) async => null;
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) async => null;
 
   @override
   Future<String?> testConnection() async => null;
@@ -1111,11 +914,8 @@ class _SidecarPrivacyGateway
   Future<int?> probeFileLength(String relativePath) async => 128;
 
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async => const Stream.empty();
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async =>
+      const Stream.empty();
 
   @override
   Future<void> close() async {}
@@ -1141,32 +941,16 @@ final class _WarmGateway extends _SidecarPrivacyGateway {
     if (relativePath == _SidecarPrivacyGateway.directory) {
       if (second) {
         visited.add(relativePath);
-        return const [
-          RemoteEntry(
-            name: 'episode.sc.ass',
-            relativePath: newPath,
-            isDirectory: false,
-          ),
-        ];
+        return const [RemoteEntry(name: 'episode.sc.ass', relativePath: newPath, isDirectory: false)];
       }
       return [
         ...await super.listDirectory(relativePath),
-        RemoteEntry(
-          name: 'Fonts',
-          relativePath: child('Fonts'),
-          isDirectory: true,
-        ),
+        RemoteEntry(name: 'Fonts', relativePath: child('Fonts'), isDirectory: true),
       ];
     }
     if (relativePath == child(_SidecarPrivacyGateway.subdirs.last)) {
       visited.add(relativePath);
-      return const [
-        RemoteEntry(
-          name: 'episode.chs.ass',
-          relativePath: latePath,
-          isDirectory: false,
-        ),
-      ];
+      return const [RemoteEntry(name: 'episode.chs.ass', relativePath: latePath, isDirectory: false)];
     }
     return super.listDirectory(relativePath);
   }
@@ -1215,8 +999,7 @@ class _SidecarPrivacyLog implements DiagnosticLogPort {
   final sidecarPassedRawDetails = <bool>[];
 
   bool _isScopedFailure(String code, String message) =>
-      code == 'mpv-sidecar' &&
-      (message.startsWith('扫描远程字幕子目录') || message.startsWith('续扫远程字幕子目录'));
+      code == 'mpv-sidecar' && (message.startsWith('扫描远程字幕子目录') || message.startsWith('续扫远程字幕子目录'));
 
   @override
   void logEvent({

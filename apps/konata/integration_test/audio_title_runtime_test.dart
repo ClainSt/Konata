@@ -6,8 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:feature_player_audio/feature_player_audio.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
-import 'package:flutter/rendering.dart'
-    show RenderParagraph, RenderRepaintBoundary;
+import 'package:flutter/rendering.dart' show RenderParagraph, RenderRepaintBoundary;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_acrylic/flutter_acrylic.dart' as acrylic;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -66,9 +65,7 @@ void main() {
     final nativeScaler = MediaQueryData.fromView(view).textScaler;
     final parent = windows
         ? File(Platform.resolvedExecutable).parent
-        : Directory(
-            await (await createAndroidStorageRoot()).resolveAppRootPath(),
-          );
+        : Directory(await (await createAndroidStorageRoot()).resolveAppRootPath());
     if (windows) {
       expect(capturePath, isNotEmpty);
       expect(Directory(capturePath).listSync(), isEmpty);
@@ -78,9 +75,7 @@ void main() {
     }
     final root = await parent.createTemp('konata-audio-title-');
     final material = windows ? WindowMaterialController() : null;
-    final host = windows
-        ? WindowsPlaybackWindowAdapter(materialController: material!)
-        : AndroidPlaybackWindowAdapter();
+    final host = windows ? WindowsPlaybackWindowAdapter(materialController: material!) : AndroidPlaybackWindowAdapter();
     KonataBootstrapContext? bootstrap;
     AudioPlaybackController? controller;
     final evidence = <String, Object?>{};
@@ -102,9 +97,7 @@ void main() {
     Future<void> capture(String stage) async {
       await frames();
       if (!windows) {
-        final ack = File(
-          '/data/user/0/$package/files/konata-audio-$run-$stage.ack',
-        );
+        final ack = File('/data/user/0/$package/files/konata-audio-$run-$stage.ack');
         expect(ack.existsSync(), isFalse);
         debugPrint(
           'AUDIO_TITLE_CAPTURE=$run/$stage/${view.physicalSize.width.toInt()}x${view.physicalSize.height.toInt()}',
@@ -113,9 +106,7 @@ void main() {
         await ack.delete();
         return;
       }
-      final boundary = tester.renderObject<RenderRepaintBoundary>(
-        find.byKey(_boundary),
-      );
+      final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(_boundary));
       final image = await boundary.toImage(pixelRatio: view.devicePixelRatio);
       try {
         expect(image.width, closeTo(view.physicalSize.width, 2));
@@ -123,10 +114,7 @@ void main() {
         final data = (await image.toByteData(format: ui.ImageByteFormat.png))!;
         final file = File('$capturePath/$stage.png');
         expect(file.existsSync(), isFalse);
-        await file.writeAsBytes(
-          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-          flush: true,
-        );
+        await file.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
       } finally {
         image.dispose();
       }
@@ -143,10 +131,7 @@ void main() {
         window.titleBarStyle = wm.TitleBarStyle.hidden;
         window.isWindowControlButtonsVisible = false;
         window.minimumSize = wm.SizeToNative(minimum).toNative();
-        window.setSize(
-          wm.SizeToNative(const Size(1280, 800)).toNative(),
-          false,
-        );
+        window.setSize(wm.SizeToNative(const Size(1280, 800)).toNative(), false);
         window.center();
         window.show();
       } else {
@@ -157,9 +142,7 @@ void main() {
               (size.longestSide - view.display.size.longestSide).abs() <= 1;
         }, '真实平板全屏尚未稳定');
       }
-      final platform = windows
-          ? KonataPlatform.windows
-          : KonataPlatform.androidTablet;
+      final platform = windows ? KonataPlatform.windows : KonataPlatform.androidTablet;
       final boot = await KonataBootstrapContext.initialize(
         platform: platform,
         storageRoot: PortableStorageRootService(overrideRootPath: root.path),
@@ -169,9 +152,7 @@ void main() {
         urlOpener: const NoopUrlOpenerPort(),
         hostWindow: host,
         desktopSurfaceBridge: windows ? WindowsD3d11VideoBridge() : null,
-        desktopProfileDelegate: windows
-            ? createWindowsMpvProfileDelegate()
-            : null,
+        desktopProfileDelegate: windows ? createWindowsMpvProfileDelegate() : null,
         legacyCodePageDecoder: windows ? windowsLegacyCodePageDecoder : null,
         androidSurfacePort: windows ? null : AndroidVideoSurfaceAdapter(),
         androidAudioRoutePort: windows ? null : AndroidAudioRouteAdapter(),
@@ -183,12 +164,9 @@ void main() {
         autoStartOngoingWorksSync: false,
       );
       bootstrap = boot;
-      const longTitle =
-          'Watch Me (Long Version for the Special Anniversary Concert) 完整纪念演奏会限定录音版本';
+      const longTitle = 'Watch Me (Long Version for the Special Anniversary Concert) 完整纪念演奏会限定录音版本';
       const fileName = '$longTitle.wav';
-      final media = await Directory(
-        '${root.path}/media/CD',
-      ).create(recursive: true);
+      final media = await Directory('${root.path}/media/CD').create(recursive: true);
       final file = File('${media.path}/$fileName');
       await _silentWave(file);
       final before = (file.lengthSync(), file.lastModifiedSync());
@@ -196,20 +174,9 @@ void main() {
       const source = SourceId.trusted('audio-title-source');
       final db = boot.databases.library;
       db.mediaSources.upsert(
-        MediaSourceRecord(
-          id: source,
-          kind: MediaSourceKind.local,
-          label: '独立静音音轨',
-          location: media.parent.path,
-        ),
+        MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '独立静音音轨', location: media.parent.path),
       );
-      db.works.upsert(
-        const WorkRecord(
-          id: work,
-          title: '音频长曲名验收',
-          scrapeStatus: ScrapeStatus.matched,
-        ),
-      );
+      db.works.upsert(const WorkRecord(id: work, title: '音频长曲名验收', scrapeStatus: ScrapeStatus.matched));
       db.mediaVariants.upsert(
         MediaVariantRecord(
           id: const VariantId.trusted('audio-title-variant'),
@@ -227,24 +194,15 @@ void main() {
           child: KonataBootstrapApp(
             bootstrap: boot,
             platformLabel: platform.name,
-            windowHost: windows
-                ? WindowsWindowHost(materialController: material!)
-                : null,
+            windowHost: windows ? WindowsWindowHost(materialController: material!) : null,
           ),
         ),
       );
-      await until(
-        () => find.byType(KonataAdaptiveShell).evaluate().isNotEmpty,
-        '主界面未就绪',
-      );
-      final providers = ProviderScope.containerOf(
-        tester.element(find.byType(KonataAdaptiveShell)),
-      );
+      await until(() => find.byType(KonataAdaptiveShell).evaluate().isNotEmpty, '主界面未就绪');
+      final providers = ProviderScope.containerOf(tester.element(find.byType(KonataAdaptiveShell)));
       final player = providers.read(audioPlaybackControllerProvider);
       controller = player;
-      unawaited(
-        providers.read(appNavigatorProvider).openAudioPlayer(workId: work),
-      );
+      unawaited(providers.read(appNavigatorProvider).openAudioPlayer(workId: work));
       await until(
         () =>
             player.snapshot.status == AudioPlaybackStatus.playing &&
@@ -262,62 +220,34 @@ void main() {
       final cases = <Map<String, Object?>>[];
       final windowsSizes = [const Size(1280, 800), minimum];
       if (!windows) debugPrint('AUDIO_TITLE_READY=$run');
-      for (
-        var index = 0;
-        index < (windows ? windowsSizes.length : 1);
-        index++
-      ) {
+      for (var index = 0; index < (windows ? windowsSizes.length : 1); index++) {
         if (windows) {
           final size = windowsSizes[index];
           window!.setSize(wm.SizeToNative(size).toNative(), false);
           await until(() {
             final current = wm.NativeSizeToSize(window!.size).toSize();
-            return (current.width - size.width).abs() <= 2 &&
-                (current.height - size.height).abs() <= 2;
+            return (current.width - size.width).abs() <= 2 && (current.height - size.height).abs() <= 2;
           }, '真实Windows窗口尺寸未稳定');
           await frames();
         }
         final size = view.physicalSize / view.devicePixelRatio;
         final wide = size.width >= 720 && size.width >= size.height;
         final title = find.byKey(const ValueKey('audio_track_heading_title'));
-        final badge = find.byKey(
-          ValueKey(wide ? 'audio_format_badge' : 'audio_portrait_format_badge'),
-        );
+        final badge = find.byKey(ValueKey(wide ? 'audio_format_badge' : 'audio_portrait_format_badge'));
         final play = find.byKey(
-          ValueKey(
-            wide
-                ? 'audio_desktop_play_pause_button'
-                : 'audio_portrait_play_pause_button',
-          ),
+          ValueKey(wide ? 'audio_desktop_play_pause_button' : 'audio_portrait_play_pause_button'),
         );
-        final queue = find.byKey(
-          ValueKey(
-            wide ? 'audio_desktop_queue_button' : 'audio_portrait_queue_button',
-          ),
-        );
-        final stage = find.byKey(
-          ValueKey(
-            wide ? 'audio_desktop_queue_stage' : 'audio_portrait_queue_stage',
-          ),
-        );
-        await until(
-          () => title.evaluate().length == 1 && badge.evaluate().length == 1,
-          '播控信息未就绪',
-        );
+        final queue = find.byKey(ValueKey(wide ? 'audio_desktop_queue_button' : 'audio_portrait_queue_button'));
+        final stage = find.byKey(ValueKey(wide ? 'audio_desktop_queue_stage' : 'audio_portrait_queue_stage'));
+        await until(() => title.evaluate().length == 1 && badge.evaluate().length == 1, '播控信息未就绪');
         final rect = tester.getRect(title);
         final format = tester.getRect(badge);
         expect(tester.widget<Text>(title).data, item.title);
         expect(tester.widget<Text>(title).maxLines, 1);
         expect(rect.right, lessThanOrEqualTo(format.left));
         expect((rect.center.dy - format.center.dy).abs(), lessThan(2));
-        final badgeText = find.descendant(
-          of: badge,
-          matching: find.byType(Text),
-        );
-        expect(
-          tester.renderObject<RenderParagraph>(badgeText).didExceedMaxLines,
-          isFalse,
-        );
+        final badgeText = find.descendant(of: badge, matching: find.byType(Text));
+        expect(tester.renderObject<RenderParagraph>(badgeText).didExceedMaxLines, isFalse);
         expect(play.hitTestable(), findsOneWidget);
         expect(queue.hitTestable(), findsOneWidget);
         expect(tester.platformDispatcher.textScaleFactor, nativeScale);
@@ -334,10 +264,7 @@ void main() {
         } else {
           await tester.longPress(title);
         }
-        await until(
-          () => find.text(item.title).evaluate().length == 2,
-          '完整曲名提示未出现',
-        );
+        await until(() => find.text(item.title).evaluate().length == 2, '完整曲名提示未出现');
         final tip = find.text(item.title).last;
         final paragraph = tester.renderObject<RenderParagraph>(tip);
         expect(paragraph.didExceedMaxLines, isFalse);
@@ -354,12 +281,7 @@ void main() {
         expect(boot.playbackEngine.activeNativeClient, same(client));
         expect(player.currentTrackPositionSeconds, closeTo(position, 1));
         expect(tester.takeException(), isNull);
-        cases.add({
-          'width': size.width,
-          'height': size.height,
-          'wide': wide,
-          'font_scale': nativeScale,
-        });
+        cases.add({'width': size.width, 'height': size.height, 'wide': wide, 'font_scale': nativeScale});
       }
       expect((file.lengthSync(), file.lastModifiedSync()), before);
       evidence.addAll({
@@ -376,9 +298,7 @@ void main() {
       });
       binding.reportData = evidence;
       if (windows) {
-        await File(
-          '$capturePath/audio-title-evidence.json',
-        ).writeAsString(jsonEncode(evidence), flush: true);
+        await File('$capturePath/audio-title-evidence.json').writeAsString(jsonEncode(evidence), flush: true);
       } else {
         debugPrint('AUDIO_TITLE_EVIDENCE=${jsonEncode(evidence)}');
       }

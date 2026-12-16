@@ -29,12 +29,7 @@ void main() {
       final repo = db.repository;
       final temp = await Directory.systemTemp.createTemp('split_');
       addTearDown(() => temp.delete(recursive: true));
-      final src = MediaSource(
-        id: 'src',
-        kind: MediaSourceKind.local,
-        label: '内存',
-        location: temp.path,
-      );
+      final src = MediaSource(id: 'src', kind: MediaSourceKind.local, label: '内存', location: temp.path);
       await repo.upsertMediaSource(src);
       final work = Work(
         id: 'work',
@@ -47,9 +42,7 @@ void main() {
         scrapeStatus: ScrapeStatus.matched,
       );
       await repo.upsertWork(work);
-      final sibling = ScrapeWorkPersister.deterministicId(
-        'src::s0split::457::Accel World EX/Accel World [EX02].mkv',
-      );
+      final sibling = ScrapeWorkPersister.deterministicId('src::s0split::457::Accel World EX/Accel World [EX02].mkv');
       final other = Work(
         id: sibling,
         title: action == '改过标题' ? '第二部自定标题' : 'Accel World EX2',
@@ -62,9 +55,7 @@ void main() {
       );
       await repo.upsertWork(other);
       if (action.contains('新文件')) {
-        final added = File(
-          '${temp.path}/Accel World EX/Accel World [EX03].mkv',
-        );
+        final added = File('${temp.path}/Accel World EX/Accel World [EX03].mkv');
         await added.parent.create(recursive: true);
         await added.writeAsString('1');
       }
@@ -75,13 +66,7 @@ void main() {
       }
       for (final n in [1, 2]) {
         await repo.upsertEpisode(
-          Episode(
-            id: 'ep$n',
-            workId: n == 1 ? work.id : sibling,
-            seasonNumber: 0,
-            episodeNumber: n,
-            title: '旧标题$n',
-          ),
+          Episode(id: 'ep$n', workId: n == 1 ? work.id : sibling, seasonNumber: 0, episodeNumber: n, title: '旧标题$n'),
         );
         final name = 'Accel World [EX0$n].mkv';
         final file = File('${temp.path}/Accel World EX/$name');
@@ -95,12 +80,8 @@ void main() {
             sourceId: src.id,
             relativePath: 'Accel World EX/$name',
             fileName: name,
-            externalSubtitles: action == '删除字幕' && n == 2
-                ? const ['Accel World EX/Accel World [EX02].ass']
-                : const [],
-            fileSize: ['没有变化', '仅字幕变化', '删除字幕'].contains(action)
-                ? 1
-                : 800000000,
+            externalSubtitles: action == '删除字幕' && n == 2 ? const ['Accel World EX/Accel World [EX02].ass'] : const [],
+            fileSize: ['没有变化', '仅字幕变化', '删除字幕'].contains(action) ? 1 : 800000000,
           ),
         );
       }
@@ -130,11 +111,7 @@ void main() {
         'images': {'large': 'https://image.invalid/$n.jpg'},
       };
       final client = KonataHttpClient(
-        config: const KonataNetworkConfig(
-          credential: 'fixture',
-          bangumiBackupApiBase: '',
-          tmdbBackupApiBase: '',
-        ),
+        config: const KonataNetworkConfig(credential: 'fixture', bangumiBackupApiBase: '', tmdbBackupApiBase: ''),
         scheduler: PriorityHttpScheduler(maxRetries: 0),
         httpClient: MockClient((req) async {
           final path = req.url.path;
@@ -172,13 +149,7 @@ void main() {
               'season_number': 0,
               'episodes': [
                 for (final n in [1, 2, 3])
-                  {
-                    'episode_number': n,
-                    'season_number': 0,
-                    'id': 90 + n,
-                    'name': '独立篇$n',
-                    'air_date': '2012-0$n-01',
-                  },
+                  {'episode_number': n, 'season_number': 0, 'id': 90 + n, 'name': '独立篇$n', 'air_date': '2012-0$n-01'},
               ],
             });
           }
@@ -199,12 +170,7 @@ void main() {
           }
           if (path.endsWith('/subjects/456/subjects')) {
             return jsonResponse([
-              {
-                'id': 457,
-                'type': 2,
-                'relation': '续集',
-                'name': 'Accel World EX2',
-              },
+              {'id': 457, 'type': 2, 'relation': '续集', 'name': 'Accel World EX2'},
             ]);
           }
           if (path.endsWith('/episodes')) {
@@ -214,14 +180,7 @@ void main() {
             return jsonResponse({
               'total': 1,
               'data': [
-                {
-                  'id': 880 + n,
-                  'type': 0,
-                  'ep': 1,
-                  'sort': 1,
-                  'name_cn': '独立篇$n',
-                  'airdate': '2012-0$n-01',
-                },
+                {'id': 880 + n, 'type': 0, 'ep': 1, 'sort': 1, 'name_cn': '独立篇$n', 'airdate': '2012-0$n-01'},
               ],
             });
           }
@@ -239,16 +198,10 @@ void main() {
         mappingIndex: BangumiTmdbIndex.fromBytes(
           BangumiTmdbIndex.encode([
             for (final n in [1, 2, 3])
-              BangumiTmdbRecord(
-                bangumiId: 455 + n,
-                tmdbId: 123,
-                type: TmdbMediaType.tv,
-                season: 0,
-              ),
+              BangumiTmdbRecord(bangumiId: 455 + n, tmdbId: 123, type: TmdbMediaType.tv, season: 0),
           ], snapshotDateYyyymmdd: 20261123),
         ),
-        gatewayBuilder: (source) async =>
-            TestLocalSourceGateway(rootPath: source.location),
+        gatewayBuilder: (source) async => TestLocalSourceGateway(rootPath: source.location),
         computeWorker: const ScrapeComputeWorker(useIsolate: false),
       );
       final hasNew = action.contains('新文件');
@@ -265,9 +218,7 @@ void main() {
         expect(result.phase, ScrapePhase.completed);
         if (!hasNew && action != '隐藏第 2 部') expect(requests, 0);
         if (hasNew && !online) {
-          final first = (await repo.getAllWorks()).singleWhere(
-            (w) => w.scrapeStatus == ScrapeStatus.needsReview,
-          );
+          final first = (await repo.getAllWorks()).singleWhere((w) => w.scrapeStatus == ScrapeStatus.needsReview);
           final added = (await repo.getVariantsByWork(first.id)).single;
           expect(added.fileName, contains('EX03'));
           expect(result.reviewWorks, 1);
@@ -290,13 +241,7 @@ void main() {
             online = true;
           }
           if (action == '新文件人工处理') {
-            await repo.upsertWork(
-              first.copyWith(
-                title: '人工绑定',
-                isManualLocked: true,
-                metadataLocked: true,
-              ),
-            );
+            await repo.upsertWork(first.copyWith(title: '人工绑定', isManualLocked: true, metadataLocked: true));
             online = true;
           }
           await pipeline.scanAndScrapeSource(src);
@@ -305,11 +250,7 @@ void main() {
             expect((await repo.findVariantById(added.id))?.workId, first.id);
           } else if (!online) {
             expect(
-              (await repo.getAllWorks())
-                  .singleWhere(
-                    (w) => w.scrapeStatus == ScrapeStatus.needsReview,
-                  )
-                  .id,
+              (await repo.getAllWorks()).singleWhere((w) => w.scrapeStatus == ScrapeStatus.needsReview).id,
               first.id,
             );
           } else {
@@ -349,15 +290,10 @@ void main() {
         if (action == '隐藏第 2 部') continue;
         expect(file?.episodeId, 'ep$n');
         expect(current?.title, expected.title);
-        expect(
-          (await repo.getEpisodesByWork(expected.id)).single.title,
-          '旧标题$n',
-        );
+        expect((await repo.getEpisodesByWork(expected.id)).single.title, '旧标题$n');
         expect(
           file?.externalSubtitles,
-          action == '仅字幕变化' && n == 2
-              ? ['Accel World EX/Accel World [EX02].ass']
-              : isEmpty,
+          action == '仅字幕变化' && n == 2 ? ['Accel World EX/Accel World [EX02].ass'] : isEmpty,
         );
       }
     });

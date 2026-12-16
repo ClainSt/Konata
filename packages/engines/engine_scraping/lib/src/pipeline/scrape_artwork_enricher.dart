@@ -205,10 +205,7 @@ class CoverFallbackWallOutcome {
 /// 无数据库依赖的刮削艺术图协同富化与四通道上墙判定器（生产调度器与离线/在线评测唯一复用）。
 class ScrapeArtworkEnricher {
   /// 创建艺术图协同富化器。
-  const ScrapeArtworkEnricher({
-    this._fanartService,
-    this._mappingIndex,
-  });
+  const ScrapeArtworkEnricher({this._fanartService, this._mappingIndex});
 
   final FanartService? _fanartService;
   final BangumiTmdbIndex? _mappingIndex;
@@ -231,13 +228,8 @@ class ScrapeArtworkEnricher {
         }
       }
     }
-    if (tmdbId != null &&
-        tmdbId > 0 &&
-        (mediaType == null || mediaType == TmdbMediaType.tv)) {
-      return index.lookupTvdbIdByTmdb(
-        mediaType: TmdbMediaType.tv,
-        tmdbId: tmdbId,
-      );
+    if (tmdbId != null && tmdbId > 0 && (mediaType == null || mediaType == TmdbMediaType.tv)) {
+      return index.lookupTvdbIdByTmdb(mediaType: TmdbMediaType.tv, tmdbId: tmdbId);
     }
     return null;
   }
@@ -262,11 +254,7 @@ class ScrapeArtworkEnricher {
         forceRefresh: forceRefresh,
       );
     } catch (error) {
-      developer.log(
-        '拉取 Fanart.tv 整包艺术图失败，继续走降级流程',
-        name: 'konata.scrape_artwork_enricher',
-        error: error,
-      );
+      developer.log('拉取 Fanart.tv 整包艺术图失败，继续走降级流程', name: 'konata.scrape_artwork_enricher', error: error);
       return null;
     }
   }
@@ -295,9 +283,7 @@ class ScrapeArtworkEnricher {
     final resolvedTvdbId = detail.tvdbId ?? offlineTvdbId;
     final tvdbSource = detail.tvdbId != null
         ? TvdbIdSource.tmdbExternalIds
-        : (offlineTvdbId != null
-              ? TvdbIdSource.offlineMappingV2
-              : TvdbIdSource.missing);
+        : (offlineTvdbId != null ? TvdbIdSource.offlineMappingV2 : TvdbIdSource.missing);
 
     final effectivePoster = ArtworkRanker.resolveEffectiveTmdbPoster(
       detail: detail,
@@ -305,10 +291,8 @@ class ScrapeArtworkEnricher {
       matchedSeason: matchedSeason,
     );
     final bgmPoster = _nonEmpty(bangumiCandidate?.subject.posterUrl);
-    final needsPosterFallback =
-        effectivePoster.posterPath == null && bgmPoster == null;
-    final posterSuboptimal =
-        !needsPosterFallback && effectivePoster.isSuboptimal;
+    final needsPosterFallback = effectivePoster.posterPath == null && bgmPoster == null;
+    final posterSuboptimal = !needsPosterFallback && effectivePoster.isSuboptimal;
     // 若 Bangumi 已提供官方封面，展示层会自动优先用 Bangumi 替代欠佳 TMDB 封面，无需为此额外消耗 Fanart 配额。
     final posterNeedsFanartUpgrade = posterSuboptimal && bgmPoster == null;
     final posterLowResOrMissing = effectivePoster.isLowResOrMissing;
@@ -346,15 +330,10 @@ class ScrapeArtworkEnricher {
     final hasTopZhCnLogo =
         tmdbRankedLogos.isNotEmpty &&
         !topTmdbLogoMismatch &&
-        ClearLogoRanker.languageRank(
-              tmdbRankedLogos.first.isoLanguage,
-              tmdbRankedLogos.first.isoCountry,
-            ) ==
-            0 &&
+        ClearLogoRanker.languageRank(tmdbRankedLogos.first.isoLanguage, tmdbRankedLogos.first.isoCountry) == 0 &&
         tmdbRankedLogos.first.isHd;
 
-    final allowLogoUpgrade =
-        upgradeNonZhCnLogo ?? (priority == RequestPriority.interactive);
+    final allowLogoUpgrade = upgradeNonZhCnLogo ?? (priority == RequestPriority.interactive);
     final hasFanartKeyId = detail.mediaType == TmdbMediaType.movie
         ? detail.tmdbId > 0
         : (resolvedTvdbId != null && resolvedTvdbId > 0);
@@ -400,9 +379,7 @@ class ScrapeArtworkEnricher {
       );
     }
 
-    final posterFallback = needsPosterFallback
-        ? bundle.bestPosterUrlForSeason(matchedSeason)
-        : null;
+    final posterFallback = needsPosterFallback ? bundle.bestPosterUrlForSeason(matchedSeason) : null;
     final String? posterOverride = posterNeedsFanartUpgrade
         ? ArtworkRanker.selectFanartPosterForUpgrade(
             bundle,
@@ -410,9 +387,7 @@ class ScrapeArtworkEnricher {
             allowAnyLanguage: posterLowResOrMissing,
           )
         : null;
-    final backdropOverride = backdropSuboptimal
-        ? bundle.bestBackgroundUrl
-        : null;
+    final backdropOverride = backdropSuboptimal ? bundle.bestBackgroundUrl : null;
     final tmdbPortraitBackdrop =
         _nonEmpty(seasonDetail?.portraitBackdropPath) ??
         _nonEmpty(detail.portraitBackdropPath) ??
@@ -421,10 +396,7 @@ class ScrapeArtworkEnricher {
         ) ??
         ArtworkRanker.selectBestTextlessPortraitBackdrop(detail.candidatePosters);
     final portraitBackdropOverride = tmdbPortraitBackdrop == null
-        ? ArtworkRanker.selectFanartTextlessPortraitBackdrop(
-            bundle,
-            matchedSeason: matchedSeason,
-          )
+        ? ArtworkRanker.selectFanartTextlessPortraitBackdrop(bundle, matchedSeason: matchedSeason)
         : null;
 
     String? logoOverride;
@@ -444,9 +416,7 @@ class ScrapeArtworkEnricher {
         logoOverride = merged.first.filePath;
         if (logoOverride.startsWith('/')) {
           nextMask =
-              ClearLogoNegativeMask.tmdb |
-              ClearLogoNegativeMask.fanart |
-              ClearLogoNegativeMask.multiSourceUpgraded;
+              ClearLogoNegativeMask.tmdb | ClearLogoNegativeMask.fanart | ClearLogoNegativeMask.multiSourceUpgraded;
         }
       }
     }
@@ -473,9 +443,7 @@ class ScrapeArtworkEnricher {
       fanartQueried: true,
       logoUpgradedByFanart: logoUpgraded,
       backdropUpgradedByFanart: _nonEmpty(backdropOverride) != null,
-      posterFilledByFanart:
-          _nonEmpty(posterOverride) != null ||
-          _nonEmpty(posterFallback) != null,
+      posterFilledByFanart: _nonEmpty(posterOverride) != null || _nonEmpty(posterFallback) != null,
     );
   }
 
@@ -486,19 +454,12 @@ class ScrapeArtworkEnricher {
     required MatchTier bangumiTier,
     RequestPriority priority = RequestPriority.background,
   }) async {
-    final offlineTvdbId = lookupOfflineTvdbId(
-      mappingIndex: _mappingIndex,
-      bangumiId: bangumiCandidate.subject.id,
-    );
-    final tvdbSource = offlineTvdbId != null
-        ? TvdbIdSource.offlineMappingV2
-        : TvdbIdSource.missing;
+    final offlineTvdbId = lookupOfflineTvdbId(mappingIndex: _mappingIndex, bangumiId: bangumiCandidate.subject.id);
+    final tvdbSource = offlineTvdbId != null ? TvdbIdSource.offlineMappingV2 : TvdbIdSource.missing;
 
     FanartArtworkResult? fanartBundle;
     var queried = false;
-    if (offlineTvdbId != null &&
-        _fanartService != null &&
-        _fanartService.isConfigured) {
+    if (offlineTvdbId != null && _fanartService != null && _fanartService.isConfigured) {
       queried = true;
       fanartBundle = await fetchFanartBundleIfAvailable(
         mediaType: TmdbMediaType.tv,
@@ -511,10 +472,7 @@ class ScrapeArtworkEnricher {
     final fanartBackdrop = fanartBundle?.bestBackgroundUrl;
     final fanartPortraitBackdrop = fanartBundle == null
         ? null
-        : ArtworkRanker.selectFanartTextlessPortraitBackdrop(
-            fanartBundle,
-            matchedSeason: folder.seasonHint,
-          );
+        : ArtworkRanker.selectFanartTextlessPortraitBackdrop(fanartBundle, matchedSeason: folder.seasonHint);
     final rankedFanartLogos = ClearLogoResolver.toRankedFanartLogos(
       fanartBundle?.logos ?? const [],
       tmdbId: folder.explicitTmdbId,
@@ -522,9 +480,7 @@ class ScrapeArtworkEnricher {
       mediaType: TmdbMediaType.tv,
       matchedSeason: folder.seasonHint,
     );
-    final fanartLogo = rankedFanartLogos.isEmpty
-        ? fanartBundle?.bestLogoUrl
-        : rankedFanartLogos.first.filePath;
+    final fanartLogo = rankedFanartLogos.isEmpty ? fanartBundle?.bestLogoUrl : rankedFanartLogos.first.filePath;
 
     final bgmCover = _nonEmpty(bangumiCandidate.subject.posterUrl);
     final cleanFanartPoster = _nonEmpty(fanartPoster);
@@ -532,9 +488,7 @@ class ScrapeArtworkEnricher {
     final effectiveCover = bgmCover ?? cleanFanartPoster ?? cleanLocalCover;
     final coverSource = bgmCover != null
         ? 'bangumi'
-        : (cleanFanartPoster != null
-              ? 'fanart'
-              : (cleanLocalCover != null ? 'local' : 'none'));
+        : (cleanFanartPoster != null ? 'fanart' : (cleanLocalCover != null ? 'local' : 'none'));
 
     final canPromote = WorkWallEligibility.shouldPromoteBangumiOnly(
       folder: folder,
@@ -565,9 +519,7 @@ class ScrapeArtworkEnricher {
     RequestPriority priority = RequestPriority.background,
   }) async {
     var fallbackTvdbId = existingTvdbId;
-    var tvdbSource = existingTvdbId != null
-        ? TvdbIdSource.tmdbExternalIds
-        : TvdbIdSource.missing;
+    var tvdbSource = existingTvdbId != null ? TvdbIdSource.tmdbExternalIds : TvdbIdSource.missing;
     if (fallbackTvdbId == null && folder.explicitTmdbId != null) {
       fallbackTvdbId = lookupOfflineTvdbId(
         mappingIndex: _mappingIndex,
@@ -589,8 +541,7 @@ class ScrapeArtworkEnricher {
           tvdbId: fallbackTvdbId,
           priority: priority,
         );
-      } else if (folder.explicitTmdbId != null &&
-          folder.explicitMediaType == TmdbMediaType.movie) {
+      } else if (folder.explicitTmdbId != null && folder.explicitMediaType == TmdbMediaType.movie) {
         queried = true;
         fallbackFanart = await fetchFanartBundleIfAvailable(
           mediaType: TmdbMediaType.movie,
@@ -600,32 +551,20 @@ class ScrapeArtworkEnricher {
       }
     }
 
-    final fanartPoster = _nonEmpty(
-      fallbackFanart?.bestPosterUrlForSeason(folder.seasonHint),
-    );
+    final fanartPoster = _nonEmpty(fallbackFanart?.bestPosterUrlForSeason(folder.seasonHint));
     final fanartPortraitBackdrop = fallbackFanart == null
         ? null
-        : ArtworkRanker.selectFanartTextlessPortraitBackdrop(
-            fallbackFanart,
-            matchedSeason: folder.seasonHint,
-          );
+        : ArtworkRanker.selectFanartTextlessPortraitBackdrop(fallbackFanart, matchedSeason: folder.seasonHint);
     final localCover = _nonEmpty(folder.localPosterPath);
     final fallbackCover = fanartPoster ?? localCover;
-    final coverSource = fanartPoster != null
-        ? 'fanart'
-        : (localCover != null ? 'local' : 'none');
+    final coverSource = fanartPoster != null ? 'fanart' : (localCover != null ? 'local' : 'none');
 
-    final canPromote = WorkWallEligibility.shouldPromoteCoverFallback(
-      folder: folder,
-      coverPath: fallbackCover,
-    );
+    final canPromote = WorkWallEligibility.shouldPromoteCoverFallback(folder: folder, coverPath: fallbackCover);
     final rankedFanartLogos = ClearLogoResolver.toRankedFanartLogos(
       fallbackFanart?.logos ?? const [],
       tmdbId: folder.explicitTmdbId,
       tvdbId: fallbackTvdbId,
-      mediaType: fallbackTvdbId != null
-          ? TmdbMediaType.tv
-          : folder.explicitMediaType,
+      mediaType: fallbackTvdbId != null ? TmdbMediaType.tv : folder.explicitMediaType,
       matchedSeason: folder.seasonHint,
     );
 
@@ -636,9 +575,7 @@ class ScrapeArtworkEnricher {
       posterPath: fallbackCover,
       backdropPath: fallbackFanart?.bestBackgroundUrl,
       portraitBackdropPath: fanartPortraitBackdrop,
-      logoPath: rankedFanartLogos.isEmpty
-          ? fallbackFanart?.bestLogoUrl
-          : rankedFanartLogos.first.filePath,
+      logoPath: rankedFanartLogos.isEmpty ? fallbackFanart?.bestLogoUrl : rankedFanartLogos.first.filePath,
       fanartTopLogo: rankedFanartLogos.isEmpty ? null : rankedFanartLogos.first,
       coverSource: coverSource,
       fanartQueried: queried,

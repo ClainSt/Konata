@@ -16,23 +16,11 @@ void main() {
         harness = await DetailTestHarness.create();
         final repo = harness.repository;
         await repo.upsertMediaSource(
-          MediaSource(
-            id: 's',
-            kind: MediaSourceKind.local,
-            label: '测试',
-            location: harness.tempRoot.path,
-          ),
+          MediaSource(id: 's', kind: MediaSourceKind.local, label: '测试', location: harness.tempRoot.path),
         );
         await repo.upsertWork(const Work(id: 'from', title: '源作品'));
         await repo.upsertWork(const Work(id: 'to', title: '目标作品'));
-        await repo.upsertEpisode(
-          const Episode(
-            id: 'ep',
-            workId: 'from',
-            seasonNumber: 1,
-            episodeNumber: 1,
-          ),
-        );
+        await repo.upsertEpisode(const Episode(id: 'ep', workId: 'from', seasonNumber: 1, episodeNumber: 1));
         await repo.upsertMediaVariant(
           const MediaVariant(
             id: 'v',
@@ -70,11 +58,7 @@ void main() {
         await ReleaseGroups.prepare();
       });
 
-      for (final size in [
-        const Size(390, 844),
-        const Size(844, 390),
-        const Size(1280, 800),
-      ]) {
+      for (final size in [const Size(390, 844), const Size(844, 390), const Size(1280, 800)]) {
         testWidgets('真实选择弹窗反馈与完成确认：$size', (tester) async {
           tester.view.physicalSize = size;
           tester.view.devicePixelRatio = 1;
@@ -111,14 +95,8 @@ void main() {
           await tester.tap(find.text('目标作品'));
           await tester.pumpAndSettle();
           await tester.tap(find.text('确认并入目标作品'));
-          for (
-            var i = 0;
-            i < 30 && !returned && find.text('作品归属已提交').evaluate().isEmpty;
-            i++
-          ) {
-            await tester.runAsync(
-              () => Future<void>.delayed(const Duration(milliseconds: 20)),
-            );
+          for (var i = 0; i < 30 && !returned && find.text('作品归属已提交').evaluate().isEmpty; i++) {
+            await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
             await tester.pump(const Duration(milliseconds: 50));
           }
           await tester.pumpAndSettle();
@@ -139,16 +117,8 @@ void main() {
           }
           expect(returned, isTrue);
           expect(outcome?.movedVariantCount, 1);
-          expect(
-            await harness.repository.getVariantsByWork('to'),
-            hasLength(1),
-          );
-          expect(
-            await harness.repository.getPlaybacksByWork(
-              failHistory ? 'from' : 'to',
-            ),
-            hasLength(1),
-          );
+          expect(await harness.repository.getVariantsByWork('to'), hasLength(1));
+          expect(await harness.repository.getPlaybacksByWork(failHistory ? 'from' : 'to'), hasLength(1));
           expect(tester.takeException(), isNull);
           expect(tester.binding.transientCallbackCount, 0);
         });

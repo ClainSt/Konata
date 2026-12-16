@@ -76,8 +76,7 @@ class _KonataSoftTextFieldState extends State<KonataSoftTextField> {
   FocusNode? _internalFocusNode;
   bool _focused = false;
 
-  FocusNode get _effectiveFocusNode =>
-      widget.focusNode ?? (_internalFocusNode ??= FocusNode());
+  FocusNode get _effectiveFocusNode => widget.focusNode ?? (_internalFocusNode ??= FocusNode());
 
   @override
   void initState() {
@@ -89,9 +88,7 @@ class _KonataSoftTextFieldState extends State<KonataSoftTextField> {
   void didUpdateWidget(covariant KonataSoftTextField oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.focusNode != widget.focusNode) {
-      (oldWidget.focusNode ?? _internalFocusNode)?.removeListener(
-        _onFocusChange,
-      );
+      (oldWidget.focusNode ?? _internalFocusNode)?.removeListener(_onFocusChange);
       _effectiveFocusNode.addListener(_onFocusChange);
     }
   }
@@ -115,25 +112,17 @@ class _KonataSoftTextFieldState extends State<KonataSoftTextField> {
     final compactIme = KonataGlassDialog.isLandscapeCompactInputActive(context);
     final effectiveDense = widget.dense || compactIme;
     final isSearchInput = widget.prefixIcon == Icons.search_rounded;
-    final effectiveHint = isSearchInput
-        ? null
-        : (widget.hintText ?? (compactIme ? widget.label : null));
+    final effectiveHint = isSearchInput ? null : (widget.hintText ?? (compactIme ? widget.label : null));
     final field = AnimatedContainer(
       duration: KonataTheme.motionDuration(context, KonataTheme.motionStandard),
       curve: KonataTheme.interactionCurve,
       height: widget.height,
       alignment: widget.height != null ? Alignment.center : null,
-      padding: EdgeInsets.symmetric(
-        horizontal: 12,
-        vertical: widget.height != null ? 0 : (effectiveDense ? 7 : 10),
-      ),
+      padding: EdgeInsets.symmetric(horizontal: 12, vertical: widget.height != null ? 0 : (effectiveDense ? 7 : 10)),
       decoration: BoxDecoration(
         gradient: KonataTheme.controlSheenGradient(p, baseColor: p.softFill),
         borderRadius: widget.borderRadius ?? KonataTheme.borderRadiusControl,
-        border: Border.all(
-          color: _focused ? p.hoverBorder : Colors.transparent,
-          width: 1,
-        ),
+        border: Border.all(color: _focused ? p.hoverBorder : Colors.transparent, width: 1),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -153,16 +142,10 @@ class _KonataSoftTextFieldState extends State<KonataSoftTextField> {
                 keyboardType: widget.keyboardType,
                 onChanged: widget.onChanged,
                 onSubmitted: widget.onSubmitted,
-                style: TextStyle(
-                  color: p.textPrimary,
-                  fontSize: KonataTypography.of(context).body,
-                ),
+                style: TextStyle(color: p.textPrimary, fontSize: KonataTypography.of(context).body),
                 decoration: InputDecoration(
                   hintText: effectiveHint,
-                  hintStyle: TextStyle(
-                    color: p.textMuted,
-                    fontSize: KonataTypography.of(context).bodySmall,
-                  ),
+                  hintStyle: TextStyle(color: p.textMuted, fontSize: KonataTypography.of(context).bodySmall),
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
@@ -172,10 +155,7 @@ class _KonataSoftTextFieldState extends State<KonataSoftTextField> {
               ),
             ),
           ),
-          if (widget.suffix != null) ...[
-            const SizedBox(width: 6),
-            widget.suffix!,
-          ],
+          if (widget.suffix != null) ...[const SizedBox(width: 6), widget.suffix!],
         ],
       ),
     );
@@ -295,15 +275,8 @@ class _KonataSearchFieldState extends State<KonataSearchField> {
                   behavior: HitTestBehavior.opaque,
                   onTap: _handleClear,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 2,
-                      vertical: 2,
-                    ),
-                    child: Icon(
-                      Icons.close_rounded,
-                      size: 16,
-                      color: p.textSecondary,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+                    child: Icon(Icons.close_rounded, size: 16, color: p.textSecondary),
                   ),
                 )
               : null,

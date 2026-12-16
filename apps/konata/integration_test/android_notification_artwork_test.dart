@@ -16,6 +16,8 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 
+import 'support/android_test_host.dart';
+
 const _package = 'com.anime.konata.android_audit.validation';
 const _probeDirectory = 'konata-notification-audit';
 
@@ -59,25 +61,14 @@ Future<void> _writeSilentWave(File target) async {
 Future<void> _writeCover(File target) async {
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
-  canvas.drawRect(
-    const Rect.fromLTWH(0, 0, 360, 360),
-    Paint()..color = const Color(0xFF242445),
-  );
-  canvas.drawRect(
-    const Rect.fromLTWH(0, 0, 360, 40),
-    Paint()..color = const Color(0xFF111111),
-  );
-  canvas.drawRect(
-    const Rect.fromLTWH(100, 60, 160, 112),
-    Paint()..color = const Color(0xFFF2C6A0),
-  );
+  canvas.drawRect(const Rect.fromLTWH(0, 0, 360, 360), Paint()..color = const Color(0xFF242445));
+  canvas.drawRect(const Rect.fromLTWH(0, 0, 360, 40), Paint()..color = const Color(0xFF111111));
+  canvas.drawRect(const Rect.fromLTWH(100, 60, 160, 112), Paint()..color = const Color(0xFFF2C6A0));
   final picture = recorder.endRecording();
   final image = await picture.toImage(360, 360);
   try {
     final data = (await image.toByteData(format: ui.ImageByteFormat.png))!;
-    await target.writeAsBytes(
-      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-    );
+    await target.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
   } finally {
     image.dispose();
     picture.dispose();
@@ -90,14 +81,10 @@ void main() {
 
   testWidgets('Android 真实通知在无封面切曲后清除旧图', (tester) async {
     expect(Platform.isAndroid, isTrue);
-    const visualAudit = bool.fromEnvironment(
-      'KONATA_NOTIFICATION_VISUAL_AUDIT',
-    );
+    const visualAudit = bool.fromEnvironment('KONATA_NOTIFICATION_VISUAL_AUDIT');
     const captureUrl = String.fromEnvironment('KONATA_ANDROID_AUDIT_URL');
     if (visualAudit) expect(captureUrl, startsWith('http://127.0.0.1:'));
-    final parent = Directory(
-      await (await createAndroidStorageRoot()).resolveAppRootPath(),
-    );
+    final parent = Directory(await (await createAndroidStorageRoot()).resolveAppRootPath());
     expect(parent.path.split(Platform.pathSeparator), contains(_package));
     final probeDirectory = Directory('${parent.path}/$_probeDirectory');
     expect(probeDirectory.existsSync(), isTrue, reason: '隔离原生探针未创建私有目录');
@@ -105,31 +92,18 @@ void main() {
     expect(request.existsSync(), isFalse);
     final root = await parent.createTemp('konata-notification-artwork-audit-');
     final media = Directory('${root.path}/media');
-    final covered = await Directory(
-      '${media.path}/CD 01',
-    ).create(recursive: true);
-    final uncovered = await Directory(
-      '${media.path}/CD 02',
-    ).create(recursive: true);
+    final covered = await Directory('${media.path}/CD 01').create(recursive: true);
+    final uncovered = await Directory('${media.path}/CD 02').create(recursive: true);
     final paths = visualAudit
-        ? [
-            'CD 01/KonataAuditCoverMarker.wav',
-            'CD 02/KonataAuditNoCoverMarker.wav',
-          ]
+        ? ['CD 01/KonataAuditCoverMarker.wav', 'CD 02/KonataAuditNoCoverMarker.wav']
         : ['CD 01/01.wav', 'CD 02/02.wav'];
     await _writeSilentWave(File('${media.path}/${paths[0]}'));
     await _writeSilentWave(File('${media.path}/${paths[1]}'));
     final cover = File('${covered.path}/cover.png');
     await _writeCover(cover);
     expect(uncovered.listSync(), hasLength(1));
-    final files = [
-      for (final path in paths) File('${media.path}/$path'),
-      cover,
-    ];
-    final before = {
-      for (final file in files)
-        file.path: (file.lengthSync(), file.lastModifiedSync()),
-    };
+    final files = [for (final path in paths) File('${media.path}/$path'), cover];
+    final before = {for (final file in files) file.path: (file.lengthSync(), file.lastModifiedSync())};
     final surface = AndroidVideoSurfaceAdapter();
     final audioRoute = AndroidAudioRouteAdapter();
     KonataBootstrapContext? bootstrap;
@@ -149,13 +123,9 @@ void main() {
       final id = ++seq;
       final reply = File('${probeDirectory.path}/response-$id.json');
       expect(reply.existsSync(), isFalse);
-      await request.writeAsString(
-        jsonEncode({'seq': id, 'action': action}),
-        flush: true,
-      );
+      await request.writeAsString(jsonEncode({'seq': id, 'action': action}), flush: true);
       await until(reply.existsSync, '原生通知探针未响应');
-      final result =
-          jsonDecode(await reply.readAsString()) as Map<String, dynamic>;
+      final result = jsonDecode(await reply.readAsString()) as Map<String, dynamic>;
       await reply.delete();
       expect(result['seq'], id);
       expect(result['error'], isNull);
@@ -163,8 +133,7 @@ void main() {
     }
 
     Future<Map<String, dynamic>> visualStep(String action) async {
-      final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 5);
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
       try {
         final response = await (await client.getUrl(
           Uri.parse('$captureUrl/$action'),
@@ -183,10 +152,7 @@ void main() {
       }
     }
 
-    Future<Map<String, dynamic>> awaitNative(
-      bool Function(Map<String, dynamic>) predicate,
-      String reason,
-    ) async {
+    Future<Map<String, dynamic>> awaitNative(bool Function(Map<String, dynamic>) predicate, String reason) async {
       final watch = Stopwatch()..start();
       var value = await probe();
       while (!predicate(value) && watch.elapsed < const Duration(seconds: 15)) {
@@ -200,26 +166,15 @@ void main() {
 
     try {
       final view = binding.platformDispatcher.views.first;
-      final platform =
-          view.physicalSize.shortestSide / view.devicePixelRatio >= 600
+      final platform = view.physicalSize.shortestSide / view.devicePixelRatio >= 600
           ? KonataPlatform.androidTablet
           : KonataPlatform.androidPhone;
-      final boot = await KonataBootstrapContext.initialize(
-        platform: platform,
-        storageRoot: PortableStorageRootService(overrideRootPath: root.path),
-        secureStorage: InMemorySecureStorage(),
-        filePicker: const NoopFilePickerPort(),
-        backupFilePort: const NoopBackupFilePort(),
-        urlOpener: const NoopUrlOpenerPort(),
-        hostWindow: AndroidPlaybackWindowAdapter(),
-        androidSurfacePort: surface,
-        androidAudioRoutePort: audioRoute,
-        androidAudioFocusPort: AndroidAudioFocusAdapter(),
-        androidMediaSessionPort: AndroidMediaSessionAdapter(),
-        androidPipPort: AndroidPipAdapter(),
-        useInMemoryDatabases: true,
-        autoStartDetailWarmupAndBackfill: false,
-        autoStartOngoingWorksSync: false,
+      final boot = await startAndroidTestHost(
+        root,
+        platform,
+        host: AndroidPlaybackWindowAdapter(),
+        surface: surface,
+        route: audioRoute,
       );
       bootstrap = boot;
       final db = boot.databases.library;
@@ -231,12 +186,7 @@ void main() {
       );
       const source = SourceId.trusted('notification-artwork-source');
       db.mediaSources.upsert(
-        MediaSourceRecord(
-          id: source,
-          kind: MediaSourceKind.local,
-          label: '隔离合成音轨',
-          location: media.path,
-        ),
+        MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '隔离合成音轨', location: media.path),
       );
       db.works.upsert(work);
       final variants = <MediaVariantRecord>[
@@ -254,30 +204,16 @@ void main() {
       for (final variant in variants) {
         db.mediaVariants.upsert(variant);
       }
-      await tester.pumpWidget(
-        KonataBootstrapApp(bootstrap: boot, platformLabel: platform.name),
-      );
-      await until(
-        () => find.byType(KonataAdaptiveShell).evaluate().isNotEmpty,
-        '主界面未就绪',
-      );
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(KonataAdaptiveShell)),
-      );
+      await tester.pumpWidget(KonataBootstrapApp(bootstrap: boot, platformLabel: platform.name));
+      await until(() => find.byType(KonataAdaptiveShell).evaluate().isNotEmpty, '主界面未就绪');
+      final container = ProviderScope.containerOf(tester.element(find.byType(KonataAdaptiveShell)));
       final controller = container.read(audioPlaybackControllerProvider);
       player = controller;
       unawaited(
         controller.playCdCollection(
           work: work,
           variants: variants,
-          sources: [
-            MediaSourceView(
-              id: source,
-              kind: MediaSourceKind.local,
-              label: '隔离合成音轨',
-              location: media.path,
-            ),
-          ],
+          sources: [MediaSourceView(id: source, kind: MediaSourceKind.local, label: '隔离合成音轨', location: media.path)],
           initialVariant: variants.first,
         ),
       );
@@ -330,24 +266,15 @@ void main() {
         expect(secondTitle, contains('KonataAuditNoCoverMarker'));
         final firstVisual = await visualStep('capture/playing');
         await probe('pause');
-        await until(
-          () => controller.snapshot.status == AudioPlaybackStatus.paused,
-          '系统视觉验收暂停未生效',
-        );
-        final paused = await awaitNative(
-          (state) => noArtwork(state) && state['playbackState'] == 2,
-          '暂停时原生通知仍有旧封面',
-        );
+        await until(() => controller.snapshot.status == AudioPlaybackStatus.paused, '系统视觉验收暂停未生效');
+        final paused = await awaitNative((state) => noArtwork(state) && state['playbackState'] == 2, '暂停时原生通知仍有旧封面');
         final pausedVisual = await visualStep('capture/paused');
         final initialNightMode = paused['nightMode'];
         expect(initialNightMode, isIn([16, 32]));
         final targetNight = initialNightMode == 32 ? 16 : 32;
         await visualStep('theme/${targetNight == 32 ? 'yes' : 'no'}');
         final themed = await awaitNative(
-          (state) =>
-              noArtwork(state) &&
-              state['nightMode'] == targetNight &&
-              state['playbackState'] == 2,
+          (state) => noArtwork(state) && state['nightMode'] == targetNight && state['playbackState'] == 2,
           '系统主题切换后仍需保留无封面暂停态',
         );
         debugPrint(
@@ -357,10 +284,7 @@ void main() {
         await controller.stopAndClose();
         await awaitNative((state) => state['present'] == false, '停止后通知未移除');
         for (final file in files) {
-          expect((
-            file.lengthSync(),
-            file.lastModifiedSync(),
-          ), before[file.path]);
+          expect((file.lengthSync(), file.lastModifiedSync()), before[file.path]);
         }
         expect(tester.takeException(), isNull);
         final evidence = {
@@ -373,9 +297,7 @@ void main() {
           'sourceFilesUnchanged': true,
         };
         binding.reportData = evidence;
-        debugPrint(
-          'ANDROID_NOTIFICATION_VISUAL_EVIDENCE=${jsonEncode(evidence)}',
-        );
+        debugPrint('ANDROID_NOTIFICATION_VISUAL_EVIDENCE=${jsonEncode(evidence)}');
         for (final capture in [firstVisual, pausedVisual, themedVisual]) {
           expect(capture['matched'], isTrue, reason: '系统通知卡片视觉验收未闭环：$capture');
           expect(capture['oldArtworkPresent'], isFalse);
@@ -383,23 +305,11 @@ void main() {
         return;
       }
       await probe('pause');
-      await until(
-        () => controller.snapshot.status == AudioPlaybackStatus.paused,
-        '系统会话暂停未生效',
-      );
-      final emptyPaused = await awaitNative(
-        (state) => noArtwork(state) && state['playbackState'] == 2,
-        '暂停时旧封面复现',
-      );
+      await until(() => controller.snapshot.status == AudioPlaybackStatus.paused, '系统会话暂停未生效');
+      final emptyPaused = await awaitNative((state) => noArtwork(state) && state['playbackState'] == 2, '暂停时旧封面复现');
       await probe('play');
-      await until(
-        () => controller.snapshot.status == AudioPlaybackStatus.playing,
-        '系统会话恢复未生效',
-      );
-      final emptyResumed = await awaitNative(
-        (state) => noArtwork(state) && state['playbackState'] == 3,
-        '恢复播放时旧封面复现',
-      );
+      await until(() => controller.snapshot.status == AudioPlaybackStatus.playing, '系统会话恢复未生效');
+      final emptyResumed = await awaitNative((state) => noArtwork(state) && state['playbackState'] == 3, '恢复播放时旧封面复现');
       await controller.playQueueIndex(0);
       await until(
         () =>
@@ -433,9 +343,7 @@ void main() {
         'sourceFilesUnchanged': true,
       };
       binding.reportData = evidence;
-      debugPrint(
-        'ANDROID_NOTIFICATION_ARTWORK_EVIDENCE=${jsonEncode(evidence)}',
-      );
+      debugPrint('ANDROID_NOTIFICATION_ARTWORK_EVIDENCE=${jsonEncode(evidence)}');
     } finally {
       await player?.stopAndClose();
       await tester.pumpWidget(const SizedBox.shrink());

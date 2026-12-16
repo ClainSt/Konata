@@ -1,12 +1,7 @@
 /// 播放状态探针使用的章节结构（已将负时间戳归零校准）。
 class PlaybackChapter {
   /// 创建章节实例。
-  const PlaybackChapter({
-    required this.index,
-    required this.title,
-    required this.startSeconds,
-    this.endSeconds,
-  });
+  const PlaybackChapter({required this.index, required this.title, required this.startSeconds, this.endSeconds});
 
   /// 章节序号（从 0 开始）。
   final int index;
@@ -313,16 +308,11 @@ class PlaybackProbeStats {
   }
 
   /// 对整组章节列表执行首章负 PTS 归零并补充后章推算结束时间。
-  static List<PlaybackChapter> normalizeChapters(
-    List<PlaybackChapter> rawChapters, {
-    double? totalDurationSeconds,
-  }) {
+  static List<PlaybackChapter> normalizeChapters(List<PlaybackChapter> rawChapters, {double? totalDurationSeconds}) {
     if (rawChapters.isEmpty) return const [];
     final sorted = List<PlaybackChapter>.from(rawChapters)
       ..sort((a, b) {
-        final byStart = clampChapterZeroPts(
-          a.startSeconds,
-        ).compareTo(clampChapterZeroPts(b.startSeconds));
+        final byStart = clampChapterZeroPts(a.startSeconds).compareTo(clampChapterZeroPts(b.startSeconds));
         if (byStart != 0) return byStart;
         return a.index.compareTo(b.index);
       });
@@ -349,14 +339,7 @@ class PlaybackProbeStats {
           totalDurationSeconds > start) {
         end = totalDurationSeconds;
       }
-      normalized.add(
-        PlaybackChapter(
-          index: i,
-          title: current.title,
-          startSeconds: start,
-          endSeconds: end,
-        ),
-      );
+      normalized.add(PlaybackChapter(index: i, title: current.title, startSeconds: start, endSeconds: end));
     }
     return normalized;
   }

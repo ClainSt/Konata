@@ -33,8 +33,7 @@ abstract final class NetworkProbeTargets {
 }
 
 /// 可选外部网络连通探测回调（供宿主覆盖或单元测试模拟）。
-typedef NetworkConnectivityProbe =
-    Future<ConnectivityReport> Function(String targetId);
+typedef NetworkConnectivityProbe = Future<ConnectivityReport> Function(String targetId);
 
 /// 通用设置控制器（状态层严格保持零 Riverpod）。
 ///
@@ -60,14 +59,8 @@ final class SettingsController extends ChangeNotifier {
     StorageRootPort? storageRoot,
     Future<Uint8List?> Function(String assetPath)? bundledMappingAssetLoader,
   }) : _appearanceRepo = SettingsAppearanceRepository(scopedPrefs),
-       _networkRepo = SettingsNetworkRepository(
-         scopedPrefs: scopedPrefs,
-         secureStorage: secureStorage,
-       ),
-       _photosScanner = PhotosCleanupScanner(
-         photosStorage: photosStorage,
-         workDao: databases.library.works,
-       ),
+       _networkRepo = SettingsNetworkRepository(scopedPrefs: scopedPrefs, secureStorage: secureStorage),
+       _photosScanner = PhotosCleanupScanner(photosStorage: photosStorage, workDao: databases.library.works),
        _mappingUpdater = BangumiTmdbMapUpdater(
          storageRoot: storageRoot ?? const PortableStorageRootService(),
          prefsStore: scopedPrefs,
@@ -125,8 +118,7 @@ final class SettingsController extends ChangeNotifier {
   PhotosCleanupSnapshot? _photosSnapshot;
   BangumiTmdbSnapshot? _mappingSnapshot;
   BangumiTmdbUpdateResult? _mappingUpdateResult;
-  final Map<String, ConnectivityReport> _probeReports =
-      <String, ConnectivityReport>{};
+  final Map<String, ConnectivityReport> _probeReports = <String, ConnectivityReport>{};
   final Set<String> _probingTargets = <String>{};
   int _networkRevision = 0;
 
@@ -149,8 +141,7 @@ final class SettingsController extends ChangeNotifier {
   KonataNetworkConfig get networkConfig => _networkConfig;
 
   /// 面板重建时恢复最后一次提交的草稿。网络请求只使用已保存的配置。
-  KonataNetworkConfig get networkEditorConfig =>
-      _networkEditDraft ?? _networkConfig;
+  KonataNetworkConfig get networkEditorConfig => _networkEditDraft ?? _networkConfig;
 
   /// 是否正在读取安全凭据存储中的网络配置。
   bool get isLoadingNetwork => _isLoadingNetwork;
@@ -166,8 +157,7 @@ final class SettingsController extends ChangeNotifier {
 
   /// 不可读密钥的显示名称；空值仅用于显示，不表示存储中的凭据已删除。
   List<String> get unreadableNetworkCredentialLabels => [
-    for (final key in _unreadableNetworkKeys)
-      _networkCredentialLabels[key] ?? '网络密钥',
+    for (final key in _unreadableNetworkKeys) _networkCredentialLabels[key] ?? '网络密钥',
   ];
 
   /// 是否正在扫描图片缓存目录。
@@ -192,8 +182,7 @@ final class SettingsController extends ChangeNotifier {
   BangumiTmdbUpdateResult? get mappingUpdateResult => _mappingUpdateResult;
 
   /// 各个探测目标的最新连通性测速报告。
-  Map<String, ConnectivityReport> get probeReports =>
-      Map<String, ConnectivityReport>.unmodifiable(_probeReports);
+  Map<String, ConnectivityReport> get probeReports => Map<String, ConnectivityReport>.unmodifiable(_probeReports);
 
   /// 判定指定节点是否正在测速。
   bool isProbingTarget(String targetId) => _probingTargets.contains(targetId);
@@ -205,8 +194,7 @@ final class SettingsController extends ChangeNotifier {
   DiagnosticSummaryCounts get diagnosticCounts => _diagnosticLog.summaryCounts;
 
   /// 当前诊断故障摘要条目列表。
-  List<DiagnosticFaultSummary> get diagnosticFaults =>
-      _diagnosticLog.summarizeFaults();
+  List<DiagnosticFaultSummary> get diagnosticFaults => _diagnosticLog.summarizeFaults();
 
   /// 初始化异步状态：载入安全凭据区、映射表快照与本地图片统计。
   Future<void> initialize() async {
@@ -356,10 +344,7 @@ final class SettingsController extends ChangeNotifier {
     _isUpdatingMapping = true;
     _safeNotify();
     try {
-      final result = await _mappingUpdater.checkAndUpdateIfDue(
-        force: true,
-        networkConfig: _networkConfig,
-      );
+      final result = await _mappingUpdater.checkAndUpdateIfDue(force: true, networkConfig: _networkConfig);
       if (!_disposed) {
         _mappingUpdateResult = result;
         _mappingSnapshot = result.snapshot;
@@ -390,10 +375,7 @@ final class SettingsController extends ChangeNotifier {
       last = _networkSaveTail;
       await last;
     } while (!_disposed && !identical(last, _networkSaveTail));
-    return !_disposed &&
-        !_isLoadingNetwork &&
-        _networkConfigAvailable &&
-        !_invalidNetworkDraft;
+    return !_disposed && !_isLoadingNetwork && _networkConfigAvailable && !_invalidNetworkDraft;
   }
 
   // 新配置开始读取或写入时，旧测速就已不能代表当前编辑内容。
@@ -415,19 +397,13 @@ final class SettingsController extends ChangeNotifier {
           !currentLabels.every(confirmedLabels.contains)) {
         return false;
       }
-      return _saveLoadedNetworkConfig(
-        _networkConfig,
-        clearUnreadable: Set<String>.of(_unreadableNetworkKeys),
-      );
+      return _saveLoadedNetworkConfig(_networkConfig, clearUnreadable: Set<String>.of(_unreadableNetworkKeys));
     });
     _networkSaveTail = result;
     return result;
   }
 
-  Future<bool> _saveLoadedNetworkConfig(
-    KonataNetworkConfig next, {
-    Set<String> clearUnreadable = const {},
-  }) async {
+  Future<bool> _saveLoadedNetworkConfig(KonataNetworkConfig next, {Set<String> clearUnreadable = const {}}) async {
     if (!_networkConfigAvailable) return false;
     // 用户可能尚在输入。无效草稿不写任何槽位，也不能拿上次的有效地址测速。
     final addressError = SettingsNetworkRepository.addressValidationError(next);
@@ -442,14 +418,10 @@ final class SettingsController extends ChangeNotifier {
     _invalidateNetworkProbes();
     _safeNotify();
     try {
-      final previous = SettingsNetworkRepository.credentialValues(
-        _networkConfig,
-      );
+      final previous = SettingsNetworkRepository.credentialValues(_networkConfig);
       final changed = {
         ...clearUnreadable,
-        for (final entry in SettingsNetworkRepository.credentialValues(
-          next,
-        ).entries)
+        for (final entry in SettingsNetworkRepository.credentialValues(next).entries)
           if (entry.value != previous[entry.key]) entry.key,
       };
       // 不可读槽位加载为空；没有实际输入的留空字段绝不能覆盖原密文。
@@ -515,16 +487,11 @@ final class SettingsController extends ChangeNotifier {
       } else if (_httpClient is KonataHttpClient) {
         report = await switch (targetId) {
           NetworkProbeTargets.tmdbApi => _httpClient.testTmdbApiConnectivity(),
-          NetworkProbeTargets.tmdbImage =>
-            _httpClient.testTmdbImageConnectivity(),
-          NetworkProbeTargets.bangumiApi =>
-            _httpClient.testBangumiApiConnectivity(),
-          NetworkProbeTargets.bangumiImage =>
-            _httpClient.testBangumiImageConnectivity(),
-          NetworkProbeTargets.fanartApi =>
-            _httpClient.testFanartApiConnectivity(),
-          NetworkProbeTargets.fanartImage =>
-            _httpClient.testFanartImageConnectivity(),
+          NetworkProbeTargets.tmdbImage => _httpClient.testTmdbImageConnectivity(),
+          NetworkProbeTargets.bangumiApi => _httpClient.testBangumiApiConnectivity(),
+          NetworkProbeTargets.bangumiImage => _httpClient.testBangumiImageConnectivity(),
+          NetworkProbeTargets.fanartApi => _httpClient.testFanartApiConnectivity(),
+          NetworkProbeTargets.fanartImage => _httpClient.testFanartImageConnectivity(),
           _ => _httpClient.testTmdbApiConnectivity(),
         };
       } else {
@@ -544,9 +511,7 @@ final class SettingsController extends ChangeNotifier {
   }
 
   /// 同一轮刷新复用后台统计，清理后的扫描独立于先前仍在读取的旧目录。
-  Future<PhotosCleanupSnapshot> refreshPhotosStorage({
-    bool afterCleanup = false,
-  }) {
+  Future<PhotosCleanupSnapshot> refreshPhotosStorage({bool afterCleanup = false}) {
     final active = _photoScan;
     if (active != null && !afterCleanup) return active;
     late final Future<PhotosCleanupSnapshot> request;
@@ -571,14 +536,8 @@ final class SettingsController extends ChangeNotifier {
   }
 
   /// 清理选中的图片类别（可选限定单个作品），完成后自动重算统计。
-  Future<int> clearPhotoCategories(
-    Set<PhotoStorageCategory> categories, {
-    String? workId,
-  }) async {
-    final removed = await _photosScanner.clearCategories(
-      categories,
-      workId: workId,
-    );
+  Future<int> clearPhotoCategories(Set<PhotoStorageCategory> categories, {String? workId}) async {
+    final removed = await _photosScanner.clearCategories(categories, workId: workId);
     await refreshPhotosStorage(afterCleanup: true);
     _diagnosticLog.logEvent(
       subsystem: DiagnosticSubsystem.storage,
@@ -599,10 +558,7 @@ final class SettingsController extends ChangeNotifier {
     required Set<String> workDirKeys,
     required Set<PhotoStorageCategory> categories,
   }) async {
-    final result = await _photosScanner.clearCustomPhotos(
-      workDirKeys: workDirKeys,
-      categories: categories,
-    );
+    final result = await _photosScanner.clearCustomPhotos(workDirKeys: workDirKeys, categories: categories);
     await refreshPhotosStorage(afterCleanup: true);
     _diagnosticLog.logEvent(
       subsystem: DiagnosticSubsystem.storage,
@@ -662,9 +618,7 @@ final class SettingsController extends ChangeNotifier {
       }
     }
     if (faults.isNotEmpty) {
-      buf.writeln(
-        '问题编号（供开发者查询）：${faults.take(5).map((f) => f.code).join('、')}',
-      );
+      buf.writeln('问题编号（供开发者查询）：${faults.take(5).map((f) => f.code).join('、')}');
     }
     return _redactDiagnosticText(buf.toString(), secrets);
   }
@@ -676,13 +630,9 @@ final class SettingsController extends ChangeNotifier {
     _isExportingDiagnostics = true;
     _safeNotify();
     try {
-      final rawReport = asJson
-          ? await _diagnosticLog.buildJsonBundle()
-          : await _diagnosticLog.buildTextReport();
+      final rawReport = asJson ? await _diagnosticLog.buildJsonBundle() : await _diagnosticLog.buildTextReport();
       final secrets = await _networkRepo.readCurrentSecretsForRedaction();
-      final sanitized = asJson
-          ? _redactDiagnosticJson(rawReport, secrets)
-          : _redactDiagnosticText(rawReport, secrets);
+      final sanitized = asJson ? _redactDiagnosticJson(rawReport, secrets) : _redactDiagnosticText(rawReport, secrets);
 
       final now = DateTime.now();
       final stamp =
@@ -718,9 +668,7 @@ final class SettingsController extends ChangeNotifier {
           if (key is String && DiagnosticTextSanitizer.isSensitiveKey(key)) {
             return '***';
           }
-          return value is String
-              ? _redactDiagnosticText(value, secrets)
-              : value;
+          return value is String ? _redactDiagnosticText(value, secrets) : value;
         },
       );
       return const JsonEncoder.withIndent('  ').convert(safe);
@@ -743,15 +691,11 @@ final class SettingsController extends ChangeNotifier {
       NetworkProbeTargets.tmdbImage => Uri.parse(
         '${KonataNetworkConfig.defaultImageBase}/w92/wwemzKWzjKYJFfCeiB57q3r4Bcm.png',
       ),
-      NetworkProbeTargets.bangumiApi => Uri.parse(
-        '${KonataNetworkConfig.defaultBangumiApiBase}/v0/subjects/1',
-      ),
+      NetworkProbeTargets.bangumiApi => Uri.parse('${KonataNetworkConfig.defaultBangumiApiBase}/v0/subjects/1'),
       NetworkProbeTargets.bangumiImage => Uri.parse(
         '${KonataNetworkConfig.defaultBangumiImageBase}/pic/cover/c/7f/ce/1_3581p.jpg',
       ),
-      NetworkProbeTargets.fanartApi => Uri.parse(
-        '${KonataNetworkConfig.defaultFanartApiBase}/movies/129',
-      ),
+      NetworkProbeTargets.fanartApi => Uri.parse('${KonataNetworkConfig.defaultFanartApiBase}/movies/129'),
       NetworkProbeTargets.fanartImage => Uri.parse(
         '${KonataNetworkConfig.defaultFanartImageBase}/fanart/movies/129/hdmovielogo/spirited-away-5215d8259099b.png',
       ),

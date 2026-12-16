@@ -20,9 +20,8 @@ final class SeasonZeroRescan {
   bool get hasNewFiles => _unassigned.isNotEmpty;
   bool get hasChanges => _changes.isNotEmpty;
   List<String> get orderedWorkIds => ownersById.keys.toList(growable: false);
-  String get reviewId => ScrapeWorkPersister.deterministicId(
-    '${folder.variants.first.sourceId}::s0-review::${folder.folderRelativePath}',
-  );
+  String get reviewId =>
+      ScrapeWorkPersister.deterministicId('${folder.variants.first.sourceId}::s0-review::${folder.folderRelativePath}');
 
   /// 只有需要调整文件归属时才重新匹配。字幕增删、文件大小和远端标识变化都沿用原分集。
   static SeasonZeroRescan inspect({
@@ -32,8 +31,7 @@ final class SeasonZeroRescan {
   }) {
     final result = SeasonZeroRescan._(folder);
     for (final file in folder.variants) {
-      final previous =
-          sourceVariantByPath['${file.sourceId}::${file.relativePath}'];
+      final previous = sourceVariantByPath['${file.sourceId}::${file.relativePath}'];
       final owner = previous == null ? null : worksById[previous.workId];
       if (previous == null ||
           owner == null ||
@@ -47,8 +45,7 @@ final class SeasonZeroRescan {
       result.ownersById[owner.id] = owner;
       result.workIdByBangumiId.putIfAbsent(owner.bangumiId!, () => owner.id);
       if (previous.fileSize != file.fileSize ||
-          (file.remoteFileId != null &&
-              previous.remoteFileId != file.remoteFileId) ||
+          (file.remoteFileId != null && previous.remoteFileId != file.remoteFileId) ||
           !previous.hasSameSubtitles(file)) {
         result._changes.add(
           previous.copyWith(
@@ -70,8 +67,7 @@ final class SeasonZeroRescan {
     seasonHint: 0,
     variants: _unassigned,
     slotAssignmentsByPath: {
-      for (final file in _unassigned)
-        file.relativePath: ?folder.slotAssignmentsByPath[file.relativePath],
+      for (final file in _unassigned) file.relativePath: ?folder.slotAssignmentsByPath[file.relativePath],
     },
   );
 
@@ -87,11 +83,7 @@ final class SeasonZeroRescan {
     }
     for (final file in _unassigned) {
       final old = index.findByPath(file.sourceId, file.relativePath);
-      if (old != null &&
-          (old.workId != previous?.id ||
-              old.mappingLocked ||
-              old.scopeLocked ||
-              old.workLocked)) {
+      if (old != null && (old.workId != previous?.id || old.mappingLocked || old.scopeLocked || old.workLocked)) {
         throw ScrapeWorkConflict(old.workId);
       }
     }
@@ -114,10 +106,7 @@ final class SeasonZeroRescan {
     _changes.removeWhere((file) => written.contains(file.workId));
     for (final file in _changes) {
       final original = index[file.id];
-      if (original == null ||
-          !original.hasSameScanIdentity(
-            await repository.findVariantById(file.id),
-          )) {
+      if (original == null || !original.hasSameScanIdentity(await repository.findVariantById(file.id))) {
         throw ScrapeWorkConflict(file.workId);
       }
     }

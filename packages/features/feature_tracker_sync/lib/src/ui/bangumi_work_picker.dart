@@ -4,11 +4,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 
 /// 选择时保留绑定编号，跨关键词选择多部作品后一次提交。
 class BangumiWorkPicker extends StatefulWidget {
-  const BangumiWorkPicker({
-    super.key,
-    required this.works,
-    required this.onSync,
-  });
+  const BangumiWorkPicker({super.key, required this.works, required this.onSync});
   final List<({WorkId id, String title, int subject})> works;
   final ValueChanged<Map<WorkId, int>> onSync;
 
@@ -24,12 +20,7 @@ class _BangumiWorkPickerState extends State<BangumiWorkPicker> {
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<KonataPalette>()!;
     final rows = widget.works
-        .where(
-          (w) =>
-              query.isEmpty ||
-              w.title.toLowerCase().contains(query) ||
-              w.subject.toString() == query,
-        )
+        .where((w) => query.isEmpty || w.title.toLowerCase().contains(query) || w.subject.toString() == query)
         .toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -42,10 +33,7 @@ class _BangumiWorkPickerState extends State<BangumiWorkPicker> {
         ),
         const SizedBox(height: 8),
         if (rows.isEmpty)
-          Text(
-            '没有匹配的已绑定作品',
-            style: TextStyle(color: tokens.textSecondary, fontSize: 13),
-          )
+          Text('没有匹配的已绑定作品', style: TextStyle(color: tokens.textSecondary, fontSize: 13))
         else
           ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 240),
@@ -73,32 +61,16 @@ class _BangumiWorkPickerState extends State<BangumiWorkPicker> {
                       child: Row(
                         children: [
                           Icon(
-                            checked
-                                ? Icons.check_box_rounded
-                                : Icons.check_box_outline_blank_rounded,
+                            checked ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
                             size: 20,
-                            color: checked
-                                ? tokens.accent
-                                : tokens.textSecondary,
+                            color: checked ? tokens.accent : tokens.textSecondary,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: Text(
-                              row.title,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: tokens.textPrimary,
-                              ),
-                            ),
+                            child: Text(row.title, style: TextStyle(fontSize: 13, color: tokens.textPrimary)),
                           ),
                           const SizedBox(width: 8),
-                          Text(
-                            '#${row.subject}',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: tokens.textSecondary,
-                            ),
-                          ),
+                          Text('#${row.subject}', style: TextStyle(fontSize: 12, color: tokens.textSecondary)),
                         ],
                       ),
                     ),
@@ -111,9 +83,7 @@ class _BangumiWorkPickerState extends State<BangumiWorkPicker> {
         KonataPillButton.primary(
           label: '同步所选 ${selected.length} 部',
           compact: true,
-          onPressed: selected.isEmpty
-              ? null
-              : () => widget.onSync(Map.of(selected)),
+          onPressed: selected.isEmpty ? null : () => widget.onSync(Map.of(selected)),
         ),
       ],
     );

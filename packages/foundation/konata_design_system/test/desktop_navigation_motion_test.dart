@@ -11,11 +11,7 @@ void main() {
     final focus = FocusNode();
     addTearDown(focus.dispose);
     var selected = 0;
-    Future<void> show(
-      int index, {
-      bool reduce = false,
-      bool light = false,
-    }) async {
+    Future<void> show(int index, {bool reduce = false, bool light = false}) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: light ? KonataTheme.lightTheme() : KonataTheme.darkTheme(),
@@ -47,19 +43,10 @@ void main() {
     final target = tester.getRect(_tab('settings'));
     final libraryBounds = tester.getRect(_tab('library'));
     expect(initial, libraryBounds);
-    final markImages = find.descendant(
-      of: _tab('settings'),
-      matching: find.byType(Image),
-    );
+    final markImages = find.descendant(of: _tab('settings'), matching: find.byType(Image));
     expect(markImages, findsNWidgets(2));
     for (final image in tester.widgetList<Image>(markImages)) {
-      expect(
-        image.image,
-        const AssetImage(
-          'assets/konata_navigation_mark.png',
-          package: 'konata_design_system',
-        ),
-      );
+      expect(image.image, const AssetImage('assets/konata_navigation_mark.png', package: 'konata_design_system'));
     }
     await tester.tap(_tab('settings'));
     expect(selected, 3);
@@ -84,12 +71,8 @@ void main() {
     expect(markImages, findsOneWidget);
     double progress(String id) {
       final art = find.byKey(ValueKey('nav_glyph_art_$id'));
-      final builder = find
-          .ancestor(of: art, matching: find.byType(AnimatedBuilder))
-          .first;
-      return (tester.widget<AnimatedBuilder>(builder).animation
-              as Animation<double>)
-          .value;
+      final builder = find.ancestor(of: art, matching: find.byType(AnimatedBuilder)).first;
+      return (tester.widget<AnimatedBuilder>(builder).animation as Animation<double>).value;
     }
 
     expect(progress('sources'), 1);
@@ -122,13 +105,7 @@ void main() {
         home: Center(
           child: CapsuleNavigation(
             vertical: false,
-            items: const [
-              KonataNavItem(
-                id: 'extension-test',
-                label: '扩展入口',
-                icon: Icons.info_outline,
-              ),
-            ],
+            items: const [KonataNavItem(id: 'extension-test', label: '扩展入口', icon: Icons.info_outline)],
             selectedIndex: 0,
             onSelected: (value) => selected = value,
           ),

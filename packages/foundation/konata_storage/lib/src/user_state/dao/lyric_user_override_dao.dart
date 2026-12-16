@@ -83,48 +83,19 @@ final class LyricUserOverrideDao {
 
   /// 在事务内写入用户歌词覆盖记录。
   void upsertInTx(SqliteTransaction tx, LyricUserOverrideRecord record) {
-    tx.execute(
-      '''
-INSERT INTO ${LyricUserOverridesSchema.table} (
-  ${LyricUserOverridesSchema.colOverrideKey},
-  ${LyricUserOverridesSchema.colScope},
-  ${LyricUserOverridesSchema.colTrackKey},
-  ${LyricUserOverridesSchema.colAlbumKey},
-  ${LyricUserOverridesSchema.colLrcContent},
-  ${LyricUserOverridesSchema.colOffsetMillis},
-  ${LyricUserOverridesSchema.colUserOffsetLocked},
-  ${LyricUserOverridesSchema.colUserEdited},
-  ${LyricUserOverridesSchema.colUpdatedAtMs},
-  ${LyricUserOverridesSchema.colSourceDeviceId},
-  ${LyricUserOverridesSchema.colDeletedAtMs}
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(${LyricUserOverridesSchema.colOverrideKey}) DO UPDATE SET
-  ${LyricUserOverridesSchema.colScope} = excluded.${LyricUserOverridesSchema.colScope},
-  ${LyricUserOverridesSchema.colTrackKey} = excluded.${LyricUserOverridesSchema.colTrackKey},
-  ${LyricUserOverridesSchema.colAlbumKey} = excluded.${LyricUserOverridesSchema.colAlbumKey},
-  ${LyricUserOverridesSchema.colLrcContent} = excluded.${LyricUserOverridesSchema.colLrcContent},
-  ${LyricUserOverridesSchema.colOffsetMillis} = excluded.${LyricUserOverridesSchema.colOffsetMillis},
-  ${LyricUserOverridesSchema.colUserOffsetLocked} = excluded.${LyricUserOverridesSchema.colUserOffsetLocked},
-  ${LyricUserOverridesSchema.colUserEdited} = excluded.${LyricUserOverridesSchema.colUserEdited},
-  ${LyricUserOverridesSchema.colUpdatedAtMs} = excluded.${LyricUserOverridesSchema.colUpdatedAtMs},
-  ${LyricUserOverridesSchema.colSourceDeviceId} = excluded.${LyricUserOverridesSchema.colSourceDeviceId},
-  ${LyricUserOverridesSchema.colDeletedAtMs} = excluded.${LyricUserOverridesSchema.colDeletedAtMs};
-''',
-      <Object?>[
-        record.overrideKey,
-        record.scope.name,
-        record.trackKey,
-        record.albumKey,
-        record.lrcContent,
-        record.offsetMillis,
-        SqliteRowCodec.encodeBool(record.userOffsetLocked),
-        SqliteRowCodec.encodeBool(record.userEdited),
-        record.updatedAtMs,
-        record.sourceDeviceId,
-        record.deletedAtMs,
-      ],
-      _tables,
-    );
+    tx.execute(LyricUserOverridesSchema.upsertSql, <Object?>[
+      record.overrideKey,
+      record.scope.name,
+      record.trackKey,
+      record.albumKey,
+      record.lrcContent,
+      record.offsetMillis,
+      SqliteRowCodec.encodeBool(record.userOffsetLocked),
+      SqliteRowCodec.encodeBool(record.userEdited),
+      record.updatedAtMs,
+      record.sourceDeviceId,
+      record.deletedAtMs,
+    ], _tables);
   }
 
   /// 只读取有效的手动校准值，避免切歌时重复载入用户保存的整段歌词。
@@ -138,19 +109,12 @@ ON CONFLICT(${LyricUserOverridesSchema.colOverrideKey}) DO UPDATE SET
       'AND ${LyricUserOverridesSchema.colDeletedAtMs} IS NULL;',
       <Object?>[overrideKey, LyricOverrideScope.track.name],
     );
-    return rs.isEmpty
-        ? null
-        : rs.first[LyricUserOverridesSchema.colOffsetMillis] as int?;
+    return rs.isEmpty ? null : rs.first[LyricUserOverridesSchema.colOffsetMillis] as int?;
   }
 
   /// 按覆盖主键查询有效记录。
-  LyricUserOverrideRecord? findByKey(
-    String overrideKey, {
-    bool includeDeleted = false,
-  }) {
-    final deletedClause = includeDeleted
-        ? ''
-        : ' AND ${LyricUserOverridesSchema.colDeletedAtMs} IS NULL';
+  LyricUserOverrideRecord? findByKey(String overrideKey, {bool includeDeleted = false}) {
+    final deletedClause = includeDeleted ? '' : ' AND ${LyricUserOverridesSchema.colDeletedAtMs} IS NULL';
     final rs = _engine.select(
       'SELECT * FROM ${LyricUserOverridesSchema.table} '
       'WHERE ${LyricUserOverridesSchema.colOverrideKey} = ?$deletedClause LIMIT 1;',
@@ -166,9 +130,7 @@ ON CONFLICT(${LyricUserOverridesSchema.colOverrideKey}) DO UPDATE SET
   }
 
   /// 响应式监听全部有效用户歌词覆盖记录。
-  Stream<List<LyricUserOverrideRecord>> watchAll({
-    bool includeDeleted = false,
-  }) {
+  Stream<List<LyricUserOverrideRecord>> watchAll({bool includeDeleted = false}) {
     return _engine.watchQuery<List<LyricUserOverrideRecord>>(
       tables: _tables,
       query: (db) => _queryAll(db.select, includeDeleted: includeDeleted),
@@ -176,18 +138,9 @@ ON CONFLICT(${LyricUserOverridesSchema.colOverrideKey}) DO UPDATE SET
   }
 
   /// 软删除指定歌词覆盖记录。
-  void softDelete(
-    String overrideKey, {
-    required int deletedAtMs,
-    String sourceDeviceId = '',
-  }) {
+  void softDelete(String overrideKey, {required int deletedAtMs, String sourceDeviceId = ''}) {
     _engine.runTransaction(
-      (tx) => softDeleteInTx(
-        tx,
-        overrideKey,
-        deletedAtMs: deletedAtMs,
-        sourceDeviceId: sourceDeviceId,
-      ),
+      (tx) => softDeleteInTx(tx, overrideKey, deletedAtMs: deletedAtMs, sourceDeviceId: sourceDeviceId),
     );
   }
 
@@ -215,9 +168,7 @@ WHERE ${LyricUserOverridesSchema.colOverrideKey} = ?;
     ResultSet Function(String, [List<Object?>]) selectFn, {
     required bool includeDeleted,
   }) {
-    final whereClause = includeDeleted
-        ? ''
-        : 'WHERE ${LyricUserOverridesSchema.colDeletedAtMs} IS NULL ';
+    final whereClause = includeDeleted ? '' : 'WHERE ${LyricUserOverridesSchema.colDeletedAtMs} IS NULL ';
     final rs = selectFn(
       'SELECT * FROM ${LyricUserOverridesSchema.table} '
       '${whereClause}ORDER BY ${LyricUserOverridesSchema.colUpdatedAtMs} DESC;',
@@ -237,15 +188,10 @@ WHERE ${LyricUserOverridesSchema.colOverrideKey} = ?;
       albumKey: row[LyricUserOverridesSchema.colAlbumKey] as String?,
       lrcContent: row[LyricUserOverridesSchema.colLrcContent] as String?,
       offsetMillis: row[LyricUserOverridesSchema.colOffsetMillis] as int? ?? 0,
-      userOffsetLocked: SqliteRowCodec.decodeBool(
-        row[LyricUserOverridesSchema.colUserOffsetLocked],
-      ),
-      userEdited: SqliteRowCodec.decodeBool(
-        row[LyricUserOverridesSchema.colUserEdited],
-      ),
+      userOffsetLocked: SqliteRowCodec.decodeBool(row[LyricUserOverridesSchema.colUserOffsetLocked]),
+      userEdited: SqliteRowCodec.decodeBool(row[LyricUserOverridesSchema.colUserEdited]),
       updatedAtMs: row[LyricUserOverridesSchema.colUpdatedAtMs] as int? ?? 0,
-      sourceDeviceId:
-          row[LyricUserOverridesSchema.colSourceDeviceId] as String? ?? '',
+      sourceDeviceId: row[LyricUserOverridesSchema.colSourceDeviceId] as String? ?? '',
       deletedAtMs: row[LyricUserOverridesSchema.colDeletedAtMs] as int?,
     );
   }

@@ -63,13 +63,8 @@ class DetectedSkipWindow {
   }
 
   @override
-  int get hashCode => Object.hash(
-    kind,
-    (startSeconds * 1000).round(),
-    (endSeconds * 1000).round(),
-    label,
-    isTier1Named,
-  );
+  int get hashCode =>
+      Object.hash(kind, (startSeconds * 1000).round(), (endSeconds * 1000).round(), label, isTier1Named);
 }
 
 /// 全片自动计算出的跳过计划。
@@ -151,16 +146,11 @@ class ChapterSkipAnalyzer {
     required double totalDurationSeconds,
     bool hasNextEpisode = true,
   }) {
-    if (rawChapters.isEmpty ||
-        !totalDurationSeconds.isFinite ||
-        totalDurationSeconds <= 0) {
+    if (rawChapters.isEmpty || !totalDurationSeconds.isFinite || totalDurationSeconds <= 0) {
       return const ChapterSkipPlan();
     }
 
-    final chapters = PlaybackProbeStats.normalizeChapters(
-      rawChapters,
-      totalDurationSeconds: totalDurationSeconds,
-    );
+    final chapters = PlaybackProbeStats.normalizeChapters(rawChapters, totalDurationSeconds: totalDurationSeconds);
     if (chapters.isEmpty) {
       return const ChapterSkipPlan();
     }
@@ -178,9 +168,7 @@ class ChapterSkipAnalyzer {
       if (duration < 15.0 || duration > 240.0) continue;
 
       final title = ch.title.trim();
-      if (opening == null &&
-          ch.startSeconds <= totalDurationSeconds * 0.45 &&
-          _opNamedRegex.hasMatch(title)) {
+      if (opening == null && ch.startSeconds <= totalDurationSeconds * 0.45 && _opNamedRegex.hasMatch(title)) {
         opening = DetectedSkipWindow(
           kind: SkipActionKind.skipOp,
           startSeconds: ch.startSeconds,
@@ -191,9 +179,7 @@ class ChapterSkipAnalyzer {
         tier1OpeningIndex = ch.index;
         continue;
       }
-      if (ending == null &&
-          ch.startSeconds >= totalDurationSeconds * 0.45 &&
-          _edNamedRegex.hasMatch(title)) {
+      if (ending == null && ch.startSeconds >= totalDurationSeconds * 0.45 && _edNamedRegex.hasMatch(title)) {
         ending = _buildEndingWindow(
           startSeconds: ch.startSeconds,
           endSeconds: end,
@@ -229,8 +215,7 @@ class ChapterSkipAnalyzer {
           final end = ch.endSeconds;
           if (end == null || end <= ch.startSeconds) continue;
           final duration = end - ch.startSeconds;
-          if (duration < minThemeDurationSeconds ||
-              duration > maxThemeDurationSeconds) {
+          if (duration < minThemeDurationSeconds || duration > maxThemeDurationSeconds) {
             continue;
           }
           if (!_genericChapterRegex.hasMatch(ch.title.trim())) {
@@ -252,8 +237,7 @@ class ChapterSkipAnalyzer {
             final opCh = opCandidates.single;
             final opEnd = opCh.endSeconds!;
             final isNotLastChapter = opCh.index < chapters.last.index;
-            final hasAmpleRemaining =
-                (totalDurationSeconds - opEnd) >= minRemainingAfterOpSeconds;
+            final hasAmpleRemaining = (totalDurationSeconds - opEnd) >= minRemainingAfterOpSeconds;
             if (isNotLastChapter && hasAmpleRemaining) {
               opening = DetectedSkipWindow(
                 kind: SkipActionKind.skipOp,

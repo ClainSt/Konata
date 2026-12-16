@@ -58,10 +58,7 @@ void main() {
       );
       final fanart = FanartService(httpClient: client);
 
-      final result = await fanart.fetchLogos(
-        mediaType: TmdbMediaType.tv,
-        tvdbId: 424536,
-      );
+      final result = await fanart.fetchLogos(mediaType: TmdbMediaType.tv, tvdbId: 424536);
 
       expect(capturedRequests, hasLength(1));
       final req = capturedRequests.first;
@@ -94,19 +91,14 @@ void main() {
         );
       });
 
-      const cfg = TmdbNetworkConfig(
-        fanartApiKeyOverride: 'my_custom_project_key_123456',
-      );
+      const cfg = TmdbNetworkConfig(fanartApiKeyOverride: 'my_custom_project_key_123456');
       final client = TmdbHttpClient(
         config: cfg,
         scheduler: PriorityHttpScheduler(maxRetries: 0),
         httpClient: mockClient,
       );
       final fanart = FanartService(httpClient: client);
-      final res = await fanart.fetchLogos(
-        mediaType: TmdbMediaType.movie,
-        tmdbId: 129,
-      );
+      final res = await fanart.fetchLogos(mediaType: TmdbMediaType.movie, tmdbId: 129);
 
       expect(captured.first.url.toString(), 'https://webservice.fanart.tv/v3/movies/129');
       expect(captured.first.headers['api-key'], 'my_custom_project_key_123456');
@@ -120,9 +112,7 @@ void main() {
       // 1. 频率限流：即便调度器 maxRetries=3，无状态中继仍必须首次 429 即刻熔断（0 退避阻塞）
       var rateLimitCalls = 0;
       final rateLimitClient = TmdbHttpClient(
-        config: const TmdbNetworkConfig(
-          fanartBackupApiBase: 'https://relay.konata.example',
-        ),
+        config: const TmdbNetworkConfig(fanartBackupApiBase: 'https://relay.konata.example'),
         scheduler: PriorityHttpScheduler(maxRetries: 3),
         httpClient: MockClient((_) async {
           rateLimitCalls++;
@@ -137,16 +127,9 @@ void main() {
           );
         }),
       );
-      final svc1 = FanartService(
-        httpClient: rateLimitClient,
-        circuitBreaker: breaker,
-        nowProvider: () => now,
-      );
+      final svc1 = FanartService(httpClient: rateLimitClient, circuitBreaker: breaker, nowProvider: () => now);
       final sw = Stopwatch()..start();
-      final res1 = await svc1.fetchLogos(
-        mediaType: TmdbMediaType.movie,
-        tmdbId: 129,
-      );
+      final res1 = await svc1.fetchLogos(mediaType: TmdbMediaType.movie, tmdbId: 129);
       sw.stop();
       expect(rateLimitCalls, 1);
       expect(sw.elapsedMilliseconds, lessThan(300));
@@ -157,20 +140,14 @@ void main() {
       breaker.reset();
       var transportErrCalls = 0;
       final flakyRelayClient = TmdbHttpClient(
-        config: const TmdbNetworkConfig(
-          fanartBackupApiBase: 'https://relay.konata.example',
-        ),
+        config: const TmdbNetworkConfig(fanartBackupApiBase: 'https://relay.konata.example'),
         scheduler: PriorityHttpScheduler(maxRetries: 2),
         httpClient: MockClient((_) async {
           transportErrCalls++;
           throw const HandshakeException('relay tls reset');
         }),
       );
-      final svcFlaky = FanartService(
-        httpClient: flakyRelayClient,
-        circuitBreaker: breaker,
-        nowProvider: () => now,
-      );
+      final svcFlaky = FanartService(httpClient: flakyRelayClient, circuitBreaker: breaker, nowProvider: () => now);
       await svcFlaky.fetchLogos(mediaType: TmdbMediaType.movie, tmdbId: 201);
       await svcFlaky.fetchLogos(mediaType: TmdbMediaType.movie, tmdbId: 202);
       expect(breaker.isOpen(now), isTrue);
@@ -181,9 +158,7 @@ void main() {
       breaker.reset();
       var callCount = 0;
       final quotaClient = TmdbHttpClient(
-        config: const TmdbNetworkConfig(
-          fanartBackupApiBase: 'https://relay.konata.example',
-        ),
+        config: const TmdbNetworkConfig(fanartBackupApiBase: 'https://relay.konata.example'),
         scheduler: PriorityHttpScheduler(maxRetries: 2),
         httpClient: MockClient((_) async {
           callCount++;
@@ -194,11 +169,7 @@ void main() {
           );
         }),
       );
-      final svc2 = FanartService(
-        httpClient: quotaClient,
-        circuitBreaker: breaker,
-        nowProvider: () => now,
-      );
+      final svc2 = FanartService(httpClient: quotaClient, circuitBreaker: breaker, nowProvider: () => now);
       await svc2.fetchLogos(mediaType: TmdbMediaType.movie, tmdbId: 129);
       // 额度耗尽不进行无意义退避重试，且立即触发熔断拦截后续请求
       expect(callCount, 1);
@@ -263,10 +234,7 @@ void main() {
         return http.Response('not found', 404);
       });
 
-      const cfg = TmdbNetworkConfig(
-        credential: 'test_tmdb_key',
-        fanartBackupApiBase: 'https://relay.konata.example',
-      );
+      const cfg = TmdbNetworkConfig(credential: 'test_tmdb_key', fanartBackupApiBase: 'https://relay.konata.example');
       final httpClient = TmdbHttpClient(
         config: cfg,
         scheduler: PriorityHttpScheduler(maxRetries: 0),
@@ -280,37 +248,19 @@ void main() {
       );
 
       // 1. TMDB 无图 -> 借助同次 external_ids.tvdb_id 命中 Fanart.tv
-      const workHit = Work(
-        id: 'w_hit',
-        title: '经典番剧',
-        tmdbId: 9001,
-        tmdbMediaType: TmdbMediaType.tv,
-        year: 2015,
-      );
+      const workHit = Work(id: 'w_hit', title: '经典番剧', tmdbId: 9001, tmdbMediaType: TmdbMediaType.tv, year: 2015);
       final outHit = await resolver.resolveForWork(workHit);
       expect(outHit.resolvedTvdbId, 778899);
       expect(outHit.logoPath, contains('778899/hdtvlogo/zh.png'));
       expect(outHit.negativeUntil, isNull);
 
       // 2. 当年新番双源无图 -> 3 天负缓存；老番 -> 30 天；新增 clientKey 立即破冰
-      const recentMiss = Work(
-        id: 'w_miss',
-        title: '无图新番',
-        tmdbId: 9002,
-        tmdbMediaType: TmdbMediaType.tv,
-        year: 2026,
-      );
+      const recentMiss = Work(id: 'w_miss', title: '无图新番', tmdbId: 9002, tmdbMediaType: TmdbMediaType.tv, year: 2026);
       final outMiss = await resolver.resolveForWork(recentMiss);
       expect(outMiss.logoPath, isNull);
       expect(outMiss.negativeUntil, now.add(const Duration(days: 3)));
-      expect(
-        outMiss.negativeMask & ClearLogoNegativeMask.tmdb,
-        isNonZero,
-      );
-      expect(
-        outMiss.negativeMask & ClearLogoNegativeMask.fanart,
-        isNonZero,
-      );
+      expect(outMiss.negativeMask & ClearLogoNegativeMask.tmdb, isNonZero);
+      expect(outMiss.negativeMask & ClearLogoNegativeMask.fanart, isNonZero);
 
       final cooledWork = recentMiss.copyWith(
         tvdbId: outMiss.resolvedTvdbId,
@@ -329,9 +279,7 @@ void main() {
       expect(
         ClearLogoResolver.shouldAttemptDetailLogoBackfill(
           work: cooledWork,
-          config: cfg.copyWith(
-            fanartClientKey: 'abcdef1234567890abcdef1234567890',
-          ),
+          config: cfg.copyWith(fanartClientKey: 'abcdef1234567890abcdef1234567890'),
           now: now.add(const Duration(hours: 6)),
         ),
         isTrue,
@@ -339,18 +287,9 @@ void main() {
     });
 
     test('离线 KTBM v2 映射表在无 TMDB 密钥时直接反查 tvdbId 驱动 Fanart 补全', () async {
-      final v2Bytes = BangumiTmdbIndex.encode(
-        const [
-          BangumiTmdbRecord(
-            bangumiId: 400602,
-            type: TmdbMediaType.tv,
-            tmdbId: 209867,
-            season: 1,
-            tvdbId: 424536,
-          ),
-        ],
-        snapshotDateYyyymmdd: 20261121,
-      );
+      final v2Bytes = BangumiTmdbIndex.encode(const [
+        BangumiTmdbRecord(bangumiId: 400602, type: TmdbMediaType.tv, tmdbId: 209867, season: 1, tvdbId: 424536),
+      ], snapshotDateYyyymmdd: 20261121);
       final index = BangumiTmdbIndex.fromBytes(v2Bytes);
       expect(index.supportsTvdbId, isTrue);
 
@@ -372,9 +311,7 @@ void main() {
         }
         return http.Response('not found', 404);
       });
-      const cfg = TmdbNetworkConfig(
-        fanartBackupApiBase: 'https://relay.konata.example',
-      );
+      const cfg = TmdbNetworkConfig(fanartBackupApiBase: 'https://relay.konata.example');
       final httpClient = TmdbHttpClient(
         config: cfg,
         scheduler: PriorityHttpScheduler(maxRetries: 0),
@@ -388,12 +325,7 @@ void main() {
       );
 
       final out = await resolver.resolveForWork(
-        const Work(
-          id: 'w_v2',
-          title: '葬送的芙莉莲',
-          tmdbId: 209867,
-          tmdbMediaType: TmdbMediaType.tv,
-        ),
+        const Work(id: 'w_v2', title: '葬送的芙莉莲', tmdbId: 209867, tmdbMediaType: TmdbMediaType.tv),
       );
       expect(out.resolvedTvdbId, 424536);
       expect(out.logoPath, contains('424536/hdtvlogo/zh.png'));
@@ -401,9 +333,7 @@ void main() {
 
     test('密钥脱敏与 Drift v13 新增列持久化读写完整无损', () async {
       expect(
-        NetworkErrorSanitizer.redactSecrets(
-          'GET https://x/?client_key=secret123&api-key:abc456',
-        ),
+        NetworkErrorSanitizer.redactSecrets('GET https://x/?client_key=secret123&api-key:abc456'),
         'GET https://x/?client_key=***&api-key:***',
       );
 
@@ -417,8 +347,7 @@ void main() {
           tvdbId: 424536,
           logoLocked: true,
           logoNegativeUntil: until,
-          logoNegativeMask:
-              ClearLogoNegativeMask.tmdb | ClearLogoNegativeMask.fanart,
+          logoNegativeMask: ClearLogoNegativeMask.tmdb | ClearLogoNegativeMask.fanart,
         ),
       );
       final loaded = await repo.findWorkById('w_v13');
@@ -426,22 +355,15 @@ void main() {
       expect(loaded!.tvdbId, 424536);
       expect(loaded.logoLocked, isTrue);
       expect(loaded.logoNegativeUntil?.toUtc(), until);
-      expect(
-        loaded.logoNegativeMask,
-        ClearLogoNegativeMask.tmdb | ClearLogoNegativeMask.fanart,
-      );
+      expect(loaded.logoNegativeMask, ClearLogoNegativeMask.tmdb | ClearLogoNegativeMask.fanart);
     });
 
     test('Fanart 连通性测试准确返回 429 频率限流与 1027 日额度耗尽中文引导', () async {
       // 模拟中继接口正常连通
       final okClient = TmdbHttpClient(
-        config: const TmdbNetworkConfig(
-          fanartBackupApiBase: 'https://relay.konata.example',
-        ),
+        config: const TmdbNetworkConfig(fanartBackupApiBase: 'https://relay.konata.example'),
         scheduler: PriorityHttpScheduler(maxRetries: 0),
-        httpClient: MockClient(
-          (_) async => http.Response('{"hdmovielogo":[]}', 200),
-        ),
+        httpClient: MockClient((_) async => http.Response('{"hdmovielogo":[]}', 200)),
       );
       final okRes = await okClient.testFanartApiConnectivity();
       expect(okRes.reachable, isTrue);
@@ -449,16 +371,11 @@ void main() {
 
       // 模拟中继日额度耗尽（1027）
       final exhaustedClient = TmdbHttpClient(
-        config: const TmdbNetworkConfig(
-          fanartBackupApiBase: 'https://relay.konata.example',
-        ),
+        config: const TmdbNetworkConfig(fanartBackupApiBase: 'https://relay.konata.example'),
         scheduler: PriorityHttpScheduler(maxRetries: 0),
         httpClient: MockClient(
-          (_) async => http.Response(
-            'Error code: 1027 exceeded daily limit',
-            429,
-            headers: const {'content-type': 'text/html'},
-          ),
+          (_) async =>
+              http.Response('Error code: 1027 exceeded daily limit', 429, headers: const {'content-type': 'text/html'}),
         ),
       );
       final exhaustedRes = await exhaustedClient.testFanartApiConnectivity();
@@ -467,18 +384,13 @@ void main() {
 
       // 模拟单用户频率限流（429 + X-Konata-Relay-Error）
       final limitedClient = TmdbHttpClient(
-        config: const TmdbNetworkConfig(
-          fanartBackupApiBase: 'https://relay.konata.example',
-        ),
+        config: const TmdbNetworkConfig(fanartBackupApiBase: 'https://relay.konata.example'),
         scheduler: PriorityHttpScheduler(maxRetries: 0),
         httpClient: MockClient(
           (_) async => http.Response(
             '{"error":"rate_limited"}',
             429,
-            headers: const {
-              'content-type': 'application/json',
-              'x-konata-relay-error': 'rate_limited',
-            },
+            headers: const {'content-type': 'application/json', 'x-konata-relay-error': 'rate_limited'},
           ),
         ),
       );
@@ -496,36 +408,19 @@ void main() {
         'manual_override_key',
       );
       expect(
-        TmdbNetworkConfig.resolveEffectiveFanartApiKey(
-          manualOverride: '   ',
-          compileTimeKey: 'compile_time_key',
-        ),
+        TmdbNetworkConfig.resolveEffectiveFanartApiKey(manualOverride: '   ', compileTimeKey: 'compile_time_key'),
         'compile_time_key',
       );
-      expect(
-        TmdbNetworkConfig.resolveEffectiveFanartApiKey(
-          manualOverride: '',
-          compileTimeKey: '',
-        ),
-        isEmpty,
-      );
-      expect(
-        TmdbNetworkConfig.builtInFanartRelayBase,
-        'https://api.konata.acgcc.cn',
-      );
+      expect(TmdbNetworkConfig.resolveEffectiveFanartApiKey(manualOverride: '', compileTimeKey: ''), isEmpty);
+      expect(TmdbNetworkConfig.builtInFanartRelayBase, 'https://api.konata.acgcc.cn');
       // 自定义直连模式下不将内置中继误作直连反代，防止向公开中继透传用户私有 api-key
-      const directDefault = TmdbNetworkConfig(
-        fanartApiKeyOverride: 'my_custom_key_123456',
-      );
+      const directDefault = TmdbNetworkConfig(fanartApiKeyOverride: 'my_custom_key_123456');
       expect(directDefault.normalizedFanartDirectBackupApiBase, isEmpty);
       const directCustomProxy = TmdbNetworkConfig(
         fanartApiKeyOverride: 'my_custom_key_123456',
         fanartBackupApiBase: 'https://my-fanart-proxy.example',
       );
-      expect(
-        directCustomProxy.normalizedFanartDirectBackupApiBase,
-        'https://my-fanart-proxy.example',
-      );
+      expect(directCustomProxy.normalizedFanartDirectBackupApiBase, 'https://my-fanart-proxy.example');
     });
   });
 
@@ -569,23 +464,11 @@ void main() {
               },
             ],
             'showbackground': [
-              {
-                'id': 'bg1',
-                'url': 'https://assets.fanart.tv/fanart/tv/424536/showbackground/low.jpg',
-                'likes': '3',
-              },
-              {
-                'id': 'bg2',
-                'url': 'https://assets.fanart.tv/fanart/tv/424536/showbackground/top.jpg',
-                'likes': '25',
-              },
+              {'id': 'bg1', 'url': 'https://assets.fanart.tv/fanart/tv/424536/showbackground/low.jpg', 'likes': '3'},
+              {'id': 'bg2', 'url': 'https://assets.fanart.tv/fanart/tv/424536/showbackground/top.jpg', 'likes': '25'},
             ],
             'tvthumb': [
-              {
-                'id': 'bad1',
-                'url': 'https://assets.fanart.tv/fanart/tv/424536/tvthumb/texted.jpg',
-                'likes': '99',
-              },
+              {'id': 'bad1', 'url': 'https://assets.fanart.tv/fanart/tv/424536/tvthumb/texted.jpg', 'likes': '99'},
             ],
           }),
           200,
@@ -595,29 +478,15 @@ void main() {
 
       final cache = FanartArtworkCache();
       final httpClient = TmdbHttpClient(
-        config: const TmdbNetworkConfig(
-          fanartBackupApiBase: 'https://relay.konata.example',
-        ),
+        config: const TmdbNetworkConfig(fanartBackupApiBase: 'https://relay.konata.example'),
         scheduler: PriorityHttpScheduler(maxRetries: 0),
         httpClient: mockClient,
       );
-      final fanart = FanartService(
-        httpClient: httpClient,
-        artworkCache: cache,
-      );
+      final fanart = FanartService(httpClient: httpClient, artworkCache: cache);
 
-      final first = await fanart.fetchArtworkBundle(
-        mediaType: TmdbMediaType.tv,
-        tvdbId: 424536,
-      );
-      final second = await fanart.fetchArtworkBundle(
-        mediaType: TmdbMediaType.tv,
-        tvdbId: 424536,
-      );
-      final third = await fanart.fetchLogos(
-        mediaType: TmdbMediaType.tv,
-        tvdbId: 424536,
-      );
+      final first = await fanart.fetchArtworkBundle(mediaType: TmdbMediaType.tv, tvdbId: 424536);
+      final second = await fanart.fetchArtworkBundle(mediaType: TmdbMediaType.tv, tvdbId: 424536);
+      final third = await fanart.fetchLogos(mediaType: TmdbMediaType.tv, tvdbId: 424536);
       expect(httpCalls, 1);
       expect(identical(first, second), isTrue);
       expect(identical(first, third), isTrue);
@@ -634,10 +503,7 @@ void main() {
 
       expect(first.backgrounds, hasLength(2));
       expect(first.bestBackgroundUrl, contains('/top.jpg'));
-      expect(
-        first.backgrounds.any((b) => b.url.contains('tvthumb')),
-        isFalse,
-      );
+      expect(first.backgrounds.any((b) => b.url.contains('tvthumb')), isFalse);
     });
 
     test('ClearLogoResolver 联合排序将已有 TMDB 英文徽标升级为 Fanart 高清日文，并同步升级 720p 背景且写入防重复掩码', () async {
@@ -687,12 +553,7 @@ void main() {
                 'external_ids': {'tvdb_id': 999001},
                 'images': {
                   'logos': [
-                    {
-                      'iso_639_1': 'en',
-                      'file_path': '/only_en.png',
-                      'width': 1000,
-                      'height': 250,
-                    },
+                    {'iso_639_1': 'en', 'file_path': '/only_en.png', 'width': 1000, 'height': 250},
                   ],
                 },
               }),
@@ -729,10 +590,7 @@ void main() {
         return http.Response('not found', 404);
       });
 
-      const cfg = TmdbNetworkConfig(
-        credential: 'tmdb_key',
-        fanartBackupApiBase: 'https://relay.konata.example',
-      );
+      const cfg = TmdbNetworkConfig(credential: 'tmdb_key', fanartBackupApiBase: 'https://relay.konata.example');
       final httpClient = TmdbHttpClient(
         config: cfg,
         scheduler: PriorityHttpScheduler(maxRetries: 0),
@@ -740,10 +598,7 @@ void main() {
       );
       final resolver = ClearLogoResolver(
         tmdbService: TmdbService(httpClient: httpClient),
-        fanartService: FanartService(
-          httpClient: httpClient,
-          artworkCache: FanartArtworkCache(),
-        ),
+        fanartService: FanartService(httpClient: httpClient, artworkCache: FanartArtworkCache()),
         networkConfig: cfg,
         nowProvider: () => now,
       );
@@ -757,14 +612,7 @@ void main() {
         logoPath: '/tmdb_en.png',
         backdropPath: '/tmdb_720.jpg',
       );
-      expect(
-        ClearLogoResolver.shouldAttemptDetailLogoBackfill(
-          work: workWithTmdbEn,
-          config: cfg,
-          now: now,
-        ),
-        isTrue,
-      );
+      expect(ClearLogoResolver.shouldAttemptDetailLogoBackfill(work: workWithTmdbEn, config: cfg, now: now), isTrue);
       final upgraded = await resolver.resolveForWork(
         workWithTmdbEn,
         allowUpgradeExisting: true,
@@ -781,15 +629,9 @@ void main() {
         tmdbMediaType: TmdbMediaType.tv,
         logoPath: '/only_en.png',
       );
-      final kept = await resolver.resolveForWork(
-        workOnlyEn,
-        allowUpgradeExisting: true,
-      );
+      final kept = await resolver.resolveForWork(workOnlyEn, allowUpgradeExisting: true);
       expect(kept.logoPath, '/only_en.png');
-      expect(
-        kept.negativeMask & ClearLogoNegativeMask.multiSourceUpgraded,
-        isNonZero,
-      );
+      expect(kept.negativeMask & ClearLogoNegativeMask.multiSourceUpgraded, isNonZero);
       expect(
         ClearLogoResolver.shouldAttemptDetailLogoBackfill(
           work: workOnlyEn.copyWith(logoNegativeMask: kept.negativeMask),
@@ -804,12 +646,7 @@ void main() {
       final testDb = openTestScrapeDatabase();
       final repo = testDb.repository;
       await repo.upsertMediaSource(
-        const MediaSource(
-          id: 'src_local',
-          kind: MediaSourceKind.local,
-          label: '本地磁盘',
-          location: r'D:\Anime',
-        ),
+        const MediaSource(id: 'src_local', kind: MediaSourceKind.local, label: '本地磁盘', location: r'D:\Anime'),
       );
       await repo.upsertMediaSource(
         const MediaSource(
@@ -853,13 +690,7 @@ void main() {
       );
 
       // 同源 0 正片特典壳 -> 允许合并
-      await repo.upsertWork(
-        const Work(
-          id: 'w_sp_same_src',
-          title: '芙莉莲 特典',
-          scrapeStatus: ScrapeStatus.needsReview,
-        ),
-      );
+      await repo.upsertWork(const Work(id: 'w_sp_same_src', title: '芙莉莲 特典', scrapeStatus: ScrapeStatus.needsReview));
       await repo.upsertMediaVariant(
         const MediaVariant(
           id: 'v_sp_same',
@@ -873,11 +704,7 @@ void main() {
 
       // 跨源（WebDAV）0 正片目录 -> 禁止跨源自动合并
       await repo.upsertWork(
-        const Work(
-          id: 'w_sp_other_src',
-          title: '芙莉莲 特典 WebDAV',
-          scrapeStatus: ScrapeStatus.needsReview,
-        ),
+        const Work(id: 'w_sp_other_src', title: '芙莉莲 特典 WebDAV', scrapeStatus: ScrapeStatus.needsReview),
       );
       await repo.upsertMediaVariant(
         const MediaVariant(
@@ -910,9 +737,7 @@ void main() {
     });
 
     test('本地磁盘封面仅本地源扫描生效（不扫 clearlogo），且 Bangumi 独立 OVA 与本地封面独立上墙、纯特典不误拆', () async {
-      final tempRoot = await Directory.systemTemp.createTemp(
-        'konata_wall_decouple_',
-      );
+      final tempRoot = await Directory.systemTemp.createTemp('konata_wall_decouple_');
       addTearDown(() {
         if (tempRoot.existsSync()) {
           tempRoot.deleteSync(recursive: true);
@@ -922,9 +747,7 @@ void main() {
       // 1. 仅本地封面独立作品（含正片 + poster.jpg + clearlogo.png）
       final localOnlyDir = Directory(p.join(tempRoot.path, 'Indie Short (2024)'));
       await localOnlyDir.create(recursive: true);
-      await File(
-        p.join(localOnlyDir.path, '[Sub] Indie Short [01][1080p].mkv'),
-      ).writeAsBytes(List<int>.filled(64, 1));
+      await File(p.join(localOnlyDir.path, '[Sub] Indie Short [01][1080p].mkv')).writeAsBytes(List<int>.filled(64, 1));
       await File(p.join(localOnlyDir.path, 'poster.jpg')).writeAsBytes([1, 2, 3]);
       await File(p.join(localOnlyDir.path, 'clearlogo.png')).writeAsBytes([4, 5, 6]);
 
@@ -947,10 +770,7 @@ void main() {
       final gateway = TestLocalSourceGateway(rootPath: tempRoot.path);
       const scanner = ScrapeDirectoryScanner();
       final localScan = await scanner.scan(gateway, detectLocalCovers: true);
-      expect(
-        localScan.localCoverByFolder['Indie Short (2024)'],
-        'Indie Short (2024)/poster.jpg',
-      );
+      expect(localScan.localCoverByFolder['Indie Short (2024)'], 'Indie Short (2024)/poster.jpg');
       final remoteScan = await scanner.scan(gateway, detectLocalCovers: false);
       expect(remoteScan.localCoverByFolder, isEmpty);
 
@@ -971,9 +791,7 @@ void main() {
             assetKind: AssetKind.video,
           ),
         ],
-        localCoverByFolder: const {
-          'Collection': r'D:\Anime\Collection\folder.jpg',
-        },
+        localCoverByFolder: const {'Collection': r'D:\Anime\Collection\folder.jpg'},
       );
       for (final g in splitCheck) {
         if (g.isSplitCluster) {
@@ -1010,9 +828,7 @@ void main() {
                       'eps': 1,
                       'rating': {'score': 8.1},
                       'summary': '独立 OVA 简介',
-                      'images': {
-                        'large': 'https://lain.bgm.tv/pic/cover/l/mystic_ova.jpg',
-                      },
+                      'images': {'large': 'https://lain.bgm.tv/pic/cover/l/mystic_ova.jpg'},
                     },
                   ],
                 }),
@@ -1060,14 +876,9 @@ void main() {
       expect(bgmOva.scrapeStatus, ScrapeStatus.matched);
       expect(bgmOva.tmdbId, isNull);
       expect(bgmOva.posterPath, contains('mystic_ova.jpg'));
-      expect(extraOnly.scrapeStatus, isNot(ScrapeStatus.matched));      expect(
-        WorkWallEligibility.buildCrossSourceIdentityKey(bgmOva),
-        isNotEmpty,
-      );
-      expect(
-        WorkWallEligibility.buildCrossSourceIdentityKey(indie),
-        isNotEmpty,
-      );
+      expect(extraOnly.scrapeStatus, isNot(ScrapeStatus.matched));
+      expect(WorkWallEligibility.buildCrossSourceIdentityKey(bgmOva), isNotEmpty);
+      expect(WorkWallEligibility.buildCrossSourceIdentityKey(indie), isNotEmpty);
       expect(
         WorkWallEligibility.buildCrossSourceIdentityKey(bgmOva),
         isNot(WorkWallEligibility.buildCrossSourceIdentityKey(indie)),

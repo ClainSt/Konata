@@ -33,12 +33,10 @@ final class _Response extends Stream<List<int>> implements HttpClientResponse {
     Function? onError,
     void Function()? onDone,
     bool? cancelOnError,
-  }) => Stream<List<int>>.value([123, 125]).listen(
-    onData,
-    onError: onError,
-    onDone: onDone,
-    cancelOnError: cancelOnError,
-  );
+  }) => Stream<List<int>>.value([
+    123,
+    125,
+  ]).listen(onData, onError: onError, onDone: onDone, cancelOnError: cancelOnError);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -93,10 +91,7 @@ final class _Client implements HttpClient {
 
 void main() {
   test('仅恢复一次未发送请求的瞬时握手中断', () async {
-    final client = _Client()
-      ..openFailures.add(
-        const HandshakeException('Connection terminated during handshake'),
-      );
+    final client = _Client()..openFailures.add(const HandshakeException('Connection terminated during handshake'));
     final transport = GuangYaHttpTransport(
       config: () => const KonataNetworkConfig(proxyMode: ProxyMode.none),
       clientFactory: () => client,
@@ -109,29 +104,15 @@ void main() {
   });
 
   test('请求发送阶段握手中断时不自动重放认证请求', () async {
-    final client = _Client()
-      ..requestCloseFailure = const HandshakeException(
-        'Connection terminated during handshake',
-      );
+    final client = _Client()..requestCloseFailure = const HandshakeException('Connection terminated during handshake');
     final transport = GuangYaHttpTransport(
       config: () => const KonataNetworkConfig(proxyMode: ProxyMode.none),
       clientFactory: () => client,
     );
     addTearDown(transport.close);
     await expectLater(
-      transport.request(
-        'POST',
-        Uri.https('account.guangyapan.com', '/v1/auth/token'),
-        {},
-        {},
-      ),
-      throwsA(
-        isA<SourceAccessException>().having(
-          (e) => e.kind,
-          'kind',
-          SourceAccessProblemKind.tls,
-        ),
-      ),
+      transport.request('POST', Uri.https('account.guangyapan.com', '/v1/auth/token'), {}, {}),
+      throwsA(isA<SourceAccessException>().having((e) => e.kind, 'kind', SourceAccessProblemKind.tls)),
     );
     expect(client.openAttempts, 1);
     expect(client.requests.length, 1);
@@ -145,9 +126,7 @@ void main() {
       clientFactory: () {
         final c = _Client();
         if (clients.isEmpty) {
-          c.requestCloseFailure = const HandshakeException(
-            'Connection terminated during handshake',
-          );
+          c.requestCloseFailure = const HandshakeException('Connection terminated during handshake');
         }
         clients.add(c);
         return c;
@@ -163,10 +142,7 @@ void main() {
     expect(response.statusCode, 200);
     expect(clients.length, 2);
     expect(clients.first.closed, isTrue);
-    expect(
-      clients.last.requests.single.headers.value('authorization'),
-      'Bearer fixture',
-    );
+    expect(clients.last.requests.single.headers.value('authorization'), 'Bearer fixture');
   });
 
   test('目录证书校验失败不换连接重试', () async {
@@ -174,22 +150,14 @@ void main() {
     final transport = GuangYaHttpTransport(
       config: () => const KonataNetworkConfig(proxyMode: ProxyMode.none),
       clientFactory: () {
-        final c = _Client()
-          ..openFailures.add(
-            const HandshakeException('CERTIFICATE_VERIFY_FAILED'),
-          );
+        final c = _Client()..openFailures.add(const HandshakeException('CERTIFICATE_VERIFY_FAILED'));
         clients.add(c);
         return c;
       },
     );
     addTearDown(transport.close);
     await expectLater(
-      transport.request(
-        'POST',
-        Uri.https('api.guangyapan.com', '/userres/v1/file/get_file_list'),
-        {},
-        {},
-      ),
+      transport.request('POST', Uri.https('api.guangyapan.com', '/userres/v1/file/get_file_list'), {}, {}),
       throwsA(isA<SourceAccessException>()),
     );
     expect(clients.length, 1);
@@ -197,10 +165,7 @@ void main() {
   });
 
   test('证书校验失败不重试，报告域名且不包含底层敏感信息', () async {
-    final client = _Client()
-      ..openFailures.add(
-        const HandshakeException('CERTIFICATE_VERIFY_FAILED fixture-secret'),
-      );
+    final client = _Client()..openFailures.add(const HandshakeException('CERTIFICATE_VERIFY_FAILED fixture-secret'));
     final transport = GuangYaHttpTransport(
       config: () => const KonataNetworkConfig(proxyMode: ProxyMode.none),
       clientFactory: () => client,
@@ -212,11 +177,7 @@ void main() {
         isA<SourceAccessException>()
             .having((e) => e.kind, 'kind', SourceAccessProblemKind.tls)
             .having((e) => e.message, 'message', contains('api.guangyapan.com'))
-            .having(
-              (e) => e.message,
-              'message',
-              isNot(contains('fixture-secret')),
-            ),
+            .having((e) => e.message, 'message', isNot(contains('fixture-secret'))),
       ),
     );
     expect(client.openAttempts, 1);
@@ -236,27 +197,16 @@ void main() {
       },
     );
     addTearDown(transport.close);
-    final uri = Uri.https(
-      'api.guangyapan.com',
-      '/userres/v1/file/get_file_list',
-    );
+    final uri = Uri.https('api.guangyapan.com', '/userres/v1/file/get_file_list');
     for (var i = 0; i < 13; i++) {
-      final response = await transport.request(
-        'POST',
-        uri,
-        {'Authorization': 'Bearer fixture-$i'},
-        {'page': i},
-      );
+      final response = await transport.request('POST', uri, {'Authorization': 'Bearer fixture-$i'}, {'page': i});
       expect(response.statusCode, 200);
     }
     expect(clients.length, 1);
     expect(clients.single.requests.length, 13);
     expect(clients.single.closed, isFalse);
     for (var i = 0; i < 13; i++) {
-      expect(
-        clients.single.requests[i].headers.value('authorization'),
-        'Bearer fixture-$i',
-      );
+      expect(clients.single.requests[i].headers.value('authorization'), 'Bearer fixture-$i');
       expect(clients.single.requests[i].followRedirects, isFalse);
     }
     config = const KonataNetworkConfig(proxyMode: ProxyMode.system);
@@ -266,10 +216,7 @@ void main() {
     expect(clients.last.requests.single.headers.value('authorization'), isNull);
     transport.close();
     expect(clients.last.closed, isTrue);
-    await expectLater(
-      transport.request('POST', uri, {}, {}),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(transport.request('POST', uri, {}, {}), throwsA(isA<SourceAccessException>()));
     expect(clients.length, 2);
   });
 }

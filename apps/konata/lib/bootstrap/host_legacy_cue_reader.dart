@@ -22,19 +22,12 @@ Future<List<LegacyCueTrack>?> readIndexedLegacyCue(
     return null;
   }
   final source = db.mediaSources.findById(variant.sourceId);
-  if (source == null ||
-      source.isDeleted ||
-      source.kind != MediaSourceKind.local) {
+  if (source == null || source.isDeleted || source.kind != MediaSourceKind.local) {
     return null;
   }
   try {
     final gateway = await gatewayFactory.create(
-      MediaSourceView(
-        id: source.id,
-        kind: source.kind,
-        label: source.label,
-        location: source.location,
-      ),
+      MediaSourceView(id: source.id, kind: source.kind, label: source.label, location: source.location),
     );
     try {
       if (gateway is! ByteRangeReadableGateway) return null;
@@ -58,12 +51,7 @@ Future<List<LegacyCueTrack>?> readIndexedLegacyCue(
         return null;
       }
       return [
-        for (final track in sheet.tracks)
-          (
-            number: track.trackNumber,
-            title: track.title,
-            fileName: track.fileName,
-          ),
+        for (final track in sheet.tracks) (number: track.trackNumber, title: track.title, fileName: track.fileName),
       ];
     } finally {
       await gateway.close();

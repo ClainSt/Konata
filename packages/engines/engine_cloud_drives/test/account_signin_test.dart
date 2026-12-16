@@ -8,8 +8,7 @@ import 'package:test/test.dart';
 
 import 'support/credential_test_fixtures.dart';
 
-KonataHttpResponse reply(Map<String, Object?> obj) =>
-    KonataHttpResponse.text(jsonEncode(obj), statusCode: 200);
+KonataHttpResponse reply(Map<String, Object?> obj) => KonataHttpResponse.text(jsonEncode(obj), statusCode: 200);
 
 void main() {
   test('用户主动短信授权返回稳定地址且不返回凭据，重新授权保留绑定', () async {
@@ -39,14 +38,9 @@ void main() {
         }
         paths.add(uri.path);
         return reply(switch (uri.path) {
-          '/v1/shield/captcha/init' => {
-            'captcha_token': 'fixture-captcha',
-            'expires_in': 60,
-          },
+          '/v1/shield/captcha/init' => {'captcha_token': 'fixture-captcha', 'expires_in': 60},
           '/v1/auth/verification' => {'verification_id': 'fixture-id'},
-          '/v1/auth/verification/verify' => {
-            'verification_token': 'fixture-verification',
-          },
+          '/v1/auth/verification/verify' => {'verification_token': 'fixture-verification'},
           '/v1/auth/signin' => {
             'access_token': 'fixture-access',
             'refresh_token': 'fixture-refresh',
@@ -58,16 +52,10 @@ void main() {
       },
     );
     addTearDown(registry.close);
-    final signIn = GuangYaAccountSignIn(
-      sessions: registry,
-      clientId: 'fixture-authorized-app',
-    );
+    final signIn = GuangYaAccountSignIn(sessions: registry, clientId: 'fixture-authorized-app');
     expect(paths, isEmpty);
     await signIn.sendSms('+15550101234', nationalNumber: '5550101234');
-    await expectLater(
-      signIn.sendSms('+15550101234'),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(signIn.sendSms('+15550101234'), throwsA(isA<SourceAccessException>()));
     final location = await signIn.finishSms('123456');
     final binding = GuangYaAccountSignIn.accountBinding('fixture-subject');
     expect(Uri.parse(location).host, binding);
@@ -103,10 +91,7 @@ void main() {
       expectedLocation: location,
     );
     await mismatched.sendSms('+15550101234');
-    await expectLater(
-      mismatched.finishSms('123456'),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(mismatched.finishSms('123456'), throwsA(isA<SourceAccessException>()));
     expect(storage.values[credentialKey], 'synthetic-corrupt');
     subject = 'fixture-subject';
     final recovery = GuangYaAccountSignIn(
@@ -124,10 +109,7 @@ void main() {
       expectedLocation: 'guangyapan://other_account',
     );
     await wrong.sendSms('+15550101234');
-    await expectLater(
-      wrong.finishSms('123456'),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(wrong.finishSms('123456'), throwsA(isA<SourceAccessException>()));
     expect(await store.listAccounts(), [binding]);
   });
 
@@ -143,20 +125,12 @@ void main() {
       },
     );
     addTearDown(registry.close);
-    final signIn = GuangYaAccountSignIn(
-      sessions: registry,
-      clientId: 'fixture-authorized-app',
-    );
+    final signIn = GuangYaAccountSignIn(sessions: registry, clientId: 'fixture-authorized-app');
     final sending = signIn.sendSms('+15550101234');
     signIn.cancel();
-    pending.complete(
-      reply({'captcha_token': 'fixture-captcha', 'expires_in': 60}),
-    );
+    pending.complete(reply({'captcha_token': 'fixture-captcha', 'expires_in': 60}));
     await expectLater(sending, throwsA(isA<SourceAccessException>()));
-    await expectLater(
-      signIn.finishSms('123456'),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(signIn.finishSms('123456'), throwsA(isA<SourceAccessException>()));
     expect(requests, 1);
     expect(await store.listAccounts(), isEmpty);
   });

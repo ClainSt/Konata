@@ -2,8 +2,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 
 import 'artwork_ref_codec.dart';
 
-export 'package:konata_contracts/konata_contracts.dart'
-    show ScrapeStatus, TmdbMediaType;
+export 'package:konata_contracts/konata_contracts.dart' show ScrapeStatus, TmdbMediaType;
 
 /// 作品强类型领域实体（与物理文件夹路径彻底解耦）。
 class Work {
@@ -147,18 +146,10 @@ class Work {
   bool conflictsWithTmdb(int? otherId, TmdbMediaType? otherType) =>
       tmdbId != null &&
       otherId != null &&
-      (tmdbId != otherId ||
-          (tmdbMediaType != null &&
-              otherType != null &&
-              tmdbMediaType != otherType));
+      (tmdbId != otherId || (tmdbMediaType != null && otherType != null && tmdbMediaType != otherType));
 
   /// 人工保护的元数据和艺术图均需保留作品锁。
-  bool get hasFieldLock =>
-      metadataLocked ||
-      posterLocked ||
-      backdropLocked ||
-      portraitBackdropLocked ||
-      logoLocked;
+  bool get hasFieldLock => metadataLocked || posterLocked || backdropLocked || portraitBackdropLocked || logoLocked;
 
   /// 对比刮削可能覆盖的完整快照，避免同一毫秒内的编辑被时间戳判断漏掉。
   bool hasSameScrapeState(Work other) =>
@@ -253,38 +244,23 @@ class Work {
       overview: overview ?? this.overview,
       posterPath: posterPath ?? this.posterPath,
       posterFallback: posterFallback ?? this.posterFallback,
-      bangumiPosterPath: clearBangumiPosterPath
-          ? null
-          : (bangumiPosterPath ?? this.bangumiPosterPath),
-      backdropPath: clearBackdropPath
-          ? null
-          : (backdropPath ?? this.backdropPath),
-      portraitBackdropPath: clearPortraitBackdropPath
-          ? null
-          : (portraitBackdropPath ?? this.portraitBackdropPath),
+      bangumiPosterPath: clearBangumiPosterPath ? null : (bangumiPosterPath ?? this.bangumiPosterPath),
+      backdropPath: clearBackdropPath ? null : (backdropPath ?? this.backdropPath),
+      portraitBackdropPath: clearPortraitBackdropPath ? null : (portraitBackdropPath ?? this.portraitBackdropPath),
       logoPath: clearLogoPath ? null : (logoPath ?? this.logoPath),
       voteAverage: voteAverage ?? this.voteAverage,
-      bangumiScore: clearBangumiScore
-          ? null
-          : (bangumiScore ?? this.bangumiScore),
+      bangumiScore: clearBangumiScore ? null : (bangumiScore ?? this.bangumiScore),
       folderTmdbHint: folderTmdbHint ?? this.folderTmdbHint,
       isManualLocked: isManualLocked ?? this.isManualLocked,
       metadataLocked: metadataLocked ?? this.metadataLocked,
       posterLocked: posterLocked ?? this.posterLocked,
       backdropLocked: backdropLocked ?? this.backdropLocked,
-      portraitBackdropLocked:
-          portraitBackdropLocked ?? this.portraitBackdropLocked,
+      portraitBackdropLocked: portraitBackdropLocked ?? this.portraitBackdropLocked,
       logoLocked: logoLocked ?? this.logoLocked,
-      logoNegativeUntil: clearLogoNegative
-          ? null
-          : (logoNegativeUntil ?? this.logoNegativeUntil),
-      logoNegativeMask: clearLogoNegative
-          ? 0
-          : (logoNegativeMask ?? this.logoNegativeMask),
+      logoNegativeUntil: clearLogoNegative ? null : (logoNegativeUntil ?? this.logoNegativeUntil),
+      logoNegativeMask: clearLogoNegative ? 0 : (logoNegativeMask ?? this.logoNegativeMask),
       scrapeStatus: scrapeStatus ?? this.scrapeStatus,
-      reviewReason: clearReviewReason
-          ? null
-          : (reviewReason ?? this.reviewReason),
+      reviewReason: clearReviewReason ? null : (reviewReason ?? this.reviewReason),
       seriesId: clearSeries ? null : (seriesId ?? this.seriesId),
       seriesOrder: clearSeries ? null : (seriesOrder ?? this.seriesOrder),
       seriesLabel: clearSeries ? null : (seriesLabel ?? this.seriesLabel),
@@ -293,20 +269,14 @@ class Work {
   }
 
   /// 当前封面对应的强类型 [ArtworkRef]（自动识别 TMDB / Bangumi / Fanart / 本机自定义）。
-  ArtworkRef? get posterRef =>
-      ArtworkRefCodec.fromPath(posterPath, locked: posterLocked);
+  ArtworkRef? get posterRef => ArtworkRefCodec.fromPath(posterPath, locked: posterLocked);
 
   /// 当前背景图对应的强类型 [ArtworkRef]。
-  ArtworkRef? get backdropRef =>
-      ArtworkRefCodec.fromPath(backdropPath, locked: backdropLocked);
+  ArtworkRef? get backdropRef => ArtworkRefCodec.fromPath(backdropPath, locked: backdropLocked);
 
   /// 当前竖版无字原画对应的强类型 [ArtworkRef]。
-  ArtworkRef? get portraitBackdropRef => ArtworkRefCodec.fromPath(
-    portraitBackdropPath,
-    locked: portraitBackdropLocked,
-  );
+  ArtworkRef? get portraitBackdropRef => ArtworkRefCodec.fromPath(portraitBackdropPath, locked: portraitBackdropLocked);
 
   /// 当前标题徽标对应的强类型 [ArtworkRef]。
-  ArtworkRef? get logoRef =>
-      ArtworkRefCodec.fromPath(logoPath, locked: logoLocked);
+  ArtworkRef? get logoRef => ArtworkRefCodec.fromPath(logoPath, locked: logoLocked);
 }

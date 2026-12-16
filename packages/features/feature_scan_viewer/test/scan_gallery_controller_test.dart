@@ -16,9 +16,7 @@ void main() {
       databases = KonataDatabaseBundle.openInMemory();
       prefsStore = ScopedPrefsStore(databases.userState);
       tempPhotos = await Directory.systemTemp.createTemp('konata_ctrl_test_');
-      scheduler = ScanThumbnailScheduler(
-        photosStorage: PhotosStorage(overrideRoot: tempPhotos),
-      );
+      scheduler = ScanThumbnailScheduler(photosStorage: PhotosStorage(overrideRoot: tempPhotos));
     });
 
     tearDown(() async {
@@ -38,9 +36,7 @@ void main() {
       );
       databases.library.mediaSources.upsert(srcLocal);
 
-      databases.library.seriesGroups.upsert(
-        SeriesGroupRecord(id: SeriesGroupId('series_1'), title: '测试系列'),
-      );
+      databases.library.seriesGroups.upsert(SeriesGroupRecord(id: SeriesGroupId('series_1'), title: '测试系列'));
 
       final workA = WorkRecord(
         id: WorkId('work_a'),
@@ -137,11 +133,7 @@ void main() {
 
       expect(controller.state.workTitle, '第一季');
       expect(controller.state.showSeriesSharedBadge, isTrue);
-      expect(controller.state.allScans.map((v) => v.id).toList(), [
-        'v_a1',
-        'v_a2',
-        'v_b_shared',
-      ]);
+      expect(controller.state.allScans.map((v) => v.id).toList(), ['v_a1', 'v_a2', 'v_b_shared']);
       expect(controller.state.sourcesById.containsKey('src_1'), isTrue);
       expect(controller.state.scanSummary.chips.length, 3);
 
@@ -152,19 +144,11 @@ void main() {
       expect(controller.state.visibleScans.length, 1);
 
       // 验证静态可用性判定方法与动态清单扩展点。
-      expect(
-        ScanViewerAvailability.hasScansForWork(databases, workA.id),
-        isTrue,
-      );
+      expect(ScanViewerAvailability.hasScansForWork(databases, workA.id), isTrue);
       expect(ScanViewerAvailability.countScansForWork(databases, workA.id), 3);
-      expect(
-        ScanViewerAvailability.hasScansForWork(databases, workOther.id),
-        isFalse,
-      );
+      expect(ScanViewerAvailability.hasScansForWork(databases, workOther.id), isFalse);
 
-      final dynamicManifest = createFeatureScanViewerManifest(
-        databases: databases,
-      );
+      final dynamicManifest = createFeatureScanViewerManifest(databases: databases);
       final tab = dynamicManifest.detailTabs.single;
       expect(tab.id, 'scan_viewer');
       expect(tab.label, 'Scan');
@@ -180,8 +164,7 @@ void main() {
       }
 
       await settle();
-      final sharedKey =
-          controller.state.scanSummary.byVariantId['v_b_shared']!.volumeKey;
+      final sharedKey = controller.state.scanSummary.byVariantId['v_b_shared']!.volumeKey;
       controller.selectVolume(sharedKey);
       void writeShared(SupplementaryAssetScope scope) {
         databases.library.mediaVariants.upsert(
@@ -221,10 +204,7 @@ void main() {
         ),
       );
       await settle();
-      expect(controller.state.allScans.map((v) => v.id), [
-        'v_a1',
-        'v_a2',
-      ], reason: '作品脱离系列后画廊应即时移除共享资源');
+      expect(controller.state.allScans.map((v) => v.id), ['v_a1', 'v_a2'], reason: '作品脱离系列后画廊应即时移除共享资源');
       expect(controller.state.showSeriesSharedBadge, isFalse);
       expect(ScanViewerAvailability.countScansForWork(databases, workA.id), 2);
       databases.library.works.upsert(workB);
@@ -232,10 +212,7 @@ void main() {
       expect(controller.state.allScans.length, 3);
       expect(controller.state.showSeriesSharedBadge, isTrue);
       await controller.loadWork(workB.id, prewarmAspectRatios: false);
-      expect(controller.state.allScans.map((v) => v.id), [
-        'v_b_shared',
-        'v_b_exclusive',
-      ]);
+      expect(controller.state.allScans.map((v) => v.id), ['v_b_shared', 'v_b_exclusive']);
       writeShared(SupplementaryAssetScope.workExclusive);
       await settle();
       expect(controller.state.allScans.length, 2);
@@ -258,11 +235,7 @@ void main() {
     });
 
     test('画廊双模式与密度偏好持久化至 ScopedPrefsStore 并在重建后恢复', () async {
-      final controller1 = ScanGalleryController(
-        databases: databases,
-        scopedPrefs: prefsStore,
-        scheduler: scheduler,
-      );
+      final controller1 = ScanGalleryController(databases: databases, scopedPrefs: prefsStore, scheduler: scheduler);
       expect(controller1.state.mode, ScanGalleryMode.uniformFrame);
       expect(controller1.state.density, ScanGalleryDensity.standard);
 
@@ -273,20 +246,13 @@ void main() {
       controller1.dispose();
 
       // 重建控制器验证偏好已从数据库恢复。
-      final controller2 = ScanGalleryController(
-        databases: databases,
-        scopedPrefs: prefsStore,
-        scheduler: scheduler,
-      );
+      final controller2 = ScanGalleryController(databases: databases, scopedPrefs: prefsStore, scheduler: scheduler);
       addTearDown(controller2.dispose);
       expect(controller2.state.mode, ScanGalleryMode.justified);
       expect(controller2.state.density, ScanGalleryDensity.large);
       expect(
         prefsStore.read(scanGalleryPrefsSlice),
-        const ScanGalleryPrefs(
-          mode: ScanGalleryMode.justified,
-          density: ScanGalleryDensity.large,
-        ),
+        const ScanGalleryPrefs(mode: ScanGalleryMode.justified, density: ScanGalleryDensity.large),
       );
     });
   });

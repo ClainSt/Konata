@@ -9,8 +9,7 @@ import 'sync_models.dart';
 ///
 /// 基于 `ScopedPrefsStore` 按白名单/黑名单双层规则过滤敏感凭据与本机绝对路径键，
 /// 按切片声明进行整份或逐字段合并，并保留本机专用配置。
-final class PrefsSyncSlice
-    implements SyncSliceContributor<List<PortablePrefEntry>> {
+final class PrefsSyncSlice implements SyncSliceContributor<List<PortablePrefEntry>> {
   /// 创建绑定持久化存储器的偏好同步切片实例。
   const PrefsSyncSlice({
     required UserStateDatabase this._userStateDb,
@@ -21,12 +20,10 @@ final class PrefsSyncSlice
   });
 
   /// 创建仅用于元数据声明与纯函数合并规划的未绑定切片实例。
-  const PrefsSyncSlice.unbound({
-    this._allowedNamespaces,
-    this._extraBlockedNamespaces = const <String>{},
-  }) : _userStateDb = null,
-       _scopedPrefs = null,
-       _nowMs = null;
+  const PrefsSyncSlice.unbound({this._allowedNamespaces, this._extraBlockedNamespaces = const <String>{}})
+    : _userStateDb = null,
+      _scopedPrefs = null,
+      _nowMs = null;
 
   /// 切片稳定唯一标识。
   static const String id = 'prefs_slice';
@@ -128,8 +125,7 @@ final class PrefsSyncSlice
   bool isNamespaceAllowed(String namespace) {
     final trimmed = namespace.trim();
     if (trimmed.isEmpty) return false;
-    if (blockedNamespaces.contains(trimmed) ||
-        _extraBlockedNamespaces.contains(trimmed)) {
+    if (blockedNamespaces.contains(trimmed) || _extraBlockedNamespaces.contains(trimmed)) {
       return false;
     }
     if (trimmed.startsWith('sync_webdav.')) return false;
@@ -178,11 +174,7 @@ final class PrefsSyncSlice
       if (key == 'proxyUrl' || _mirrorKeys.contains(key)) {
         final rawAddress = entry.value;
         if (rawAddress is! String ||
-            KonataNetworkConfig.normalizeEndpoint(
-                  rawAddress,
-                  proxy: key == 'proxyUrl',
-                ) ==
-                null) {
+            KonataNetworkConfig.normalizeEndpoint(rawAddress, proxy: key == 'proxyUrl') == null) {
           continue;
         }
       }
@@ -194,8 +186,7 @@ final class PrefsSyncSlice
       }
     }
     // 被剔除的代理地址不得在另一台设备上单独开启自定义代理。
-    if (result['proxyMode'] == ProxyMode.custom.name &&
-        (result['proxyUrl']?.toString().trim() ?? '').isEmpty) {
+    if (result['proxyMode'] == ProxyMode.custom.name && (result['proxyUrl']?.toString().trim() ?? '').isEmpty) {
       result.remove('proxyMode');
     }
     return Map<String, Object?>.unmodifiable(result);
@@ -242,12 +233,7 @@ final class PrefsSyncSlice
       if (entry.payload.isNotEmpty && sanitized.isEmpty) {
         continue;
       }
-      safeEntries.add(
-        FieldwisePortablePrefs.forDevice(
-          entry.withPayload(sanitized),
-          localDeviceId,
-        ),
-      );
+      safeEntries.add(FieldwisePortablePrefs.forDevice(entry.withPayload(sanitized), localDeviceId));
     }
     safeEntries.sort((a, b) => a.namespace.compareTo(b.namespace));
 
@@ -258,9 +244,7 @@ final class PrefsSyncSlice
       exportedAtMs: now,
       sourceDeviceId: localDeviceId,
       data: <String, Object?>{
-        'entries': <Map<String, Object?>>[
-          for (final item in safeEntries) item.toJson(),
-        ],
+        'entries': <Map<String, Object?>>[for (final item in safeEntries) item.toJson()],
       },
     );
   }
@@ -273,9 +257,7 @@ final class PrefsSyncSlice
     final localEntries = _parseEntries(local);
     final remoteEntries = _parseEntries(remote);
 
-    final localByNs = <String, PortablePrefEntry>{
-      for (final item in localEntries) item.namespace: item,
-    };
+    final localByNs = <String, PortablePrefEntry>{for (final item in localEntries) item.namespace: item};
 
     final toApply = <PortablePrefEntry>[];
     var insertCount = 0;
@@ -335,9 +317,7 @@ final class PrefsSyncSlice
       deleteCount: 0,
       skippedCount: skippedCount,
       planData: List<PortablePrefEntry>.unmodifiable(toApply),
-      summaryLines: <String>[
-        '偏好设置：新增 $insertCount 项，更新 $updateCount 项，跳过 $skippedCount 项',
-      ],
+      summaryLines: <String>['偏好设置：新增 $insertCount 项，更新 $updateCount 项，跳过 $skippedCount 项'],
     );
   }
 
@@ -350,9 +330,7 @@ final class PrefsSyncSlice
     final localEntries = _parseEntries(local);
     final remoteEntries = _parseEntries(remote, strict: true);
     final now = _nowMs?.call() ?? DateTime.now().millisecondsSinceEpoch;
-    final localByNs = <String, PortablePrefEntry>{
-      for (final item in localEntries) item.namespace: item,
-    };
+    final localByNs = <String, PortablePrefEntry>{for (final item in localEntries) item.namespace: item};
 
     final toApply = <PortablePrefEntry>[];
     final seenRemoteNs = <String>{};
@@ -381,35 +359,20 @@ final class PrefsSyncSlice
       }
       toApply.add(
         _tracksFields(previous, entry)
-            ? FieldwisePortablePrefs.restore(
-                previous,
-                entry,
-                now: now,
-                deviceId: localDeviceId,
-              )
+            ? FieldwisePortablePrefs.restore(previous, entry, now: now, deviceId: localDeviceId)
             : entry,
       );
     }
 
     for (final localEntry in localEntries) {
-      if (!isNamespaceAllowed(localEntry.namespace) ||
-          seenRemoteNs.contains(localEntry.namespace)) {
+      if (!isNamespaceAllowed(localEntry.namespace) || seenRemoteNs.contains(localEntry.namespace)) {
         continue;
       }
       deleteCount++;
-      final empty = localEntry.withPayload(
-        const {},
-        updatedAtMs: now,
-        sourceDeviceId: localDeviceId,
-      );
+      final empty = localEntry.withPayload(const {}, updatedAtMs: now, sourceDeviceId: localDeviceId);
       toApply.add(
         FieldwisePortablePrefs.tracksFields(localEntry)
-            ? FieldwisePortablePrefs.restore(
-                localEntry,
-                empty,
-                now: now,
-                deviceId: localDeviceId,
-              )
+            ? FieldwisePortablePrefs.restore(localEntry, empty, now: now, deviceId: localDeviceId)
             : empty,
       );
     }
@@ -421,17 +384,12 @@ final class PrefsSyncSlice
       deleteCount: deleteCount,
       skippedCount: skippedCount,
       planData: List<PortablePrefEntry>.unmodifiable(toApply),
-      summaryLines: <String>[
-        '偏好设置（覆盖还原）：新增 $insertCount 项，覆盖 $updateCount 项，清空 $deleteCount 项',
-      ],
+      summaryLines: <String>['偏好设置（覆盖还原）：新增 $insertCount 项，覆盖 $updateCount 项，清空 $deleteCount 项'],
     );
   }
 
   @override
-  SyncApplyCompletion applyMergePlan(
-    SyncTransactionContext tx,
-    SyncMergePlan<List<PortablePrefEntry>> plan,
-  ) {
+  SyncApplyCompletion applyMergePlan(SyncTransactionContext tx, SyncMergePlan<List<PortablePrefEntry>> plan) {
     if (!plan.hasChanges || plan.planData.isEmpty) {
       return SyncApplyCompletion.completed;
     }
@@ -465,9 +423,7 @@ final class PrefsSyncSlice
       if (existing != null) {
         Map<String, Object?> raw = const {};
         try {
-          raw = SyncSanitizer.coerceStringKeyMap(
-            jsonDecode(existing.payloadJson),
-          );
+          raw = SyncSanitizer.coerceStringKeyMap(jsonDecode(existing.payloadJson));
         } on FormatException {
           // 损坏的本机旧配置不参与合并，由已校验的同步快照恢复。
         }
@@ -480,10 +436,7 @@ final class PrefsSyncSlice
         );
         if (_tracksFields(current, next)) {
           // 规划至落盘之间的本机修改也进入同一次版本比较。
-          next = FieldwisePortablePrefs.merge(
-            FieldwisePortablePrefs.forDevice(current, localDeviceId),
-            next,
-          );
+          next = FieldwisePortablePrefs.merge(FieldwisePortablePrefs.forDevice(current, localDeviceId), next);
         }
       }
       db.scopedPrefs.upsertInTx(
@@ -501,17 +454,12 @@ final class PrefsSyncSlice
   }
 
   static bool _tracksFields(PortablePrefEntry? a, PortablePrefEntry b) =>
-      FieldwisePortablePrefs.tracksFields(b) ||
-      (a != null && FieldwisePortablePrefs.tracksFields(a));
+      FieldwisePortablePrefs.tracksFields(b) || (a != null && FieldwisePortablePrefs.tracksFields(a));
 
   static bool _samePayload(PortablePrefEntry a, PortablePrefEntry b) =>
-      SyncSanitizer.canonicalJsonEncode(a.payload) ==
-      SyncSanitizer.canonicalJsonEncode(b.payload);
+      SyncSanitizer.canonicalJsonEncode(a.payload) == SyncSanitizer.canonicalJsonEncode(b.payload);
 
-  List<PortablePrefEntry> _parseEntries(
-    SyncSlicePayload snapshot, {
-    bool strict = false,
-  }) {
+  List<PortablePrefEntry> _parseEntries(SyncSlicePayload snapshot, {bool strict = false}) {
     final rawList = snapshot.data['entries'];
     const invalid = FormatException('偏好备份结构异常，已取消覆盖还原');
     if (rawList is! List) {
@@ -524,19 +472,13 @@ final class PrefsSyncSlice
         if (strict) throw invalid;
         continue;
       }
-      final parsed = PortablePrefEntry.tryFromJson(
-        SyncSanitizer.coerceStringKeyMap(item),
-      );
+      final parsed = PortablePrefEntry.tryFromJson(SyncSanitizer.coerceStringKeyMap(item));
       if (strict && parsed == null) throw invalid;
       if (parsed != null && isNamespaceAllowed(parsed.namespace)) {
         final entry = snapshot.schemaVersion == 1
-            ? parsed.withPayload(
-                FieldwisePortablePrefs.valuesOf(parsed.payload),
-              )
+            ? parsed.withPayload(FieldwisePortablePrefs.valuesOf(parsed.payload))
             : parsed;
-        result.add(
-          FieldwisePortablePrefs.forDevice(entry, snapshot.sourceDeviceId),
-        );
+        result.add(FieldwisePortablePrefs.forDevice(entry, snapshot.sourceDeviceId));
       }
     }
     return result;

@@ -15,14 +15,8 @@ void main() {
   setUp(() {
     backup = KonataDatabaseBundle.openInMemory();
     local = KonataDatabaseBundle.openInMemory();
-    remoteSlice = LibraryCatalogSyncSlice(
-      libraryDb: backup.library,
-      nowMs: () => 5000,
-    );
-    localSlice = LibraryCatalogSyncSlice(
-      libraryDb: local.library,
-      nowMs: () => 5000,
-    );
+    remoteSlice = LibraryCatalogSyncSlice(libraryDb: backup.library, nowMs: () => 5000);
+    localSlice = LibraryCatalogSyncSlice(libraryDb: local.library, nowMs: () => 5000);
     backup.library.mediaSources.upsert(
       const MediaSourceRecord(
         id: remoteSource,
@@ -57,13 +51,7 @@ void main() {
     await backup.close();
   });
 
-  void put(
-    KonataDatabaseBundle db,
-    SourceId source,
-    String path, {
-    int timestamp = 2000,
-    int? deleted,
-  }) {
+  void put(KonataDatabaseBundle db, SourceId source, String path, {int timestamp = 2000, int? deleted}) {
     final id = '${source.value}::$path';
     db.library.ignoredFolders.upsert(
       IgnoredFolderRecord(
@@ -82,16 +70,10 @@ void main() {
   Future<void> apply({required bool overwrite}) async {
     final l = await localSlice.exportSlice(localDeviceId: 'local');
     final r = await remoteSlice.exportSlice(localDeviceId: 'remote');
-    final plan = overwrite
-        ? localSlice.planOverwrite(local: l, remote: r)
-        : localSlice.planMerge(local: l, remote: r);
+    final plan = overwrite ? localSlice.planOverwrite(local: l, remote: r) : localSlice.planMerge(local: l, remote: r);
     local.library.engine.runTransaction((tx) {
       localSlice.applyMergePlan(
-        DatabaseBundleSyncTransactionContext(
-          localDeviceId: 'local',
-          appliedAtMs: 5000,
-          libraryTx: tx,
-        ),
+        DatabaseBundleSyncTransactionContext(localDeviceId: 'local', appliedAtMs: 5000, libraryTx: tx),
         plan,
       );
     });
@@ -123,12 +105,7 @@ void main() {
     put(local, localSource, '历史墓碑', timestamp: 1500, deleted: 1500);
     await apply(overwrite: true);
     expect(local.library.ignoredFolders.listAll(), isEmpty);
-    final rows = {
-      for (final row in local.library.ignoredFolders.listAll(
-        includeDeleted: true,
-      ))
-        row.relativePath: row,
-    };
+    final rows = {for (final row in local.library.ignoredFolders.listAll(includeDeleted: true)) row.relativePath: row};
     for (final path in ['仅本机忽略', '随旧源消失']) {
       expect(rows[path]!.deletedAtMs, 5000);
       expect(rows[path]!.updatedAtMs, 5000);
@@ -142,13 +119,7 @@ void main() {
   test('普通合并保留快照未包含的本机忽略目录', () async {
     put(local, localSource, '仅本机忽略');
     await apply(overwrite: false);
-    expect(
-      local.library.ignoredFolders
-          .listBySource(localSource)
-          .single
-          .relativePath,
-      '仅本机忽略',
-    );
+    expect(local.library.ignoredFolders.listBySource(localSource).single.relativePath, '仅本机忽略');
   });
 
   test('覆盖还原保留快照明确携带的忽略目录墓碑', () async {
@@ -156,9 +127,7 @@ void main() {
     put(backup, remoteSource, '远端已删除', timestamp: 1500, deleted: 1500);
     await apply(overwrite: true);
     expect(local.library.ignoredFolders.listBySource(localSource), isEmpty);
-    final row = local.library.ignoredFolders
-        .listBySource(localSource, includeDeleted: true)
-        .single;
+    final row = local.library.ignoredFolders.listBySource(localSource, includeDeleted: true).single;
     expect(row.id, 'local-source::远端已删除');
     expect(row.deletedAtMs, 1500);
   });
@@ -171,11 +140,7 @@ void main() {
       expect(rows, hasLength(1));
       expect(rows.single.id, 'local-source::应忽略');
       expect(rows.single.sourceId, localSource);
-      local.library.ignoredFolders.softDelete(
-        'local-source::应忽略',
-        deletedAtMs: 6000,
-        sourceDeviceId: 'local',
-      );
+      local.library.ignoredFolders.softDelete('local-source::应忽略', deletedAtMs: 6000, sourceDeviceId: 'local');
       expect(local.library.ignoredFolders.listBySource(localSource), isEmpty);
     });
   }
@@ -189,10 +154,7 @@ void main() {
     expect(rows.single.id, 'local-source::共同规则');
     expect(rows.single.updatedAtMs, 1000);
     await apply(overwrite: true);
-    expect(
-      local.library.ignoredFolders.listBySource(localSource),
-      hasLength(1),
-    );
+    expect(local.library.ignoredFolders.listBySource(localSource), hasLength(1));
   });
 
   test('大小写不同的真实目录规则分别合并', () async {
@@ -200,9 +162,7 @@ void main() {
     put(backup, remoteSource, 'sp', timestamp: 3000);
     await apply(overwrite: false);
     expect(
-      local.library.ignoredFolders
-          .listBySource(localSource)
-          .map((row) => row.relativePath),
+      local.library.ignoredFolders.listBySource(localSource).map((row) => row.relativePath),
       unorderedEquals(['SP', 'sp']),
     );
   });
@@ -225,27 +185,17 @@ void main() {
     legacyAlias('SP');
     put(backup, remoteSource, 'SP', timestamp: 1000);
     await apply(overwrite: true);
-    expect(
-      local.library.ignoredFolders.listBySource(localSource),
-      hasLength(1),
-    );
+    expect(local.library.ignoredFolders.listBySource(localSource), hasLength(1));
     final restored = await localSlice.exportSlice(localDeviceId: 'local');
     final original = await remoteSlice.exportSlice(localDeviceId: 'remote');
     final plan = remoteSlice.planMerge(local: original, remote: restored);
     backup.library.engine.runTransaction((tx) {
       remoteSlice.applyMergePlan(
-        DatabaseBundleSyncTransactionContext(
-          localDeviceId: 'remote',
-          appliedAtMs: 6000,
-          libraryTx: tx,
-        ),
+        DatabaseBundleSyncTransactionContext(localDeviceId: 'remote', appliedAtMs: 6000, libraryTx: tx),
         plan,
       );
     });
-    expect(
-      backup.library.ignoredFolders.listBySource(remoteSource),
-      hasLength(1),
-    );
+    expect(backup.library.ignoredFolders.listBySource(remoteSource), hasLength(1));
     final entries = restored.data['ignoredFolders'] as List;
     expect(entries, hasLength(1));
     expect((entries.single as Map)['deletedAtMs'], isNull);
@@ -259,16 +209,8 @@ void main() {
     await apply(overwrite: false);
     final rows = local.library.ignoredFolders.listBySource(localSource);
     expect(rows.map((row) => row.relativePath), ['SP2']);
-    final all = local.library.ignoredFolders.listBySource(
-      localSource,
-      includeDeleted: true,
-    );
+    final all = local.library.ignoredFolders.listBySource(localSource, includeDeleted: true);
     expect(all.where((row) => row.relativePath == 'SP'), hasLength(2));
-    expect(
-      all
-          .where((row) => row.relativePath == 'SP')
-          .every((row) => row.deletedAtMs == 3000),
-      isTrue,
-    );
+    expect(all.where((row) => row.relativePath == 'SP').every((row) => row.deletedAtMs == 3000), isTrue);
   });
 }

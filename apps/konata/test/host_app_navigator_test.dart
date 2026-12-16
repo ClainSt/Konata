@@ -26,8 +26,7 @@ void main() {
         color: const Color(0xff000000),
         navigatorKey: key,
         builder: (_, child) => child!,
-        onGenerateRoute: (_) =>
-            CupertinoPageRoute<void>(builder: (_) => const SizedBox.shrink()),
+        onGenerateRoute: (_) => CupertinoPageRoute<void>(builder: (_) => const SizedBox.shrink()),
       ),
     );
     await tester.pumpAndSettle();
@@ -38,11 +37,7 @@ void main() {
     await host.expandActiveAudioStage();
     expect(key.currentState!.canPop(), isFalse);
     expect(calls, ['作品详情功能未启用', '视频播放功能未启用', '音频播放功能未启用', '音频播放功能未启用']);
-    unawaited(
-      key.currentState!.push<void>(
-        CupertinoPageRoute<void>(builder: (_) => const SizedBox.shrink()),
-      ),
-    );
+    unawaited(key.currentState!.push<void>(CupertinoPageRoute<void>(builder: (_) => const SizedBox.shrink())));
     await tester.pumpAndSettle();
     expect(key.currentState!.canPop(), isTrue);
     await host.openSettings(sectionId: 'backup');
@@ -50,11 +45,7 @@ void main() {
     expect(calls.sublist(4), ['settings:backup', 'section:settings']);
     expect(key.currentState!.canPop(), isFalse);
     expect(await host.pop(), isFalse);
-    unawaited(
-      key.currentState!.push<void>(
-        CupertinoPageRoute<void>(builder: (_) => const SizedBox.shrink()),
-      ),
-    );
+    unawaited(key.currentState!.push<void>(CupertinoPageRoute<void>(builder: (_) => const SizedBox.shrink())));
     await tester.pumpAndSettle();
     expect(await host.pop(), isTrue);
     await tester.pumpAndSettle();

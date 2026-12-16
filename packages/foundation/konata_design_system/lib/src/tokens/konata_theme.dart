@@ -30,9 +30,7 @@ abstract final class KonataTheme {
   static const Color tmdbNavy = Color(0xFF0D253F);
   static const Color tmdbMint = Color(0xFF90CEA1);
   static const Color tmdbCyan = Color(0xFF01B4E4);
-  static const LinearGradient tmdbBrandGradient = LinearGradient(
-    colors: [tmdbMint, tmdbCyan],
-  );
+  static const LinearGradient tmdbBrandGradient = LinearGradient(colors: [tmdbMint, tmdbCyan]);
   static const Color resolutionBadgeTextDark = Color(0xFF111827);
   static const Color specReleaseBlue = Color(0xFF58A6FF);
   static const Color specSubtitleGreen = Color(0xFF3FB950);
@@ -53,17 +51,13 @@ abstract final class KonataTheme {
   /// 由内置裁剪版 Noto Sans CJK SC 主导中日英界面的排版。
   /// 保留系统字体以补足内置字集之外的字符。
   static const String uiFontFamily = 'KonataNotoCJK';
-  static const List<String> uiFontFamilyFallback = [
-    'Microsoft YaHei UI',
-    'Yu Gothic UI',
-  ];
+  static const List<String> uiFontFamilyFallback = ['Microsoft YaHei UI', 'Yu Gothic UI'];
 
   /// 全局顶栏与主页面边缘对齐几何 Token。
   static const double topNavHeight = 52.0;
   static const double topNavOuterHorizontalPadding = 24.0;
   static const double topNavTabHorizontalPadding = 6.0;
-  static const double pageHorizontalPadding =
-      topNavOuterHorizontalPadding + topNavTabHorizontalPadding; // 30.0px
+  static const double pageHorizontalPadding = topNavOuterHorizontalPadding + topNavTabHorizontalPadding; // 30.0px
   static const double pageHeaderTopSpacing = 16.0;
   static const double pageHeaderHeight = 44.0;
   static const double pageHeaderBottomSpacing = 16.0;
@@ -92,8 +86,7 @@ abstract final class KonataTheme {
   static const Curve navigationCurve = Curves.easeOutQuart;
 
   /// 尊重系统减少动态效果偏好；即时反馈仍保留颜色与选中状态。
-  static bool reduceMotion(BuildContext context) =>
-      MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  static bool reduceMotion(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
   static Duration motionDuration(BuildContext context, Duration normal) =>
       reduceMotion(context) ? Duration.zero : normal;
@@ -104,9 +97,7 @@ abstract final class KonataTheme {
   static const Duration scrollCaptureSettleDelay = Duration(milliseconds: 24);
   static const Duration toastRemovalGraceDelay = Duration(milliseconds: 40);
   static const Duration windowMetricsDebounce = Duration(milliseconds: 90);
-  static const Duration scrollCaptureMetricsDebounce = Duration(
-    milliseconds: 240,
-  );
+  static const Duration scrollCaptureMetricsDebounce = Duration(milliseconds: 240);
 
   /// 弹窗视口安全边界留白与通用组件圆角/字号/开关几何令牌。
   static const double dialogViewportMargin = 12.0;
@@ -126,51 +117,21 @@ abstract final class KonataTheme {
   static const double radiusCapsule = 20.0;
   static const double radiusPill = 999.0;
 
-  static const BorderRadius borderRadiusHairline = BorderRadius.all(
-    Radius.circular(radiusHairline),
-  );
-  static const BorderRadius borderRadiusXs = BorderRadius.all(
-    Radius.circular(radiusXs),
-  );
-  static const BorderRadius borderRadiusChipSm = BorderRadius.all(
-    Radius.circular(radiusChipSm),
-  );
-  static const BorderRadius borderRadiusChip = BorderRadius.all(
-    Radius.circular(radiusChip),
-  );
-  static const BorderRadius borderRadiusBadge = BorderRadius.all(
-    Radius.circular(radiusBadge),
-  );
-  static const BorderRadius borderRadiusSm = BorderRadius.all(
-    Radius.circular(radiusSm),
-  );
-  static const BorderRadius borderRadiusThumb = BorderRadius.all(
-    Radius.circular(radiusThumb),
-  );
-  static const BorderRadius borderRadiusControl = BorderRadius.all(
-    Radius.circular(radiusControl),
-  );
-  static const BorderRadius borderRadiusTile = BorderRadius.all(
-    Radius.circular(radiusTile),
-  );
-  static const BorderRadius borderRadiusCard = BorderRadius.all(
-    Radius.circular(radiusCard),
-  );
-  static const BorderRadius borderRadiusPanel = BorderRadius.all(
-    Radius.circular(radiusPanel),
-  );
-  static const BorderRadius borderRadiusSheet = BorderRadius.all(
-    Radius.circular(radiusSheet),
-  );
-  static const BorderRadius borderRadiusDialog = BorderRadius.all(
-    Radius.circular(radiusDialog),
-  );
-  static const BorderRadius borderRadiusCapsule = BorderRadius.all(
-    Radius.circular(radiusCapsule),
-  );
-  static const BorderRadius borderRadiusPill = BorderRadius.all(
-    Radius.circular(radiusPill),
-  );
+  static const BorderRadius borderRadiusHairline = BorderRadius.all(Radius.circular(radiusHairline));
+  static const BorderRadius borderRadiusXs = BorderRadius.all(Radius.circular(radiusXs));
+  static const BorderRadius borderRadiusChipSm = BorderRadius.all(Radius.circular(radiusChipSm));
+  static const BorderRadius borderRadiusChip = BorderRadius.all(Radius.circular(radiusChip));
+  static const BorderRadius borderRadiusBadge = BorderRadius.all(Radius.circular(radiusBadge));
+  static const BorderRadius borderRadiusSm = BorderRadius.all(Radius.circular(radiusSm));
+  static const BorderRadius borderRadiusThumb = BorderRadius.all(Radius.circular(radiusThumb));
+  static const BorderRadius borderRadiusControl = BorderRadius.all(Radius.circular(radiusControl));
+  static const BorderRadius borderRadiusTile = BorderRadius.all(Radius.circular(radiusTile));
+  static const BorderRadius borderRadiusCard = BorderRadius.all(Radius.circular(radiusCard));
+  static const BorderRadius borderRadiusPanel = BorderRadius.all(Radius.circular(radiusPanel));
+  static const BorderRadius borderRadiusSheet = BorderRadius.all(Radius.circular(radiusSheet));
+  static const BorderRadius borderRadiusDialog = BorderRadius.all(Radius.circular(radiusDialog));
+  static const BorderRadius borderRadiusCapsule = BorderRadius.all(Radius.circular(radiusCapsule));
+  static const BorderRadius borderRadiusPill = BorderRadius.all(Radius.circular(radiusPill));
 
   /// 滚动条最大滑块宽度及其与正文之间的独立留白。
   static const double scrollbarMaxThickness = 8.0;
@@ -261,43 +222,36 @@ abstract final class KonataTheme {
   );
 
   /// 按动态模糊半径构造统一钳制毛玻璃滤镜（供背景层毛玻璃复用）。
-  static ui.ImageFilter blurFilterOf(double sigma) => ui.ImageFilter.blur(
-    sigmaX: sigma,
-    sigmaY: sigma,
-    tileMode: ui.TileMode.clamp,
-  );
+  static ui.ImageFilter blurFilterOf(double sigma) =>
+      ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: ui.TileMode.clamp);
 
   /// 按动态模糊半径构造边缘透明衰减滤镜（供前景倒影等独立图层模糊，避免边缘像素外延发亮）。
-  static ui.ImageFilter blurFilterDecalOf(double sigma) => ui.ImageFilter.blur(
-    sigmaX: sigma,
-    sigmaY: sigma,
-    tileMode: ui.TileMode.decal,
-  );
+  static ui.ImageFilter blurFilterDecalOf(double sigma) =>
+      ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: ui.TileMode.decal);
 
   /// 暗底单色深黑 ClearLogo 的保色相亮度反相滤镜（180° 色相旋转复合反转，黑字柔化为光学象牙白且少量彩色点缀保持原色相）。
-  static const ColorFilter clearLogoSmartInvertFilter =
-      ColorFilter.matrix(<double>[
-        0.540,
-        -1.344,
-        -0.135,
-        0,
-        244,
-        -0.400,
-        -0.404,
-        -0.135,
-        0,
-        244,
-        -0.400,
-        -1.344,
-        0.805,
-        0,
-        244,
-        0,
-        0,
-        0,
-        1,
-        0,
-      ]);
+  static const ColorFilter clearLogoSmartInvertFilter = ColorFilter.matrix(<double>[
+    0.540,
+    -1.344,
+    -0.135,
+    0,
+    244,
+    -0.400,
+    -0.404,
+    -0.135,
+    0,
+    244,
+    -0.400,
+    -1.344,
+    0.805,
+    0,
+    244,
+    0,
+    0,
+    0,
+    1,
+    0,
+  ]);
 
   /// 深彩色无白边 ClearLogo 的字形轮廓霜白背晕滤镜与颜色令牌（`TileMode.decal` 保证画布边缘平滑归零不拖影）。
   static final ui.ImageFilter clearLogoHaloBlurWide = ui.ImageFilter.blur(
@@ -314,41 +268,22 @@ abstract final class KonataTheme {
   static const Color clearLogoHaloGlowTight = Color(0x7AFFFFFF);
 
   /// 详情页主卡片与剧集卡片投影。
-  static const Shadow heroCardTextShadow = Shadow(
-    color: Color(0x8C000000),
-    blurRadius: 12,
-    offset: Offset(0, 2),
-  );
-  static const Shadow episodeCardTextShadow = Shadow(
-    color: Color(0xA6000000),
-    blurRadius: 8,
-    offset: Offset(0, 1.5),
-  );
+  static const Shadow heroCardTextShadow = Shadow(color: Color(0x8C000000), blurRadius: 12, offset: Offset(0, 2));
+  static const Shadow episodeCardTextShadow = Shadow(color: Color(0xA6000000), blurRadius: 8, offset: Offset(0, 1.5));
 
   /// 详情页无徽标风格化主标题专属视觉令牌（三层光学投影、局部椭圆暗晕、渐隐细线与冷白微光）。
   static const Color detailHeroKickerBarColor = Color(0x99FFFFFF);
   static const Color detailHeroKickerTextColor = Color(0xC2E8EEF8);
   static const Color detailHeroSubtitleColor = Color(0xD4E8EEF8);
-  static const List<Color> detailHeroTitleSheenColors = <Color>[
-    Color(0xFFFFFFFF),
-    Color(0xFFE4EAF4),
-  ];
-  static const List<Color> detailHeroHairlineColors = <Color>[
-    Color(0xA6FFFFFF),
-    Color(0x38FFFFFF),
-    Colors.transparent,
-  ];
+  static const List<Color> detailHeroTitleSheenColors = <Color>[Color(0xFFFFFFFF), Color(0xFFE4EAF4)];
+  static const List<Color> detailHeroHairlineColors = <Color>[Color(0xA6FFFFFF), Color(0x38FFFFFF), Colors.transparent];
   static const List<double> detailHeroHairlineStops = <double>[0.0, 0.48, 1.0];
   static const List<Color> detailHeroBackdropHaloColors = <Color>[
     Color(0x5C0B0C10),
     Color(0x290B0C10),
     Colors.transparent,
   ];
-  static const List<double> detailHeroBackdropHaloStops = <double>[
-    0.0,
-    0.54,
-    1.0,
-  ];
+  static const List<double> detailHeroBackdropHaloStops = <double>[0.0, 0.54, 1.0];
   static const List<Shadow> detailHeroTitleShadows = <Shadow>[
     Shadow(color: Color(0xC2000000), offset: Offset(0, 1), blurRadius: 2.5),
     Shadow(color: Color(0x8A000000), offset: Offset(0, 3), blurRadius: 10),
@@ -365,16 +300,13 @@ abstract final class KonataTheme {
   static const Color logoCheckerDarkCellB = Color(0xFF333B4C);
 
   /// 解析毛玻璃弹窗与侧边抽屉的高对比度半透明玻璃表面色。
-  static Color glassDialogSurface(KonataPalette p) =>
-      p.isDark ? const Color(0xAD121622) : const Color(0xCCF7F9FE);
+  static Color glassDialogSurface(KonataPalette p) => p.isDark ? const Color(0xAD121622) : const Color(0xCCF7F9FE);
 
   /// 解析毛玻璃弹窗与侧边抽屉的微光外框色。
-  static Color glassDialogBorder(KonataPalette p) =>
-      p.isDark ? const Color(0x42FFFFFF) : const Color(0xF5FFFFFF);
+  static Color glassDialogBorder(KonataPalette p) => p.isDark ? const Color(0x42FFFFFF) : const Color(0xF5FFFFFF);
 
   /// 解析毛玻璃弹窗外围柔和阴影色。
-  static Color glassDialogShadow(KonataPalette p) =>
-      p.isDark ? const Color(0x70000000) : const Color(0x24000000);
+  static Color glassDialogShadow(KonataPalette p) => p.isDark ? const Color(0x70000000) : const Color(0x24000000);
 
   /// 解析光学玻璃表面顶部柔和斜向反光渐变（传入 [baseColor] 时通过 `Color.alphaBlend`
   /// 预混底层磨砂色，避免 `BoxDecoration` 同时指定 `color` 与 `gradient` 时丢弃底色）。
@@ -385,10 +317,7 @@ abstract final class KonataTheme {
     double reflectionStrength = 1,
   }) {
     Color compose(Color sheen) => baseColor != null
-        ? Color.alphaBlend(
-            sheen.withValues(alpha: sheen.a * reflectionStrength),
-            baseColor,
-          )
+        ? Color.alphaBlend(sheen.withValues(alpha: sheen.a * reflectionStrength), baseColor)
         : sheen.withValues(alpha: sheen.a * reflectionStrength);
     if (p.isDark) {
       return LinearGradient(
@@ -414,106 +343,72 @@ abstract final class KonataTheme {
   }
 
   /// 内嵌控件共享大面板的反光方向，但降低反射强度，避免嵌套白色层累积过亮。
-  static LinearGradient controlSheenGradient(
-    KonataPalette p, {
-    required Color baseColor,
-    bool hovered = false,
-  }) => opticalSheenGradient(
-    p,
-    baseColor: baseColor,
-    hovered: hovered,
-    reflectionStrength: .4,
-  );
+  static LinearGradient controlSheenGradient(KonataPalette p, {required Color baseColor, bool hovered = false}) =>
+      opticalSheenGradient(p, baseColor: baseColor, hovered: hovered, reflectionStrength: .4);
 
   /// 海报卡片 Bangumi 评分角标双主题毛玻璃填充色（对齐「N 部」计数胶囊视觉体系）。
-  static Color bangumiBadgeFill(KonataPalette p) =>
-      p.isDark ? bangumiBadgeDarkSurface : bangumiBadgeLightSurface;
+  static Color bangumiBadgeFill(KonataPalette p) => p.isDark ? bangumiBadgeDarkSurface : bangumiBadgeLightSurface;
 
   /// 海报卡片 Bangumi 评分角标双主题细亮描边色。
-  static Color bangumiBadgeBorderFor(KonataPalette p) =>
-      p.isDark ? overlayWhiteBorderStrong : p.hairline;
+  static Color bangumiBadgeBorderFor(KonataPalette p) => p.isDark ? overlayWhiteBorderStrong : p.hairline;
 
   /// 海报卡片 Bangumi 评分角标高对比品牌粉前景色（浅底微加深以防白底发飘）。
-  static Color bangumiBadgeForeground(KonataPalette p) =>
-      p.isDark ? bangumiPink : bangumiPinkLightTheme;
+  static Color bangumiBadgeForeground(KonataPalette p) => p.isDark ? bangumiPink : bangumiPinkLightTheme;
 
   /// 错误悬浮提示胶囊高对比底色、描边与文字色（杜绝浅色模式红底深字不可读）。
-  static Color toastErrorSurface(KonataPalette p) =>
-      p.isDark ? toastErrorDarkSurface : toastErrorLightSurface;
+  static Color toastErrorSurface(KonataPalette p) => p.isDark ? toastErrorDarkSurface : toastErrorLightSurface;
 
-  static Color toastErrorBorder(KonataPalette p) =>
-      p.isDark ? toastErrorDarkBorder : toastErrorLightBorder;
+  static Color toastErrorBorder(KonataPalette p) => p.isDark ? toastErrorDarkBorder : toastErrorLightBorder;
 
-  static Color toastErrorForeground(KonataPalette p) =>
-      p.isDark ? toastErrorDarkFg : toastErrorLightFg;
+  static Color toastErrorForeground(KonataPalette p) => p.isDark ? toastErrorDarkFg : toastErrorLightFg;
 
   /// 解析毛玻璃弹窗标准背景暗罩色。
-  static Color glassDialogBarrier(bool isDark) =>
-      isDark ? const Color(0x73000000) : const Color(0x59000000);
+  static Color glassDialogBarrier(bool isDark) => isDark ? const Color(0x73000000) : const Color(0x59000000);
 
   /// 解析强模态毛玻璃浮层（如居中确认框、音频选单）背景暗罩色。
-  static Color glassModalBarrier(bool isDark) =>
-      isDark ? const Color(0x7A000000) : const Color(0x57000000);
+  static Color glassModalBarrier(bool isDark) => isDark ? const Color(0x7A000000) : const Color(0x57000000);
 
   /// 解析右侧毛玻璃滑入抽屉背景暗罩色。
-  static Color glassSideSheetBarrier(bool isDark) =>
-      isDark ? const Color(0x70000000) : const Color(0x59000000);
+  static Color glassSideSheetBarrier(bool isDark) => isDark ? const Color(0x70000000) : const Color(0x59000000);
 
   /// 解析单行溢出悬浮 Tooltip 背景色。
-  static Color tooltipSurface(KonataPalette p) =>
-      p.isDark ? const Color(0xEC1B2029) : const Color(0xF6FFFFFF);
+  static Color tooltipSurface(KonataPalette p) => p.isDark ? const Color(0xEC1B2029) : const Color(0xF6FFFFFF);
 
   /// 解析单行溢出悬浮 Tooltip 前景文字色。
-  static Color tooltipTextColor(KonataPalette p) =>
-      p.isDark ? overlayWhiteTextStrong : p.textPrimary;
+  static Color tooltipTextColor(KonataPalette p) => p.isDark ? overlayWhiteTextStrong : p.textPrimary;
 
   /// 解析单行溢出悬浮 Tooltip 细边描边色。
-  static Color tooltipBorder(KonataPalette p) =>
-      p.isDark ? overlayWhiteBorder : const Color(0x1A000000);
+  static Color tooltipBorder(KonataPalette p) => p.isDark ? overlayWhiteBorder : const Color(0x1A000000);
 
   /// 解析单行溢出悬浮 Tooltip 柔和投影色。
-  static Color tooltipShadow(KonataPalette p) =>
-      p.isDark ? scrimBlackMedium : const Color(0x1F000000);
+  static Color tooltipShadow(KonataPalette p) => p.isDark ? scrimBlackMedium : const Color(0x1F000000);
 
   /// 解析分段胶囊选中滑块填充色。
-  static Color segmentedThumbSurface(KonataPalette p) =>
-      p.isDark ? const Color(0xD94D515B) : overlayWhiteTextPeak;
+  static Color segmentedThumbSurface(KonataPalette p) => p.isDark ? const Color(0xD94D515B) : overlayWhiteTextPeak;
 
   /// 解析分段胶囊选中滑块细边描边色。
-  static Color segmentedThumbBorder(KonataPalette p) =>
-      p.isDark ? overlayWhiteBorder : scrimBlackHairline;
+  static Color segmentedThumbBorder(KonataPalette p) => p.isDark ? overlayWhiteBorder : scrimBlackHairline;
 
   /// 解析分段胶囊选中滑块柔和投影色。
-  static Color segmentedThumbShadow(bool isDark) =>
-      isDark ? const Color(0x3D000000) : scrimBlackHairline;
+  static Color segmentedThumbShadow(bool isDark) => isDark ? const Color(0x3D000000) : scrimBlackHairline;
 
   /// 解析通用表面卡片极轻柔外框色。
-  static Color surfaceCardSubtleBorder(KonataPalette p) =>
-      p.isDark ? const Color(0x12FFFFFF) : const Color(0x0C000000);
+  static Color surfaceCardSubtleBorder(KonataPalette p) => p.isDark ? const Color(0x12FFFFFF) : const Color(0x0C000000);
 
   /// 解析深色半透烟熏毛玻璃胶囊底色（浅色回退至 `p.surface`）。
-  static Color capsuleDarkSurface(KonataPalette p) =>
-      p.isDark ? const Color(0xCC161618) : p.surface;
+  static Color capsuleDarkSurface(KonataPalette p) => p.isDark ? const Color(0xCC161618) : p.surface;
 
   /// 解析规格角标中性底色与描边色。
-  static Color specNeutralBadgeBg(KonataPalette p) =>
-      p.isDark ? const Color(0x991C2029) : const Color(0x160F172A);
-  static Color specNeutralBadgeBorder(KonataPalette p) =>
-      p.isDark ? const Color(0x42FFFFFF) : const Color(0x3D0F172A);
+  static Color specNeutralBadgeBg(KonataPalette p) => p.isDark ? const Color(0x991C2029) : const Color(0x160F172A);
+  static Color specNeutralBadgeBorder(KonataPalette p) => p.isDark ? const Color(0x42FFFFFF) : const Color(0x3D0F172A);
 
   /// 解析通用次级控件柔边、悬停填充与轻描边色。
-  static Color subtleOutlineBorder(KonataPalette p) =>
-      p.isDark ? const Color(0x18FFFFFF) : const Color(0x0D0F172A);
-  static Color subtleControlBorder(KonataPalette p) =>
-      p.isDark ? const Color(0x22FFFFFF) : const Color(0x1A0F172A);
-  static Color subtleControlFill(KonataPalette p) =>
-      p.isDark ? const Color(0x1FFFFFFF) : const Color(0x140F172A);
-  static Color activeControlBorder(KonataPalette p) =>
-      p.isDark ? const Color(0x42FFFFFF) : p.primaryButtonBg;
-  static Color darkInkBorder(KonataPalette p) =>
-      p.isDark ? overlayWhiteBorder : const Color(0x260F172A);
-  static Color episodeCardOutline(KonataPalette p, {required bool hovered}) =>
-      p.isDark
+  static Color subtleOutlineBorder(KonataPalette p) => p.isDark ? const Color(0x18FFFFFF) : const Color(0x0D0F172A);
+  static Color subtleControlBorder(KonataPalette p) => p.isDark ? const Color(0x22FFFFFF) : const Color(0x1A0F172A);
+  static Color subtleControlFill(KonataPalette p) => p.isDark ? const Color(0x1FFFFFFF) : const Color(0x140F172A);
+  static Color activeControlBorder(KonataPalette p) => p.isDark ? const Color(0x42FFFFFF) : p.primaryButtonBg;
+  static Color darkInkBorder(KonataPalette p) => p.isDark ? overlayWhiteBorder : const Color(0x260F172A);
+  static Color episodeCardOutline(KonataPalette p, {required bool hovered}) => p.isDark
       ? (hovered ? const Color(0x5CFFFFFF) : overlayWhiteBorder)
       : detailLightSlatePrimary.withValues(alpha: hovered ? 0.28 : 0.12);
 
@@ -555,9 +450,7 @@ abstract final class KonataTheme {
       fontSize: fontSize,
       fontWeight: mapVariableWeight(weight),
       fontVariations: [FontVariation('wght', weight)],
-      fontFeatures: tabularFigures
-          ? const [FontFeature.tabularFigures()]
-          : const [FontFeature.proportionalFigures()],
+      fontFeatures: tabularFigures ? const [FontFeature.tabularFigures()] : const [FontFeature.proportionalFigures()],
       color: color,
       letterSpacing: letterSpacing,
       height: height,
@@ -566,59 +459,24 @@ abstract final class KonataTheme {
   }
 
   /// 一级主页面大标题样式（26px / w600）。
-  static TextStyle h1Style(KonataPalette p) => textStyle(
-    color: p.textPrimary,
-    fontSize: 26,
-    weight: weightH1,
-    letterSpacing: -0.3,
-    height: 1.2,
-  );
+  static TextStyle h1Style(KonataPalette p) =>
+      textStyle(color: p.textPrimary, fontSize: 26, weight: weightH1, letterSpacing: -0.3, height: 1.2);
 
   /// 二级面板与弹窗标题样式（20px / w600）。
-  static TextStyle h2Style(KonataPalette p) => textStyle(
-    color: p.textPrimary,
-    fontSize: 20,
-    weight: weightH2,
-    letterSpacing: -0.2,
-    height: 1.25,
-  );
+  static TextStyle h2Style(KonataPalette p) =>
+      textStyle(color: p.textPrimary, fontSize: 20, weight: weightH2, letterSpacing: -0.2, height: 1.25);
 
   /// 卡片标题 / 导航激活态样式（默认 15px / w600）。
-  static TextStyle cardTitleStyle(
-    KonataPalette p, {
-    double fontSize = 15,
-    Color? color,
-  }) => textStyle(
-    color: color ?? p.textPrimary,
-    fontSize: fontSize,
-    weight: weightActive,
-  );
+  static TextStyle cardTitleStyle(KonataPalette p, {double fontSize = 15, Color? color}) =>
+      textStyle(color: color ?? p.textPrimary, fontSize: fontSize, weight: weightActive);
 
   /// 正文与标签样式（默认 13.5px / w450）。
-  static TextStyle bodyLabelStyle(
-    KonataPalette p, {
-    double fontSize = 13.5,
-    Color? color,
-    double? height,
-  }) => textStyle(
-    color: color ?? p.textPrimary,
-    fontSize: fontSize,
-    weight: weightRegularLabel,
-    height: height,
-  );
+  static TextStyle bodyLabelStyle(KonataPalette p, {double fontSize = 13.5, Color? color, double? height}) =>
+      textStyle(color: color ?? p.textPrimary, fontSize: fontSize, weight: weightRegularLabel, height: height);
 
   /// 辅助说明与微弱说明文字样式（默认 12px / w400）。
-  static TextStyle captionStyle(
-    KonataPalette p, {
-    double fontSize = 12,
-    Color? color,
-    double? height,
-  }) => textStyle(
-    color: color ?? p.textSecondary,
-    fontSize: fontSize,
-    weight: weightCaption,
-    height: height,
-  );
+  static TextStyle captionStyle(KonataPalette p, {double fontSize = 12, Color? color, double? height}) =>
+      textStyle(color: color ?? p.textSecondary, fontSize: fontSize, weight: weightCaption, height: height);
 
   /// 详情页叠放于背景原画之上的统一双层柔和文字投影（内层贴边轮廓 + 外层环境晕影）。
   static const List<Shadow> detailTextShadows = <Shadow>[
@@ -630,12 +488,10 @@ abstract final class KonataTheme {
   static const List<Shadow> lightDetailTextShadows = <Shadow>[];
 
   /// 详情页主信息与选集卡片高对比度主文字色（亮色深石板 / 深色亮白）。
-  static Color detailPrimaryTextColor(KonataPalette p) =>
-      p.isDark ? p.textPrimary : detailLightSlatePrimary;
+  static Color detailPrimaryTextColor(KonataPalette p) => p.isDark ? p.textPrimary : detailLightSlatePrimary;
 
   /// 详情页元信息与原文件名高对比度次级文字色（亮色深石板次级 / 深色半透亮白）。
-  static Color detailSecondaryTextColor(KonataPalette p) =>
-      p.isDark ? p.textSecondary : detailLightSlateSecondary;
+  static Color detailSecondaryTextColor(KonataPalette p) => p.isDark ? p.textSecondary : detailLightSlateSecondary;
 
   /// 构建详情页背景文字统一舒适排版样式。
   static TextStyle detailTextStyle({
@@ -647,9 +503,7 @@ abstract final class KonataTheme {
     double? height,
   }) {
     final isDark = palette?.isDark ?? true;
-    final resolvedColor =
-        color ??
-        (palette != null ? detailPrimaryTextColor(palette) : Colors.white);
+    final resolvedColor = color ?? (palette != null ? detailPrimaryTextColor(palette) : Colors.white);
     final targetWeight = fontWeight.value.toDouble().clamp(400.0, 700.0);
     return textStyle(
       fontSize: fontSize,
@@ -708,9 +562,7 @@ abstract final class KonataTheme {
 
   static ThemeData _buildTheme(KonataPalette palette) {
     final brightness = palette.isDark ? Brightness.dark : Brightness.light;
-    final menuBorder = palette.isDark
-        ? Colors.white.withValues(alpha: 0.16)
-        : const Color(0x1A0F172A);
+    final menuBorder = palette.isDark ? Colors.white.withValues(alpha: 0.16) : const Color(0x1A0F172A);
     final menuSurface = palette.isDark
         ? darkPopoverSurface.withValues(alpha: 0.94)
         : lightPopoverSurface.withValues(alpha: 0.96);
@@ -736,9 +588,7 @@ abstract final class KonataTheme {
       dividerColor: palette.hairline,
       textSelectionTheme: TextSelectionThemeData(
         cursorColor: palette.accent,
-        selectionColor: palette.accent.withValues(
-          alpha: palette.isDark ? 0.34 : 0.24,
-        ),
+        selectionColor: palette.accent.withValues(alpha: palette.isDark ? 0.34 : 0.24),
         selectionHandleColor: palette.accent,
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
@@ -753,43 +603,29 @@ abstract final class KonataTheme {
         radius: const Radius.circular(999),
         minThumbLength: 36,
         thickness: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.hovered) ||
-              states.contains(WidgetState.dragged)) {
+          if (states.contains(WidgetState.hovered) || states.contains(WidgetState.dragged)) {
             return scrollbarMaxThickness;
           }
           return 5.5;
         }),
         thumbColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.dragged)) {
-            return palette.isDark
-                ? Colors.white.withValues(alpha: 0.68)
-                : Colors.black.withValues(alpha: 0.52);
+            return palette.isDark ? Colors.white.withValues(alpha: 0.68) : Colors.black.withValues(alpha: 0.52);
           }
           if (states.contains(WidgetState.hovered)) {
-            return palette.isDark
-                ? Colors.white.withValues(alpha: 0.48)
-                : Colors.black.withValues(alpha: 0.38);
+            return palette.isDark ? Colors.white.withValues(alpha: 0.48) : Colors.black.withValues(alpha: 0.38);
           }
-          return palette.isDark
-              ? Colors.white.withValues(alpha: 0.22)
-              : Colors.black.withValues(alpha: 0.18);
+          return palette.isDark ? Colors.white.withValues(alpha: 0.22) : Colors.black.withValues(alpha: 0.18);
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.hovered) ||
-              states.contains(WidgetState.dragged)) {
-            return palette.isDark
-                ? Colors.white.withValues(alpha: 0.07)
-                : Colors.black.withValues(alpha: 0.05);
+          if (states.contains(WidgetState.hovered) || states.contains(WidgetState.dragged)) {
+            return palette.isDark ? Colors.white.withValues(alpha: 0.07) : Colors.black.withValues(alpha: 0.05);
           }
           return Colors.transparent;
         }),
         trackBorderColor: const WidgetStatePropertyAll(Colors.transparent),
       ),
-      cardTheme: CardThemeData(
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        color: palette.surface,
-      ),
+      cardTheme: CardThemeData(elevation: 0, surfaceTintColor: Colors.transparent, color: palette.surface),
       dialogTheme: DialogThemeData(
         elevation: 0,
         surfaceTintColor: Colors.transparent,
@@ -804,11 +640,7 @@ abstract final class KonataTheme {
           borderRadius: BorderRadius.circular(12),
           side: BorderSide(color: menuBorder, width: 1),
         ),
-        textStyle: textStyle(
-          color: palette.textPrimary,
-          fontSize: 13.5,
-          weight: weightRegularLabel,
-        ),
+        textStyle: textStyle(color: palette.textPrimary, fontSize: 13.5, weight: weightRegularLabel),
       ),
       checkboxTheme: CheckboxThemeData(
         fillColor: WidgetStateProperty.resolveWith((states) {
@@ -831,13 +663,10 @@ abstract final class KonataTheme {
           if (states.contains(WidgetState.selected)) {
             return palette.primaryButtonFg;
           }
-          if (states.contains(WidgetState.hovered) ||
-              states.contains(WidgetState.pressed)) {
+          if (states.contains(WidgetState.hovered) || states.contains(WidgetState.pressed)) {
             return palette.textPrimary;
           }
-          return palette.isDark
-              ? Colors.white.withValues(alpha: 0.75)
-              : palette.textPrimary.withValues(alpha: 0.82);
+          return palette.isDark ? Colors.white.withValues(alpha: 0.75) : palette.textPrimary.withValues(alpha: 0.82);
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.disabled)) {
@@ -855,18 +684,12 @@ abstract final class KonataTheme {
             return palette.primaryButtonBg;
           }
           if (pressed) {
-            return palette.isDark
-                ? Colors.white.withValues(alpha: 0.20)
-                : Colors.black.withValues(alpha: 0.13);
+            return palette.isDark ? Colors.white.withValues(alpha: 0.20) : Colors.black.withValues(alpha: 0.13);
           }
           if (hovered) {
-            return palette.isDark
-                ? Colors.white.withValues(alpha: 0.14)
-                : Colors.black.withValues(alpha: 0.08);
+            return palette.isDark ? Colors.white.withValues(alpha: 0.14) : Colors.black.withValues(alpha: 0.08);
           }
-          return palette.isDark
-              ? Colors.white.withValues(alpha: 0.06)
-              : Colors.black.withValues(alpha: 0.025);
+          return palette.isDark ? Colors.white.withValues(alpha: 0.06) : Colors.black.withValues(alpha: 0.025);
         }),
         trackOutlineColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
@@ -875,15 +698,10 @@ abstract final class KonataTheme {
           if (states.contains(WidgetState.disabled)) {
             return palette.hairline;
           }
-          if (states.contains(WidgetState.hovered) ||
-              states.contains(WidgetState.pressed)) {
-            return palette.isDark
-                ? Colors.white.withValues(alpha: 0.64)
-                : palette.textPrimary;
+          if (states.contains(WidgetState.hovered) || states.contains(WidgetState.pressed)) {
+            return palette.isDark ? Colors.white.withValues(alpha: 0.64) : palette.textPrimary;
           }
-          return palette.isDark
-              ? Colors.white.withValues(alpha: 0.38)
-              : palette.textPrimary.withValues(alpha: 0.72);
+          return palette.isDark ? Colors.white.withValues(alpha: 0.38) : palette.textPrimary.withValues(alpha: 0.72);
         }),
         trackOutlineWidth: WidgetStateProperty.resolveWith((states) {
           return states.contains(WidgetState.selected) ? 0.0 : 1.5;
@@ -894,11 +712,7 @@ abstract final class KonataTheme {
         elevation: 4,
         backgroundColor: palette.elevatedSurface,
         insetPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
-        contentTextStyle: textStyle(
-          color: palette.textPrimary,
-          fontSize: 13,
-          weight: weightRegularLabel,
-        ),
+        contentTextStyle: textStyle(color: palette.textPrimary, fontSize: 13, weight: weightRegularLabel),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side: BorderSide(color: menuBorder, width: 1),

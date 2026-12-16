@@ -42,20 +42,11 @@ void main() {
   test('版本化缓存身份区分协议、地址与账户，显示名称不影响归属', () {
     final original = source();
     final track = variant();
-    String key(MediaSourceView s) =>
-        CdArtworkCacheKeys.track(source: s, variant: track);
-    String album(MediaSourceView s) =>
-        CdArtworkCacheKeys.album(source: s, relativePath: track.relativePath);
-    String directory(MediaSourceView s) => CdArtworkCacheKeys.directory(
-      source: s,
-      relativePath: track.relativePath,
-    );
+    String key(MediaSourceView s) => CdArtworkCacheKeys.track(source: s, variant: track);
+    String album(MediaSourceView s) => CdArtworkCacheKeys.album(source: s, relativePath: track.relativePath);
+    String directory(MediaSourceView s) => CdArtworkCacheKeys.directory(source: s, relativePath: track.relativePath);
     final previous = [key(original), album(original), directory(original)];
-    expect(previous, [
-      key(source(label: '改名')),
-      album(source(label: '改名')),
-      directory(source(label: '改名')),
-    ]);
+    expect(previous, [key(source(label: '改名')), album(source(label: '改名')), directory(source(label: '改名'))]);
     for (final changed in [
       source(location: 'https://fixture-new.invalid/dav'),
       source(username: 'another-user'),
@@ -78,10 +69,8 @@ void main() {
   test('物理轨道与作品映射隔离，专辑目录共享且不折叠大小写', () {
     final s = source();
     final original = variant();
-    String track(MediaVariantRecord v) =>
-        CdArtworkCacheKeys.track(source: s, variant: v);
-    String album(String path) =>
-        CdArtworkCacheKeys.album(source: s, relativePath: path);
+    String track(MediaVariantRecord v) => CdArtworkCacheKeys.track(source: s, variant: v);
+    String album(String path) => CdArtworkCacheKeys.album(source: s, relativePath: path);
     expect(track(variant(path: r'CD\album\track.flac')), track(original));
     for (final changed in [
       variant(path: 'CD/album/other.flac'),
@@ -97,10 +86,7 @@ void main() {
     expect(album('CD/Album/track.flac'), isNot(album(original.relativePath)));
     expect(album('CD/new/track.flac'), isNot(album(original.relativePath)));
     expect(
-      CdArtworkCacheKeys.directory(
-        source: s,
-        relativePath: original.relativePath,
-      ),
+      CdArtworkCacheKeys.directory(source: s, relativePath: original.relativePath),
       isNot(album(original.relativePath)),
     );
   });
@@ -123,45 +109,14 @@ void main() {
     final oldBytes = Uint8List.fromList([1, 2, 3]);
     final newBytes = Uint8List.fromList([4, 5, 6]);
     for (final key in [legacy, oldKey]) {
-      await storage.writeArtwork(
-        workId: owner,
-        subfolder: folder,
-        cacheKey: key,
-        bytes: oldBytes,
-      );
+      await storage.writeArtwork(workId: owner, subfolder: folder, cacheKey: key, bytes: oldBytes);
     }
-    expect(
-      await storage.readArtwork(
-        workId: owner,
-        subfolder: folder,
-        cacheKey: newKey,
-      ),
-      isNull,
-    );
-    await storage.writeArtwork(
-      workId: owner,
-      subfolder: folder,
-      cacheKey: newKey,
-      bytes: newBytes,
-    );
+    expect(await storage.readArtwork(workId: owner, subfolder: folder, cacheKey: newKey), isNull);
+    await storage.writeArtwork(workId: owner, subfolder: folder, cacheKey: newKey, bytes: newBytes);
     final reopened = PhotosStorage(overrideRoot: root);
-    expect(
-      await reopened.readArtwork(
-        workId: owner,
-        subfolder: folder,
-        cacheKey: newKey,
-      ),
-      newBytes,
-    );
+    expect(await reopened.readArtwork(workId: owner, subfolder: folder, cacheKey: newKey), newBytes);
     for (final key in [legacy, oldKey]) {
-      expect(
-        await reopened.readArtwork(
-          workId: owner,
-          subfolder: folder,
-          cacheKey: key,
-        ),
-        oldBytes,
-      );
+      expect(await reopened.readArtwork(workId: owner, subfolder: folder, cacheKey: key), oldBytes);
     }
   });
 }

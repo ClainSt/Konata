@@ -83,44 +83,34 @@ final class FeatureTrackerSyncDependencies {
 }
 
 /// 追番同步模块宿主依赖注入入口；必须在根 `ProviderScope` 覆盖。
-final featureTrackerSyncDependenciesProvider =
-    Provider<FeatureTrackerSyncDependencies>((ref) {
-      throw UnimplementedError(
-        '必须在宿主根 ProviderScope 覆盖 featureTrackerSyncDependenciesProvider',
-      );
-    });
+final featureTrackerSyncDependenciesProvider = Provider<FeatureTrackerSyncDependencies>((ref) {
+  throw UnimplementedError('必须在宿主根 ProviderScope 覆盖 featureTrackerSyncDependenciesProvider');
+});
 
 /// 供模块静态清单使用的 Bangumi 延迟代理提供者单例。
-final DelegatingBangumiTrackerProvider manifestBangumiTrackerProvider =
-    DelegatingBangumiTrackerProvider();
+final DelegatingBangumiTrackerProvider manifestBangumiTrackerProvider = DelegatingBangumiTrackerProvider();
 
 /// 开发验收使用的本机应用凭据，与用户授权令牌分开保存。
-final _localBangumiOAuthProvider =
-    Provider<
-      ({BangumiOAuthClient client, Future<String> Function() loadSecret})?
-    >((ref) {
-      final deps = ref.watch(featureTrackerSyncDependenciesProvider);
-      final clientId = deps.localBangumiOAuthClientId?.trim();
-      if (clientId == null || clientId.isEmpty) return null;
-      if (deps.bangumiOAuthClient != null ||
-          deps.loadBangumiClientSecret != null) {
-        throw ArgumentError('不得混用开发验收与独立网页授权配置');
-      }
-      final transport = http.Client();
-      ref.onDispose(transport.close);
-      return (
-        client: BangumiOAuthClient(
-          clientId: clientId,
-          redirectUri: Uri.parse('http://127.0.0.1:18765/bangumi/callback'),
-          httpClient: transport,
-        ),
-        loadSecret: () async =>
-            await deps.secureStorage.read(
-              BangumiSyncConfigStore.localOAuthSecretKey(clientId),
-            ) ??
-            '',
-      );
-    });
+final _localBangumiOAuthProvider = Provider<({BangumiOAuthClient client, Future<String> Function() loadSecret})?>((
+  ref,
+) {
+  final deps = ref.watch(featureTrackerSyncDependenciesProvider);
+  final clientId = deps.localBangumiOAuthClientId?.trim();
+  if (clientId == null || clientId.isEmpty) return null;
+  if (deps.bangumiOAuthClient != null || deps.loadBangumiClientSecret != null) {
+    throw ArgumentError('不得混用开发验收与独立网页授权配置');
+  }
+  final transport = http.Client();
+  ref.onDispose(transport.close);
+  return (
+    client: BangumiOAuthClient(
+      clientId: clientId,
+      redirectUri: Uri.parse('http://127.0.0.1:18765/bangumi/callback'),
+      httpClient: transport,
+    ),
+    loadSecret: () async => await deps.secureStorage.read(BangumiSyncConfigStore.localOAuthSecretKey(clientId)) ?? '',
+  );
+});
 
 /// Bangumi 配置与 PAT 安全仓库提供者。
 final bangumiSyncConfigStoreProvider = Provider<BangumiSyncConfigStore>((ref) {
@@ -128,9 +118,7 @@ final bangumiSyncConfigStoreProvider = Provider<BangumiSyncConfigStore>((ref) {
   final local = ref.watch(_localBangumiOAuthProvider);
   final oauth = deps.bangumiOAuthClient ?? local?.client;
   return BangumiSyncConfigStore(
-    localOAuthClientId: local == null
-        ? null
-        : deps.localBangumiOAuthClientId!.trim(),
+    localOAuthClientId: local == null ? null : deps.localBangumiOAuthClientId!.trim(),
     scopedPrefs: deps.scopedPrefs,
     secureStorage: deps.secureStorage,
     syncMetaDao: deps.databases.userState.syncMeta,
@@ -161,10 +149,7 @@ final bangumiSyncClientProvider = Provider<BangumiSyncClient>((ref) {
 final bangumiTrackerProvider = Provider<BangumiTrackerProvider>((ref) {
   final configStore = ref.watch(bangumiSyncConfigStoreProvider);
   final client = ref.watch(bangumiSyncClientProvider);
-  final provider = BangumiTrackerProvider(
-    configStore: configStore,
-    client: client,
-  );
+  final provider = BangumiTrackerProvider(configStore: configStore, client: client);
   manifestBangumiTrackerProvider.bind(provider);
   ref.onDispose(() => manifestBangumiTrackerProvider.unbind(provider));
   return provider;
@@ -190,11 +175,7 @@ final trackerSyncCoordinatorProvider = Provider<TrackerSyncCoordinator>((ref) {
     authorizationFlow:
         deps.bangumiAuthorizationFlowOverride ??
         (oauth != null && loadSecret != null
-            ? BangumiBrowserAuthorization(
-                client: oauth,
-                urlOpener: deps.urlOpener,
-                loadClientSecret: loadSecret,
-              )
+            ? BangumiBrowserAuthorization(client: oauth, urlOpener: deps.urlOpener, loadClientSecret: loadSecret)
             : null),
     additionalProviders: deps.additionalProviders,
     subjectResolver: deps.subjectResolver,

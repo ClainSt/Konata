@@ -17,8 +17,7 @@ class KonataDraggableScrollbar extends StatefulWidget {
   });
 
   /// 接收已绑定的 [ScrollController] 并构建内部可滚动视图。
-  final Widget Function(BuildContext context, ScrollController controller)
-  builder;
+  final Widget Function(BuildContext context, ScrollController controller) builder;
 
   /// 可选外部传入的控制器；未传入时由组件内部创建并自动销毁。
   final ScrollController? controller;
@@ -39,15 +38,13 @@ class KonataDraggableScrollbar extends StatefulWidget {
   final double? balancedHorizontalInset;
 
   @override
-  State<KonataDraggableScrollbar> createState() =>
-      _KonataDraggableScrollbarState();
+  State<KonataDraggableScrollbar> createState() => _KonataDraggableScrollbarState();
 }
 
 class _KonataDraggableScrollbarState extends State<KonataDraggableScrollbar> {
   ScrollController? _ownedController;
 
-  ScrollController get _effectiveController =>
-      widget.controller ?? (_ownedController ??= ScrollController());
+  ScrollController get _effectiveController => widget.controller ?? (_ownedController ??= ScrollController());
 
   @override
   void initState() {
@@ -79,10 +76,7 @@ class _KonataDraggableScrollbarState extends State<KonataDraggableScrollbar> {
   Widget build(BuildContext context) {
     final controller = _effectiveController;
     final inner = widget.padding != null
-        ? Padding(
-            padding: widget.padding!,
-            child: widget.builder(context, controller),
-          )
+        ? Padding(padding: widget.padding!, child: widget.builder(context, controller))
         : widget.builder(context, controller);
 
     final media = MediaQuery.of(context);
@@ -95,9 +89,7 @@ class _KonataDraggableScrollbarState extends State<KonataDraggableScrollbar> {
         (theme.crossAxisMargin ?? 0.0) +
         trackPadding.right;
     final balanced = widget.balancedHorizontalInset;
-    final inset = balanced == null
-        ? gutter
-        : (balanced > gutter ? balanced : gutter);
+    final inset = balanced == null ? gutter : (balanced > gutter ? balanced : gutter);
     Widget bar = Scrollbar(
       controller: controller,
       thumbVisibility: widget.thumbVisibility,
@@ -105,9 +97,7 @@ class _KonataDraggableScrollbarState extends State<KonataDraggableScrollbar> {
       interactive: true,
       scrollbarOrientation: ScrollbarOrientation.right,
       child: Padding(
-        padding: balanced == null
-            ? EdgeInsets.only(right: gutter)
-            : EdgeInsets.symmetric(horizontal: inset),
+        padding: balanced == null ? EdgeInsets.only(right: gutter) : EdgeInsets.symmetric(horizontal: inset),
         child: MediaQuery(data: media, child: inner),
       ),
     );

@@ -9,21 +9,13 @@ import 'title_normalizer_tables.dart';
 class TitleNormalizer {
   const TitleNormalizer._();
 
-  static final Map<int, int> _tradToSimp = Map<int, int>.unmodifiable(
-    _buildTradToSimpMap(),
-  );
+  static final Map<int, int> _tradToSimp = Map<int, int>.unmodifiable(_buildTradToSimpMap());
 
   static Map<int, int> _buildTradToSimpMap() {
-    final tradRunes = TitleNormalizerTables.traditionalChars.runes.toList(
-      growable: false,
-    );
-    final simpRunes = TitleNormalizerTables.simplifiedChars.runes.toList(
-      growable: false,
-    );
+    final tradRunes = TitleNormalizerTables.traditionalChars.runes.toList(growable: false);
+    final simpRunes = TitleNormalizerTables.simplifiedChars.runes.toList(growable: false);
     assert(tradRunes.length == simpRunes.length);
-    return <int, int>{
-      for (var i = 0; i < tradRunes.length; i++) tradRunes[i]: simpRunes[i],
-    };
+    return <int, int>{for (var i = 0; i < tradRunes.length; i++) tradRunes[i]: simpRunes[i]};
   }
 
   /// 将高频繁体汉字转换为对应简体汉字，同时完整保留 ASCII 字母大小写、
@@ -48,8 +40,7 @@ class TitleNormalizer {
   /// 日语片假名（含半角片假名及长音符）以及繁体中文统一折叠为规范小写比较形式，
   /// 适用于跨文字体系的模糊及精确片名比对。
   /// 屏蔽全半角与平片假名写法差异。
-  static String fold(String input) =>
-      _foldRunes(input.runes.toList(growable: false));
+  static String fold(String input) => _foldRunes(input.runes.toList(growable: false));
 
   /// 大批量目录匹配使用的无中间码点数组快速折叠。
   static String foldForMatching(String input) {
@@ -160,9 +151,7 @@ class TitleNormalizer {
           buffer.write(voiced);
           i++;
         } else {
-          buffer.write(
-            TitleNormalizerTables.halfwidthBaseHiragana[rune - 0xFF66],
-          );
+          buffer.write(TitleNormalizerTables.halfwidthBaseHiragana[rune - 0xFF66]);
         }
         continue;
       }
@@ -177,8 +166,7 @@ class TitleNormalizer {
         buffer.writeCharCode(rune - 0x60);
       } else if (rune == 0x30FD || rune == 0x30FE) {
         buffer.writeCharCode(rune - 0x60);
-      } else if (rune >= 0x00C0 && rune <= 0x024F ||
-          (rune >= 0x0370 && rune <= 0x052F)) {
+      } else if (rune >= 0x00C0 && rune <= 0x024F || (rune >= 0x0370 && rune <= 0x052F)) {
         // 含拉丁扩展/希腊/西里尔大小写字符时交由标准小写转换确保等价。
         buffer.write(String.fromCharCode(rune).toLowerCase());
       } else {
@@ -240,9 +228,7 @@ class TitleNormalizer {
           buffer.write(voiced);
           i++;
         } else {
-          buffer.write(
-            TitleNormalizerTables.halfwidthBaseHiragana[rune - 0xFF66],
-          );
+          buffer.write(TitleNormalizerTables.halfwidthBaseHiragana[rune - 0xFF66]);
         }
         continue;
       }
@@ -260,11 +246,7 @@ class TitleNormalizer {
       }
     }
 
-    return buffer
-        .toString()
-        .toLowerCase()
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
+    return buffer.toString().toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
   static bool _isMultiplier(int rune) =>
@@ -279,23 +261,17 @@ class TitleNormalizer {
       if (base == 0xFF73) return 'ゔ'; // ｳﾞ
       if (base >= 0xFF76 && base <= 0xFF84) {
         // 清音假名 `ｶ-ｺ`、`ｻ-ｿ`、`ﾀ-ﾄ` 对应平假名码位加 1 转浊音。
-        final hira = TitleNormalizerTables.halfwidthBaseHiragana.codeUnitAt(
-          base - 0xFF66,
-        );
+        final hira = TitleNormalizerTables.halfwidthBaseHiragana.codeUnitAt(base - 0xFF66);
         return String.fromCharCode(hira + 1);
       }
       if (base >= 0xFF8A && base <= 0xFF8E) {
         // `ﾊ-ﾎ` 对应平假名码位加 1 转为 `ば-ぼ`。
-        final hira = TitleNormalizerTables.halfwidthBaseHiragana.codeUnitAt(
-          base - 0xFF66,
-        );
+        final hira = TitleNormalizerTables.halfwidthBaseHiragana.codeUnitAt(base - 0xFF66);
         return String.fromCharCode(hira + 1);
       }
     } else if (mark == 0xFF9F && base >= 0xFF8A && base <= 0xFF8E) {
       // 半角半浊音符号（`ﾟ`）使 `ﾊ-ﾎ` 码位加 2 转为 `ぱ-ぽ`。
-      final hira = TitleNormalizerTables.halfwidthBaseHiragana.codeUnitAt(
-        base - 0xFF66,
-      );
+      final hira = TitleNormalizerTables.halfwidthBaseHiragana.codeUnitAt(base - 0xFF66);
       return String.fromCharCode(hira + 2);
     }
     return null;
@@ -305,8 +281,7 @@ class TitleNormalizer {
 
   static bool containsKana(String input) => _kanaPattern.hasMatch(input);
 
-  static bool _isHiraganaCode(int rune) =>
-      rune >= 0x3041 && rune <= 0x309F || rune == 0x30FC;
+  static bool _isHiraganaCode(int rune) => rune >= 0x3041 && rune <= 0x309F || rune == 0x30FC;
 
   /// 将字符串 [input] 中的连续日语假名音译为 ASCII 罗马音，
   /// 同时保留拉丁字符并在文字切换边界自动补齐空格分词。
@@ -392,16 +367,10 @@ class TitleNormalizer {
     final out = StringBuffer(f[0]);
     for (var i = 1; i < f.length; i++) {
       final ch = f[i];
-      if (ch == 'a' ||
-          ch == 'e' ||
-          ch == 'i' ||
-          ch == 'o' ||
-          ch == 'u' ||
-          ch == 'y') {
+      if (ch == 'a' || ch == 'e' || ch == 'i' || ch == 'o' || ch == 'u' || ch == 'y') {
         continue;
       }
-      if (out.isNotEmpty &&
-          out.toString().codeUnitAt(out.length - 1) == ch.codeUnitAt(0)) {
+      if (out.isNotEmpty && out.toString().codeUnitAt(out.length - 1) == ch.codeUnitAt(0)) {
         continue;
       }
       out.write(ch);
@@ -436,9 +405,7 @@ class TitleNormalizer {
       if (st.length >= 3 && sw == st) return true;
       final minLen = ft.length < fw.length ? ft.length : fw.length;
       final maxLen = ft.length > fw.length ? ft.length : fw.length;
-      if (ft.length >= 5 &&
-          fw.length >= 4 &&
-          (ft.length - fw.length).abs() <= 3) {
+      if (ft.length >= 5 && fw.length >= 4 && (ft.length - fw.length).abs() <= 3) {
         final lcs = _longestCommonSubseqLen(ft, fw);
         final minRequired = minLen <= 4 ? minLen : minLen - 1;
         if (lcs >= minRequired && lcs * 100 >= maxLen * 65) {
@@ -449,11 +416,7 @@ class TitleNormalizer {
     return false;
   }
 
-  static double _bigramDice(
-    String a,
-    String b, {
-    bool allowSingleMatch = false,
-  }) {
+  static double _bigramDice(String a, String b, {bool allowSingleMatch = false}) {
     if (a.length < 2 || b.length < 2) return allowSingleMatch && a == b ? 1 : 0;
     if (a == b) return 1;
     final grams = <int, int>{};
@@ -477,22 +440,16 @@ class TitleNormalizer {
   static PreparedKanaTarget? prepareKanaTarget(String remoteRaw) {
     if (!containsKana(remoteRaw)) return null;
     final romaji = kanaToRomaji(remoteRaw, forMatching: true);
-    final romajiWords = RegExp(r'[a-z0-9]{3,}')
-        .allMatches(romaji.toLowerCase())
-        .map((m) => m.group(0)!)
-        .toList(growable: false);
+    final romajiWords = RegExp(
+      r'[a-z0-9]{3,}',
+    ).allMatches(romaji.toLowerCase()).map((m) => m.group(0)!).toList(growable: false);
     if (romajiWords.isEmpty) return null;
     final kanaLatin = romajiWords.join(' ');
     final romajiFolded = phoneticLatinFold(kanaLatin);
     if (romajiFolded.length < 6) return null;
     final romajiSkeleton = matchingPhoneticSkeleton(kanaLatin);
     final wordFolds = [
-      for (final w in romajiWords)
-        (
-          word: w,
-          folded: phoneticLatinFold(w),
-          skeleton: matchingPhoneticSkeleton(w),
-        ),
+      for (final w in romajiWords) (word: w, folded: phoneticLatinFold(w), skeleton: matchingPhoneticSkeleton(w)),
     ];
     return PreparedKanaTarget._(
       romajiWords: romajiWords,
@@ -505,26 +462,18 @@ class TitleNormalizer {
   /// 预编译纯拉丁本地提示的语音特征，供与多条远程假名别名快速比对。
   static PreparedLocalAscii? prepareLocalAscii(String localAscii) {
     if (RegExp(r'[\u3040-\u9fff]').hasMatch(localAscii)) return null;
-    final localTokens = RegExp(r'[a-z0-9]{3,}')
-        .allMatches(localAscii.toLowerCase())
-        .map((m) => m.group(0)!)
-        .toList(growable: false);
+    final localTokens = RegExp(
+      r'[a-z0-9]{3,}',
+    ).allMatches(localAscii.toLowerCase()).map((m) => m.group(0)!).toList(growable: false);
     if (localTokens.length < 2) return null;
     final localFolded = phoneticLatinFold(localAscii);
     if (localFolded.length < 6) return null;
     final localSkeleton = matchingPhoneticSkeleton(localAscii);
-    return PreparedLocalAscii._(
-      tokens: localTokens,
-      folded: localFolded,
-      skeleton: localSkeleton,
-    );
+    return PreparedLocalAscii._(tokens: localTokens, folded: localFolded, skeleton: localSkeleton);
   }
 
   /// 使用预编译特征计算拉丁提示与假名远程片名之间的跨语种语音相似度（`0..0.88`）。
-  static double romajiKanaSimilarityPrepared(
-    PreparedLocalAscii local,
-    PreparedKanaTarget target,
-  ) {
+  static double romajiKanaSimilarityPrepared(PreparedLocalAscii local, PreparedKanaTarget target) {
     final localTokens = local.tokens;
     var covered = 0;
     for (final token in localTokens) {
@@ -567,10 +516,7 @@ class TitleNormalizer {
     final foldDice = _bigramDice(local.folded, target.romajiFolded);
     final skelDice = _bigramDice(local.skeleton, target.romajiSkeleton);
     final alignment = localRatio * 0.6 + remoteRatio * 0.4;
-    var score =
-        0.48 +
-        0.24 * alignment +
-        0.22 * (skelDice > foldDice ? skelDice : foldDice);
+    var score = 0.48 + 0.24 * alignment + 0.22 * (skelDice > foldDice ? skelDice : foldDice);
     // 当远程片名包含本地未覆盖的显著假名副标题词时按未覆盖数衰减，避免同系列兄弟作（如两部特别篇）
     // 仅凭共享主标题假名互相抵消分差；若已覆盖 >= 4 个拉丁词且覆盖 >= 65% 假名音长（仅余 1 处
     // 外来语片假名拼写差异如 `ツインエンジェル`），则免除单段惩罚；假名全覆盖且覆盖度高时给予微增。
@@ -580,15 +526,10 @@ class TitleNormalizer {
         remoteCovered >= 2 &&
         totalKanaChars > 0 &&
         coveredKanaChars * 100 >= totalKanaChars * 65;
-    if (uncoveredDistinctiveRemote > 0 &&
-        remoteRatio < 0.70 &&
-        !dominantKanaCoverage) {
+    if (uncoveredDistinctiveRemote > 0 && remoteRatio < 0.70 && !dominantKanaCoverage) {
       score -= 0.14 * uncoveredDistinctiveRemote;
       if (score < 0) score = 0;
-    } else if (uncoveredDistinctiveRemote == 0 &&
-        remoteRatio >= 0.90 &&
-        localRatio >= 0.45 &&
-        covered >= 4) {
+    } else if (uncoveredDistinctiveRemote == 0 && remoteRatio >= 0.90 && localRatio >= 0.45 && covered >= 4) {
       score += 0.11;
     }
     return score > 0.88 ? 0.88 : score;
@@ -596,10 +537,7 @@ class TitleNormalizer {
 
   /// 估算纯 ASCII/罗马音本地片名与含日语假名远程片名之间的跨语种语音相似度
   /// （取值区间 `0..0.88`）。
-  static double matchingRomajiKanaSimilarity(
-    String localAscii,
-    String remoteRaw,
-  ) {
+  static double matchingRomajiKanaSimilarity(String localAscii, String remoteRaw) {
     final target = prepareKanaTarget(remoteRaw);
     if (target == null) return 0;
     final local = prepareLocalAscii(localAscii);
@@ -627,20 +565,8 @@ class TitleNormalizer {
   /// 罗马数字与阿拉伯数字互转（针对结尾季/部标记如 `II` <-> `2`）。
   static String? romanArabicVariant(String title) {
     final trimmed = title.trim();
-    const romanToArabic = {
-      'II': '2',
-      'III': '3',
-      'IV': '4',
-      'V': '5',
-      'VI': '6',
-    };
-    const arabicToRoman = {
-      '2': 'II',
-      '3': 'III',
-      '4': 'IV',
-      '5': 'V',
-      '6': 'VI',
-    };
+    const romanToArabic = {'II': '2', 'III': '3', 'IV': '4', 'V': '5', 'VI': '6'};
+    const arabicToRoman = {'2': 'II', '3': 'III', '4': 'IV', '5': 'V', '6': 'VI'};
     for (final entry in romanToArabic.entries) {
       final m = RegExp('^(.*\\s)${entry.key}\$').firstMatch(trimmed);
       if (m != null) return '${m.group(1)}${entry.value}';
@@ -670,10 +596,7 @@ class TitleNormalizer {
     final dashMatch = RegExp(r'^(.+?)\s*[-–—:：/]\s*(.+)$').firstMatch(rawTitle);
     if (dashMatch != null) {
       final left = dashMatch.group(1)!.trim();
-      final right = dashMatch
-          .group(2)!
-          .replaceAll(RegExp(r'[-–—]+$'), '')
-          .trim();
+      final right = dashMatch.group(2)!.replaceAll(RegExp(r'[-–—]+$'), '').trim();
       addQuery(left);
       if (right.length >= 3) addQuery(right);
     }
@@ -689,9 +612,7 @@ class TitleNormalizer {
     }
 
     // 中日混排拆分独立拉丁/CJK主词块
-    final cjkOnly = rawTitle
-        .replaceAll(RegExp(r'[A-Za-z0-9\-_:.,!?()\[\]]+'), ' ')
-        .trim();
+    final cjkOnly = rawTitle.replaceAll(RegExp(r'[A-Za-z0-9\-_:.,!?()\[\]]+'), ' ').trim();
     if (cjkOnly.length >= 2) addQuery(cjkOnly);
 
     return queries;
@@ -709,20 +630,12 @@ class TitleNormalizer {
 
   /// 计算两侧标题在假名转罗马音与音近折叠后的相似度（`0.0 ~ 1.0`）。
   static double romajiKanaSimilarity(String a, String b) {
-    final leftRomaji = phoneticLatinFold(
-      containsKana(a) ? kanaToRomaji(a) : fold(a),
-    );
-    final rightRomaji = phoneticLatinFold(
-      containsKana(b) ? kanaToRomaji(b) : fold(b),
-    );
+    final leftRomaji = phoneticLatinFold(containsKana(a) ? kanaToRomaji(a) : fold(a));
+    final rightRomaji = phoneticLatinFold(containsKana(b) ? kanaToRomaji(b) : fold(b));
     if (leftRomaji.isEmpty || rightRomaji.isEmpty) return 0.0;
     if (leftRomaji == rightRomaji) return 1.0;
 
-    final rawDice = _bigramDice(
-      leftRomaji,
-      rightRomaji,
-      allowSingleMatch: true,
-    );
+    final rawDice = _bigramDice(leftRomaji, rightRomaji, allowSingleMatch: true);
     final leftSk = phoneticSkeleton(a);
     final rightSk = phoneticSkeleton(b);
     final skDice = _bigramDice(leftSk, rightSk, allowSingleMatch: true);
@@ -731,12 +644,8 @@ class TitleNormalizer {
 
   /// 检验 [query] 中各独立音译词条是否被 [candidate] 覆盖。
   static bool phoneticTokenCovered(String query, String candidate) {
-    final qRomaji = phoneticLatinFold(
-      containsKana(query) ? kanaToRomaji(query) : fold(query),
-    );
-    final cRomaji = phoneticLatinFold(
-      containsKana(candidate) ? kanaToRomaji(candidate) : fold(candidate),
-    );
+    final qRomaji = phoneticLatinFold(containsKana(query) ? kanaToRomaji(query) : fold(query));
+    final cRomaji = phoneticLatinFold(containsKana(candidate) ? kanaToRomaji(candidate) : fold(candidate));
     if (qRomaji.length < 3 || cRomaji.length < 3) return false;
     return cRomaji.contains(qRomaji) || qRomaji.contains(cRomaji);
   }
@@ -777,11 +686,7 @@ class PreparedKanaTarget {
 
 /// 预编译的本地纯拉丁标题语音特征（供与多条假名别名比对复用）。
 class PreparedLocalAscii {
-  const PreparedLocalAscii._({
-    required this.tokens,
-    required this.folded,
-    required this.skeleton,
-  });
+  const PreparedLocalAscii._({required this.tokens, required this.folded, required this.skeleton});
 
   final List<String> tokens;
   final String folded;

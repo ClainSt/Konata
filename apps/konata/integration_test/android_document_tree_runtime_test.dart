@@ -47,10 +47,7 @@ void main() {
     Future<void> release() async {
       final uri = ownedTree;
       if (uri == null) return;
-      await AndroidSAFHandle(
-        accessMode: AndroidSAFAccessMode.readOnly,
-        uri: uri,
-      ).releaseGrant();
+      await AndroidSAFHandle(accessMode: AndroidSAFAccessMode.readOnly, uri: uri).releaseGrant();
       ownedTree = null;
     }
 
@@ -70,11 +67,7 @@ void main() {
       expect(rows.single.size, length);
       expect(rows.single.isDirectory, isFalse);
       expect(await gateway.probeFileLength(file), length);
-      final stream = await gateway.openByteRange(
-        file,
-        start: 100,
-        endInclusive: 800000,
-      );
+      final stream = await gateway.openByteRange(file, start: 100, endInclusive: 800000);
       verifyBytes(await stream.expand((chunk) => chunk).toList(), 100, 799901);
     }
 
@@ -94,10 +87,7 @@ void main() {
       iterator = null;
       await expectLater(gateway.listDirectory(''), throwsA(denied));
       await expectLater(gateway.probeFileLength(file), throwsA(denied));
-      await expectLater(
-        AndroidDocumentTreeGateway.open(tree),
-        throwsA(denied),
-      );
+      await expectLater(AndroidDocumentTreeGateway.open(tree), throwsA(denied));
       expect(await gateway.testConnection(), '目录授权已失效，请重新选择本地目录');
       await gateway.close();
       await gateway.close();
@@ -107,18 +97,12 @@ void main() {
       await gateway.close();
       gateway = null;
       await release();
-      await expectLater(
-        AndroidDocumentTreeGateway.open(tree),
-        throwsA(denied),
-      );
+      await expectLater(AndroidDocumentTreeGateway.open(tree), throwsA(denied));
       expect(tester.takeException(), isNull);
       final view = binding.platformDispatcher.views.first;
       final evidence = {
         'fixture': folder,
-        'platform':
-            view.physicalSize.shortestSide / view.devicePixelRatio >= 600
-            ? 'androidTablet'
-            : 'androidPhone',
+        'platform': view.physicalSize.shortestSide / view.devicePixelRatio >= 600 ? 'androidTablet' : 'androidPhone',
         'realPersistedGrant': true,
         'crossChunkRead': true,
         'activeFileRevocation': true,

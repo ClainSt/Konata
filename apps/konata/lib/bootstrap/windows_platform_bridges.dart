@@ -20,8 +20,7 @@ import 'windows_window_host.dart';
 /// 仅由 `bootstrap/windows_app.dart` 装配注入，物理隔离于 Android 裁剪入口之外。
 final class WindowsD3d11VideoBridge implements KonataVideoTextureBridge {
   /// 构造桌面视频渲染通道桥接器。
-  WindowsD3d11VideoBridge({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel(channelName) {
+  WindowsD3d11VideoBridge({MethodChannel? channel}) : _channel = channel ?? const MethodChannel(channelName) {
     _channel.setMethodCallHandler(_handleNativeCall);
   }
 
@@ -33,8 +32,7 @@ final class WindowsD3d11VideoBridge implements KonataVideoTextureBridge {
       StreamController<NativeTextureChangedEvent>.broadcast();
 
   @override
-  Stream<NativeTextureChangedEvent> get textureChanges =>
-      _changesController.stream;
+  Stream<NativeTextureChangedEvent> get textureChanges => _changesController.stream;
 
   Future<Object?> _handleNativeCall(MethodCall call) async {
     if (call.method == 'onTextureChanged' && call.arguments is Map) {
@@ -70,14 +68,13 @@ final class WindowsD3d11VideoBridge implements KonataVideoTextureBridge {
       'texture_fallback' => 'd3d11_10bit',
       _ => renderBackend,
     };
-    final result = await _channel
-        .invokeMapMethod<String, Object?>('createSession', <String, Object?>{
-          'mpvHandle': mpvHandleAddress,
-          'width': width,
-          'height': height,
-          'preferSoftware': preferSoftware,
-          'renderBackend': nativeBackend,
-        });
+    final result = await _channel.invokeMapMethod<String, Object?>('createSession', <String, Object?>{
+      'mpvHandle': mpvHandleAddress,
+      'width': width,
+      'height': height,
+      'preferSoftware': preferSoftware,
+      'renderBackend': nativeBackend,
+    });
     if (result == null) {
       throw StateError('桌面视频纹理通道 createSession 返回空结果');
     }
@@ -85,9 +82,7 @@ final class WindowsD3d11VideoBridge implements KonataVideoTextureBridge {
       sessionId: (result['sessionId'] as num?)?.toInt() ?? 0,
       textureId: (result['textureId'] as num?)?.toInt() ?? -1,
       backend: result['backend']?.toString() ?? 'gpu_next',
-      surfaceFormat:
-          result['surfaceFormat']?.toString() ??
-          'DXGI_FORMAT_R10G10B10A2_UNORM',
+      surfaceFormat: result['surfaceFormat']?.toString() ?? 'DXGI_FORMAT_R10G10B10A2_UNORM',
       colorBitDepth: (result['colorBitDepth'] as num?)?.toInt() ?? 10,
       underlaySwapChainActive: result['dcompActive'] == true,
       nativeWindowHandle: (result['nativeWindowHandle'] as num?)?.toInt() ?? 0,
@@ -96,11 +91,7 @@ final class WindowsD3d11VideoBridge implements KonataVideoTextureBridge {
   }
 
   @override
-  Future<void> resize({
-    required int sessionId,
-    required int width,
-    required int height,
-  }) async {
+  Future<void> resize({required int sessionId, required int width, required int height}) async {
     if (sessionId <= 0 || width <= 0 || height <= 0) return;
     await _channel.invokeMethod<void>('resize', <String, Object?>{
       'sessionId': sessionId,
@@ -131,17 +122,9 @@ final class WindowsD3d11VideoBridge implements KonataVideoTextureBridge {
         'visible': visible,
       });
     } on MissingPluginException catch (error) {
-      developer.log(
-        '跳过桌面视口同步',
-        name: 'konata.windows_video_bridge',
-        error: error,
-      );
+      developer.log('跳过桌面视口同步', name: 'konata.windows_video_bridge', error: error);
     } on PlatformException catch (error) {
-      developer.log(
-        '跳过瞬态桌面视口异常',
-        name: 'konata.windows_video_bridge',
-        error: error,
-      );
+      developer.log('跳过瞬态桌面视口异常', name: 'konata.windows_video_bridge', error: error);
     }
   }
 
@@ -149,10 +132,9 @@ final class WindowsD3d11VideoBridge implements KonataVideoTextureBridge {
   Future<NativeSessionMetrics?> getSessionMetrics(int sessionId) async {
     if (sessionId <= 0) return null;
     try {
-      final result = await _channel.invokeMapMethod<String, Object?>(
-        'getSessionMetrics',
-        <String, Object?>{'sessionId': sessionId},
-      );
+      final result = await _channel.invokeMapMethod<String, Object?>('getSessionMetrics', <String, Object?>{
+        'sessionId': sessionId,
+      });
       if (result == null) return null;
       return NativeSessionMetrics(
         renderedFrames: (result['renderedFrames'] as num?)?.toInt() ?? 0,
@@ -172,16 +154,13 @@ final class WindowsD3d11VideoBridge implements KonataVideoTextureBridge {
   }
 
   @override
-  Future<bool> setHdrFboEnabled({
-    required int sessionId,
-    required bool enabled,
-  }) async {
+  Future<bool> setHdrFboEnabled({required int sessionId, required bool enabled}) async {
     if (sessionId <= 0) return false;
     try {
-      final applied = await _channel.invokeMethod<bool>(
-        'setHdrFboEnabled',
-        <String, Object?>{'sessionId': sessionId, 'enabled': enabled},
-      );
+      final applied = await _channel.invokeMethod<bool>('setHdrFboEnabled', <String, Object?>{
+        'sessionId': sessionId,
+        'enabled': enabled,
+      });
       return applied == true;
     } on MissingPluginException {
       return false;
@@ -194,9 +173,7 @@ final class WindowsD3d11VideoBridge implements KonataVideoTextureBridge {
   Future<void> disposeSession(int sessionId) async {
     if (sessionId <= 0) return;
     try {
-      await _channel.invokeMethod<void>('disposeSession', <String, Object?>{
-        'sessionId': sessionId,
-      });
+      await _channel.invokeMethod<void>('disposeSession', <String, Object?>{'sessionId': sessionId});
     } on MissingPluginException {
       // 无原生桌面上下文时忽略会话释放。
     } on PlatformException catch (error) {
@@ -208,16 +185,11 @@ final class WindowsD3d11VideoBridge implements KonataVideoTextureBridge {
   @override
   Future<({bool available, String adapterName})> getAdapterInfo() async {
     try {
-      final result = await _channel.invokeMapMethod<String, Object?>(
-        'getAdapterInfo',
-      );
+      final result = await _channel.invokeMapMethod<String, Object?>('getAdapterInfo');
       if (result == null) {
         return (available: false, adapterName: '');
       }
-      return (
-        available: result['available'] == true,
-        adapterName: result['adapterName']?.toString() ?? '',
-      );
+      return (available: result['available'] == true, adapterName: result['adapterName']?.toString() ?? '');
     } on MissingPluginException {
       return (available: false, adapterName: '');
     } on PlatformException {
@@ -243,43 +215,32 @@ typedef _DesktopNormalWindowSnapshot = ({
 
 /// Windows 桌面端窗口全屏、置顶与迷你窗口几何切换适配器（支持主窗口完整边界保存与恢复）。
 final class WindowsPlaybackWindowAdapter
-    implements
-        PlaybackHostWindowPort,
-        DesktopMiniDockPort,
-        DesktopAudioMiniWindowPort {
+    implements PlaybackHostWindowPort, DesktopMiniDockPort, DesktopAudioMiniWindowPort {
   /// 创建桌面窗口播控适配器。
-  WindowsPlaybackWindowAdapter({
-    WindowMaterialController? materialController,
-    wm.Window? Function()? windowLookup,
-  }) : _materialController = materialController ?? WindowMaterialController(),
-       _windowLookup = windowLookup ?? _lookupNativeWindow;
+  WindowsPlaybackWindowAdapter({WindowMaterialController? materialController, wm.Window? Function()? windowLookup})
+    : _materialController = materialController ?? WindowMaterialController(),
+      _windowLookup = windowLookup ?? _lookupNativeWindow;
 
   final WindowMaterialController _materialController;
   final wm.Window? Function() _windowLookup;
 
   static const _dockChannel = MethodChannel('konata/desktop_mini');
   DesktopMiniDockSide? _dockSide;
-  late final StreamController<String> _miniEvents =
-      StreamController<String>.broadcast(
-        onListen: () => _dockChannel.setMethodCallHandler((call) async {
-          if (_inMiniWindow &&
-              (call.method == 'moveEnded' || call.method == 'audioBlur')) {
-            _miniEvents.add(call.method);
-          }
-          return null;
-        }),
-        onCancel: () => _dockChannel.setMethodCallHandler(null),
-      );
+  late final StreamController<String> _miniEvents = StreamController<String>.broadcast(
+    onListen: () => _dockChannel.setMethodCallHandler((call) async {
+      if (_inMiniWindow && (call.method == 'moveEnded' || call.method == 'audioBlur')) {
+        _miniEvents.add(call.method);
+      }
+      return null;
+    }),
+    onCancel: () => _dockChannel.setMethodCallHandler(null),
+  );
 
   @override
-  Stream<void> get desktopMiniMoveEnded => _miniEvents.stream
-      .where((event) => event == 'moveEnded')
-      .map<void>((_) {});
+  Stream<void> get desktopMiniMoveEnded => _miniEvents.stream.where((event) => event == 'moveEnded').map<void>((_) {});
 
   @override
-  Stream<void> get desktopAudioMiniBlur => _miniEvents.stream
-      .where((event) => event == 'audioBlur')
-      .map<void>((_) {});
+  Stream<void> get desktopAudioMiniBlur => _miniEvents.stream.where((event) => event == 'audioBlur').map<void>((_) {});
 
   @override
   Future<DesktopMiniDockSide?> snapDesktopMiniWindow() async {
@@ -293,8 +254,7 @@ final class WindowsPlaybackWindowAdapter
     return _dockSide;
   }
 
-  Future<void> _fitMiniWindow() =>
-      _dockChannel.invokeMethod<void>('fit', _dockSide?.name ?? 'clamp');
+  Future<void> _fitMiniWindow() => _dockChannel.invokeMethod<void>('fit', _dockSide?.name ?? 'clamp');
   _DesktopNormalWindowSnapshot? _normalWindow;
   ui.Offset? _lastMiniWindowOrigin;
   bool _inMiniWindow = false;
@@ -307,10 +267,7 @@ final class WindowsPlaybackWindowAdapter
   /// 通过窗口管理库登记异形轮廓，防止隐藏标题栏逻辑将其当作主题区域清除。
   void _applyAudioShape(wm.Window win, ui.Size size) {
     final client = win.contentSize.toSize();
-    final scale = math.min(
-      1.0,
-      math.min(client.width / size.width, client.height / size.height),
-    );
+    final scale = math.min(1.0, math.min(client.width / size.width, client.height / size.height));
     if (!scale.isFinite || scale <= 0) throw StateError('音频小窗客户区尺寸无效');
     final w = size.width * scale;
     final h = size.height * scale;
@@ -318,24 +275,15 @@ final class WindowsPlaybackWindowAdapter
     final y = (client.height - h) / 2;
     final tucked = size.width < size.height;
     final r = math.min(w, h) / 2;
-    final leftRadius = tucked && _dockSide == DesktopMiniDockSide.left
-        ? 0.0
-        : r;
-    final rightRadius = tucked && _dockSide != DesktopMiniDockSide.left
-        ? 0.0
-        : r;
+    final leftRadius = tucked && _dockSide == DesktopMiniDockSide.left ? 0.0 : r;
+    final rightRadius = tucked && _dockSide != DesktopMiniDockSide.left ? 0.0 : r;
     final shape = native.WindowShape.create();
     if (shape == null) throw StateError('无法创建音频小窗轮廓');
     try {
       void arc(double cx, double cy, double radius, double begin) {
         for (var i = 0; i <= 16; i++) {
           final angle = begin + i * math.pi / 32;
-          if (!shape.addPoint(
-            native.Point(
-              x: cx + radius * math.cos(angle),
-              y: cy + radius * math.sin(angle),
-            ),
-          )) {
+          if (!shape.addPoint(native.Point(x: cx + radius * math.cos(angle), y: cy + radius * math.sin(angle)))) {
             throw StateError('无法登记音频小窗轮廓点');
           }
         }
@@ -407,20 +355,14 @@ final class WindowsPlaybackWindowAdapter
     return wm.WindowManager.instance.getCurrent();
   }
 
-  wm.Window _currentWindow() =>
-      _windowLookup() ?? (throw StateError('桌面窗口不可用'));
+  wm.Window _currentWindow() => _windowLookup() ?? (throw StateError('桌面窗口不可用'));
 
   Future<void> _ensureNativeControlsHidden() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) return;
     try {
       await Window.hideWindowControls();
     } catch (error, stack) {
-      developer.log(
-        '隐藏原生标题栏控制键失败',
-        name: 'konata.windows_playback_window',
-        error: error,
-        stackTrace: stack,
-      );
+      developer.log('隐藏原生标题栏控制键失败', name: 'konata.windows_playback_window', error: error, stackTrace: stack);
     }
   }
 
@@ -450,20 +392,14 @@ final class WindowsPlaybackWindowAdapter
   }
 
   @override
-  Future<void> setAlwaysOnTop(bool enable) async =>
-      _setConfirmedAlwaysOnTop(_currentWindow(), enable);
+  Future<void> setAlwaysOnTop(bool enable) async => _setConfirmedAlwaysOnTop(_currentWindow(), enable);
 
   @override
-  Future<void> enterDesktopMiniWindow({
-    required double width,
-    required double height,
-  }) => _enterDesktopMiniWindow(width: width, height: height);
+  Future<void> enterDesktopMiniWindow({required double width, required double height}) =>
+      _enterDesktopMiniWindow(width: width, height: height);
 
   @override
-  Future<void> enterDesktopAudioMiniWindow({
-    required double width,
-    required double height,
-  }) => _enterDesktopMiniWindow(
+  Future<void> enterDesktopAudioMiniWindow({required double width, required double height}) => _enterDesktopMiniWindow(
     width: width,
     height: height,
     // 音频组件为每边保留 8dp 窗口余量，只裁剪实际圆盘或胶囊。
@@ -490,12 +426,7 @@ final class WindowsPlaybackWindowAdapter
         win.setSize(wm.SizeToNative(targetSize).toNative(), false);
         // 保持小窗右边缘稳定，展开时避免向原有右侧继续增长。
         win.position = wm.OffsetToNative(
-          ui.Offset(
-            _dockSide == DesktopMiniDockSide.left
-                ? previous.left
-                : previous.right - width,
-            previous.top,
-          ),
+          ui.Offset(_dockSide == DesktopMiniDockSide.left ? previous.left : previous.right - width, previous.top),
         ).toNative();
         await _setAudioMiniRegion(audioContentSize);
         await _setVideoMiniAspect(audioContentSize == null);
@@ -542,8 +473,7 @@ final class WindowsPlaybackWindowAdapter
         alwaysOnTop: snapshot.alwaysOnTop,
       );
       final targetSize = ui.Size(width, height);
-      final minSize =
-          height < KonataPlaybackTokens.desktopAlwaysOnTopVideoMinSize.height
+      final minSize = height < KonataPlaybackTokens.desktopAlwaysOnTopVideoMinSize.height
           ? targetSize
           : (width - height).abs() <= 24.0
           ? KonataPlaybackTokens.desktopAlwaysOnTopAudioMinSize
@@ -554,12 +484,8 @@ final class WindowsPlaybackWindowAdapter
       final desiredOrigin =
           _lastMiniWindowOrigin ??
           ui.Offset(
-            (saved.right -
-                targetSize.width -
-                KonataPlaybackTokens.desktopAlwaysOnTopMiniEdgeOffset),
-            (saved.bottom -
-                targetSize.height -
-                KonataPlaybackTokens.desktopAlwaysOnTopMiniEdgeOffset),
+            (saved.right - targetSize.width - KonataPlaybackTokens.desktopAlwaysOnTopMiniEdgeOffset),
+            (saved.bottom - targetSize.height - KonataPlaybackTokens.desktopAlwaysOnTopMiniEdgeOffset),
           );
       win.position = wm.OffsetToNative(desiredOrigin).toNative();
       _setConfirmedAlwaysOnTop(win, true);
@@ -579,13 +505,11 @@ final class WindowsPlaybackWindowAdapter
     }
   }
 
-  Future<void> _setVideoMiniAspect(bool enabled) => _dockChannel
-      .invokeMethod<void>(enabled ? 'setVideoSurface' : 'clearVideoSurface');
+  Future<void> _setVideoMiniAspect(bool enabled) =>
+      _dockChannel.invokeMethod<void>(enabled ? 'setVideoSurface' : 'clearVideoSurface');
 
   /// 窗口属性和原生表面分别恢复，某一项失败不阻断其余清理。
-  Future<void> _runWindowRecovery(
-    List<Future<void> Function()> operations,
-  ) async {
+  Future<void> _runWindowRecovery(List<Future<void> Function()> operations) async {
     Object? firstError;
     StackTrace? firstStack;
     for (final operation in operations) {
@@ -594,12 +518,7 @@ final class WindowsPlaybackWindowAdapter
       } catch (error, stack) {
         firstError ??= error;
         firstStack ??= stack;
-        developer.log(
-          '桌面窗口恢复操作失败',
-          name: 'konata.windows_playback_window',
-          error: error,
-          stackTrace: stack,
-        );
+        developer.log('桌面窗口恢复操作失败', name: 'konata.windows_playback_window', error: error, stackTrace: stack);
       }
     }
     if (firstError != null) Error.throwWithStackTrace(firstError, firstStack!);
@@ -676,9 +595,7 @@ final class WindowsPlaybackWindowAdapter
 }
 
 /// 构造 Windows 桌面专属外部播放器 SQLite 持久化配置仓储（隔离于 Android 裁剪入口之外）。
-DesktopExternalPlayerStore createWindowsExternalPlayerStore(
-  KonataDatabaseBundle databases,
-) {
+DesktopExternalPlayerStore createWindowsExternalPlayerStore(KonataDatabaseBundle databases) {
   return SqliteDesktopExternalPlayerStore(databases.userState.engine);
 }
 
@@ -705,5 +622,4 @@ MpvPlatformProfileDelegate createWindowsMpvProfileDelegate() {
 }
 
 /// Windows 桌面专属传统代码页字幕字节解码回调（支持 Shift-JIS / GB18030 / Big5）。
-LegacyCodePageDecoder get windowsLegacyCodePageDecoder =>
-    WindowsCodePageDecoder.decode;
+LegacyCodePageDecoder get windowsLegacyCodePageDecoder => WindowsCodePageDecoder.decode;

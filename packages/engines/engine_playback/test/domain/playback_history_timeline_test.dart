@@ -5,12 +5,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:test/test.dart';
 
-PlaybackRecordEntity _record(
-  String id,
-  DateTime at,
-  int? number, {
-  String work = 'one',
-}) => PlaybackRecordEntity(
+PlaybackRecordEntity _record(String id, DateTime at, int? number, {String work = 'one'}) => PlaybackRecordEntity(
   id: id,
   workId: WorkId(work),
   episodeId: EpisodeId('ep-$id'),
@@ -27,11 +22,7 @@ void main() {
     final midnight = DateTime(2026, 1, 1);
     final input = [
       _record('a', midnight, 1),
-      _record(
-        'yesterday',
-        midnight.subtract(const Duration(milliseconds: 1)),
-        2,
-      ),
+      _record('yesterday', midnight.subtract(const Duration(milliseconds: 1)), 2),
       _record('b', midnight, 1),
       _record('c', midnight, null),
       _record('d', midnight, 2, work: 'two'),
@@ -41,34 +32,18 @@ void main() {
     expect(input.first.id, 'a');
     expect(days.map((day) => day.dateKey), ['2026-01-01', '2025-12-31']);
     expect(days.first.dayDate, midnight);
-    expect(days.first.works.map((w) => w.groupKey), [
-      '2026-01-01::one',
-      '2026-01-01::two',
-    ]);
-    expect(days.first.works.first.entries.map((e) => e.record.id), [
-      'e',
-      'b',
-      'a',
-      'c',
-    ]);
+    expect(days.first.works.map((w) => w.groupKey), ['2026-01-01::one', '2026-01-01::two']);
+    expect(days.first.works.first.entries.map((e) => e.record.id), ['e', 'b', 'a', 'c']);
     expect(days.last.works.single.latestRecord.id, 'yesterday');
     expect(days.first.works.clear, throwsUnsupportedError);
     expect(days.first.works.first.entries.clear, throwsUnsupportedError);
-    expect(
-      days.last.works.single.entries.single.localTime,
-      midnight.subtract(const Duration(milliseconds: 1)),
-    );
+    expect(days.last.works.single.entries.single.localTime, midnight.subtract(const Duration(milliseconds: 1)));
   });
 
   test('已按时间排序的五百条播放记录保留逐日、逐作品的顺序', () {
     final input = [
       for (var i = 0; i < 500; i++)
-        _record(
-          'item-$i',
-          DateTime(2026, 7, 10 - i ~/ 100, 12, 0, 100 - i % 100),
-          i,
-          work: 'w-${i % 4}',
-        ),
+        _record('item-$i', DateTime(2026, 7, 10 - i ~/ 100, 12, 0, 100 - i % 100), i, work: 'w-${i % 4}'),
     ];
     final samples = <int>[];
     for (var round = 0; round <= 5; round++) {

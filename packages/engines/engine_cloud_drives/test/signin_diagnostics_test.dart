@@ -10,11 +10,7 @@ void main() {
     (404, '{}', SourceAccessProblemKind.unknown),
     (200, '<html>fixture</html>', SourceAccessProblemKind.unknown),
     (503, '{}', SourceAccessProblemKind.network),
-    (
-      200,
-      '{"code":123,"msg":"fixture-secret"}',
-      SourceAccessProblemKind.authentication,
-    ),
+    (200, '{"code":123,"msg":"fixture-secret"}', SourceAccessProblemKind.authentication),
     (200, '{}', SourceAccessProblemKind.permission),
   ]) {
     test('授权失败分类不泄露响应正文：HTTP ${item.$1}', () async {
@@ -32,11 +28,7 @@ void main() {
         throwsA(
           isA<SourceAccessException>()
               .having((e) => e.kind, 'kind', item.$3)
-              .having(
-                (e) => e.message,
-                'safe message',
-                isNot(contains('fixture-secret')),
-              ),
+              .having((e) => e.message, 'safe message', isNot(contains('fixture-secret'))),
         ),
       );
       expect(calls, 1);
@@ -46,10 +38,8 @@ void main() {
     final signIn = LegacyGuangYaSignIn(
       clientId: 'fixture-app',
       deviceId: '0123456789abcdef0123456789abcdef',
-      request: (method, uri, headers, body) async => KonataHttpResponse.text(
-        '{"code":123,"msg":"private-fixture"}',
-        statusCode: 200,
-      ),
+      request: (method, uri, headers, body) async =>
+          KonataHttpResponse.text('{"code":123,"msg":"private-fixture"}', statusCode: 200),
     );
     await expectLater(
       signIn.sendSms('+15550101234'),
@@ -73,22 +63,15 @@ void main() {
       request: (method, uri, headers, body) async {
         calls++;
         if (uri.path == '/v1/shield/captcha/init') {
-          return KonataHttpResponse.text(
-            '{"captcha_token":"fixture-token","expires_in":60}',
-          );
+          return KonataHttpResponse.text('{"captcha_token":"fixture-token","expires_in":60}');
         }
         expect(headers['X-Captcha-Token'], 'fixture-token');
-        return KonataHttpResponse.text(
-          '{"code":0,"msg":"验证码发送成功","verification_id":"fixture-id"}',
-        );
+        return KonataHttpResponse.text('{"code":0,"msg":"验证码发送成功","verification_id":"fixture-id"}');
       },
     );
     await signIn.sendSms('+15550101234');
     expect(calls, 2);
-    await expectLater(
-      signIn.sendSms('+15550101234'),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(signIn.sendSms('+15550101234'), throwsA(isA<SourceAccessException>()));
     expect(calls, 2);
   });
 
@@ -103,14 +86,8 @@ void main() {
           return KonataHttpResponse.text('{"code":123,"message":"$msg"}');
         },
       );
-      await expectLater(
-        signIn.sendSms('+15550101234'),
-        throwsA(isA<RiskControlled>()),
-      );
-      await expectLater(
-        signIn.sendSms('+15550101234'),
-        throwsA(isA<RiskControlled>()),
-      );
+      await expectLater(signIn.sendSms('+15550101234'), throwsA(isA<RiskControlled>()));
+      await expectLater(signIn.sendSms('+15550101234'), throwsA(isA<RiskControlled>()));
       expect(calls, 1);
     }
   });
@@ -132,14 +109,8 @@ void main() {
           return KonataHttpResponse.text(body);
         },
       );
-      await expectLater(
-        signIn.sendSms('+15550101234'),
-        throwsA(isA<RiskControlled>()),
-      );
-      await expectLater(
-        signIn.sendSms('+15550101234'),
-        throwsA(isA<RiskControlled>()),
-      );
+      await expectLater(signIn.sendSms('+15550101234'), throwsA(isA<RiskControlled>()));
+      await expectLater(signIn.sendSms('+15550101234'), throwsA(isA<RiskControlled>()));
       expect(calls, 1);
     }
   });
@@ -162,10 +133,7 @@ void main() {
         signIn.sendSms('+15550101234'),
         throwsA(anyOf(isA<RiskControlled>(), isA<SourceRateLimitException>())),
       );
-      await expectLater(
-        signIn.sendSms('+15550101234'),
-        throwsA(isA<RiskControlled>()),
-      );
+      await expectLater(signIn.sendSms('+15550101234'), throwsA(isA<RiskControlled>()));
       expect(calls, 1);
     }
   });

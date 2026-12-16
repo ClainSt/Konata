@@ -13,11 +13,7 @@ http.Response _ok(Object body) => http.Response.bytes(
 
 BangumiService _create(MockClientHandler handle, {DateTime Function()? now}) {
   final client = KonataHttpClient(
-    config: const KonataNetworkConfig(
-      credential: 'fixture',
-      bangumiBackupApiBase: '',
-      tmdbBackupApiBase: '',
-    ),
+    config: const KonataNetworkConfig(credential: 'fixture', bangumiBackupApiBase: '', tmdbBackupApiBase: ''),
     scheduler: PriorityHttpScheduler(maxRetries: 0),
     httpClient: MockClient(handle),
   );
@@ -61,49 +57,25 @@ void main() {
         Future<String?> load(RequestPriority priority) async {
           switch (endpoint) {
             case '详情':
-              return (await service.getSubjectDetail(
-                23,
-                priority: priority,
-              ))?.name;
+              return (await service.getSubjectDetail(23, priority: priority))?.name;
             case '搜索':
-              return (await service.searchSubjects(
-                '动画',
-                priority: priority,
-              )).firstOrNull?.name;
+              return (await service.searchSubjects('动画', priority: priority)).firstOrNull?.name;
             case '分集':
-              return (await service.getSubjectEpisodes(
-                23,
-                priority: priority,
-              )).firstOrNull?.name;
+              return (await service.getSubjectEpisodes(23, priority: priority)).firstOrNull?.name;
             case '关联':
-              return (await service.getRelatedSubjects(
-                23,
-                priority: priority,
-              )).firstOrNull?.name;
+              return (await service.getRelatedSubjects(23, priority: priority)).firstOrNull?.name;
             default:
-              return (await service.getRelatedMusicTracks(
-                23,
-                priority: priority,
-              )).firstOrNull?.title;
+              return (await service.getRelatedMusicTracks(23, priority: priority)).firstOrNull?.title;
           }
         }
 
         expect(
-          await load(
-            initial.startsWith('后台')
-                ? RequestPriority.background
-                : RequestPriority.interactive,
-          ),
+          await load(initial.startsWith('后台') ? RequestPriority.background : RequestPriority.interactive),
           initial.endsWith('空结果') ? isNull : equals('v1'),
         );
         round = 2;
         seen.clear();
-        expect(
-          await Future.wait([
-            for (var i = 0; i < 6; i++) load(RequestPriority.interactive),
-          ]),
-          everyElement('v2'),
-        );
+        expect(await Future.wait([for (var i = 0; i < 6; i++) load(RequestPriority.interactive)]), everyElement('v2'));
         expect(seen, hasLength(endpoint == '曲目' ? 2 : 1));
         expect(await load(RequestPriority.background), 'v2');
         expect(seen, hasLength(endpoint == '曲目' ? 2 : 1));
@@ -119,18 +91,13 @@ void main() {
       return _ok({
         'total': 4,
         'data': [
-          for (var i = 1; i <= 4 && i <= take; i++)
-            {'id': 550 + i, 'ep': i, 'type': 0, 'sort': i, 'name': 'v$round'},
+          for (var i = 1; i <= 4 && i <= take; i++) {'id': 550 + i, 'ep': i, 'type': 0, 'sort': i, 'name': 'v$round'},
         ],
       });
     });
     expect(await service.getSubjectEpisodes(23), hasLength(4));
     round = 2;
-    final part = await service.getSubjectEpisodes(
-      23,
-      limit: 1,
-      priority: RequestPriority.interactive,
-    );
+    final part = await service.getSubjectEpisodes(23, limit: 1, priority: RequestPriority.interactive);
     expect(part.single.name, 'v2');
     final all = await service.getSubjectEpisodes(23);
     expect(all, hasLength(4));
@@ -141,9 +108,7 @@ void main() {
     var now = DateTime.utc(2026, 1, 1);
     var calls = 0;
     final service = _create(
-      (req) async => ++calls == 1
-          ? http.Response('', 404)
-          : _ok({'id': 23, 'type': 2, 'name': '补齐$calls'}),
+      (req) async => ++calls == 1 ? http.Response('', 404) : _ok({'id': 23, 'type': 2, 'name': '补齐$calls'}),
       now: () => now,
     );
     expect(await service.getSubjectDetail(23), isNull);
@@ -167,8 +132,7 @@ void main() {
       return _ok({
         'total': 3,
         'data': [
-          for (var i = 1; i <= limit && i <= 3; i++)
-            {'id': i, 'type': 0, 'sort': i},
+          for (var i = 1; i <= limit && i <= 3; i++) {'id': i, 'type': 0, 'sort': i},
         ],
       });
     }, now: () => now);

@@ -23,8 +23,7 @@ class KonataDesktopNavigation extends StatefulWidget {
   final ValueChanged<int> onSelectedIndexChanged;
 
   @override
-  State<KonataDesktopNavigation> createState() =>
-      _KonataDesktopNavigationState();
+  State<KonataDesktopNavigation> createState() => _KonataDesktopNavigationState();
 }
 
 class _KonataDesktopNavigationState extends State<KonataDesktopNavigation> {
@@ -35,14 +34,7 @@ class _KonataDesktopNavigationState extends State<KonataDesktopNavigation> {
   static const _iconGap = 7.0;
   static const _horizontalPadding = 12.0;
 
-  ({
-    TextStyle style,
-    TextScaler scaler,
-    TextDirection direction,
-    Locale? locale,
-    List<String> labels,
-  })?
-  _measured;
+  ({TextStyle style, TextScaler scaler, TextDirection direction, Locale? locale, List<String> labels})? _measured;
   List<Rect> _bounds = const [];
 
   void _measure(BuildContext context, TextStyle reserveStyle) {
@@ -57,9 +49,7 @@ class _KonataDesktopNavigationState extends State<KonataDesktopNavigation> {
         previous.direction == direction &&
         previous.locale == locale &&
         previous.labels.length == labels.length &&
-        Iterable<int>.generate(
-          labels.length,
-        ).every((i) => previous.labels[i] == labels[i])) {
+        Iterable<int>.generate(labels.length).every((i) => previous.labels[i] == labels[i])) {
       return;
     }
 
@@ -75,26 +65,14 @@ class _KonataDesktopNavigationState extends State<KonataDesktopNavigation> {
             locale: locale,
             maxLines: 1,
           )..layout();
-          final width =
-              (painter.width +
-                      _horizontalPadding * 2 +
-                      _iconSize +
-                      _iconGap +
-                      3)
-                  .ceilToDouble();
+          final width = (painter.width + _horizontalPadding * 2 + _iconSize + _iconGap + 3).ceilToDouble();
           painter.dispose();
           final rect = Rect.fromLTWH(left, 0, width, _height);
           left += width + _gap;
           return rect;
         })(),
     ];
-    _measured = (
-      style: reserveStyle,
-      scaler: scaler,
-      direction: direction,
-      locale: locale,
-      labels: labels,
-    );
+    _measured = (style: reserveStyle, scaler: scaler, direction: direction, locale: locale, labels: labels);
   }
 
   @override
@@ -103,9 +81,9 @@ class _KonataDesktopNavigationState extends State<KonataDesktopNavigation> {
     final p = context.palette;
     final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final duration = reduced ? Duration.zero : KonataTheme.navSliderDuration;
-    final baseStyle = DefaultTextStyle.of(context).style.merge(
-      KonataTheme.textStyle(fontSize: KonataTheme.fontSizeBodyMd, weight: 700),
-    );
+    final baseStyle = DefaultTextStyle.of(
+      context,
+    ).style.merge(KonataTheme.textStyle(fontSize: KonataTheme.fontSizeBodyMd, weight: 700));
     _measure(context, baseStyle);
     final selected = widget.selectedIndex.clamp(0, widget.items.length - 1);
     final indicator = IgnorePointer(
@@ -129,8 +107,7 @@ class _KonataDesktopNavigationState extends State<KonataDesktopNavigation> {
               curve: Curves.easeOutQuart,
               tween: RectTween(end: _bounds[selected]),
               child: indicator,
-              builder: (context, rect, child) =>
-                  Positioned.fromRect(rect: rect!, child: child!),
+              builder: (context, rect, child) => Positioned.fromRect(rect: rect!, child: child!),
             ),
           for (var i = 0; i < widget.items.length; i++)
             Positioned.fromRect(
@@ -147,15 +124,9 @@ class _KonataDesktopNavigationState extends State<KonataDesktopNavigation> {
                   curve: Curves.easeOutQuart,
                   tween: Tween(end: selected == i ? 1 : 0),
                   builder: (context, weight, _) {
-                    final color = Color.lerp(
-                      p.textSecondary,
-                      p.textPrimary,
-                      weight,
-                    )!;
+                    final color = Color.lerp(p.textSecondary, p.textPrimary, weight)!;
                     return Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: _horizontalPadding,
-                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: _horizontalPadding),
                       child: Row(
                         children: [
                           Transform.scale(
@@ -164,9 +135,7 @@ class _KonataDesktopNavigationState extends State<KonataDesktopNavigation> {
                               id: widget.items[i].id,
                               fallback: widget.items[i].icon,
                               selected: selected == i,
-                              color: p.textPrimary.withValues(
-                                alpha: lerpDouble(.80, 1, weight)!,
-                              ),
+                              color: p.textPrimary.withValues(alpha: lerpDouble(.80, 1, weight)!),
                               size: _iconSize,
                             ),
                           ),
@@ -177,11 +146,7 @@ class _KonataDesktopNavigationState extends State<KonataDesktopNavigation> {
                               style: KonataTheme.textStyle(
                                 color: color,
                                 fontSize: KonataTheme.fontSizeBodyMd,
-                                weight: lerpDouble(
-                                  KonataTheme.weightRegularLabel,
-                                  KonataTheme.weightActive,
-                                  weight,
-                                )!,
+                                weight: lerpDouble(KonataTheme.weightRegularLabel, KonataTheme.weightActive, weight)!,
                               ),
                             ),
                           ),

@@ -36,15 +36,12 @@ void main() {
   tearDown(() => root.deleteSync(recursive: true));
 
   final forbidden = <String, String>{
-    '条件导入':
-        "import 'dart:async' if (dart.library.io) 'package:feature_b/feature_b.dart';",
-    '条件导出':
-        "export 'dart:async' if (dart.library.io) 'package:feature_b/feature_b.dart';",
+    '条件导入': "import 'dart:async' if (dart.library.io) 'package:feature_b/feature_b.dart';",
+    '条件导出': "export 'dart:async' if (dart.library.io) 'package:feature_b/feature_b.dart';",
     '跨包 part': "part '../../../../feature_b/lib/feature_b.dart';",
     '跨包 part of': "part of 'package:feature_b/feature_b.dart';",
     '同一行指令': "library probe; import 'package:feature_b/feature_b.dart';",
-    '条件引入框架':
-        "import 'dart:async' if (dart.library.io) 'package:flutter_riverpod/flutter_riverpod.dart';",
+    '条件引入框架': "import 'dart:async' if (dart.library.io) 'package:flutter_riverpod/flutter_riverpod.dart';",
     '转义 URI': r"import 'package:feature_\u0062/feature_b.dart';",
     '框架变体': "import 'package:hooks_riverpod/hooks_riverpod.dart';",
     '跨包内部路径': "import 'package:engine_a/src/private.dart';",
@@ -94,10 +91,7 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
   test('仅公共玻璃实现文件可直接引用底层背景滤镜', () async {
     const design = 'packages/foundation/konata_design_system';
     const app = 'apps/konata';
-    write(
-      'pubspec.yaml',
-      'name: guard_fixture\nworkspace:\n  - $design\n  - $app\n',
-    );
+    write('pubspec.yaml', 'name: guard_fixture\nworkspace:\n  - $design\n  - $app\n');
     write('$design/pubspec.yaml', 'name: konata_design_system\n');
     write('$app/pubspec.yaml', 'name: konata\n');
     write(
@@ -105,10 +99,7 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
       'Object build() => BackdropFilter.grouped(filter: filter);',
     );
     expect(await runArchitectureGuard(root), 0);
-    write(
-      '$design/lib/src/widgets/other.dart',
-      'Object build() => BackdropFilter.new;',
-    );
+    write('$design/lib/src/widgets/other.dart', 'Object build() => BackdropFilter.new;');
     expect(await runArchitectureGuard(root), 1);
     File('${root.path}/$design/lib/src/widgets/other.dart').deleteSync();
     write('$app/lib/main.dart', 'Object build() => BackdropFilter.new;');
@@ -135,10 +126,7 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
   });
 
   test('允许多条件分支与合法 UI 引用', () async {
-    write(
-      '$feature/pubspec.yaml',
-      'name: feature_a\ndependencies: {engine_a: any}\n',
-    );
+    write('$feature/pubspec.yaml', 'name: feature_a\ndependencies: {engine_a: any}\n');
     write(
       '$feature/lib/src/ui/entry.dart',
       "import 'package:engine_a/engine_a.dart' if (dart.library.io) '../stub.dart' if (dart.library.js_interop) '../web.dart'; import 'package:flutter_riverpod/flutter_riverpod.dart';",
@@ -154,71 +142,41 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
   });
 
   test('允许同包 part 与合法公开入口', () async {
-    write(
-      '$feature/pubspec.yaml',
-      'name: feature_a\ndependencies:\n  engine_a: any\n',
-    );
-    write(
-      domain,
-      "import 'package:engine_a/engine_a.dart'; part 'models.dart';",
-    );
-    write(
-      '$feature/lib/src/domain/models.dart',
-      "part of 'probe.dart'; class Model {}",
-    );
+    write('$feature/pubspec.yaml', 'name: feature_a\ndependencies:\n  engine_a: any\n');
+    write(domain, "import 'package:engine_a/engine_a.dart'; part 'models.dart';");
+    write('$feature/lib/src/domain/models.dart', "part of 'probe.dart'; class Model {}");
     expect(await runArchitectureGuard(root), 0);
   });
 
   test('拒绝声明层横向依赖，即使尚无导入', () async {
-    write(
-      '$feature/pubspec.yaml',
-      'name: feature_a\ndependencies: {feature_b: any}\n',
-    );
+    write('$feature/pubspec.yaml', 'name: feature_a\ndependencies: {feature_b: any}\n');
     expect(await runArchitectureGuard(root), 1);
   });
 
   test('拒绝纯 Dart 包声明 Flutter SDK', () async {
-    write(
-      '$engine/pubspec.yaml',
-      'name: engine_a\ndependencies:\n  flutter:\n    sdk: flutter\n',
-    );
+    write('$engine/pubspec.yaml', 'name: engine_a\ndependencies:\n  flutter:\n    sdk: flutter\n');
     expect(await runArchitectureGuard(root), 1);
   });
 
   test('禁止生产源码依赖仅在开发区声明的工作区包', () async {
-    write(
-      '$feature/pubspec.yaml',
-      'name: feature_a\ndev_dependencies: {engine_a: any}\n',
-    );
+    write('$feature/pubspec.yaml', 'name: feature_a\ndev_dependencies: {engine_a: any}\n');
     write(domain, "import 'package:engine_a/engine_a.dart';");
     expect(await runArchitectureGuard(root), 1);
   });
 
   test('允许测试使用合法分层的开发依赖', () async {
-    write(
-      '$feature/pubspec.yaml',
-      'name: feature_a\ndev_dependencies: {engine_a: any}\n',
-    );
-    write(
-      '$feature/test/probe_test.dart',
-      "import 'package:engine_a/engine_a.dart';",
-    );
+    write('$feature/pubspec.yaml', 'name: feature_a\ndev_dependencies: {engine_a: any}\n');
+    write('$feature/test/probe_test.dart', "import 'package:engine_a/engine_a.dart';");
     expect(await runArchitectureGuard(root), 0);
   });
 
   test('拒绝成员包覆盖声明中的非法横向依赖', () async {
-    write(
-      '$feature/pubspec.yaml',
-      'name: feature_a\ndependency_overrides: {feature_b: any}\n',
-    );
+    write('$feature/pubspec.yaml', 'name: feature_a\ndependency_overrides: {feature_b: any}\n');
     expect(await runArchitectureGuard(root), 1);
   });
 
   test('拒绝成员包覆盖声明中的纯 Dart 框架依赖', () async {
-    write(
-      '$engine/pubspec.yaml',
-      'name: engine_a\ndependency_overrides:\n  flutter:\n    sdk: flutter\n',
-    );
+    write('$engine/pubspec.yaml', 'name: engine_a\ndependency_overrides:\n  flutter:\n    sdk: flutter\n');
     expect(await runArchitectureGuard(root), 1);
   });
 
@@ -242,10 +200,7 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
   test('允许同包规范相对路径及命名 part', () async {
     write(domain, "library probe; import '../model.dart'; part 'models.dart';");
     write('$feature/lib/src/model.dart', 'class Model {}');
-    write(
-      '$feature/lib/src/domain/models.dart',
-      'part of probe; class Item {}',
-    );
+    write('$feature/lib/src/domain/models.dart', 'part of probe; class Item {}');
     expect(await runArchitectureGuard(root), 0);
   });
 
@@ -256,22 +211,11 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
     }
 
     void policy(Object allow, {String base = 'main'}) {
-      write(
-        '.git/konata-lane.json',
-        jsonEncode({'base': base, 'allow': allow}),
-      );
+      write('.git/konata-lane.json', jsonEncode({'base': base, 'allow': allow}));
     }
 
     void commit(String message) {
-      git([
-        '-c',
-        'user.name=Konata Fixture',
-        '-c',
-        'user.email=fixture@example.invalid',
-        'commit',
-        '-m',
-        message,
-      ]);
+      git(['-c', 'user.name=Konata Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', message]);
     }
 
     setUp(() {
@@ -337,32 +281,18 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
   });
 
   test('拒绝依赖覆盖中的代码生成器', () async {
-    write(
-      '$feature/pubspec.yaml',
-      'name: feature_a\ndependency_overrides: {build_runner: any}\n',
-    );
+    write('$feature/pubspec.yaml', 'name: feature_a\ndependency_overrides: {build_runner: any}\n');
     expect(await runArchitectureGuard(root), 1);
   });
 
   test('普通测试合并进程并去重父目录已覆盖的文件', () {
-    expect(
-      groupTestArguments({
-        'test/a',
-        'test/a/one_test.dart',
-        'test/two_test.dart',
-      }, wholePackage: false),
-      [
-        ['test/a', 'test/two_test.dart'],
-      ],
-    );
+    expect(groupTestArguments({'test/a', 'test/a/one_test.dart', 'test/two_test.dart'}, wholePackage: false), [
+      ['test/a', 'test/two_test.dart'],
+    ]);
   });
 
   test('全包测试不吞掉真实集成入口，也不混用运行模式', () {
-    final paths = {
-      'test/a_test.dart',
-      'integration_test/one_test.dart',
-      'integration_test/two_test.dart',
-    };
+    final paths = {'test/a_test.dart', 'integration_test/one_test.dart', 'integration_test/two_test.dart'};
     expect(groupTestArguments(paths, wholePackage: true), [
       <String>[],
       ['integration_test/one_test.dart'],
@@ -396,11 +326,7 @@ Object build() => KonataAdaptiveBackdropBlur(filter: filter, child: child);
       };
 
       Future<void> git(List<String> args) async {
-        final result = await Process.run(
-          'git',
-          args,
-          workingDirectory: '${root.path}/repo',
-        );
+        final result = await Process.run('git', args, workingDirectory: '${root.path}/repo');
         expect(result.exitCode, 0, reason: result.stderr.toString());
       }
 
@@ -416,11 +342,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 & (Join-Path $PSScriptRoot 'repo/scripts/android_saf_instrumented.ps1') -StageTag fixture @PSBoundParameters
 ''');
-        for (final name in [
-          'android_saf_instrumented.ps1',
-          'toolchain.ps1',
-          'android_prepared_input.ps1',
-        ]) {
+        for (final name in ['android_saf_instrumented.ps1', 'toolchain.ps1', 'android_prepared_input.ps1']) {
           final file = File('${source.path}/scripts/$name');
           write('repo/scripts/$name', file.readAsStringSync());
         }
@@ -447,15 +369,14 @@ $ErrorActionPreference = 'Stop'
         await git(['add', '.']);
       }
 
-      Future<ProcessResult> invoke({List<String> flags = const []}) =>
-          Process.run(
-            'pwsh',
-            ['-NoProfile', '-NonInteractive', '-File', '../$driver', ...flags],
-            environment: environment(),
-            workingDirectory: '${root.path}/repo',
-            stdoutEncoding: utf8,
-            stderrEncoding: utf8,
-          );
+      Future<ProcessResult> invoke({List<String> flags = const []}) => Process.run(
+        'pwsh',
+        ['-NoProfile', '-NonInteractive', '-File', '../$driver', ...flags],
+        environment: environment(),
+        workingDirectory: '${root.path}/repo',
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      );
 
       Future<void> receipt() async {
         write('receipt.ps1', r'''
@@ -474,11 +395,7 @@ $folder=Join-Path $PSScriptRoot 'KonataSAFAudit-00000000000000000000000000000001
           environment: environment(),
           workingDirectory: root.path,
         );
-        expect(
-          result.exitCode,
-          0,
-          reason: '${result.stdout}\n${result.stderr}',
-        );
+        expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
       }
 
       void expectRejected(ProcessResult result, String reason) {
@@ -523,10 +440,7 @@ $folder=Join-Path $PSScriptRoot 'KonataSAFAudit-00000000000000000000000000000001
       test('重新准备与旧准备包参数不能同时启用', () async {
         await prepare();
         expectRejected(await invoke(flags: ['-PrepareOnly']), '重新准备与复用不能同时启用');
-        expectRejected(
-          await invoke(flags: ['-DetailEntry', '-SettingsIme']),
-          '原生验收模式不能同时启用',
-        );
+        expectRejected(await invoke(flags: ['-DetailEntry', '-SettingsIme']), '原生验收模式不能同时启用');
       });
     });
   }
@@ -536,10 +450,7 @@ $folder=Join-Path $PSScriptRoot 'KonataSAFAudit-00000000000000000000000000000001
       final source = Directory.current;
 
       Future<ProcessResult> probe(String body) {
-        write(
-          'toolchain.ps1',
-          File('${source.path}/scripts/toolchain.ps1').readAsStringSync(),
-        );
+        write('toolchain.ps1', File('${source.path}/scripts/toolchain.ps1').readAsStringSync());
         for (final path in [
           'flutter sdk/bin/flutter.bat',
           'flutter sdk/bin/dart.bat',
@@ -594,11 +505,7 @@ $before = $env:PATH
 $null = Initialize-KonataToolchain -RepoRoot $repo -Flutter -Android -Java -BuildTools
 if ($env:PATH -ne $before) { throw '重复初始化改变 PATH' }
 ''');
-        expect(
-          result.exitCode,
-          0,
-          reason: '${result.stdout}\n${result.stderr}',
-        );
+        expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
       });
 
       test('显式无效路径拒绝且不留下部分环境', () async {
@@ -612,11 +519,7 @@ if (!$failed) { throw '错误 JDK 未拒绝' }
 $after = @($env:PATH, $env:FLUTTER_ROOT, $env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, $env:JAVA_HOME)
 if (@(Compare-Object $before $after -SyncWindow 0).Count) { throw '失败污染了环境' }
 ''');
-        expect(
-          result.exitCode,
-          0,
-          reason: '${result.stdout}\n${result.stderr}',
-        );
+        expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
       });
 
       test('仅 ADB 不解析无关 Flutter 或 JDK', () async {
@@ -630,11 +533,7 @@ try { $null = Initialize-KonataToolchain -RepoRoot $repo -Flutter }
 catch { $failed = $true }
 if (!$failed) { throw '重复 Flutter 配置未拒绝' }
 ''');
-        expect(
-          result.exitCode,
-          0,
-          reason: '${result.stdout}\n${result.stderr}',
-        );
+        expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
       });
 
       test('没有完整构建工具或空显式配置时拒绝回退', () async {
@@ -650,11 +549,7 @@ try { $null = Initialize-KonataToolchain -RepoRoot $repo -Flutter }
 catch { $failed = $true }
 if (!$failed) { throw '空 SDK 配置未拒绝' }
 ''');
-        expect(
-          result.exitCode,
-          0,
-          reason: '${result.stdout}\n${result.stderr}',
-        );
+        expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
       });
     });
   }
@@ -671,14 +566,8 @@ if (!$failed) { throw '空 SDK 配置未拒绝' }
       };
 
       Future<void> prepareDispatch() async {
-        write(
-          'scripts/verify_gate.ps1',
-          File('${sourceRoot.path}/scripts/verify_gate.ps1').readAsStringSync(),
-        );
-        write(
-          'scripts/toolchain.ps1',
-          File('${sourceRoot.path}/scripts/toolchain.ps1').readAsStringSync(),
-        );
+        write('scripts/verify_gate.ps1', File('${sourceRoot.path}/scripts/verify_gate.ps1').readAsStringSync());
+        write('scripts/toolchain.ps1', File('${sourceRoot.path}/scripts/toolchain.ps1').readAsStringSync());
         write('bin/flutter.bat', '@exit /b 93\n');
         write('bin/dart.bat', r'''
 @echo off
@@ -727,11 +616,7 @@ exit 0
         );
       }
 
-      Future<ProcessResult> dispatch(
-        String mode, {
-        bool workload = false,
-        String fail = '',
-      }) => Process.run(
+      Future<ProcessResult> dispatch(String mode, {bool workload = false, String fail = ''}) => Process.run(
         'pwsh',
         [
           '-NoProfile',
@@ -785,37 +670,20 @@ exit 0
           await prepareDispatch();
           final result = await dispatch(mode, workload: mode != 'Baseline');
           expect(result.exitCode, 0, reason: result.stderr.toString());
-          expect(calls(), [
-            'guard',
-            'analyze',
-            'comments',
-            'test',
-            'build',
-            'workload',
-          ]);
+          expect(calls(), ['guard', 'analyze', 'comments', 'test', 'build', 'workload']);
           if (mode == 'Baseline') {
-            expect(
-              File(
-                '${root.path}/.agent-work/benchmarks/baseline.md',
-              ).readAsStringSync(),
-              'fixture',
-            );
+            expect(File('${root.path}/.agent-work/benchmarks/baseline.md').readAsStringSync(), 'fixture');
           }
         });
       }
 
       test('硬件锁直接分发实际门禁且失败后释放锁', () async {
         final repo = Directory('${root.path}/isolated_仓库 [中文]')..createSync();
-        final init = await Process.run('git', [
-          'init',
-          '--quiet',
-        ], workingDirectory: repo.path);
+        final init = await Process.run('git', ['init', '--quiet'], workingDirectory: repo.path);
         expect(init.exitCode, 0);
         write(
           'isolated_仓库 [中文]/scripts/lane_manager.ps1',
-          File(
-            '${sourceRoot.path}/scripts/lane_manager.ps1',
-          ).readAsStringSync(),
+          File('${sourceRoot.path}/scripts/lane_manager.ps1').readAsStringSync(),
         );
         write('bin/flutter.cmd', '@exit /b 93\n');
         write('isolated_仓库 [中文]/scripts/verify_gate.ps1', r'''
@@ -851,10 +719,7 @@ try {
           workingDirectory: repo.path,
         );
         expect(result.exitCode, 23, reason: result.stderr.toString());
-        expect(
-          File('${root.path}/lock-observed.txt').readAsStringSync(),
-          'Module/fixture',
-        );
+        expect(File('${root.path}/lock-observed.txt').readAsStringSync(), 'Module/fixture');
         final release = await Process.run('pwsh', [
           '-NoProfile',
           '-NonInteractive',
@@ -870,10 +735,7 @@ try {
     test('桌面负载使用指定 Flutter，保留五轮证据及失败阻断', () async {
       final source = Directory.current;
       for (final script in ['toolchain.ps1', 'workload_hook.ps1']) {
-        write(
-          'scripts/$script',
-          File('${source.path}/scripts/$script').readAsStringSync(),
-        );
+        write('scripts/$script', File('${source.path}/scripts/$script').readAsStringSync());
       }
       write(
         'apps/konata/android/local.properties',
@@ -893,15 +755,7 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
 ''');
       Future<ProcessResult> run(String tag, {bool fail = false}) => Process.run(
         'pwsh',
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-File',
-          'scripts/workload_hook.ps1',
-          '-StageTag',
-          tag,
-          '-WindowsOnly',
-        ],
+        ['-NoProfile', '-NonInteractive', '-File', 'scripts/workload_hook.ps1', '-StageTag', tag, '-WindowsOnly'],
         environment: {
           'FLUTTER_ROOT': '${root.path}/missing-flutter',
           'JAVA_HOME': '${root.path}/missing-java',
@@ -911,43 +765,20 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
       );
       final implicit = await Process.run(
         'pwsh',
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-File',
-          'scripts/workload_hook.ps1',
-          '-StageTag',
-          'implicit',
-        ],
-        environment: {
-          'FLUTTER_ROOT': '${root.path}/missing-flutter',
-          'JAVA_HOME': '${root.path}/missing-java',
-        },
+        ['-NoProfile', '-NonInteractive', '-File', 'scripts/workload_hook.ps1', '-StageTag', 'implicit'],
+        environment: {'FLUTTER_ROOT': '${root.path}/missing-flutter', 'JAVA_HOME': '${root.path}/missing-java'},
         workingDirectory: root.path,
       );
       expect(implicit.exitCode, isNot(0));
       expect(implicit.stderr.toString(), contains('WindowsOnly'));
-      expect(
-        File(
-          '${root.path}/.agent-work/benchmarks/implicit-windows.json',
-        ).existsSync(),
-        isFalse,
-      );
+      expect(File('${root.path}/.agent-work/benchmarks/implicit-windows.json').existsSync(), isFalse);
       final success = await run('fixture');
-      expect(
-        success.exitCode,
-        0,
-        reason: '${success.stdout}\n${success.stderr}',
-      );
-      final evidence = File(
-        '${root.path}/.agent-work/benchmarks/fixture-windows.json',
-      );
+      expect(success.exitCode, 0, reason: '${success.stdout}\n${success.stderr}');
+      final evidence = File('${root.path}/.agent-work/benchmarks/fixture-windows.json');
       final original = evidence.readAsStringSync();
       expect((jsonDecode(original) as Map)['samples'], hasLength(5));
       expect(
-        File(
-          '${root.path}/.agent-work/benchmarks/latest.log',
-        ).readAsStringSync(),
+        File('${root.path}/.agent-work/benchmarks/latest.log').readAsStringSync(),
         contains('| windows | 3 | 6 | 9 |'),
       );
       final duplicate = await run('fixture');
@@ -956,12 +787,7 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
       final failed = await run('failed', fail: true);
       expect(failed.exitCode, isNot(0));
       expect(failed.stderr.toString(), contains('23'));
-      expect(
-        File(
-          '${root.path}/.agent-work/benchmarks/failed-windows.json',
-        ).existsSync(),
-        isFalse,
-      );
+      expect(File('${root.path}/.agent-work/benchmarks/failed-windows.json').existsSync(), isFalse);
     });
   }
 
@@ -972,32 +798,21 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
           Process.run(exe, args, workingDirectory: cwd);
       Future<void> checked(String exe, List<String> args, String cwd) async {
         final result = await run(exe, args, cwd);
-        expect(
-          result.exitCode,
-          0,
-          reason: '${result.stdout}\n${result.stderr}',
-        );
+        expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
       }
 
       Future<void> prepare(String prefix) async {
         final native = '$prefix/native/konata-native';
         for (final platform in ['windows', 'android']) {
-          final relative = platform == 'windows'
-              ? 'windows/libmpv-2.dll'
-              : 'android/arm64-v8a/libc++_shared.so';
+          final relative = platform == 'windows' ? 'windows/libmpv-2.dll' : 'android/arm64-v8a/libc++_shared.so';
           final payload = utf8.encode('fixture $platform');
           final files = {
-            relative: {
-              'bytes': payload.length,
-              'sha256': sha256.convert(payload).toString(),
-            },
+            relative: {'bytes': payload.length, 'sha256': sha256.convert(payload).toString()},
           };
           write(
             '$native/$platform-manifest.json',
             jsonEncode({
-              'platform': platform == 'windows'
-                  ? 'windows-x64'
-                  : 'android-arm64',
+              'platform': platform == 'windows' ? 'windows-x64' : 'android-arm64',
               'mpv': 'fixture',
               'ffmpeg': 'fixture',
               'files': files,
@@ -1005,26 +820,19 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
           );
           write('$native/$relative', utf8.decode(payload));
         }
-        write(
-          '$prefix/tool/fetch_native.dart',
-          File('${source.path}/tool/fetch_native.dart').readAsStringSync(),
-        );
-        write(
-          '$prefix/scripts/lane_manager.ps1',
-          File('${source.path}/scripts/lane_manager.ps1').readAsStringSync(),
-        );
+        write('$prefix/tool/fetch_native.dart', File('${source.path}/tool/fetch_native.dart').readAsStringSync());
+        write('$prefix/scripts/lane_manager.ps1', File('${source.path}/scripts/lane_manager.ps1').readAsStringSync());
         write(
           '$prefix/.gitignore',
           '/native/konata-native/windows/\n/native/konata-native/android/\n/native/konata-native/.shared-root\n',
         );
       }
 
-      Future<ProcessResult> fetch(String prefix, List<String> args) =>
-          run(Platform.resolvedExecutable, [
-            '--packages=${source.path}/.dart_tool/package_config.json',
-            '${root.path}/$prefix/tool/fetch_native.dart',
-            ...args,
-          ], root.path);
+      Future<ProcessResult> fetch(String prefix, List<String> args) => run(Platform.resolvedExecutable, [
+        '--packages=${source.path}/.dart_tool/package_config.json',
+        '${root.path}/$prefix/tool/fetch_native.dart',
+        ...args,
+      ], root.path);
 
       test('从其他工作目录按源码清单校验本地和外部输入', () async {
         await prepare('repo');
@@ -1034,10 +842,7 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
         final path = '${root.path}/foreign/native/konata-native';
         final valid = await fetch('repo', ['--root', path]);
         expect(valid.exitCode, 0, reason: valid.stderr.toString());
-        write(
-          'foreign/native/konata-native/windows/libmpv-2.dll',
-          'wrong payload',
-        );
+        write('foreign/native/konata-native/windows/libmpv-2.dll', 'wrong payload');
         final foreignManifest = File('$path/windows-manifest.json');
         final manifest = jsonDecode(foreignManifest.readAsStringSync()) as Map;
         final files = manifest['files'] as Map<String, dynamic>;
@@ -1050,16 +855,8 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
         final invalid = await fetch('repo', ['--root', path, 'windows']);
         expect(invalid.exitCode, 1);
         expect(foreignManifest.readAsStringSync(), before);
-        expect(
-          File('$path/windows/libmpv-2.dll').readAsStringSync(),
-          'wrong payload',
-        );
-        expect(
-          Directory(path).listSync().whereType<File>().any(
-            (file) => file.path.endsWith('.download'),
-          ),
-          isFalse,
-        );
+        expect(File('$path/windows/libmpv-2.dll').readAsStringSync(), 'wrong payload');
+        expect(Directory(path).listSync().whereType<File>().any((file) => file.path.endsWith('.download')), isFalse);
       });
 
       test('两个独立车道复用同一缓存，损坏拒绝且回收不删除缓存', () async {
@@ -1079,15 +876,7 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
         ], repo);
         final lanes = '${root.path}/Konata-lanes';
         for (final name in ['one', 'two']) {
-          await checked('git', [
-            'worktree',
-            'add',
-            '--quiet',
-            '-b',
-            'lane/$name',
-            '$lanes/$name',
-            'main',
-          ], repo);
+          await checked('git', ['worktree', 'add', '--quiet', '-b', 'lane/$name', '$lanes/$name', 'main'], repo);
         }
         Future<ProcessResult> sync(String name) => run('pwsh', [
           '-NoProfile',
@@ -1101,18 +890,10 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
         ], repo);
         for (final name in ['one', 'two']) {
           final result = await sync(name);
-          expect(
-            result.exitCode,
-            0,
-            reason: '${result.stdout}\n${result.stderr}',
-          );
-          expect(
-            Directory('$lanes/$name/native/konata-native/windows').existsSync(),
-            isFalse,
-          );
+          expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+          expect(Directory('$lanes/$name/native/konata-native/windows').existsSync(), isFalse);
         }
-        File pointer(String name) =>
-            File('$lanes/$name/native/konata-native/.shared-root');
+        File pointer(String name) => File('$lanes/$name/native/konata-native/.shared-root');
         final shared = pointer('one').readAsStringSync().trim();
         expect(pointer('two').readAsStringSync().trim(), shared);
         final sharedFile = File('$shared/windows/libmpv-2.dll');
@@ -1124,10 +905,7 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
         expect(pointer('two').readAsStringSync().trim(), shared);
         sharedFile.writeAsStringSync(original);
         final archive = '${root.path}/archive';
-        write(
-          'archive/native/konata-native/.shared-root',
-          pointer('one').readAsStringSync(),
-        );
+        write('archive/native/konata-native/.shared-root', pointer('one').readAsStringSync());
         final cleanup = await run('pwsh', [
           '-NoProfile',
           '-NonInteractive',
@@ -1140,11 +918,7 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
           '-EvidenceArchive',
           archive,
         ], repo);
-        expect(
-          cleanup.exitCode,
-          0,
-          reason: '${cleanup.stdout}\n${cleanup.stderr}',
-        );
+        expect(cleanup.exitCode, 0, reason: '${cleanup.stdout}\n${cleanup.stderr}');
         expect(Directory('$lanes/one').existsSync(), isFalse);
         expect(sharedFile.readAsStringSync(), original);
         final second = await fetch('Konata-lanes/two', ['--check']);
@@ -1165,18 +939,9 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
         'name: guard_fixture\nworkspace:\n'
             '  - $app\n  - $feature\n  - $peer\n  - $engine\n  - $secondEngine\n',
       );
-      write(
-        '$app/pubspec.yaml',
-        'name: konata\ndependencies: {feature_a: any}\n',
-      );
-      write(
-        '$feature/pubspec.yaml',
-        'name: feature_a\ndependencies: {engine_b: any}\n',
-      );
-      write(
-        '$secondEngine/pubspec.yaml',
-        'name: engine_b\ndependencies: {engine_a: any}\n',
-      );
+      write('$app/pubspec.yaml', 'name: konata\ndependencies: {feature_a: any}\n');
+      write('$feature/pubspec.yaml', 'name: feature_a\ndependencies: {engine_b: any}\n');
+      write('$secondEngine/pubspec.yaml', 'name: engine_b\ndependencies: {engine_a: any}\n');
       write(firstTest, 'void main() {}');
       write(secondTest, 'void main() {}');
     });
@@ -1195,10 +960,7 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
       expect(plan.specialties, isEmpty);
     });
 
-    for (final source in [
-      "import 'one_test.dart';",
-      r"import '\u006fne_test.dart';",
-    ]) {
+    for (final source in ["import 'one_test.dart';", r"import '\u006fne_test.dart';"]) {
       test('其他测试引用入口时扩大回归：$source', () {
         write(secondTest, source);
         final plan = planChangedVerification(root, {firstTest});
@@ -1246,10 +1008,7 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
     });
 
     test('生产变更覆盖同包精确测试而不重复选择', () {
-      final plan = planChangedVerification(root, {
-        firstTest,
-        '$feature/lib/a.dart',
-      });
+      final plan = planChangedVerification(root, {firstTest, '$feature/lib/a.dart'});
       expect(plan.tests, unorderedEquals([feature, app]));
       expect(plan.analyze, unorderedEquals(plan.tests));
     });
@@ -1257,17 +1016,7 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
     test('根配置和成员清单保守扩大到全工作区', () {
       for (final path in ['pubspec.lock', '$feature/pubspec.yaml']) {
         final plan = planChangedVerification(root, {path});
-        expect(
-          plan.tests,
-          unorderedEquals([
-            app,
-            feature,
-            peer,
-            engine,
-            secondEngine,
-            'tool/verify_guard_test.dart',
-          ]),
-        );
+        expect(plan.tests, unorderedEquals([app, feature, peer, engine, secondEngine, 'tool/verify_guard_test.dart']));
       }
     });
 
@@ -1288,43 +1037,24 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
     });
 
     test('真实集成测试不以宿主单元测试冒充', () {
-      const path =
-          '$app/integration_test/windows_detail_management_runtime_test.dart';
+      const path = '$app/integration_test/windows_detail_management_runtime_test.dart';
       write(path, 'void main() {}');
       final plan = planChangedVerification(root, {path});
       expect(plan.analyze, [path]);
       expect(plan.tests, isEmpty);
-      expect(
-        plan.specialties.single,
-        contains('WindowsDetailManagementRuntime'),
-      );
+      expect(plan.specialties.single, contains('WindowsDetailManagementRuntime'));
     });
 
     test('非工作区插件选择声明消费者且保留原生专项', () {
-      write(
-        '$app/pubspec.yaml',
-        'name: konata\ndependencies: {fixture_plugin: any}\n',
-      );
-      final plan = planChangedVerification(root, {
-        'packages/native_plugins/fixture_plugin/windows/a.cpp',
-      });
+      write('$app/pubspec.yaml', 'name: konata\ndependencies: {fixture_plugin: any}\n');
+      final plan = planChangedVerification(root, {'packages/native_plugins/fixture_plugin/windows/a.cpp'});
       expect(plan.tests, [app]);
       expect(plan.specialties.single, contains('原生插件'));
     });
 
     test('未知路径不能只运行守卫', () {
       final plan = planChangedVerification(root, {'unknown/config.bin'});
-      expect(
-        plan.tests,
-        unorderedEquals([
-          app,
-          feature,
-          peer,
-          engine,
-          secondEngine,
-          'tool/verify_guard_test.dart',
-        ]),
-      );
+      expect(plan.tests, unorderedEquals([app, feature, peer, engine, secondEngine, 'tool/verify_guard_test.dart']));
       expect(plan.specialties, isNotEmpty);
     });
 
@@ -1368,21 +1098,12 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
         'type': 'group',
         'group': {'id': 2, 'suiteID': 1},
       };
-      Map<String, Object?> begin(
-        int id, {
-        String name = '正常用例',
-        List<int> groups = const [2],
-      }) => {
+      Map<String, Object?> begin(int id, {String name = '正常用例', List<int> groups = const [2]}) => {
         'type': 'testStart',
         'test': {'id': id, 'suiteID': 1, 'name': name, 'groupIDs': groups},
       };
 
-      Map<String, Object?> finish(
-        int id, {
-        bool skipped = false,
-        bool hidden = false,
-        String result = 'success',
-      }) => {
+      Map<String, Object?> finish(int id, {bool skipped = false, bool hidden = false, String result = 'success'}) => {
         'type': 'testDone',
         'testID': id,
         'skipped': skipped,
@@ -1390,14 +1111,9 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
         'result': result,
       };
 
-      List<int> line(Map<String, Object?> event) =>
-          utf8.encode('${jsonEncode({'time': 987654321, ...event})}\r\n');
+      List<int> line(Map<String, Object?> event) => utf8.encode('${jsonEncode({'time': 987654321, ...event})}\r\n');
 
-      void inject(
-        WindowsAppTestBudget budget,
-        Map<String, Object?> event,
-        int s,
-      ) {
+      void inject(WindowsAppTestBudget budget, Map<String, Object?> event, int s) {
         budget.addStdout(line(event), Duration(seconds: s));
       }
 
@@ -1430,10 +1146,7 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
         expect(hasBudget(ci: 'TRUE'), isFalse);
         expect(hasBudget(path: 'packages/features/feature_settings'), isFalse);
         expect(hasBudget(whole: false), isFalse);
-        expect(
-          hasBudget(extra: ['test/settings_acceptance_test.dart']),
-          isFalse,
-        );
+        expect(hasBudget(extra: ['test/settings_acceptance_test.dart']), isFalse);
       });
 
       test('虚拟加载、前后置、未知组、进度和持续字节不切换冷截止', () {
@@ -1452,15 +1165,8 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
 
       test('分包和异常行不伪造测试，175 秒真开始只获得至 355 秒', () {
         final b = seeded();
-        b.addStdout(
-          utf8.encode('Flutter 原生资源准备\n{坏行}\n'),
-          const Duration(seconds: 9),
-        );
-        b.addStdout([
-          123,
-          ...List<int>.filled(129 * 1024, 97),
-          10,
-        ], const Duration(seconds: 18));
+        b.addStdout(utf8.encode('Flutter 原生资源准备\n{坏行}\n'), const Duration(seconds: 9));
+        b.addStdout([123, ...List<int>.filled(129 * 1024, 97), 10], const Duration(seconds: 18));
         final bytes = line(begin(3));
         final split = bytes.indexOf(0xe6) + 1;
         expect(split, greaterThan(0));
@@ -1530,10 +1236,7 @@ $samples = @(1..5 | ForEach-Object { @{frame_count=1;build_us=@(1);raster_us=@(2
 
           final failed = seeded(version: '0.1.2');
           inject(failed, begin(3), 25);
-          inject(failed, {
-            ...finish(3, result: 'failure'),
-            'retried': true,
-          }, 26);
+          inject(failed, {...finish(3, result: 'failure'), 'retried': true}, 26);
           inject(failed, {'type': 'done', 'success': false}, 27);
           expect(failed.acceptsSuccess, isFalse);
         });
@@ -1610,12 +1313,7 @@ Future<void> main(List<String> args) async {
           expect(codes, (124, 0));
           expect(budget.firstBusinessTest, isNotNull);
           if (diagnostic) {
-            expect(
-              sink.lines.any(
-                (line) => line.contains('超过 ') && line.contains('业务测试与输出收尾'),
-              ),
-              isTrue,
-            );
+            expect(sink.lines.any((line) => line.contains('超过 ') && line.contains('业务测试与输出收尾')), isTrue);
           } else {
             expect(sink.lines.any((line) => line.contains('截止')), isTrue);
             expect(sink.lines.any((line) => line.contains('通过')), isTrue);
@@ -1625,10 +1323,7 @@ Future<void> main(List<String> args) async {
         });
       }
       test('真进程冷启后正常完成，宽于原单段并收齐两流', () async {
-        final b = WindowsAppTestBudget(
-          bootstrap: const Duration(seconds: 4),
-          execution: const Duration(seconds: 2),
-        );
+        final b = WindowsAppTestBudget(bootstrap: const Duration(seconds: 4), execution: const Duration(seconds: 2));
         expect(
           await runFixture(
             fixtureProgram('''
@@ -1653,10 +1348,7 @@ Future<void> main(List<String> args) async {
 
       test('真进程加载及杂音不续期，真实首测试挂住不被第二条挽救', () async {
         for (final loader in [true, false]) {
-          final b = WindowsAppTestBudget(
-            bootstrap: const Duration(seconds: 3),
-            execution: const Duration(seconds: 1),
-          );
+          final b = WindowsAppTestBudget(bootstrap: const Duration(seconds: 3), execution: const Duration(seconds: 1));
           expect(
             await runFixture(
               fixtureProgram('''
@@ -1689,10 +1381,7 @@ Future<void> main(List<String> args) async {
         for (final (body, code) in [
           ("stdout.writeln('业务失败'); stderr.writeln('实际诊断'); exit(23);", 23),
           ("protocol(); begin(3); finish(3);", 1),
-          (
-            "protocol(); begin(3, loader: true); send({'type': 'done', 'success': true});",
-            1,
-          ),
+          ("protocol(); begin(3, loader: true); send({'type': 'done', 'success': true});", 1),
         ]) {
           expect(
             await runFixture(
@@ -1744,20 +1433,13 @@ Future<void> main(List<String> args) async {
           expect(done.existsSync(), isFalse);
         } finally {
           final wait = Stopwatch()..start();
-          while (!done.existsSync() &&
-              wait.elapsed < const Duration(seconds: 8)) {
+          while (!done.existsSync() && wait.elapsed < const Duration(seconds: 8)) {
             await Future<void>.delayed(const Duration(milliseconds: 50));
           }
           if (Platform.isWindows && holder.existsSync()) {
             final child = holder.readAsStringSync();
             while (wait.elapsed < const Duration(seconds: 8)) {
-              final status = await Process.run('tasklist', [
-                '/FI',
-                'PID eq $child',
-                '/FO',
-                'CSV',
-                '/NH',
-              ]);
+              final status = await Process.run('tasklist', ['/FI', 'PID eq $child', '/FO', 'CSV', '/NH']);
               expect(status.exitCode, 0);
               if (!status.stdout.toString().contains(',"$child",')) break;
               await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -1816,8 +1498,7 @@ Future<void> main(List<String> args) async {
         // 文件标记早于进程退出；Windows 必须确认真实后代已释放工作目录。
         final started = File('${root.path}/started');
         final wait = Stopwatch()..start();
-        while (!done.existsSync() &&
-            wait.elapsed < const Duration(seconds: 10)) {
+        while (!done.existsSync() && wait.elapsed < const Duration(seconds: 10)) {
           await Future<void>.delayed(const Duration(milliseconds: 50));
         }
         if (Platform.isWindows) {
@@ -1826,16 +1507,9 @@ Future<void> main(List<String> args) async {
             for (final marker in [started, launcher])
               if (marker.existsSync()) int.parse(marker.readAsStringSync()),
           };
-          while (pending.isNotEmpty &&
-              wait.elapsed < const Duration(seconds: 10)) {
+          while (pending.isNotEmpty && wait.elapsed < const Duration(seconds: 10)) {
             for (final childPid in pending.toList()) {
-              final status = await Process.run('tasklist', [
-                '/FI',
-                'PID eq $childPid',
-                '/FO',
-                'CSV',
-                '/NH',
-              ]);
+              final status = await Process.run('tasklist', ['/FI', 'PID eq $childPid', '/FO', 'CSV', '/NH']);
               expect(status.exitCode, 0);
               if (!status.stdout.toString().contains(',"$childPid",')) {
                 pending.remove(childPid);
@@ -1866,13 +1540,7 @@ Future<void> main() async {
       expect(started.existsSync(), isTrue);
       if (Platform.isWindows) {
         final childPid = started.readAsStringSync();
-        final result = await Process.run('tasklist', [
-          '/FI',
-          'PID eq $childPid',
-          '/FO',
-          'CSV',
-          '/NH',
-        ]);
+        final result = await Process.run('tasklist', ['/FI', 'PID eq $childPid', '/FO', 'CSV', '/NH']);
         expect(result.exitCode, 0);
         expect(result.stdout.toString(), isNot(contains(',"$childPid",')));
       }

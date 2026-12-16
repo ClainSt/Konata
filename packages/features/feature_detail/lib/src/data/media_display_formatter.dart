@@ -6,9 +6,7 @@ abstract final class MediaDisplayFormatter {
     r'\s*(?:\[(?:v\d+|rev|remux|repack)\]|v\d+)$',
     caseSensitive: false,
   );
-  static final RegExp _filenameBoundaryPattern = RegExp(
-    r'([._\-/\[\]\(\)@&+=,])',
-  );
+  static final RegExp _filenameBoundaryPattern = RegExp(r'([._\-/\[\]\(\)@&+=,])');
 
   /// 仅允许对独立数字、季集编码与无意义压制标记执行字符规整；保留完整动画标题。
   static String formatBytes(int bytes) {
@@ -28,10 +26,7 @@ abstract final class MediaDisplayFormatter {
   static String formatWrappableFileName(String fileName) {
     final trimmed = fileName.trim();
     if (trimmed.isEmpty) return '';
-    return trimmed.replaceAllMapped(
-      _filenameBoundaryPattern,
-      (m) => '${m.group(1)}\u200B',
-    );
+    return trimmed.replaceAllMapped(_filenameBoundaryPattern, (m) => '${m.group(1)}\u200B');
   }
 
   /// 提取小写去点后的大写扩展名标签（如 `MKV`、`FLAC`、`PNG`）。
@@ -69,10 +64,7 @@ abstract final class MediaDisplayFormatter {
   }
 
   /// 从物理版本列表中收集可读压制组 / 字幕组主标签。
-  static String formatVariantDisplayLabel(
-    MediaVariant variant, {
-    MediaSource? source,
-  }) {
+  static String formatVariantDisplayLabel(MediaVariant variant, {MediaSource? source}) {
     final parts = <String>[];
     final rg = variant.releaseGroup?.trim();
     if (rg != null && rg.isNotEmpty) parts.add(rg);
@@ -89,17 +81,13 @@ abstract final class MediaDisplayFormatter {
     return parts.join(' · ');
   }
 
-  static const _menuToken =
-      r'(?:(?:bd|dvd)[\s._-]*)?menu(?:[\s._-]*ex)?(?:[\s._-]*\d{1,3})?';
+  static const _menuToken = r'(?:(?:bd|dvd)[\s._-]*)?menu(?:[\s._-]*ex)?(?:[\s._-]*\d{1,3})?';
   static final _legacyMenuFile = RegExp(
     '^(?:\\[[^\\[\\]]+\\][\\s._-]*)*'
     '$_menuToken(?:[\\s._-]*\\[[^\\[\\]]+\\])*\$',
     caseSensitive: false,
   );
-  static final _legacyMenuTag = RegExp(
-    '[\\[（(【]\\s*$_menuToken\\s*[\\]）)】]',
-    caseSensitive: false,
-  );
+  static final _legacyMenuTag = RegExp('[\\[（(【]\\s*$_menuToken\\s*[\\]）)】]', caseSensitive: false);
   static final _boxDirectory = RegExp(r'^BOX[ _-]?\d+$', caseSensitive: false);
 
   /// 旧数据必须已有特典槽位及明确菜单标记，不能用正片标题反推类型。
@@ -107,16 +95,11 @@ abstract final class MediaDisplayFormatter {
     if (episode.category != EpisodeCategory.extra) return false;
     final kind = episode.extraType;
     if (kind != null) return kind == ExtraKind.menu;
-    final videos = variants.where(
-      (variant) => variant.assetKind == AssetKind.video,
-    );
+    final videos = variants.where((variant) => variant.assetKind == AssetKind.video);
     return videos.isNotEmpty &&
         videos.every((variant) {
-          final stem = variant.fileName
-              .replaceFirst(RegExp(r'\.[^.]+$'), '')
-              .trim();
-          return (_legacyMenuFile.hasMatch(stem) ||
-                  _legacyMenuTag.hasMatch(stem)) &&
+          final stem = variant.fileName.replaceFirst(RegExp(r'\.[^.]+$'), '').trim();
+          return (_legacyMenuFile.hasMatch(stem) || _legacyMenuTag.hasMatch(stem)) &&
               SupplementarySubclassifier.classifyExtraVideo(
                     fileName: variant.fileName,
                     relativePath: variant.relativePath,

@@ -19,14 +19,13 @@ void main() {
     const sourceId = SourceId.trusted('fixture-source');
     const variantId = VariantId.trusted('fixture-track');
     db.library.works.upsert(const WorkRecord(id: owner, title: '合成专辑'));
-    MediaSourceRecord source(String location, {String label = '测试'}) =>
-        MediaSourceRecord(
-          id: sourceId,
-          kind: MediaSourceKind.webdav,
-          label: label,
-          location: location,
-          username: 'fixture-user',
-        );
+    MediaSourceRecord source(String location, {String label = '测试'}) => MediaSourceRecord(
+      id: sourceId,
+      kind: MediaSourceKind.webdav,
+      label: label,
+      location: location,
+      username: 'fixture-user',
+    );
     MediaVariantRecord variant(String path) => MediaVariantRecord(
       id: variantId,
       workId: owner,
@@ -44,20 +43,10 @@ void main() {
     String key(MediaSourceRecord s, MediaVariantRecord v) =>
         CdArtworkCacheKeys.track(source: s.toReadView(), variant: v);
     Future<void> write(String key, Uint8List bytes) => photos
-        .writeArtwork(
-          workId: owner.value,
-          subfolder: PhotoSubfolder.thumbnails,
-          cacheKey: key,
-          bytes: bytes,
-        )
+        .writeArtwork(workId: owner.value, subfolder: PhotoSubfolder.thumbnails, cacheKey: key, bytes: bytes)
         .then((_) {});
     Future<Uint8List?> load(MediaVariantRecord snapshot) =>
-        readHistoryCdArtwork(
-          databases: db,
-          photosStorage: photos,
-          owner: owner,
-          snapshot: snapshot,
-        );
+        readHistoryCdArtwork(databases: db, photosStorage: photos, owner: owner, snapshot: snapshot);
     final oldBytes = Uint8List.fromList([1, 2, 3]);
     final newBytes = Uint8List.fromList([4, 5, 6]);
     await write('cd_cover::fixture-source::CD/album::fixture-track', oldBytes);
@@ -76,11 +65,7 @@ void main() {
     expect(await load(moved), isNull);
     await write(key(newSource, moved), newBytes);
     expect(await load(moved), newBytes);
-    db.library.mediaSources.softDelete(
-      sourceId,
-      deletedAtMs: 100,
-      sourceDeviceId: 'fixture',
-    );
+    db.library.mediaSources.softDelete(sourceId, deletedAtMs: 100, sourceDeviceId: 'fixture');
     expect(await load(moved), isNull);
     expect(
       await photos.readArtwork(

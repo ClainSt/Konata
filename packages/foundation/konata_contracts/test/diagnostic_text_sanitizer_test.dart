@@ -5,8 +5,7 @@ void main() {
   const cases = {
     '驼峰追番凭据': '{"bangumiPat":"fakeTOP16"}',
     '未完整的错误行': r'{"client_secret":"fakeTOP17\"fakeTAIL17',
-    '多行头':
-        'cookie: name=fakeTOP18; attr=fakeTAIL18\r\nAccept: application/json',
+    '多行头': 'cookie: name=fakeTOP18; attr=fakeTAIL18\r\nAccept: application/json',
     '包含空格的主目录': r'C:\Users\some fakeTOP19\Videos\log',
     '代理基础头': 'Proxy-Authorization: Basic fakeTOP20==',
     '备用签名': 'https://fixture.invalid/path?auth_key=fakeTOP21&season=4',
@@ -32,28 +31,15 @@ void main() {
       expect(sanitized, isNot(contains('fakeTOP')));
       expect(sanitized, isNot(contains('fakeTAIL')));
       expect(DiagnosticTextSanitizer.redactForExport(sanitized), sanitized);
-      expect(
-        NetworkErrorSanitizer.redactForDiagnosticsExport(entry.value),
-        sanitized,
-      );
+      expect(NetworkErrorSanitizer.redactForDiagnosticsExport(entry.value), sanitized);
     });
   }
   test('保留普通参数、端口和紧邻的上下文', () {
-    const normal =
-        'path=show/part.mkv retries=2 http://fixture.invalid:8080/movie?season=2&episode=4';
+    const normal = 'path=show/part.mkv retries=2 http://fixture.invalid:8080/movie?season=2&episode=4';
     expect(DiagnosticTextSanitizer.redactForExport(normal), normal);
-    expect(
-      DiagnosticTextSanitizer.redactSecrets('api_key=value&season=2'),
-      contains('&season=2'),
-    );
-    expect(
-      DiagnosticTextSanitizer.redactSecrets('token%3Daa%2Fbb%26season%3D2'),
-      endsWith('%26season%3D2'),
-    );
-    expect(
-      DiagnosticTextSanitizer.redactSecrets(r'{"password":"x\"y","count":3}'),
-      endsWith(',"count":3}'),
-    );
+    expect(DiagnosticTextSanitizer.redactSecrets('api_key=value&season=2'), contains('&season=2'));
+    expect(DiagnosticTextSanitizer.redactSecrets('token%3Daa%2Fbb%26season%3D2'), endsWith('%26season%3D2'));
+    expect(DiagnosticTextSanitizer.redactSecrets(r'{"password":"x\"y","count":3}'), endsWith(',"count":3}'));
   });
   test('所有结构化字段统一识别凭据，普通参数保持可读', () {
     for (final field in [
@@ -68,27 +54,10 @@ void main() {
       'signedUrl',
       'x-amz-signature',
     ]) {
-      expect(
-        DiagnosticTextSanitizer.isSensitiveKey(field),
-        isTrue,
-        reason: field,
-      );
+      expect(DiagnosticTextSanitizer.isSensitiveKey(field), isTrue, reason: field);
     }
-    for (final field in [
-      'path',
-      'sourceId',
-      'workId',
-      'dispatch',
-      'episode',
-      'limit',
-      'seconds',
-      'count',
-    ]) {
-      expect(
-        DiagnosticTextSanitizer.isSensitiveKey(field),
-        isFalse,
-        reason: field,
-      );
+    for (final field in ['path', 'sourceId', 'workId', 'dispatch', 'episode', 'limit', 'seconds', 'count']) {
+      expect(DiagnosticTextSanitizer.isSensitiveKey(field), isFalse, reason: field);
     }
   });
 }

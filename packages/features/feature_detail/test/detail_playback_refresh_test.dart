@@ -15,12 +15,7 @@ const _series = SeriesGroupId.trusted('family');
 void _seed(KonataDatabaseBundle db, {int count = 2, int seasons = 2}) {
   final lib = db.library;
   lib.mediaSources.upsert(
-    const MediaSourceRecord(
-      id: _source,
-      kind: MediaSourceKind.local,
-      label: '本地',
-      location: 'D:/fixture',
-    ),
+    const MediaSourceRecord(id: _source, kind: MediaSourceKind.local, label: '本地', location: 'D:/fixture'),
   );
   lib.seriesGroups.upsert(const SeriesGroupRecord(id: _series, title: '系列'));
   lib.engine.runTransaction((tx) {
@@ -64,9 +59,7 @@ void _seed(KonataDatabaseBundle db, {int count = 2, int seasons = 2}) {
               fileName: '$id.mkv',
               relativePath: '目录$i/$id.mkv',
               fileSize: 500,
-              assetScope: j == 0
-                  ? SupplementaryAssetScope.seriesShared
-                  : SupplementaryAssetScope.workExclusive,
+              assetScope: j == 0 ? SupplementaryAssetScope.seriesShared : SupplementaryAssetScope.workExclusive,
               externalSubtitles: ['$id.srt', '$id.ass'],
             ),
           );
@@ -93,12 +86,7 @@ void _seed(KonataDatabaseBundle db, {int count = 2, int seasons = 2}) {
   _save(db, 12, work: 'w2', episode: 'w2-e0');
 }
 
-void _save(
-  KonataDatabaseBundle db,
-  int progress, {
-  String work = 'w1',
-  String episode = 'w1-e1',
-}) {
+void _save(KonataDatabaseBundle db, int progress, {String work = 'w1', String episode = 'w1-e1'}) {
   db.userState.playbackRecords.upsert(
     PlaybackRecordEntity(
       id: '$work::$episode',
@@ -112,10 +100,7 @@ void _save(
   );
 }
 
-Future<WorkDetailBundle> _next(
-  WorkDetailController controller,
-  void Function() change,
-) async {
+Future<WorkDetailBundle> _next(WorkDetailController controller, void Function() change) async {
   final done = Completer<WorkDetailBundle>();
   void listen() {
     if (done.isCompleted) return;
@@ -147,9 +132,7 @@ void main() {
     final failure = StateError('放弃编辑');
     await expectLater(
       h.repository.runInTransaction<void>(() async {
-        db.library.engine.execute(
-          "UPDATE works SET title='不应发布' WHERE id='w1'",
-        );
+        db.library.engine.execute("UPDATE works SET title='不应发布' WHERE id='w1'");
         final preview = await ctrl.load();
         expect(preview?.work.title, '不应发布');
         throw failure;
@@ -195,9 +178,7 @@ void main() {
       final load = ctrl.load();
       await entered.future.timeout(const Duration(seconds: 2));
       db.library.engine.execute(
-        delete
-            ? "UPDATE works SET deleted_at_ms=2100 WHERE id='w1'"
-            : "UPDATE works SET title='新标题' WHERE id='w1'",
+        delete ? "UPDATE works SET deleted_at_ms=2100 WHERE id='w1'" : "UPDATE works SET title='新标题' WHERE id='w1'",
       );
       release.complete();
       final result = await load.timeout(const Duration(seconds: 2));
@@ -285,19 +266,10 @@ void main() {
     expect(() => first.episodes.clear(), throwsUnsupportedError);
     expect(() => first.sourcesById.clear(), throwsUnsupportedError);
     expect(() => first.cdVariants.clear(), throwsUnsupportedError);
-    expect(
-      () => first.editableSupplementaryItems.clear(),
-      throwsUnsupportedError,
-    );
+    expect(() => first.editableSupplementaryItems.clear(), throwsUnsupportedError);
     expect(() => first.variantsByEpisodeId.clear(), throwsUnsupportedError);
-    expect(
-      () => first.variantsForEpisode('w1-e1').clear(),
-      throwsUnsupportedError,
-    );
-    expect(
-      () => first.variantsForEpisode('w2-e0').first.externalSubtitles.clear(),
-      throwsUnsupportedError,
-    );
+    expect(() => first.variantsForEpisode('w1-e1').clear(), throwsUnsupportedError);
+    expect(() => first.variantsForEpisode('w2-e0').first.externalSubtitles.clear(), throwsUnsupportedError);
 
     for (final i in [1, 2]) {
       db.cache.artworkNegativeCache.upsert(
@@ -328,10 +300,7 @@ void main() {
     expect(latest.episodes, same(first.episodes));
     expect(latest.variantsByEpisodeId, same(first.variantsByEpisodeId));
     expect(latest.sourcesById, same(first.sourcesById));
-    expect(
-      latest.editableSupplementaryItems,
-      same(first.editableSupplementaryItems),
-    );
+    expect(latest.editableSupplementaryItems, same(first.editableSupplementaryItems));
     expect(latest.playbackByEpisodeId['w2-e0']!.positionSeconds, 51);
     expect(first.playbackByEpisodeId['w2-e0']!.positionSeconds, 12);
     expect(latest.resumePlan?.startSeconds, 35);
@@ -368,32 +337,21 @@ void main() {
     final merged = await _next(ctrl, () {
       _save(db, 35);
       h.domainEventBus.publish(
-        const LibraryWorkChangedEvent(
-          workId: WorkId.trusted('w2'),
-          reason: 'merged',
-          occurredAtMs: 1234,
-        ),
+        const LibraryWorkChangedEvent(workId: WorkId.trusted('w2'), reason: 'merged', occurredAtMs: 1234),
       );
       _save(db, 36);
     });
     expect(merged.episodes, isNot(same(changed.episodes)));
     expect(merged.latestPlayback?.positionSeconds, 36);
-    db.library.engine.execute(
-      "UPDATE episodes SET title='外部修订' WHERE id='w1-e1'",
-    );
+    db.library.engine.execute("UPDATE episodes SET title='外部修订' WHERE id='w1-e1'");
     final silent = await _next(ctrl, () => _save(db, 42));
     expect(silent.episodes.first.title, '外部修订');
     expect(silent.variants, isNot(same(merged.variants)));
-    db.library.engine.execute(
-      "UPDATE media_variants SET asset_scope='workExclusive' WHERE work_id='w2'",
-    );
+    db.library.engine.execute("UPDATE media_variants SET asset_scope='workExclusive' WHERE work_id='w2'");
     final exclusive = await _next(ctrl, () => _save(db, 55));
     expect(exclusive.playbackByEpisodeId.containsKey('w2-e0'), isFalse);
     expect(exclusive.variantsForEpisode('w2-e0'), isEmpty);
-    expect(
-      exclusive.editableSupplementaryItems.where((e) => e.ownerWorkId == 'w2'),
-      hasLength(4),
-    );
+    expect(exclusive.editableSupplementaryItems.where((e) => e.ownerWorkId == 'w2'), hasLength(4));
     expect(exclusive.visibleScanCount, 1);
     expect(exclusive.cdVariants, hasLength(1));
   });
@@ -407,9 +365,7 @@ void main() {
     final rollback = StateError('回滚当前测试事务');
     await expectLater(
       h.repository.runInTransaction<void>(() async {
-        db.library.engine.execute(
-          "UPDATE episodes SET title='临时分集' WHERE id='w1-e1'",
-        );
+        db.library.engine.execute("UPDATE episodes SET title='临时分集' WHERE id='w1-e1'");
         final inside = await ctrl.load();
         expect(inside!.episodes.first.title, '临时分集');
         throw rollback;
@@ -455,9 +411,7 @@ void main() {
     });
     _save(db, 90);
     await entered.future.timeout(const Duration(seconds: 3));
-    db.library.engine.execute(
-      "UPDATE works SET deleted_at_ms=12345 WHERE id='w1'",
-    );
+    db.library.engine.execute("UPDATE works SET deleted_at_ms=12345 WHERE id='w1'");
     release.complete();
     await removed.future.timeout(const Duration(seconds: 3));
     expect(ctrl.loadError, isNull);
@@ -536,10 +490,8 @@ void main() {
     _seed(db);
     final ctrl = h.createController(_work);
     final before = (await ctrl.load())!;
-    void replace(String json) => db.library.engine.execute(
-      "UPDATE media_variants SET external_subtitles_json=? WHERE id='w1-e1-a'",
-      [json],
-    );
+    void replace(String json) =>
+        db.library.engine.execute("UPDATE media_variants SET external_subtitles_json=? WHERE id='w1-e1-a'", [json]);
     replace('[');
     await expectLater(_next(ctrl, () => _save(db, 60)), throwsFormatException);
     expect(ctrl.bundle, same(before));
@@ -547,9 +499,7 @@ void main() {
     replace('["替换.ass"]');
     final next = await _next(ctrl, () => _save(db, 82));
     expect(ctrl.loadError, isNull);
-    expect(next.variantsForEpisode('w1-e1').first.externalSubtitles, [
-      '替换.ass',
-    ]);
+    expect(next.variantsForEpisode('w1-e1').first.externalSubtitles, ['替换.ass']);
     expect(next.resumePlan?.startSeconds, 82);
     expect(next.episodes, isNot(same(before.episodes)));
     final again = await _next(ctrl, () => _save(db, 85));
@@ -593,9 +543,7 @@ void main() {
     final rollback = StateError('测试取消删除');
     await expectLater(
       h.repository.runInTransaction<void>(() async {
-        db.library.engine.execute(
-          "UPDATE works SET deleted_at_ms=2000 WHERE id='w1'",
-        );
+        db.library.engine.execute("UPDATE works SET deleted_at_ms=2000 WHERE id='w1'");
         release.complete();
         await Future<void>.delayed(const Duration(milliseconds: 130));
         expect(ctrl.bundle, same(initial));
@@ -658,14 +606,8 @@ void main() {
         expect(next.resumePlan?.startSeconds, 30 + i);
         expect(next.playbackByEpisodeId['w2-e0']?.positionSeconds, 12);
         expect(next.episodes, hasLength(count + seasons));
-        expect(next.variantsForEpisode('w2-e0').map((v) => v.id), [
-          'w2-e0-a',
-          'w2-e0-b',
-        ]);
-        expect(next.variantsForEpisode('w1-e1').first.externalSubtitles, [
-          'w1-e1-a.srt',
-          'w1-e1-a.ass',
-        ]);
+        expect(next.variantsForEpisode('w2-e0').map((v) => v.id), ['w2-e0-a', 'w2-e0-b']);
+        expect(next.variantsForEpisode('w1-e1').first.externalSubtitles, ['w1-e1-a.srt', 'w1-e1-a.ass']);
         expect(next.cdVariants, hasLength(seasons));
         expect(next.visibleScanCount, seasons);
         expect(next.editableSupplementaryItems, hasLength(4 * seasons));

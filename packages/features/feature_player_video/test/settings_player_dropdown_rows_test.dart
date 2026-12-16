@@ -1,19 +1,13 @@
 import 'package:engine_playback/engine_playback.dart';
 import 'package:feature_player_video/feature_player_video.dart';
-import 'package:flutter/foundation.dart'
-    show debugDefaultTargetPlatformOverride;
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'support/video_test_harness.dart';
 
-void _viewport(
-  WidgetTester tester,
-  TargetPlatform platform,
-  Size size,
-  double scale,
-) {
+void _viewport(WidgetTester tester, TargetPlatform platform, Size size, double scale) {
   debugDefaultTargetPlatformOverride = platform;
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -26,12 +20,7 @@ void _viewport(
 void main() {
   for (final (platform, target, size, scale) in const [
     (KonataPlatform.androidPhone, TargetPlatform.android, Size(320, 720), 1.5),
-    (
-      KonataPlatform.androidTablet,
-      TargetPlatform.android,
-      Size(1024, 700),
-      1.0,
-    ),
+    (KonataPlatform.androidTablet, TargetPlatform.android, Size(1024, 700), 1.0),
     (KonataPlatform.windows, TargetPlatform.windows, Size(1100, 780), 1.0),
   ]) {
     testWidgets('画质和音频下拉各与标题同排并靠右 $platform', (tester) async {
@@ -45,12 +34,8 @@ void main() {
       addTearDown(shaders.dispose);
       await tester.pumpWidget(
         wrapVideoTestApp(
-          dependencies: harness.buildDependencies(
-            pickShaderFiles: () async => [],
-          ),
-          child: SingleChildScrollView(
-            child: SettingsPlayersPanel(shaderDiscoveryService: shaders),
-          ),
+          dependencies: harness.buildDependencies(pickShaderFiles: () async => []),
+          child: SingleChildScrollView(child: SettingsPlayersPanel(shaderDiscoveryService: shaders)),
         ),
       );
       await tester.pumpAndSettle();

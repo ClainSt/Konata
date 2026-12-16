@@ -110,9 +110,7 @@ class ConnectivityReport {
       return statusSummary!;
     }
     if (reachable) {
-      return usedBackup
-          ? '官方不可达，已自动回退备用地址连通 (${latencyMs}ms)'
-          : '官方直连成功 (${latencyMs}ms)';
+      return usedBackup ? '官方不可达，已自动回退备用地址连通 (${latencyMs}ms)' : '官方直连成功 (${latencyMs}ms)';
     }
     return errorMessage ?? '官方与备用地址均无法连接（请检查密钥/备用地址或代理）';
   }

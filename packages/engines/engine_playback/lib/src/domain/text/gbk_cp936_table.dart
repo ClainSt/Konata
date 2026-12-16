@@ -45,11 +45,7 @@ class GbkCp936Table {
       }
       if (i + 1 < bytes.length) {
         final b2 = bytes[i + 1];
-        if (b1 >= _leadMin &&
-            b1 <= _leadMax &&
-            b2 >= 0x40 &&
-            b2 <= 0xFE &&
-            b2 != 0x7F) {
+        if (b1 >= _leadMin && b1 <= _leadMax && b2 >= 0x40 && b2 <= 0xFE && b2 != 0x7F) {
           final trailIdx = b2 < 0x7F ? (b2 - 0x40) : (b2 - 0x41);
           final cp = table[(b1 - _leadMin) * _trailCount + trailIdx];
           out.writeCharCode(cp > 0 ? cp : 0xFFFD);

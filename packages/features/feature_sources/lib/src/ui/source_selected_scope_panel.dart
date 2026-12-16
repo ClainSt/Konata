@@ -35,9 +35,7 @@ class _SourceBrowserEntryRowState extends State<SourceBrowserEntryRow> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final shortLandscape =
-        MediaQuery.sizeOf(context).height <
-        KonataAdaptiveTokens.shortViewportHeight;
+    final shortLandscape = MediaQuery.sizeOf(context).height < KonataAdaptiveTokens.shortViewportHeight;
 
     if (widget.entry.isDirectory) {
       return MouseRegion(
@@ -48,13 +46,8 @@ class _SourceBrowserEntryRowState extends State<SourceBrowserEntryRow> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onEnterDirectory,
           child: Container(
-            color: widget.checked
-                ? p.accent.withValues(alpha: 0.10)
-                : (_hovered ? p.softFill : Colors.transparent),
-            padding: EdgeInsets.symmetric(
-              horizontal: 10,
-              vertical: shortLandscape ? 2 : 6,
-            ),
+            color: widget.checked ? p.accent.withValues(alpha: 0.10) : (_hovered ? p.softFill : Colors.transparent),
+            padding: EdgeInsets.symmetric(horizontal: 10, vertical: shortLandscape ? 2 : 6),
             child: Row(
               children: [
                 Checkbox(
@@ -63,11 +56,7 @@ class _SourceBrowserEntryRowState extends State<SourceBrowserEntryRow> {
                   onChanged: (_) => widget.onToggleDirectory(),
                 ),
                 const SizedBox(width: 4),
-                Icon(
-                  Icons.folder_rounded,
-                  size: 18,
-                  color: widget.checked ? p.accent : p.textSecondary,
-                ),
+                Icon(Icons.folder_rounded, size: 18, color: widget.checked ? p.accent : p.textSecondary),
                 const SizedBox(width: 10),
                 Expanded(
                   child: EllipsisTextWithTooltip(
@@ -76,9 +65,7 @@ class _SourceBrowserEntryRowState extends State<SourceBrowserEntryRow> {
                     style: TextStyle(
                       color: p.textPrimary,
                       fontSize: KonataTheme.fontSizeBody,
-                      fontWeight: widget.checked
-                          ? FontWeight.w600
-                          : FontWeight.w400,
+                      fontWeight: widget.checked ? FontWeight.w600 : FontWeight.w400,
                     ),
                   ),
                 ),
@@ -107,10 +94,7 @@ class _SourceBrowserEntryRowState extends State<SourceBrowserEntryRow> {
             child: EllipsisTextWithTooltip(
               text: widget.entry.name,
               maxLines: 1,
-              style: TextStyle(
-                color: p.textSecondary,
-                fontSize: KonataTheme.fontSizeBodySm,
-              ),
+              style: TextStyle(color: p.textSecondary, fontSize: KonataTheme.fontSizeBodySm),
             ),
           ),
           if (sizeText.isNotEmpty) ...[
@@ -138,23 +122,13 @@ void showSourceBrowserHelpDialog(BuildContext context) {
     builder: (ctx) => KonataGlassDialog(
       width: 440,
       title: '多选目录扫描说明',
-      actions: [
-        KonataPillButton.primary(
-          label: '知道了',
-          compact: true,
-          onPressed: () => Navigator.of(ctx).pop(),
-        ),
-      ],
+      actions: [KonataPillButton.primary(label: '知道了', compact: true, onPressed: () => Navigator.of(ctx).pop())],
       child: Text(
         '1. 勾选一个或多个文件夹后，已选管理面板会实时汇总已选范围。\n'
         '2. 勾选子目录后点击「扫描」仅针对已选目录执行文件遍历与刮削，不会误删同源下未扫描文件夹的已有作品。\n'
         '3. 至少勾选一个扫描目录后才能开始扫描。\n'
         '4. 同时选中父目录与子目录时，后台扫描器会自动去重。',
-        style: TextStyle(
-          color: p.textSecondary,
-          fontSize: KonataTheme.fontSizeBodySm,
-          height: 1.55,
-        ),
+        style: TextStyle(color: p.textSecondary, fontSize: KonataTheme.fontSizeBodySm, height: 1.55),
       ),
     ),
   );
@@ -192,8 +166,7 @@ class SourceSelectedScopePanel extends StatefulWidget {
   final bool showBackButton;
 
   @override
-  State<SourceSelectedScopePanel> createState() =>
-      _SourceSelectedScopePanelState();
+  State<SourceSelectedScopePanel> createState() => _SourceSelectedScopePanelState();
 }
 
 class _SourceSelectedScopePanelState extends State<SourceSelectedScopePanel> {
@@ -254,9 +227,7 @@ class _SourceSelectedScopePanelState extends State<SourceSelectedScopePanel> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final checkedCount = _checkedPaths.length;
-    final shortLandscape =
-        MediaQuery.sizeOf(context).height <
-        KonataAdaptiveTokens.shortViewportHeight;
+    final shortLandscape = MediaQuery.sizeOf(context).height < KonataAdaptiveTokens.shortViewportHeight;
 
     final helpButton = KonataCapsuleIconButton(
       key: const ValueKey('source_scope_help_button'),
@@ -264,9 +235,7 @@ class _SourceSelectedScopePanelState extends State<SourceSelectedScopePanel> {
       tooltip: '多选扫描说明',
       color: p.textSecondary,
       size: 18,
-      fixedSize: KonataAdaptiveTokens.isAndroid
-          ? KonataAdaptiveTokens.touchTarget
-          : 32.0,
+      fixedSize: KonataAdaptiveTokens.isAndroid ? KonataAdaptiveTokens.touchTarget : 32.0,
       padding: const EdgeInsets.all(4),
       onTap: widget.onShowHelp,
     );
@@ -291,9 +260,7 @@ class _SourceSelectedScopePanelState extends State<SourceSelectedScopePanel> {
           label: checkedCount > 0 ? '移除 ($checkedCount)' : '移除',
           compact: true,
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-          onPressed: (widget.busy || checkedCount == 0)
-              ? null
-              : _removeCheckedBatch,
+          onPressed: (widget.busy || checkedCount == 0) ? null : _removeCheckedBatch,
         ),
       ],
     ];
@@ -354,10 +321,7 @@ class _SourceSelectedScopePanelState extends State<SourceSelectedScopePanel> {
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
-                        if (batchButtons.isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          ...batchButtons,
-                        ],
+                        if (batchButtons.isNotEmpty) ...[const SizedBox(width: 6), ...batchButtons],
                       ],
                     ),
                   ),
@@ -377,11 +341,7 @@ class _SourceSelectedScopePanelState extends State<SourceSelectedScopePanel> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            Icons.checklist_rtl_rounded,
-                            size: shortLandscape ? 26 : 32,
-                            color: p.textMuted,
-                          ),
+                          Icon(Icons.checklist_rtl_rounded, size: shortLandscape ? 26 : 32, color: p.textMuted),
                           const SizedBox(height: 6),
                           Text(
                             '当前未勾选扫描目录',
@@ -397,9 +357,7 @@ class _SourceSelectedScopePanelState extends State<SourceSelectedScopePanel> {
                             KonataPillButton.secondary(
                               label: '去浏览并勾选目录',
                               compact: true,
-                              onPressed: widget.busy
-                                  ? null
-                                  : widget.onBackToBrowse,
+                              onPressed: widget.busy ? null : widget.onBackToBrowse,
                             ),
                           ],
                         ],
@@ -416,63 +374,39 @@ class _SourceSelectedScopePanelState extends State<SourceSelectedScopePanel> {
                             controller: ctrl,
                             padding: EdgeInsets.zero,
                             itemCount: widget.selectedPaths.length,
-                            separatorBuilder: (_, _) =>
-                                SizedBox(height: shortLandscape ? 4 : 6),
+                            separatorBuilder: (_, _) => SizedBox(height: shortLandscape ? 4 : 6),
                             itemBuilder: (_, index) {
                               final path = widget.selectedPaths[index];
                               final checked = _checkedPaths.contains(path);
                               final segments = path.split('/');
-                              final name = segments.isEmpty
-                                  ? path
-                                  : segments.last;
+                              final name = segments.isEmpty ? path : segments.last;
                               return MouseRegion(
-                                cursor: widget.busy
-                                    ? SystemMouseCursors.basic
-                                    : SystemMouseCursors.click,
+                                cursor: widget.busy ? SystemMouseCursors.basic : SystemMouseCursors.click,
                                 child: GestureDetector(
                                   behavior: HitTestBehavior.opaque,
-                                  onTap: widget.busy
-                                      ? null
-                                      : () => _toggleChecked(path),
+                                  onTap: widget.busy ? null : () => _toggleChecked(path),
                                   child: Container(
                                     width: double.infinity,
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: shortLandscape ? 3 : 8,
-                                    ),
+                                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: shortLandscape ? 3 : 8),
                                     decoration: BoxDecoration(
-                                      color: checked
-                                          ? p.accent.withValues(alpha: 0.14)
-                                          : p.softFill,
-                                      borderRadius:
-                                          KonataTheme.borderRadiusControl,
+                                      color: checked ? p.accent.withValues(alpha: 0.14) : p.softFill,
+                                      borderRadius: KonataTheme.borderRadiusControl,
                                       border: Border.all(
-                                        color: checked
-                                            ? p.accent.withValues(alpha: 0.45)
-                                            : p.hairline,
+                                        color: checked ? p.accent.withValues(alpha: 0.45) : p.hairline,
                                       ),
                                     ),
                                     child: Row(
                                       children: [
                                         Checkbox(
-                                          visualDensity: shortLandscape
-                                              ? VisualDensity.compact
-                                              : null,
+                                          visualDensity: shortLandscape ? VisualDensity.compact : null,
                                           value: checked,
-                                          onChanged: widget.busy
-                                              ? null
-                                              : (_) => _toggleChecked(path),
+                                          onChanged: widget.busy ? null : (_) => _toggleChecked(path),
                                         ),
-                                        Icon(
-                                          Icons.folder_rounded,
-                                          size: 18,
-                                          color: p.accent,
-                                        ),
+                                        Icon(Icons.folder_rounded, size: 18, color: p.accent),
                                         const SizedBox(width: 8),
                                         Expanded(
                                           child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
+                                            crossAxisAlignment: CrossAxisAlignment.start,
                                             children: [
                                               Text(
                                                 name,
@@ -480,8 +414,7 @@ class _SourceSelectedScopePanelState extends State<SourceSelectedScopePanel> {
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
                                                   color: p.textPrimary,
-                                                  fontSize: KonataTheme
-                                                      .fontSizeBodySm,
+                                                  fontSize: KonataTheme.fontSizeBodySm,
                                                   fontWeight: FontWeight.w600,
                                                 ),
                                               ),
@@ -489,12 +422,10 @@ class _SourceSelectedScopePanelState extends State<SourceSelectedScopePanel> {
                                                 Text(
                                                   path,
                                                   maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
+                                                  overflow: TextOverflow.ellipsis,
                                                   style: TextStyle(
                                                     color: p.textMuted,
-                                                    fontSize: KonataTheme
-                                                        .fontSizeCaptionSm,
+                                                    fontSize: KonataTheme.fontSizeCaptionSm,
                                                     fontFamily: 'Consolas',
                                                   ),
                                                 ),
@@ -541,8 +472,7 @@ abstract final class SourceBrowserFormatters {
   }
 
   /// 是否为视频文件（用于高亮图标颜色）。
-  static bool isVideoFile(String fileName) =>
-      KonataMediaExtensions.isVideoFile(fileName);
+  static bool isVideoFile(String fileName) => KonataMediaExtensions.isVideoFile(fileName);
 
   /// 格式化字节数为人类可读大小。
   static String formatBytes(int? bytes) {

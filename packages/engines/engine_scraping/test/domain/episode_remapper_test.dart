@@ -49,9 +49,7 @@ void main() {
       ];
       // 若目录为 S1 单季且仅 25 集以上不存在多季情况，保持原状；若实际单季就是 75 集亦不改。
       final longSingleSeason = EpisodeRemapper.computeRemapping(
-        tmdbSeasons: const [
-          TmdbSeasonSummary(seasonNumber: 1, name: 'S1', episodeCount: 75),
-        ],
+        tmdbSeasons: const [TmdbSeasonSummary(seasonNumber: 1, name: 'S1', episodeCount: 75)],
         mainEpisodesBySeason: {
           1: {53, 54, 75},
         },

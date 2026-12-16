@@ -146,9 +146,7 @@ class DetailHeroInfo extends StatelessWidget {
 
   Widget _observeWidePrimaryPaint(Widget child) {
     final witness = wideHeroPaintWitness;
-    return witness == null
-        ? child
-        : _WidePrimaryPaintWitness(witness: witness, child: child);
+    return witness == null ? child : _WidePrimaryPaintWitness(witness: witness, child: child);
   }
 
   @override
@@ -159,8 +157,7 @@ class DetailHeroInfo extends StatelessWidget {
     final metaParts = <String>[
       if (work.year != null && work.year! > 0) '${work.year}',
       if (bundle.mainEpisodes.isNotEmpty) '${bundle.mainEpisodes.length} 话',
-      if (work.bangumiScore != null && work.bangumiScore! > 0)
-        'Bangumi ${work.bangumiScore!.toStringAsFixed(1)}',
+      if (work.bangumiScore != null && work.bangumiScore! > 0) 'Bangumi ${work.bangumiScore!.toStringAsFixed(1)}',
     ];
 
     final playButtonText = resumePlan?.buttonLabel ?? '开始播放';
@@ -171,10 +168,7 @@ class DetailHeroInfo extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (rescrapeState is! WorkRescrapeIdle) ...[
-          DetailRescrapeProgressPill(
-            state: rescrapeState,
-            onDismiss: onDismissRescrape,
-          ),
+          DetailRescrapeProgressPill(state: rescrapeState, onDismiss: onDismissRescrape),
           const SizedBox(height: 10),
         ],
         DetailStylizedTitleBlock(
@@ -183,8 +177,7 @@ class DetailHeroInfo extends StatelessWidget {
           isCompactViewport: compact,
           showTitleLogo: displayPreferences.showTitleLogo,
           onDarkBackdrop: onDarkBackdrop,
-          onTapEditLogo: () =>
-              onBuiltInAction(DetailBuiltInGearAction.editLogo),
+          onTapEditLogo: () => onBuiltInAction(DetailBuiltInGearAction.editLogo),
         ),
         if (metaParts.isNotEmpty) ...[
           const SizedBox(height: 12),
@@ -195,12 +188,8 @@ class DetailHeroInfo extends StatelessWidget {
               fontSize: KonataTheme.fontSizeBody,
               weight: KonataTheme.weightH1,
               letterSpacing: 0.4,
-              color: useLightInk
-                  ? p.textPrimary
-                  : KonataTheme.overlayWhiteTextHigh,
-              shadows: useLightInk
-                  ? KonataTheme.lightDetailTextShadows
-                  : KonataTheme.detailTextShadows,
+              color: useLightInk ? p.textPrimary : KonataTheme.overlayWhiteTextHigh,
+              shadows: useLightInk ? KonataTheme.lightDetailTextShadows : KonataTheme.detailTextShadows,
             ),
           ),
         ],
@@ -210,9 +199,7 @@ class DetailHeroInfo extends StatelessWidget {
             work.overview!.trim().isNotEmpty) ...[
           const SizedBox(height: 12),
           ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: compact ? double.infinity : 496,
-            ),
+            constraints: BoxConstraints(maxWidth: compact ? double.infinity : 496),
             child: InlineExpandableSynopsis(
               text: work.overview!,
               collapsedMaxLines: 3,
@@ -234,14 +221,9 @@ class DetailHeroInfo extends StatelessWidget {
         LayoutBuilder(
           builder: (context, constraints) {
             const actionHeight = 44.0;
-            Widget playButton([
-              KonataPillSurfaceResolver? resolve,
-              Listenable? repaint,
-            ]) => KonataPillButton.primary(
+            Widget playButton([KonataPillSurfaceResolver? resolve, Listenable? repaint]) => KonataPillButton.primary(
               key: const Key('detail_primary_play_button'),
-              borderColor: onDarkBackdrop
-                  ? KonataTheme.overlayWhiteBorderStrong
-                  : null,
+              borderColor: onDarkBackdrop ? KonataTheme.overlayWhiteBorderStrong : null,
               label: playButtonText,
               icon: Icons.play_arrow_rounded,
               compact: compact,
@@ -256,17 +238,12 @@ class DetailHeroInfo extends StatelessWidget {
                 _observeWidePrimaryPaint(
                   innerScene == null || onPlayPrimary == null
                       ? playButton()
-                      : _WidePrimarySurfaceHost(
-                          scene: innerScene,
-                          buildButton: playButton,
-                        ),
+                      : _WidePrimarySurfaceHost(scene: innerScene, buildButton: playButton),
                 )
               else if (bundle.cdVariants.isNotEmpty)
                 KonataPillButton.primary(
                   key: const Key('detail_primary_audio_button'),
-                  borderColor: onDarkBackdrop
-                      ? KonataTheme.overlayWhiteBorderStrong
-                      : null,
+                  borderColor: onDarkBackdrop ? KonataTheme.overlayWhiteBorderStrong : null,
                   label: '播放音乐专辑',
                   icon: Icons.album_rounded,
                   compact: compact,
@@ -287,12 +264,7 @@ class DetailHeroInfo extends StatelessWidget {
                 ),
             ];
             if (actions.length < 2 || constraints.maxWidth < 260) {
-              return Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: actions,
-              );
+              return Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: actions);
             }
             return Row(
               mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
@@ -311,17 +283,13 @@ class DetailHeroInfo extends StatelessWidget {
 }
 
 final class _WidePrimarySurfaceHost extends StatefulWidget {
-  const _WidePrimarySurfaceHost({
-    required this.scene,
-    required this.buildButton,
-  });
+  const _WidePrimarySurfaceHost({required this.scene, required this.buildButton});
 
   final DetailWideInnerScene scene;
   final Widget Function(KonataPillSurfaceResolver, Listenable) buildButton;
 
   @override
-  State<_WidePrimarySurfaceHost> createState() =>
-      _WidePrimarySurfaceHostState();
+  State<_WidePrimarySurfaceHost> createState() => _WidePrimarySurfaceHostState();
 }
 
 final class _WidePrimarySurfaceHostState extends State<_WidePrimarySurfaceHost> {
@@ -388,92 +356,68 @@ final class _WidePrimarySurfaceHostState extends State<_WidePrimarySurfaceHost> 
     final scrollable = Scrollable.maybeOf(context);
     final sameView = identical(View.of(context), scene.view);
     final direction = Directionality.of(context);
-    return widget.buildButton(
-      (consumer) {
-        final parent = consumer.parent;
-        final opacity = parent is RenderAnimatedOpacity &&
-            parent.isRepaintBoundary;
-        final viewportBoundary = switch (
-          RenderAbstractViewport.maybeOf(consumer)
-        ) {
-          final RenderBox box => box.isRepaintBoundary,
-          _ => false,
-        };
-        final geometry = opacity && viewportBoundary && sameView
-            ? _currentGeometry(scene, scrollable, consumer)
-            : null;
-        final rect = geometry?.button;
-        final generation = scene.source?.generation;
+    return widget.buildButton((consumer) {
+      final parent = consumer.parent;
+      final opacity = parent is RenderAnimatedOpacity && parent.isRepaintBoundary;
+      final viewportBoundary = switch (RenderAbstractViewport.maybeOf(consumer)) {
+        final RenderBox box => box.isRepaintBoundary,
+        _ => false,
+      };
+      final geometry = opacity && viewportBoundary && sameView ? _currentGeometry(scene, scrollable, consumer) : null;
+      final rect = geometry?.button;
+      final generation = scene.source?.generation;
 
-        void report(bool usedSyntheticFill) {
-          scene.observe?.call((
-            generation: generation,
-            rect: rect,
-            opacityBoundary: opacity,
-            viewportBoundary: viewportBoundary,
-            usedSyntheticFill: usedSyntheticFill,
-          ));
-        }
+      void report(bool usedSyntheticFill) {
+        scene.observe?.call((
+          generation: generation,
+          rect: rect,
+          opacityBoundary: opacity,
+          viewportBoundary: viewportBoundary,
+          usedSyntheticFill: usedSyntheticFill,
+        ));
+      }
 
-        if (rect == null || generation == null) {
+      if (rect == null || generation == null) {
+        report(false);
+        return null;
+      }
+      if (!scene.allowSyntheticFill) {
+        final material = scene.material;
+        if (material == null || !material.isCurrentScrim() || geometry == null || rect.height != 44) {
           report(false);
           return null;
         }
-        if (!scene.allowSyntheticFill) {
-          final material = scene.material;
-          if (material == null ||
-              !material.isCurrentScrim() ||
-              geometry == null ||
-              rect.height != 44) {
-            report(false);
-            return null;
-          }
-          final image = material.borrowImage();
-          if (image == null) {
-            report(false);
-            return null;
-          }
-          final fill = DetailOwnedComposedMaterial.record((
-            program: material.program,
-            artwork: image,
-            sourceCropPx: geometry.sourceCropPx,
-            destinationInStage: geometry.destination,
-            buttonInStage: rect,
-            visibleInStage: geometry.visible,
-            stageSize: geometry.stage,
-            dpr: scene.dpr,
-            filterQuality: material.filterQuality,
-            corner: material.corner,
-            drawer: material.drawer,
-            direction: direction,
-          ));
+        final image = material.borrowImage();
+        if (image == null) {
           report(false);
-          return fill;
+          return null;
         }
-        // 只有独立的软件见证使用合成色，与实际材质回退无关。
-        return KonataPillSurfaceFill(
-          paint: Paint()..color = const Color(0xFFF004A7),
-          release: () => report(true),
-        );
-      },
-      scene.signal,
-    );
+        final fill = DetailOwnedComposedMaterial.record((
+          program: material.program,
+          artwork: image,
+          sourceCropPx: geometry.sourceCropPx,
+          destinationInStage: geometry.destination,
+          buttonInStage: rect,
+          visibleInStage: geometry.visible,
+          stageSize: geometry.stage,
+          dpr: scene.dpr,
+          filterQuality: material.filterQuality,
+          corner: material.corner,
+          drawer: material.drawer,
+          direction: direction,
+        ));
+        report(false);
+        return fill;
+      }
+      // 只有独立的软件见证使用合成色，与实际材质回退无关。
+      return KonataPillSurfaceFill(paint: Paint()..color = const Color(0xFFF004A7), release: () => report(true));
+    }, scene.signal);
   }
 }
 
-typedef _WideInnerGeometry = ({
-  Rect button,
-  Rect destination,
-  Rect visible,
-  Rect sourceCropPx,
-  Size stage,
-});
+typedef _WideInnerGeometry = ({Rect button, Rect destination, Rect visible, Rect sourceCropPx, Size stage});
 
-_WideInnerGeometry? _currentGeometry(
-  DetailWideInnerScene scene,
-  ScrollableState? scrollable,
-  RenderBox consumer,
-) {
+_WideInnerGeometry? _currentGeometry(DetailWideInnerScene scene, ScrollableState? scrollable, RenderBox consumer) {
   final source = scene.source;
   final scroll = scene.scroll;
   if (!KonataAdaptiveTokens.isWindows ||
@@ -491,9 +435,7 @@ _WideInnerGeometry? _currentGeometry(
     return null;
   }
   final host = scene.scrollHost.currentWidget;
-  if (host is! SingleChildScrollView ||
-      host.clipBehavior != Clip.hardEdge ||
-      !identical(host.controller, scroll)) {
+  if (host is! SingleChildScrollView || host.clipBehavior != Clip.hardEdge || !identical(host.controller, scroll)) {
     return null;
   }
 
@@ -515,11 +457,7 @@ _WideInnerGeometry? _currentGeometry(
 
   // 只校验当前按钮到同一个自有舞台的祖先路径。不查找设计系统子树、
   // 不持有对象，不把未知裁剪的近似矩形当成可采像素。
-  final scrollSemantics = _verifiedScrollSemantics(
-    scrollable,
-    scroll.position,
-    consumer,
-  );
+  final scrollSemantics = _verifiedScrollSemantics(scrollable, scroll.position, consumer);
   if (scrollSemantics == null) return null;
   RenderObject child = consumer;
   var hasViewport = false;
@@ -530,8 +468,7 @@ _WideInnerGeometry? _currentGeometry(
     if (identical(parent, viewport)) {
       hasViewport = true;
     } else if (!identical(parent, plane)) {
-      if (!_knownStageParent(parent, scrollSemantics) ||
-          parent.describeApproximatePaintClip(child) != null) {
+      if (!_knownStageParent(parent, scrollSemantics) || parent.describeApproximatePaintClip(child) != null) {
         return null;
       }
       if (identical(parent, scrollSemantics)) hasScrollSemantics = true;
@@ -546,8 +483,7 @@ _WideInnerGeometry? _currentGeometry(
   final stage = Offset.zero & plane.size;
   final ownedArtwork = scene.material?.artwork.currentContext;
   if (scene.material != null &&
-      (ownedArtwork == null ||
-          !_occupiesStage(ownedArtwork.findRenderObject(), plane, stage))) {
+      (ownedArtwork == null || !_occupiesStage(ownedArtwork.findRenderObject(), plane, stage))) {
     return null;
   }
 
@@ -558,10 +494,7 @@ _WideInnerGeometry? _currentGeometry(
   if (!_containsRect(clip, pill) || !_containsRect(artwork, pill)) {
     return null;
   }
-  final logicalCrop = Alignment.center.inscribe(
-    covered.source,
-    Offset.zero & natural,
-  );
+  final logicalCrop = Alignment.center.inscribe(covered.source, Offset.zero & natural);
   return (
     button: pill,
     destination: artwork,
@@ -577,10 +510,7 @@ _WideInnerGeometry? _currentGeometry(
 }
 
 bool _occupiesStage(RenderObject? artwork, RenderBox plane, Rect stage) {
-  if (artwork is! RenderBox ||
-      !artwork.attached ||
-      !artwork.hasSize ||
-      !identical(artwork.owner, plane.owner)) {
+  if (artwork is! RenderBox || !artwork.attached || !artwork.hasSize || !identical(artwork.owner, plane.owner)) {
     return false;
   }
   RenderObject node = artwork;
@@ -594,32 +524,24 @@ bool _occupiesStage(RenderObject? artwork, RenderBox plane, Rect stage) {
   return _translatedRect(artwork, plane) == stage;
 }
 
-RenderProxyBox? _verifiedScrollSemantics(
-  ScrollableState scrollable,
-  ScrollPosition position,
-  RenderBox consumer,
-) {
+RenderProxyBox? _verifiedScrollSemantics(ScrollableState scrollable, ScrollPosition position, RenderBox consumer) {
   if (!identical(position.context, scrollable) ||
       !identical(position, scrollable.position) ||
       scrollable.widget.excludeFromSemantics) {
     return null;
   }
   final notice = position.context.notificationContext;
-  if (notice == null ||
-      !notice.mounted ||
-      !identical(Scrollable.maybeOf(notice, axis: Axis.vertical), scrollable)) {
+  if (notice == null || !notice.mounted || !identical(Scrollable.maybeOf(notice, axis: Axis.vertical), scrollable)) {
     return null;
   }
   final gesture = notice.findRenderObject();
   if (gesture is! RenderSemanticsGestureHandler) return null;
   final pointer = gesture.parent;
-  if (pointer is! RenderPointerListener ||
-      !identical(pointer.child, gesture)) {
+  if (pointer is! RenderPointerListener || !identical(pointer.child, gesture)) {
     return null;
   }
   final semantics = pointer.parent;
-  if (semantics is! RenderProxyBox ||
-      !identical(semantics.child, pointer)) {
+  if (semantics is! RenderProxyBox || !identical(semantics.child, pointer)) {
     return null;
   }
   final owner = consumer.owner;
@@ -668,8 +590,7 @@ bool _knownStageParent(RenderObject node, RenderProxyBox scrollSemantics) {
     RenderSemanticsAnnotations() ||
     RenderSemanticsGestureHandler() ||
     RenderAbstractLayoutBuilderMixin<BoxConstraints, RenderBox>() => true,
-    RenderFlex(:final clipBehavior) || RenderWrap(:final clipBehavior) =>
-      clipBehavior == Clip.none,
+    RenderFlex(:final clipBehavior) || RenderWrap(:final clipBehavior) => clipBehavior == Clip.none,
     _ => false,
   };
 }
@@ -699,14 +620,10 @@ final class _WidePrimaryPaintWitness extends SingleChildRenderObjectWidget {
   final DetailWideHeroPaintWitness witness;
 
   @override
-  RenderProxyBox createRenderObject(BuildContext context) =>
-      _WidePrimaryPaintWitnessBox(witness);
+  RenderProxyBox createRenderObject(BuildContext context) => _WidePrimaryPaintWitnessBox(witness);
 
   @override
-  void updateRenderObject(
-    BuildContext context,
-    covariant RenderProxyBox renderObject,
-  ) {
+  void updateRenderObject(BuildContext context, covariant RenderProxyBox renderObject) {
     if (renderObject is _WidePrimaryPaintWitnessBox) {
       renderObject.updateWitness(witness);
     }
@@ -733,10 +650,7 @@ final class _WidePrimaryPaintWitnessBox extends RenderProxyBox {
           ? null
           : (
               frameIndex: frame.frameIndex,
-              sourcePixels: Size(
-                frame.image.width.toDouble(),
-                frame.image.height.toDouble(),
-              ),
+              sourcePixels: Size(frame.image.width.toDouble(), frame.image.height.toDouble()),
             ),
     );
   }

@@ -49,9 +49,7 @@ class ScrapeCandidateFetcher {
     Future<R?> Function(T target) fetch, {
     void Function(Object error)? onNetworkError,
   }) async {
-    final outcomes = await Future.wait([
-      for (final t in targets) _settle(() => fetch(t)),
-    ]);
+    final outcomes = await Future.wait([for (final t in targets) _settle(() => fetch(t))]);
     final results = <R>[];
     for (final outcome in outcomes) {
       final error = outcome.error;
@@ -68,9 +66,7 @@ class ScrapeCandidateFetcher {
     return (results: results, aborted: false);
   }
 
-  static Future<({R? value, Object? error, StackTrace? stackTrace})> _settle<R>(
-    Future<R?> Function() run,
-  ) async {
+  static Future<({R? value, Object? error, StackTrace? stackTrace})> _settle<R>(Future<R?> Function() run) async {
     try {
       return (value: await run(), error: null, stackTrace: null);
     } catch (error, stackTrace) {
@@ -79,8 +75,7 @@ class ScrapeCandidateFetcher {
   }
 
   /// 若当前子簇无显式 ID 但合集父目录带 `{tmdb-N}`，拉取父系列官方标题作为补充检索线索。
-  Future<({List<String> extraQueries, TmdbWorkDetail? parentDetail})>
-  fetchParentCollectionContext(
+  Future<({List<String> extraQueries, TmdbWorkDetail? parentDetail})> fetchParentCollectionContext(
     GroupedWorkFolder folder, {
     void Function(Object error)? onNetworkError,
   }) async {
@@ -94,11 +89,7 @@ class ScrapeCandidateFetcher {
     for (final type in types) {
       TmdbWorkDetail? detail;
       try {
-        detail = await _tmdbService.getWorkDetail(
-          parentId,
-          type,
-          priority: requestPriority,
-        );
+        detail = await _tmdbService.getWorkDetail(parentId, type, priority: requestPriority);
       } catch (error) {
         if (NetworkErrorSanitizer.isTransientNetworkError(error)) {
           onNetworkError?.call(error);
@@ -108,10 +99,7 @@ class ScrapeCandidateFetcher {
       }
       if (detail == null) continue;
       final extra = <String>[];
-      final parentTitles = [
-        detail.title,
-        ...detail.aliases.take(2),
-      ].map((s) => s.trim()).where((s) => s.isNotEmpty);
+      final parentTitles = [detail.title, ...detail.aliases.take(2)].map((s) => s.trim()).where((s) => s.isNotEmpty);
       for (final pt in parentTitles) {
         extra.add(pt);
         if (folder.allowParentTmdbCandidate) {
@@ -139,23 +127,11 @@ class ScrapeCandidateFetcher {
     try {
       final explicitType = folder.explicitMediaType;
       if (explicitType != null) {
-        return await _tmdbService.getWorkDetail(
-          tmdbId,
-          explicitType,
-          priority: requestPriority,
-        );
+        return await _tmdbService.getWorkDetail(tmdbId, explicitType, priority: requestPriority);
       }
       final details = await Future.wait([
-        _tmdbService.getWorkDetail(
-          tmdbId,
-          TmdbMediaType.tv,
-          priority: requestPriority,
-        ),
-        _tmdbService.getWorkDetail(
-          tmdbId,
-          TmdbMediaType.movie,
-          priority: requestPriority,
-        ),
+        _tmdbService.getWorkDetail(tmdbId, TmdbMediaType.tv, priority: requestPriority),
+        _tmdbService.getWorkDetail(tmdbId, TmdbMediaType.movie, priority: requestPriority),
       ]);
       final tv = details[0];
       final movie = details[1];
@@ -183,10 +159,7 @@ class ScrapeCandidateFetcher {
     final explicitBgmId = folder.explicitBangumiId;
     if (explicitBgmId != null && explicitBgmId > 0) {
       try {
-        final direct = await bgm.getSubjectDetail(
-          explicitBgmId,
-          priority: requestPriority,
-        );
+        final direct = await bgm.getSubjectDetail(explicitBgmId, priority: requestPriority);
         if (direct != null) {
           return [direct];
         }
@@ -195,18 +168,11 @@ class ScrapeCandidateFetcher {
           onNetworkError?.call(error);
           return const [];
         }
-        developer.log(
-          '显式 Bangumi ID 直连拉取失败，回退关键词检索',
-          name: 'konata.scrape_candidate_fetcher',
-          error: error,
-        );
+        developer.log('显式 Bangumi ID 直连拉取失败，回退关键词检索', name: 'konata.scrape_candidate_fetcher', error: error);
       }
     }
 
-    final queries = rules.buildSearchQueries(
-      folder,
-      extraQueries: extraQueries,
-    );
+    final queries = rules.buildSearchQueries(folder, extraQueries: extraQueries);
     if (queries.isEmpty) return const [];
 
     final rawById = <int, BangumiSubjectCandidate>{};
@@ -226,11 +192,7 @@ class ScrapeCandidateFetcher {
             if (NetworkErrorSanitizer.isTransientNetworkError(error)) {
               lastFailure = error;
             }
-            developer.log(
-              'Bangumi 检索失败已跳过',
-              name: 'konata.scrape_candidate_fetcher',
-              error: error,
-            );
+            developer.log('Bangumi 检索失败已跳过', name: 'konata.scrape_candidate_fetcher', error: error);
             return const <BangumiSubjectCandidate>[];
           }
         }),
@@ -260,13 +222,8 @@ class ScrapeCandidateFetcher {
     }
     final wave1Eval = rawById.isEmpty
         ? null
-        : rules.evaluateBangumiMatch(
-            folder,
-            rawById.values.toList(growable: false),
-          );
-    final needWave2 =
-        queries.length > 3 &&
-        (wave1Eval == null || wave1Eval.tier == MatchTier.none);
+        : rules.evaluateBangumiMatch(folder, rawById.values.toList(growable: false));
+    final needWave2 = queries.length > 3 && (wave1Eval == null || wave1Eval.tier == MatchTier.none);
     final beforeWave2Count = rawById.length;
     if (needWave2) {
       await runWave(queries.skip(3).take(4).toList(growable: false));
@@ -280,10 +237,7 @@ class ScrapeCandidateFetcher {
 
     final prelim = (wave1Eval != null && rawById.length == beforeWave2Count)
         ? wave1Eval
-        : rules.evaluateBangumiMatch(
-            folder,
-            rawById.values.toList(growable: false),
-          );
+        : rules.evaluateBangumiMatch(folder, rawById.values.toList(growable: false));
     final limit = prelim.tier == MatchTier.high ? 2 : 4;
     final topIds = <int>{
       ...prelim.topCandidates.take(limit).map((e) => e.subject.id),
@@ -293,18 +247,11 @@ class ScrapeCandidateFetcher {
     final details = Future.wait(
       topIds.map((id) async {
         try {
-          final full = await bgm.getSubjectDetail(
-            id,
-            priority: requestPriority,
-          );
+          final full = await bgm.getSubjectDetail(id, priority: requestPriority);
           if (full != null) rawById[id] = full;
         } catch (error) {
           // 保留粗搜基础条目信息。
-          developer.log(
-            '可恢复异常已记录',
-            name: 'konata.scrape_candidate_fetcher',
-            error: error,
-          );
+          developer.log('可恢复异常已记录', name: 'konata.scrape_candidate_fetcher', error: error);
         }
       }),
     );
@@ -312,27 +259,18 @@ class ScrapeCandidateFetcher {
     final firstSorts = <int, double>{};
     // 仅当目录包含第 1 集且前排存在多个相近竞争候选（如分割放送第 1/2 部分）时，
     // 按需拉取竞争候选的少量正片分集以识别其起始 sort 序号，避免无关搜索噪音触发多余请求。
-    if (!folder.isMovieHint &&
-        folder.mainEpisodeNumbers.contains(1) &&
-        prelim.topCandidates.length >= 2) {
+    if (!folder.isMovieHint && folder.mainEpisodeNumbers.contains(1) && prelim.topCandidates.length >= 2) {
       final bestScore = prelim.topCandidates.first.score;
       final competing = prelim.topCandidates
           .where((c) => c.score >= 30 || (bestScore - c.score) <= 25)
           .take(4)
           .toList(growable: false);
       if (competing.length >= 2) {
-        final sortTargets = competing
-            .map((e) => e.subject.id)
-            .toList(growable: false);
+        final sortTargets = competing.map((e) => e.subject.id).toList(growable: false);
         await Future.wait(
           sortTargets.map((id) async {
             try {
-              final eps = await bgm.getSubjectEpisodes(
-                id,
-                type: 0,
-                limit: 5,
-                priority: requestPriority,
-              );
+              final eps = await bgm.getSubjectEpisodes(id, type: 0, limit: 5, priority: requestPriority);
               double? minSort;
               for (final ep in eps) {
                 final s = ep.sort ?? ep.ep;
@@ -346,11 +284,7 @@ class ScrapeCandidateFetcher {
               }
             } catch (error) {
               // 部分测试桩或网络故障未提供 episodes 接口时静默跳过。
-              developer.log(
-                '可恢复异常已记录',
-                name: 'konata.scrape_candidate_fetcher',
-                error: error,
-              );
+              developer.log('可恢复异常已记录', name: 'konata.scrape_candidate_fetcher', error: error);
             }
           }),
         );
@@ -368,6 +302,46 @@ class ScrapeCandidateFetcher {
     return rawById.values.toList(growable: false);
   }
 
+  // 第一条检索词单独请求，候选不足时并发补搜，按输入顺序合并。
+  // 同批瞬时故障只报告一次并阻止下一批，已返回的有效候选继续参与评分。
+  Future<bool> _searchTmdbWave(
+    List<String> queries, {
+    required int? year,
+    required String language,
+    required TmdbMediaType? typeFilter,
+    required bool Function(List<TmdbSearchResult>) mergeHits,
+    required void Function(Object)? onNetworkError,
+  }) async {
+    var aborted = false;
+    Future<List<TmdbSearchResult>> search(String query) async {
+      if (aborted) return const [];
+      try {
+        return await _tmdbService.searchAnime(
+          query,
+          year: year,
+          language: language,
+          mediaTypeFilter: typeFilter,
+          priority: requestPriority,
+        );
+      } catch (error) {
+        if (!NetworkErrorSanitizer.isTransientNetworkError(error)) rethrow;
+        if (!aborted) {
+          aborted = true;
+          onNetworkError?.call(error);
+        }
+        return const [];
+      }
+    }
+
+    final first = await search(queries.first);
+    if (aborted || mergeHits(first) || queries.length == 1) return aborted;
+    final rest = await Future.wait(queries.skip(1).map(search));
+    for (final hits in rest) {
+      if (mergeHits(hits)) break;
+    }
+    return aborted;
+  }
+
   /// 阶段 3：严格遵循 `feat/scrape-pipeline` 多波次关键词清洗策略搜索并补充前 8 条 TMDB 候选详情。
   Future<List<TmdbWorkDetail>> fetchCandidateDetails(
     GroupedWorkFolder folder, {
@@ -375,22 +349,13 @@ class ScrapeCandidateFetcher {
     List<String> extraQueries = const [],
     void Function(Object error)? onNetworkError,
   }) async {
-    final queries = rules.buildSearchQueries(
-      folder,
-      bangumiCandidate: bangumiCandidate,
-      extraQueries: extraQueries,
-    );
+    final queries = rules.buildSearchQueries(folder, bangumiCandidate: bangumiCandidate, extraQueries: extraQueries);
     final searchYear = rules.extractSearchYear(folder);
     final candidatesMap = <String, TmdbSearchResult>{};
     final typeFilter = _tvOnlyFilter(folder, bangumiCandidate?.subject);
     var networkAborted = false;
 
-    Future<void> collectWave(
-      Iterable<String> qs, {
-      int? year,
-      String language = 'zh-CN',
-      required int cap,
-    }) async {
+    Future<void> collectWave(Iterable<String> qs, {int? year, String language = 'zh-CN', required int cap}) async {
       final list = qs.toList(growable: false);
       if (networkAborted || list.isEmpty) return;
 
@@ -399,60 +364,18 @@ class ScrapeCandidateFetcher {
           candidatesMap.putIfAbsent('${h.mediaType.name}:${h.tmdbId}', () => h);
         }
         // 仅统计动画/未标分类候选计入波次上限，防止通用中文词（如 `避难所`）返回大量真人片挤掉英文文件名查询。
-        final animCount = candidatesMap.values
-            .where((h) => h.genreIds.contains(16) || h.genreIds.isEmpty)
-            .length;
+        final animCount = candidatesMap.values.where((h) => h.genreIds.contains(16) || h.genreIds.isEmpty).length;
         return animCount >= cap || candidatesMap.length >= cap * 4;
       }
 
-      // 首词快路径：常规作品首词即满足上限，零多余请求；未满时剩余备选词并发执行并按原顺序合入以保证确定性。
-      try {
-        final firstHits = await _tmdbService.searchAnime(
-          list.first,
-          year: year,
-          language: language,
-          mediaTypeFilter: typeFilter,
-          priority: requestPriority,
-        );
-        if (mergeHits(firstHits) || list.length == 1) return;
-      } catch (error) {
-        if (NetworkErrorSanitizer.isTransientNetworkError(error)) {
-          networkAborted = true;
-          onNetworkError?.call(error);
-          return;
-        }
-        rethrow;
-      }
-
-      Object? fatalError;
-      final restHits = await Future.wait(
-        list.skip(1).map((q) async {
-          if (networkAborted) return const <TmdbSearchResult>[];
-          try {
-            return await _tmdbService.searchAnime(
-              q,
-              year: year,
-              language: language,
-              mediaTypeFilter: typeFilter,
-              priority: requestPriority,
-            );
-          } catch (error) {
-            if (NetworkErrorSanitizer.isTransientNetworkError(error)) {
-              if (!networkAborted) {
-                networkAborted = true;
-                onNetworkError?.call(error);
-              }
-              return const <TmdbSearchResult>[];
-            }
-            fatalError ??= error;
-            return const <TmdbSearchResult>[];
-          }
-        }),
+      networkAborted = await _searchTmdbWave(
+        list,
+        year: year,
+        language: language,
+        typeFilter: typeFilter,
+        mergeHits: mergeHits,
+        onNetworkError: onNetworkError,
       );
-      if (fatalError != null) throw fatalError!;
-      for (final hits in restHits) {
-        if (mergeHits(hits)) break;
-      }
     }
 
     bool waveNeedsBackup() {
@@ -493,10 +416,7 @@ class ScrapeCandidateFetcher {
       final trimmedFallbacks = <String>[];
       final seenTrim = <String>{for (final q in queries) q.toLowerCase()};
       for (final q in queries.take(4)) {
-        final tokens = q
-            .split(RegExp(r'\s+'))
-            .where((t) => t.isNotEmpty)
-            .toList(growable: false);
+        final tokens = q.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList(growable: false);
         if (tokens.length < 3 || RegExp(r'[\u4e00-\u9fff]').hasMatch(q)) {
           continue;
         }
@@ -507,19 +427,14 @@ class ScrapeCandidateFetcher {
           }
         }
         final headDropped = tokens.skip(1).join(' ').trim();
-        if (headDropped.length >= 8 &&
-            seenTrim.add(headDropped.toLowerCase())) {
+        if (headDropped.length >= 8 && seenTrim.add(headDropped.toLowerCase())) {
           trimmedFallbacks.add(headDropped);
         }
       }
       if (trimmedFallbacks.isNotEmpty) {
         await collectWave(trimmedFallbacks.take(6), cap: 8);
         if (!networkAborted && candidatesMap.isEmpty) {
-          await collectWave(
-            trimmedFallbacks.take(3),
-            language: 'en-US',
-            cap: 8,
-          );
+          await collectWave(trimmedFallbacks.take(3), language: 'en-US', cap: 8);
         }
       }
       if (!networkAborted &&
@@ -535,10 +450,7 @@ class ScrapeCandidateFetcher {
               priority: requestPriority,
             );
             for (final h in movieHits) {
-              candidatesMap.putIfAbsent(
-                '${h.mediaType.name}:${h.tmdbId}',
-                () => h,
-              );
+              candidatesMap.putIfAbsent('${h.mediaType.name}:${h.tmdbId}', () => h);
             }
             if (candidatesMap.isNotEmpty) break;
           } catch (error) {
@@ -557,10 +469,8 @@ class ScrapeCandidateFetcher {
 
     // 取初步打分前 6 条与原始结果前 2 条并集拉取完整详情。
     final allHits = candidatesMap.values.toList(growable: false);
-    final scored = [
-      for (final h in allHits)
-        (hit: h, score: rules.scoreSearchHitPreview(folder, h)),
-    ]..sort((a, b) => b.score.compareTo(a.score));
+    final scored = [for (final h in allHits) (hit: h, score: rules.scoreSearchHitPreview(folder, h))]
+      ..sort((a, b) => b.score.compareTo(a.score));
 
     final detailTargets = <TmdbSearchResult>[];
     final seenKeys = <String>{};
@@ -576,24 +486,15 @@ class ScrapeCandidateFetcher {
 
     final fetched = await _fetchAllInOrder(
       detailTargets,
-      (item) => _tmdbService.getWorkDetail(
-        item.tmdbId,
-        item.mediaType,
-        priority: requestPriority,
-        includeImages: false,
-      ),
+      (item) =>
+          _tmdbService.getWorkDetail(item.tmdbId, item.mediaType, priority: requestPriority, includeImages: false),
       onNetworkError: onNetworkError,
     );
     final details = fetched.results;
     networkAborted = fetched.aborted;
     if (!networkAborted) {
       details.addAll(
-        await _recoverCanonicalEntries(
-          folder,
-          details,
-          typeFilter: typeFilter,
-          onNetworkError: onNetworkError,
-        ),
+        await _recoverCanonicalEntries(folder, details, typeFilter: typeFilter, onNetworkError: onNetworkError),
       );
     }
     return details;
@@ -610,19 +511,14 @@ class ScrapeCandidateFetcher {
     final known = {for (final d in details) '${d.mediaType.name}:${d.tmdbId}'};
     final originals = <String>{
       for (final d in details.take(3))
-        if ((d.voteCount ?? _canonicalVoteFloor) < _canonicalVoteFloor &&
-            (d.originalTitle?.trim().isNotEmpty ?? false))
+        if ((d.voteCount ?? _canonicalVoteFloor) < _canonicalVoteFloor && (d.originalTitle?.trim().isNotEmpty ?? false))
           d.originalTitle!.trim(),
     };
     if (originals.isEmpty) return const [];
     // 任一步遇到瞬时网络异常都整体放弃补搜结果。
     final searches = await _fetchAllInOrder(
       originals.take(2),
-      (original) => _tmdbService.searchAnime(
-        original,
-        mediaTypeFilter: typeFilter,
-        priority: requestPriority,
-      ),
+      (original) => _tmdbService.searchAnime(original, mediaTypeFilter: typeFilter, priority: requestPriority),
       onNetworkError: onNetworkError,
     );
     if (searches.aborted) return const [];
@@ -634,19 +530,10 @@ class ScrapeCandidateFetcher {
       }
     }
     final ranked = [...hits.values]
-      ..sort(
-        (a, b) => rules
-            .scoreSearchHitPreview(folder, b)
-            .compareTo(rules.scoreSearchHitPreview(folder, a)),
-      );
+      ..sort((a, b) => rules.scoreSearchHitPreview(folder, b).compareTo(rules.scoreSearchHitPreview(folder, a)));
     final recovered = await _fetchAllInOrder(
       ranked.take(3),
-      (hit) => _tmdbService.getWorkDetail(
-        hit.tmdbId,
-        hit.mediaType,
-        priority: requestPriority,
-        includeImages: false,
-      ),
+      (hit) => _tmdbService.getWorkDetail(hit.tmdbId, hit.mediaType, priority: requestPriority, includeImages: false),
       onNetworkError: onNetworkError,
     );
     return recovered.aborted ? const [] : recovered.results;
@@ -660,12 +547,7 @@ class ScrapeCandidateFetcher {
   }) async {
     final fetched = await _fetchAllInOrder(targets, (t) async {
       try {
-        return await _tmdbService.getWorkDetail(
-          t.id,
-          t.type,
-          priority: requestPriority,
-          includeImages: includeImages,
-        );
+        return await _tmdbService.getWorkDetail(t.id, t.type, priority: requestPriority, includeImages: includeImages);
       } catch (error) {
         // 图集请求异常时仍用轻量详情参与匹配，避免扩大故障范围。
         if (!includeImages ||
@@ -674,12 +556,7 @@ class ScrapeCandidateFetcher {
           rethrow;
         }
         ScrapeMeter.current?.retry();
-        return _tmdbService.getWorkDetail(
-          t.id,
-          t.type,
-          priority: requestPriority,
-          includeImages: false,
-        );
+        return _tmdbService.getWorkDetail(t.id, t.type, priority: requestPriority, includeImages: false);
       }
     }, onNetworkError: onNetworkError);
     return fetched.results;
@@ -688,14 +565,10 @@ class ScrapeCandidateFetcher {
   /// TMDB 检索类型过滤：目录画像倾向剧集时锁定 `/search/tv`；
   /// 但仅 1～2 个编号正片且 Bangumi 条目标注为剧场版时放开电影检索
   /// （分上下篇放映的剧场版常被编号成两集，如 `次元大介の墓標 01/02`）。
-  static TmdbMediaType? _tvOnlyFilter(
-    GroupedWorkFolder folder,
-    BangumiSubjectCandidate? bangumi,
-  ) {
+  static TmdbMediaType? _tvOnlyFilter(GroupedWorkFolder folder, BangumiSubjectCandidate? bangumi) {
     if (!folder.prefersTvSearch) return null;
     final platform = bangumi?.platform?.trim() ?? '';
-    final bangumiSaysMovie =
-        platform == '剧场版' || platform.toLowerCase() == 'movie';
+    final bangumiSaysMovie = platform == '剧场版' || platform.toLowerCase() == 'movie';
     if (bangumiSaysMovie && folder.mainEpisodeNumbers.toSet().length <= 4) {
       return null;
     }
@@ -723,24 +596,15 @@ class ScrapeCandidateFetcher {
     final queries = querySet.toList(growable: false);
     if (queries.isEmpty) return existingDetails;
 
-    final seenIds = <String>{
-      for (final d in existingDetails) '${d.mediaType.name}:${d.tmdbId}',
-    };
+    final seenIds = <String>{for (final d in existingDetails) '${d.mediaType.name}:${d.tmdbId}'};
     final hitMap = <String, TmdbSearchResult>{};
     final typeFilter = _tvOnlyFilter(folder, bangumi);
     var networkAborted = false;
 
     bool isYearCompatibleAnimation(TmdbSearchResult h) =>
-        h.genreIds.contains(16) &&
-        (bangumi.year == null ||
-            h.year == null ||
-            (h.year! - bangumi.year!).abs() <= 1);
+        h.genreIds.contains(16) && (bangumi.year == null || h.year == null || (h.year! - bangumi.year!).abs() <= 1);
 
-    Future<void> runSearch(
-      Iterable<String> qs, {
-      int? year,
-      required String lang,
-    }) async {
+    Future<void> runSearch(Iterable<String> qs, {int? year, required String lang}) async {
       final list = qs.toList(growable: false);
       if (networkAborted || list.isEmpty) return;
 
@@ -755,53 +619,14 @@ class ScrapeCandidateFetcher {
         return animCount >= 6;
       }
 
-      try {
-        final firstHits = await _tmdbService.searchAnime(
-          list.first,
-          year: year,
-          language: lang,
-          mediaTypeFilter: typeFilter,
-          priority: requestPriority,
-        );
-        if (mergeHits(firstHits) || list.length == 1) return;
-      } catch (error) {
-        if (NetworkErrorSanitizer.isTransientNetworkError(error)) {
-          networkAborted = true;
-          onNetworkError?.call(error);
-          return;
-        }
-        rethrow;
-      }
-
-      Object? fatalError;
-      final restHits = await Future.wait(
-        list.skip(1).map((q) async {
-          if (networkAborted) return const <TmdbSearchResult>[];
-          try {
-            return await _tmdbService.searchAnime(
-              q,
-              year: year,
-              language: lang,
-              mediaTypeFilter: typeFilter,
-              priority: requestPriority,
-            );
-          } catch (error) {
-            if (NetworkErrorSanitizer.isTransientNetworkError(error)) {
-              if (!networkAborted) {
-                networkAborted = true;
-                onNetworkError?.call(error);
-              }
-              return const <TmdbSearchResult>[];
-            }
-            fatalError ??= error;
-            return const <TmdbSearchResult>[];
-          }
-        }),
+      networkAborted = await _searchTmdbWave(
+        list,
+        year: year,
+        language: lang,
+        typeFilter: typeFilter,
+        mergeHits: mergeHits,
+        onNetworkError: onNetworkError,
       );
-      if (fatalError != null) throw fatalError!;
-      for (final hits in restHits) {
-        if (mergeHits(hits)) break;
-      }
     }
 
     bool hasAnimationHit() => hitMap.values.any(isYearCompatibleAnimation);
@@ -811,10 +636,7 @@ class ScrapeCandidateFetcher {
       await runSearch(queries.take(3), lang: 'zh-CN');
     }
     if (!networkAborted && !hasAnimationHit()) {
-      final asciiQueries = queries
-          .where((q) => RegExp(r'[A-Za-z]{3,}').hasMatch(q))
-          .take(2)
-          .toList(growable: false);
+      final asciiQueries = queries.where((q) => RegExp(r'[A-Za-z]{3,}').hasMatch(q)).take(2).toList(growable: false);
       if (asciiQueries.isNotEmpty) {
         if (bangumi.year != null) {
           await runSearch(asciiQueries, year: bangumi.year, lang: 'en-US');
@@ -844,12 +666,7 @@ class ScrapeCandidateFetcher {
 
     final rescued = await _fetchAllInOrder(
       rankedHits.take(4),
-      (hit) => _tmdbService.getWorkDetail(
-        hit.tmdbId,
-        hit.mediaType,
-        priority: requestPriority,
-        includeImages: false,
-      ),
+      (hit) => _tmdbService.getWorkDetail(hit.tmdbId, hit.mediaType, priority: requestPriority, includeImages: false),
       onNetworkError: onNetworkError,
     );
     return [
@@ -861,13 +678,7 @@ class ScrapeCandidateFetcher {
 
   /// 第二套困难目录救援专用补充检索：仅对首轮未覆盖的新净化查询词拉取增量 Bangumi 与 TMDB 候选，
   /// 自动跳过已拉取条目，常规首轮命中作品零调用。
-  Future<
-    ({
-      List<BangumiSubjectCandidate> bangumiCandidates,
-      List<TmdbWorkDetail> tmdbDetails,
-      bool networkAborted,
-    })
-  >
+  Future<({List<BangumiSubjectCandidate> bangumiCandidates, List<TmdbWorkDetail> tmdbDetails, bool networkAborted})>
   fetchHardRescueSupplements(
     GroupedWorkFolder rescuedFolder, {
     required List<String> newQueries,
@@ -906,10 +717,7 @@ class ScrapeCandidateFetcher {
         }
       }
       if (addedBgm.isNotEmpty) {
-        final prelim = rules.evaluateBangumiMatch(rescuedFolder, [
-          ...existingBangumi,
-          ...addedBgm.values,
-        ]);
+        final prelim = rules.evaluateBangumiMatch(rescuedFolder, [...existingBangumi, ...addedBgm.values]);
         final topNewIds = prelim.topCandidates
             .map((e) => e.subject.id)
             .where(addedBgm.containsKey)
@@ -918,10 +726,7 @@ class ScrapeCandidateFetcher {
         await Future.wait(
           topNewIds.map((id) async {
             try {
-              final full = await bgm.getSubjectDetail(
-                id,
-                priority: requestPriority,
-              );
+              final full = await bgm.getSubjectDetail(id, priority: requestPriority);
               if (full != null) addedBgm[id] = full;
             } catch (error, stackTrace) {
               developer.log(
@@ -936,9 +741,7 @@ class ScrapeCandidateFetcher {
       }
     }
 
-    final existingTmdbKeys = <String>{
-      for (final d in existingTmdb) '${d.mediaType.name}:${d.tmdbId}',
-    };
+    final existingTmdbKeys = <String>{for (final d in existingTmdb) '${d.mediaType.name}:${d.tmdbId}'};
     final hitMap = <String, TmdbSearchResult>{};
     final typeFilter = _tvOnlyFilter(rescuedFolder, null);
     var aborted = false;
@@ -947,12 +750,7 @@ class ScrapeCandidateFetcher {
       if (aborted) return;
       final res = await _fetchAllInOrder(
         limitedQueries,
-        (q) => _tmdbService.searchAnime(
-          q,
-          language: language,
-          mediaTypeFilter: typeFilter,
-          priority: requestPriority,
-        ),
+        (q) => _tmdbService.searchAnime(q, language: language, mediaTypeFilter: typeFilter, priority: requestPriority),
         onNetworkError: onNetworkError,
       );
       if (res.aborted) {
@@ -986,18 +784,12 @@ class ScrapeCandidateFetcher {
 
     final rankedHits = hitMap.values.toList(growable: false)
       ..sort(
-        (a, b) => rules
-            .scoreSearchHitPreview(rescuedFolder, b)
-            .compareTo(rules.scoreSearchHitPreview(rescuedFolder, a)),
+        (a, b) =>
+            rules.scoreSearchHitPreview(rescuedFolder, b).compareTo(rules.scoreSearchHitPreview(rescuedFolder, a)),
       );
     final fetched = await _fetchAllInOrder(
       rankedHits.take(4),
-      (h) => _tmdbService.getWorkDetail(
-        h.tmdbId,
-        h.mediaType,
-        priority: requestPriority,
-        includeImages: false,
-      ),
+      (h) => _tmdbService.getWorkDetail(h.tmdbId, h.mediaType, priority: requestPriority, includeImages: false),
       onNetworkError: onNetworkError,
     );
     return (
@@ -1041,17 +833,11 @@ class ScrapeCandidateFetcher {
             effectiveDetail = hydrated;
           }
         } catch (error) {
-          developer.log(
-            '补全优胜条目高清图集失败，沿用基础详情继续入库',
-            name: 'konata.scrape_orchestrator',
-            error: error,
-          );
+          developer.log('补全优胜条目高清图集失败，沿用基础详情继续入库', name: 'konata.scrape_orchestrator', error: error);
         }
       }
 
-      preRemap =
-          (effectiveDetail.mediaType == TmdbMediaType.tv &&
-              effectiveDetail.seasons.isNotEmpty)
+      preRemap = (effectiveDetail.mediaType == TmdbMediaType.tv && effectiveDetail.seasons.isNotEmpty)
           ? EpisodeRemapper.buildPlan(
               folder: folder,
               tmdbSeasons: effectiveDetail.seasons,
@@ -1059,29 +845,15 @@ class ScrapeCandidateFetcher {
             )
           : null;
       return <int>{
-        ...rules.referencedSeasonsToFetch(
-          folder,
-          matchedSeason: matchedSeason,
-          detail: effectiveDetail,
-        ),
+        ...rules.referencedSeasonsToFetch(folder, matchedSeason: matchedSeason, detail: effectiveDetail),
         ...?preRemap?.referencedSeasons,
         ...seasons,
       };
     }
 
-    final known = <int>{
-      ...seasons,
-      if (matchedSeason != null && matchedSeason >= 0) matchedSeason,
-    };
-    final bundle =
-        detail.imagesLoaded ||
-            detail.mediaType != TmdbMediaType.tv ||
-            known.isEmpty
-        ? await fetchSeasonBundle(
-            detail.tmdbId,
-            detail.mediaType,
-            await resolveSeasons(),
-          )
+    final known = <int>{...seasons, if (matchedSeason != null && matchedSeason >= 0) matchedSeason};
+    final bundle = detail.imagesLoaded || detail.mediaType != TmdbMediaType.tv || known.isEmpty
+        ? await fetchSeasonBundle(detail.tmdbId, detail.mediaType, await resolveSeasons())
         : await _loadSeasons(detail.tmdbId, known, expand: resolveSeasons);
     return (
       detail: effectiveDetail,
@@ -1095,38 +867,19 @@ class ScrapeCandidateFetcher {
   ///
   /// 各季彼此隔离并优先保障正片主季（`season > 0`）：单季瞬时超时仅对该季执行 1 次短退避重试，
   /// 绝不因 `Season 0`（特典）或任一季的网络抖动而中断丢弃其他正片季的官方剧照与单集标题。
-  Future<
-    ({
-      List<TmdbEpisodeDetail> episodes,
-      Map<int, TmdbSeasonDetail> seasonDetails,
-    })
-  >
-  fetchSeasonBundle(
+  Future<({List<TmdbEpisodeDetail> episodes, Map<int, TmdbSeasonDetail> seasonDetails})> fetchSeasonBundle(
     int tmdbId,
     TmdbMediaType mediaType,
     Set<int> seasons, {
     void Function(Object error)? onNetworkError,
   }) async {
     if (mediaType != TmdbMediaType.tv) {
-      return (
-        episodes: const <TmdbEpisodeDetail>[],
-        seasonDetails: const <int, TmdbSeasonDetail>{},
-      );
+      return (episodes: const <TmdbEpisodeDetail>[], seasonDetails: const <int, TmdbSeasonDetail>{});
     }
-    return _loadSeasons(
-      tmdbId,
-      seasons.isEmpty ? <int>{1} : seasons,
-      onNetworkError: onNetworkError,
-    );
+    return _loadSeasons(tmdbId, seasons.isEmpty ? <int>{1} : seasons, onNetworkError: onNetworkError);
   }
 
-  Future<
-    ({
-      List<TmdbEpisodeDetail> episodes,
-      Map<int, TmdbSeasonDetail> seasonDetails,
-    })
-  >
-  _loadSeasons(
+  Future<({List<TmdbEpisodeDetail> episodes, Map<int, TmdbSeasonDetail> seasonDetails})> _loadSeasons(
     int tmdbId,
     Set<int> seasons, {
     Future<Set<int>> Function()? expand,
@@ -1138,16 +891,10 @@ class ScrapeCandidateFetcher {
       return a.compareTo(b);
     }
 
-    Future<({int season, TmdbSeasonDetail? detail, Object? error})> fetchOne(
-      int season,
-    ) async {
+    Future<({int season, TmdbSeasonDetail? detail, Object? error})> fetchOne(int season) async {
       for (var attempt = 0; attempt < 2; attempt++) {
         try {
-          final detail = await _tmdbService.getSeasonDetail(
-            tmdbId,
-            season,
-            priority: requestPriority,
-          );
+          final detail = await _tmdbService.getSeasonDetail(tmdbId, season, priority: requestPriority);
           return (season: season, detail: detail, error: null);
         } catch (error) {
           if (NetworkErrorSanitizer.isTransientNetworkError(error)) {
@@ -1170,8 +917,7 @@ class ScrapeCandidateFetcher {
     }
 
     // 目录与匹配结果已经确定的季无需等待图集。完整详情返回后仅补拉重映射新增的季。
-    final outcomes =
-        <({int season, TmdbSeasonDetail? detail, Object? error})>[];
+    final outcomes = <({int season, TmdbSeasonDetail? detail, Object? error})>[];
     Future<void> load(Set<int> targets) async {
       final ordered = targets.toList()..sort(compareSeasons);
       outcomes.addAll(await Future.wait(ordered.map(fetchOne)));
@@ -1180,10 +926,7 @@ class ScrapeCandidateFetcher {
     if (expand == null) {
       await load(seasons);
     } else {
-      await Future.wait([
-        expand().then((all) => load(all.difference(seasons))),
-        load(seasons),
-      ]);
+      await Future.wait([expand().then((all) => load(all.difference(seasons))), load(seasons)]);
       outcomes.sort((a, b) => compareSeasons(a.season, b.season));
     }
     final allEpisodes = <TmdbEpisodeDetail>[];
@@ -1240,18 +983,11 @@ class ScrapeCandidateFetcher {
   }
 
   /// 拉取指定 Bangumi 条目的分集标题与集号映射（传 `type: null` 可同时获取正片与 SP）。
-  Future<List<BangumiEpisodeEntry>> fetchBangumiEpisodes(
-    int subjectId, {
-    int? type = 0,
-  }) async {
+  Future<List<BangumiEpisodeEntry>> fetchBangumiEpisodes(int subjectId, {int? type = 0}) async {
     final bgm = bangumiService;
     if (bgm == null || subjectId <= 0) return const [];
     try {
-      return await bgm.getSubjectEpisodes(
-        subjectId,
-        type: type,
-        priority: requestPriority,
-      );
+      return await bgm.getSubjectEpisodes(subjectId, type: type, priority: requestPriority);
     } catch (_) {
       return const [];
     }
@@ -1277,29 +1013,16 @@ class ScrapeCandidateFetcher {
     BangumiSubjectCandidate? rootSubject = subjectHint;
     if (rootSubject == null || (rootSubject.airDate?.trim().isEmpty ?? true)) {
       try {
-        rootSubject =
-            await bgm.getSubjectDetail(subjectId, priority: requestPriority) ??
-            rootSubject;
+        rootSubject = await bgm.getSubjectDetail(subjectId, priority: requestPriority) ?? rootSubject;
       } catch (error) {
-        developer.log(
-          '补查 Season 0 条目级首播日期失败，继续沿用已有分集列表',
-          name: 'konata.scrape_candidate_fetcher',
-          error: error,
-        );
+        developer.log('补查 Season 0 条目级首播日期失败，继续沿用已有分集列表', name: 'konata.scrape_candidate_fetcher', error: error);
       }
     }
 
-    final enriched = _enrichSingleSubjectEpisodes(
-      base,
-      subjectId: subjectId,
-      subject: rootSubject,
-    );
+    final enriched = _enrichSingleSubjectEpisodes(base, subjectId: subjectId, subject: rootSubject);
 
     final mainCount = _countPrimaryBangumiEpisodes(enriched);
-    if (expectedMainCount <= 1 ||
-        expectedMainCount > 8 ||
-        mainCount == 0 ||
-        mainCount >= expectedMainCount) {
+    if (expectedMainCount <= 1 || expectedMainCount > 8 || mainCount == 0 || mainCount >= expectedMainCount) {
       return enriched;
     }
 
@@ -1315,44 +1038,25 @@ class ScrapeCandidateFetcher {
         relations = cached;
       } else {
         try {
-          relations = await bgm.getRelatedSubjects(
-            currentId,
-            priority: requestPriority,
-          );
+          relations = await bgm.getRelatedSubjects(currentId, priority: requestPriority);
           relationCache?[currentId] = relations;
         } catch (error) {
-          developer.log(
-            '查询 Bangumi 续集关联失败，终止 Season 0 续集分集补拉',
-            name: 'konata.scrape_candidate_fetcher',
-            error: error,
-          );
+          developer.log('查询 Bangumi 续集关联失败，终止 Season 0 续集分集补拉', name: 'konata.scrape_candidate_fetcher', error: error);
           break;
         }
       }
 
       final sequel = relations
-          .where(
-            (r) =>
-                r.id > 0 &&
-                !visited.contains(r.id) &&
-                (r.relation.trim() == '续集' || r.relation.trim() == '續集'),
-          )
+          .where((r) => r.id > 0 && !visited.contains(r.id) && (r.relation.trim() == '续集' || r.relation.trim() == '續集'))
           .firstOrNull;
       if (sequel == null) break;
       visited.add(sequel.id);
 
       BangumiSubjectCandidate? sequelDetail;
       try {
-        sequelDetail = await bgm.getSubjectDetail(
-          sequel.id,
-          priority: requestPriority,
-        );
+        sequelDetail = await bgm.getSubjectDetail(sequel.id, priority: requestPriority);
       } catch (error) {
-        developer.log(
-          '读取 Bangumi 续集条目详情失败',
-          name: 'konata.scrape_candidate_fetcher',
-          error: error,
-        );
+        developer.log('读取 Bangumi 续集条目详情失败', name: 'konata.scrape_candidate_fetcher', error: error);
       }
       // 仅吸纳短篇特别篇/OVA 续集（<= 3 话），避免误沿续集关系把长篇正片 TV 续季并入特别篇分集表。
       final sequelEpsCount = sequelDetail?.totalEpisodes ?? 0;
@@ -1397,9 +1101,7 @@ class ScrapeCandidateFetcher {
     return merged;
   }
 
-  static List<BangumiEpisodeEntry> _selectPrimaryBangumiEpisodes(
-    List<BangumiEpisodeEntry> episodes,
-  ) {
+  static List<BangumiEpisodeEntry> _selectPrimaryBangumiEpisodes(List<BangumiEpisodeEntry> episodes) {
     final mains = episodes.where((e) => e.type == 0).toList(growable: false);
     if (mains.isNotEmpty) return mains;
     return episodes.where((e) => e.type == 1).toList(growable: false);
@@ -1417,18 +1119,12 @@ class ScrapeCandidateFetcher {
     String fallbackNameCn = '',
   }) {
     final subjectAirDate = subject?.airDate?.trim();
-    final subjectName = (subject?.name.trim().isNotEmpty ?? false)
-        ? subject!.name.trim()
-        : fallbackName.trim();
-    final subjectNameCn = (subject?.nameCn.trim().isNotEmpty ?? false)
-        ? subject!.nameCn.trim()
-        : fallbackNameCn.trim();
+    final subjectName = (subject?.name.trim().isNotEmpty ?? false) ? subject!.name.trim() : fallbackName.trim();
+    final subjectNameCn = (subject?.nameCn.trim().isNotEmpty ?? false) ? subject!.nameCn.trim() : fallbackNameCn.trim();
 
     final primary = _selectPrimaryBangumiEpisodes(raw);
     if (primary.isEmpty) {
-      if ((subjectAirDate == null || subjectAirDate.isEmpty) &&
-          subjectName.isEmpty &&
-          subjectNameCn.isEmpty) {
+      if ((subjectAirDate == null || subjectAirDate.isEmpty) && subjectName.isEmpty && subjectNameCn.isEmpty) {
         return raw;
       }
       return [
@@ -1447,10 +1143,7 @@ class ScrapeCandidateFetcher {
 
     if (primary.length != 1) return raw;
     final only = primary.single;
-    final needsDate =
-        (only.airDate?.trim().isEmpty ?? true) &&
-        subjectAirDate != null &&
-        subjectAirDate.isNotEmpty;
+    final needsDate = (only.airDate?.trim().isEmpty ?? true) && subjectAirDate != null && subjectAirDate.isNotEmpty;
     final needsCn = only.nameCn.trim().isEmpty && subjectNameCn.isNotEmpty;
     final needsName = only.name.trim().isEmpty && subjectName.isNotEmpty;
     if (!needsDate && !needsCn && !needsName) return raw;
@@ -1472,10 +1165,7 @@ class ScrapeCandidateFetcher {
     ];
   }
 
-  static String _combineSequelEpisodeTitle({
-    required String epTitle,
-    required String subjectTitle,
-  }) {
+  static String _combineSequelEpisodeTitle({required String epTitle, required String subjectTitle}) {
     final ep = epTitle.trim();
     final subj = subjectTitle.trim();
     if (ep.isEmpty) return subj;
@@ -1487,11 +1177,7 @@ class ScrapeCandidateFetcher {
   }
 
   /// 拉取指定季号（含正片与 `Season 0` 特典）的分集元数据。
-  Future<List<TmdbEpisodeDetail>> fetchEpisodesForDetail(
-    int tmdbId,
-    TmdbMediaType mediaType,
-    Set<int> seasons,
-  ) async {
+  Future<List<TmdbEpisodeDetail>> fetchEpisodesForDetail(int tmdbId, TmdbMediaType mediaType, Set<int> seasons) async {
     final bundle = await fetchSeasonBundle(tmdbId, mediaType, seasons);
     return bundle.episodes;
   }

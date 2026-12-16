@@ -4,8 +4,7 @@ import 'dart:typed_data';
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_library/feature_library.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:konata_contracts/konata_contracts.dart'
-    show AssetDataLoaderPort;
+import 'package:konata_contracts/konata_contracts.dart' show AssetDataLoaderPort;
 
 final class _FileLoader implements AssetDataLoaderPort {
   int calls = 0;
@@ -37,16 +36,10 @@ void main() {
         ChinesePinyinCollator.configure(null);
       });
       expect(ChinesePinyinCollator.isLoaded, isFalse);
-      expect(
-        ChinesePinyinCollator.compareNames('Air 2', 'Air 10'),
-        lessThan(0),
-      );
+      expect(ChinesePinyinCollator.compareNames('Air 2', 'Air 10'), lessThan(0));
       expect(loader.calls, 0);
 
-      await Future.wait([
-        ChinesePinyinCollator.prepare(),
-        ChinesePinyinCollator.prepare(),
-      ]);
+      await Future.wait([ChinesePinyinCollator.prepare(), ChinesePinyinCollator.prepare()]);
       expect(ChinesePinyinCollator.pinyinInitialOfRune('轻'.runes.first), 'q');
       expect(loader.calls, 1);
       ChinesePinyinCollator.release();
@@ -66,35 +59,15 @@ void main() {
       expect(covered, 20902);
       expect(ChinesePinyinCollator.pinyinInitialOfRune('啊'.runes.first), 'a');
       expect(ChinesePinyinCollator.pinyinInitialOfRune('轻'.runes.first), 'q');
-      expect(
-        ChinesePinyinCollator.pinyinInitialOfRune('Z'.runes.first),
-        isNull,
-      );
+      expect(ChinesePinyinCollator.pinyinInitialOfRune('Z'.runes.first), isNull);
     });
 
     test('遵循「符号 -> 自然数字 -> 英文 -> 中文拼音」并支持自然数字序', () async {
       await ChinesePinyinCollator.prepare();
-      final raw = <String>[
-        '轻音少女',
-        '孤独摇滚！',
-        '第 10 话',
-        '第 2 话',
-        'Air',
-        '18号',
-        '[OVA]',
-      ];
-      final sorted = List<String>.of(raw)
-        ..sort(ChinesePinyinCollator.compareNames);
+      final raw = <String>['轻音少女', '孤独摇滚！', '第 10 话', '第 2 话', 'Air', '18号', '[OVA]'];
+      final sorted = List<String>.of(raw)..sort(ChinesePinyinCollator.compareNames);
 
-      expect(sorted, [
-        '[OVA]',
-        '18号',
-        'Air',
-        '第 2 话',
-        '第 10 话',
-        '孤独摇滚！',
-        '轻音少女',
-      ]);
+      expect(sorted, ['[OVA]', '18号', 'Air', '第 2 话', '第 10 话', '孤独摇滚！', '轻音少女']);
     });
 
     test('汉字拼音同桶时继续比较后文，完全同序时按原字符破平', () async {
@@ -131,25 +104,14 @@ void main() {
       final names = [for (final suffix in suffixes) '$prefix$suffix'];
       for (var i = 0; i < names.length; i++) {
         for (var j = 0; j < names.length; j++) {
-          expect(
-            ChinesePinyinCollator.compareNames(names[i], names[j]).sign,
-            i.compareTo(j),
-            reason: '第 $i 项与第 $j 项',
-          );
+          expect(ChinesePinyinCollator.compareNames(names[i], names[j]).sign, i.compareTo(j), reason: '第 $i 项与第 $j 项');
         }
       }
       expect(ChinesePinyinCollator.compareNames(' 10', '10'), lessThan(0));
     });
 
     test('支持全角折半角、精确前缀与相关性分层排序', () {
-      const kon = Work(
-        id: 'w1',
-        title: '轻音少女',
-        originalTitle: 'けいおん!',
-        year: 2009,
-        tmdbId: 31132,
-        bangumiId: 1424,
-      );
+      const kon = Work(id: 'w1', title: '轻音少女', originalTitle: 'けいおん!', year: 2009, tmdbId: 31132, bangumiId: 1424);
       const kon2 = Work(
         id: 'w2',
         title: '剧场版 轻音少女',
@@ -232,11 +194,7 @@ void main() {
         rawQuery: query,
       ).map((e) => e.work.id).toList();
       int? rank(Work work, List<String> groups, String query) =>
-          LibrarySearchMatcher.matchRank(
-            work: work,
-            releaseGroups: groups,
-            rawQuery: query,
-          );
+          LibrarySearchMatcher.matchRank(work: work, releaseGroups: groups, rawQuery: query);
 
       expect(search('轻音'), ['p2', 'p1', 'c1', 'o1', 'g1']);
       expect(rank(prefix, const [], '轻音'), 0);

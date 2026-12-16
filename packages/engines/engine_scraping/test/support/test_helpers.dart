@@ -20,9 +20,7 @@ final class TestLocalSourceGateway implements MediaSourceGateway {
   @override
   Future<List<RemoteEntry>> listDirectory(String relativePath) async {
     final normalized = _normalizeRel(relativePath);
-    final dirPath = normalized.isEmpty
-        ? rootPath
-        : p.join(rootPath, normalized);
+    final dirPath = normalized.isEmpty ? rootPath : p.join(rootPath, normalized);
     final dir = Directory(dirPath);
     if (!dir.existsSync()) {
       throw PathNotFoundException(dirPath, const OSError('目录不存在', 2));
@@ -34,24 +32,11 @@ final class TestLocalSourceGateway implements MediaSourceGateway {
       final rel = normalized.isEmpty ? name : '$normalized/$name';
       if (entity is Directory) {
         final stat = entity.statSync();
-        entries.add(
-          RemoteEntry(
-            name: name,
-            relativePath: rel,
-            isDirectory: true,
-            modifiedAt: stat.modified,
-          ),
-        );
+        entries.add(RemoteEntry(name: name, relativePath: rel, isDirectory: true, modifiedAt: stat.modified));
       } else if (entity is File) {
         final stat = entity.statSync();
         entries.add(
-          RemoteEntry(
-            name: name,
-            relativePath: rel,
-            isDirectory: false,
-            size: stat.size,
-            modifiedAt: stat.modified,
-          ),
+          RemoteEntry(name: name, relativePath: rel, isDirectory: false, size: stat.size, modifiedAt: stat.modified),
         );
       }
     }
@@ -60,14 +45,9 @@ final class TestLocalSourceGateway implements MediaSourceGateway {
   }
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) async {
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) async {
     final normalized = _normalizeRel(relativePath);
-    final filePath = normalized.isEmpty
-        ? rootPath
-        : p.join(rootPath, normalized);
+    final filePath = normalized.isEmpty ? rootPath : p.join(rootPath, normalized);
     final file = File(filePath);
     if (!file.existsSync()) return null;
     final bytes = await file.readAsBytes();
@@ -96,16 +76,10 @@ final class TestArtworkCacheStore implements ArtworkCacheStore {
   /// 可选物理缓存根目录。
   final Directory? rootDir;
 
-  final Map<String, ({Uint8List bytes, int quality})> _memory =
-      <String, ({Uint8List bytes, int quality})>{};
+  final Map<String, ({Uint8List bytes, int quality})> _memory = <String, ({Uint8List bytes, int quality})>{};
 
   @override
-  Future<Uint8List?> read(
-    String key, {
-    int minimumQuality = 0,
-    String? owner,
-    PhotoSubfolder? subfolder,
-  }) async {
+  Future<Uint8List?> read(String key, {int minimumQuality = 0, String? owner, PhotoSubfolder? subfolder}) async {
     final fullKey = '${owner ?? ''}:${subfolder?.dirName ?? ''}:$key';
     final hit = _memory[fullKey];
     if (hit == null || hit.quality < minimumQuality) return null;
@@ -113,13 +87,7 @@ final class TestArtworkCacheStore implements ArtworkCacheStore {
   }
 
   @override
-  Future<void> write(
-    String key,
-    Uint8List bytes, {
-    String? owner,
-    int quality = 0,
-    PhotoSubfolder? subfolder,
-  }) async {
+  Future<void> write(String key, Uint8List bytes, {String? owner, int quality = 0, PhotoSubfolder? subfolder}) async {
     final fullKey = '${owner ?? ''}:${subfolder?.dirName ?? ''}:$key';
     _memory[fullKey] = (bytes: Uint8List.fromList(bytes), quality: quality);
     if (rootDir == null || subfolder == null) return;
@@ -148,8 +116,7 @@ final class TestArtworkCacheStore implements ArtworkCacheStore {
 }
 
 /// 创建纯内存三库合一数据库与 [StorageScrapeRepository]，并在测试结束时自动关闭连接。
-({KonataDatabaseBundle bundle, StorageScrapeRepository repository})
-openTestScrapeDatabase() {
+({KonataDatabaseBundle bundle, StorageScrapeRepository repository}) openTestScrapeDatabase() {
   final bundle = KonataDatabaseBundle.openInMemory();
   addTearDown(() async {
     await bundle.close();
@@ -184,9 +151,4 @@ http.Response jsonResponse(Object data, [int statusCode = 200]) {
 
 /// 构造固定大小或显式大小的扫描视频输入。
 ScannedFileInput videoInput(String path, {int size = 900 * 1024 * 1024}) =>
-    ScannedFileInput(
-      relativePath: path,
-      fileName: path.split('/').last,
-      fileSize: size,
-      assetKind: AssetKind.video,
-    );
+    ScannedFileInput(relativePath: path, fileName: path.split('/').last, fileSize: size, assetKind: AssetKind.video);

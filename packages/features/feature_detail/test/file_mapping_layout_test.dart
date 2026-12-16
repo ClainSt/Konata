@@ -1,7 +1,6 @@
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_detail/feature_detail.dart';
-import 'package:flutter/foundation.dart'
-    show debugDefaultTargetPlatformOverride;
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,10 +48,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byType(EditableText).first,
-        mode == '空筛选' ? '不存在' : '1.mkv',
-      );
+      await tester.enterText(find.byType(EditableText).first, mode == '空筛选' ? '不存在' : '1.mkv');
       await tester.pumpAndSettle();
       if (mode == '空筛选') {
         expect(find.text('集数 +1'), findsNothing);
@@ -75,8 +71,7 @@ void main() {
     });
   }
   testWidgets('超长目录批选及分集浮层在桌面与窄屏均无布局异常', (tester) async {
-    final folder =
-        '动画-单作品/86 -不存在的战区- (2021) {tmdb-100565}/CDs/${'Avid／Hands Up to the Sky アルケミラ'.padRight(220, '长')}';
+    final folder = '动画-单作品/86 -不存在的战区- (2021) {tmdb-100565}/CDs/${'Avid／Hands Up to the Sky アルケミラ'.padRight(220, '长')}';
     final rows = [
       for (var i = 0; i < 4; i++)
         EditableFileMappingRow(
@@ -95,17 +90,14 @@ void main() {
         ),
     ];
     String? copiedText;
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.setData') {
         copiedText = (call.arguments as Map)['text'] as String?;
       }
       return null;
     });
-    addTearDown(
-      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-    );
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
     for (final width in [760.0, 360.0]) {
       tester.view.physicalSize = Size(width, 800);
       tester.view.devicePixelRatio = 1;
@@ -135,47 +127,30 @@ void main() {
       expect(tester.takeException(), isNull);
       final folderLabel = find.text(folder.split('/').last);
       final folderStyle = tester
-          .widget<RichText>(
-            find.descendant(of: folderLabel, matching: find.byType(RichText)),
-          )
+          .widget<RichText>(find.descendant(of: folderLabel, matching: find.byType(RichText)))
           .text
           .style!;
       expect(folderStyle.fontFamily, KonataTheme.uiFontFamily);
-      expect(
-        folderStyle.decoration?.contains(TextDecoration.underline) ?? false,
-        isFalse,
-      );
+      expect(folderStyle.decoration?.contains(TextDecoration.underline) ?? false, isFalse);
       await tester.tap(folderLabel);
       await tester.pumpAndSettle();
       expect(selected, {'v0', 'v1'});
       expect(tester.takeException(), isNull);
-      await tester.longPress(
-        find.byKey(const ValueKey('mapping_file_info_v0')),
-      );
+      await tester.longPress(find.byKey(const ValueKey('mapping_file_info_v0')));
       await tester.pumpAndSettle();
       expect(find.text('文件信息'), findsOneWidget);
       expect(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is SelectableText &&
-              widget.data == rows.first.variant.fileName,
-        ),
+        find.byWidgetPredicate((widget) => widget is SelectableText && widget.data == rows.first.variant.fileName),
         findsOneWidget,
       );
       expect(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is SelectableText &&
-              widget.data == rows.first.variant.relativePath,
-        ),
+        find.byWidgetPredicate((widget) => widget is SelectableText && widget.data == rows.first.variant.relativePath),
         findsOneWidget,
       );
       await tester.tap(find.text('复制文件名'));
       await tester.pumpAndSettle();
       expect(copiedText, rows.first.variant.fileName);
-      await tester.longPress(
-        find.byKey(const ValueKey('mapping_file_info_v0')),
-      );
+      await tester.longPress(find.byKey(const ValueKey('mapping_file_info_v0')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('复制相对路径'));
       await tester.pumpAndSettle();
@@ -188,9 +163,7 @@ void main() {
       final headerContext = tester.element(header);
       final inheritedStyle = DefaultTextStyle.of(headerContext).style;
       final renderedStyle = tester
-          .widget<RichText>(
-            find.descendant(of: header, matching: find.byType(RichText)),
-          )
+          .widget<RichText>(find.descendant(of: header, matching: find.byType(RichText)))
           .text
           .style!;
       debugPrint('分集浮层宽度=$width 继承样式=$inheritedStyle 实际样式=$renderedStyle');
@@ -202,19 +175,11 @@ void main() {
       expect(renderedStyle.fontFamily, KonataTheme.uiFontFamily);
       final search = find.byType(EditableText).last;
       final panel = tester.widget<KonataGlassPanel>(
-        find
-            .ancestor(of: search, matching: find.byType(KonataGlassPanel))
-            .first,
+        find.ancestor(of: search, matching: find.byType(KonataGlassPanel)).first,
       );
       expect(panel.backdropFilter, KonataTheme.blurFilterOverlay);
       expect(panel.corners, KonataTheme.borderRadiusCard);
-      expect(
-        find.ancestor(
-          of: search,
-          matching: find.byType(KonataAdaptiveBackdropBlur),
-        ),
-        findsOneWidget,
-      );
+      expect(find.ancestor(of: search, matching: find.byType(KonataAdaptiveBackdropBlur)), findsOneWidget);
       await tester.enterText(search, '第 03 集');
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -233,9 +198,7 @@ void main() {
     (TargetPlatform.android, Size(800, 1280), 2.0, false),
     (TargetPlatform.android, Size(1280, 800), 2.0, true),
   ]) {
-    testWidgets('分集浮层继承锚点主题及文字并随锚点卸载 $target $size $scale $dark', (
-      tester,
-    ) async {
+    testWidgets('分集浮层继承锚点主题及文字并随锚点卸载 $target $size $scale $dark', (tester) async {
       debugDefaultTargetPlatformOverride = target;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       tester.view.physicalSize = size;
@@ -280,16 +243,9 @@ void main() {
                           referenceEpisodes: const [],
                           defaultMainSeason: 1,
                           enabled: true,
-                          onPicked:
-                              (category, season, episode, extra, special) {
-                                picked = (
-                                  category,
-                                  season,
-                                  episode,
-                                  extra,
-                                  special,
-                                );
-                              },
+                          onPicked: (category, season, episode, extra, special) {
+                            picked = (category, season, episode, extra, special);
+                          },
                         ),
                       ),
                     ),
@@ -315,30 +271,16 @@ void main() {
         final anchorContext = tester.element(anchor);
         final groupContext = tester.element(group);
         expect(groupContext.palette.isDark, expectedDark);
-        expect(
-          DefaultTextStyle.of(groupContext).style,
-          DefaultTextStyle.of(anchorContext).style,
-        );
-        expect(
-          MediaQuery.textScalerOf(groupContext).scale(14),
-          closeTo(14 * scale, .01),
-        );
-        final option = find.descendant(
-          of: find.byType(KonataPopoverOptionTile),
-          matching: find.text('正片 · 第 03 集'),
-        );
+        expect(DefaultTextStyle.of(groupContext).style, DefaultTextStyle.of(anchorContext).style);
+        expect(MediaQuery.textScalerOf(groupContext).scale(14), closeTo(14 * scale, .01));
+        final option = find.descendant(of: find.byType(KonataPopoverOptionTile), matching: find.text('正片 · 第 03 集'));
         for (final label in [group, option]) {
           final effective = tester
-              .widget<RichText>(
-                find.descendant(of: label, matching: find.byType(RichText)),
-              )
+              .widget<RichText>(find.descendant(of: label, matching: find.byType(RichText)))
               .text
               .style!;
           expect(effective.fontFamily, KonataTheme.uiFontFamily);
-          expect(
-            effective.decoration?.contains(TextDecoration.underline) ?? false,
-            isFalse,
-          );
+          expect(effective.decoration?.contains(TextDecoration.underline) ?? false, isFalse);
         }
       }
 
@@ -353,12 +295,7 @@ void main() {
       expect(focus.hasFocus, isTrue);
       expect(tester.widget<EditableText>(search).controller.text, '第 03 集');
 
-      await tester.tap(
-        find.descendant(
-          of: find.byType(KonataPopoverOptionTile),
-          matching: find.text('正片 · 第 03 集'),
-        ),
-      );
+      await tester.tap(find.descendant(of: find.byType(KonataPopoverOptionTile), matching: find.text('正片 · 第 03 集')));
       await tester.pumpAndSettle();
       expect(picked, (EpisodeCategory.main, 1, 3, null, false));
       expect(search, findsNothing);

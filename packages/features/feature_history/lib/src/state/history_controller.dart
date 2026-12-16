@@ -35,17 +35,10 @@ final class HistoryController extends ChangeNotifier {
        _filter = initialFilter {
     // 首屏同步加载，两张表订阅时的初始通知无需重复构建时间轴。
     refresh(limit: recentLimit);
-    _recentSub = _databases.userState.playbackRecords
-        .watchChanges()
-        .skip(1)
-        .listen((_) => _onStorageChange());
+    _recentSub = _databases.userState.playbackRecords.watchChanges().skip(1).listen((_) => _onStorageChange());
     _worksSub = _databases.library.engine
         .watchQuery<void>(
-          tables: const {
-            WorksSchema.table,
-            EpisodesSchema.table,
-            MediaVariantsSchema.table,
-          },
+          tables: const {WorksSchema.table, EpisodesSchema.table, MediaVariantsSchema.table},
           query: (_) {},
         )
         .skip(1)
@@ -93,18 +86,15 @@ final class HistoryController extends ChangeNotifier {
     // 连续事务会排队投递多个通知。首次重读已包含后续提交，避免对同一份数据重复分组。
     if (_recordsRevision != _databases.userState.engine.changeBus.revision) {
       refresh(limit: _recentLimit);
-    } else if (_libraryRevision !=
-        _databases.library.engine.changeBus.revision) {
+    } else if (_libraryRevision != _databases.library.engine.changeBus.revision) {
       _rebuildGroups();
     }
   }
 
   List<PlaybackRecordEntity> _latestRecords = const <PlaybackRecordEntity>[];
   Map<WorkId, WorkRecord> _worksById = const <WorkId, WorkRecord>{};
-  Map<EpisodeId, EpisodeRecord> _episodesById =
-      const <EpisodeId, EpisodeRecord>{};
-  Map<VariantId, MediaVariantRecord> _variantsById =
-      const <VariantId, MediaVariantRecord>{};
+  Map<EpisodeId, EpisodeRecord> _episodesById = const <EpisodeId, EpisodeRecord>{};
+  Map<VariantId, MediaVariantRecord> _variantsById = const <VariantId, MediaVariantRecord>{};
   Map<WorkId, int> _mainEpisodeCounts = const <WorkId, int>{};
 
   HistoryMediaFilter _filter;
@@ -112,8 +102,7 @@ final class HistoryController extends ChangeNotifier {
   List<HistoryDayGroup> _dayGroups = const <HistoryDayGroup>[];
   final Set<String> _expandedGroupKeys = <String>{};
   bool _isSelectionMode = false;
-  HistorySelectionAction _selectionAction =
-      HistorySelectionAction.deleteRecords;
+  HistorySelectionAction _selectionAction = HistorySelectionAction.deleteRecords;
   final Set<String> _selectedRecordIds = <String>{};
 
   /// 当前激活的媒体类型筛选标签。
@@ -129,28 +118,15 @@ final class HistoryController extends ChangeNotifier {
   int get totalCount => _latestRecords.length;
 
   /// 未删除视频记录条数。
-  int get videoCount => _latestRecords
-      .where(
-        (rec) => !HistoryTimelineGrouper.resolveIsAudio(
-          rec,
-          _variantsById[rec.variantId],
-        ),
-      )
-      .length;
+  int get videoCount =>
+      _latestRecords.where((rec) => !HistoryTimelineGrouper.resolveIsAudio(rec, _variantsById[rec.variantId])).length;
 
   /// 未删除音频记录条数。
-  int get audioCount => _latestRecords
-      .where(
-        (rec) => HistoryTimelineGrouper.resolveIsAudio(
-          rec,
-          _variantsById[rec.variantId],
-        ),
-      )
-      .length;
+  int get audioCount =>
+      _latestRecords.where((rec) => HistoryTimelineGrouper.resolveIsAudio(rec, _variantsById[rec.variantId])).length;
 
   /// 当前所有已展开的复合作品卡片分组键。
-  Set<String> get expandedGroupKeys =>
-      Set<String>.unmodifiable(_expandedGroupKeys);
+  Set<String> get expandedGroupKeys => Set<String>.unmodifiable(_expandedGroupKeys);
 
   /// 是否处于批量多选编辑模式。
   bool get isSelectionMode => _isSelectionMode;
@@ -159,15 +135,13 @@ final class HistoryController extends ChangeNotifier {
   HistorySelectionAction get selectionAction => _selectionAction;
 
   /// 当前多选状态下勾选的记录主键集合。
-  Set<String> get selectedRecordIds =>
-      Set<String>.unmodifiable(_selectedRecordIds);
+  Set<String> get selectedRecordIds => Set<String>.unmodifiable(_selectedRecordIds);
 
   /// 所有未删除记录集合是否为空（未过滤前）。
   bool get hasAnyRecords => _latestRecords.isNotEmpty;
 
   /// 查询指定聚合卡片是否处于展开状态。
-  bool isGroupExpanded(String groupKey) =>
-      _expandedGroupKeys.contains(groupKey);
+  bool isGroupExpanded(String groupKey) => _expandedGroupKeys.contains(groupKey);
 
   /// 更新媒体筛选类型。
   void setFilter(HistoryMediaFilter next) {
@@ -255,9 +229,7 @@ final class HistoryController extends ChangeNotifier {
         var variantId = record.variantId;
         // 旧版把清单主键写进历史标识，物理版本字段可能指向另一音频入口。
         if (match != null && match.group(2) == '::track_' && track != null) {
-          final cue = _databases.library.mediaVariants.findById(
-            VariantId.trusted(match.group(1)!),
-          );
+          final cue = _databases.library.mediaVariants.findById(VariantId.trusted(match.group(1)!));
           if (cue != null &&
               cue.workId == record.workId &&
               cue.assetKind == AssetKind.cdAlbum &&
@@ -269,9 +241,7 @@ final class HistoryController extends ChangeNotifier {
           workId: record.workId,
           variantId: variantId,
           initialCueTrackIndex: track,
-          initialPositionSeconds: record.isCompleted
-              ? 0
-              : record.positionSeconds,
+          initialPositionSeconds: record.isCompleted ? 0 : record.positionSeconds,
         );
         return;
       }
@@ -306,10 +276,7 @@ final class HistoryController extends ChangeNotifier {
 
   /// 将作品分组下的全部记录批量标记为已看完或已听完。
   void markGroupCompleted(HistoryWorkGroupEntry group) {
-    final ids = group.items
-        .map((e) => e.record.id)
-        .where((id) => id.isNotEmpty)
-        .toSet();
+    final ids = group.items.map((e) => e.record.id).where((id) => id.isNotEmpty).toSet();
     if (ids.isEmpty) return;
     _markRecordIdsCompleted(ids);
   }
@@ -331,16 +298,15 @@ final class HistoryController extends ChangeNotifier {
     final nowMs = _clock().toUtc().millisecondsSinceEpoch;
     final records = _databases.userState.playbackRecords;
     // 写入使用选中的稳定主键，最近记录窗口只用于重新呈现时间轴。
-    final (nextRecords, changedCount) = _databases.userState.engine
-        .runTransaction((tx) {
-          final count = records.markCompletedInTx(
-            tx,
-            recordIds: targetIds,
-            updatedAtMs: nowMs,
-            sourceDeviceId: _sourceDeviceId,
-          );
-          return (records.listRecent(limit: _recentLimit + 1), count);
-        });
+    final (nextRecords, changedCount) = _databases.userState.engine.runTransaction((tx) {
+      final count = records.markCompletedInTx(
+        tx,
+        recordIds: targetIds,
+        updatedAtMs: nowMs,
+        sourceDeviceId: _sourceDeviceId,
+      );
+      return (records.listRecent(limit: _recentLimit + 1), count);
+    });
     _acceptWindow(nextRecords);
     _rebuildGroups();
     _diagnosticLog.logEvent(
@@ -358,9 +324,7 @@ final class HistoryController extends ChangeNotifier {
 
   /// 软删除同一自然日内某作品分组下的全部记录。
   void softDeleteGroup(HistoryWorkGroupEntry group) {
-    _softDeleteIds({
-      for (final item in group.items) item.record.id,
-    }, groupKey: group.groupKey);
+    _softDeleteIds({for (final item in group.items) item.record.id}, groupKey: group.groupKey);
   }
 
   /// 批量软删除当前选中的所有播放记录并退出多选模式。
@@ -372,11 +336,7 @@ final class HistoryController extends ChangeNotifier {
     _softDeleteIds(Set.of(_selectedRecordIds), exitSelection: true);
   }
 
-  void _softDeleteIds(
-    Set<String> targets, {
-    String? groupKey,
-    bool exitSelection = false,
-  }) {
+  void _softDeleteIds(Set<String> targets, {String? groupKey, bool exitSelection = false}) {
     final count = _databases.userState.playbackRecords.softDeleteActiveIds(
       targets,
       deletedAtMs: _clock().toUtc().millisecondsSinceEpoch,
@@ -390,19 +350,14 @@ final class HistoryController extends ChangeNotifier {
       refresh(limit: _recentLimit);
       return;
     }
-    _latestRecords = _latestRecords
-        .where((rec) => !targets.contains(rec.id))
-        .toList(growable: false);
+    _latestRecords = _latestRecords.where((rec) => !targets.contains(rec.id)).toList(growable: false);
     _rebuildGroups(refreshMetadata: false);
   }
 
   /// 清空全部播放记录（写入全量软删除墓碑，绝不删减物理媒体文件）。
   void clearAllHistory() {
     final nowMs = _clock().toUtc().millisecondsSinceEpoch;
-    _databases.userState.playbackRecords.clearAll(
-      deletedAtMs: nowMs,
-      sourceDeviceId: _sourceDeviceId,
-    );
+    _databases.userState.playbackRecords.clearAll(deletedAtMs: nowMs, sourceDeviceId: _sourceDeviceId);
     _isSelectionMode = false;
     _selectedRecordIds.clear();
     _expandedGroupKeys.clear();
@@ -420,9 +375,7 @@ final class HistoryController extends ChangeNotifier {
   /// 主动从数据库重新拉取最新播放记录与作品元数据。
   void refresh({int limit = 500}) {
     _recentLimit = RangeError.checkNotNegative(limit, 'limit');
-    _acceptWindow(
-      _databases.userState.playbackRecords.listRecent(limit: limit + 1),
-    );
+    _acceptWindow(_databases.userState.playbackRecords.listRecent(limit: limit + 1));
     _rebuildGroups();
   }
 
@@ -449,12 +402,8 @@ final class HistoryController extends ChangeNotifier {
       final library = _databases.library;
       final neededWorkIds = _latestRecords.map((r) => r.workId).toSet();
       _worksById = library.works.findByIds(neededWorkIds, includeDeleted: true);
-      _episodesById = library.episodes.findByIds(
-        _latestRecords.map((r) => r.episodeId),
-      );
-      _variantsById = library.mediaVariants.findByIds(
-        _latestRecords.map((r) => r.variantId),
-      );
+      _episodesById = library.episodes.findByIds(_latestRecords.map((r) => r.episodeId));
+      _variantsById = library.mediaVariants.findByIds(_latestRecords.map((r) => r.variantId));
       _mainEpisodeCounts = library.episodes.countMainByWorkIds(neededWorkIds);
       _libraryRevision = library.engine.changeBus.revision;
     }

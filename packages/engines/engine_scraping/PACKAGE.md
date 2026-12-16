@@ -8,6 +8,7 @@ Konata v3 纯 Dart 番剧文件解析、合集拆分、多源匹配打分与有�
 - 唯一公开出口：`package:engine_scraping/engine_scraping.dart`。
 - CD 音轨按本批完整父目录复用专辑解析，保留分碟、日期和版本消歧。附赠视频仅在首次遇到无意义流名时统计同目录流数，计数和标题缓存仅在当前作品或拆分分组内共享。
 - 核心能力：
+  - 详情页和媒体库用 `BangumiMatchRequest`、`HybridMatchRequest` 描述手动绑定，由 `ManualWorkBinding` 处理季集和关联条目。
   - 无损继承 `4ee643f` 全部 BDRip 解析规则、压制组词表、标题归一、数字番名保护、合集拆簇、季零拆分、附属资源路由；
   - `WorkMatcher` 多信号打分、多版本归并、系列自动串联、疑难作品救援、四通道上墙资格与艺术图优选（统一输出 `ArtworkRef`）；标题载体词、中文章节数字、汉字规范化和罗马音篇章桥接由内部 `WorkMatcherTitleRules` 统一维护，保留原公共入口、候选顺序及全部词表规则；
   - TMDB / Bangumi / Fanart.tv 客户端、Bangumi-TMDB 离线二进制索引与纯 Dart 静默热更新器；

@@ -18,22 +18,17 @@ class PlaybackProbeCollector {
     }
     final width = client.getPropertyInt64('video-params/w');
     final height = client.getPropertyInt64('video-params/h');
-    final codec =
-        client.getPropertyString('video-codec') ??
-        (client.getPropertyString('video-format') ?? '');
+    final codec = client.getPropertyString('video-codec') ?? (client.getPropertyString('video-format') ?? '');
     final pixFmt = client.getPropertyString('video-params/pixelformat') ?? '';
     final hwdec = client.getPropertyString('hwdec-current') ?? '';
     return PlaybackProbeStats(
       mpvVersion: mpvVersionCache ?? (previous?.mpvVersion ?? ''),
       ffmpegVersion: ffmpegVersionCache ?? (previous?.ffmpegVersion ?? ''),
-      gpuApi: gpuApiOverride.isNotEmpty
-          ? gpuApiOverride
-          : (previous?.gpuApi ?? ''),
+      gpuApi: gpuApiOverride.isNotEmpty ? gpuApiOverride : (previous?.gpuApi ?? ''),
       hwdecCurrent: hwdec,
       videoCodec: codec,
       videoPixelFormat: pixFmt,
-      videoHwPixelFormat:
-          client.getPropertyString('video-params/hw-pixelformat') ?? '',
+      videoHwPixelFormat: client.getPropertyString('video-params/hw-pixelformat') ?? '',
       videoProfile:
           client.getPropertyString('current-tracks/video/codec-profile') ??
           client.getPropertyString('video-params/profile') ??
@@ -69,28 +64,19 @@ class PlaybackProbeCollector {
     final chapterCount = client.getPropertyInt64('chapters') ?? 0;
 
     return PlaybackProbeStats(
-      mpvVersion:
-          mpvVersionCache ?? (client.getPropertyString('mpv-version') ?? ''),
-      ffmpegVersion:
-          ffmpegVersionCache ??
-          (client.getPropertyString('ffmpeg-version') ?? ''),
+      mpvVersion: mpvVersionCache ?? (client.getPropertyString('mpv-version') ?? ''),
+      ffmpegVersion: ffmpegVersionCache ?? (client.getPropertyString('ffmpeg-version') ?? ''),
       voBackend: client.getPropertyString('current-vo') ?? '',
       hwdecCurrent: client.getPropertyString('hwdec-current') ?? '',
       hwdecInterop: client.getPropertyString('hwdec-interop') ?? '',
-      gpuApi: gpuApiOverride.isNotEmpty
-          ? gpuApiOverride
-          : (client.getPropertyString('gpu-api') ?? ''),
-      videoCodec:
-          client.getPropertyString('video-codec') ??
-          (client.getPropertyString('video-format') ?? ''),
+      gpuApi: gpuApiOverride.isNotEmpty ? gpuApiOverride : (client.getPropertyString('gpu-api') ?? ''),
+      videoCodec: client.getPropertyString('video-codec') ?? (client.getPropertyString('video-format') ?? ''),
       videoProfile:
           client.getPropertyString('current-tracks/video/codec-profile') ??
           client.getPropertyString('video-params/profile') ??
           '',
-      videoPixelFormat:
-          client.getPropertyString('video-params/pixelformat') ?? '',
-      videoHwPixelFormat:
-          client.getPropertyString('video-params/hw-pixelformat') ?? '',
+      videoPixelFormat: client.getPropertyString('video-params/pixelformat') ?? '',
+      videoHwPixelFormat: client.getPropertyString('video-params/hw-pixelformat') ?? '',
       videoBitrateBps: client.getPropertyInt64('video-bitrate'),
       containerFormat: client.getPropertyString('file-format') ?? '',
       videoWidth: client.getPropertyInt64('video-params/w'),
@@ -123,13 +109,10 @@ class PlaybackProbeCollector {
       dscaleFilter: client.getPropertyString('dscale') ?? '',
       ditherDepth: client.getPropertyString('dither-depth') ?? '',
       activeShaderNames: shaderNames,
-      audioCodec:
-          client.getPropertyString('audio-codec-name') ??
-          (client.getPropertyString('audio-codec') ?? ''),
+      audioCodec: client.getPropertyString('audio-codec-name') ?? (client.getPropertyString('audio-codec') ?? ''),
       audioSampleRateHz: client.getPropertyInt64('audio-params/samplerate'),
       audioChannelCount: client.getPropertyInt64('audio-params/channel-count'),
-      audioChannelLayout:
-          client.getPropertyString('audio-params/channels') ?? '',
+      audioChannelLayout: client.getPropertyString('audio-params/channels') ?? '',
       audioBitrateBps: client.getPropertyInt64('audio-bitrate'),
       audioFormat: client.getPropertyString('audio-params/format') ?? '',
       audioOutBackend: client.getPropertyString('current-ao') ?? '',
@@ -144,9 +127,7 @@ class PlaybackProbeCollector {
       pausedForCache: client.getPropertyFlag('paused-for-cache') ?? false,
       isSeeking: client.getPropertyFlag('seeking') ?? false,
       positionSeconds: PlaybackProbeStats.clampChapterZeroPts(rawPos),
-      durationSeconds: rawDuration.isFinite && rawDuration > 0
-          ? rawDuration
-          : 0.0,
+      durationSeconds: rawDuration.isFinite && rawDuration > 0 ? rawDuration : 0.0,
       speed: client.getPropertyDouble('speed') ?? 1.0,
       chapterIndex: chapterIdx,
       chapterCount: chapterCount,

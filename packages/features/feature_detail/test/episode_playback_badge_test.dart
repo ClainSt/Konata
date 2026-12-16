@@ -45,11 +45,7 @@ void main() {
       expect(played, 1);
       Future<void> openMenu() async {
         if (platform == TargetPlatform.windows) {
-          await tester.tapAt(
-            tester.getCenter(card),
-            buttons: kSecondaryMouseButton,
-            kind: PointerDeviceKind.mouse,
-          );
+          await tester.tapAt(tester.getCenter(card), buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
         } else {
           await tester.longPress(card);
         }
@@ -174,28 +170,12 @@ void main() {
         expect(progress, findsNothing);
       } else {
         expect(find.text(complete ? '已看' : '00:05'), findsOneWidget);
-        expect(
-          tester.getCenter(badge).dx,
-          greaterThan(tester.getCenter(find.byType(EpisodeDrawerCard)).dx),
-        );
+        expect(tester.getCenter(badge).dx, greaterThan(tester.getCenter(find.byType(EpisodeDrawerCard)).dx));
         expect(progress, findsOneWidget);
         expect(tester.getSize(progress).height, 3);
-        final fill = find.descendant(
-          of: progress,
-          matching: find.byType(FractionallySizedBox),
-        );
-        expect(
-          tester.widget<FractionallySizedBox>(fill).widthFactor,
-          closeTo(complete ? 1 : 5 / 24, 0.001),
-        );
-        expect(
-          tester
-              .getSize(
-                find.descendant(of: fill, matching: find.byType(DecoratedBox)),
-              )
-              .height,
-          3,
-        );
+        final fill = find.descendant(of: progress, matching: find.byType(FractionallySizedBox));
+        expect(tester.widget<FractionallySizedBox>(fill).widthFactor, closeTo(complete ? 1 : 5 / 24, 0.001));
+        expect(tester.getSize(find.descendant(of: fill, matching: find.byType(DecoratedBox))).height, 3);
       }
       expect(tester.takeException(), isNull);
     }

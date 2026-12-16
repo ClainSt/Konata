@@ -107,11 +107,7 @@ class MpvPropertyChangeEvent extends MpvClientEvent {
 
 /// 内部日志事件（`MPV_EVENT_LOG_MESSAGE`）。
 class MpvLogMessageEvent extends MpvClientEvent {
-  const MpvLogMessageEvent({
-    required this.prefix,
-    required this.level,
-    required this.text,
-  });
+  const MpvLogMessageEvent({required this.prefix, required this.level, required this.text});
 
   final String prefix;
   final String level;
@@ -132,11 +128,7 @@ class MpvFileLoadedEvent extends MpvClientEvent {
 
 /// 播放结束事件（`MPV_EVENT_END_FILE`）。
 class MpvEndFileEvent extends MpvClientEvent {
-  const MpvEndFileEvent({
-    required this.reason,
-    required this.errorCode,
-    required this.playlistEntryId,
-  });
+  const MpvEndFileEvent({required this.reason, required this.errorCode, required this.playlistEntryId});
 
   final int reason;
   final int errorCode;
@@ -185,15 +177,10 @@ class MpvSeekableRange {
   final double end;
 
   /// 判断目标时间点 [targetSeconds] 是否已命中任一已缓存区间（允许微幅容差）。
-  static bool isPositionCached(
-    double targetSeconds,
-    List<MpvSeekableRange> ranges, {
-    double toleranceSeconds = 0.35,
-  }) {
+  static bool isPositionCached(double targetSeconds, List<MpvSeekableRange> ranges, {double toleranceSeconds = 0.35}) {
     if (!targetSeconds.isFinite || targetSeconds < 0) return false;
     for (final range in ranges) {
-      if (targetSeconds >= (range.start - toleranceSeconds) &&
-          targetSeconds <= (range.end + toleranceSeconds)) {
+      if (targetSeconds >= (range.start - toleranceSeconds) && targetSeconds <= (range.end + toleranceSeconds)) {
         return true;
       }
     }
@@ -292,10 +279,7 @@ abstract interface class LibMpvSourceAudioPrecision {
 
   /// 携带物理租约 epoch 执行一次 `loadfile <target> replace` 并记录原生返回 entryId；
   /// 命令仅发送一次，绝不重发。
-  int loadFileReplaceTracked({
-    required int physicalEpoch,
-    required List<String> args,
-  });
+  int loadFileReplaceTracked({required int physicalEpoch, required List<String> args});
 }
 
 /// 支持无窗口软件渲染抽帧的 `libmpv` 扩展能力接口（供后台缩略图会话使用）。
@@ -420,29 +404,14 @@ typedef _MpvTerminateDestroyDart = void Function(Pointer<Void> ctx);
 typedef _MpvFreeNative = Void Function(Pointer<Void> data);
 typedef _MpvFreeDart = void Function(Pointer<Void> data);
 
-typedef _MpvFreeNodeContentsNative =
-    Void Function(Pointer<_MpvNodeNative> node);
+typedef _MpvFreeNodeContentsNative = Void Function(Pointer<_MpvNodeNative> node);
 typedef _MpvFreeNodeContentsDart = void Function(Pointer<_MpvNodeNative> node);
 
-typedef _MpvSetOptionStringNative =
-    Int32 Function(Pointer<Void> ctx, Pointer<Utf8> name, Pointer<Utf8> data);
-typedef _MpvSetOptionStringDart =
-    int Function(Pointer<Void> ctx, Pointer<Utf8> name, Pointer<Utf8> data);
+typedef _MpvSetOptionStringNative = Int32 Function(Pointer<Void> ctx, Pointer<Utf8> name, Pointer<Utf8> data);
+typedef _MpvSetOptionStringDart = int Function(Pointer<Void> ctx, Pointer<Utf8> name, Pointer<Utf8> data);
 
-typedef _MpvSetPropertyNative =
-    Int32 Function(
-      Pointer<Void> ctx,
-      Pointer<Utf8> name,
-      Int32 format,
-      Pointer<Void> data,
-    );
-typedef _MpvSetPropertyDart =
-    int Function(
-      Pointer<Void> ctx,
-      Pointer<Utf8> name,
-      int format,
-      Pointer<Void> data,
-    );
+typedef _MpvSetPropertyNative = Int32 Function(Pointer<Void> ctx, Pointer<Utf8> name, Int32 format, Pointer<Void> data);
+typedef _MpvSetPropertyDart = int Function(Pointer<Void> ctx, Pointer<Utf8> name, int format, Pointer<Void> data);
 
 /// libmpv 原生异步属性 API；完成值代表原生回复，而非仅成功入队。
 abstract interface class LibMpvAsyncProperties {
@@ -450,119 +419,52 @@ abstract interface class LibMpvAsyncProperties {
   Future<String?> getPropertyStringAsync(String name);
 }
 
-typedef _MpvSetPropertyAsyncNative =
-    Int32 Function(Pointer<Void>, Uint64, Pointer<Utf8>, Int32, Pointer<Void>);
-typedef _MpvSetPropertyAsyncDart =
-    int Function(Pointer<Void>, int, Pointer<Utf8>, int, Pointer<Void>);
-typedef _MpvGetPropertyAsyncNative =
-    Int32 Function(Pointer<Void>, Uint64, Pointer<Utf8>, Int32);
-typedef _MpvGetPropertyAsyncDart =
-    int Function(Pointer<Void>, int, Pointer<Utf8>, int);
+typedef _MpvSetPropertyAsyncNative = Int32 Function(Pointer<Void>, Uint64, Pointer<Utf8>, Int32, Pointer<Void>);
+typedef _MpvSetPropertyAsyncDart = int Function(Pointer<Void>, int, Pointer<Utf8>, int, Pointer<Void>);
+typedef _MpvGetPropertyAsyncNative = Int32 Function(Pointer<Void>, Uint64, Pointer<Utf8>, Int32);
+typedef _MpvGetPropertyAsyncDart = int Function(Pointer<Void>, int, Pointer<Utf8>, int);
 
-typedef _MpvSetPropertyStringNative =
-    Int32 Function(Pointer<Void> ctx, Pointer<Utf8> name, Pointer<Utf8> data);
-typedef _MpvSetPropertyStringDart =
-    int Function(Pointer<Void> ctx, Pointer<Utf8> name, Pointer<Utf8> data);
+typedef _MpvSetPropertyStringNative = Int32 Function(Pointer<Void> ctx, Pointer<Utf8> name, Pointer<Utf8> data);
+typedef _MpvSetPropertyStringDart = int Function(Pointer<Void> ctx, Pointer<Utf8> name, Pointer<Utf8> data);
 
-typedef _MpvGetPropertyNative =
-    Int32 Function(
-      Pointer<Void> ctx,
-      Pointer<Utf8> name,
-      Int32 format,
-      Pointer<Void> data,
-    );
-typedef _MpvGetPropertyDart =
-    int Function(
-      Pointer<Void> ctx,
-      Pointer<Utf8> name,
-      int format,
-      Pointer<Void> data,
-    );
+typedef _MpvGetPropertyNative = Int32 Function(Pointer<Void> ctx, Pointer<Utf8> name, Int32 format, Pointer<Void> data);
+typedef _MpvGetPropertyDart = int Function(Pointer<Void> ctx, Pointer<Utf8> name, int format, Pointer<Void> data);
 
-typedef _MpvGetPropertyStringNative =
-    Pointer<Utf8> Function(Pointer<Void> ctx, Pointer<Utf8> name);
-typedef _MpvGetPropertyStringDart =
-    Pointer<Utf8> Function(Pointer<Void> ctx, Pointer<Utf8> name);
+typedef _MpvGetPropertyStringNative = Pointer<Utf8> Function(Pointer<Void> ctx, Pointer<Utf8> name);
+typedef _MpvGetPropertyStringDart = Pointer<Utf8> Function(Pointer<Void> ctx, Pointer<Utf8> name);
 
 typedef _MpvObservePropertyNative =
-    Int32 Function(
-      Pointer<Void> mpv,
-      Uint64 replyUserdata,
-      Pointer<Utf8> name,
-      Int32 format,
-    );
-typedef _MpvObservePropertyDart =
-    int Function(
-      Pointer<Void> mpv,
-      int replyUserdata,
-      Pointer<Utf8> name,
-      int format,
-    );
+    Int32 Function(Pointer<Void> mpv, Uint64 replyUserdata, Pointer<Utf8> name, Int32 format);
+typedef _MpvObservePropertyDart = int Function(Pointer<Void> mpv, int replyUserdata, Pointer<Utf8> name, int format);
 
-typedef _MpvUnobservePropertyNative =
-    Int32 Function(Pointer<Void> mpv, Uint64 registeredReplyUserdata);
-typedef _MpvUnobservePropertyDart =
-    int Function(Pointer<Void> mpv, int registeredReplyUserdata);
+typedef _MpvUnobservePropertyNative = Int32 Function(Pointer<Void> mpv, Uint64 registeredReplyUserdata);
+typedef _MpvUnobservePropertyDart = int Function(Pointer<Void> mpv, int registeredReplyUserdata);
 
-typedef _MpvCommandNative =
-    Int32 Function(Pointer<Void> ctx, Pointer<Pointer<Utf8>> args);
-typedef _MpvCommandDart =
-    int Function(Pointer<Void> ctx, Pointer<Pointer<Utf8>> args);
+typedef _MpvCommandNative = Int32 Function(Pointer<Void> ctx, Pointer<Pointer<Utf8>> args);
+typedef _MpvCommandDart = int Function(Pointer<Void> ctx, Pointer<Pointer<Utf8>> args);
 
 typedef _MpvCommandRetNative =
-    Int32 Function(
-      Pointer<Void> ctx,
-      Pointer<Pointer<Utf8>> args,
-      Pointer<_MpvNodeNative> result,
-    );
+    Int32 Function(Pointer<Void> ctx, Pointer<Pointer<Utf8>> args, Pointer<_MpvNodeNative> result);
 typedef _MpvCommandRetDart =
-    int Function(
-      Pointer<Void> ctx,
-      Pointer<Pointer<Utf8>> args,
-      Pointer<_MpvNodeNative> result,
-    );
+    int Function(Pointer<Void> ctx, Pointer<Pointer<Utf8>> args, Pointer<_MpvNodeNative> result);
 
-typedef _MpvCommandAsyncNative =
-    Int32 Function(
-      Pointer<Void> ctx,
-      Uint64 replyUserdata,
-      Pointer<Pointer<Utf8>> args,
-    );
-typedef _MpvCommandAsyncDart =
-    int Function(
-      Pointer<Void> ctx,
-      int replyUserdata,
-      Pointer<Pointer<Utf8>> args,
-    );
+typedef _MpvCommandAsyncNative = Int32 Function(Pointer<Void> ctx, Uint64 replyUserdata, Pointer<Pointer<Utf8>> args);
+typedef _MpvCommandAsyncDart = int Function(Pointer<Void> ctx, int replyUserdata, Pointer<Pointer<Utf8>> args);
 
-typedef _MpvRequestEventNative =
-    Int32 Function(Pointer<Void> ctx, Int32 event, Int32 enable);
-typedef _MpvRequestEventDart =
-    int Function(Pointer<Void> ctx, int event, int enable);
+typedef _MpvRequestEventNative = Int32 Function(Pointer<Void> ctx, Int32 event, Int32 enable);
+typedef _MpvRequestEventDart = int Function(Pointer<Void> ctx, int event, int enable);
 
-typedef _MpvRequestLogMessagesNative =
-    Int32 Function(Pointer<Void> ctx, Pointer<Utf8> minLevel);
-typedef _MpvRequestLogMessagesDart =
-    int Function(Pointer<Void> ctx, Pointer<Utf8> minLevel);
+typedef _MpvRequestLogMessagesNative = Int32 Function(Pointer<Void> ctx, Pointer<Utf8> minLevel);
+typedef _MpvRequestLogMessagesDart = int Function(Pointer<Void> ctx, Pointer<Utf8> minLevel);
 
 typedef _MpvWakeupNative = Void Function(Pointer<Void> d);
 typedef _MpvSetWakeupCallbackNative =
-    Void Function(
-      Pointer<Void> ctx,
-      Pointer<NativeFunction<_MpvWakeupNative>> cb,
-      Pointer<Void> d,
-    );
+    Void Function(Pointer<Void> ctx, Pointer<NativeFunction<_MpvWakeupNative>> cb, Pointer<Void> d);
 typedef _MpvSetWakeupCallbackDart =
-    void Function(
-      Pointer<Void> ctx,
-      Pointer<NativeFunction<_MpvWakeupNative>> cb,
-      Pointer<Void> d,
-    );
+    void Function(Pointer<Void> ctx, Pointer<NativeFunction<_MpvWakeupNative>> cb, Pointer<Void> d);
 
-typedef _MpvWaitEventNative =
-    Pointer<_MpvEventNative> Function(Pointer<Void> ctx, Double timeout);
-typedef _MpvWaitEventDart =
-    Pointer<_MpvEventNative> Function(Pointer<Void> ctx, double timeout);
+typedef _MpvWaitEventNative = Pointer<_MpvEventNative> Function(Pointer<Void> ctx, Double timeout);
+typedef _MpvWaitEventDart = Pointer<_MpvEventNative> Function(Pointer<Void> ctx, double timeout);
 
 final class _MpvRenderParamNative extends Struct {
   @Int32()
@@ -572,38 +474,20 @@ final class _MpvRenderParamNative extends Struct {
 }
 
 typedef _MpvRenderContextCreateNative =
-    Int32 Function(
-      Pointer<Pointer<Void>> res,
-      Pointer<Void> mpv,
-      Pointer<_MpvRenderParamNative> params,
-    );
+    Int32 Function(Pointer<Pointer<Void>> res, Pointer<Void> mpv, Pointer<_MpvRenderParamNative> params);
 typedef _MpvRenderContextCreateDart =
-    int Function(
-      Pointer<Pointer<Void>> res,
-      Pointer<Void> mpv,
-      Pointer<_MpvRenderParamNative> params,
-    );
+    int Function(Pointer<Pointer<Void>> res, Pointer<Void> mpv, Pointer<_MpvRenderParamNative> params);
 
 typedef _MpvRenderContextSetUpdateCallbackNative =
-    Void Function(
-      Pointer<Void> ctx,
-      Pointer<NativeFunction<_MpvWakeupNative>> cb,
-      Pointer<Void> cbCtx,
-    );
+    Void Function(Pointer<Void> ctx, Pointer<NativeFunction<_MpvWakeupNative>> cb, Pointer<Void> cbCtx);
 typedef _MpvRenderContextSetUpdateCallbackDart =
-    void Function(
-      Pointer<Void> ctx,
-      Pointer<NativeFunction<_MpvWakeupNative>> cb,
-      Pointer<Void> cbCtx,
-    );
+    void Function(Pointer<Void> ctx, Pointer<NativeFunction<_MpvWakeupNative>> cb, Pointer<Void> cbCtx);
 
 typedef _MpvRenderContextUpdateNative = Uint64 Function(Pointer<Void> ctx);
 typedef _MpvRenderContextUpdateDart = int Function(Pointer<Void> ctx);
 
-typedef _MpvRenderContextRenderNative =
-    Int32 Function(Pointer<Void> ctx, Pointer<_MpvRenderParamNative> params);
-typedef _MpvRenderContextRenderDart =
-    int Function(Pointer<Void> ctx, Pointer<_MpvRenderParamNative> params);
+typedef _MpvRenderContextRenderNative = Int32 Function(Pointer<Void> ctx, Pointer<_MpvRenderParamNative> params);
+typedef _MpvRenderContextRenderDart = int Function(Pointer<Void> ctx, Pointer<_MpvRenderParamNative> params);
 
 typedef _MpvRenderContextFreeNative = Void Function(Pointer<Void> ctx);
 typedef _MpvRenderContextFreeDart = void Function(Pointer<Void> ctx);
@@ -611,10 +495,8 @@ typedef _MpvRenderContextFreeDart = void Function(Pointer<Void> ctx);
 typedef _MediaKitGetJavaVmNative = Pointer<Void> Function();
 typedef _MediaKitGetJavaVmDart = Pointer<Void> Function();
 
-typedef _AvJniSetJavaVmNative =
-    Int32 Function(Pointer<Void> vm, Pointer<Void> logCtx);
-typedef _AvJniSetJavaVmDart =
-    int Function(Pointer<Void> vm, Pointer<Void> logCtx);
+typedef _AvJniSetJavaVmNative = Int32 Function(Pointer<Void> vm, Pointer<Void> logCtx);
+typedef _AvJniSetJavaVmDart = int Function(Pointer<Void> vm, Pointer<Void> logCtx);
 
 /// 将 `MPV_RENDER_API_TYPE_SW` 输出的 `rgb0` 像素帧封装为轻量 24-bit 无压缩 BMP 字节流。
 Uint8List encodeRgb0ToBmp(Uint8List rgb0, int width, int height) {

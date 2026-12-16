@@ -43,21 +43,13 @@ class _CountingGateway extends FakeByteRangeGateway {
   }
 
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) {
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) {
     if (relativePath.endsWith('.png')) {
       factory.coverReads++;
       if (factory.coverDelay > Duration.zero) {
         return Future.delayed(
           factory.coverDelay,
-          () => super.openByteRange(
-            relativePath,
-            start: start,
-            endInclusive: endInclusive,
-          ),
+          () => super.openByteRange(relativePath, start: start, endInclusive: endInclusive),
         );
       }
     }
@@ -68,11 +60,7 @@ class _CountingGateway extends FakeByteRangeGateway {
         throw StateError('暂时不可用');
       }
     }
-    return super.openByteRange(
-      relativePath,
-      start: start,
-      endInclusive: endInclusive,
-    );
+    return super.openByteRange(relativePath, start: start, endInclusive: endInclusive);
   }
 
   @override
@@ -83,12 +71,7 @@ class _CountingGateway extends FakeByteRangeGateway {
   }
 }
 
-AudioQueueItem _cueTrack(
-  MediaSourceView source,
-  MediaVariantRecord variant,
-  int index,
-  String title,
-) => AudioQueueItem(
+AudioQueueItem _cueTrack(MediaSourceView source, MediaVariantRecord variant, int index, String title) => AudioQueueItem(
   itemId: '${variant.id.value}#cue:$index',
   workId: variant.workId,
   sourceId: source.id,
@@ -109,10 +92,7 @@ AudioQueueItem _cueTrack(
 
 AudioQueueItem _song(int id, {String directory = 'CD'}) {
   final source = makeTestSource();
-  final file = makeTestCdVariant(
-    id: 'file-$id',
-    relativePath: '$directory/$id.flac',
-  );
+  final file = makeTestCdVariant(id: 'file-$id', relativePath: '$directory/$id.flac');
   return AudioQueueItem(
     itemId: file.id.value,
     workId: file.workId,
@@ -135,41 +115,19 @@ void main() {
   for (final shared in [false, true]) {
     test('同一物理文件的 CUE 分轨并发读取各自歌词，不混用辅助结果，指定会话 $shared', () async {
       final source = makeTestSource();
-      final variant = makeTestCdVariant(
-        id: 'shared-cue-audio',
-        relativePath: 'CD/album.flac',
-        fileSize: 4096,
-      );
+      final variant = makeTestCdVariant(id: 'shared-cue-audio', relativePath: 'CD/album.flac', fileSize: 4096);
       final gateway = _CountingFactory({
         'CD/album.flac': Uint8List(shared ? 256 * 1024 : 4096),
-        'CD/Opening.lrc': Uint8List.fromList(
-          utf8.encode('[00:01.00]first lyric'),
-        ),
-        'CD/Ending.lrc': Uint8List.fromList(
-          utf8.encode('[00:02.00]second lyric'),
-        ),
-        'CD/cover.png': Uint8List.fromList([
-          137,
-          80,
-          78,
-          71,
-          13,
-          10,
-          26,
-          10,
-          1,
-        ]),
+        'CD/Opening.lrc': Uint8List.fromList(utf8.encode('[00:01.00]first lyric')),
+        'CD/Ending.lrc': Uint8List.fromList(utf8.encode('[00:02.00]second lyric')),
+        'CD/cover.png': Uint8List.fromList([137, 80, 78, 71, 13, 10, 26, 10, 1]),
       });
       final assets = AudioPlaybackAssets();
       final firstItem = _cueTrack(source, variant, 1, 'Opening');
       final secondItem = _cueTrack(source, variant, 2, 'Ending');
       Object? session = shared ? Object() : null;
       Future<ResolvedTrackAuxiliaryResult> load(AudioQueueItem item) =>
-          assets.resolveTrackAuxiliary(
-            item: item,
-            gatewayFactory: gateway,
-            physicalSession: session,
-          );
+          assets.resolveTrackAuxiliary(item: item, gatewayFactory: gateway, physicalSession: session);
       final first = load(firstItem);
       final second = load(secondItem);
       // 同轨重复请求仍去重，不将另一逻辑轨的歌词归并到同一结果。
@@ -187,13 +145,8 @@ void main() {
       expect(warm.coverCacheKey, results[0].coverCacheKey);
       expect(gateway.headerReads, shared ? 1 : 3);
       if (shared) {
-        gateway.files['CD/Opening.lrc'] = Uint8List.fromList(
-          utf8.encode('[00:01.00]updated'),
-        );
-        expect(
-          (await load(firstItem)).extractedLyricsText,
-          contains('updated'),
-        );
+        gateway.files['CD/Opening.lrc'] = Uint8List.fromList(utf8.encode('[00:01.00]updated'));
+        expect((await load(firstItem)).extractedLyricsText, contains('updated'));
         expect(gateway.headerReads, 1);
         session = Object();
         await load(firstItem);
@@ -212,15 +165,9 @@ void main() {
         await load(secondItem);
         expect(gateway.headerReads, 6);
         await load(_cueTrack(makeTestSource(), variant, 1, 'Opening'));
-        final changed = makeTestCdVariant(
-          id: 'different',
-          relativePath: 'CD/album.flac',
-        );
+        final changed = makeTestCdVariant(id: 'different', relativePath: 'CD/album.flac');
         await load(_cueTrack(source, changed, 2, 'Ending'));
-        final revised = makeTestCdVariant(
-          id: 'replacement',
-          relativePath: 'CD/album.flac',
-        );
+        final revised = makeTestCdVariant(id: 'replacement', relativePath: 'CD/album.flac');
         await load(_cueTrack(source, revised, 3, 'Next'));
         expect(gateway.headerReads, 9);
         final replacement = _CountingFactory(gateway.files);
@@ -250,18 +197,15 @@ void main() {
         entered.complete();
         return resume.future;
       };
-      Future<ResolvedTrackAuxiliaryResult> load(int session) =>
-          assets.resolveTrackAuxiliary(
-            item: _song(1),
-            gatewayFactory: gateway,
-            physicalSession: clear ? null : session,
-          );
+      Future<ResolvedTrackAuxiliaryResult> load(int session) => assets.resolveTrackAuxiliary(
+        item: _song(1),
+        gatewayFactory: gateway,
+        physicalSession: clear ? null : session,
+      );
       final old = load(1);
       await entered.future;
       if (clear) assets.clearCaches();
-      gateway.files['CD/1.lrc'] = Uint8List.fromList(
-        utf8.encode('[00:01.00]新歌词'),
-      );
+      gateway.files['CD/1.lrc'] = Uint8List.fromList(utf8.encode('[00:01.00]新歌词'));
       gateway.files['CD/cover.png'] = Uint8List.fromList([4, 5, 6]);
       try {
         final current = load(2);
@@ -293,10 +237,7 @@ void main() {
       'CD/cover.png': cover,
       'CD/1.flac': Uint8List(4096),
       'CD/2.flac': Uint8List(4096),
-      'CD/3.flac': Uint8List.fromList([
-        ...header.buffer.asUint8List(),
-        ...solo,
-      ]),
+      'CD/3.flac': Uint8List.fromList([...header.buffer.asUint8List(), ...solo]),
     });
     for (final index in [1, 2, 3, 1]) {
       final result = await assets.resolveTrackAuxiliary(
@@ -313,20 +254,15 @@ void main() {
 
   test('连续播放大量专辑后首个目录可重新探测新增的歌词', () async {
     final assets = AudioPlaybackAssets();
-    final gateway = _CountingFactory({
-      for (var i = 0; i < 60; i++) 'CD$i/$i.flac': Uint8List(4096),
-    });
-    Future<ResolvedTrackAuxiliaryResult> load(int id) =>
-        assets.resolveTrackAuxiliary(
-          item: _song(id, directory: 'CD$id'),
-          gatewayFactory: gateway,
-        );
+    final gateway = _CountingFactory({for (var i = 0; i < 60; i++) 'CD$i/$i.flac': Uint8List(4096)});
+    Future<ResolvedTrackAuxiliaryResult> load(int id) => assets.resolveTrackAuxiliary(
+      item: _song(id, directory: 'CD$id'),
+      gatewayFactory: gateway,
+    );
     for (var i = 0; i < 60; i++) {
       await load(i);
     }
-    gateway.files['CD0/0.lrc'] = Uint8List.fromList(
-      utf8.encode('[00:01.00]新歌词'),
-    );
+    gateway.files['CD0/0.lrc'] = Uint8List.fromList(utf8.encode('[00:01.00]新歌词'));
     expect((await load(0)).extractedLyricsText, contains('新歌词'));
   });
 
@@ -363,26 +299,17 @@ void main() {
         ..setUint32(12, 1, Endian.little)
         ..setUint32(16, comment.length, Endian.little);
       final gateway = _CountingFactory({
-        'CD/1.flac': Uint8List.fromList([
-          ...block.buffer.asUint8List(),
-          ...comment,
-        ]),
+        'CD/1.flac': Uint8List.fromList([...block.buffer.asUint8List(), ...comment]),
         if (sidecar) 'CD/1.lrc': Uint8List.fromList(utf8.encode(lyrics)),
       });
-      final result = await AudioPlaybackAssets().resolveTrackAuxiliary(
-        item: _song(1),
-        gatewayFactory: gateway,
-      );
+      final result = await AudioPlaybackAssets().resolveTrackAuxiliary(item: _song(1), gatewayFactory: gateway);
       expect(result.extractedLyricsText?.trim(), lyrics);
     });
   }
 
   test('先前会话在网关关闭后迟到，不能覆盖新会话已读取的目录和封面', () async {
     final source = makeTestSource();
-    final variant = makeTestCdVariant(
-      id: 'album',
-      relativePath: 'CD/album.flac',
-    );
+    final variant = makeTestCdVariant(id: 'album', relativePath: 'CD/album.flac');
     final assets = AudioPlaybackAssets();
     final gateway = _CountingFactory({
       'CD/album.flac': Uint8List(256 * 1024),
@@ -395,18 +322,15 @@ void main() {
       ready.complete();
       return release.future;
     };
-    Future<ResolvedTrackAuxiliaryResult> load(int session) =>
-        assets.resolveTrackAuxiliary(
-          item: _cueTrack(source, variant, 1, 'Opening'),
-          gatewayFactory: gateway,
-          physicalSession: session,
-        );
+    Future<ResolvedTrackAuxiliaryResult> load(int session) => assets.resolveTrackAuxiliary(
+      item: _cueTrack(source, variant, 1, 'Opening'),
+      gatewayFactory: gateway,
+      physicalSession: session,
+    );
     final old = load(1);
     await ready.future;
     assets.clearCaches();
-    gateway.files['CD/Opening.lrc'] = Uint8List.fromList(
-      utf8.encode('[00:01.00]new'),
-    );
+    gateway.files['CD/Opening.lrc'] = Uint8List.fromList(utf8.encode('[00:01.00]new'));
     gateway.files['CD/cover.png'] = Uint8List.fromList([4, 5, 6]);
     final current = await load(2);
     expect(current.coverBytes, [4, 5, 6]);
@@ -432,23 +356,18 @@ void main() {
         ...ascii.encode('TITLE=Late'),
       ]);
     final source = makeTestSource();
-    final variant = makeTestCdVariant(
-      id: 'mother',
-      relativePath: 'CD/mother.flac',
-      fileSize: bytes.length,
-    );
+    final variant = makeTestCdVariant(id: 'mother', relativePath: 'CD/mother.flac', fileSize: bytes.length);
     final gateway = _CountingFactory({
       'CD/mother.flac': bytes,
       'CD/cover.png': Uint8List.fromList([137, 80, 78, 71, 13, 10, 26, 10, 1]),
     });
     final assets = AudioPlaybackAssets();
     final session = Object();
-    Future<ResolvedTrackAuxiliaryResult> load(int index) =>
-        assets.resolveTrackAuxiliary(
-          item: _cueTrack(source, variant, index, '曲目$index'),
-          gatewayFactory: gateway,
-          physicalSession: session,
-        );
+    Future<ResolvedTrackAuxiliaryResult> load(int index) => assets.resolveTrackAuxiliary(
+      item: _cueTrack(source, variant, index, '曲目$index'),
+      gatewayFactory: gateway,
+      physicalSession: session,
+    );
     expect((await load(1)).metadataTitle, 'Late');
     expect((await load(2)).metadataTitle, isNull);
     expect(gateway.headerReads, 1);

@@ -37,17 +37,11 @@ List<FeatureManifest> buildRegisteredFeatureManifests({
   return [
     for (final manifest in registeredFeatureManifests)
       if (identical(manifest, featureLyricsManifest))
-        createFeatureLyricsManifest(
-          databases: databases,
-          httpClient: httpClient,
-        )
+        createFeatureLyricsManifest(databases: databases, httpClient: httpClient)
       else if (identical(manifest, featureScanViewerManifest))
         createFeatureScanViewerManifest(databases: databases)
       else if (scopedPrefs != null && identical(manifest, featureSyncManifest))
-        createFeatureSyncManifest(
-          databases: databases,
-          scopedPrefs: scopedPrefs,
-        )
+        createFeatureSyncManifest(databases: databases, scopedPrefs: scopedPrefs)
       else
         manifest,
   ];
@@ -56,14 +50,12 @@ List<FeatureManifest> buildRegisteredFeatureManifests({
 /// 声明式扩展点聚合器（统一按当前平台过滤并按权重排序汇总 7 大扩展点）。
 final class FeatureRegistry {
   /// 基于显式清单列表构造扩展点聚合器，并校验清单按 `id` 严格字母序且无重名。
-  FeatureRegistry(List<FeatureManifest> manifests)
-    : manifests = List<FeatureManifest>.unmodifiable(manifests) {
+  FeatureRegistry(List<FeatureManifest> manifests) : manifests = List<FeatureManifest>.unmodifiable(manifests) {
     _assertSortedAndUnique(this.manifests);
   }
 
   /// 创建默认主应用静态清单聚合器。
-  factory FeatureRegistry.defaults() =>
-      FeatureRegistry(registeredFeatureManifests);
+  factory FeatureRegistry.defaults() => FeatureRegistry(registeredFeatureManifests);
 
   /// 创建绑定指定运行期上下文的动态清单聚合器（支撑详情页标签动态显隐与完整同步切片聚合）。
   factory FeatureRegistry.forRuntime({
@@ -71,11 +63,7 @@ final class FeatureRegistry {
     ScopedPrefsStore? scopedPrefs,
     KonataHttpClientPort? httpClient,
   }) => FeatureRegistry(
-    buildRegisteredFeatureManifests(
-      databases: databases,
-      scopedPrefs: scopedPrefs,
-      httpClient: httpClient,
-    ),
+    buildRegisteredFeatureManifests(databases: databases, scopedPrefs: scopedPrefs, httpClient: httpClient),
   );
 
   /// 仅传数据库实例构造运行期清单聚合器。
@@ -100,8 +88,7 @@ final class FeatureRegistry {
   }
 
   /// 查询指定标识的模块是否已注册。
-  bool containsFeature(String featureId) =>
-      manifests.any((manifest) => manifest.id == featureId);
+  bool containsFeature(String featureId) => manifests.any((manifest) => manifest.id == featureId);
 
   /// 收集指定运行平台支持的顶层主导航分区（按 `order` 升序）。
   List<NavSectionContribution> navSectionsFor(KonataPlatform platform) {
@@ -115,9 +102,7 @@ final class FeatureRegistry {
   }
 
   /// 收集指定运行平台支持的设置分区（按 `order` 升序）。
-  List<SettingsSectionContribution> settingsSectionsFor(
-    KonataPlatform platform,
-  ) {
+  List<SettingsSectionContribution> settingsSectionsFor(KonataPlatform platform) {
     final items = <SettingsSectionContribution>[
       for (final manifest in manifests)
         if (manifest.isSupportedOn(platform))
@@ -150,10 +135,7 @@ final class FeatureRegistry {
   }
 
   /// 收集指定运行平台与媒体模式支持的播放器侧栏面板（按 `order` 升序）。
-  List<PlayerSidePanelContribution> playerSidePanelsFor(
-    KonataPlatform platform,
-    PlayerMediaMode mode,
-  ) {
+  List<PlayerSidePanelContribution> playerSidePanelsFor(KonataPlatform platform, PlayerMediaMode mode) {
     final items = <PlayerSidePanelContribution>[
       for (final manifest in manifests)
         if (manifest.isSupportedOn(platform))
@@ -203,9 +185,7 @@ final class FeatureRegistry {
           throw ArgumentError('存在重复注册的 FeatureManifest.id: `$currentId`');
         }
         if (cmp > 0) {
-          throw ArgumentError(
-            'FeatureManifest 清单必须按字母序注册：`$previousId` 不得排在 `$currentId` 之前',
-          );
+          throw ArgumentError('FeatureManifest 清单必须按字母序注册：`$previousId` 不得排在 `$currentId` 之前');
         }
       }
       previousId = currentId;

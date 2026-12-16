@@ -33,25 +33,14 @@ final class ScrapePerformance {
   final Map<String, ScrapeTiming> requests;
   final Map<String, int> pending, phases, timeoutCounts, retryCounts;
   final List<SlowWork> slowest;
-  final int persistMicros,
-      timeouts,
-      retries,
-      hits,
-      lookups,
-      skipped,
-      failures,
-      workMicros;
+  final int persistMicros, timeouts, retries, hits, lookups, skipped, failures, workMicros;
 
-  double rate(int done) => processing.inMicroseconds == 0
-      ? 0
-      : done * 60000000 / processing.inMicroseconds;
+  double rate(int done) => processing.inMicroseconds == 0 ? 0 : done * 60000000 / processing.inMicroseconds;
   String speedLabel(int done, int total) {
     final rpm = rate(done);
     if (rpm <= 0) return '正在估算速度';
     final seconds = ((total - done) * 60 / rpm).ceil();
-    final eta = seconds >= 60
-        ? '${seconds ~/ 60}分${seconds % 60}秒'
-        : '$seconds秒';
+    final eta = seconds >= 60 ? '${seconds ~/ 60}分${seconds % 60}秒' : '$seconds秒';
     return '${rpm.toStringAsFixed(1)} 部/分${seconds > 0 ? ' · 预计剩余 $eta' : ''}';
   }
 }
@@ -63,13 +52,11 @@ final class _WorkTiming {
 /// 同一次刷新中的解析、选图、拆分与系列检查共用网络结果，不继承上一次操作的缓存。
 abstract final class ScrapeRequestScope {
   /// 扫描沿用本轮计时器，前台操作单独划分范围，不触发批量扫描的短超时。
-  static Object? get current =>
-      ScrapeMeter.current ?? Zone.current[ScrapeRequestScope];
+  static Object? get current => ScrapeMeter.current ?? Zone.current[ScrapeRequestScope];
 
   /// 进入一次独立的手动操作，嵌套的匹配流程沿用外层结果。
-  static Future<T> refresh<T>(Future<T> Function() task) => current == null
-      ? runZoned(task, zoneValues: {ScrapeRequestScope: Object()})
-      : task();
+  static Future<T> refresh<T>(Future<T> Function() task) =>
+      current == null ? runZoned(task, zoneValues: {ScrapeRequestScope: Object()}) : task();
 }
 
 /// 利用异步上下文隔离并发扫描及作品，不在全局保存任何上一次扫描数据。
@@ -103,17 +90,9 @@ final class ScrapeMeter implements RequestObserver {
 
   final _requests = <String, ScrapeTiming>{};
   final _slowest = <SlowWork>[];
-  int _persist = 0,
-      _timeouts = 0,
-      _retries = 0,
-      _hits = 0,
-      _lookups = 0,
-      skipped = 0,
-      failures = 0,
-      _workMicros = 0;
+  int _persist = 0, _timeouts = 0, _retries = 0, _hits = 0, _lookups = 0, skipped = 0, failures = 0, _workMicros = 0;
 
-  Future<T> run<T>(Future<T> Function() task) =>
-      runZoned(task, zoneValues: {ScrapeMeter: this, RequestObserver: this});
+  Future<T> run<T>(Future<T> Function() task) => runZoned(task, zoneValues: {ScrapeMeter: this, RequestObserver: this});
 
   void cache(bool hit) {
     _lookups++;
@@ -137,13 +116,7 @@ final class ScrapeMeter implements RequestObserver {
   }
 
   @override
-  void recordAttempt(
-    String provider,
-    String stage,
-    int micros, {
-    required bool retry,
-    required bool timeout,
-  }) {
+  void recordAttempt(String provider, String stage, int micros, {required bool retry, required bool timeout}) {
     final key = '$provider · $stage';
     final left = (_pending[key] ?? 1) - 1;
     if (left == 0) {
@@ -152,10 +125,7 @@ final class ScrapeMeter implements RequestObserver {
       _pending[key] = left;
     }
     final old = _requests[key];
-    _requests[key] = (
-      count: (old?.count ?? 0) + 1,
-      micros: (old?.micros ?? 0) + micros,
-    );
+    _requests[key] = (count: (old?.count ?? 0) + 1, micros: (old?.micros ?? 0) + micros);
     if (timeout) {
       _timeouts++;
       _timeoutCounts[key] = (_timeoutCounts[key] ?? 0) + 1;
@@ -167,11 +137,7 @@ final class ScrapeMeter implements RequestObserver {
     _stage(key, micros);
   }
 
-  Future<T> work<T>(
-    String title,
-    Future<T> Function() action, {
-    bool Function()? isCancelled,
-  }) async {
+  Future<T> work<T>(String title, Future<T> Function() action, {bool Function()? isCancelled}) async {
     final timing = _WorkTiming();
     final clock = Stopwatch()..start();
     final result = await runZoned(action, zoneValues: {_WorkTiming: timing});
@@ -180,9 +146,7 @@ final class ScrapeMeter implements RequestObserver {
       _workMicros += us;
       if (_slowest.length < 10 || us > _slowest.last.micros) {
         final stages = timing.stages.entries;
-        final stage = stages.isEmpty
-            ? '本地处理'
-            : stages.reduce((a, b) => a.value >= b.value ? a : b).key;
+        final stage = stages.isEmpty ? '本地处理' : stages.reduce((a, b) => a.value >= b.value ? a : b).key;
         _slowest.add((title: title, micros: us, stage: stage));
         _slowest.sort((a, b) => b.micros.compareTo(a.micros));
         if (_slowest.length > 10) _slowest.removeLast();
@@ -209,10 +173,7 @@ final class ScrapeMeter implements RequestObserver {
       scanPasses: _scanPasses,
       reusedDirectories: _reusedDirectories,
       scanRateLimits: _scanRateLimits,
-      phases: Map.unmodifiable({
-        ..._phases,
-        _phase: (_phases[_phase] ?? 0) + elapsed.inMicroseconds - _start,
-      }),
+      phases: Map.unmodifiable({..._phases, _phase: (_phases[_phase] ?? 0) + elapsed.inMicroseconds - _start}),
       timeoutCounts: Map.unmodifiable(_timeoutCounts),
       retryCounts: Map.unmodifiable(_retryCounts),
       processing: processing.elapsed,

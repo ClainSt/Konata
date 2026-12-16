@@ -25,13 +25,7 @@ KonataManagedImageLoader detailArtworkLoader(
       );
     }
     if (loader is ManagedArtworkLoader) {
-      return loader(
-        url,
-        targetWidth: targetWidth,
-        imageSize: imageSize,
-        ownerWorkId: owner,
-        artwork: artwork,
-      );
+      return loader(url, targetWidth: targetWidth, imageSize: imageSize, ownerWorkId: owner, artwork: artwork);
     }
     return loader(url, targetWidth: targetWidth, imageSize: imageSize);
   };
@@ -108,8 +102,7 @@ class DetailManagedImage extends StatelessWidget {
   final int retryEpoch;
 
   /// 首帧解码通知，异步读取须返回 Future，观察器在回调完成后释放图像。
-  final FutureOr<void> Function(ui.Image image, ImageProvider provider)?
-  onImageResolved;
+  final FutureOr<void> Function(ui.Image image, ImageProvider provider)? onImageResolved;
 
   /// 仅显式注入时参与同一宽版详情绘制作用域。
   final KonataManagedImageFrameFeed? paintedFrameFeed;
@@ -119,19 +112,12 @@ class DetailManagedImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final original =
-        isHeroBackdrop ||
-        imageSize == TmdbImageSize.original ||
-        artwork == ManagedArtwork.logo;
+    final original = isHeroBackdrop || imageSize == TmdbImageSize.original || artwork == ManagedArtwork.logo;
     final size = imageSize ?? (original ? TmdbImageSize.original : null);
     final ImageErrorWidgetBuilder? artworkFallback = switch (artwork) {
       ManagedArtwork.logo => (_, _, _) => const SizedBox.shrink(),
-      ManagedArtwork.backdrop => (_, _, _) => const ColoredBox(
-        color: KonataTheme.cinemaObsidian,
-      ),
-      _ when isHeroBackdrop => (_, _, _) => const ColoredBox(
-        color: KonataTheme.cinemaObsidian,
-      ),
+      ManagedArtwork.backdrop => (_, _, _) => const ColoredBox(color: KonataTheme.cinemaObsidian),
+      _ when isHeroBackdrop => (_, _, _) => const ColoredBox(color: KonataTheme.cinemaObsidian),
       _ => null,
     };
     return KonataManagedImage(

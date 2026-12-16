@@ -94,20 +94,13 @@ class DirectoryScanResult {
 }
 
 /// 扫描进度回调。
-typedef DirectoryScanProgressCallback =
-    void Function(
-      String currentDirectory,
-      int scannedDirectories,
-      int foundFiles,
-    );
+typedef DirectoryScanProgressCallback = void Function(String currentDirectory, int scannedDirectories, int foundFiles);
 
 /// 单目录枚举完成回调。
-typedef DirectoryFolderVisitedCallback =
-    void Function(String folderPath, int videoCount, bool completed);
+typedef DirectoryFolderVisitedCallback = void Function(String folderPath, int videoCount, bool completed);
 
 /// 周期性与收尾目录快照持久化回调。
-typedef DirectoryScanCheckpointCallback =
-    Future<void> Function(DirectoryScanSnapshot snapshot);
+typedef DirectoryScanCheckpointCallback = Future<void> Function(DirectoryScanSnapshot snapshot);
 
 /// 统一异步只读目录扫描器（支持分协议自适应并发、云盘防风控起搏与显式编号免读元数据文件）。
 class DirectoryScanner {
@@ -208,8 +201,7 @@ class DirectoryScanner {
     SubtitleEpisodeProbeParser? subtitleEpisodeParserOverride,
   }) async {
     final effectiveNow = (clockNow ?? DateTime.now()).toUtc();
-    final effectiveProfile =
-        profileOverride ?? profile ?? DirectoryScanProfile.forGateway(gateway);
+    final effectiveProfile = profileOverride ?? profile ?? DirectoryScanProfile.forGateway(gateway);
     final controller = AdaptiveScanController(effectiveProfile);
     // 云盘逐层深入遍历，减少短期目录缓存过期和广度遍历导致的驱逐。
     final depthFirst = gateway is CloudDriveGateway;
@@ -241,10 +233,7 @@ class DirectoryScanner {
     var lastFullScanAt = effectiveNow;
     final done = Completer<void>();
 
-    void ingestSnapshotNode(
-      DirectoryScanSnapshotNode node, {
-      required bool countAsReused,
-    }) {
+    void ingestSnapshotNode(DirectoryScanSnapshotNode node, {required bool countAsReused}) {
       final dirPath = node.relativePath;
       if (shouldIgnore?.call(dirPath) ?? false) return;
       snapshotNodes[dirPath] = node;
@@ -261,9 +250,7 @@ class DirectoryScanner {
         final lowerName = entry.name.toLowerCase();
         final ext = p.posix.extension(lowerName);
         if (_subtitleExts.contains(ext)) {
-          subtitlesByFolder
-              .putIfAbsent(dirPath, () => <RemoteEntry>[])
-              .add(entry);
+          subtitlesByFolder.putIfAbsent(dirPath, () => <RemoteEntry>[]).add(entry);
           continue;
         }
         final kind = _classifyAssetKind(dirPath, ext);
@@ -277,9 +264,7 @@ class DirectoryScanner {
       if (node.nfoText != null && node.nfoText!.trim().isNotEmpty) {
         nfoByFolder[dirPath] = node.nfoText!;
       }
-      if (detectLocalCovers &&
-          node.localCoverPath != null &&
-          node.localCoverPath!.isNotEmpty) {
+      if (detectLocalCovers && node.localCoverPath != null && node.localCoverPath!.isNotEmpty) {
         localCoverByFolder[dirPath] = node.localCoverPath!;
       }
       folderVideoCounts[dirPath] = dirVideoCount;
@@ -327,9 +312,7 @@ class DirectoryScanner {
         startedAt: startedAt,
         lastFullScanAt: lastFullScanAt,
         isComplete: isComplete,
-        nodes: Map<String, DirectoryScanSnapshotNode>.unmodifiable(
-          snapshotNodes,
-        ),
+        nodes: Map<String, DirectoryScanSnapshotNode>.unmodifiable(snapshotNodes),
         pendingQueue: List<String>.unmodifiable(pending),
         pendingValidators: Map<String, String>.unmodifiable(pendingValidators),
       );
@@ -339,12 +322,7 @@ class DirectoryScanner {
       try {
         await onCheckpoint?.call(snapshot);
       } catch (error, stackTrace) {
-        developer.log(
-          '保存目录扫描快照失败',
-          name: 'konata.directory_scanner',
-          error: error,
-          stackTrace: stackTrace,
-        );
+        developer.log('保存目录扫描快照失败', name: 'konata.directory_scanner', error: error, stackTrace: stackTrace);
       }
     }
 
@@ -399,9 +377,7 @@ class DirectoryScanner {
       for (final pendingDir in previousSnapshot.pendingQueue) {
         final normPending = _normalizeDirectory(pendingDir);
         if (!visitedDirs.contains(normPending)) {
-          staticSuppDirFlags[normPending] = inferIsStaticSupplementaryPath(
-            normPending,
-          );
+          staticSuppDirFlags[normPending] = inferIsStaticSupplementaryPath(normPending);
           queue.addLast(normPending);
         }
       }
@@ -428,11 +404,7 @@ class DirectoryScanner {
         scannedDirectories++;
         folderVideoCounts.putIfAbsent(normalizedCurrent, () => 0);
         onFolderVisited?.call(normalizedCurrent, 0, false);
-        onProgress?.call(
-          normalizedCurrent,
-          scannedDirectories,
-          rawFiles.length,
-        );
+        onProgress?.call(normalizedCurrent, scannedDirectories, rawFiles.length);
 
         final entries = await _listWithAdaptiveRetry(
           gateway,
@@ -449,23 +421,20 @@ class DirectoryScanner {
         RemoteEntry? preferredNfo;
         var preferredNfoRank = 0;
         final skipNfoDownload = _pathHasExplicitExternalId(normalizedCurrent);
-        final parentIsStaticSupp =
-            staticSuppDirFlags[normalizedCurrent] ?? false;
+        final parentIsStaticSupp = staticSuppDirFlags[normalizedCurrent] ?? false;
         final children = <RemoteEntry>[];
         final childDirs = <String>[];
         final nodeFileEntries = <RemoteEntry>[];
         var hasNonSupplementarySubdir = false;
 
-        final subtitlesOnly =
-            directFilesOnly && !normalizedRoots.contains(normalizedCurrent);
+        final subtitlesOnly = directFilesOnly && !normalizedRoots.contains(normalizedCurrent);
         for (final entry in entries) {
           if (shouldIgnore?.call(entry.relativePath) ?? false) continue;
           if (entry.isDirectory) {
             if (directFilesOnly &&
                 (subtitlesOnly ||
                     !SourcePathRules.isSubtitleSubdirName(entry.name) ||
-                    SourcePathRules.parentDirOf(entry.relativePath) !=
-                        normalizedCurrent)) {
+                    SourcePathRules.parentDirOf(entry.relativePath) != normalizedCurrent)) {
               continue;
             }
             if (_shouldSkipDirectory(entry.name)) continue;
@@ -487,14 +456,12 @@ class DirectoryScanner {
           final lowerName = entry.name.toLowerCase();
           final ext = p.posix.extension(lowerName);
           if (directFilesOnly &&
-              (SourcePathRules.parentDirOf(entry.relativePath) !=
-                      normalizedCurrent ||
+              (SourcePathRules.parentDirOf(entry.relativePath) != normalizedCurrent ||
                   (subtitlesOnly && !_subtitleExts.contains(ext)))) {
             continue;
           }
           if (ext == '.nfo') {
-            if (!skipNfoDownload &&
-                !nfoByFolder.containsKey(normalizedCurrent)) {
+            if (!skipNfoDownload && !nfoByFolder.containsKey(normalizedCurrent)) {
               final rank = _nfoPriority(lowerName);
               if (rank > preferredNfoRank) {
                 preferredNfoRank = rank;
@@ -505,9 +472,7 @@ class DirectoryScanner {
           }
 
           if (_subtitleExts.contains(ext)) {
-            subtitlesByFolder
-                .putIfAbsent(normalizedCurrent, () => <RemoteEntry>[])
-                .add(entry);
+            subtitlesByFolder.putIfAbsent(normalizedCurrent, () => <RemoteEntry>[]).add(entry);
             if (trackSnapshot) nodeFileEntries.add(entry);
             continue;
           }
@@ -518,9 +483,7 @@ class DirectoryScanner {
               final prevRank = localCoverRankByFolder[normalizedCurrent] ?? 0;
               if (coverRank > prevRank) {
                 localCoverRankByFolder[normalizedCurrent] = coverRank;
-                localCoverByFolder[normalizedCurrent] = entry.relativePath
-                    .trim()
-                    .replaceAll('\\', '/');
+                localCoverByFolder[normalizedCurrent] = entry.relativePath.trim().replaceAll('\\', '/');
               }
             }
           }
@@ -535,9 +498,7 @@ class DirectoryScanner {
           }
         }
 
-        if (preferredNfo != null &&
-            !nfoByFolder.containsKey(normalizedCurrent) &&
-            !(isCancelled?.call() ?? false)) {
+        if (preferredNfo != null && !nfoByFolder.containsKey(normalizedCurrent) && !(isCancelled?.call() ?? false)) {
           final nfoText = await _readNfoWithAdaptiveRetry(
             gateway,
             preferredNfo.relativePath,
@@ -558,20 +519,16 @@ class DirectoryScanner {
             final normChild = _normalizeDirectory(entry.relativePath);
             if (normChild.isEmpty) continue;
             childDirs.add(normChild);
-            final childIsStaticSupp =
-                DirectoryScanSnapshot.isStaticSupplementaryChildDir(
-                  entry.name,
-                  parentIsStaticSupplementary: parentIsStaticSupp,
-                  isSupplementary: isSupplementaryDirectory,
-                );
+            final childIsStaticSupp = DirectoryScanSnapshot.isStaticSupplementaryChildDir(
+              entry.name,
+              parentIsStaticSupplementary: parentIsStaticSupp,
+              isSupplementary: isSupplementaryDirectory,
+            );
             staticSuppDirFlags[normChild] = childIsStaticSupp;
             if (!childIsStaticSupp) {
               hasNonSupplementarySubdir = true;
             }
-            final childValidator = _snapshotValidator(
-              entry,
-              isArchive: childIsStaticSupp,
-            );
+            final childValidator = _snapshotValidator(entry, isArchive: childIsStaticSupp);
             if (childValidator != null && childValidator.isNotEmpty) {
               validatorsByDir[normChild] = childValidator;
             }
@@ -582,9 +539,7 @@ class DirectoryScanner {
                   allowArchiveReuse: childIsStaticSupp,
                   requireLocalCovers: detectLocalCovers,
                 )) {
-              final cachedNodes = reusableCompleteSnapshot.collectSubtreeNodes(
-                normChild,
-              );
+              final cachedNodes = reusableCompleteSnapshot.collectSubtreeNodes(normChild);
               for (final cachedNode in cachedNodes) {
                 if (visitedDirs.add(cachedNode.relativePath)) {
                   ingestSnapshotNode(cachedNode, countAsReused: true);
@@ -614,11 +569,7 @@ class DirectoryScanner {
 
         folderVideoCounts[normalizedCurrent] = dirVideoCount;
         onFolderVisited?.call(normalizedCurrent, dirVideoCount, true);
-        onProgress?.call(
-          normalizedCurrent,
-          scannedDirectories,
-          rawFiles.length,
-        );
+        onProgress?.call(normalizedCurrent, scannedDirectories, rawFiles.length);
       } catch (error, stackTrace) {
         if (isCancelled?.call() ?? false) {
           cancelled = true;
@@ -634,10 +585,7 @@ class DirectoryScanner {
       if (isCancelled?.call() ?? false) {
         cancelled = true;
       }
-      while (!cancelled &&
-          fatalError == null &&
-          queue.isNotEmpty &&
-          inFlight < controller.currentConcurrency) {
+      while (!cancelled && fatalError == null && queue.isNotEmpty && inFlight < controller.currentConcurrency) {
         final rawDir = queue.removeFirst();
         final normalizedCurrent = _normalizeDirectory(rawDir);
         if (shouldIgnore?.call(normalizedCurrent) ?? false) continue;
@@ -687,28 +635,20 @@ class DirectoryScanner {
       );
     }
 
-    final finalSnapshot = trackSnapshot
-        ? buildSnapshot(isComplete: true)
-        : null;
+    final finalSnapshot = trackSnapshot ? buildSnapshot(isComplete: true) : null;
     if (finalSnapshot != null) await saveSnapshot(finalSnapshot);
 
     // 并发枚举完成顺序可能因网络耗时不同交错，按规范相对路径稳定排序，保证下游归组确定性。
     rawFiles.sort((a, b) => a.relativePath.compareTo(b.relativePath));
 
-    final effectiveEpisodeParser =
-        subtitleEpisodeParserOverride ?? subtitleEpisodeParser;
+    final effectiveEpisodeParser = subtitleEpisodeParserOverride ?? subtitleEpisodeParser;
     final subtitlesByLogicalDir = <String, List<PreparedSubtitle>>{};
     for (final entry in subtitlesByFolder.entries) {
-      final logicalDir = SourcePathRules.logicalParentDirOfSubtitleDir(
-        entry.key,
-      );
+      final logicalDir = SourcePathRules.logicalParentDirOfSubtitleDir(entry.key);
       subtitlesByLogicalDir
           .putIfAbsent(logicalDir, () => <PreparedSubtitle>[])
           .addAll(
-            SubtitleMatcher.prepare(
-              entry.value.map((s) => s.relativePath),
-              episodeParser: effectiveEpisodeParser,
-            ),
+            SubtitleMatcher.prepare(entry.value.map((s) => s.relativePath), episodeParser: effectiveEpisodeParser),
           );
     }
 
@@ -802,9 +742,7 @@ class DirectoryScanner {
             rethrow;
           }
           rateLimitAttempts++;
-          controller.recordRateLimit(
-            retryAfter: SourceAccessErrorClassifier.extractRetryAfter(error),
-          );
+          controller.recordRateLimit(retryAfter: SourceAccessErrorClassifier.extractRetryAfter(error));
           continue;
         }
         if (transientAttempts >= controller.profile.maxTransientRetries ||
@@ -842,14 +780,11 @@ class DirectoryScanner {
         sw.stop();
         if (isCancelled?.call() ?? false) return null;
         if (SourceAccessErrorClassifier.isRateLimitError(error)) {
-          if (rateLimitAttempts >= 2 ||
-              rateLimitAttempts >= controller.profile.maxRateLimitRetries) {
+          if (rateLimitAttempts >= 2 || rateLimitAttempts >= controller.profile.maxRateLimitRetries) {
             return null;
           }
           rateLimitAttempts++;
-          controller.recordRateLimit(
-            retryAfter: SourceAccessErrorClassifier.extractRetryAfter(error),
-          );
+          controller.recordRateLimit(retryAfter: SourceAccessErrorClassifier.extractRetryAfter(error));
           continue;
         }
         return null;
@@ -861,8 +796,7 @@ class DirectoryScanner {
     if (normalizedFolderPath.isEmpty) return false;
     for (final segment in normalizedFolderPath.split('/')) {
       if (segment.isEmpty) continue;
-      if (extractExplicitTmdbId(segment) != null ||
-          _explicitBangumiMarker.hasMatch(segment)) {
+      if (extractExplicitTmdbId(segment) != null || _explicitBangumiMarker.hasMatch(segment)) {
         return true;
       }
     }
@@ -880,8 +814,7 @@ class DirectoryScanner {
   /// 规范化勾选目录，并剔除被祖先目录覆盖的重复子目录。
   static List<String> normalizeScanRoots(List<String> scanRoots) {
     final cleaned = <String>{
-      for (final raw in scanRoots)
-        raw.replaceAll('\\', '/').replaceAll(_trimSlashesPattern, ''),
+      for (final raw in scanRoots) raw.replaceAll('\\', '/').replaceAll(_trimSlashesPattern, ''),
     }.toList()..sort();
 
     if (cleaned.isEmpty || cleaned.contains('')) {
@@ -890,9 +823,7 @@ class DirectoryScanner {
 
     final deduped = <String>[];
     for (final candidate in cleaned) {
-      final covered = deduped.any(
-        (parent) => candidate == parent || candidate.startsWith('$parent/'),
-      );
+      final covered = deduped.any((parent) => candidate == parent || candidate.startsWith('$parent/'));
       if (!covered) {
         deduped.add(candidate);
       }
@@ -903,10 +834,7 @@ class DirectoryScanner {
   static String _normalizeDirectory(String path) =>
       path.trim().replaceAll('\\', '/').replaceAll(_trimSlashesPattern, '');
 
-  static String? _snapshotValidator(
-    RemoteEntry entry, {
-    required bool isArchive,
-  }) {
+  static String? _snapshotValidator(RemoteEntry entry, {required bool isArchive}) {
     final etag = entry.etag?.trim();
     final modified = entry.modifiedAt?.microsecondsSinceEpoch;
     if (etag != null && etag.isNotEmpty && !etag.startsWith('W/')) {
@@ -926,15 +854,11 @@ class DirectoryScanner {
       return AssetKind.video;
     }
     final dirSegments = folderPath.split('/');
-    final inAudioOrPackDir =
-        dirSegments.any(_cdDirRegex.hasMatch) ||
-        SourcePathRules.isAudioOrScanPath(folderPath);
+    final inAudioOrPackDir = dirSegments.any(_cdDirRegex.hasMatch) || SourcePathRules.isAudioOrScanPath(folderPath);
     if (ext == '.cue' || (inAudioOrPackDir && _audioExts.contains(ext))) {
       return AssetKind.cdAlbum;
     }
-    final inScanDir =
-        dirSegments.any(_scanDirRegex.hasMatch) ||
-        SourcePathRules.isAudioOrScanPath(folderPath);
+    final inScanDir = dirSegments.any(_scanDirRegex.hasMatch) || SourcePathRules.isAudioOrScanPath(folderPath);
     if (inScanDir && _scanImageExts.contains(ext)) {
       return AssetKind.scanGallery;
     }

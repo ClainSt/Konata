@@ -1,3 +1,4 @@
+import 'package:engine_sources/engine_sources.dart' show SourcePathRules;
 import 'package:konata_contracts/konata_contracts.dart';
 import 'track_preferences.dart';
 
@@ -49,29 +50,26 @@ class SubtitleChoice {
 
   /// 语义化解析结果（语言 + 附加标记 + 字幕组 + 来源格式徽标 + 原始提示）。
   TrackSemanticInfo get semanticInfo => _TrackSemanticExtractor.describeSubtitle(
-        title: title,
-        language: language,
-        codec: codec,
-        externalPath: externalPath,
-        isExternal: isExternal,
-        isDefault: isDefault,
-        isForced: isForced,
-      );
+    title: title,
+    language: language,
+    codec: codec,
+    externalPath: externalPath,
+    isExternal: isExternal,
+    isDefault: isDefault,
+    isForced: isForced,
+  );
 
   /// 界面主展示文本（例如 `简日双语 · UHA-WINGS&VCB-Studio`）。
   String get primaryTitle => semanticInfo.primaryTitle;
 
   /// 右侧简洁来源/格式角标（例如 `外挂 ASS` / `子集化` / `内封 SRT`）。
-  String get sourceFormatBadge =>
-      isCloudSubset ? '子集化' : semanticInfo.sourceFormatBadge;
+  String get sourceFormatBadge => isCloudSubset ? '子集化' : semanticInfo.sourceFormatBadge;
 
   /// 悬停完整原始文件名或轨道详情提示文案。
-  String get rawTooltip =>
-      isCloudSubset ? '${semanticInfo.rawTooltip} · 云端子集化字库' : semanticInfo.rawTooltip;
+  String get rawTooltip => isCloudSubset ? '${semanticInfo.rawTooltip} · 云端子集化字库' : semanticInfo.rawTooltip;
 
   /// 面向 UI 菜单与无障碍读屏的完整语义描述。
-  String get displayLabel =>
-      '$primaryTitle [$sourceFormatBadge]${isDefault ? ' · 默认' : ''}';
+  String get displayLabel => '$primaryTitle [$sourceFormatBadge]${isDefault ? ' · 默认' : ''}';
 }
 
 /// 面向播放器界面与切换菜单的标准化音轨候选项（内嵌与 `.mka/.flac` 外挂去重统一 + 智能语义提炼）。
@@ -125,13 +123,13 @@ class AudioTrackChoice {
 
   /// 语义化解析结果（语言 + 评论/主音轨标记 + 声道 + 来源格式徽标）。
   TrackSemanticInfo get semanticInfo => _TrackSemanticExtractor.describeAudio(
-        title: title,
-        language: language,
-        codec: codec,
-        channelCount: channelCount,
-        externalPath: externalPath,
-        isExternal: isExternal,
-      );
+    title: title,
+    language: language,
+    codec: codec,
+    channelCount: channelCount,
+    externalPath: externalPath,
+    isExternal: isExternal,
+  );
 
   /// 界面主展示文本（例如 `日语 · 2ch` / `日语 · 评论 · 2ch`）。
   String get primaryTitle => semanticInfo.primaryTitle;
@@ -201,25 +199,12 @@ class _TrackSemanticExtractor {
     required bool isForced,
   }) {
     final rawName = _extractFileName(externalPath);
-    final rawCleanName = rawName.isNotEmpty
-        ? rawName.replaceFirst(_legacyStagePrefixRe, '')
-        : title.trim();
-    final combinedForDetect = [
-      title.trim(),
-      rawCleanName,
-    ].where((s) => s.isNotEmpty).join(' ');
+    final rawCleanName = rawName.isNotEmpty ? rawName.replaceFirst(_legacyStagePrefixRe, '') : title.trim();
+    final combinedForDetect = [title.trim(), rawCleanName].where((s) => s.isNotEmpty).join(' ');
 
-    final langLabel = _detectLanguage(
-      explicitLang: language,
-      text: combinedForDetect,
-    );
-    final qualifier = _detectSubtitleQualifier(
-      combinedForDetect,
-      isForced: isForced,
-    );
-    final group = _extractMeaningfulGroup(
-      rawCleanName.isNotEmpty ? rawCleanName : title,
-    );
+    final langLabel = _detectLanguage(explicitLang: language, text: combinedForDetect);
+    final qualifier = _detectSubtitleQualifier(combinedForDetect, isForced: isForced);
+    final group = _extractMeaningfulGroup(rawCleanName.isNotEmpty ? rawCleanName : title);
     final cleanDesc = group.isEmpty && !_looksLikeExternalReleaseFileName(title)
         ? _extractCleanEmbeddedTitle(title)
         : '';
@@ -227,10 +212,7 @@ class _TrackSemanticExtractor {
     final parts = <String>[
       if (langLabel.isNotEmpty) langLabel,
       if (qualifier.isNotEmpty) qualifier,
-      if (group.isNotEmpty)
-        group
-      else if (cleanDesc.isNotEmpty)
-        cleanDesc,
+      if (group.isNotEmpty) group else if (cleanDesc.isNotEmpty) cleanDesc,
     ];
 
     final fallback = rawCleanName.isNotEmpty
@@ -238,9 +220,7 @@ class _TrackSemanticExtractor {
         : (isExternal ? '外挂字幕' : '内置字幕');
     final primary = parts.isNotEmpty ? parts.join(' · ') : fallback;
     final badge = _formatBadge(isExternal: isExternal, codec: codec, externalPath: externalPath);
-    final tooltip = rawCleanName.isNotEmpty
-        ? rawCleanName
-        : (title.trim().isNotEmpty ? title.trim() : primary);
+    final tooltip = rawCleanName.isNotEmpty ? rawCleanName : (title.trim().isNotEmpty ? title.trim() : primary);
 
     return TrackSemanticInfo(
       primaryTitle: primary,
@@ -260,45 +240,22 @@ class _TrackSemanticExtractor {
     required bool isExternal,
   }) {
     final rawName = _extractFileName(externalPath);
-    final rawCleanName = rawName.isNotEmpty
-        ? rawName.replaceFirst(_legacyStagePrefixRe, '')
-        : title.trim();
-    final combinedForDetect = [
-      title.trim(),
-      rawCleanName,
-    ].where((s) => s.isNotEmpty).join(' ');
+    final rawCleanName = rawName.isNotEmpty ? rawName.replaceFirst(_legacyStagePrefixRe, '') : title.trim();
+    final combinedForDetect = [title.trim(), rawCleanName].where((s) => s.isNotEmpty).join(' ');
 
-    final langLabel = _detectLanguage(
-      explicitLang: language,
-      text: combinedForDetect,
-    );
-    final isCommentary = _hasToken(combinedForDetect, const [
-      'commentary',
-      'comment',
-      'comm',
-      '评论',
-      '副音轨',
-    ]);
+    final langLabel = _detectLanguage(explicitLang: language, text: combinedForDetect);
+    final isCommentary = _hasToken(combinedForDetect, const ['commentary', 'comment', 'comm', '评论', '副音轨']);
     final group = _extractMeaningfulGroup(rawCleanName);
-    final cleanDesc = (!isCommentary && group.isEmpty)
-        ? _extractCleanEmbeddedTitle(title)
-        : '';
+    final cleanDesc = (!isCommentary && group.isEmpty) ? _extractCleanEmbeddedTitle(title) : '';
 
     final parts = <String>[
       if (langLabel.isNotEmpty) langLabel else (isExternal ? '外挂音轨' : '主音轨'),
       if (isCommentary) '评论',
-      if (group.isNotEmpty)
-        group
-      else if (cleanDesc.isNotEmpty && cleanDesc != '主音轨')
-        cleanDesc,
+      if (group.isNotEmpty) group else if (cleanDesc.isNotEmpty && cleanDesc != '主音轨') cleanDesc,
       if (channelCount != null && channelCount > 0) '${channelCount}ch',
     ];
 
-    final badge = _formatBadge(
-      isExternal: isExternal,
-      codec: codec,
-      externalPath: externalPath,
-    );
+    final badge = _formatBadge(isExternal: isExternal, codec: codec, externalPath: externalPath);
     final tooltip = rawCleanName.isNotEmpty
         ? rawCleanName
         : (title.trim().isNotEmpty ? title.trim() : parts.join(' · '));
@@ -325,11 +282,7 @@ class _TrackSemanticExtractor {
     }
   }
 
-  static String _formatBadge({
-    required bool isExternal,
-    required String codec,
-    String? externalPath,
-  }) {
+  static String _formatBadge({required bool isExternal, required String codec, String? externalPath}) {
     final prefix = isExternal ? '外挂' : '内封';
     var rawCodec = codec.trim().toLowerCase();
     if (rawCodec.isEmpty && externalPath != null) {
@@ -360,10 +313,7 @@ class _TrackSemanticExtractor {
     return normalizedCodec.isNotEmpty ? '$prefix $normalizedCodec' : prefix;
   }
 
-  static String _detectLanguage({
-    required String explicitLang,
-    required String text,
-  }) {
+  static String _detectLanguage({required String explicitLang, required String text}) {
     final lowerText = text.toLowerCase();
     final lowerExplicit = explicitLang.trim().toLowerCase();
 
@@ -454,16 +404,7 @@ class _TrackSemanticExtractor {
     }
 
     // 4. 从标题/文件名尾缀提取单语种标记
-    if (_hasAnyLanguageCode(lowerText, const [
-      'jp',
-      'jpn',
-      'ja',
-      'jap',
-      'japanese',
-      '日语',
-      '日語',
-      '日文',
-    ])) {
+    if (_hasAnyLanguageCode(lowerText, const ['jp', 'jpn', 'ja', 'jap', 'japanese', '日语', '日語', '日文'])) {
       return '日语';
     }
     if (_hasAnyLanguageCode(lowerText, const ['en', 'eng', 'english', '英语', '英文'])) {
@@ -499,22 +440,16 @@ class _TrackSemanticExtractor {
   static bool _hasAnyLanguageCode(String lowerText, List<String> codes) {
     for (final code in codes) {
       final escaped = RegExp.escape(code);
-      final re = RegExp(
-        '(?:^|[._\\-\\s\\[\\]()/&,+])$escaped(?=\$|[._\\-\\s\\[\\]()/&,+.])',
-      );
+      final re = RegExp('(?:^|[._\\-\\s\\[\\]()/&,+])$escaped(?=\$|[._\\-\\s\\[\\]()/&,+.])');
       if (re.hasMatch(lowerText)) return true;
       if (code.codeUnitAt(0) > 127 && lowerText.contains(code)) return true;
     }
     return false;
   }
 
-  static bool _hasToken(String text, List<String> tokens) =>
-      _hasAnyLanguageCode(text.toLowerCase(), tokens);
+  static bool _hasToken(String text, List<String> tokens) => _hasAnyLanguageCode(text.toLowerCase(), tokens);
 
-  static String _detectSubtitleQualifier(
-    String text, {
-    required bool isForced,
-  }) {
+  static String _detectSubtitleQualifier(String text, {required bool isForced}) {
     final lower = text.toLowerCase();
     if (_hasToken(lower, const ['comment', 'comm', 'commentary', '评论'])) {
       return '评论';
@@ -552,18 +487,12 @@ class _TrackSemanticExtractor {
     if (_crc32Re.hasMatch(trimmed) || _epNumRe.hasMatch(trimmed)) {
       return true;
     }
-    final subTokens = trimmed
-        .split(RegExp(r'[._\-\s&+/]+'))
-        .map((t) => t.trim())
-        .where((t) => t.isNotEmpty)
-        .toList();
+    final subTokens = trimmed.split(RegExp(r'[._\-\s&+/]+')).map((t) => t.trim()).where((t) => t.isNotEmpty).toList();
     if (subTokens.isEmpty) return true;
 
     for (final tok in subTokens) {
       final low = tok.toLowerCase();
-      if (_epNumRe.hasMatch(low) ||
-          _techNoiseTokenRe.hasMatch(low) ||
-          _isPureLanguageOrQualifierToken(low)) {
+      if (_epNumRe.hasMatch(low) || _techNoiseTokenRe.hasMatch(low) || _isPureLanguageOrQualifierToken(low)) {
         continue;
       }
       return false;
@@ -610,10 +539,7 @@ class _TrackSemanticExtractor {
     return tokens.contains(low);
   }
 
-  static final RegExp _releaseFileExtRe = RegExp(
-    r'\.(?:ass|ssa|srt|vtt|sup|idx|sub|mkv|mp4)$',
-    caseSensitive: false,
-  );
+  static final RegExp _releaseFileExtRe = RegExp(r'\.(?:ass|ssa|srt|vtt|sup|idx|sub|mkv|mp4)$', caseSensitive: false);
   static final RegExp _releaseTechNoiseRe = RegExp(
     r'\b(?:2160p|1080p|720p|480p|x265|x264|hevc|avc|ma10p|hi10p|flac|bdrip|webrip|web-dl|remux)\b',
     caseSensitive: false,
@@ -638,10 +564,7 @@ class _TrackSemanticExtractor {
           ),
           ' ',
         )
-        .replaceAll(
-          RegExp(r'简体中文|繁体中文|繁體中文|简日双语|繁日双语|繁日雙語|简中|繁中|简体|繁体|繁體|日语|日語|英语|屏幕字|歌词|评论'),
-          ' ',
-        )
+        .replaceAll(RegExp(r'简体中文|繁体中文|繁體中文|简日双语|繁日双语|繁日雙語|简中|繁中|简体|繁体|繁體|日语|日語|英语|屏幕字|歌词|评论'), ' ')
         .replaceAll(RegExp(r'[\[\]()·\-_&+/:]+'), ' ')
         .replaceAll(RegExp(r'\s{2,}'), ' ')
         .trim();
@@ -657,12 +580,10 @@ class SubtitleAndAudioChoices {
   static const Set<String> subtitleExtensions = KonataMediaExtensions.subtitle;
 
   /// 支持挂载为外部音轨的扩展名集合（传递给 `audio-files-append`）。
-  static const Set<String> externalAudioExtensions =
-      KonataMediaExtensions.externalAudio;
+  static const Set<String> externalAudioExtensions = KonataMediaExtensions.externalAudio;
 
   /// 提取小写文件扩展名（含点号，如 `.ass`）。
-  static String extensionOf(String pathOrName) =>
-      KonataMediaExtensions.extensionOf(pathOrName);
+  static String extensionOf(String pathOrName) => KonataMediaExtensions.extensionOf(pathOrName);
 
   /// 提取不含目录与最终扩展名的文件名。
   static String stemOf(String pathOrName) {
@@ -672,20 +593,12 @@ class SubtitleAndAudioChoices {
     return dot <= 0 ? fileName : fileName.substring(0, dot);
   }
 
-  /// 提取标准化父目录路径。
-  static String parentDirOf(String pathOrName) {
-    final normalized = pathOrName.replaceAll('\\', '/');
-    final slash = normalized.lastIndexOf('/');
-    if (slash < 0) return '';
-    return normalized.substring(0, slash);
-  }
-
   /// 检查 [candidatePath] 是否与 [videoPath] 构成同名或带语言/音轨后缀的外挂音轨匹配。
   static List<String> findMatchingExternalAudioPaths({
     required String videoRelativePath,
     required Iterable<String> candidatePaths,
   }) {
-    final videoDir = parentDirOf(videoRelativePath).toLowerCase();
+    final videoDir = SourcePathRules.parentDirOf(videoRelativePath).toLowerCase();
     final videoStem = stemOf(videoRelativePath).toLowerCase();
     if (videoStem.isEmpty) return const [];
 
@@ -697,14 +610,11 @@ class SubtitleAndAudioChoices {
       final ext = extensionOf(candidate);
       if (!externalAudioExtensions.contains(ext)) continue;
 
-      final candDir = parentDirOf(candidate).toLowerCase();
+      final candDir = SourcePathRules.parentDirOf(candidate).toLowerCase();
       final inSameDir = candDir == videoDir;
       final inAudioSubdir =
-          videoDir.isEmpty &&
-              (candDir == 'audio' || candDir == 'sp audio') ||
-          (videoDir.isNotEmpty &&
-              (candDir == '$videoDir/audio' ||
-                  candDir == '$videoDir/sp audio'));
+          videoDir.isEmpty && (candDir == 'audio' || candDir == 'sp audio') ||
+          (videoDir.isNotEmpty && (candDir == '$videoDir/audio' || candDir == '$videoDir/sp audio'));
       if (!inSameDir && !inAudioSubdir) continue;
 
       final candStem = stemOf(candidate).toLowerCase();
@@ -743,13 +653,9 @@ class SubtitleAndAudioChoices {
       final mappedSource = mountedSourcePathsByTrackId[track.id];
       final isCloudSubset = cloudSubsetTrackIds.contains(track.id);
       final rawExt = track.externalFilename;
-      final isMemoryPseudoPath =
-          rawExt != null && rawExt.trim().startsWith('memory://');
-      final hasMappedSource =
-          mappedSource != null && mappedSource.trim().isNotEmpty;
-      final effectiveExtPath = hasMappedSource
-          ? mappedSource.trim()
-          : (isMemoryPseudoPath ? null : rawExt);
+      final isMemoryPseudoPath = rawExt != null && rawExt.trim().startsWith('memory://');
+      final hasMappedSource = mappedSource != null && mappedSource.trim().isNotEmpty;
+      final effectiveExtPath = hasMappedSource ? mappedSource.trim() : (isMemoryPseudoPath ? null : rawExt);
 
       String? sourceDedupKey;
       if (effectiveExtPath != null && effectiveExtPath.isNotEmpty) {
@@ -757,15 +663,12 @@ class SubtitleAndAudioChoices {
         mountedKeys.add(sourceDedupKey);
       }
       final trimmedTitle = track.title.trim();
-      if ((track.isExternal || isMemoryPseudoPath || hasMappedSource) &&
-          trimmedTitle.isNotEmpty) {
+      if ((track.isExternal || isMemoryPseudoPath || hasMappedSource) && trimmedTitle.isNotEmpty) {
         mountedKeys.add(_normalizeDedupKey(trimmedTitle));
       }
 
       // 经内存引擎由同一外挂物理文件派生的轨道统一保留原始文件名作为标题，避免 `[简]`/`[繁]`/`[子集]` 后缀污染语种识别。
-      final canonicalSourceFileName = hasMappedSource
-          ? effectiveExtPath!.replaceAll('\\', '/').split('/').last
-          : '';
+      final canonicalSourceFileName = hasMappedSource ? effectiveExtPath!.replaceAll('\\', '/').split('/').last : '';
       final fallbackTitle = canonicalSourceFileName.isNotEmpty
           ? canonicalSourceFileName
           : (trimmedTitle.isNotEmpty
@@ -775,8 +678,7 @@ class SubtitleAndAudioChoices {
                       : ''));
 
       final isSelected = authoritativeSelectedTrackId != null
-          ? (authoritativeSelectedTrackId > 0 &&
-                track.id == authoritativeSelectedTrackId)
+          ? (authoritativeSelectedTrackId > 0 && track.id == authoritativeSelectedTrackId)
           : track.selected;
 
       final choice = SubtitleChoice(
@@ -785,8 +687,7 @@ class SubtitleAndAudioChoices {
         language: track.lang,
         codec: track.codec,
         externalPath: effectiveExtPath,
-        isExternal:
-            track.isExternal || isMemoryPseudoPath || hasMappedSource,
+        isExternal: track.isExternal || isMemoryPseudoPath || hasMappedSource,
         isCloudSubset: isCloudSubset,
         isDefault: track.isDefault,
         isForced: track.isForced,
@@ -796,9 +697,7 @@ class SubtitleAndAudioChoices {
       // 同一外挂源文件同时存在原文轨与 OpenCC/调轴派生轨时合并为唯一一行；
       // 云端子集化轨采用独立槽位键保留在原轨紧邻下方，实现原字幕与子集化字幕的真实往返对比。
       if (hasMappedSource && sourceDedupKey != null) {
-        final slotKey = isCloudSubset
-            ? '$sourceDedupKey::cloud_subset'
-            : sourceDedupKey;
+        final slotKey = isCloudSubset ? '$sourceDedupKey::cloud_subset' : sourceDedupKey;
         final existingIdx = indexByMountedSlotKey[slotKey];
         if (existingIdx != null) {
           if (choice.selected && !results[existingIdx].selected) {
@@ -874,12 +773,9 @@ class SubtitleAndAudioChoices {
       if (extPath != null && extPath.isNotEmpty) {
         mountedKeys.add(_normalizeDedupKey(extPath));
       }
-      final fallbackTitle =
-          track.title.trim().isNotEmpty
-              ? track.title.trim()
-              : (extPath != null && extPath.isNotEmpty
-                    ? extPath.replaceAll('\\', '/').split('/').last
-                    : '');
+      final fallbackTitle = track.title.trim().isNotEmpty
+          ? track.title.trim()
+          : (extPath != null && extPath.isNotEmpty ? extPath.replaceAll('\\', '/').split('/').last : '');
       results.add(
         AudioTrackChoice(
           mpvTrackId: track.id,
@@ -933,56 +829,5 @@ class SubtitleAndAudioChoices {
     final normalized = path.replaceAll('\\', '/').toLowerCase();
     final dot = normalized.lastIndexOf('.');
     return dot > 0 ? normalized.substring(0, dot) : normalized;
-  }
-
-  static const Set<String> _subtitleSubdirExactNames = {
-    'sub',
-    'subs',
-    'subtitle',
-    'subtitles',
-    '字幕',
-  };
-
-  static const Set<String> _audioSidecarSubdirExactNames = {
-    'audio',
-    'sp audio',
-    'mka',
-  };
-
-  static final RegExp _subtitleSubdirTokenRegex = RegExp(
-    r'^(?:subs?|subtitles?)(?:[\s._\-]?\d+|[\s._\-](?:chs|cht|sc|tc|jp|jpn|eng|zh|bilingual|all|extra))?$',
-    caseSensitive: false,
-  );
-
-  /// 全仓唯一外挂字幕子目录判定（如 `Subs`、`Subtitles`、`Subs5_CHS`、`简体字幕`）。
-  static bool isSubtitleSubdirName(String rawName) {
-    final lower = rawName.trim().toLowerCase();
-    if (lower.isEmpty) return false;
-    if (_subtitleSubdirExactNames.contains(lower)) return true;
-    if (lower.contains('字幕')) return true;
-    return _subtitleSubdirTokenRegex.hasMatch(lower);
-  }
-
-  /// 全仓唯一外挂音轨子目录判定（如 `Audio`、`SP Audio`）。
-  static bool isAudioSidecarSubdirName(String rawName) {
-    final lower = rawName.trim().toLowerCase();
-    return _audioSidecarSubdirExactNames.contains(lower);
-  }
-
-  /// 全仓唯一媒体附属子目录判定（涵盖外挂字幕子目录与外挂音轨子目录）。
-  static bool isSidecarSubdirName(String rawName) {
-    return isSubtitleSubdirName(rawName) || isAudioSidecarSubdirName(rawName);
-  }
-
-  /// 若目录尾段为字幕子目录（如 `Anime/S1/Subs`），返回其逻辑父目录（`Anime/S1`）；否则原样返回。
-  static String logicalParentDirOfSubtitleDir(String posixDir) {
-    final normalized = posixDir
-        .replaceAll('\\', '/')
-        .replaceAll(RegExp(r'^/+|/+$'), '');
-    if (normalized.isEmpty) return '';
-    final slash = normalized.lastIndexOf('/');
-    final tail = slash < 0 ? normalized : normalized.substring(slash + 1);
-    if (!isSubtitleSubdirName(tail)) return normalized;
-    return slash < 0 ? '' : normalized.substring(0, slash);
   }
 }

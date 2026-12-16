@@ -21,9 +21,7 @@ void main() {
     const series = SeriesGroupId.trusted('series');
     const id = WorkId.trusted('s1');
     library.mediaSources.upsert(source);
-    library.seriesGroups.upsert(
-      const SeriesGroupRecord(id: series, title: '系列'),
-    );
+    library.seriesGroups.upsert(const SeriesGroupRecord(id: series, title: '系列'));
     library.engine.runTransaction((tx) {
       for (var i = 1; i <= 10; i++) {
         final owner = WorkId('s$i');
@@ -41,15 +39,7 @@ void main() {
         );
         for (var j = 1; j <= 120; j++) {
           final episode = EpisodeId('s$i-e$j');
-          library.episodes.upsertInTx(
-            tx,
-            EpisodeRecord(
-              id: episode,
-              workId: owner,
-              seasonNumber: i,
-              episodeNumber: j,
-            ),
-          );
+          library.episodes.upsertInTx(tx, EpisodeRecord(id: episode, workId: owner, seasonNumber: i, episodeNumber: j));
           for (final version in ['b', 'a']) {
             final name = 's$i-e$j-$version';
             library.mediaVariants.upsertInTx(
@@ -69,9 +59,7 @@ void main() {
         }
       }
     });
-    final tab = createFeatureScanViewerManifest(
-      databases: db,
-    ).detailTabs.single;
+    final tab = createFeatureScanViewerManifest(databases: db).detailTabs.single;
     Future<void> checkTab(String label, bool visible) async {
       final samples = <int>[];
       for (var r = 0; r <= 5; r++) {
@@ -87,23 +75,14 @@ void main() {
       final samples = <int>[];
       for (var r = 0; r <= 5; r++) {
         final watch = Stopwatch()..start();
-        final bundle = (await VideoBundleLoader.load(
-          databases: db,
-          workId: id,
-        ))!;
-        final selected = VideoSeriesHelper.resolveInitialTarget(
-          bundle,
-          const VideoLaunchRequest(workId: id),
-        );
+        final bundle = (await VideoBundleLoader.load(databases: db, workId: id))!;
+        final selected = VideoSeriesHelper.resolveInitialTarget(bundle, const VideoLaunchRequest(workId: id));
         if (r > 0) samples.add(watch.elapsedMicroseconds);
         expect(bundle.episodes, hasLength(120));
         expect(bundle.variants, hasLength(240));
         expect(bundle.variants.clear, throwsUnsupportedError);
         expect(selected.variant.id.value, target);
-        expect(selected.variant.externalSubtitles, [
-          '$target.ass',
-          '$target.srt',
-        ]);
+        expect(selected.variant.externalSubtitles, ['$target.ass', '$target.srt']);
         expect(bundle.seriesMembers, hasLength(10));
       }
       stdout.writeln('$label 视频数据加载与选片耗时（微秒）$samples');
@@ -113,17 +92,16 @@ void main() {
     await checkTab('没有扫图', false);
     const shared = SupplementaryAssetScope.seriesShared;
     const own = SupplementaryAssetScope.workExclusive;
-    MediaVariantRecord scan(int season, int n, SupplementaryAssetScope scope) =>
-        MediaVariantRecord(
-          id: VariantId('p-$season-$n'),
-          workId: WorkId('s$season'),
-          sourceId: source.id,
-          relativePath: '第$season季/Scans/$n.jpg',
-          fileName: '$n.jpg',
-          fileSize: 50,
-          assetKind: AssetKind.scanGallery,
-          assetScope: scope,
-        );
+    MediaVariantRecord scan(int season, int n, SupplementaryAssetScope scope) => MediaVariantRecord(
+      id: VariantId('p-$season-$n'),
+      workId: WorkId('s$season'),
+      sourceId: source.id,
+      relativePath: '第$season季/Scans/$n.jpg',
+      fileName: '$n.jpg',
+      fileSize: 50,
+      assetKind: AssetKind.scanGallery,
+      assetScope: scope,
+    );
     library.mediaVariants.upsert(scan(10, 0, own));
     await checkTab('其他季独享', false);
     library.mediaVariants.upsert(scan(10, 0, shared));
@@ -185,14 +163,9 @@ void main() {
     for (var r = 0; r <= 5; r++) {
       final watch = Stopwatch()..start();
       final work = library.works.findById(id)!;
-      final variants = library.mediaVariants.listByWork(
-        id,
-        assetKind: AssetKind.cdAlbum,
-      );
+      final variants = library.mediaVariants.listByWork(id, assetKind: AssetKind.cdAlbum);
       final sources = await library.createReadPort().listMediaSources();
-      final initial = variants.firstWhere(
-        (v) => v.assetKind == AssetKind.cdAlbum,
-      );
+      final initial = variants.firstWhere((v) => v.assetKind == AssetKind.cdAlbum);
       final queue = AudioPlaybackQueueBuilder.buildInitialQueue(
         work: work,
         variants: variants,

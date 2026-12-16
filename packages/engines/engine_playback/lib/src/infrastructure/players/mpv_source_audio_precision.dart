@@ -8,18 +8,14 @@ typedef SourceAudioReceipt = ({
 });
 
 typedef SourceAudioWireField = ({String key, int format, Object? value});
-typedef SourceAudioReadback = ({
-  int? selectedTrackId,
-  List<SourceAudioWireField>? fields,
-});
+typedef SourceAudioReadback = ({int? selectedTrackId, List<SourceAudioWireField>? fields});
 typedef SourceAudioLoadReply = ({int status, int? entryId});
 
 typedef _Load = ({int epoch, int entry});
 
 /// 由现有事件泵唯一调用。借用的队列数据必须在下一次取事件之前复制。
 final class SourceAudioPrecisionOwner {
-  SourceAudioPrecisionOwner({required bool freshAndObserved})
-    : _usable = freshAndObserved;
+  SourceAudioPrecisionOwner({required bool freshAndObserved}) : _usable = freshAndObserved;
 
   bool _usable;
   int _generation = 0;
@@ -70,10 +66,7 @@ final class SourceAudioPrecisionOwner {
   void onStart(int? entry) {
     _clearTrack();
     if (!_usable) return;
-    if (entry == null ||
-        entry <= 0 ||
-        _startedEntry != null ||
-        _generation == 0x7fffffffffffffff) {
+    if (entry == null || entry <= 0 || _startedEntry != null || _generation == 0x7fffffffffffffff) {
       invalidateCore();
       return;
     }
@@ -151,17 +144,10 @@ final class SourceAudioPrecisionOwner {
   }
 }
 
-typedef SourceAudioWireSpec = ({
-  int sourceBits,
-  int selectedTrackId,
-  int playlistEntryId,
-  int loadGeneration,
-});
+typedef SourceAudioWireSpec = ({int sourceBits, int selectedTrackId, int playlistEntryId, int loadGeneration});
 
 /// 逐条验证原始键和 wire 类型，不能先转成会覆盖重复键的通用字典。
-SourceAudioWireSpec? parseSourceAudioWireFields(
-  List<SourceAudioWireField> fields,
-) {
+SourceAudioWireSpec? parseSourceAudioWireFields(List<SourceAudioWireField> fields) {
   if (fields.length != 6) return null;
   const stringFormat = 1;
   const int64Format = 4;
@@ -198,10 +184,5 @@ SourceAudioWireSpec? parseSourceAudioWireFields(
   if (bits < 4 || bits > 32 || track <= 0 || entry <= 0 || generation <= 0) {
     return null;
   }
-  return (
-    sourceBits: bits,
-    selectedTrackId: track,
-    playlistEntryId: entry,
-    loadGeneration: generation,
-  );
+  return (sourceBits: bits, selectedTrackId: track, playlistEntryId: entry, loadGeneration: generation);
 }

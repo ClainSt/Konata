@@ -41,11 +41,7 @@ class DetailGearMenu extends StatelessWidget {
       items: [
         for (final action in DetailBuiltInGearAction.values)
           if (action != DetailBuiltInGearAction.deleteFromLibrary)
-            KonataGlassMenuItem<Object>(
-              value: action,
-              label: action.label,
-              icon: action.icon,
-            ),
+            KonataGlassMenuItem<Object>(value: action, label: action.label, icon: action.icon),
         for (final ext in externalActions)
           KonataGlassMenuItem<Object>(
             key: ValueKey<String>('detail_ext_gear_${ext.id}'),
@@ -78,10 +74,7 @@ class DetailGearMenu extends StatelessWidget {
         decoration: BoxDecoration(
           color: KonataPlaybackTokens.glassSurface(p),
           shape: BoxShape.circle,
-          border: Border.all(
-            color: KonataPlaybackTokens.glassBorder(p),
-            width: 0.9,
-          ),
+          border: Border.all(color: KonataPlaybackTokens.glassBorder(p), width: 0.9),
         ),
         child: KonataCapsuleIconButton(
           key: const Key('detail_gear_menu_button'),

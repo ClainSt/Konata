@@ -33,9 +33,7 @@ class _VideoTopProgressRail extends StatefulWidget {
   final VoidCallback? onUserInteraction;
   final ValueChanged<double> onSeek;
 
-  double get currentSeconds =>
-      dragSecondsNotifier.value ??
-      positionListenable.value.inMilliseconds / 1000.0;
+  double get currentSeconds => dragSecondsNotifier.value ?? positionListenable.value.inMilliseconds / 1000.0;
   double get currentRatio => (currentSeconds / totalSeconds).clamp(0.0, 1.0);
 
   @override
@@ -48,8 +46,7 @@ class _VideoTopProgressRailState extends State<_VideoTopProgressRail> {
   int? _pointer;
   int? _snappedChapterIndex;
 
-  Listenable get _progress =>
-      _dragging ? widget.dragSecondsNotifier : widget.positionListenable;
+  Listenable get _progress => _dragging ? widget.dragSecondsNotifier : widget.positionListenable;
 
   void _finishDrag({required bool commit}) {
     if (!mounted || !_dragging) return;
@@ -79,8 +76,7 @@ class _VideoTopProgressRailState extends State<_VideoTopProgressRail> {
     final maxX = math.max(minX, railWidth - halfTri);
 
     double centerXFor(int index) {
-      final ratio = (widget.chapters[index].startSeconds / widget.totalSeconds)
-          .clamp(0.0, 1.0);
+      final ratio = (widget.chapters[index].startSeconds / widget.totalSeconds).clamp(0.0, 1.0);
       return (ratio * railWidth).clamp(minX, maxX);
     }
 
@@ -124,11 +120,7 @@ class _VideoTopProgressRailState extends State<_VideoTopProgressRail> {
     return visible;
   }
 
-  _ScrubPreviewSnapshot? _resolvePointerTarget(
-    double localDx,
-    double railWidth,
-    List<int> visibleChapters,
-  ) {
+  _ScrubPreviewSnapshot? _resolvePointerTarget(double localDx, double railWidth, List<int> visibleChapters) {
     final total = widget.activeDuration();
     if (railWidth <= 0 || total <= 0) return null;
     final rawRatio = (localDx / railWidth).clamp(0.0, 1.0);
@@ -158,34 +150,18 @@ class _VideoTopProgressRailState extends State<_VideoTopProgressRail> {
           final d = (entry.$2 - bestX).abs();
           if (d < nearestNeighbor) nearestNeighbor = d;
         }
-        final snapRadius = math.min(
-          VideoPlaybackCapsule.chapterSnapRadiusPx,
-          nearestNeighbor * 0.45,
-        );
+        final snapRadius = math.min(VideoPlaybackCapsule.chapterSnapRadiusPx, nearestNeighbor * 0.45);
         if (bestDist <= snapRadius) {
           final startSec = widget.chapters[bestIdx].startSeconds;
-          return (
-            targetSeconds: startSec,
-            anchorRatio: startSec / total,
-            snappedChapterIndex: bestIdx,
-          );
+          return (targetSeconds: startSec, anchorRatio: startSec / total, snappedChapterIndex: bestIdx);
         }
       }
     }
 
-    return (
-      targetSeconds: rawRatio * total,
-      anchorRatio: rawRatio,
-      snappedChapterIndex: null,
-    );
+    return (targetSeconds: rawRatio * total, anchorRatio: rawRatio, snappedChapterIndex: null);
   }
 
-  void _updateHoverOrScrub(
-    double localDx,
-    double railWidth,
-    List<int> visibleChapters, {
-    required bool isDrag,
-  }) {
+  void _updateHoverOrScrub(double localDx, double railWidth, List<int> visibleChapters, {required bool isDrag}) {
     final resolved = _resolvePointerTarget(localDx, railWidth, visibleChapters);
     if (resolved == null) return;
     if (_snappedChapterIndex != resolved.snappedChapterIndex) {
@@ -217,27 +193,15 @@ class _VideoTopProgressRailState extends State<_VideoTopProgressRail> {
               );
 
         return MouseRegion(
-          cursor: widget.totalSeconds > 0
-              ? SystemMouseCursors.click
-              : SystemMouseCursors.basic,
+          cursor: widget.totalSeconds > 0 ? SystemMouseCursors.click : SystemMouseCursors.basic,
           onEnter: (e) {
             if (!_hovered) {
               setState(() => _hovered = true);
             }
-            _updateHoverOrScrub(
-              e.localPosition.dx,
-              railWidth,
-              visibleChapters,
-              isDrag: false,
-            );
+            _updateHoverOrScrub(e.localPosition.dx, railWidth, visibleChapters, isDrag: false);
           },
           onHover: (e) {
-            _updateHoverOrScrub(
-              e.localPosition.dx,
-              railWidth,
-              visibleChapters,
-              isDrag: false,
-            );
+            _updateHoverOrScrub(e.localPosition.dx, railWidth, visibleChapters, isDrag: false);
           },
           onExit: (_) {
             setState(() {
@@ -256,34 +220,20 @@ class _VideoTopProgressRailState extends State<_VideoTopProgressRail> {
             behavior: HitTestBehavior.opaque,
             onTapUp: (d) {
               widget.onUserInteraction?.call();
-              final resolved = _resolvePointerTarget(
-                d.localPosition.dx,
-                railWidth,
-                visibleChapters,
-              );
+              final resolved = _resolvePointerTarget(d.localPosition.dx, railWidth, visibleChapters);
               if (resolved != null) widget.onSeek(resolved.targetSeconds);
             },
             onHorizontalDragStart: (d) {
               widget.onUserInteraction?.call();
               setState(() => _dragging = true);
-              _updateHoverOrScrub(
-                d.localPosition.dx,
-                railWidth,
-                visibleChapters,
-                isDrag: true,
-              );
+              _updateHoverOrScrub(d.localPosition.dx, railWidth, visibleChapters, isDrag: true);
             },
             onHorizontalDragUpdate: (d) {
               if (!_dragging || widget.dragSecondsNotifier.value == null) {
                 return;
               }
               widget.onUserInteraction?.call();
-              _updateHoverOrScrub(
-                d.localPosition.dx,
-                railWidth,
-                visibleChapters,
-                isDrag: true,
-              );
+              _updateHoverOrScrub(d.localPosition.dx, railWidth, visibleChapters, isDrag: true);
             },
             onHorizontalDragEnd: (_) => _finishDrag(commit: true),
             onHorizontalDragCancel: () => _finishDrag(commit: false),
@@ -301,9 +251,7 @@ class _VideoTopProgressRailState extends State<_VideoTopProgressRail> {
               },
               child: TweenAnimationBuilder<double>(
                 tween: Tween<double>(
-                  end: isActive
-                      ? VideoPlaybackCapsule.railHoverHeight
-                      : VideoPlaybackCapsule.railRestHeight,
+                  end: isActive ? VideoPlaybackCapsule.railHoverHeight : VideoPlaybackCapsule.railRestHeight,
                 ),
                 duration: KonataTheme.motionFast,
                 curve: Curves.easeOutCubic,
@@ -320,20 +268,12 @@ class _VideoTopProgressRailState extends State<_VideoTopProgressRail> {
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             color: widget.trackColor,
-                            borderRadius: BorderRadius.vertical(
-                              bottom: Radius.circular(animatedRailHeight),
-                            ),
+                            borderRadius: BorderRadius.vertical(bottom: Radius.circular(animatedRailHeight)),
                           ),
                           child: ClipRRect(
-                            borderRadius: BorderRadius.vertical(
-                              bottom: Radius.circular(animatedRailHeight),
-                            ),
+                            borderRadius: BorderRadius.vertical(bottom: Radius.circular(animatedRailHeight)),
                             child: CustomPaint(
-                              painter: _VideoRailFillPainter(
-                                rail: widget,
-                                active: isActive,
-                                progress: _progress,
-                              ),
+                              painter: _VideoRailFillPainter(rail: widget, active: isActive, progress: _progress),
                             ),
                           ),
                         ),
@@ -346,40 +286,28 @@ class _VideoTopProgressRailState extends State<_VideoTopProgressRail> {
                           listenable: _progress,
                           builder: (context, _) {
                             final ratio = widget.currentRatio;
-                            const thumbSize =
-                                VideoPlaybackCapsule.playheadThumbSize;
-                            final thumbLeft =
-                                (ratio * railWidth - thumbSize / 2).clamp(
-                                  -thumbSize * 0.5,
-                                  railWidth - thumbSize * 0.5,
-                                );
-                            final thumbTop =
-                                animatedRailHeight * 0.5 - thumbSize * 0.5;
+                            const thumbSize = VideoPlaybackCapsule.playheadThumbSize;
+                            final thumbLeft = (ratio * railWidth - thumbSize / 2).clamp(
+                              -thumbSize * 0.5,
+                              railWidth - thumbSize * 0.5,
+                            );
+                            final thumbTop = animatedRailHeight * 0.5 - thumbSize * 0.5;
                             return Positioned(
                               left: thumbLeft,
                               top: thumbTop,
                               child: IgnorePointer(
                                 child: Container(
-                                  key: const ValueKey(
-                                    'video_capsule_playhead_thumb',
-                                  ),
+                                  key: const ValueKey('video_capsule_playhead_thumb'),
                                   width: thumbSize,
                                   height: thumbSize,
                                   decoration: BoxDecoration(
                                     color: widget.fillColor,
                                     shape: BoxShape.circle,
                                     border: Border.all(
-                                      color: widget.isDark
-                                          ? const Color(0xFF141822)
-                                          : KonataTheme.pureWhite,
+                                      color: widget.isDark ? const Color(0xFF141822) : KonataTheme.pureWhite,
                                       width: 1.5,
                                     ),
-                                    boxShadow: const <BoxShadow>[
-                                      BoxShadow(
-                                        color: Color(0x59000000),
-                                        blurRadius: 6,
-                                      ),
-                                    ],
+                                    boxShadow: const <BoxShadow>[BoxShadow(color: Color(0x59000000), blurRadius: 6)],
                                   ),
                                 ),
                               ),
@@ -485,17 +413,12 @@ class _VideoChapterMarkersState extends State<_VideoChapterMarkers> {
   }) {
     const triW = VideoPlaybackCapsule.chapterTriangleWidth;
     const triH = VideoPlaybackCapsule.chapterTriangleHeight;
-    final ratio = (chapter.startSeconds / widget.rail.totalSeconds).clamp(
-      0.0,
-      1.0,
-    );
+    final ratio = (chapter.startSeconds / widget.rail.totalSeconds).clamp(0.0, 1.0);
     final maxCenter = math.max(triW * 0.5, railWidth - triW * 0.5);
     final centerX = (ratio * railWidth).clamp(triW * 0.5, maxCenter);
     final color = passed
         ? widget.rail.fillColor
-        : widget.rail.fillColor.withValues(
-            alpha: widget.rail.isDark ? 0.42 : 0.40,
-          );
+        : widget.rail.fillColor.withValues(alpha: widget.rail.isDark ? 0.42 : 0.40);
 
     return Positioned(
       left: centerX - triW * 0.5,
@@ -510,9 +433,7 @@ class _VideoChapterMarkersState extends State<_VideoChapterMarkers> {
             key: ValueKey('video_chapter_marker_${chapter.index}'),
             width: triW,
             height: triH,
-            child: CustomPaint(
-              painter: _ChapterInvertedTrianglePainter(color: color),
-            ),
+            child: CustomPaint(painter: _ChapterInvertedTrianglePainter(color: color)),
           ),
         ),
       ),
@@ -522,11 +443,8 @@ class _VideoChapterMarkersState extends State<_VideoChapterMarkers> {
 
 /// 缓冲与已播轨道直接响应进度通知，沿用外层裁剪和深色投影。
 class _VideoRailFillPainter extends CustomPainter {
-  _VideoRailFillPainter({
-    required this.rail,
-    required this.active,
-    required this.progress,
-  }) : super(repaint: Listenable.merge([rail.bufferedListenable, progress]));
+  _VideoRailFillPainter({required this.rail, required this.active, required this.progress})
+    : super(repaint: Listenable.merge([rail.bufferedListenable, progress]));
 
   final _VideoTopProgressRail rail;
   final bool active;
@@ -536,13 +454,9 @@ class _VideoRailFillPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final buffered = rail.bufferedListenable.value.inMilliseconds / 1000.0;
-    final bufferedWidth =
-        (buffered / rail.totalSeconds).clamp(0.0, 1.0) * size.width;
+    final bufferedWidth = (buffered / rail.totalSeconds).clamp(0.0, 1.0) * size.width;
     if (bufferedWidth > 0) {
-      canvas.drawRect(
-        Rect.fromLTWH(0, 0, bufferedWidth, size.height),
-        Paint()..color = rail.bufferedColor,
-      );
+      canvas.drawRect(Rect.fromLTWH(0, 0, bufferedWidth, size.height), Paint()..color = rail.bufferedColor);
     }
     final width = rail.currentRatio * size.width;
     final shape = BorderRadius.horizontal(

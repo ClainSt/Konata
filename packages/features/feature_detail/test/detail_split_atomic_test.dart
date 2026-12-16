@@ -8,33 +8,37 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'support/detail_test_fixtures.dart';
 
 void main() {
+  test('拆分弹窗停留期间源作品已被改绑，拒绝迁移且不创建新作品', () async {
+    final h = await _seed();
+    final repo = h.repository;
+    const source = 'split_from';
+    final controller = h.createController(const WorkId.trusted(source));
+    final original = (await repo.findWorkById(source))!;
+    final ids = (await repo.getAllWorks()).map((w) => w.id).toSet();
+    final files = (await repo.getVariantsByWork(source)).map((v) => v.id).toSet();
+    await repo.upsertWork(original.copyWith(bangumiId: 98137, isManualLocked: true));
+    await expectLater(
+      controller.splitVariantsToIndependentWork(
+        expectedWork: original,
+        variantIds: ['split_var_1'],
+        tmdbTarget: (tmdbId: 100, mediaType: TmdbMediaType.tv),
+      ),
+      throwsA(isA<ScrapeWorkConflict>()),
+    );
+    expect((await repo.findWorkById(source))!.bangumiId, 98137);
+    expect((await repo.getAllWorks()).map((w) => w.id).toSet(), ids);
+    expect((await repo.getVariantsByWork(source)).map((v) => v.id).toSet(), files);
+  });
+
   for (final failure in ['归属', '墓碑']) {
     test('详情独立拆包的关系$failure故障不得留下部分提交', () async {
       final harness = await _seed();
       final db = harness.databases;
-      final controller = harness.createController(
-        const WorkId.trusted('split_from'),
-      );
+      final controller = harness.createController(const WorkId.trusted('split_from'));
       final events = <LibraryWorkChangedEvent>[];
-      final sub = harness.domainEventBus.on<LibraryWorkChangedEvent>().listen(
-        events.add,
-      );
+      final sub = harness.domainEventBus.on<LibraryWorkChangedEvent>().listen(events.add);
       addTearDown(sub.cancel);
-      List<Map<String, Object?>> snapshot() => [
-        for (final table in ['works', 'episodes', 'media_variants'])
-          for (final row in db.library.engine.select(
-            'SELECT * FROM $table ORDER BY id',
-          ))
-            Map<String, Object?>.from(row),
-        for (final row in db.userState.engine.select(
-          'SELECT * FROM playback_records ORDER BY id',
-        ))
-          Map<String, Object?>.from(row),
-        for (final row in db.cache.engine.select(
-          'SELECT * FROM scrape_candidates ORDER BY work_id, rank',
-        ))
-          Map<String, Object?>.from(row),
-      ];
+      final snapshot = harness.snapshotWorkRelations;
       final before = snapshot();
       if (failure == '归属') {
         db.library.engine.execute("""
@@ -54,19 +58,13 @@ void main() {
           variantIds: ['split_var_1', 'split_var_2'],
           tmdbTarget: (tmdbId: 100, mediaType: TmdbMediaType.tv),
         ),
-        throwsA(
-          predicate((error) => error.toString().contains('注入拆包$failure失败')),
-        ),
+        throwsA(predicate((error) => error.toString().contains('注入拆包$failure失败'))),
       );
       await Future<void>.delayed(Duration.zero);
       expect(snapshot(), before);
       expect(events, isEmpty);
       for (var i = 1; i <= 2; i++) {
-        expect(File('${harness.tempRoot.path}/$i.mkv').readAsBytesSync(), [
-          i,
-          2,
-          3,
-        ]);
+        expect(File('${harness.tempRoot.path}/$i.mkv').readAsBytesSync(), [i, 2, 3]);
       }
     });
   }
@@ -88,9 +86,7 @@ void main() {
         ),
       );
     }
-    final controller = harness.createController(
-      const WorkId.trusted('split_from'),
-    );
+    final controller = harness.createController(const WorkId.trusted('split_from'));
     final result = await controller.splitVariantsToIndependentWork(
       variantIds: ['split_var_1', 'split_var_2'],
       tmdbTarget: (tmdbId: 100, mediaType: TmdbMediaType.tv),
@@ -100,25 +96,14 @@ void main() {
     expect(result.targetWork.scrapeStatus, ScrapeStatus.needsReview);
     expect(await repo.findWorkById('split_from'), isNotNull);
     final remaining = await repo.getVariantsByWork('split_from');
-    expect(
-      remaining.map((v) => v.assetKind),
-      unorderedEquals([AssetKind.cdAlbum, AssetKind.scanGallery]),
-    );
+    expect(remaining.map((v) => v.assetKind), unorderedEquals([AssetKind.cdAlbum, AssetKind.scanGallery]));
     expect(remaining.every((v) => v.scopeLocked), isTrue);
     final variants = await repo.getVariantsByWork(result.targetWork.id);
-    expect(
-      variants.map((v) => v.id),
-      unorderedEquals(['split_var_1', 'split_var_2']),
-    );
+    expect(variants.map((v) => v.id), unorderedEquals(['split_var_1', 'split_var_2']));
     expect(variants.every((v) => v.workLocked), isTrue);
-    final history = (await repo.getPlaybacksByWork(
-      result.targetWork.id,
-    )).single;
+    final history = (await repo.getPlaybacksByWork(result.targetWork.id)).single;
     expect(history.variantId, 'split_var_1');
-    expect(
-      history.episodeId,
-      variants.singleWhere((v) => v.id == history.variantId).episodeId,
-    );
+    expect(history.episodeId, variants.singleWhere((v) => v.id == history.variantId).episodeId);
     expect(history.positionSeconds, 67);
     expect(await repo.getPlaybacksByWork('split_from'), isEmpty);
   });
@@ -126,30 +111,18 @@ void main() {
   test('重叠并发与重复拆包拒绝过期归属，不创建额外作品', () async {
     final harness = await _seed();
     final repo = harness.repository;
-    final controller = harness.createController(
-      const WorkId.trusted('split_from'),
+    final controller = harness.createController(const WorkId.trusted('split_from'));
+    Future<WorkSplitOutcome> split(List<String> ids) => controller.splitVariantsToIndependentWork(
+      variantIds: ids,
+      tmdbTarget: (tmdbId: 100, mediaType: TmdbMediaType.tv),
     );
-    Future<WorkSplitOutcome> split(List<String> ids) =>
-        controller.splitVariantsToIndependentWork(
-          variantIds: ids,
-          tmdbTarget: (tmdbId: 100, mediaType: TmdbMediaType.tv),
-        );
     final first = split(['split_var_1']);
     await expectLater(split(['split_var_1', 'split_var_2']), throwsStateError);
     final result = await first;
     await expectLater(split(['split_var_1']), throwsStateError);
-    expect(
-      (await repo.getAllWorks()).map((w) => w.id),
-      unorderedEquals(['split_from', result.targetWork.id]),
-    );
-    expect(
-      (await repo.getVariantsByWork('split_from')).single.id,
-      'split_var_2',
-    );
-    expect(
-      (await repo.getVariantsByWork(result.targetWork.id)).single.id,
-      'split_var_1',
-    );
+    expect((await repo.getAllWorks()).map((w) => w.id), unorderedEquals(['split_from', result.targetWork.id]));
+    expect((await repo.getVariantsByWork('split_from')).single.id, 'split_var_2');
+    expect((await repo.getVariantsByWork(result.targetWork.id)).single.id, 'split_var_1');
   });
 
   for (final hybrid in [false, true]) {
@@ -174,10 +147,7 @@ void main() {
         );
         final db = harness.databases.userState.engine;
         List<Map<String, Object?>> snapshot() => [
-          for (final row in db.select(
-            'SELECT * FROM playback_records ORDER BY id',
-          ))
-            Map<String, Object?>.from(row),
+          for (final row in db.select('SELECT * FROM playback_records ORDER BY id')) Map<String, Object?>.from(row),
         ];
         final before = snapshot();
         if (failHistory) {
@@ -187,35 +157,21 @@ void main() {
             BEGIN SELECT RAISE(ABORT, '注入拆包历史失败'); END;
           """);
         }
-        final controller = harness.createController(
-          const WorkId.trusted('split_from'),
-        );
-        const subject = BangumiSubjectCandidate(
-          id: 2345,
-          name: '目标作品',
-          summary: '隔离摘要',
-          score: 8,
-        );
+        final controller = harness.createController(const WorkId.trusted('split_from'));
+        const subject = BangumiSubjectCandidate(id: 2345, name: '目标作品', summary: '隔离摘要', score: 8);
         final result = await controller.splitVariantsToIndependentWork(
           variantIds: ['split_var_1', 'split_var_2'],
           bangumiOnlySubject: hybrid ? null : subject,
           hybridRequest: hybrid
               ? const HybridMatchRequest(
                   bangumiSubject: subject,
-                  tmdbDetail: TmdbWorkDetail(
-                    tmdbId: 100,
-                    mediaType: TmdbMediaType.tv,
-                    title: '目标作品',
-                  ),
+                  tmdbDetail: TmdbWorkDetail(tmdbId: 100, mediaType: TmdbMediaType.tv, title: '目标作品'),
                   tmdbSeasonNumber: 2,
                   startEpisodeNumber: 7,
                 )
               : null,
         );
-        expect(
-          result.followUpFailures,
-          failHistory ? {WorkSplitFollowUp.playbackHistory} : isEmpty,
-        );
+        expect(result.followUpFailures, failHistory ? {WorkSplitFollowUp.playbackHistory} : isEmpty);
         expect(result.sourceWorkDeleted, isTrue);
         expect(await repo.findWorkById('split_from'), isNull);
         expect(result.targetWork.scrapeStatus, ScrapeStatus.matched);
@@ -224,10 +180,7 @@ void main() {
         final episodes = await repo.getEpisodesByWork(result.targetWork.id);
         expect(variants, hasLength(2));
         expect(variants.every((v) => v.workLocked && v.mappingLocked), isTrue);
-        expect(
-          episodes.map((e) => e.id),
-          containsAll(variants.map((v) => v.episodeId)),
-        );
+        expect(episodes.map((e) => e.id), containsAll(variants.map((v) => v.episodeId)));
         if (failHistory) {
           expect(snapshot(), before);
           expect(await repo.getPlaybacksByWork(result.targetWork.id), isEmpty);
@@ -236,19 +189,12 @@ void main() {
           final history = await repo.getPlaybacksByWork(result.targetWork.id);
           expect(history, hasLength(2));
           for (final record in history) {
-            final variant = variants.singleWhere(
-              (v) => v.id == record.variantId,
-            );
-            final episode = episodes.singleWhere(
-              (e) => e.id == variant.episodeId,
-            );
+            final variant = variants.singleWhere((v) => v.id == record.variantId);
+            final episode = episodes.singleWhere((e) => e.id == variant.episodeId);
             expect(record.episodeId, episode.id);
             expect(record.seasonNumber, episode.seasonNumber);
             expect(record.episodeNumber, episode.episodeNumber);
-            expect(
-              record.positionSeconds,
-              variant.id == 'split_var_1' ? 67 : 123,
-            );
+            expect(record.positionSeconds, variant.id == 'split_var_1' ? 67 : 123);
           }
         }
       });
@@ -273,9 +219,7 @@ void main() {
       return KonataHttpResponse.text('{}', statusCode: 404);
     });
     final repo = harness.repository;
-    final controller = harness.createController(
-      const WorkId.trusted('split_from'),
-    );
+    final controller = harness.createController(const WorkId.trusted('split_from'));
     final result = await controller.splitVariantsToIndependentWork(
       variantIds: ['split_var_1', 'split_var_2'],
       tmdbTarget: (tmdbId: 100, mediaType: TmdbMediaType.tv),
@@ -286,18 +230,10 @@ void main() {
     expect(result.targetWork.isManualLocked, isTrue);
     expect(result.sourceWorkDeleted, isTrue);
     final variants = await repo.getVariantsByWork(result.targetWork.id);
-    expect(
-      variants.map((v) => v.id),
-      unorderedEquals(['split_var_1', 'split_var_2']),
-    );
+    expect(variants.map((v) => v.id), unorderedEquals(['split_var_1', 'split_var_2']));
     expect(variants.every((v) => v.workLocked), isTrue);
-    final history = (await repo.getPlaybacksByWork(
-      result.targetWork.id,
-    )).single;
-    expect(
-      history.episodeId,
-      variants.singleWhere((v) => v.id == history.variantId).episodeId,
-    );
+    final history = (await repo.getPlaybacksByWork(result.targetWork.id)).single;
+    expect(history.episodeId, variants.singleWhere((v) => v.id == history.variantId).episodeId);
     expect(history.positionSeconds, 67);
     expect(await repo.getPlaybacksByWork('split_from'), isEmpty);
   });
@@ -328,9 +264,7 @@ void main() {
         workLocked: true,
       ),
     );
-    final controller = harness.createController(
-      const WorkId.trusted('split_from'),
-    );
+    final controller = harness.createController(const WorkId.trusted('split_from'));
     final result = await controller.splitVariantsToIndependentWork(
       variantIds: ['split_var_1', 'split_var_2'],
       bangumiOnlySubject: const BangumiSubjectCandidate(id: 2345, name: '目标作品'),
@@ -358,8 +292,7 @@ void main() {
       final db = harness.databases.library.engine;
       List<Map<String, Object?>> snapshot() => [
         for (final table in ['works', 'episodes', 'media_variants'])
-          for (final row in db.select('SELECT * FROM $table ORDER BY id'))
-            Map<String, Object?>.from(row),
+          for (final row in db.select('SELECT * FROM $table ORDER BY id')) Map<String, Object?>.from(row),
       ];
       final before = snapshot();
       expect(
@@ -384,26 +317,14 @@ Future<DetailTestHarness> _seed() async {
   final harness = await DetailTestHarness.create();
   final repo = harness.repository;
   await repo.upsertMediaSource(
-    MediaSource(
-      id: 'split_source',
-      kind: MediaSourceKind.local,
-      label: '隔离来源',
-      location: harness.tempRoot.path,
-    ),
+    MediaSource(id: 'split_source', kind: MediaSourceKind.local, label: '隔离来源', location: harness.tempRoot.path),
   );
   await repo.upsertWork(const Work(id: 'split_from', title: '源作品'));
   for (var i = 1; i <= 2; i++) {
     await repo.upsertEpisode(
-      Episode(
-        id: 'split_ep_$i',
-        workId: 'split_from',
-        seasonNumber: 1,
-        episodeNumber: i,
-        title: '第$i话',
-      ),
+      Episode(id: 'split_ep_$i', workId: 'split_from', seasonNumber: 1, episodeNumber: i, title: '第$i话'),
     );
-    final file = File('${harness.tempRoot.path}/$i.mkv')
-      ..writeAsBytesSync([i, 2, 3]);
+    final file = File('${harness.tempRoot.path}/$i.mkv')..writeAsBytesSync([i, 2, 3]);
     await repo.upsertMediaVariant(
       MediaVariant(
         id: 'split_var_$i',

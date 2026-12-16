@@ -6,11 +6,7 @@ import 'source_folder_rules.dart';
 /// 外挂字幕跨文件名集号匹配所需的轻量季集语义摘要。
 class SubtitleEpisodeProbe {
   /// 创建季集语义摘要。
-  const SubtitleEpisodeProbe({
-    this.category = EpisodeCategory.main,
-    this.season = 1,
-    this.episode,
-  });
+  const SubtitleEpisodeProbe({this.category = EpisodeCategory.main, this.season = 1, this.episode});
 
   /// 剧集分类（正片或特典）。
   final EpisodeCategory category;
@@ -23,16 +19,12 @@ class SubtitleEpisodeProbe {
 }
 
 /// 可选精细文件名解析回调签名（供上层注入完整发布名解析器，保持引擎解耦）。
-typedef SubtitleEpisodeProbeParser =
-    SubtitleEpisodeProbe Function(String fileName, {String? relativePath});
+typedef SubtitleEpisodeProbeParser = SubtitleEpisodeProbe Function(String fileName, {String? relativePath});
 
 /// 单个视频的外挂字幕匹配结果。
 class MatchedSubtitleSet {
   /// 构造匹配结果。
-  const MatchedSubtitleSet({
-    required this.subtitlePaths,
-    this.subtitleGroupHint,
-  });
+  const MatchedSubtitleSet({required this.subtitlePaths, this.subtitleGroupHint});
 
   /// 按优先级排序的外挂字幕相对路径列表。
   final List<String> subtitlePaths;
@@ -43,12 +35,7 @@ class MatchedSubtitleSet {
 
 /// 预处理后的外挂字幕条目：语言后缀剥离只做一次，集号语义按需惰性解析一次。
 class PreparedSubtitle {
-  PreparedSubtitle._(
-    this.path,
-    this.logicalDir,
-    this.lowerCleanStem,
-    this._episodeParser,
-  );
+  PreparedSubtitle._(this.path, this.logicalDir, this.lowerCleanStem, this._episodeParser);
 
   /// 标准化斜杠分隔相对路径。
   final String path;
@@ -61,10 +48,7 @@ class PreparedSubtitle {
 
   final SubtitleEpisodeProbeParser _episodeParser;
 
-  late final SubtitleEpisodeProbe _parsed = _episodeParser(
-    p.posix.basename(path),
-    relativePath: path,
-  );
+  late final SubtitleEpisodeProbe _parsed = _episodeParser(p.posix.basename(path), relativePath: path);
 }
 
 /// 跨语言后缀剥离与同目录按集号跨文件名外挂字幕匹配器。
@@ -85,19 +69,9 @@ class SubtitleMatcher {
   );
 
   /// 内置轻量集号提取兜底（零外部引擎依赖）。
-  static SubtitleEpisodeProbe parseEpisodeFallback(
-    String fileName, {
-    String? relativePath,
-  }) {
-    final probe = SourcePathRules.parseLightweightEpisodeProbe(
-      fileName,
-      relativePath: relativePath,
-    );
-    return SubtitleEpisodeProbe(
-      category: probe.category,
-      season: probe.season,
-      episode: probe.episode,
-    );
+  static SubtitleEpisodeProbe parseEpisodeFallback(String fileName, {String? relativePath}) {
+    final probe = SourcePathRules.parseLightweightEpisodeProbe(fileName, relativePath: relativePath);
+    return SubtitleEpisodeProbe(category: probe.category, season: probe.season, episode: probe.episode);
   }
 
   /// 判断文件名是否属于受支持的外挂字幕格式。
@@ -140,7 +114,7 @@ class SubtitleMatcher {
       prepared.add(
         PreparedSubtitle._(
           subPosix,
-          _logicalParentDir(_dirname(subPosix)),
+          SourcePathRules.logicalParentDirOfSubtitleDir(_dirname(subPosix)),
           stripLanguageSuffixes(subFileName).toLowerCase(),
           parser,
         ),
@@ -157,10 +131,7 @@ class SubtitleMatcher {
   }) {
     return matchPrepared(
       videoRelativePath: videoRelativePath,
-      subtitles: prepare(
-        allSubtitleRelativePaths,
-        episodeParser: episodeParser,
-      ),
+      subtitles: prepare(allSubtitleRelativePaths, episodeParser: episodeParser),
       episodeParser: episodeParser,
     );
   }
@@ -174,9 +145,7 @@ class SubtitleMatcher {
     final normalizedVideo = _toPosix(videoRelativePath);
     final videoDir = _dirname(normalizedVideo);
     final videoFileName = p.posix.basename(normalizedVideo);
-    final lowerVideoStem = p.posix
-        .basenameWithoutExtension(videoFileName)
-        .toLowerCase();
+    final lowerVideoStem = p.posix.basenameWithoutExtension(videoFileName).toLowerCase();
     final parser = episodeParser ?? parseEpisodeFallback;
     SubtitleEpisodeProbe? parsedVideo;
 
@@ -194,10 +163,7 @@ class SubtitleMatcher {
       }
 
       // 其次按同目录季号与集号跨文件名自动匹配。
-      final video = parsedVideo ??= parser(
-        videoFileName,
-        relativePath: normalizedVideo,
-      );
+      final video = parsedVideo ??= parser(videoFileName, relativePath: normalizedVideo);
       if (video.category != EpisodeCategory.main || video.episode == null) {
         continue;
       }
@@ -212,19 +178,43 @@ class SubtitleMatcher {
     return _merge(prefixMatches, episodeMatches);
   }
 
+  /// 播放器按文件主干匹配外挂字幕时兼容音轨子目录，不跨文件名推断集号。
+  static List<String> matchByFileName({required String videoRelativePath, required List<String> allSubtitlePaths}) {
+    final videoPosix = _toPosix(videoRelativePath);
+    final videoDir = SourcePathRules.parentDirOf(videoPosix);
+    final videoStem = p.posix.basenameWithoutExtension(videoPosix).toLowerCase();
+    final matched = <String>[];
+
+    for (final rawSub in allSubtitlePaths) {
+      final subPosix = _toPosix(rawSub);
+      final subName = p.posix.basename(subPosix);
+      if (!KonataMediaExtensions.isSubtitleFile(subName)) {
+        continue;
+      }
+      var logicalDir = SourcePathRules.parentDirOf(subPosix);
+      if (logicalDir.isNotEmpty && SourcePathRules.isSidecarSubdirName(p.posix.basename(logicalDir))) {
+        logicalDir = SourcePathRules.parentDirOf(logicalDir);
+      }
+      if (logicalDir != videoDir) {
+        continue;
+      }
+      final cleanSub = stripLanguageSuffixes(subName).toLowerCase();
+      if (_matchesStem(cleanSub, videoStem)) {
+        matched.add(subPosix);
+      }
+    }
+
+    matched.sort((a, b) => _subtitlePriority(a).compareTo(_subtitlePriority(b)));
+    return matched;
+  }
+
   // 点、下划线、空格与左方括号是主干后允许出现的分隔符。
-  static bool _isBoundary(int code) =>
-      code == 0x2e || code == 0x5f || code == 0x20 || code == 0x5b;
+  static bool _isBoundary(int code) => code == 0x2e || code == 0x5f || code == 0x20 || code == 0x5b;
 
   static bool _matchesStem(String subtitle, String stem) =>
-      subtitle.startsWith(stem) &&
-      (subtitle.length == stem.length ||
-          _isBoundary(subtitle.codeUnitAt(stem.length)));
+      subtitle.startsWith(stem) && (subtitle.length == stem.length || _isBoundary(subtitle.codeUnitAt(stem.length)));
 
-  static MatchedSubtitleSet _merge(
-    List<String> prefixMatches,
-    Iterable<String> episodeMatches,
-  ) {
+  static MatchedSubtitleSet _merge(List<String> prefixMatches, Iterable<String> episodeMatches) {
     final merged = <String>[...prefixMatches];
     for (final epSub in episodeMatches) {
       if (!merged.contains(epSub)) merged.add(epSub);
@@ -238,24 +228,15 @@ class SubtitleMatcher {
       groupHint = _extractSubtitleGroup(p.posix.basename(merged.first));
     }
 
-    return MatchedSubtitleSet(
-      subtitlePaths: merged,
-      subtitleGroupHint: groupHint,
-    );
+    return MatchedSubtitleSet(subtitlePaths: merged, subtitleGroupHint: groupHint);
   }
 
   static int _subtitlePriority(String path) {
     final lower = path.toLowerCase();
-    if (lower.contains('chs') ||
-        lower.contains('jpsc') ||
-        lower.contains('[sc]') ||
-        lower.contains('.sc.')) {
+    if (lower.contains('chs') || lower.contains('jpsc') || lower.contains('[sc]') || lower.contains('.sc.')) {
       return 0;
     }
-    if (lower.contains('cht') ||
-        lower.contains('jptc') ||
-        lower.contains('[tc]') ||
-        lower.contains('.tc.')) {
+    if (lower.contains('cht') || lower.contains('jptc') || lower.contains('[tc]') || lower.contains('.tc.')) {
       return 1;
     }
     if (lower.endsWith('.ass') || lower.endsWith('.ssa')) return 2;
@@ -271,10 +252,6 @@ class SubtitleMatcher {
       if (token.isNotEmpty && token.length <= 32) return token;
     }
     return null;
-  }
-
-  static String _logicalParentDir(String dir) {
-    return SourcePathRules.logicalParentDirOfSubtitleDir(dir);
   }
 
   static String _dirname(String posixPath) {
@@ -306,10 +283,7 @@ class SubtitleBatchMatcher {
   late final _pending = List<int>.generate(_subtitles.length, (i) => i);
   // 只排序下标，避免为长文件名的每个分隔符复制一份前缀字符串。
   late final _byStem = List<int>.generate(_subtitles.length, (i) => i)
-    ..sort(
-      (a, b) =>
-          _subtitles[a].lowerCleanStem.compareTo(_subtitles[b].lowerCleanStem),
-    );
+    ..sort((a, b) => _subtitles[a].lowerCleanStem.compareTo(_subtitles[b].lowerCleanStem));
 
   List<String> _prefixPaths(String stem) {
     var lo = 0;
@@ -368,9 +342,6 @@ class SubtitleBatchMatcher {
     if (sameEpisode == null) return SubtitleMatcher._merge(prefix, const []);
     // 补录可能改变插入顺序，合并前恢复原枚举顺序，保留同优先级字幕的先后关系。
     if (sameEpisode.length > 1) sameEpisode.sort();
-    return SubtitleMatcher._merge(
-      prefix,
-      sameEpisode.map((i) => _subtitles[i].path),
-    );
+    return SubtitleMatcher._merge(prefix, sameEpisode.map((i) => _subtitles[i].path));
   }
 }

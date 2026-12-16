@@ -26,21 +26,10 @@ enum PhotoSubfolder {
 /// 供引擎与业务层按需读写的图片缓存抽象接口（零界面框架与数据库静态依赖）。
 abstract interface class ArtworkCacheStore {
   /// 读取满足最低质量分档要求的缓存图片字节。
-  Future<Uint8List?> read(
-    String key, {
-    int minimumQuality = 0,
-    String? owner,
-    PhotoSubfolder? subfolder,
-  });
+  Future<Uint8List?> read(String key, {int minimumQuality = 0, String? owner, PhotoSubfolder? subfolder});
 
   /// 写入或更新缓存图片字节并关联所有者。
-  Future<void> write(
-    String key,
-    Uint8List bytes, {
-    String? owner,
-    int quality = 0,
-    PhotoSubfolder? subfolder,
-  });
+  Future<void> write(String key, Uint8List bytes, {String? owner, int quality = 0, PhotoSubfolder? subfolder});
 
   /// 按作品标识与子目录兜底读取本地图片文件（用于作品改名或便携目录迁移后兼容既有路径）。
   Future<Uint8List?> readLocalWorkFile({
@@ -51,8 +40,7 @@ abstract interface class ArtworkCacheStore {
 }
 
 /// 可选的单次请求缓存作用域；不支持的缓存实现保持原有读写语义。
-abstract interface class RequestScopedArtworkCacheStore
-    implements ArtworkCacheStore {
+abstract interface class RequestScopedArtworkCacheStore implements ArtworkCacheStore {
   /// 在首次异步操作前捕获内存清理代次。
   ArtworkCacheStore captureRequestScope();
 }

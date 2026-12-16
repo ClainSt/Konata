@@ -10,11 +10,7 @@ import '../data/photos_cleanup_scanner.dart';
 /// 自定义分类清理结果载荷。
 final class PhotoCustomCleanupSelection {
   /// 创建清理选择结果。
-  const PhotoCustomCleanupSelection({
-    required this.categories,
-    this.workId,
-    this.workDirKeys = const <String>{},
-  });
+  const PhotoCustomCleanupSelection({required this.categories, this.workId, this.workDirKeys = const <String>{}});
 
   /// 需要清理的图片分类集合。
   final Set<PhotoStorageCategory> categories;
@@ -30,35 +26,22 @@ final class PhotoCustomCleanupSelection {
 Future<PhotoCustomCleanupSelection?> showPhotoCustomCleanupDialog(
   BuildContext context, {
   required PhotosCleanupSnapshot snapshot,
-  Future<({int removedFiles, int freedBytes})> Function(
-    PhotoCustomCleanupSelection selection,
-  )?
-  onExecuteCleanup,
+  Future<({int removedFiles, int freedBytes})> Function(PhotoCustomCleanupSelection selection)? onExecuteCleanup,
 }) {
   return showKonataGlassDialog<PhotoCustomCleanupSelection>(
     context: context,
-    builder: (_) => _PhotoCustomCleanupDialog(
-      snapshot: snapshot,
-      onExecuteCleanup: onExecuteCleanup,
-    ),
+    builder: (_) => _PhotoCustomCleanupDialog(snapshot: snapshot, onExecuteCleanup: onExecuteCleanup),
   );
 }
 
 class _PhotoCustomCleanupDialog extends StatefulWidget {
-  const _PhotoCustomCleanupDialog({
-    required this.snapshot,
-    this.onExecuteCleanup,
-  });
+  const _PhotoCustomCleanupDialog({required this.snapshot, this.onExecuteCleanup});
 
   final PhotosCleanupSnapshot snapshot;
-  final Future<({int removedFiles, int freedBytes})> Function(
-    PhotoCustomCleanupSelection selection,
-  )?
-  onExecuteCleanup;
+  final Future<({int removedFiles, int freedBytes})> Function(PhotoCustomCleanupSelection selection)? onExecuteCleanup;
 
   @override
-  State<_PhotoCustomCleanupDialog> createState() =>
-      _PhotoCustomCleanupDialogState();
+  State<_PhotoCustomCleanupDialog> createState() => _PhotoCustomCleanupDialogState();
 }
 
 class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
@@ -70,8 +53,7 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
   final TextEditingController _filterCtrl = TextEditingController();
   final ScrollController _workListCtrl = ScrollController();
 
-  final Set<PhotoStorageCategory> _selectedCategories =
-      Set<PhotoStorageCategory>.from(_defaultRegenerable);
+  final Set<PhotoStorageCategory> _selectedCategories = Set<PhotoStorageCategory>.from(_defaultRegenerable);
   final Set<String> _selectedWorkDirKeys = <String>{};
   bool _cleaning = false;
   String _query = '';
@@ -79,9 +61,7 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
   @override
   void initState() {
     super.initState();
-    _selectedWorkDirKeys.addAll(
-      widget.snapshot.workEntries.map((e) => e.workDirKey),
-    );
+    _selectedWorkDirKeys.addAll(widget.snapshot.workEntries.map((e) => e.workDirKey));
   }
 
   @override
@@ -91,26 +71,18 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
     super.dispose();
   }
 
-  List<WorkPhotoStorageEntry> _filterEntries(
-    List<WorkPhotoStorageEntry> entries,
-  ) {
+  List<WorkPhotoStorageEntry> _filterEntries(List<WorkPhotoStorageEntry> entries) {
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return entries;
     return entries
-        .where(
-          (e) =>
-              e.displayTitle.toLowerCase().contains(q) ||
-              e.workDirKey.toLowerCase().contains(q),
-        )
+        .where((e) => e.displayTitle.toLowerCase().contains(q) || e.workDirKey.toLowerCase().contains(q))
         .toList(growable: false);
   }
 
   Future<void> _executeCleanup(List<WorkPhotoStorageEntry> selected) async {
     if (_cleaning) return;
     final targets = selected
-        .where(
-          (entry) => entry.statForCategories(_selectedCategories).files > 0,
-        )
+        .where((entry) => entry.statForCategories(_selectedCategories).files > 0)
         .toList(growable: false);
     if (targets.isEmpty) return;
     final selection = PhotoCustomCleanupSelection(
@@ -145,18 +117,9 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
     final entries = widget.snapshot.workEntries;
     final filtered = _filterEntries(entries);
     final viewport = MediaQuery.sizeOf(context);
-    final maxSafeWidth = math.max(
-      220.0,
-      viewport.width - KonataTheme.dialogViewportMargin * 2,
-    );
-    final dialogWidth = math.min(
-      maxSafeWidth,
-      (viewport.width * 0.68).clamp(680.0, 860.0),
-    );
-    final dialogHeight = math.min(
-      680.0,
-      math.max(260.0, viewport.height * 0.82),
-    );
+    final maxSafeWidth = math.max(220.0, viewport.width - KonataTheme.dialogViewportMargin * 2);
+    final dialogWidth = math.min(maxSafeWidth, (viewport.width * 0.68).clamp(680.0, 860.0));
+    final dialogHeight = math.min(680.0, math.max(260.0, viewport.height * 0.82));
 
     final includesMetadataArt =
         _selectedCategories.contains(PhotoStorageCategory.posters) ||
@@ -164,20 +127,12 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
         _selectedCategories.contains(PhotoStorageCategory.logos);
 
     // 搜索隐藏的作品保留勾选状态，但不参与本次预估及清理。
-    final selectedEntries = filtered
-        .where((e) => _selectedWorkDirKeys.contains(e.workDirKey))
-        .toList(growable: false);
+    final selectedEntries = filtered.where((e) => _selectedWorkDirKeys.contains(e.workDirKey)).toList(growable: false);
     final perCategoryStats = <PhotoStorageCategory, PhotoCategoryStat>{
       for (final cat in PhotoStorageCategory.values)
         cat: PhotoCategoryStat(
-          bytes: selectedEntries.fold<int>(
-            0,
-            (sum, e) => sum + (e.byCategory[cat]?.bytes ?? 0),
-          ),
-          files: selectedEntries.fold<int>(
-            0,
-            (sum, e) => sum + (e.byCategory[cat]?.files ?? 0),
-          ),
+          bytes: selectedEntries.fold<int>(0, (sum, e) => sum + (e.byCategory[cat]?.bytes ?? 0)),
+          files: selectedEntries.fold<int>(0, (sum, e) => sum + (e.byCategory[cat]?.files ?? 0)),
         ),
     };
 
@@ -200,11 +155,7 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
           children: [
             Text(
               '1. 选择要清理的图片类别',
-              style: TextStyle(
-                color: p.textPrimary,
-                fontSize: KonataTheme.fontSizeBody,
-                fontWeight: FontWeight.w600,
-              ),
+              style: TextStyle(color: p.textPrimary, fontSize: KonataTheme.fontSizeBody, fontWeight: FontWeight.w600),
             ),
             Wrap(
               spacing: 4,
@@ -213,10 +164,7 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
                 KonataPillButton.ghost(
                   label: '仅微缩图',
                   compact: true,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   onPressed: _cleaning
                       ? null
                       : () => setState(() {
@@ -228,16 +176,11 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
                 KonataPillButton.ghost(
                   label: '全选类别',
                   compact: true,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   onPressed: _cleaning
                       ? null
                       : () => setState(() {
-                          _selectedCategories.addAll(
-                            PhotoStorageCategory.values,
-                          );
+                          _selectedCategories.addAll(PhotoStorageCategory.values);
                         }),
                 ),
               ],
@@ -250,21 +193,13 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
             if (chipBox.maxWidth >= 520) {
               return Row(
                 children: [
-                  for (
-                    var i = 0;
-                    i < PhotoStorageCategory.values.length;
-                    i++
-                  ) ...[
+                  for (var i = 0; i < PhotoStorageCategory.values.length; i++) ...[
                     if (i > 0) const SizedBox(width: 8),
                     Expanded(
                       child: _CleanupCategoryChip(
                         category: PhotoStorageCategory.values[i],
-                        stat:
-                            perCategoryStats[PhotoStorageCategory.values[i]] ??
-                            PhotoCategoryStat.zero,
-                        selected: _selectedCategories.contains(
-                          PhotoStorageCategory.values[i],
-                        ),
+                        stat: perCategoryStats[PhotoStorageCategory.values[i]] ?? PhotoCategoryStat.zero,
+                        selected: _selectedCategories.contains(PhotoStorageCategory.values[i]),
                         onTap: _cleaning
                             ? null
                             : () {
@@ -316,11 +251,7 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
             ),
             child: Row(
               children: [
-                Icon(
-                  Icons.info_outline_rounded,
-                  size: 15,
-                  color: p.warningBadge.fg,
-                ),
+                Icon(Icons.info_outline_rounded, size: 15, color: p.warningBadge.fg),
                 const SizedBox(width: 7),
                 Expanded(
                   child: Text(
@@ -373,34 +304,24 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
                 KonataPillButton.ghost(
                   label: '全选',
                   compact: true,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   onPressed: _cleaning || filtered.isEmpty
                       ? null
                       : () => setState(() {
-                          _selectedWorkDirKeys.addAll(
-                            filtered.map((e) => e.workDirKey),
-                          );
+                          _selectedWorkDirKeys.addAll(filtered.map((e) => e.workDirKey));
                         }),
                 ),
                 KonataPillButton.ghost(
                   label: '取消全选',
                   compact: true,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   onPressed: _cleaning || selectedEntries.isEmpty
                       ? null
                       : () => setState(() {
                           if (_query.trim().isEmpty) {
                             _selectedWorkDirKeys.clear();
                           } else {
-                            _selectedWorkDirKeys.removeAll(
-                              filtered.map((e) => e.workDirKey),
-                            );
+                            _selectedWorkDirKeys.removeAll(filtered.map((e) => e.workDirKey));
                           }
                         }),
                 ),
@@ -419,10 +340,7 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
               : IconButton(
                   icon: const Icon(Icons.close_rounded, size: 16),
                   padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 24,
-                    minHeight: 24,
-                  ),
+                  constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
                   onPressed: () {
                     _filterCtrl.clear();
                     setState(() => _query = '');
@@ -456,17 +374,13 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
           KonataPillButton.secondary(
             label: '取消',
             compact: true,
-            onPressed: _cleaning
-                ? null
-                : () => Navigator.of(context).maybePop(),
+            onPressed: _cleaning ? null : () => Navigator.of(context).maybePop(),
           ),
           KonataPillButton.danger(
             label: _cleaning ? '清理中...' : '清理所选',
             icon: Icons.delete_sweep_outlined,
             compact: true,
-            onPressed: (!_cleaning && estimatedFiles > 0)
-                ? () => _executeCleanup(selectedEntries)
-                : null,
+            onPressed: (!_cleaning && estimatedFiles > 0) ? () => _executeCleanup(selectedEntries) : null,
           ),
         ],
       ),
@@ -497,10 +411,7 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
                             child: Center(
                               child: Text(
                                 entries.isEmpty ? '当前媒体库与磁盘目录均暂无记录' : '没有匹配的作品',
-                                style: TextStyle(
-                                  color: p.textMuted,
-                                  fontSize: KonataTheme.fontSizeBodySm,
-                                ),
+                                style: TextStyle(color: p.textMuted, fontSize: KonataTheme.fontSizeBodySm),
                               ),
                             ),
                           ),
@@ -516,16 +427,11 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
                             padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
                             sliver: SliverList.separated(
                               itemCount: filtered.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: 6),
+                              separatorBuilder: (_, _) => const SizedBox(height: 6),
                               itemBuilder: (_, idx) {
                                 final entry = filtered[idx];
-                                final checked = _selectedWorkDirKeys.contains(
-                                  entry.workDirKey,
-                                );
-                                final hit = entry.statForCategories(
-                                  _selectedCategories,
-                                );
+                                final checked = _selectedWorkDirKeys.contains(entry.workDirKey);
+                                final hit = entry.statForCategories(_selectedCategories);
                                 return _WorkPhotoCleanupRow(
                                   entry: entry,
                                   checked: checked,
@@ -533,12 +439,8 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
                                   onToggle: _cleaning
                                       ? null
                                       : () => setState(() {
-                                          if (!_selectedWorkDirKeys.remove(
-                                            entry.workDirKey,
-                                          )) {
-                                            _selectedWorkDirKeys.add(
-                                              entry.workDirKey,
-                                            );
+                                          if (!_selectedWorkDirKeys.remove(entry.workDirKey)) {
+                                            _selectedWorkDirKeys.add(entry.workDirKey);
                                           }
                                         }),
                                 );
@@ -561,12 +463,7 @@ class _PhotoCustomCleanupDialogState extends State<_PhotoCustomCleanupDialog> {
 }
 
 class _CleanupCategoryChip extends StatefulWidget {
-  const _CleanupCategoryChip({
-    required this.category,
-    required this.stat,
-    required this.selected,
-    required this.onTap,
-  });
+  const _CleanupCategoryChip({required this.category, required this.stat, required this.selected, required this.onTap});
 
   final PhotoStorageCategory category;
   final PhotoCategoryStat stat;
@@ -585,21 +482,13 @@ class _CleanupCategoryChipState extends State<_CleanupCategoryChip> {
     final p = context.palette;
     final selected = widget.selected;
     final accentColors = p.accentBadge;
-    final bg = selected
-        ? accentColors.bg
-        : (_hovered ? p.surfaceHover : p.softFill);
-    final border = selected
-        ? accentColors.border
-        : (_hovered ? p.hoverBorder : p.hairline);
+    final bg = selected ? accentColors.bg : (_hovered ? p.surfaceHover : p.softFill);
+    final border = selected ? accentColors.border : (_hovered ? p.hoverBorder : p.hairline);
     final titleColor = selected ? accentColors.fg : p.textPrimary;
-    final subColor = selected
-        ? accentColors.fg.withValues(alpha: 0.85)
-        : p.textSecondary;
+    final subColor = selected ? accentColors.fg.withValues(alpha: 0.85) : p.textSecondary;
 
     return MouseRegion(
-      cursor: widget.onTap == null
-          ? SystemMouseCursors.basic
-          : SystemMouseCursors.click,
+      cursor: widget.onTap == null ? SystemMouseCursors.basic : SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
@@ -615,9 +504,7 @@ class _CleanupCategoryChipState extends State<_CleanupCategoryChip> {
           child: Row(
             children: [
               Icon(
-                selected
-                    ? Icons.check_box_rounded
-                    : Icons.check_box_outline_blank_rounded,
+                selected ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
                 size: 15,
                 color: selected ? accentColors.fg : p.textMuted,
               ),
@@ -686,9 +573,7 @@ class _WorkPhotoCleanupRowState extends State<_WorkPhotoCleanupRow> {
         border: Border.all(color: p.hairline, width: 1),
       ),
       child: Icon(
-        entry.isOrphan
-            ? Icons.folder_delete_outlined
-            : Icons.photo_library_outlined,
+        entry.isOrphan ? Icons.folder_delete_outlined : Icons.photo_library_outlined,
         size: 16,
         color: p.textMuted,
       ),
@@ -707,9 +592,7 @@ class _WorkPhotoCleanupRowState extends State<_WorkPhotoCleanupRow> {
         : (_hovered ? KonataPlaybackTokens.hoverFill(p) : Colors.transparent);
 
     return MouseRegion(
-      cursor: widget.onToggle == null
-          ? SystemMouseCursors.basic
-          : SystemMouseCursors.click,
+      cursor: widget.onToggle == null ? SystemMouseCursors.basic : SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
@@ -720,19 +603,14 @@ class _WorkPhotoCleanupRowState extends State<_WorkPhotoCleanupRow> {
           decoration: BoxDecoration(
             color: bg,
             borderRadius: KonataTheme.borderRadiusControl,
-            border: Border.all(
-              color: checked ? p.hairline : Colors.transparent,
-              width: 1,
-            ),
+            border: Border.all(color: checked ? p.hairline : Colors.transparent, width: 1),
           ),
           child: Row(
             children: [
               IgnorePointer(
                 child: Checkbox(
                   value: checked,
-                  onChanged: widget.onToggle == null
-                      ? null
-                      : (_) => widget.onToggle!(),
+                  onChanged: widget.onToggle == null ? null : (_) => widget.onToggle!(),
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   visualDensity: VisualDensity.compact,
                 ),
@@ -748,8 +626,7 @@ class _WorkPhotoCleanupRowState extends State<_WorkPhotoCleanupRow> {
                           File(poster),
                           fit: BoxFit.cover,
                           cacheWidth: 96,
-                          errorBuilder: (_, _, _) =>
-                              _buildPosterFallback(p, entry),
+                          errorBuilder: (_, _, _) => _buildPosterFallback(p, entry),
                         )
                       : _buildPosterFallback(p, entry),
                 ),
@@ -776,17 +653,11 @@ class _WorkPhotoCleanupRowState extends State<_WorkPhotoCleanupRow> {
                         if (entry.isOrphan) ...[
                           const SizedBox(width: 6),
                           Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                             decoration: BoxDecoration(
                               color: p.warningBadge.bg,
                               borderRadius: KonataTheme.borderRadiusPill,
-                              border: Border.all(
-                                color: p.warningBadge.border,
-                                width: 1,
-                              ),
+                              border: Border.all(color: p.warningBadge.border, width: 1),
                             ),
                             child: Text(
                               '残留目录',
@@ -804,10 +675,7 @@ class _WorkPhotoCleanupRowState extends State<_WorkPhotoCleanupRow> {
                     EllipsisTextWithTooltip(
                       text: entry.workDirKey,
                       maxLines: 1,
-                      style: TextStyle(
-                        color: p.textMuted,
-                        fontSize: KonataTheme.fontSizeCaptionSm,
-                      ),
+                      style: TextStyle(color: p.textMuted, fontSize: KonataTheme.fontSizeCaptionSm),
                     ),
                   ],
                 ),
@@ -820,9 +688,7 @@ class _WorkPhotoCleanupRowState extends State<_WorkPhotoCleanupRow> {
                   Text(
                     PhotosCleanupScanner.formatBytes(widget.hitStat.bytes),
                     style: TextStyle(
-                      color: widget.hitStat.files > 0
-                          ? p.textPrimary
-                          : p.textMuted,
+                      color: widget.hitStat.files > 0 ? p.textPrimary : p.textMuted,
                       fontSize: KonataTheme.fontSizeBodyXs,
                       fontWeight: FontWeight.w600,
                       fontFeatures: KonataPlaybackTokens.tabularNumbers,

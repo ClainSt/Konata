@@ -11,11 +11,7 @@ import '../state/sync_backup_controller.dart';
 /// 设置页“备份与同步”功能面板（仅依赖基础 UI 与 `konata_design_system`，零默认组件库导入）。
 class SettingsBackupSyncPanel extends ConsumerStatefulWidget {
   /// 创建备份与同步设置面板。
-  const SettingsBackupSyncPanel({
-    super.key,
-    this.controllerOverride,
-    this.embedded = false,
-  });
+  const SettingsBackupSyncPanel({super.key, this.controllerOverride, this.embedded = false});
 
   /// 可选注入控制器实例（主要用于离线组件测试跳过容器依赖）。
   final SyncBackupController? controllerOverride;
@@ -24,18 +20,15 @@ class SettingsBackupSyncPanel extends ConsumerStatefulWidget {
   final bool embedded;
 
   @override
-  ConsumerState<SettingsBackupSyncPanel> createState() =>
-      _SettingsBackupSyncPanelState();
+  ConsumerState<SettingsBackupSyncPanel> createState() => _SettingsBackupSyncPanelState();
 }
 
-class _SettingsBackupSyncPanelState
-    extends ConsumerState<SettingsBackupSyncPanel> {
+class _SettingsBackupSyncPanelState extends ConsumerState<SettingsBackupSyncPanel> {
   final TextEditingController _urlController = TextEditingController();
   final TextEditingController _remoteDirController = TextEditingController();
   final TextEditingController _usernameController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
-  final TextEditingController _recoveryPasswordController =
-      TextEditingController();
+  final TextEditingController _recoveryPasswordController = TextEditingController();
 
   SyncBackupController? _boundController;
   bool _formHydrated = false;
@@ -51,9 +44,7 @@ class _SettingsBackupSyncPanelState
     if (override != null) {
       return override;
     }
-    return listen
-        ? ref.watch(syncBackupControllerProvider)
-        : ref.read(syncBackupControllerProvider);
+    return listen ? ref.watch(syncBackupControllerProvider) : ref.read(syncBackupControllerProvider);
   }
 
   @override
@@ -109,19 +100,13 @@ class _SettingsBackupSyncPanelState
     _autoSyncOnStartup = cfg.autoSyncOnStartup;
     _autoSyncOnPlaybackStop = cfg.autoSyncOnPlaybackStop;
     _autoSyncIntervalMinutes = cfg.autoSyncIntervalMinutes;
-    _webDavSliceIds = cfg.selectedSliceIds == null
-        ? null
-        : Set<String>.of(cfg.selectedSliceIds!);
+    _webDavSliceIds = cfg.selectedSliceIds == null ? null : Set<String>.of(cfg.selectedSliceIds!);
     _formHydrated = true;
   }
 
   WebDavSyncConfig _buildDraftConfig(SyncBackupState state) {
-    final allSliceIds = <String>{
-      for (final item in state.availableSlices) item.sliceId,
-    };
-    final effectiveSelected = _webDavSliceIds
-        ?.where(allSliceIds.contains)
-        .toSet();
+    final allSliceIds = <String>{for (final item in state.availableSlices) item.sliceId};
+    final effectiveSelected = _webDavSliceIds?.where(allSliceIds.contains).toSet();
     return WebDavSyncConfig(
       enabled: _webDavEnabled,
       baseUrl: _urlController.text.trim(),
@@ -148,10 +133,7 @@ class _SettingsBackupSyncPanelState
     super.dispose();
   }
 
-  Future<void> _recoverPassword(
-    SyncBackupController controller, {
-    required bool clearPassword,
-  }) async {
+  Future<void> _recoverPassword(SyncBackupController controller, {required bool clearPassword}) async {
     final replacement = clearPassword ? '' : _recoveryPasswordController.text;
     if (!clearPassword && replacement.isEmpty) {
       showKonataToast(context, '请输入新密码', isError: true);
@@ -164,14 +146,8 @@ class _SettingsBackupSyncPanelState
           title: '清除无法读取的 WebDAV 密码？',
           width: 440,
           actions: [
-            KonataPillButton.ghost(
-              label: '取消',
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-            ),
-            KonataPillButton.danger(
-              label: '确认清除密码',
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-            ),
+            KonataPillButton.ghost(label: '取消', onPressed: () => Navigator.of(dialogContext).pop(false)),
+            KonataPillButton.danger(label: '确认清除密码', onPressed: () => Navigator.of(dialogContext).pop(true)),
           ],
           child: const Text('仅清除原同步密码，保留服务器地址、目录和其他配置。后续连接将不使用密码。'),
         ),
@@ -179,10 +155,7 @@ class _SettingsBackupSyncPanelState
       if (confirmed != true || !mounted) return;
     }
     try {
-      await controller.recoverWebDavPassword(
-        replacement,
-        clearPassword: clearPassword,
-      );
+      await controller.recoverWebDavPassword(replacement, clearPassword: clearPassword);
       if (!mounted) return;
       _recoveryPasswordController.clear();
       showKonataToast(context, 'WebDAV 密码已恢复，请测试连通后再同步');
@@ -215,9 +188,7 @@ class _SettingsBackupSyncPanelState
         // 设置页宿主统一负责卡片外侧边距与纵向滚动。
         if (widget.embedded) return content;
         return SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(
-            horizontal: KonataAdaptiveTokens.horizontalInset,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: KonataAdaptiveTokens.horizontalInset),
           child: content,
         );
       },
@@ -261,17 +232,13 @@ class _SettingsBackupSyncPanelState
                 key: const Key('export_konata_button'),
                 label: state.isExporting ? '正在创建...' : '创建备份',
                 icon: Icons.upload_file_outlined,
-                onPressed: state.isBusy
-                    ? null
-                    : () => _handleExportPressed(context, controller),
+                onPressed: state.isBusy ? null : () => _handleExportPressed(context, controller),
               ),
               KonataPillButton.secondary(
                 key: const Key('import_konata_button'),
                 label: state.isPreparingImport ? '正在读取...' : '恢复备份',
                 icon: Icons.file_open_outlined,
-                onPressed: state.isBusy
-                    ? null
-                    : () => _handleImportPressed(context, controller),
+                onPressed: state.isBusy ? null : () => _handleImportPressed(context, controller),
               ),
             ],
           ),
@@ -289,12 +256,8 @@ class _SettingsBackupSyncPanelState
     final activeWebDavSliceIds = _webDavSliceIds == null
         ? state.availableSlices.map((s) => s.sliceId).toSet()
         : _webDavSliceIds!;
-    final successColor = palette.isDark
-        ? const Color(0xFF4ADE80)
-        : const Color(0xFF15803D);
-    final dangerColor = palette.isDark
-        ? const Color(0xFFF87171)
-        : const Color(0xFFB91C1C);
+    final successColor = palette.isDark ? const Color(0xFF4ADE80) : const Color(0xFF15803D);
+    final dangerColor = palette.isDark ? const Color(0xFFF87171) : const Color(0xFFB91C1C);
 
     if (!state.webDavConfigAvailable) {
       return KonataSurfaceCard(
@@ -303,19 +266,10 @@ class _SettingsBackupSyncPanelState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            _SectionTitleRow(
-              icon: Icons.sync_outlined,
-              title: 'WebDAV 同步',
-              palette: palette,
-            ),
+            _SectionTitleRow(icon: Icons.sync_outlined, title: 'WebDAV 同步', palette: palette),
             const SizedBox(height: 14),
             if (state.webDavConfigError case final error?) ...<Widget>[
-              _StatusInfoPill(
-                icon: Icons.error_outline,
-                label: error,
-                palette: palette,
-                accentColor: dangerColor,
-              ),
+              _StatusInfoPill(icon: Icons.error_outline, label: error, palette: palette, accentColor: dangerColor),
               const SizedBox(height: 12),
               KonataPillButton.secondary(
                 key: const Key('webdav_retry_config_button'),
@@ -341,21 +295,11 @@ class _SettingsBackupSyncPanelState
                   children: [
                     KonataPillButton.primary(
                       label: '保存新密码',
-                      onPressed: state.isBusy
-                          ? null
-                          : () => _recoverPassword(
-                              controller,
-                              clearPassword: false,
-                            ),
+                      onPressed: state.isBusy ? null : () => _recoverPassword(controller, clearPassword: false),
                     ),
                     KonataPillButton.ghost(
                       label: '清除密码',
-                      onPressed: state.isBusy
-                          ? null
-                          : () => _recoverPassword(
-                              controller,
-                              clearPassword: true,
-                            ),
+                      onPressed: state.isBusy ? null : () => _recoverPassword(controller, clearPassword: true),
                     ),
                   ],
                 ),
@@ -373,20 +317,14 @@ class _SettingsBackupSyncPanelState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          _SectionTitleRow(
-            icon: Icons.sync_outlined,
-            title: 'WebDAV 同步',
-            palette: palette,
-          ),
+          _SectionTitleRow(icon: Icons.sync_outlined, title: 'WebDAV 同步', palette: palette),
           const SizedBox(height: 14),
           _SettingsSwitchRow(
             switchKey: const Key('webdav_enabled_switch'),
             title: '启用 WebDAV 同步',
             subtitle: '',
             value: _webDavEnabled,
-            onChanged: state.isBusy
-                ? null
-                : (value) => setState(() => _webDavEnabled = value),
+            onChanged: state.isBusy ? null : (value) => setState(() => _webDavEnabled = value),
             palette: palette,
           ),
           const SizedBox(height: 14),
@@ -442,8 +380,7 @@ class _SettingsBackupSyncPanelState
                   GestureDetector(
                     key: const Key('webdav_toggle_password_visibility'),
                     behavior: HitTestBehavior.opaque,
-                    onTap: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
+                    onTap: () => setState(() => _obscurePassword = !_obscurePassword),
                     child: Container(
                       height: 40,
                       width: 40,
@@ -454,9 +391,7 @@ class _SettingsBackupSyncPanelState
                       ),
                       alignment: Alignment.center,
                       child: Icon(
-                        _obscurePassword
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
+                        _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
                         size: 18,
                         color: palette.textSecondary,
                       ),
@@ -494,16 +429,10 @@ class _SettingsBackupSyncPanelState
                   style: TextStyle(fontSize: 12, color: palette.textSecondary),
                 ),
                 const SizedBox(width: 4),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: palette.textMuted,
-                ),
+                Icon(Icons.chevron_right_rounded, size: 20, color: palette.textMuted),
               ],
             ),
-            onTap: state.isBusy
-                ? null
-                : () => _selectWebDavItems(context, controller),
+            onTap: state.isBusy ? null : () => _selectWebDavItems(context, controller),
           ),
           const SizedBox(height: 14),
           _SettingsSwitchRow(
@@ -511,9 +440,7 @@ class _SettingsBackupSyncPanelState
             title: '启动时自动同步',
             subtitle: '',
             value: _autoSyncOnStartup,
-            onChanged: state.isBusy
-                ? null
-                : (value) => setState(() => _autoSyncOnStartup = value),
+            onChanged: state.isBusy ? null : (value) => setState(() => _autoSyncOnStartup = value),
             palette: palette,
           ),
           const SizedBox(height: 10),
@@ -522,9 +449,7 @@ class _SettingsBackupSyncPanelState
             title: '停播后自动上传',
             subtitle: '',
             value: _autoSyncOnPlaybackStop,
-            onChanged: state.isBusy
-                ? null
-                : (value) => setState(() => _autoSyncOnPlaybackStop = value),
+            onChanged: state.isBusy ? null : (value) => setState(() => _autoSyncOnPlaybackStop = value),
             palette: palette,
           ),
           const SizedBox(height: 12),
@@ -537,47 +462,26 @@ class _SettingsBackupSyncPanelState
                 children: <Widget>[
                   Text(
                     '后台定时同步周期',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: palette.textPrimary,
-                    ),
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: palette.textPrimary),
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    '按设定间隔自动检查并同步变更',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: palette.textSecondary,
-                    ),
-                  ),
+                  Text('按设定间隔自动检查并同步变更', style: TextStyle(fontSize: 12, color: palette.textSecondary)),
                 ],
               );
               final dropdown = KonataDropdown<int>(
                 key: const Key('webdav_interval_dropdown'),
                 value: _autoSyncIntervalMinutes,
                 options: <KonataDropdownOption<int>>[
-                  for (final minutes
-                      in WebDavSyncConfig.allowedAutoSyncIntervalsMinutes)
-                    KonataDropdownOption<int>(
-                      value: minutes,
-                      label: WebDavSyncConfig.formatIntervalLabel(minutes),
-                    ),
+                  for (final minutes in WebDavSyncConfig.allowedAutoSyncIntervalsMinutes)
+                    KonataDropdownOption<int>(value: minutes, label: WebDavSyncConfig.formatIntervalLabel(minutes)),
                 ],
-                onChanged: state.isBusy
-                    ? null
-                    : (value) =>
-                          setState(() => _autoSyncIntervalMinutes = value),
+                onChanged: state.isBusy ? null : (value) => setState(() => _autoSyncIntervalMinutes = value),
               );
               if (narrow) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    label,
-                    const SizedBox(height: 8),
-                    dropdown,
-                  ],
+                  children: <Widget>[label, const SizedBox(height: 8), dropdown],
                 );
               }
               return Row(
@@ -626,27 +530,19 @@ class _SettingsBackupSyncPanelState
                 key: const Key('webdav_test_button'),
                 label: state.isTestingWebDav ? '正在测试...' : '测试连接',
                 icon: Icons.wifi_tethering_outlined,
-                onPressed: state.isBusy
-                    ? null
-                    : () =>
-                          _handleTestWebDavPressed(context, controller, state),
+                onPressed: state.isBusy ? null : () => _handleTestWebDavPressed(context, controller, state),
               ),
               KonataPillButton.secondary(
                 key: const Key('webdav_save_button'),
                 label: '保存配置',
                 icon: Icons.save_outlined,
-                onPressed: state.isBusy
-                    ? null
-                    : () =>
-                          _handleSaveWebDavPressed(context, controller, state),
+                onPressed: state.isBusy ? null : () => _handleSaveWebDavPressed(context, controller, state),
               ),
               KonataPillButton.primary(
                 key: const Key('webdav_sync_now_button'),
                 label: state.isSyncingWebDav ? '正在同步...' : '立即双向同步',
                 icon: Icons.sync,
-                onPressed: state.isBusy
-                    ? null
-                    : () => _handleSyncNowPressed(context, controller, state),
+                onPressed: state.isBusy ? null : () => _handleSyncNowPressed(context, controller, state),
               ),
             ],
           ),
@@ -655,16 +551,10 @@ class _SettingsBackupSyncPanelState
     );
   }
 
-  Future<void> _selectWebDavItems(
-    BuildContext context,
-    SyncBackupController controller,
-  ) async {
+  Future<void> _selectWebDavItems(BuildContext context, SyncBackupController controller) async {
     final slices = controller.state.availableSlices;
     final selected = slices
-        .where(
-          (s) =>
-              _webDavSliceIds == null || _webDavSliceIds!.contains(s.sliceId),
-        )
+        .where((s) => _webDavSliceIds == null || _webDavSliceIds!.contains(s.sliceId))
         .map((s) => s.sliceId)
         .toSet();
     final confirmed = await showKonataGlassDialog<Set<String>>(
@@ -682,11 +572,7 @@ class _SettingsBackupSyncPanelState
             KonataPillButton.primary(
               key: const Key('webdav_items_confirm'),
               label: '确定',
-              onPressed: selected.isEmpty
-                  ? null
-                  : () => Navigator.of(
-                      dialogContext,
-                    ).pop(Set<String>.of(selected)),
+              onPressed: selected.isEmpty ? null : () => Navigator.of(dialogContext).pop(Set<String>.of(selected)),
             ),
           ],
           child: SingleChildScrollView(
@@ -721,10 +607,7 @@ class _SettingsBackupSyncPanelState
     setState(() => _webDavSliceIds = confirmed);
   }
 
-  Future<void> _handleExportPressed(
-    BuildContext context,
-    SyncBackupController controller,
-  ) async {
+  Future<void> _handleExportPressed(BuildContext context, SyncBackupController controller) async {
     final slices = controller.state.availableSlices;
     final selected = slices.map((s) => s.sliceId).toSet();
     final confirmed = await showKonataGlassDialog<Set<String>>(
@@ -742,11 +625,7 @@ class _SettingsBackupSyncPanelState
             KonataPillButton.primary(
               label: '创建备份',
               key: const Key('export_backup_confirm_button'),
-              onPressed: selected.isEmpty
-                  ? null
-                  : () => Navigator.of(
-                      dialogContext,
-                    ).pop(Set<String>.of(selected)),
+              onPressed: selected.isEmpty ? null : () => Navigator.of(dialogContext).pop(Set<String>.of(selected)),
             ),
           ],
           child: SingleChildScrollView(
@@ -779,50 +658,33 @@ class _SettingsBackupSyncPanelState
         ),
       ),
     );
-    if (!context.mounted ||
-        confirmed == null ||
-        confirmed.isEmpty ||
-        controller.state.isBusy) {
+    if (!context.mounted || confirmed == null || confirmed.isEmpty || controller.state.isBusy) {
       return;
     }
     try {
-      final savedPath = await controller.exportBackupToFilePort(
-        sliceIds: confirmed,
-      );
+      final savedPath = await controller.exportBackupToFilePort(sliceIds: confirmed);
       if (!context.mounted || savedPath == null) return;
       showKonataToast(context, '备份导出成功：$savedPath');
     } catch (_) {
       if (!context.mounted) return;
-      showKonataToast(
-        context,
-        controller.state.lastErrorMessage ?? '导出备份失败',
-        isError: true,
-      );
+      showKonataToast(context, controller.state.lastErrorMessage ?? '导出备份失败', isError: true);
     }
   }
 
-  Future<void> _handleImportPressed(
-    BuildContext context,
-    SyncBackupController controller,
-  ) async {
+  Future<void> _handleImportPressed(BuildContext context, SyncBackupController controller) async {
     PickedBackupArchiveData? picked;
     try {
       picked = await controller.pickAndPreviewBackup();
     } catch (_) {
       if (!context.mounted) return;
-      showKonataToast(
-        context,
-        controller.state.lastErrorMessage ?? '读取备份文件失败',
-        isError: true,
-      );
+      showKonataToast(context, controller.state.lastErrorMessage ?? '读取备份文件失败', isError: true);
       return;
     }
     if (!context.mounted || picked == null) return;
 
     await showKonataGlassDialog<void>(
       context: context,
-      builder: (_) =>
-          _RestorePreviewDialog(controller: controller, initialData: picked!),
+      builder: (_) => _RestorePreviewDialog(controller: controller, initialData: picked!),
     );
   }
 
@@ -879,10 +741,7 @@ class _SettingsBackupSyncPanelState
 }
 
 class _RestorePreviewDialog extends StatefulWidget {
-  const _RestorePreviewDialog({
-    required this.controller,
-    required this.initialData,
-  });
+  const _RestorePreviewDialog({required this.controller, required this.initialData});
 
   final SyncBackupController controller;
   final PickedBackupArchiveData initialData;
@@ -908,11 +767,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
     }
     setState(() => _recalculating = true);
     try {
-      final updated = await widget.controller.previewBackupBytes(
-        _data.bytes,
-        fileName: _data.fileName,
-        mode: nextMode,
-      );
+      final updated = await widget.controller.previewBackupBytes(_data.bytes, fileName: _data.fileName, mode: nextMode);
       if (!mounted) return;
       setState(() => _data = updated);
     } catch (_) {
@@ -943,11 +798,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _applying = false);
-      showKonataToast(
-        context,
-        widget.controller.state.lastErrorMessage ?? '恢复失败',
-        isError: true,
-      );
+      showKonataToast(context, widget.controller.state.lastErrorMessage ?? '恢复失败', isError: true);
     }
   }
 
@@ -955,16 +806,11 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final report = _data.report;
-    final chosen = report.slicePreviews.where(
-      (p) => p.remoteAvailable && _selectedIds.contains(p.sliceId),
-    );
+    final chosen = report.slicePreviews.where((p) => p.remoteAvailable && _selectedIds.contains(p.sliceId));
     final inserts = chosen.fold<int>(0, (n, p) => n + p.insertCount);
     final updates = chosen.fold<int>(0, (n, p) => n + p.updateCount);
     final deletes = chosen.fold<int>(0, (n, p) => n + p.deleteCount);
-    final maxDialogHeight = math.min(
-      560.0,
-      math.max(260.0, MediaQuery.sizeOf(context).height - 40),
-    );
+    final maxDialogHeight = math.min(560.0, math.max(260.0, MediaQuery.sizeOf(context).height - 40));
 
     return KonataGlassDialog(
       title: '恢复备份',
@@ -979,9 +825,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
         KonataPillButton.primary(
           key: const Key('restore_preview_confirm_button'),
           label: _applying ? '正在应用...' : '确认恢复',
-          onPressed: (_selectedIds.isEmpty || _applying || _recalculating)
-              ? null
-              : _applyRestore,
+          onPressed: (_selectedIds.isEmpty || _applying || _recalculating) ? null : _applyRestore,
         ),
       ],
       child: SingleChildScrollView(
@@ -992,20 +836,13 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
             Text(
               '文件：${_data.fileName}\n'
               '来源设备：${report.deviceName}（${report.platform} · 应用 ${report.appVersion}）',
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.45,
-                color: palette.textSecondary,
-              ),
+              style: TextStyle(fontSize: 12.5, height: 1.45, color: palette.textSecondary),
             ),
             const SizedBox(height: 12),
             if (_data.mode == KonataRestoreMode.overwrite)
               Text(
                 '覆盖还原会移除所选目录、观看进度和可同步偏好中备份未包含的记录。媒体文件保留，扩展项目按各自规则恢复。',
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontWeight: FontWeight.w600,
-                ),
+                style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.w600),
               ),
             if (report.legacyFormatVersion != null)
               Text(
@@ -1025,14 +862,8 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
                     compact: true,
                     selected: _data.mode,
                     options: const <KonataSegmentOption<KonataRestoreMode>>[
-                      KonataSegmentOption<KonataRestoreMode>(
-                        value: KonataRestoreMode.smartMerge,
-                        label: '智能合并',
-                      ),
-                      KonataSegmentOption<KonataRestoreMode>(
-                        value: KonataRestoreMode.overwrite,
-                        label: '覆盖还原',
-                      ),
+                      KonataSegmentOption<KonataRestoreMode>(value: KonataRestoreMode.smartMerge, label: '智能合并'),
+                      KonataSegmentOption<KonataRestoreMode>(value: KonataRestoreMode.overwrite, label: '覆盖还原'),
                     ],
                     onChanged: _switchMode,
                   ),
@@ -1040,24 +871,15 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
               ),
             const SizedBox(height: 12),
             Text(
-              _recalculating
-                  ? '正在计算预计变更…'
-                  : '预计累计变更：新增 $inserts 项 · 更新 $updates 项 · 删除 $deletes 项',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: palette.textPrimary,
-              ),
+              _recalculating ? '正在计算预计变更…' : '预计累计变更：新增 $inserts 项 · 更新 $updates 项 · 删除 $deletes 项',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: palette.textPrimary),
             ),
             const SizedBox(height: 10),
             for (final preview in report.slicePreviews) ...<Widget>[
               _PreviewSliceRow(
                 preview: preview,
                 selected: _selectedIds.contains(preview.sliceId),
-                onChanged:
-                    (!preview.remoteAvailable ||
-                        _applying ||
-                        report.legacyFormatVersion == 2)
+                onChanged: (!preview.remoteAvailable || _applying || report.legacyFormatVersion == 2)
                     ? null
                     : (checked) {
                         setState(() {
@@ -1123,16 +945,11 @@ class _PreviewSliceRow extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
-                    color: preview.remoteAvailable
-                        ? palette.textPrimary
-                        : palette.textMuted,
+                    color: preview.remoteAvailable ? palette.textPrimary : palette.textMuted,
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  summary,
-                  style: TextStyle(fontSize: 12, color: palette.textSecondary),
-                ),
+                Text(summary, style: TextStyle(fontSize: 12, color: palette.textSecondary)),
               ],
             ),
           ),
@@ -1149,12 +966,7 @@ class _PreviewSliceRow extends StatelessWidget {
 }
 
 class _SectionTitleRow extends StatelessWidget {
-  const _SectionTitleRow({
-    required this.icon,
-    required this.title,
-    this.subtitle = '',
-    required this.palette,
-  });
+  const _SectionTitleRow({required this.icon, required this.title, this.subtitle = '', required this.palette});
 
   final IconData icon;
   final String title;
@@ -1184,21 +996,11 @@ class _SectionTitleRow extends StatelessWidget {
             children: <Widget>[
               Text(
                 title,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: palette.textPrimary,
-                ),
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: palette.textPrimary),
               ),
               if (subtitle.isNotEmpty) ...[
                 const SizedBox(height: 3),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: palette.textSecondary,
-                  ),
-                ),
+                Text(subtitle, style: TextStyle(fontSize: 12.5, color: palette.textSecondary)),
               ],
             ],
           ),
@@ -1236,18 +1038,11 @@ class _SettingsSwitchRow extends StatelessWidget {
             children: <Widget>[
               Text(
                 title,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: palette.textPrimary,
-                ),
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: palette.textPrimary),
               ),
               if (subtitle.isNotEmpty) ...[
                 const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: TextStyle(fontSize: 12, color: palette.textSecondary),
-                ),
+                Text(subtitle, style: TextStyle(fontSize: 12, color: palette.textSecondary)),
               ],
             ],
           ),
@@ -1260,12 +1055,7 @@ class _SettingsSwitchRow extends StatelessWidget {
 }
 
 class _StatusInfoPill extends StatelessWidget {
-  const _StatusInfoPill({
-    required this.icon,
-    required this.label,
-    required this.palette,
-    this.accentColor,
-  });
+  const _StatusInfoPill({required this.icon, required this.label, required this.palette, this.accentColor});
 
   final IconData icon;
   final String label;
@@ -1280,9 +1070,7 @@ class _StatusInfoPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: (accentColor ?? palette.hairline).withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: (accentColor ?? palette.hairline).withValues(alpha: 0.42),
-        ),
+        border: Border.all(color: (accentColor ?? palette.hairline).withValues(alpha: 0.42)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1290,10 +1078,7 @@ class _StatusInfoPill extends StatelessWidget {
           Icon(icon, size: 16, color: tint),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              label,
-              style: TextStyle(fontSize: 12.5, color: palette.textPrimary),
-            ),
+            child: Text(label, style: TextStyle(fontSize: 12.5, color: palette.textPrimary)),
           ),
         ],
       ),

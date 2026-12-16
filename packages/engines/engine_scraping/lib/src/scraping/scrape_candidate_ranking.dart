@@ -1,28 +1,13 @@
 part of 'scrape_rules.dart';
 
 /// 对检索到的 Bangumi 候选集执行无损 `WorkMatcher.bangumi` 打分，返回分级结果与最佳候选明细。
-({
-  MatchTier tier,
-  ScoredBangumiCandidate? best,
-  List<ScoredBangumiCandidate> topCandidates,
-  MatchResult rawResult,
-})
-evaluateBangumiMatch(
-  GroupedWorkFolder folder,
-  List<BangumiSubjectCandidate> candidates,
-) {
+({MatchTier tier, ScoredBangumiCandidate? best, List<ScoredBangumiCandidate> topCandidates, MatchResult rawResult})
+evaluateBangumiMatch(GroupedWorkFolder folder, List<BangumiSubjectCandidate> candidates) {
   if (candidates.isEmpty) {
-    return (
-      tier: MatchTier.none,
-      best: null,
-      topCandidates: const [],
-      rawResult: MatchResult.empty,
-    );
+    return (tier: MatchTier.none, best: null, topCandidates: const [], rawResult: MatchResult.empty);
   }
   final inv = folder.matchingInventory;
-  final byId = <int, BangumiSubjectCandidate>{
-    for (final c in candidates) c.id: c,
-  };
+  final byId = <int, BangumiSubjectCandidate>{for (final c in candidates) c.id: c};
   final result = WorkMatcher.bangumi(inv, [
     for (final c in candidates) c.toMatchCandidate(),
   ], ignoreBangumiMarker: folder.ignoreExplicitTmdb);
@@ -35,21 +20,12 @@ evaluateBangumiMatch(
         subject: subject,
         score: s.score,
         reasons: List.unmodifiable(s.reasons),
-        siblingIds: s.candidate.id == result.candidate?.id
-            ? List.unmodifiable(result.siblingIds)
-            : const [],
+        siblingIds: s.candidate.id == result.candidate?.id ? List.unmodifiable(result.siblingIds) : const [],
       ),
     );
   }
-  final best = result.candidate == null
-      ? null
-      : scored.where((s) => s.subject.id == result.candidate!.id).firstOrNull;
-  return (
-    tier: result.tier,
-    best: best,
-    topCandidates: scored.take(5).toList(growable: false),
-    rawResult: result,
-  );
+  final best = result.candidate == null ? null : scored.where((s) => s.subject.id == result.candidate!.id).firstOrNull;
+  return (tier: result.tier, best: best, topCandidates: scored.take(5).toList(growable: false), rawResult: result);
 }
 
 /// 使用无损 `WorkMatcher.tmdb` 对检索候选执行确定性打分、季级消歧与分层决策（支持 Bangumi 双引擎联评与交叉互保）。
@@ -65,18 +41,12 @@ MatchDecision evaluateMatch(
   if (candidates.isEmpty) {
     if (bgmEval.best != null && bgmEval.tier != MatchTier.none) {
       return MatchDecision(
-        level: bgmEval.tier == MatchTier.high
-            ? MatchLevel.autoBind
-            : MatchLevel.reviewRequired,
+        level: bgmEval.tier == MatchTier.high ? MatchLevel.autoBind : MatchLevel.reviewRequired,
         topCandidates: const [],
         bestBangumi: bgmEval.best,
         topBangumiCandidates: bgmEval.topCandidates,
-        primaryReason: bgmEval.tier == MatchTier.high
-            ? 'bangumi_only_high'
-            : 'bangumi_only_review',
-        reviewReason: bgmEval.tier == MatchTier.high
-            ? null
-            : '仅命中 Bangumi 候选条目，请核对或补充 TMDB 绑定',
+        primaryReason: bgmEval.tier == MatchTier.high ? 'bangumi_only_high' : 'bangumi_only_review',
+        reviewReason: bgmEval.tier == MatchTier.high ? null : '仅命中 Bangumi 候选条目，请核对或补充 TMDB 绑定',
       );
     }
     return MatchDecision(
@@ -85,18 +55,12 @@ MatchDecision evaluateMatch(
       bestBangumi: bgmEval.best,
       topBangumiCandidates: bgmEval.topCandidates,
       primaryReason: 'no_candidates',
-      reviewReason: inv.shape == WorkShape.anthology
-          ? '检测到混合多作品目录，需手动拆分或绑定'
-          : '未搜索到匹配词条',
+      reviewReason: inv.shape == WorkShape.anthology ? '检测到混合多作品目录，需手动拆分或绑定' : '未搜索到匹配词条',
     );
   }
 
-  final byKey = <String, TmdbWorkDetail>{
-    for (final c in candidates) '${c.mediaType.name}:${c.tmdbId}': c,
-  };
-  final matchCandidates = [
-    for (final c in candidates) MatchCandidate.fromTmdb(c),
-  ];
+  final byKey = <String, TmdbWorkDetail>{for (final c in candidates) '${c.mediaType.name}:${c.tmdbId}': c};
+  final matchCandidates = [for (final c in candidates) MatchCandidate.fromTmdb(c)];
   // Bangumi 高置信条目经离线映射表命中的 TMDB 目标（仅限已在候选池中的），作为跨源加权与保守季参考依据。
   // 零评分人数条目仅在具备动画分类与封面且候选池无同类型同年份已评分竞争正主时允许参与（如冷门独立 OAD）。
   bool mappedCandidateEligible(TmdbWorkDetail d) {
@@ -109,9 +73,7 @@ MatchDecision evaluateMatch(
           other.mediaType == d.mediaType &&
           (other.voteCount ?? 0) > 0 &&
           other.genreIds.contains(16) &&
-          (d.year == null ||
-              other.year == null ||
-              (d.year! - other.year!).abs() <= 1),
+          (d.year == null || other.year == null || (d.year! - other.year!).abs() <= 1),
     );
     return !hasRatedPeer;
   }
@@ -121,17 +83,11 @@ MatchDecision evaluateMatch(
       if (mappedCandidateEligible(e.value)) e.key,
   };
   var mappedTargets = bgmEval.tier == MatchTier.high
-      ? bangumiMappedTmdbTargets(
-          bgmEval.best?.subject,
-          eligibleMappedKeys,
-          mappingIndex: mappingIndex,
-        )
+      ? bangumiMappedTmdbTargets(bgmEval.best?.subject, eligibleMappedKeys, mappingIndex: mappingIndex)
       : const <BangumiTmdbTarget>[];
   // 中置信 Bangumi 特别篇/OVA/独立剧场版条目（含 1~2 集电视特别篇或单文件独立剧场版）
   // 若经离线映射精确指向候选池内已有母剧的 Season 0 动画条目或独立动画电影，则借该映射补齐跨源锚定，避免漏绑待复核。
-  if (mappedTargets.isEmpty &&
-      bgmEval.tier == MatchTier.medium &&
-      bgmEval.best != null) {
+  if (mappedTargets.isEmpty && bgmEval.tier == MatchTier.medium && bgmEval.best != null) {
     final bgmScored = bgmEval.best!;
     final bgmTitlePts = bgmScored.reasons
         .where((r) => r.endsWith(' title'))
@@ -150,16 +106,12 @@ MatchDecision evaluateMatch(
             DirectoryAnalyzer.isOva(inv) ||
             bgmPlatform == 'OVA' ||
             bgmPlatform == 'OAD' ||
-            (inv.shape == WorkShape.feature &&
-                (isBgmMovie || (bgmEps > 0 && bgmEps <= 2))));
+            (inv.shape == WorkShape.feature && (isBgmMovie || (bgmEps > 0 && bgmEps <= 2))));
     final isExactSpecialOrOna =
         bgmScored.score >= 45.0 &&
         bgmTitlePts >= 36.0 &&
         inv.parentFolderTmdbId == null &&
-        (bgmPlatform == 'WEB' ||
-            bgmPlatform == 'OVA' ||
-            bgmPlatform == 'OAD' ||
-            bgmPlatform == 'ONA') &&
+        (bgmPlatform == 'WEB' || bgmPlatform == 'OVA' || bgmPlatform == 'OAD' || bgmPlatform == 'ONA') &&
         inv.shape == WorkShape.series &&
         inv.episodeCount > 0 &&
         inv.episodeCount <= 12 &&
@@ -174,54 +126,33 @@ MatchDecision evaluateMatch(
     final seqMatch = _reHot28.firstMatch(inv.title);
     final localSeqDigit = seqMatch?.group(1);
     final isSequelCorroboratedTv =
-        localSeqDigit != null &&
-        bgmSubj.displayTitle.contains(localSeqDigit) &&
-        inv.shape == WorkShape.series;
-    if (isSpecialLocalOrBgm ||
-        isExactSpecialOrOna ||
-        isMultiPartMovie ||
-        isSequelCorroboratedTv) {
-      mappedTargets =
-          bangumiMappedTmdbTargets(
-                bgmSubj,
-                eligibleMappedKeys,
-                mappingIndex: mappingIndex,
-              )
-              .where((t) {
-                final detail = byKey[t.key];
-                if (detail == null || !detail.genreIds.contains(16)) {
-                  return false;
-                }
-                if ((isSpecialLocalOrBgm || isExactSpecialOrOna) &&
-                    t.type == TmdbMediaType.tv &&
-                    t.season == 0) {
-                  if (isExactSpecialOrOna &&
-                      !detail.seasons.any(
-                        (s) =>
-                            s.seasonNumber == 0 &&
-                            s.episodeCount >= inv.episodeCount,
-                      )) {
-                    return false;
-                  }
-                  return true;
-                }
-                if ((isSpecialLocalOrBgm || isMultiPartMovie) &&
-                    t.type == TmdbMediaType.movie &&
-                    (isMultiPartMovie ||
-                        (inv.shape == WorkShape.feature &&
-                            (isBgmMovie ||
-                                bgmPlatform == 'OVA' ||
-                                bgmPlatform == 'OAD')))) {
-                  return true;
-                }
-                if (isSequelCorroboratedTv &&
-                    t.type == TmdbMediaType.tv &&
-                    detail.title.contains(localSeqDigit)) {
-                  return true;
-                }
+        localSeqDigit != null && bgmSubj.displayTitle.contains(localSeqDigit) && inv.shape == WorkShape.series;
+    if (isSpecialLocalOrBgm || isExactSpecialOrOna || isMultiPartMovie || isSequelCorroboratedTv) {
+      mappedTargets = bangumiMappedTmdbTargets(bgmSubj, eligibleMappedKeys, mappingIndex: mappingIndex)
+          .where((t) {
+            final detail = byKey[t.key];
+            if (detail == null || !detail.genreIds.contains(16)) {
+              return false;
+            }
+            if ((isSpecialLocalOrBgm || isExactSpecialOrOna) && t.type == TmdbMediaType.tv && t.season == 0) {
+              if (isExactSpecialOrOna &&
+                  !detail.seasons.any((s) => s.seasonNumber == 0 && s.episodeCount >= inv.episodeCount)) {
                 return false;
-              })
-              .toList(growable: false);
+              }
+              return true;
+            }
+            if ((isSpecialLocalOrBgm || isMultiPartMovie) &&
+                t.type == TmdbMediaType.movie &&
+                (isMultiPartMovie ||
+                    (inv.shape == WorkShape.feature && (isBgmMovie || bgmPlatform == 'OVA' || bgmPlatform == 'OAD')))) {
+              return true;
+            }
+            if (isSequelCorroboratedTv && t.type == TmdbMediaType.tv && detail.title.contains(localSeqDigit)) {
+              return true;
+            }
+            return false;
+          })
+          .toList(growable: false);
     }
   }
   // 强跨源唯一动画候选互证：当 TMDB 候选池仅含 1 个动画 TV 候选、本地多集片名（>= 2 词）
@@ -232,17 +163,10 @@ MatchDecision evaluateMatch(
       inv.episodeCount >= 6 &&
       bgmEval.topCandidates.isNotEmpty) {
     final animTvs = byKey.values
-        .where(
-          (d) =>
-              d.mediaType == TmdbMediaType.tv &&
-              d.genreIds.contains(16) &&
-              (d.voteCount ?? 1) > 0,
-        )
+        .where((d) => d.mediaType == TmdbMediaType.tv && d.genreIds.contains(16) && (d.voteCount ?? 1) > 0)
         .toList(growable: false);
     final bgmTop = bgmEval.topCandidates.first;
-    final bgmSecondScore = bgmEval.topCandidates.length >= 2
-        ? bgmEval.topCandidates[1].score
-        : 0.0;
+    final bgmSecondScore = bgmEval.topCandidates.length >= 2 ? bgmEval.topCandidates[1].score : 0.0;
     if (animTvs.length == 1 &&
         bgmTop.score >= 34.0 &&
         bgmTop.score - bgmSecondScore >= 20.0 &&
@@ -253,52 +177,35 @@ MatchDecision evaluateMatch(
           .map((s) => s.toLowerCase().replaceAll(_reHot29, ' ').trim())
           .where((s) => s.length >= 6 && s.split(' ').length >= 2)
           .toList(growable: false);
-      final candNormSpaced =
-          <String>[
-                soleTv.title,
-                if (soleTv.originalTitle != null) soleTv.originalTitle!,
-                ...soleTv.aliases,
-              ]
-              .map((s) => s.toLowerCase().replaceAll(_reHot29, ' ').trim())
-              .where((s) => s.isNotEmpty)
-              .toList(growable: false);
+      final candNormSpaced = <String>[
+        soleTv.title,
+        if (soleTv.originalTitle != null) soleTv.originalTitle!,
+        ...soleTv.aliases,
+      ].map((s) => s.toLowerCase().replaceAll(_reHot29, ' ').trim()).where((s) => s.isNotEmpty).toList(growable: false);
       final isWordPrefix = localPrefixSeeds.any(
         (lp) => candNormSpaced.any(
           (cn) =>
               cn == lp ||
               cn.startsWith('$lp ') ||
-              (cn.length >= 10 &&
-                  cn.split(' ').length >= 2 &&
-                  lp.endsWith(' $cn')),
+              (cn.length >= 10 && cn.split(' ').length >= 2 && lp.endsWith(' $cn')),
         ),
       );
       if (isWordPrefix) {
-        final corroborated =
-            bangumiMappedTmdbTargets(
-                  bgmTop.subject,
-                  eligibleMappedKeys,
-                  mappingIndex: mappingIndex,
-                )
-                .where((t) {
-                  if (t.key != soleKey || t.season == null || t.season! <= 0) {
-                    return false;
-                  }
-                  return soleTv.seasons.any(
-                    (s) =>
-                        s.seasonNumber == t.season &&
-                        s.episodeCount == inv.episodeCount,
-                  );
-                })
-                .toList(growable: false);
+        final corroborated = bangumiMappedTmdbTargets(bgmTop.subject, eligibleMappedKeys, mappingIndex: mappingIndex)
+            .where((t) {
+              if (t.key != soleKey || t.season == null || t.season! <= 0) {
+                return false;
+              }
+              return soleTv.seasons.any((s) => s.seasonNumber == t.season && s.episodeCount == inv.episodeCount);
+            })
+            .toList(growable: false);
         if (corroborated.isNotEmpty) {
           mappedTargets = corroborated;
         }
       }
     }
   }
-  final mappedKeys = {
-    for (final t in mappedTargets) t.key,
-  }.toList(growable: false);
+  final mappedKeys = {for (final t in mappedTargets) t.key}.toList(growable: false);
   final isMultiSeasonBundle = DirectoryAnalyzer.isMultiSeasonTitle(inv.title);
   var primaryMapped = mappedTargets.firstOrNull;
   // 当本地目录或 Bangumi 明确指向剧场版、且候选池已有同名独立 Movie 条目时，
@@ -306,18 +213,12 @@ MatchDecision evaluateMatch(
   // 若 Bangumi 明确为非剧场版（TV/OVA/OAD/WEB/ONA）且目录/文件名均无电影标记，
   // 则不把单文件弱猜测 `isMovieHint` 当作剧场版。
   final expectsMovie = expectsStandaloneMovie(folder, bgmEval.best?.subject);
-  if (expectsMovie &&
-      primaryMapped != null &&
-      primaryMapped.type == TmdbMediaType.tv) {
+  if (expectsMovie && primaryMapped != null && primaryMapped.type == TmdbMediaType.tv) {
     final hasMatchingStandaloneMovie = byKey.values.any((c) {
       if (c.mediaType != TmdbMediaType.movie || (c.voteCount ?? 1) == 0) {
         return false;
       }
-      final movieNames = [
-        c.title,
-        if (c.originalTitle != null) c.originalTitle!,
-        ...c.aliases,
-      ];
+      final movieNames = [c.title, if (c.originalTitle != null) c.originalTitle!, ...c.aliases];
       final localRef = [
         inv.title,
         if (bgmEval.best != null) bgmEval.best!.subject.displayTitle,
@@ -328,8 +229,7 @@ MatchDecision evaluateMatch(
         if (mNorm.length < 4) return false;
         return localRef.any((lr) {
           final lNorm = WorkMatcher.canonTitleKey(lr);
-          return lNorm.length >= 4 &&
-              WorkMatcher.similarity(lNorm, mNorm) >= 0.80;
+          return lNorm.length >= 4 && WorkMatcher.similarity(lNorm, mNorm) >= 0.80;
         });
       });
     });
@@ -343,9 +243,7 @@ MatchDecision evaluateMatch(
     inv,
     matchCandidates,
     bangumi: bgmEval.rawResult,
-    mappedTarget: primaryMapped == null
-        ? null
-        : (key: primaryMapped.key, season: mappedSeasonHint),
+    mappedTarget: primaryMapped == null ? null : (key: primaryMapped.key, season: mappedSeasonHint),
     ignoreTmdbMarker: folder.ignoreExplicitTmdb,
   );
 
@@ -379,11 +277,7 @@ MatchDecision evaluateMatch(
   if (result.candidate != null) {
     bestTmdb =
         scoredList
-            .where(
-              (e) =>
-                  e.detail.tmdbId == result.candidate!.id &&
-                  e.detail.mediaType.name == result.candidate!.type,
-            )
+            .where((e) => e.detail.tmdbId == result.candidate!.id && e.detail.mediaType.name == result.candidate!.type)
             .firstOrNull ??
         top5.first;
   }
@@ -394,21 +288,13 @@ MatchDecision evaluateMatch(
 
   // 防跨库误拼：校验年份、动画分类 (genre 16) 与基础标题一致性，杜绝不相关条目嫁接污染。
   if (effectiveBestTmdb != null && effectiveBestBgm != null) {
-    final compatible = _providersCompatible(
-      effectiveBestTmdb.detail,
-      matchedSeason,
-      effectiveBestBgm.subject,
-    );
-    final nonAnimTmdb =
-        effectiveBestTmdb.detail.genreIds.isNotEmpty &&
-        !effectiveBestTmdb.detail.genreIds.contains(16);
+    final compatible = _providersCompatible(effectiveBestTmdb.detail, matchedSeason, effectiveBestBgm.subject);
+    final nonAnimTmdb = effectiveBestTmdb.detail.genreIds.isNotEmpty && !effectiveBestTmdb.detail.genreIds.contains(16);
     if (!compatible && (bgmEval.tier == MatchTier.high || nonAnimTmdb)) {
       effectiveBestTmdb = null;
       tmdbTier = MatchTier.none;
       matchedSeason = null;
-    } else if (tmdbTier == MatchTier.high &&
-        bgmEval.tier == MatchTier.medium &&
-        !compatible) {
+    } else if (tmdbTier == MatchTier.high && bgmEval.tier == MatchTier.medium && !compatible) {
       effectiveBestBgm = null;
     }
   }
@@ -421,12 +307,7 @@ MatchDecision evaluateMatch(
   if (effectiveBestBgm != null && bgmEval.tier == MatchTier.high) {
     final bgmSubject = effectiveBestBgm.subject;
     final current = effectiveBestTmdb;
-    final anchored = _bangumiAnchoredTmdb(
-      scoredList,
-      bgmSubject,
-      mappedKeys,
-      inv: inv,
-    );
+    final anchored = _bangumiAnchoredTmdb(scoredList, bgmSubject, mappedKeys, inv: inv);
     final anchoredIsOrphanMovieVsParentTv =
         anchored != null &&
         current != null &&
@@ -486,18 +367,11 @@ MatchDecision evaluateMatch(
       !isMultiSeasonBundle &&
       effectiveBestTmdb.detail.mediaType == TmdbMediaType.tv) {
     final winnerKey = _detailKey(effectiveBestTmdb.detail);
-    final targetSeason = mappedTargets
-        .where((t) => t.key == winnerKey && t.season != null)
-        .firstOrNull
-        ?.season;
+    final targetSeason = mappedTargets.where((t) => t.key == winnerKey && t.season != null).firstOrNull?.season;
     if (targetSeason != null) {
-      final seasonInfo = effectiveBestTmdb.detail.seasons
-          .where((s) => s.seasonNumber == targetSeason)
-          .firstOrNull;
+      final seasonInfo = effectiveBestTmdb.detail.seasons.where((s) => s.seasonNumber == targetSeason).firstOrNull;
       if (seasonInfo != null &&
-          (inv.episodeCount == 0 ||
-              seasonInfo.episodeCount == 0 ||
-              inv.episodeCount <= seasonInfo.episodeCount + 2)) {
+          (inv.episodeCount == 0 || seasonInfo.episodeCount == 0 || inv.episodeCount <= seasonInfo.episodeCount + 2)) {
         matchedSeason = targetSeason;
       }
     }
@@ -514,21 +388,12 @@ MatchDecision evaluateMatch(
     final bgmSubj = effectiveBestBgm.subject;
     final bgmPlat = (bgmSubj.platform?.trim() ?? '').toUpperCase();
     final bgmEps = bgmSubj.totalEpisodes ?? 0;
-    final isExplicitOvaBgm =
-        bgmPlat == 'OVA' || bgmPlat == 'OAD' || bgmSubj.isSpecialFormat;
+    final isExplicitOvaBgm = bgmPlat == 'OVA' || bgmPlat == 'OAD' || bgmSubj.isSpecialFormat;
     final isShortOvaBgm =
         isExplicitOvaBgm ||
-        (matchedSeason == null &&
-            inv.episodeCount > 0 &&
-            inv.episodeCount <= 4 &&
-            bgmEps > 0 &&
-            bgmEps <= 4);
-    final s0 = effectiveBestTmdb.detail.seasons
-        .where((s) => s.seasonNumber == 0)
-        .firstOrNull;
-    final s1 = effectiveBestTmdb.detail.seasons
-        .where((s) => s.seasonNumber == 1)
-        .firstOrNull;
+        (matchedSeason == null && inv.episodeCount > 0 && inv.episodeCount <= 4 && bgmEps > 0 && bgmEps <= 4);
+    final s0 = effectiveBestTmdb.detail.seasons.where((s) => s.seasonNumber == 0).firstOrNull;
+    final s1 = effectiveBestTmdb.detail.seasons.where((s) => s.seasonNumber == 1).firstOrNull;
     if (isShortOvaBgm &&
         s0 != null &&
         s0.episodeCount >= inv.episodeCount &&
@@ -564,16 +429,10 @@ MatchDecision evaluateMatch(
       bgmTop != null &&
       bgmTop.score >= _crossConfirmBangumiScore &&
       _hasStrongTitleAndYear(effectiveBestTmdb.reasons) &&
-      _providersCompatible(
-        effectiveBestTmdb.detail,
-        matchedSeason,
-        bgmTop.subject,
-      );
+      _providersCompatible(effectiveBestTmdb.detail, matchedSeason, bgmTop.subject);
 
   final high =
-      tmdbTier == MatchTier.high ||
-      crossConfirmed ||
-      (effectiveBestBgm != null && bgmEval.tier == MatchTier.high);
+      tmdbTier == MatchTier.high || crossConfirmed || (effectiveBestBgm != null && bgmEval.tier == MatchTier.high);
 
   if (tmdbTier == MatchTier.none && effectiveBestBgm == null) {
     return MatchDecision(
@@ -584,9 +443,7 @@ MatchDecision evaluateMatch(
       topBangumiCandidates: bgmEval.topCandidates,
       matchedSeason: matchedSeason,
       primaryReason: 'no_match',
-      reviewReason: inv.shape == WorkShape.anthology
-          ? '检测到多作品混合目录，请手动绑定'
-          : '未匹配到可靠词条，请手动指定',
+      reviewReason: inv.shape == WorkShape.anthology ? '检测到多作品混合目录，请手动绑定' : '未匹配到可靠词条，请手动指定',
     );
   }
 
@@ -613,10 +470,7 @@ MatchDecision evaluateMatch(
     topBangumiCandidates: bgmEval.topCandidates,
     matchedSeason: matchedSeason,
     primaryReason: primary,
-    reviewReason: _buildChineseReviewSummary(
-      primaryCode: primary,
-      reasons: (effectiveBestTmdb ?? top5.first).reasons,
-    ),
+    reviewReason: _buildChineseReviewSummary(primaryCode: primary, reasons: (effectiveBestTmdb ?? top5.first).reasons),
   );
 }
 
@@ -629,17 +483,9 @@ double scoreSearchHitPreview(GroupedWorkFolder folder, TmdbSearchResult hit) {
     type: hit.mediaType.name,
     title: hit.title,
     year: hit.year,
-    aliases: [
-      if (hit.originalTitle != null && hit.originalTitle!.trim().isNotEmpty)
-        hit.originalTitle!.trim(),
-    ],
+    aliases: [if (hit.originalTitle != null && hit.originalTitle!.trim().isNotEmpty) hit.originalTitle!.trim()],
   );
-  return WorkMatcher.tmdb(
-        inv,
-        [cand],
-        ignoreTmdbMarker: folder.ignoreExplicitTmdb,
-      ).ranking.firstOrNull?.score ??
-      0;
+  return WorkMatcher.tmdb(inv, [cand], ignoreTmdbMarker: folder.ignoreExplicitTmdb).ranking.firstOrNull?.score ?? 0;
 }
 
 /// 显式 `{tmdb-N}` 未标注类型而剧集与电影两侧同号条目都存在时（两类 ID 空间相互重叠），
@@ -655,11 +501,7 @@ TmdbWorkDetail chooseExplicitTypeCandidate(
   ], ignoreTmdbMarker: true).ranking;
   double scoreOf(TmdbWorkDetail detail) =>
       ranking
-          .where(
-            (r) =>
-                r.candidate.id == detail.tmdbId &&
-                r.candidate.type == detail.mediaType.name,
-          )
+          .where((r) => r.candidate.id == detail.tmdbId && r.candidate.type == detail.mediaType.name)
           .firstOrNull
           ?.score
           .toDouble() ??
@@ -682,9 +524,7 @@ List<String> _normalizeReasonsToCodes(List<String> rawReasons) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) continue;
     final scoredMatch = scoredPrefixRe.firstMatch(trimmed);
-    final points = scoredMatch == null
-        ? null
-        : int.tryParse(scoredMatch.group(1)!);
+    final points = scoredMatch == null ? null : int.tryParse(scoredMatch.group(1)!);
     final label = (scoredMatch?.group(2) ?? trimmed).trim();
 
     if (label == 'marker') {
@@ -731,8 +571,7 @@ List<String> _normalizeReasonsToCodes(List<String> rawReasons) {
       add('year_near');
     } else if (label == 'year mismatch') {
       add('year_mismatch');
-    } else if (label == 'remaster -> original year' ||
-        label == 'remaster match') {
+    } else if (label == 'remaster -> original year' || label == 'remaster match') {
       add('remaster_match');
     } else if (label == 'franchise special year') {
       add('season_year_match');
@@ -742,18 +581,13 @@ List<String> _normalizeReasonsToCodes(List<String> rawReasons) {
       add('season_episode_match');
     } else if (label == 'cumulative offset') {
       add('cumulative_offset_match');
-    } else if (label == 'incomplete season vs offset' ||
-        label == 'insufficient seasons vs offset') {
+    } else if (label == 'incomplete season vs offset' || label == 'insufficient seasons vs offset') {
       add('incomplete_season_offset');
-    } else if (label == 'special season' ||
-        label == 'mapped special season' ||
-        label == 'special/short season') {
+    } else if (label == 'special season' || label == 'mapped special season' || label == 'special/short season') {
       add('special_season_match');
     } else if (label == 'series') {
       add('series_structure_match');
-    } else if (label == 'movie vs tv' ||
-        label == 'feature vs tv' ||
-        label == 'series vs movie') {
+    } else if (label == 'movie vs tv' || label == 'feature vs tv' || label == 'series vs movie') {
       add('media_type_conflict');
     } else if (label == 'anthology') {
       add('anthology_conflict');
@@ -761,9 +595,7 @@ List<String> _normalizeReasonsToCodes(List<String> rawReasons) {
       add('short_ova_vs_long_tv');
     } else if (label == 'ex special missing ex/s0') {
       add('ex_missing_special_slot');
-    } else if (label == 'feature' ||
-        label == 'folder says movie' ||
-        label == 'file says movie') {
+    } else if (label == 'feature' || label == 'folder says movie' || label == 'file says movie') {
       add('media_type_match');
     } else if (label == 'stub entry') {
       add('stub_entry');
@@ -793,10 +625,7 @@ String _derivePrimaryReviewCode(List<ScoredTmdbCandidate> top5) {
   return 'low_confidence';
 }
 
-String _buildChineseReviewSummary({
-  required String primaryCode,
-  required List<String> reasons,
-}) {
+String _buildChineseReviewSummary({required String primaryCode, required List<String> reasons}) {
   if (primaryCode == 'close_candidates') {
     return '存在多个高分相近候选，请确认准确条目';
   }
@@ -818,37 +647,24 @@ String _buildChineseReviewSummary({
   return '标题相似度置信度不足，请从候选中选择准确作品';
 }
 
-bool _providersCompatible(
-  TmdbWorkDetail tmdb,
-  int? resolvedSeason,
-  BangumiSubjectCandidate bgm,
-) {
+bool _providersCompatible(TmdbWorkDetail tmdb, int? resolvedSeason, BangumiSubjectCandidate bgm) {
   if (tmdb.genreIds.isNotEmpty && !tmdb.genreIds.contains(16)) {
     return false;
   }
   final ty = resolvedSeason != null
-      ? _parseYear(
-              tmdb.seasons
-                  .where((s) => s.seasonNumber == resolvedSeason)
-                  .firstOrNull
-                  ?.airDate,
-            ) ??
-            tmdb.year
+      ? _parseYear(tmdb.seasons.where((s) => s.seasonNumber == resolvedSeason).firstOrNull?.airDate) ?? tmdb.year
       : tmdb.year;
   final by = bgm.year;
   final yearsMatch =
       ty == null ||
       by == null ||
       (ty - by).abs() <= 2 ||
-      (tmdb.mediaType == TmdbMediaType.tv &&
-          tmdb.year != null &&
-          tmdb.year! <= by + 1);
+      (tmdb.mediaType == TmdbMediaType.tv && tmdb.year != null && tmdb.year! <= by + 1);
   if (!yearsMatch) return false;
 
   final tmdbNorms = <String>{
     DirectoryAnalyzer.normalize(tmdb.title),
-    if (tmdb.originalTitle != null)
-      DirectoryAnalyzer.normalize(tmdb.originalTitle!),
+    if (tmdb.originalTitle != null) DirectoryAnalyzer.normalize(tmdb.originalTitle!),
     for (final a in tmdb.aliases) DirectoryAnalyzer.normalize(a),
   }..removeWhere((e) => e.isEmpty);
   final bgmNorms = <String>{
@@ -909,30 +725,22 @@ ScoredTmdbCandidate? _bangumiAnchoredTmdb(
   final anchored = [
     for (final c in scored)
       if (c.score >= 30 &&
-          !(disallowSingleMovieAnchor &&
-              c.detail.mediaType == TmdbMediaType.movie) &&
+          !(disallowSingleMovieAnchor && c.detail.mediaType == TmdbMediaType.movie) &&
           !c.reasons.contains('stub_entry') &&
           yearOk(c.detail) &&
           genreSafeForAnchor(c.detail) &&
-          (mappedKeys.contains(_detailKey(c.detail)) ||
-              _tmdbNamesMatchBangumi(c.detail, bgm)))
+          (mappedKeys.contains(_detailKey(c.detail)) || _tmdbNamesMatchBangumi(c.detail, bgm)))
         c,
   ];
   if (anchored.isEmpty) return null;
   if (anchored.length == 1) return anchored.first;
   if (anchored[0].score - anchored[1].score >= 5) return anchored[0];
   // 多个锚定候选分差过小时，以 Wikidata 映射唯一指向的条目定夺（如母剧与续作专属条目同名）。
-  final close = anchored
-      .where((c) => anchored[0].score - c.score < 5)
-      .toList(growable: false);
-  final mapped = close
-      .where((c) => mappedKeys.contains(_detailKey(c.detail)))
-      .toList(growable: false);
+  final close = anchored.where((c) => anchored[0].score - c.score < 5).toList(growable: false);
+  final mapped = close.where((c) => mappedKeys.contains(_detailKey(c.detail))).toList(growable: false);
   if (mapped.length == 1) return mapped.single;
   // 其余均为零评分人数的新建重复条目时，取唯一有评分人数的正主条目。
-  final rated = close
-      .where((c) => (c.detail.voteCount ?? 1) > 0)
-      .toList(growable: false);
+  final rated = close.where((c) => (c.detail.voteCount ?? 1) > 0).toList(growable: false);
   return rated.length == 1 ? rated.single : null;
 }
 
@@ -953,14 +761,11 @@ ScoredTmdbCandidate? _bangumiParentSeriesTmdb(
   DirectoryInventory inv,
 ) {
   final bgmYear = bgm.year;
-  if (scored.isEmpty ||
-      bgmYear == null ||
-      (bgm.platform?.trim() ?? '') == '剧场版') {
+  if (scored.isEmpty || bgmYear == null || (bgm.platform?.trim() ?? '') == '剧场版') {
     return null;
   }
   final bgmNorms = [
-    for (final raw in [bgm.nameCn, bgm.name, ...bgm.aliases])
-      DirectoryAnalyzer.normalize(raw),
+    for (final raw in [bgm.nameCn, bgm.name, ...bgm.aliases]) DirectoryAnalyzer.normalize(raw),
   ];
   final multiEpisode = inv.shape == WorkShape.series && inv.episodeCount >= 2;
 
@@ -968,14 +773,12 @@ ScoredTmdbCandidate? _bangumiParentSeriesTmdb(
   bool isParentOf(TmdbWorkDetail d) {
     final tmdbNorms = <String>{
       DirectoryAnalyzer.normalize(d.title),
-      if (d.originalTitle != null)
-        DirectoryAnalyzer.normalize(d.originalTitle!),
+      if (d.originalTitle != null) DirectoryAnalyzer.normalize(d.originalTitle!),
     }..removeWhere((e) => e.length < 2);
     for (final n in bgmNorms) {
       for (final t in tmdbNorms) {
         if (n.length <= t.length || !n.startsWith(t)) continue;
-        if (multiEpisode ||
-            _seasonOrPartSuffix.hasMatch(n.substring(t.length))) {
+        if (multiEpisode || _seasonOrPartSuffix.hasMatch(n.substring(t.length))) {
           return true;
         }
       }
@@ -995,9 +798,7 @@ ScoredTmdbCandidate? _bangumiParentSeriesTmdb(
   ];
   if (parents.isEmpty) return null;
   parents.sort((a, b) {
-    final byVotes = (b.detail.voteCount ?? 0).compareTo(
-      a.detail.voteCount ?? 0,
-    );
+    final byVotes = (b.detail.voteCount ?? 0).compareTo(a.detail.voteCount ?? 0);
     return byVotes != 0 ? byVotes : b.score.compareTo(a.score);
   });
   return parents.first;
@@ -1008,10 +809,7 @@ ScoredTmdbCandidate? _bangumiParentSeriesTmdb(
 /// 仅凭单文件形态推演出的 `folder.isMovieHint` 属于弱猜测：若 Bangumi 明确标注为
 /// `TV`/`OVA`/`OAD`/`WEB`/`ONA` 等非剧场版形态、且目录与文件名均无显式剧场版标记，
 /// 则不应将其视作剧场版去反压母剧 `Season 0` 映射。
-bool expectsStandaloneMovie(
-  GroupedWorkFolder folder,
-  BangumiSubjectCandidate? bgmSubject,
-) {
+bool expectsStandaloneMovie(GroupedWorkFolder folder, BangumiSubjectCandidate? bgmSubject) {
   final bgmPlatform = (bgmSubject?.platform?.trim() ?? '').toUpperCase();
   if (bgmPlatform == '剧场版' || bgmPlatform == 'MOVIE') {
     return true;
@@ -1022,8 +820,7 @@ bool expectsStandaloneMovie(
       (inv?.fileMovieMarker ?? false)) {
     return true;
   }
-  if (bgmSubject != null &&
-      const {'TV', 'OVA', 'OAD', 'WEB', 'ONA'}.contains(bgmPlatform)) {
+  if (bgmSubject != null && const {'TV', 'OVA', 'OAD', 'WEB', 'ONA'}.contains(bgmPlatform)) {
     return false;
   }
   return folder.isMovieHint;
@@ -1045,24 +842,21 @@ ScoredTmdbCandidate? _bangumiParentSpecialTvForOrphanMovie({
   if (!const {'TV', 'OVA', 'OAD', 'WEB', 'ONA'}.contains(bgmPlatform)) {
     return null;
   }
-  final currentHasBackdrop =
-      current.detail.backdropPath?.trim().isNotEmpty ?? false;
+  final currentHasBackdrop = current.detail.backdropPath?.trim().isNotEmpty ?? false;
   if (currentHasBackdrop) return null;
   final currentVotes = current.detail.voteCount ?? 0;
   if (currentVotes >= 20) return null;
 
   final bgmYear = bgm.year ?? folder.year;
   final bgmNorms = <String>[
-    for (final raw in [bgm.nameCn, bgm.name, ...bgm.aliases])
-      DirectoryAnalyzer.normalize(raw),
+    for (final raw in [bgm.nameCn, bgm.name, ...bgm.aliases]) DirectoryAnalyzer.normalize(raw),
   ].where((s) => s.length >= 4).toList(growable: false);
   if (bgmNorms.isEmpty) return null;
 
   bool isParentTvOf(TmdbWorkDetail d) {
     final tmdbNorms = <String>{
       DirectoryAnalyzer.normalize(d.title),
-      if (d.originalTitle != null)
-        DirectoryAnalyzer.normalize(d.originalTitle!),
+      if (d.originalTitle != null) DirectoryAnalyzer.normalize(d.originalTitle!),
     }..removeWhere((e) => e.length < 4);
     for (final bn in bgmNorms) {
       for (final tn in tmdbNorms) {
@@ -1080,18 +874,14 @@ ScoredTmdbCandidate? _bangumiParentSpecialTvForOrphanMovie({
           !c.reasons.contains('stub_entry') &&
           (c.detail.backdropPath?.trim().isNotEmpty ?? false) &&
           c.detail.seasons.any((s) => s.seasonNumber == 0) &&
-          (bgmYear == null ||
-              c.detail.year == null ||
-              c.detail.year! <= bgmYear + 1) &&
+          (bgmYear == null || c.detail.year == null || c.detail.year! <= bgmYear + 1) &&
           (c.detail.voteCount ?? 0) > currentVotes &&
           isParentTvOf(c.detail))
         c,
   ];
   if (parents.isEmpty) return null;
   parents.sort((a, b) {
-    final byVotes = (b.detail.voteCount ?? 0).compareTo(
-      a.detail.voteCount ?? 0,
-    );
+    final byVotes = (b.detail.voteCount ?? 0).compareTo(a.detail.voteCount ?? 0);
     return byVotes != 0 ? byVotes : b.score.compareTo(a.score);
   });
   return parents.first;
@@ -1113,8 +903,7 @@ const Set<String> _hardConflictReasonCodes = {
 
 /// TMDB 候选打分原因中标题高度一致、年份吻合且不含任何硬冲突。
 bool _hasStrongTitleAndYear(List<String> reasons) =>
-    (reasons.contains('exact_title') ||
-        reasons.contains('high_title_similarity')) &&
+    (reasons.contains('exact_title') || reasons.contains('high_title_similarity')) &&
     (reasons.contains('year_exact') || reasons.contains('year_near')) &&
     !reasons.any(_hardConflictReasonCodes.contains);
 
@@ -1130,19 +919,12 @@ List<BangumiTmdbTarget> bangumiMappedTmdbTargets(
   if (bgm == null) return const [];
   final preferMovie = (bgm.platform?.trim() ?? '') == '剧场版';
   final targets = [
-    for (final m in BangumiTmdbIndex.resolveTargets(
-      bgm.id,
-      index: mappingIndex,
-    ))
+    for (final m in BangumiTmdbIndex.resolveTargets(bgm.id, index: mappingIndex))
       if (availableKeys.contains(m.key)) m,
   ];
   targets.sort((a, b) {
     int typeRank(BangumiTmdbTarget t) =>
-        (preferMovie
-            ? t.type == TmdbMediaType.movie
-            : t.type == TmdbMediaType.tv)
-        ? 0
-        : 1;
+        (preferMovie ? t.type == TmdbMediaType.movie : t.type == TmdbMediaType.tv) ? 0 : 1;
     final byType = typeRank(a).compareTo(typeRank(b));
     if (byType != 0) return byType;
     final aHasSeason = a.season != null && a.season! > 0 ? 0 : 1;
@@ -1164,11 +946,7 @@ List<String> bangumiMappedTmdbKeys(
 }) {
   final seen = <String>{};
   return [
-    for (final t in bangumiMappedTmdbTargets(
-      bgm,
-      availableKeys,
-      mappingIndex: mappingIndex,
-    ))
+    for (final t in bangumiMappedTmdbTargets(bgm, availableKeys, mappingIndex: mappingIndex))
       if (seen.add(t.key)) t.key,
   ];
 }
@@ -1183,8 +961,7 @@ bool _tmdbNamesMatchBangumi(TmdbWorkDetail tmdb, BangumiSubjectCandidate bgm) {
   if (bgmNorms.isEmpty) return false;
   return <String>{
     DirectoryAnalyzer.normalize(tmdb.title),
-    if (tmdb.originalTitle != null)
-      DirectoryAnalyzer.normalize(tmdb.originalTitle!),
+    if (tmdb.originalTitle != null) DirectoryAnalyzer.normalize(tmdb.originalTitle!),
     for (final a in tmdb.aliases) DirectoryAnalyzer.normalize(a),
   }.any(bgmNorms.contains);
 }

@@ -61,9 +61,7 @@ class MpvSafePropertySetter {
   bool _handleResult(LibMpvClient client, String label, int rc) {
     if (rc >= 0) return true;
     final ignoredCompatibilityError =
-        rc == MpvError.optionNotFound ||
-        rc == MpvError.propertyNotFound ||
-        rc == MpvError.propertyUnavailable;
+        rc == MpvError.optionNotFound || rc == MpvError.propertyNotFound || rc == MpvError.propertyUnavailable;
     final desc = client.errorString(rc);
     PlaybackLogHelper.record(
       logStore,
@@ -86,8 +84,7 @@ class MpvQualityProfile {
   static const String defaultAndroidCjkSubFontFamily = 'Noto Sans CJK SC';
 
   /// WebDAV / HTTP 本地流网桥回环重连与头部加速探测参数（按端分档控制解复用内存占用）。
-  static const String remoteStreamLavfOptions =
-      'reconnect=1,reconnect_streamed=1,reconnect_delay_max=2';
+  static const String remoteStreamLavfOptions = 'reconnect=1,reconnect_streamed=1,reconnect_delay_max=2';
   static const String remoteVideoProbesize = '2097152';
   static const String remoteAudioProbesize = '1048576';
   static const String remoteVideoAnalyzeDuration = '1.5';
@@ -112,15 +109,11 @@ class MpvQualityProfile {
     required bool isRemoteStream,
     required bool isAndroid,
   }) {
-    final base = isAndroid
-        ? androidDefaultDemuxerReadaheadSecs
-        : defaultDemuxerReadaheadSecs;
+    final base = isAndroid ? androidDefaultDemuxerReadaheadSecs : defaultDemuxerReadaheadSecs;
     if (!isRemoteStream || playbackSpeed < highSpeedReadaheadThreshold) {
       return base;
     }
-    return isAndroid
-        ? androidHighSpeedDemuxerReadaheadSecs
-        : highSpeedDemuxerReadaheadSecs;
+    return isAndroid ? androidHighSpeedDemuxerReadaheadSecs : highSpeedDemuxerReadaheadSecs;
   }
 
   /// 按媒体类型、是否远程流与运行平台计算精准的解复用前向/回溯内存环形缓冲上限（MiB）。
@@ -132,51 +125,26 @@ class MpvQualityProfile {
   }) {
     if (isAudio) {
       if (isRemoteStream) {
-        return (
-          maxBytesMiB: remoteAudioDemuxerMaxBytesMiB,
-          backBytesMiB: remoteAudioDemuxerMaxBackBytesMiB,
-        );
+        return (maxBytesMiB: remoteAudioDemuxerMaxBytesMiB, backBytesMiB: remoteAudioDemuxerMaxBackBytesMiB);
       }
-      return (
-        maxBytesMiB: localAudioDemuxerMaxBytesMiB,
-        backBytesMiB: localAudioDemuxerMaxBackBytesMiB,
-      );
+      return (maxBytesMiB: localAudioDemuxerMaxBytesMiB, backBytesMiB: localAudioDemuxerMaxBackBytesMiB);
     }
     if (isRemoteStream) {
       if (isAndroid) {
-        final maxBytes =
-            config.demuxerMaxBytesMiB ==
-                PlaybackQualityConfig.defaultDemuxerMaxBytesMiB
+        final maxBytes = config.demuxerMaxBytesMiB == PlaybackQualityConfig.defaultDemuxerMaxBytesMiB
             ? remoteAndroidVideoDemuxerMaxBytesMiB
-            : config.demuxerMaxBytesMiB.clamp(
-                16,
-                remoteAndroidVideoDemuxerMaxBytesMiB,
-              );
-        final backBytes =
-            config.demuxerMaxBackBytesMiB ==
-                PlaybackQualityConfig.defaultDemuxerMaxBackBytesMiB
+            : config.demuxerMaxBytesMiB.clamp(16, remoteAndroidVideoDemuxerMaxBytesMiB);
+        final backBytes = config.demuxerMaxBackBytesMiB == PlaybackQualityConfig.defaultDemuxerMaxBackBytesMiB
             ? remoteAndroidVideoDemuxerMaxBackBytesMiB
-            : config.demuxerMaxBackBytesMiB.clamp(
-                4,
-                remoteAndroidVideoDemuxerMaxBackBytesMiB,
-              );
+            : config.demuxerMaxBackBytesMiB.clamp(4, remoteAndroidVideoDemuxerMaxBackBytesMiB);
         return (maxBytesMiB: maxBytes, backBytesMiB: backBytes);
       }
       return (
-        maxBytesMiB: math.max(
-          config.demuxerMaxBytesMiB,
-          remoteVideoDemuxerMaxBytesMiB,
-        ),
-        backBytesMiB: math.max(
-          config.demuxerMaxBackBytesMiB,
-          remoteVideoDemuxerMaxBackBytesMiB,
-        ),
+        maxBytesMiB: math.max(config.demuxerMaxBytesMiB, remoteVideoDemuxerMaxBytesMiB),
+        backBytesMiB: math.max(config.demuxerMaxBackBytesMiB, remoteVideoDemuxerMaxBackBytesMiB),
       );
     }
-    return (
-      maxBytesMiB: config.demuxerMaxBytesMiB,
-      backBytesMiB: config.demuxerMaxBackBytesMiB,
-    );
+    return (maxBytesMiB: config.demuxerMaxBytesMiB, backBytesMiB: config.demuxerMaxBackBytesMiB);
   }
 
   /// 判定视频传输特性或信号峰值是否属于真 HDR 片源（PQ / HLG / 信号峰值 > 1.05）。
@@ -193,13 +161,9 @@ class MpvQualityProfile {
   }
 
   /// 解析当前画质档位与片源动态范围是否启用动态 HDR 峰值计算（SDR 与省电/纯软解档关闭以省去逐帧 Compute Shader）。
-  static bool shouldEnableHdrComputePeak(
-    VideoQualityPreset preset, {
-    bool isHdrSource = true,
-  }) {
+  static bool shouldEnableHdrComputePeak(VideoQualityPreset preset, {bool isHdrSource = true}) {
     if (!isHdrSource) return false;
-    return preset == VideoQualityPreset.highFidelity ||
-        preset == VideoQualityPreset.standard;
+    return preset == VideoQualityPreset.highFidelity || preset == VideoQualityPreset.standard;
   }
 
   /// 解析当前平台与预设对应的最优硬件解码策略。
@@ -209,8 +173,7 @@ class MpvQualityProfile {
     required bool isAndroid,
     MpvPlatformProfileDelegate? desktopDelegate,
   }) {
-    if (!config.hardwareDecode ||
-        config.preset == VideoQualityPreset.softwareFallback) {
+    if (!config.hardwareDecode || config.preset == VideoQualityPreset.softwareFallback) {
       return 'no';
     }
     if (isWindows && desktopDelegate != null) {
@@ -227,10 +190,7 @@ class MpvQualityProfile {
   ///
   /// 桌面端内置动态库支持高精度重采样后端；移动端未编入对应组件，必须回退为
   /// 原生高精度重采样参数，防止不同采样率与多声道混缩时静音失败。
-  static String resolveAudioResamplerOptions({
-    required PlaybackQualityConfig config,
-    required bool isWindows,
-  }) {
+  static String resolveAudioResamplerOptions({required PlaybackQualityConfig config, required bool isWindows}) {
     if (isWindows) {
       return 'resampler=soxr,precision=${config.audioResamplerPrecision}';
     }
@@ -238,32 +198,17 @@ class MpvQualityProfile {
   }
 
   /// 解析当前画质预设对应的上下采样滤波器三元组（全面兼容 `vo=gpu-next` / `libplacebo`）。
-  static ({String scale, String cscale, String dscale}) resolveScalers(
-    VideoQualityPreset preset,
-  ) {
+  static ({String scale, String cscale, String dscale}) resolveScalers(VideoQualityPreset preset) {
     return switch (preset) {
-      VideoQualityPreset.highFidelity => (
-        scale: 'ewa_lanczossharp',
-        cscale: 'ewa_lanczos',
-        dscale: 'mitchell',
-      ),
-      VideoQualityPreset.standard => (
-        scale: 'spline36',
-        cscale: 'spline36',
-        dscale: 'mitchell',
-      ),
-      VideoQualityPreset.lightweight || VideoQualityPreset.softwareFallback => (
-        scale: 'bilinear',
-        cscale: 'bilinear',
-        dscale: 'bilinear',
-      ),
+      VideoQualityPreset.highFidelity => (scale: 'ewa_lanczossharp', cscale: 'ewa_lanczos', dscale: 'mitchell'),
+      VideoQualityPreset.standard => (scale: 'spline36', cscale: 'spline36', dscale: 'mitchell'),
+      VideoQualityPreset.lightweight ||
+      VideoQualityPreset.softwareFallback => (scale: 'bilinear', cscale: 'bilinear', dscale: 'bilinear'),
     };
   }
 
   /// 异步过滤磁盘上真实存在的 GLSL / HOOK 着色器路径（避免在主线程执行同步磁盘检测）。
-  static Future<List<String>> filterExistingShaderPaths(
-    List<String> shaderPaths,
-  ) async {
+  static Future<List<String>> filterExistingShaderPaths(List<String> shaderPaths) async {
     final valid = <String>[];
     for (final raw in shaderPaths) {
       final path = raw.trim();
@@ -276,11 +221,7 @@ class MpvQualityProfile {
   }
 
   /// 拼装有效的 GLSL 着色器列表（已预先异步校验时跳过同步存在性检测，按平台分隔符连接）。
-  static String encodeShaderPaths(
-    List<String> shaderPaths, {
-    required bool isWindows,
-    bool alreadyVerified = false,
-  }) {
+  static String encodeShaderPaths(List<String> shaderPaths, {required bool isWindows, bool alreadyVerified = false}) {
     final valid = <String>[];
     for (final raw in shaderPaths) {
       final path = raw.trim();
@@ -339,11 +280,7 @@ class MpvQualityProfile {
       setter.setOption(client, 'gpu-api', 'opengl');
       setter.setOption(client, 'opengl-es', 'yes');
       // 强制选择驱动未提供的格式会使整个视频输出初始化失败。
-      setter.setOption(
-        client,
-        'egl-output-format',
-        androidRgb10A2Supported ? 'rgb10_a2' : 'auto',
-      );
+      setter.setOption(client, 'egl-output-format', androidRgb10A2Supported ? 'rgb10_a2' : 'auto');
       setter.setOption(client, 'target-colorspace-hint', 'auto');
     } else {
       setter.setOption(client, 'vo', genericVideoDriver);
@@ -351,18 +288,9 @@ class MpvQualityProfile {
     setter.setOption(
       client,
       'hwdec',
-      resolveHwdecValue(
-        config: config,
-        isWindows: isWindows,
-        isAndroid: isAndroid,
-        desktopDelegate: desktopDelegate,
-      ),
+      resolveHwdecValue(config: config, isWindows: isWindows, isAndroid: isAndroid, desktopDelegate: desktopDelegate),
     );
-    setter.setOption(
-      client,
-      'hwdec-codecs',
-      isAndroid ? HwdecSafetyPolicy.safeAndroidHwdecCodecs : 'all',
-    );
+    setter.setOption(client, 'hwdec-codecs', isAndroid ? HwdecSafetyPolicy.safeAndroidHwdecCodecs : 'all');
     // 自动按物理核数并发软解，保障 Hi10P / HEVC Rext 拦截回落时满帧流畅。
     setter.setOption(client, 'vd-lavc-threads', '0');
 
@@ -412,16 +340,8 @@ class MpvQualityProfile {
       isAudio: false,
       isAndroid: isAndroid,
     );
-    setter.setOption(
-      client,
-      'demuxer-max-bytes',
-      '${videoBuffer.maxBytesMiB}MiB',
-    );
-    setter.setOption(
-      client,
-      'demuxer-max-back-bytes',
-      '${videoBuffer.backBytesMiB}MiB',
-    );
+    setter.setOption(client, 'demuxer-max-bytes', '${videoBuffer.maxBytesMiB}MiB');
+    setter.setOption(client, 'demuxer-max-back-bytes', '${videoBuffer.backBytesMiB}MiB');
     setter.setOption(client, 'cache-secs', '${config.cacheSecs}');
     setter.setOption(client, 'cache-pause', isRemoteStream ? 'yes' : 'no');
     setter.setOption(client, 'cache-pause-initial', 'no');
@@ -435,24 +355,12 @@ class MpvQualityProfile {
       setter.setOption(client, 'http-proxy', '');
       setter.setOption(client, 'stream-lavf-o', remoteStreamLavfOptions);
       setter.setOption(client, 'demuxer-lavf-probesize', remoteVideoProbesize);
-      setter.setOption(
-        client,
-        'demuxer-lavf-analyzeduration',
-        remoteVideoAnalyzeDuration,
-      );
+      setter.setOption(client, 'demuxer-lavf-analyzeduration', remoteVideoAnalyzeDuration);
     }
 
     // 高保真音频后端与跨平台自适应高精度重采样
-    setter.setOption(
-      client,
-      'audio-swresample-o',
-      resolveAudioResamplerOptions(config: config, isWindows: isWindows),
-    );
-    setter.setOption(
-      client,
-      'gapless-audio',
-      AudiophileSafetyPolicy.unifiedGaplessMode,
-    );
+    setter.setOption(client, 'audio-swresample-o', resolveAudioResamplerOptions(config: config, isWindows: isWindows));
+    setter.setOption(client, 'gapless-audio', AudiophileSafetyPolicy.unifiedGaplessMode);
     if (isWindows && desktopDelegate != null) {
       setter.setOption(client, 'ao', desktopDelegate.desktopAudioDriver);
     } else if (isAndroid) {
@@ -473,11 +381,7 @@ class MpvQualityProfile {
     setter.setOption(client, 'audio-file-auto', 'fuzzy');
     if (isAndroid) {
       setter.setOption(client, 'sub-font-provider', 'none');
-      setter.setOption(
-        client,
-        'sub-fonts-dir',
-        p.join(mpvConfigDir.path, 'fonts'),
-      );
+      setter.setOption(client, 'sub-fonts-dir', p.join(mpvConfigDir.path, 'fonts'));
       setter.setOption(client, 'sub-scale-with-window', 'yes');
     } else {
       setter.setOption(client, 'sub-font-provider', 'auto');
@@ -490,9 +394,7 @@ class MpvQualityProfile {
     setter.setOption(
       client,
       'sub-ass-force-margins',
-      config.subOverrideMode == SubtitleAssOverrideMode.forceStyle
-          ? 'yes'
-          : 'no',
+      config.subOverrideMode == SubtitleAssOverrideMode.forceStyle ? 'yes' : 'no',
     );
     if (config.subFontName.trim().isNotEmpty) {
       setter.setOption(client, 'sub-font', config.subFontName.trim());
@@ -531,31 +433,18 @@ class MpvQualityProfile {
     _applySubtitleRuntimeProperties(client, config: config, setter: setter);
 
     if (isWindows && desktopDelegate != null) {
-      desktopDelegate.applyDesktopAudioExclusivePostInit(
-        client,
-        setter,
-        config,
-        onNotice: onExclusiveFallbackNotice,
-      );
+      desktopDelegate.applyDesktopAudioExclusivePostInit(client, setter, config, onNotice: onExclusiveFallbackNotice);
     }
   }
 
   /// 解析当前字幕配置对应的 `libmpv` 标准参数组合（区分 `no` / `scale` / `force`）。
-  static ({
-    String assOverride,
-    double fontSize,
-    double scale,
-    int marginY,
-    double subPos,
-  })
-  resolveSubtitleParameters(PlaybackQualityConfig config) {
+  static ({String assOverride, double fontSize, double scale, int marginY, double subPos}) resolveSubtitleParameters(
+    PlaybackQualityConfig config,
+  ) {
     final clampedSize = config.subFontSize.clamp(24, 96);
     final clampedMargin = config.subBottomMargin.clamp(0, 120);
     final dynamicSubPos = (100.0 - clampedMargin * 0.20).clamp(70.0, 100.0);
-    final baseBottomPos =
-        config.subOverrideMode == SubtitleAssOverrideMode.preserveAss
-        ? 100.0
-        : dynamicSubPos;
+    final baseBottomPos = config.subOverrideMode == SubtitleAssOverrideMode.preserveAss ? 100.0 : dynamicSubPos;
     return switch (config.subOverrideMode) {
       SubtitleAssOverrideMode.preserveAss => (
         assOverride: 'no',
@@ -593,8 +482,7 @@ class MpvQualityProfile {
     setter.setInt(client, 'sub-margin-y', subParams.marginY);
     setter.setDouble(client, 'sub-pos', subParams.subPos);
     setter.setBool(client, 'sub-use-margins', true);
-    final isForce =
-        config.subOverrideMode == SubtitleAssOverrideMode.forceStyle;
+    final isForce = config.subOverrideMode == SubtitleAssOverrideMode.forceStyle;
     setter.setBool(client, 'sub-ass-force-margins', isForce);
     // 保持 sub-ass-style-overrides 为空，由 libmpv 自动按脚本 PlayResY 归一换算 sub-font-size 与 sub-margin-y，避免跨分辨率脚本字号畸变。
     setter.setString(client, 'sub-ass-style-overrides', '');
@@ -605,8 +493,7 @@ class MpvQualityProfile {
       setter.setString(client, 'sub-color', config.subColorHex.trim());
     }
     final previousOverride = client.getPropertyString('sub-ass-override');
-    if (config.subOverrideMode != SubtitleAssOverrideMode.preserveAss &&
-        previousOverride == subParams.assOverride) {
+    if (config.subOverrideMode != SubtitleAssOverrideMode.preserveAss && previousOverride == subParams.assOverride) {
       setter.setString(client, 'sub-ass-override', 'no');
     }
     setter.setString(client, 'sub-ass-override', subParams.assOverride);
@@ -643,21 +530,12 @@ class MpvQualityProfile {
     setter.setString(client, 'scale', scalers.scale);
     setter.setString(client, 'cscale', scalers.cscale);
     setter.setString(client, 'dscale', scalers.dscale);
-    setter.setBool(
-      client,
-      'hdr-compute-peak',
-      shouldEnableHdrComputePeak(config.preset, isHdrSource: isHdrSource),
-    );
+    setter.setBool(client, 'hdr-compute-peak', shouldEnableHdrComputePeak(config.preset, isHdrSource: isHdrSource));
     setter.setBool(client, 'deband', config.debandEnabled);
     setter.setString(
       client,
       'hwdec',
-      resolveHwdecValue(
-        config: config,
-        isWindows: isWindows,
-        isAndroid: isAndroid,
-        desktopDelegate: desktopDelegate,
-      ),
+      resolveHwdecValue(config: config, isWindows: isWindows, isAndroid: isAndroid, desktopDelegate: desktopDelegate),
     );
 
     final shaders = encodeShaderPaths(
@@ -673,12 +551,7 @@ class MpvQualityProfile {
       setter.setString(client, 'audio-device', config.audioDevice);
     }
     if (isWindows && desktopDelegate != null) {
-      desktopDelegate.applyDesktopAudioExclusiveLive(
-        client,
-        setter,
-        config,
-        onNotice: onExclusiveFallbackNotice,
-      );
+      desktopDelegate.applyDesktopAudioExclusiveLive(client, setter, config, onNotice: onExclusiveFallbackNotice);
     }
   }
 
@@ -714,16 +587,8 @@ class MpvQualityProfile {
     setter.setOption(client, 'secondary-sid', 'no');
     setter.setOption(client, 'audio-file-auto', 'no');
     setter.setOption(client, 'prefetch-playlist', 'yes');
-    setter.setOption(
-      client,
-      'audio-swresample-o',
-      resolveAudioResamplerOptions(config: config, isWindows: isWindows),
-    );
-    setter.setOption(
-      client,
-      'gapless-audio',
-      AudiophileSafetyPolicy.unifiedGaplessMode,
-    );
+    setter.setOption(client, 'audio-swresample-o', resolveAudioResamplerOptions(config: config, isWindows: isWindows));
+    setter.setOption(client, 'gapless-audio', AudiophileSafetyPolicy.unifiedGaplessMode);
     if (isWindows && desktopDelegate != null) {
       setter.setOption(client, 'ao', desktopDelegate.desktopAudioDriver);
     } else if (!isWindows) {
@@ -746,33 +611,18 @@ class MpvQualityProfile {
       isAudio: true,
       isAndroid: !isWindows,
     );
-    setter.setOption(
-      client,
-      'demuxer-max-bytes',
-      '${audioBuffer.maxBytesMiB}MiB',
-    );
-    setter.setOption(
-      client,
-      'demuxer-max-back-bytes',
-      '${audioBuffer.backBytesMiB}MiB',
-    );
+    setter.setOption(client, 'demuxer-max-bytes', '${audioBuffer.maxBytesMiB}MiB');
+    setter.setOption(client, 'demuxer-max-back-bytes', '${audioBuffer.backBytesMiB}MiB');
     if (isRemoteStream) {
       setter.setOption(client, 'http-proxy', '');
       setter.setOption(client, 'stream-lavf-o', remoteStreamLavfOptions);
       setter.setOption(client, 'demuxer-lavf-probesize', remoteAudioProbesize);
-      setter.setOption(
-        client,
-        'demuxer-lavf-analyzeduration',
-        remoteAudioAnalyzeDuration,
-      );
+      setter.setOption(client, 'demuxer-lavf-analyzeduration', remoteAudioAnalyzeDuration);
     }
   }
 
   /// 原子清零单曲区间裁剪与循环端点属性（每次换曲、CUE 跨轨与停播必调，防止残留截断下一曲）。
-  static void resetAudioRangeAndLoopProperties(
-    LibMpvClient client, {
-    DiagnosticLogPort? logStore,
-  }) {
+  static void resetAudioRangeAndLoopProperties(LibMpvClient client, {DiagnosticLogPort? logStore}) {
     final setter = MpvSafePropertySetter(logStore: logStore);
     setter.setString(client, 'end', 'none');
     setter.setString(client, 'ab-loop-a', 'no');
@@ -829,11 +679,7 @@ class MpvQualityProfile {
     if (isRemoteStream) {
       setter.setString(client, 'http-proxy', '');
       setter.setString(client, 'stream-lavf-o', remoteStreamLavfOptions);
-      setter.setString(
-        client,
-        'demuxer-lavf-probesize',
-        isAudio ? remoteAudioProbesize : remoteVideoProbesize,
-      );
+      setter.setString(client, 'demuxer-lavf-probesize', isAudio ? remoteAudioProbesize : remoteVideoProbesize);
       setter.setString(
         client,
         'demuxer-lavf-analyzeduration',
@@ -841,21 +687,14 @@ class MpvQualityProfile {
       );
     }
     setter.setString(client, 'demuxer-max-bytes', '${buffer.maxBytesMiB}MiB');
-    setter.setString(
-      client,
-      'demuxer-max-back-bytes',
-      '${buffer.backBytesMiB}MiB',
-    );
+    setter.setString(client, 'demuxer-max-back-bytes', '${buffer.backBytesMiB}MiB');
   }
 
   /// 应用 `thumbfast` 级后台缩略图常驻会话前置选项（极致剥离远程重开销与微缓冲节流）。
   ///
   /// 强制屏蔽音轨、字幕、内封字体（严禁跨 WebDAV 拉取数十 MB ASS 内嵌字体）与着色器，
   /// 使用无精准寻址的关键帧快速跳跃与 512 KiB 微缓冲，确保悬停秒出帧且不抢占主视频带宽。
-  static void applyPreInitThumbnailOptions(
-    LibMpvClient client, {
-    DiagnosticLogPort? logStore,
-  }) {
+  static void applyPreInitThumbnailOptions(LibMpvClient client, {DiagnosticLogPort? logStore}) {
     final setter = MpvSafePropertySetter(logStore: logStore);
 
     setter.setOption(client, 'config', 'no');
@@ -917,18 +756,11 @@ class MpvQualityProfile {
     String? preferredLibraryPath,
     LibMpvClient Function({String? preferredLibraryPath})? clientFactory,
   }) async {
-    if (preferredLibraryPath == null &&
-        Platform.environment.containsKey('FLUTTER_TEST')) {
-      return const MpvRuntimeVersions(
-        isAvailable: false,
-        errorMessage: 'flutter_test environment',
-      );
+    if (preferredLibraryPath == null && Platform.environment.containsKey('FLUTTER_TEST')) {
+      return const MpvRuntimeVersions(isAvailable: false, errorMessage: 'flutter_test environment');
     }
     if (clientFactory == null) {
-      return const MpvRuntimeVersions(
-        isAvailable: false,
-        errorMessage: '未注入统一播放内核客户端工厂',
-      );
+      return const MpvRuntimeVersions(isAvailable: false, errorMessage: '未注入统一播放内核客户端工厂');
     }
     LibMpvClient? client;
     try {
@@ -939,10 +771,7 @@ class MpvQualityProfile {
       client.setOptionString('aid', 'no');
       final rc = client.initialize();
       if (rc < 0) {
-        return MpvRuntimeVersions(
-          isAvailable: false,
-          errorMessage: 'libmpv initialize failed ($rc)',
-        );
+        return MpvRuntimeVersions(isAvailable: false, errorMessage: 'libmpv initialize failed ($rc)');
       }
       final mpvVer = client.getPropertyString('mpv-version') ?? '';
       final ffVer = client.getPropertyString('ffmpeg-version') ?? '';

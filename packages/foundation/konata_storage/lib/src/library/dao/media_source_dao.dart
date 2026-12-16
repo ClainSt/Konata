@@ -81,52 +81,23 @@ final class MediaSourceDao {
 
   /// 在已有事务内新增或覆盖写入媒体源记录。
   void upsertInTx(SqliteTransaction tx, MediaSourceRecord record) {
-    tx.execute(
-      '''
-INSERT INTO ${MediaSourcesSchema.table} (
-  ${MediaSourcesSchema.colId},
-  ${MediaSourcesSchema.colCanonicalKey},
-  ${MediaSourcesSchema.colKind},
-  ${MediaSourcesSchema.colLabel},
-  ${MediaSourcesSchema.colLocation},
-  ${MediaSourcesSchema.colUsername},
-  ${MediaSourcesSchema.colCreatedAtMs},
-  ${MediaSourcesSchema.colUpdatedAtMs},
-  ${MediaSourcesSchema.colSourceDeviceId},
-  ${MediaSourcesSchema.colDeletedAtMs}
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
-  ${MediaSourcesSchema.colCanonicalKey} = excluded.${MediaSourcesSchema.colCanonicalKey},
-  ${MediaSourcesSchema.colKind} = excluded.${MediaSourcesSchema.colKind},
-  ${MediaSourcesSchema.colLabel} = excluded.${MediaSourcesSchema.colLabel},
-  ${MediaSourcesSchema.colLocation} = excluded.${MediaSourcesSchema.colLocation},
-  ${MediaSourcesSchema.colUsername} = excluded.${MediaSourcesSchema.colUsername},
-  ${MediaSourcesSchema.colCreatedAtMs} = excluded.${MediaSourcesSchema.colCreatedAtMs},
-  ${MediaSourcesSchema.colUpdatedAtMs} = excluded.${MediaSourcesSchema.colUpdatedAtMs},
-  ${MediaSourcesSchema.colSourceDeviceId} = excluded.${MediaSourcesSchema.colSourceDeviceId},
-  ${MediaSourcesSchema.colDeletedAtMs} = excluded.${MediaSourcesSchema.colDeletedAtMs};
-''',
-      <Object?>[
-        record.id.value,
-        record.canonicalKey,
-        record.kind.name,
-        record.label,
-        record.location,
-        record.username,
-        record.createdAtMs,
-        record.updatedAtMs,
-        record.sourceDeviceId,
-        record.deletedAtMs,
-      ],
-      _tables,
-    );
+    tx.execute(MediaSourcesSchema.upsertSql, <Object?>[
+      record.id.value,
+      record.canonicalKey,
+      record.kind.name,
+      record.label,
+      record.location,
+      record.username,
+      record.createdAtMs,
+      record.updatedAtMs,
+      record.sourceDeviceId,
+      record.deletedAtMs,
+    ], _tables);
   }
 
   /// 按主键查询媒体源（默认过滤已软删除记录）。
   MediaSourceRecord? findById(SourceId id, {bool includeDeleted = false}) {
-    final whereDeleted = includeDeleted
-        ? ''
-        : ' AND ${MediaSourcesSchema.colDeletedAtMs} IS NULL';
+    final whereDeleted = includeDeleted ? '' : ' AND ${MediaSourcesSchema.colDeletedAtMs} IS NULL';
     final rs = _engine.select(
       'SELECT * FROM ${MediaSourcesSchema.table} '
       'WHERE ${MediaSourcesSchema.colId} = ?$whereDeleted LIMIT 1;',
@@ -150,11 +121,7 @@ ON CONFLICT(${MediaSourcesSchema.colId}) DO UPDATE SET
   }
 
   /// 软删除媒体源并写入墓碑时间戳。
-  void softDelete(
-    SourceId id, {
-    required int deletedAtMs,
-    String sourceDeviceId = '',
-  }) {
+  void softDelete(SourceId id, {required int deletedAtMs, String sourceDeviceId = ''}) {
     _engine.runTransaction((tx) {
       tx.execute(
         '''
@@ -173,11 +140,9 @@ WHERE ${MediaSourcesSchema.colId} = ?;
   /// 物理彻底删除媒体源记录（级联清理关联变体与忽略目录）。
   void hardDelete(SourceId id) {
     _engine.runTransaction((tx) {
-      tx.execute(
-        'DELETE FROM ${MediaSourcesSchema.table} WHERE ${MediaSourcesSchema.colId} = ?;',
-        <Object?>[id.value],
-        _tables,
-      );
+      tx.execute('DELETE FROM ${MediaSourcesSchema.table} WHERE ${MediaSourcesSchema.colId} = ?;', <Object?>[
+        id.value,
+      ], _tables);
     });
   }
 
@@ -185,9 +150,7 @@ WHERE ${MediaSourcesSchema.colId} = ?;
     ResultSet Function(String, [List<Object?>]) selectFn, {
     required bool includeDeleted,
   }) {
-    final whereClause = includeDeleted
-        ? ''
-        : 'WHERE ${MediaSourcesSchema.colDeletedAtMs} IS NULL ';
+    final whereClause = includeDeleted ? '' : 'WHERE ${MediaSourcesSchema.colDeletedAtMs} IS NULL ';
     final rs = selectFn(
       'SELECT * FROM ${MediaSourcesSchema.table} '
       '${whereClause}ORDER BY ${MediaSourcesSchema.colCreatedAtMs} ASC, ${MediaSourcesSchema.colId} ASC;',
@@ -199,18 +162,13 @@ WHERE ${MediaSourcesSchema.colId} = ?;
     return MediaSourceRecord(
       id: SourceId.trusted(row[MediaSourcesSchema.colId] as String),
       canonicalKey: row[MediaSourcesSchema.colCanonicalKey] as String?,
-      kind: SqliteRowCodec.decodeEnum(
-        MediaSourceKind.values,
-        row[MediaSourcesSchema.colKind],
-        MediaSourceKind.local,
-      ),
+      kind: SqliteRowCodec.decodeEnum(MediaSourceKind.values, row[MediaSourcesSchema.colKind], MediaSourceKind.local),
       label: row[MediaSourcesSchema.colLabel] as String,
       location: row[MediaSourcesSchema.colLocation] as String,
       username: row[MediaSourcesSchema.colUsername] as String?,
       createdAtMs: row[MediaSourcesSchema.colCreatedAtMs] as int? ?? 0,
       updatedAtMs: row[MediaSourcesSchema.colUpdatedAtMs] as int? ?? 0,
-      sourceDeviceId:
-          row[MediaSourcesSchema.colSourceDeviceId] as String? ?? '',
+      sourceDeviceId: row[MediaSourcesSchema.colSourceDeviceId] as String? ?? '',
       deletedAtMs: row[MediaSourcesSchema.colDeletedAtMs] as int?,
     );
   }

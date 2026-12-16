@@ -51,10 +51,8 @@ class ResolvedSubtitleFontSet {
 /// 字幕字库原位直挂、单级哈希池（3 集合热租约）与系统 CJK 兜底字体发现管理器。
 class SubtitleFontPoolManager {
   /// 创建字体池管理器。
-  SubtitleFontPoolManager({
-    StorageRootPort? storageRoot,
-    this.maxHotSetLeases = 3,
-  }) : _storageRoot = storageRoot ?? const PortableStorageRootService();
+  SubtitleFontPoolManager({StorageRootPort? storageRoot, this.maxHotSetLeases = 3})
+    : _storageRoot = storageRoot ?? const PortableStorageRootService();
 
   /// 单级哈希池默认保留的最近热字体集合租约上限。
   final int maxHotSetLeases;
@@ -78,18 +76,13 @@ class SubtitleFontPoolManager {
   List<String> get activeLeaseHashes => List<String>.unmodifiable(_leaseOrder);
 
   /// 优先原位只读检测本地视频同级或上级目录的 `Fonts/` 目录（O(1) 精准探测，0 拷贝直挂，不改动刮削目录扫描规则）。
-  Future<ResolvedSubtitleFontSet?> resolveInPlaceSiblingFontsDir(
-    String localVideoAbsolutePath,
-  ) async {
+  Future<ResolvedSubtitleFontSet?> resolveInPlaceSiblingFontsDir(String localVideoAbsolutePath) async {
     final trimmed = localVideoAbsolutePath.trim();
     if (trimmed.isEmpty || !p.isAbsolute(trimmed)) return null;
     try {
       final videoDir = Directory(p.dirname(trimmed));
       if (!videoDir.existsSync()) return null;
-      final searchParents = <Directory>[
-        videoDir,
-        if (videoDir.parent.path != videoDir.path) videoDir.parent,
-      ];
+      final searchParents = <Directory>[videoDir, if (videoDir.parent.path != videoDir.path) videoDir.parent];
 
       const directNames = ['Fonts', 'fonts', 'Font', 'font'];
       final candidates = <Directory>[
@@ -142,10 +135,7 @@ class SubtitleFontPoolManager {
     final transferable = TransferableTypedData.fromList([zipBytes]);
     final poolRootPath = poolRoot.path;
     final outcome = await Isolate.run(
-      () => _ingestFontZipInWorker(
-        transferable: transferable,
-        poolRootPath: poolRootPath,
-      ),
+      () => _ingestFontZipInWorker(transferable: transferable, poolRootPath: poolRootPath),
     );
     final setDirPath = p.join(poolRootPath, outcome.setHash);
     final resolved = ResolvedSubtitleFontSet(
@@ -161,8 +151,7 @@ class SubtitleFontPoolManager {
     return resolved;
   }
 
-  static Future<({String setHash, int fontCount, bool reusedOnDisk})>
-  _ingestFontZipInWorker({
+  static Future<({String setHash, int fontCount, bool reusedOnDisk})> _ingestFontZipInWorker({
     required TransferableTypedData transferable,
     required String poolRootPath,
   }) async {
@@ -184,9 +173,7 @@ class SubtitleFontPoolManager {
   }
 
   /// 将 ASS `[Fonts]` UUEncode 内嵌字体提取并校验 SFNT 魔数后入单级哈希池。
-  Future<ResolvedSubtitleFontSet?> ingestAssEmbeddedFonts(
-    String assContent,
-  ) async {
+  Future<ResolvedSubtitleFontSet?> ingestAssEmbeddedFonts(String assContent) async {
     if (assContent.length < _isolateOffloadBytes) {
       final prepared = _extractAndHashAssFonts(assContent);
       if (prepared == null) return null;
@@ -194,19 +181,13 @@ class SubtitleFontPoolManager {
       final cached = await _tryReuseHotLease(prepared.setHash);
       if (cached != null) return cached;
 
-      return _commitFontEntriesToPool(
-        setHash: prepared.setHash,
-        entries: prepared.validMap,
-      );
+      return _commitFontEntriesToPool(setHash: prepared.setHash, entries: prepared.validMap);
     }
 
     final poolRoot = await PlaybackStoragePaths.ensureFontPoolDir(_storageRoot);
     final poolRootPath = poolRoot.path;
     final outcome = await Isolate.run(
-      () => _ingestAssFontsInWorker(
-        assContent: assContent,
-        poolRootPath: poolRootPath,
-      ),
+      () => _ingestAssFontsInWorker(assContent: assContent, poolRootPath: poolRootPath),
     );
     if (outcome == null) return null;
     final resolved = ResolvedSubtitleFontSet(
@@ -222,8 +203,7 @@ class SubtitleFontPoolManager {
     return resolved;
   }
 
-  static Future<({String setHash, int fontCount, bool reusedOnDisk})?>
-  _ingestAssFontsInWorker({
+  static Future<({String setHash, int fontCount, bool reusedOnDisk})?> _ingestAssFontsInWorker({
     required String assContent,
     required String poolRootPath,
   }) async {
@@ -233,40 +213,23 @@ class SubtitleFontPoolManager {
     if (setDir.existsSync()) {
       final existing = await _countValidFontsInDirectory(setDir);
       if (existing > 0) {
-        return (
-          setHash: prepared.setHash,
-          fontCount: existing,
-          reusedOnDisk: true,
-        );
+        return (setHash: prepared.setHash, fontCount: existing, reusedOnDisk: true);
       }
     }
-    final written = await _writeFontEntriesAtomically(
-      setDir,
-      prepared.validMap,
-    );
+    final written = await _writeFontEntriesAtomically(setDir, prepared.validMap);
     return (setHash: prepared.setHash, fontCount: written, reusedOnDisk: false);
   }
 
-  static Future<int> _writeFontEntriesAtomically(
-    Directory setDir,
-    Map<String, Uint8List> entries,
-  ) async {
+  static Future<int> _writeFontEntriesAtomically(Directory setDir, Map<String, Uint8List> entries) async {
     setDir.createSync(recursive: true);
     var written = 0;
     for (final entry in entries.entries) {
       final destFile = File(p.join(setDir.path, entry.key));
-      if (!destFile.existsSync() ||
-          destFile.lengthSync() != entry.value.length) {
-        final partFile = File(
-          '${destFile.path}.part.${DateTime.now().microsecondsSinceEpoch}',
-        );
+      if (!destFile.existsSync() || destFile.lengthSync() != entry.value.length) {
+        final partFile = File('${destFile.path}.part.${DateTime.now().microsecondsSinceEpoch}');
         try {
           await partFile.writeAsBytes(entry.value, flush: false);
-          await AtomicFileWriter.replaceFile(
-            partFile,
-            destFile,
-            expectedLength: entry.value.length,
-          );
+          await AtomicFileWriter.replaceFile(partFile, destFile, expectedLength: entry.value.length);
         } finally {
           if (partFile.existsSync()) {
             await partFile.delete().catchError((_) => partFile);
@@ -278,8 +241,7 @@ class SubtitleFontPoolManager {
     return written;
   }
 
-  static ({String setHash, Map<String, Uint8List> validMap})?
-  _extractAndHashAssFonts(String assContent) {
+  static ({String setHash, Map<String, Uint8List> validMap})? _extractAndHashAssFonts(String assContent) {
     final extracted = AssUueFontDecoder.extractEmbeddedFonts(assContent);
     if (extracted.isEmpty) return null;
 
@@ -287,10 +249,7 @@ class SubtitleFontPoolManager {
     for (var i = 0; i < extracted.length; i++) {
       final entry = extracted[i];
       if (!AssUueFontDecoder.isValidFontMagic(entry.bytes)) continue;
-      final safeName = _sanitizeFlatFontFileName(
-        entry.fontName,
-        fallbackIndex: i,
-      );
+      final safeName = _sanitizeFlatFontFileName(entry.fontName, fallbackIndex: i);
       validMap[safeName] = entry.bytes;
     }
     if (validMap.isEmpty) return null;
@@ -299,9 +258,7 @@ class SubtitleFontPoolManager {
   }
 
   /// 将手动缓存的远程字体文件集合（`文件名 -> 原始字节`）校验后入单级哈希池。
-  Future<ResolvedSubtitleFontSet> ingestRemoteFontFiles(
-    Map<String, Uint8List> fontFilesByName,
-  ) async {
+  Future<ResolvedSubtitleFontSet> ingestRemoteFontFiles(Map<String, Uint8List> fontFilesByName) async {
     final validMap = <String, Uint8List>{};
     var idx = 0;
     for (final entry in fontFilesByName.entries) {
@@ -311,8 +268,7 @@ class SubtitleFontPoolManager {
         throw FormatException('字体文件体积超出上限: $base');
       }
       if (!AssUueFontDecoder.isValidFontMagic(entry.value)) continue;
-      validMap[_sanitizeFlatFontFileName(base, fallbackIndex: idx++)] =
-          entry.value;
+      validMap[_sanitizeFlatFontFileName(base, fallbackIndex: idx++)] = entry.value;
     }
     if (validMap.isEmpty) {
       throw const FormatException('远程字体包中未包含合法 SFNT 字体');
@@ -328,8 +284,7 @@ class SubtitleFontPoolManager {
   static const int _maxCmapTableReadBytes = 4 * 1024 * 1024;
 
   /// 判断系统字体文件名是否符合 CJK 兜底字体候选规则（同步拦截拉丁子集、表情、符号与非 CJK 字库）。
-  static bool isAllowedCjkFallbackFontName(String baseName) =>
-      _scoreCjkFallbackFontName(baseName) > 0;
+  static bool isAllowedCjkFallbackFontName(String baseName) => _scoreCjkFallbackFontName(baseName) > 0;
 
   /// 运行时实证扫描操作系统中真实存在、可读且在 `cmap` 表中包含真实中文字符字形的 CJK 兜底字体列表。
   static Future<List<File>> discoverVerifiedSystemCjkFonts({
@@ -339,16 +294,11 @@ class SubtitleFontPoolManager {
     final roots =
         searchRootsOverride ??
         (Platform.isAndroid
-            ? [
-                Directory('/system/fonts'),
-                Directory('/product/fonts'),
-                Directory('/system_ext/fonts'),
-              ]
+            ? [Directory('/system/fonts'), Directory('/product/fonts'), Directory('/system_ext/fonts')]
             : Platform.isWindows
             ? [
                 for (final variable in ['SystemRoot', 'windir'])
-                  if (Platform.environment[variable] case final String root
-                      when p.isAbsolute(root))
+                  if (Platform.environment[variable] case final String root when p.isAbsolute(root))
                     Directory(p.join(root, 'Fonts')),
               ]
             : [Directory('/usr/share/fonts')]);
@@ -372,11 +322,7 @@ class SubtitleFontPoolManager {
         }
       } catch (error) {
         // 个别系统字体目录受限无权限时静默跳过，继续实证扫描其余路径。
-        developer.log(
-          '可恢复异常已记录',
-          name: 'konata.subtitle_font_pool_manager',
-          error: error,
-        );
+        developer.log('可恢复异常已记录', name: 'konata.subtitle_font_pool_manager', error: error);
       }
     }
 
@@ -402,19 +348,13 @@ class SubtitleFontPoolManager {
       final faceHeader = await raf.read(12);
       if (!AssUueFontDecoder.isValidFontMagic(faceHeader)) return false;
 
-      final numTables = ByteData.sublistView(
-        faceHeader,
-      ).getUint16(4, Endian.big);
+      final numTables = ByteData.sublistView(faceHeader).getUint16(4, Endian.big);
       if (numTables <= 0 || numTables > 256) return false;
       final dirBytesLen = numTables * 16;
       if (faceOffset + 12 + dirBytesLen > fileLen) return false;
 
       final dirBytes = await raf.read(dirBytesLen);
-      final cmapRec = AssUueFontDecoder.findTableRecord(
-        dirBytes,
-        numTables,
-        'cmap',
-      );
+      final cmapRec = AssUueFontDecoder.findTableRecord(dirBytes, numTables, 'cmap');
       if (cmapRec == null ||
           cmapRec.length < 4 ||
           cmapRec.length > _maxCmapTableReadBytes ||
@@ -536,8 +476,7 @@ class SubtitleFontPoolManager {
     var cursor = cdOffset;
 
     for (var i = 0; i < entryCount; i++) {
-      if (cursor + 46 > bytes.length ||
-          bd.getUint32(cursor, Endian.little) != 0x02014b50) {
+      if (cursor + 46 > bytes.length || bd.getUint32(cursor, Endian.little) != 0x02014b50) {
         throw const FormatException('ZIP 中央目录头损坏');
       }
       final compressionMethod = bd.getUint16(cursor + 10, Endian.little);
@@ -552,10 +491,7 @@ class SubtitleFontPoolManager {
       if (nameStart + nameLen > bytes.length) {
         throw const FormatException('ZIP 文件名越界');
       }
-      final rawName = utf8.decode(
-        bytes.sublist(nameStart, nameStart + nameLen),
-        allowMalformed: false,
-      );
+      final rawName = utf8.decode(bytes.sublist(nameStart, nameStart + nameLen), allowMalformed: false);
       cursor = nameStart + nameLen + extraLen + commentLen;
 
       // 严格拦截 Zip-Slip 路径穿越、绝对路径与盘符注入。
@@ -573,8 +509,7 @@ class SubtitleFontPoolManager {
         throw const FormatException('字体压缩包总解压体积超出安全上限');
       }
 
-      if (localHeaderOffset + 30 > bytes.length ||
-          bd.getUint32(localHeaderOffset, Endian.little) != 0x04034b50) {
+      if (localHeaderOffset + 30 > bytes.length || bd.getUint32(localHeaderOffset, Endian.little) != 0x04034b50) {
         throw const FormatException('ZIP 本地文件头损坏');
       }
       final localNameLen = bd.getUint16(localHeaderOffset + 26, Endian.little);
@@ -611,9 +546,7 @@ class SubtitleFontPoolManager {
     if (rawName.isEmpty) {
       throw const FormatException('ZIP 条目路径为空');
     }
-    if (rawName.startsWith('/') ||
-        rawName.startsWith('\\') ||
-        rawName.contains(':')) {
+    if (rawName.startsWith('/') || rawName.startsWith('\\') || rawName.contains(':')) {
       throw FormatException('拦截非法绝对路径或盘符 ZIP 条目: $rawName');
     }
     final normalized = rawName.replaceAll('\\', '/');
@@ -624,16 +557,10 @@ class SubtitleFontPoolManager {
     }
   }
 
-  static String _sanitizeFlatFontFileName(
-    String rawName, {
-    required int fallbackIndex,
-  }) {
+  static String _sanitizeFlatFontFileName(String rawName, {required int fallbackIndex}) {
     final base = p.posix.basename(rawName.replaceAll('\\', '/'));
-    final cleaned = base
-        .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_')
-        .trim();
-    if (cleaned.isEmpty ||
-        !AssUueFontDecoder.isSupportedFontFileName(cleaned)) {
+    final cleaned = base.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_').trim();
+    if (cleaned.isEmpty || !AssUueFontDecoder.isSupportedFontFileName(cleaned)) {
       return 'font_$fallbackIndex.ttf';
     }
     return cleaned;
@@ -648,10 +575,7 @@ class SubtitleFontPoolManager {
       input.add(entries[name]!);
     }
     input.close();
-    return (sink.digest ?? sha256.convert(const [])).toString().substring(
-      0,
-      16,
-    );
+    return (sink.digest ?? sha256.convert(const [])).toString().substring(0, 16);
   }
 
   static const List<String> _nonCjkFontNameBlocklist = <String>[
@@ -679,8 +603,7 @@ class SubtitleFontPoolManager {
     var baseScore = 0;
     if (lower.contains('notosanscjk') || lower.contains('sourcehansans')) {
       baseScore = 100;
-    } else if (lower.contains('notoserifcjk') ||
-        lower.contains('sourcehanserif')) {
+    } else if (lower.contains('notoserifcjk') || lower.contains('sourcehanserif')) {
       baseScore = 90;
     } else if (lower.contains('notosanssc') ||
         lower.contains('notosanstc') ||
@@ -722,9 +645,7 @@ class SubtitleFontPoolManager {
     try {
       for (final entity in dir.listSync(followLinks: false)) {
         if (entity is! File) continue;
-        if (!AssUueFontDecoder.isSupportedFontFileName(
-          p.basename(entity.path),
-        )) {
+        if (!AssUueFontDecoder.isSupportedFontFileName(p.basename(entity.path))) {
           continue;
         }
         if (await _hasValidFontHeader(entity)) {
@@ -732,11 +653,7 @@ class SubtitleFontPoolManager {
         }
       }
     } catch (error) {
-      developer.log(
-        '可恢复异常已记录',
-        name: 'konata.subtitle_font_pool_manager',
-        error: error,
-      );
+      developer.log('可恢复异常已记录', name: 'konata.subtitle_font_pool_manager', error: error);
     }
     return count;
   }

@@ -53,8 +53,7 @@ final class FeatureLyricsDependencies {
   final DomainEventBus? domainEventBus;
 
   /// 可选 Bangumi 关联音乐曲目表查询器覆盖回调。
-  final Future<List<BangumiMusicTrack>> Function(int animeSubjectId)?
-  bangumiMusicTracksLoader;
+  final Future<List<BangumiMusicTrack>> Function(int animeSubjectId)? bangumiMusicTracksLoader;
 
   /// 可选移动计量网络探测回调（决定队列预取数量）。
   final Future<bool> Function()? isMeteredNetwork;
@@ -69,29 +68,21 @@ final class FeatureLyricsDependencies {
   final ValueListenable<bool>? isPlayingListenable;
 
   /// 可选歌词时间轴点选跳转回调。
-  final void Function(double targetSeconds, {bool resumePlayback})?
-  onSeekRequested;
+  final void Function(double targetSeconds, {bool resumePlayback})? onSeekRequested;
 
   /// 本机设备标识（供用户覆盖记录与同步切片写入）。
   final String localDeviceId;
 }
 
 /// 歌词模块基础依赖注入槽位（必须在应用启动容器或测试容器中通过 `overrideWithValue` 覆盖）。
-final featureLyricsDependenciesProvider = Provider<FeatureLyricsDependencies>((
-  ref,
-) {
-  throw UnimplementedError(
-    'featureLyricsDependenciesProvider 必须由应用组装根或测试容器显式覆盖',
-  );
+final featureLyricsDependenciesProvider = Provider<FeatureLyricsDependencies>((ref) {
+  throw UnimplementedError('featureLyricsDependenciesProvider 必须由应用组装根或测试容器显式覆盖');
 });
 
 /// 歌词偏好设置存取器提供者（持久化于分命名空间 `lyrics`）。
 final lyricsPreferencesStoreProvider = Provider<LyricsPreferencesStore>((ref) {
   final deps = ref.watch(featureLyricsDependenciesProvider);
-  return LyricsPreferencesStore(
-    deps.scopedPrefs,
-    eventBus: deps.domainEventBus,
-  );
+  return LyricsPreferencesStore(deps.scopedPrefs, eventBus: deps.domainEventBus);
 });
 
 /// 响应式歌词偏好设置快照流提供者。
@@ -110,27 +101,21 @@ final lyricHttpTransportProvider = Provider<LyricHttpTransport>((ref) {
 /// 歌词双库分离存储仓储提供者（保持 `cache.db` 惰性不提前打开）。
 final lyricCacheStoreProvider = Provider<LyricCacheRepository>((ref) {
   final deps = ref.watch(featureLyricsDependenciesProvider);
-  return StorageLyricCacheRepository.fromBundle(
-    deps.databases,
-    localDeviceId: deps.localDeviceId,
-  );
+  return StorageLyricCacheRepository.fromBundle(deps.databases, localDeviceId: deps.localDeviceId);
 });
 
 /// Bangumi 关联音乐曲目表查询器提供者（弱文件名曲目补全）。
-final bangumiMusicTracksLoaderProvider =
-    Provider<Future<List<BangumiMusicTrack>> Function(int)>((ref) {
-      final deps = ref.watch(featureLyricsDependenciesProvider);
-      if (deps.bangumiMusicTracksLoader != null) {
-        return deps.bangumiMusicTracksLoader!;
-      }
-      BangumiService? cachedService;
-      return (subjectId) {
-        final service = cachedService ??= BangumiService(
-          httpClient: deps.httpClient,
-        );
-        return service.getRelatedMusicTracks(subjectId);
-      };
-    });
+final bangumiMusicTracksLoaderProvider = Provider<Future<List<BangumiMusicTrack>> Function(int)>((ref) {
+  final deps = ref.watch(featureLyricsDependenciesProvider);
+  if (deps.bangumiMusicTracksLoader != null) {
+    return deps.bangumiMusicTracksLoader!;
+  }
+  BangumiService? cachedService;
+  return (subjectId) {
+    final service = cachedService ??= BangumiService(httpClient: deps.httpClient);
+    return service.getRelatedMusicTracks(subjectId);
+  };
+});
 
 /// 在线与本地歌词解析器提供者（容器销毁时自动取消在途网络检索与预取）。
 final lyricsResolverProvider = Provider<LyricsResolver>((ref) {
@@ -161,10 +146,7 @@ final lyricsResolverProvider = Provider<LyricsResolver>((ref) {
     ),
     sourcesFactory: () async {
       final prefs = prefsStore.read();
-      if (!prefs.neteaseEnabled &&
-          !prefs.amllEnabled &&
-          !prefs.lrclibEnabled &&
-          !prefs.qqEnabled) {
+      if (!prefs.neteaseEnabled && !prefs.amllEnabled && !prefs.lrclibEnabled && !prefs.qqEnabled) {
         return const <LyricCandidateSource>[];
       }
       var metered = false;
@@ -182,9 +164,7 @@ final lyricsResolverProvider = Provider<LyricsResolver>((ref) {
             netease: NeteaseLyricProvider(transport),
             amll: AmllLyricProvider(
               transport,
-              hedgeDelay: metered
-                  ? LyricLookupConfig.amllMeteredHedgeDelay
-                  : LyricLookupConfig.amllHedgeDelay,
+              hedgeDelay: metered ? LyricLookupConfig.amllMeteredHedgeDelay : LyricLookupConfig.amllHedgeDelay,
             ),
             includeNetease: prefs.neteaseEnabled,
             includeAmll: prefs.amllEnabled,
@@ -197,10 +177,8 @@ final lyricsResolverProvider = Provider<LyricsResolver>((ref) {
               error: error,
             ),
           ),
-        if (prefs.qqEnabled)
-          QqMusicCandidateSource(QqMusicLyricProvider(transport)),
-        if (prefs.lrclibEnabled)
-          LrclibCandidateSource(LrclibLyricProvider(transport)),
+        if (prefs.qqEnabled) QqMusicCandidateSource(QqMusicLyricProvider(transport)),
+        if (prefs.lrclibEnabled) LrclibCandidateSource(LrclibLyricProvider(transport)),
       ];
     },
   );

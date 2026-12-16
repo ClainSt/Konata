@@ -2,16 +2,11 @@ import '../scraping/directory_analyzer.dart';
 
 /// 作品匹配的跨语种标题规范化、篇章桥接及载体词规则；不负责候选评分或绑定决策。
 abstract final class WorkMatcherTitleRules {
-  static final movieWord = RegExp(
-    r'剧场版|劇場版|映画|gekijou?ban|movie|film',
-    caseSensitive: false,
-  );
+  static final movieWord = RegExp(r'剧场版|劇場版|映画|gekijou?ban|movie|film', caseSensitive: false);
 
   static final RegExp whitespace = RegExp(r'\s+');
 
-  static final _zhChapterDigitPattern = RegExp(
-    r'第\s*([一二三四五六七八九十])\s*([章部话話卷巻回期季])',
-  );
+  static final _zhChapterDigitPattern = RegExp(r'第\s*([一二三四五六七八九十])\s*([章部话話卷巻回期季])');
 
   static const _zhSingleDigit = <String, String>{
     '一': '1',
@@ -51,9 +46,7 @@ abstract final class WorkMatcherTitleRules {
     }
 
     for (final (romaji, queryArc, cjkNorms) in _romajiArcBridges) {
-      final stem = romaji.endsWith('hen')
-          ? romaji.substring(0, romaji.length - 3)
-          : '';
+      final stem = romaji.endsWith('hen') ? romaji.substring(0, romaji.length - 3) : '';
       final romajiRegex = _romajiArcPattern(romaji, stem);
       if (romajiRegex.hasMatch(trimmed)) {
         add(trimmed.replaceAll(romajiRegex, ' $queryArc '));
@@ -61,9 +54,7 @@ abstract final class WorkMatcherTitleRules {
       }
       for (final cjk in cjkNorms) {
         if (trimmed.contains(cjk)) {
-          final spacedRomaji = stem.isNotEmpty
-              ? '${stem[0].toUpperCase()}${stem.substring(1)} Hen'
-              : romaji;
+          final spacedRomaji = stem.isNotEmpty ? '${stem[0].toUpperCase()}${stem.substring(1)} Hen' : romaji;
           add(trimmed.replaceAll(cjk, ' $spacedRomaji '));
         }
       }
@@ -72,14 +63,8 @@ abstract final class WorkMatcherTitleRules {
   }
 
   static RegExp _romajiArcPattern(String romaji, String stem) => stem.isNotEmpty
-      ? RegExp(
-          '(?<![a-z0-9])${RegExp.escape(stem)}[\\s\\-]*hen(?![a-z0-9])',
-          caseSensitive: false,
-        )
-      : RegExp(
-          '(?<![a-z0-9])${RegExp.escape(romaji)}(?![a-z0-9])',
-          caseSensitive: false,
-        );
+      ? RegExp('(?<![a-z0-9])${RegExp.escape(stem)}[\\s\\-]*hen(?![a-z0-9])', caseSensitive: false)
+      : RegExp('(?<![a-z0-9])${RegExp.escape(romaji)}(?![a-z0-9])', caseSensitive: false);
 
   /// 提取与 `[raw]` 中罗马音篇章词汇相对应的规范中日文篇章后缀（如 `未来篇`、`未来編`）。
   /// 提升带有罗马音副标题资源的线上检索命中率。
@@ -88,9 +73,7 @@ abstract final class WorkMatcherTitleRules {
     if (trimmed.isEmpty) return const [];
     final out = <String>{};
     for (final (romaji, queryArc, cjkNorms) in _romajiArcBridges) {
-      final stem = romaji.endsWith('hen')
-          ? romaji.substring(0, romaji.length - 3)
-          : '';
+      final stem = romaji.endsWith('hen') ? romaji.substring(0, romaji.length - 3) : '';
       if (_romajiArcPattern(romaji, stem).hasMatch(trimmed)) {
         out.add(queryArc);
         out.addAll(cjkNorms);
@@ -157,23 +140,19 @@ abstract final class WorkMatcherTitleRules {
     return out.toList(growable: false);
   }
 
-  static final List<String> _canonCjkArcSuffixes = List<String>.unmodifiable(
-    () {
-      final out = <String>{
-        for (final (_, queryArc, cjkNorms) in _romajiArcBridges) ...[
-          canonCjk(queryArc),
-          for (final c in cjkNorms) canonCjk(c),
-        ],
-      }.toList()..sort((a, b) => b.length.compareTo(a.length));
-      return out;
-    }(),
-  );
+  static final List<String> _canonCjkArcSuffixes = List<String>.unmodifiable(() {
+    final out = <String>{
+      for (final (_, queryArc, cjkNorms) in _romajiArcBridges) ...[
+        canonCjk(queryArc),
+        for (final c in cjkNorms) canonCjk(c),
+      ],
+    }.toList()..sort((a, b) => b.length.compareTo(a.length));
+    return out;
+  }());
 
   static final List<String> allArcSuffixes = List<String>.unmodifiable(() {
-    final out = <String>{
-      ..._canonCjkArcSuffixes,
-      for (final (romaji, _, _) in _romajiArcBridges) romaji,
-    }.toList()..sort((a, b) => b.length.compareTo(a.length));
+    final out = <String>{..._canonCjkArcSuffixes, for (final (romaji, _, _) in _romajiArcBridges) romaji}.toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
     return out;
   }());
 
@@ -186,27 +165,26 @@ abstract final class WorkMatcherTitleRules {
   }
 }
 
-const _romajiArcBridges =
-    <(String romaji, String queryArc, List<String> cjkNorms)>[
-      ('miraihen', '未来篇', ['未来篇', '未来編']),
-      ('zetsubouhen', '绝望篇', ['绝望篇', '絶望編', '絕望篇']),
-      ('zetsubohen', '绝望篇', ['绝望篇', '絶望編', '絕望篇']),
-      ('kibouhen', '希望篇', ['希望篇', '希望編']),
-      ('kibohen', '希望篇', ['希望篇', '希望編']),
-      ('kakohen', '过去篇', ['过去篇', '過去編']),
-      ('gendaihen', '现代篇', ['现代篇', '現代編']),
-      ('shinsouhen', '真相篇', ['真相篇', '真相編']),
-      ('kanketsuhen', '完结篇', ['完结篇', '完結編']),
-      ('kakuseihen', '觉醒篇', ['觉醒篇', '覚醒編']),
-      ('hangekihen', '反击篇', ['反击篇', '反撃編']),
-      ('shidouhen', '始动篇', ['始动篇', '始動編']),
-      ('tsuiokuhen', '追忆篇', ['追忆篇', '追憶編']),
-      ('saishuuhen', '最终篇', ['最终篇', '最終編']),
-      ('saishuhen', '最终篇', ['最终篇', '最終編']),
-      ('zenpen', '前篇', ['前篇', '前編']),
-      ('kouhen', '后篇', ['后篇', '後編', '後篇']),
-      ('kohen', '后篇', ['后篇', '後編', '後篇']),
-    ];
+const _romajiArcBridges = <(String romaji, String queryArc, List<String> cjkNorms)>[
+  ('miraihen', '未来篇', ['未来篇', '未来編']),
+  ('zetsubouhen', '绝望篇', ['绝望篇', '絶望編', '絕望篇']),
+  ('zetsubohen', '绝望篇', ['绝望篇', '絶望編', '絕望篇']),
+  ('kibouhen', '希望篇', ['希望篇', '希望編']),
+  ('kibohen', '希望篇', ['希望篇', '希望編']),
+  ('kakohen', '过去篇', ['过去篇', '過去編']),
+  ('gendaihen', '现代篇', ['现代篇', '現代編']),
+  ('shinsouhen', '真相篇', ['真相篇', '真相編']),
+  ('kanketsuhen', '完结篇', ['完结篇', '完結編']),
+  ('kakuseihen', '觉醒篇', ['觉醒篇', '覚醒編']),
+  ('hangekihen', '反击篇', ['反击篇', '反撃編']),
+  ('shidouhen', '始动篇', ['始动篇', '始動編']),
+  ('tsuiokuhen', '追忆篇', ['追忆篇', '追憶編']),
+  ('saishuuhen', '最终篇', ['最终篇', '最終編']),
+  ('saishuhen', '最终篇', ['最终篇', '最終編']),
+  ('zenpen', '前篇', ['前篇', '前編']),
+  ('kouhen', '后篇', ['后篇', '後編', '後篇']),
+  ('kohen', '后篇', ['后篇', '後編', '後篇']),
+];
 
 const _precomputedArcBridges = <(String romaji, List<String> canonCjks)>[
   ('miraihen', ['未来篇']),

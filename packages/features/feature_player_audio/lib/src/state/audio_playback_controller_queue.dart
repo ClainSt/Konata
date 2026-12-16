@@ -2,9 +2,7 @@ part of 'audio_playback_controller.dart';
 
 // 只接管建队和分轨操作新建的列表，旧快照与新快照共用未修改的曲目。
 final class _PublishedAudioQueue extends UnmodifiableListView<AudioQueueItem> {
-  _PublishedAudioQueue(this._items, {Object? layout})
-    : layout = layout ?? Object(),
-      super(_items);
+  _PublishedAudioQueue(this._items, {Object? layout}) : layout = layout ?? Object(), super(_items);
 
   final Iterable<AudioQueueItem> _items;
   final Object layout;
@@ -16,9 +14,7 @@ final class _PublishedAudioQueue extends UnmodifiableListView<AudioQueueItem> {
       next[index] = item;
       return _PublishedAudioQueue(next, layout: layout);
     }
-    final pages = items is _QueuePages
-        ? items
-        : _QueuePages(items as List<AudioQueueItem>);
+    final pages = items is _QueuePages ? items : _QueuePages(items as List<AudioQueueItem>);
     return _PublishedAudioQueue(pages.replace(index, item), layout: layout);
   }
 }
@@ -27,8 +23,7 @@ final class _PublishedAudioQueue extends UnmodifiableListView<AudioQueueItem> {
 final class _QueuePages extends Iterable<AudioQueueItem> {
   static const pageSize = 128;
 
-  _QueuePages(this._base)
-    : _pages = List.filled((_base.length + pageSize - 1) ~/ pageSize, null);
+  _QueuePages(this._base) : _pages = List.filled((_base.length + pageSize - 1) ~/ pageSize, null);
   _QueuePages._(this._base, this._pages);
 
   final List<AudioQueueItem> _base;
@@ -57,9 +52,7 @@ final class _QueuePages extends Iterable<AudioQueueItem> {
     final slot = index ~/ pageSize;
     final start = slot * pageSize;
     final pages = List<List<AudioQueueItem>?>.of(_pages, growable: false);
-    final page =
-        pages[slot]?.toList(growable: false) ??
-        _base.sublist(start, math.min(length, start + pageSize));
+    final page = pages[slot]?.toList(growable: false) ?? _base.sublist(start, math.min(length, start + pageSize));
     page[index - start] = item;
     pages[slot] = page;
     return _QueuePages._(_base, pages);

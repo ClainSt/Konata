@@ -12,7 +12,7 @@ Konata 歌词解析、多源竞速、双语与罗马音对齐、三级时间轴�
   - 检索请求生成与标题/歌手相似度（`lyric_search_query.dart`）；
   - 清洗与异常时间轴校验（`lyric_cleaner.dart`）；
   - 同源/跨源动态规划合并与倒排最长公共子序列交叉验证（`lyric_merger.dart`、`lyric_merger_cross_source.dart`）；
-  - 逐字解析器与转换器（`ttml_lyric_converter.dart`、`yrc_lyric_parser.dart`、`qrc_lyric_parser.dart`）；
+  - 逐字解析器与转换器（`ttml_lyric_converter.dart`、`word_timed_lyric_parser.dart`，共用逐字时间轴解析，分别保留 YRC 与 QRC 的行偏移规则）；
   - 三级偏移解析（单曲 > 专辑 > 有线/蓝牙路由，`lyric_offset_resolver.dart`）；
   - Bangumi 关联音乐曲目表别名补全（`bangumi_track_enricher.dart`）；
   - 帧同步时钟单调外推与 60 毫秒内柔性纠偏状态机（`karaoke_clock_extrapolator.dart`）。

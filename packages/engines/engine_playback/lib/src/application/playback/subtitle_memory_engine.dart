@@ -209,8 +209,7 @@ class SubtitleMemoryEngine {
   final LegacyCodePageDecoder? legacyCodePageDecoder;
 
   /// 可选云端 ASS 字体子集化处理回调（由上层串联 `CloudSubsetCoordinator.runCloudSubset`）。
-  final Future<String?> Function(String originalAssContent)?
-  cloudSubsetTransform;
+  final Future<String?> Function(String originalAssContent)? cloudSubsetTransform;
 
   /// ASS 正文解码或云端子集化就绪后的回调（用于提取 `[Fonts]` UUE 字体入池并刷新 `sub-fonts-dir`）。
   final Future<void> Function(String assContent)? onAssContentPrepared;
@@ -242,24 +241,20 @@ class SubtitleMemoryEngine {
   int get mountedMemoryTrackCount => _mountedMemoryTracksBySha1.length;
 
   /// 根据已挂载的 `memory://` 轨道 ID 反查原始外挂字幕文件路径（供 OpenCC / 调轴 / 云端子集回溯）。
-  String? lookupSourcePathForTrackId(int trackId) =>
-      _sourcePathByMountedTrackId[trackId];
+  String? lookupSourcePathForTrackId(int trackId) => _sourcePathByMountedTrackId[trackId];
 
   /// 根据原始外挂字幕文件路径查询当前物理周期已挂载的轨道 ID。
-  int? lookupTrackIdForSourcePath(String filePath) =>
-      _mountedTrackIdBySourcePath[_normalizePathKey(filePath)];
+  int? lookupTrackIdForSourcePath(String filePath) => _mountedTrackIdBySourcePath[_normalizePathKey(filePath)];
 
   /// 根据原始外挂字幕文件路径查询未做繁简/调轴/子集化改写的原始“原文”轨道 ID。
-  int? lookupOriginalTrackIdForSourcePath(String filePath) =>
-      _originalTrackIdBySourcePath[_normalizePathKey(filePath)];
+  int? lookupOriginalTrackIdForSourcePath(String filePath) => _originalTrackIdBySourcePath[_normalizePathKey(filePath)];
 
   /// 根据原始外挂字幕文件路径查询当前已挂载的云端子集化轨道 ID。
   int? lookupCloudSubsetTrackIdForSourcePath(String filePath) =>
       _cloudSubsetTrackIdBySourcePath[_normalizePathKey(filePath)];
 
   /// 判断指定轨道 ID 是否属于云端子集化独立对比轨道。
-  bool isCloudSubsetTrackId(int trackId) =>
-      _cloudSubsetTrackIds.contains(trackId);
+  bool isCloudSubsetTrackId(int trackId) => _cloudSubsetTrackIds.contains(trackId);
 
   /// 登记指定云端子集化轨道对应的独立字体池目录，供原轨与子集轨来回切换时精准隔离字库。
   void registerCloudSubsetFontsDir(int trackId, String dirPath) {
@@ -269,16 +264,13 @@ class SubtitleMemoryEngine {
   }
 
   /// 查询指定云端子集化轨道绑定的字体池目录。
-  String? lookupCloudSubsetFontsDirForTrackId(int trackId) =>
-      _cloudSubsetFontsDirByTrackId[trackId];
+  String? lookupCloudSubsetFontsDirForTrackId(int trackId) => _cloudSubsetFontsDirByTrackId[trackId];
 
   /// 返回当前物理周期已挂载内存字幕轨 ID 到真实原始字幕路径的只读快照（供轨道合并去重与组名提炼）。
-  Map<int, String> get mountedSourcePathsSnapshot =>
-      Map<int, String>.unmodifiable(_sourcePathByMountedTrackId);
+  Map<int, String> get mountedSourcePathsSnapshot => Map<int, String>.unmodifiable(_sourcePathByMountedTrackId);
 
   /// 返回当前物理周期已挂载云端子集化轨道 ID 的只读集合快照（供侧栏渲染「子集化」独立对比条目）。
-  Set<int> get cloudSubsetTrackIdsSnapshot =>
-      Set<int>.unmodifiable(_cloudSubsetTrackIds);
+  Set<int> get cloudSubsetTrackIdsSnapshot => Set<int>.unmodifiable(_cloudSubsetTrackIds);
 
   /// 推进意图代数，令一切尚未提交的在途异步字幕加载/转换任务立即失效（0 写回）。
   int invalidatePendingIntents() {
@@ -289,9 +281,7 @@ class SubtitleMemoryEngine {
 
   /// 在物理媒体切换（换集/重播）时重置内存轨去重表并取消上一集全部在途任务。
   void resetForPhysicalMediaEpoch([int? nextEpoch]) {
-    _activePhysicalEpoch =
-        nextEpoch ??
-        (_playbackEngine?.physicalMediaEpoch ?? (_activePhysicalEpoch + 1));
+    _activePhysicalEpoch = nextEpoch ?? (_playbackEngine?.physicalMediaEpoch ?? (_activePhysicalEpoch + 1));
     _latestIntentVersion += 1;
     _mountedMemoryTracksBySha1.clear();
     _mountedTrackIdBySourcePath.clear();
@@ -314,17 +304,9 @@ class SubtitleMemoryEngine {
   }
 
   SubtitleMemoryApplyResult _staleResult(Stopwatch stopwatch) =>
-      SubtitleMemoryApplyResult(
-        applied: false,
-        staleAborted: true,
-        elapsedMicros: stopwatch.elapsedMicroseconds,
-      );
+      SubtitleMemoryApplyResult(applied: false, staleAborted: true, elapsedMicros: stopwatch.elapsedMicroseconds);
 
-  bool _isIntentAlive({
-    required int targetVersion,
-    required int targetEpoch,
-    required ScopedTaskToken? taskToken,
-  }) =>
+  bool _isIntentAlive({required int targetVersion, required int targetEpoch, required ScopedTaskToken? taskToken}) =>
       !_disposed &&
       targetVersion == _latestIntentVersion &&
       targetEpoch == _currentPhysicalEpoch() &&
@@ -342,14 +324,9 @@ class SubtitleMemoryEngine {
 
     final targetVersion = ++_latestIntentVersion;
     final targetEpoch = _currentPhysicalEpoch();
-    final taskToken = _playbackEngine?.acquireTaskToken(
-      PlaybackTaskDomain.rawSubtitleFetch,
-    );
-    bool isStillCurrent() => _isIntentAlive(
-      targetVersion: targetVersion,
-      targetEpoch: targetEpoch,
-      taskToken: taskToken,
-    );
+    final taskToken = _playbackEngine?.acquireTaskToken(PlaybackTaskDomain.rawSubtitleFetch);
+    bool isStillCurrent() =>
+        _isIntentAlive(targetVersion: targetVersion, targetEpoch: targetEpoch, taskToken: taskToken);
 
     // 1. 异步解码所有外挂文本字幕至 UTF-8（彻底杜绝 GBK/Big5/Shift-JIS 裸路径直传乱码）。
     final preparedSlots = <_PreparedMemorySlot>[];
@@ -369,11 +346,7 @@ class SubtitleMemoryEngine {
         preparedSlots.add(slot);
       } on Object catch (error) {
         // 单个外挂字幕读取失败不影响其余可用字幕挂载。
-        developer.log(
-          '可恢复异常已记录',
-          name: 'konata.subtitle_memory_engine',
-          error: error,
-        );
+        developer.log('可恢复异常已记录', name: 'konata.subtitle_memory_engine', error: error);
       }
     }
 
@@ -401,10 +374,7 @@ class SubtitleMemoryEngine {
         client.setPropertyString('sid', 'no');
       } else {
         final refreshed = client.readTrackList();
-        final chosenSub = trackMemory.resolveSubtitleTrack(
-          refreshed,
-          fallback: trackPreferences,
-        );
+        final chosenSub = trackMemory.resolveSubtitleTrack(refreshed, fallback: trackPreferences);
         if (chosenSub != null) {
           selectedTrackId = chosenSub.id;
           if (!chosenSub.selected) {
@@ -432,22 +402,15 @@ class SubtitleMemoryEngine {
   }
 
   /// 通过单一串行权威通道提交字幕意图（支持主/副双槽、`memory://` 直注与离线调轴）。
-  Future<SubtitleMemoryApplyResult> applyIntent(
-    AuthoritativeSubtitleIntent intent,
-  ) async {
+  Future<SubtitleMemoryApplyResult> applyIntent(AuthoritativeSubtitleIntent intent) async {
     final stopwatch = Stopwatch()..start();
     if (_disposed) return _staleResult(stopwatch);
 
     final targetVersion = ++_latestIntentVersion;
     final targetEpoch = _currentPhysicalEpoch();
-    final taskToken = _playbackEngine?.acquireTaskToken(
-      PlaybackTaskDomain.rawSubtitleFetch,
-    );
-    bool isStillCurrent() => _isIntentAlive(
-      targetVersion: targetVersion,
-      targetEpoch: targetEpoch,
-      taskToken: taskToken,
-    );
+    final taskToken = _playbackEngine?.acquireTaskToken(PlaybackTaskDomain.rawSubtitleFetch);
+    bool isStillCurrent() =>
+        _isIntentAlive(targetVersion: targetVersion, targetEpoch: targetEpoch, taskToken: taskToken);
 
     // 1. 异步阶段在串行提交锁外并发准备字节解码、云端子集化、OpenCC 片段转换与离线调轴，避免阻塞较新意图抢占代数。
     _PreparedMemorySlot? preparedPrimary;
@@ -504,11 +467,7 @@ class SubtitleMemoryEngine {
         _writeSubDelay(client, 0.0, refreshIfPaused: false);
         zeroedDelay = true;
       } else if (intent.instantSubDelaySeconds != null) {
-        _writeSubDelay(
-          client,
-          intent.instantSubDelaySeconds!,
-          refreshIfPaused: false,
-        );
+        _writeSubDelay(client, intent.instantSubDelaySeconds!, refreshIfPaused: false);
       }
 
       if (primaryTrackId == null) {
@@ -516,21 +475,16 @@ class SubtitleMemoryEngine {
         intent.beforeSelectPrimary?.call(null);
       } else {
         final rawCurrentSid = client.getPropertyString('sid')?.trim();
-        final currentSid = rawCurrentSid != null
-            ? int.tryParse(rawCurrentSid)
-            : null;
+        final currentSid = rawCurrentSid != null ? int.tryParse(rawCurrentSid) : null;
         final crossesCloudSubset =
             (preparedPrimary?.cloudSubsetApplied ?? false) ||
             (currentSid != primaryTrackId &&
                 (_cloudSubsetTrackIds.contains(primaryTrackId) ||
-                    (currentSid != null &&
-                        _cloudSubsetTrackIds.contains(currentSid))));
+                    (currentSid != null && _cloudSubsetTrackIds.contains(currentSid))));
         // 跨云端子集化轨与原字幕轨切换（或字体目录变更）时，严格在串行临界区内执行
         // `sid = no -> 切换 sub-fonts-dir -> sid = target` 原子重绑，彻底销毁旧 libass 字体缓存，
         // 避免必须手动先切「关闭字幕」才能对比原字幕，且杜绝异步 sub-reload 破坏 memory:// 轨道。
-        if ((intent.forceRebindPrimaryDecoder || crossesCloudSubset) &&
-            currentSid != null &&
-            currentSid > 0) {
+        if ((intent.forceRebindPrimaryDecoder || crossesCloudSubset) && currentSid != null && currentSid > 0) {
           client.setPropertyString('sid', 'no');
         }
         intent.beforeSelectPrimary?.call(primaryTrackId);
@@ -585,10 +539,7 @@ class SubtitleMemoryEngine {
     _cloudSubsetFontsDirByTrackId.clear();
   }
 
-  void _pruneSupersededDerivedTracks(
-    LibMpvClient client, {
-    required int? activePrimaryId,
-  }) {
+  void _pruneSupersededDerivedTracks(LibMpvClient client, {required int? activePrimaryId}) {
     if (_derivedMemoryTrackIds.isEmpty) return;
     final staleIds = <int>[
       for (final id in _derivedMemoryTrackIds)
@@ -611,27 +562,18 @@ class SubtitleMemoryEngine {
 
   LibMpvClient? _activeUsableClient() {
     final client = clientSupplier();
-    if (_disposed ||
-        client == null ||
-        client.isDisposed ||
-        !client.isInitialized) {
+    if (_disposed || client == null || client.isDisposed || !client.isInitialized) {
       return null;
     }
     return client;
   }
 
-  static String _normalizePathKey(String rawPath) =>
-      rawPath.trim().replaceAll('\\', '/').toLowerCase();
+  static String _normalizePathKey(String rawPath) => rawPath.trim().replaceAll('\\', '/').toLowerCase();
 
   /// 大体积外挂特效字幕（>= 64 KiB）转入后台 Worker Isolate 执行解码、OpenCC 转换与离线调轴。
   static const int _isolateOffloadBytes = 64 * 1024;
 
-  static ({
-    String content,
-    String sha1Hex,
-    SubtitleSubsetState subsetState,
-    String? openCcSkipReason,
-  })
+  static ({String content, String sha1Hex, SubtitleSubsetState subsetState, String? openCcSkipReason})
   _processAndRemapText({
     required String workingText,
     required SubtitleOpenCcMode openCcMode,
@@ -664,10 +606,7 @@ class SubtitleMemoryEngine {
 
   Future<_PreparedMemorySlot> _prepareSlot(SubtitleSlotRequest request) async {
     if (request.existingTrackId != null) {
-      return _PreparedMemorySlot(
-        existingTrackId: request.existingTrackId,
-        displayTitle: request.displayTitle,
-      );
+      return _PreparedMemorySlot(existingTrackId: request.existingTrackId, displayTitle: request.displayTitle);
     }
 
     Uint8List rawBytes;
@@ -682,17 +621,12 @@ class SubtitleMemoryEngine {
 
     final useIsolate = rawBytes.length >= _isolateOffloadBytes;
     final fileNameHint = request.fileName ?? trimmedLocalPath;
-    final openCcArchive = request.openCcMode == SubtitleOpenCcMode.none
-        ? null
-        : await OpenCcDictionaries.prepare();
-    final needsCloudOrEmbeddedFontHook =
-        cloudSubsetTransform != null || onAssContentPrepared != null;
+    final openCcArchive = request.openCcMode == SubtitleOpenCcMode.none ? null : await OpenCcDictionaries.prepare();
+    final needsCloudOrEmbeddedFontHook = cloudSubsetTransform != null || onAssContentPrepared != null;
 
     // 常规快速路径（大字幕且无云端子集/ASS 内嵌字体钩子，或非 ASS）：单次后台 Isolate 端到端完成
     // 编码归一 + OpenCC + 离线调轴 + SHA-1，主 UI 线程零阻塞。
-    if (useIsolate &&
-        legacyCodePageDecoder == null &&
-        !needsCloudOrEmbeddedFontHook) {
+    if (useIsolate && legacyCodePageDecoder == null && !needsCloudOrEmbeddedFontHook) {
       final openCcMode = request.openCcMode;
       final forceOverride = request.forceOverrideSubsetGuard;
       final transform = request.timelineTransform;
@@ -715,10 +649,7 @@ class SubtitleMemoryEngine {
             LegacyCodePageTables.usePrepared(legacyArchive);
           }
           final decoded = unicode ?? MultibyteTextDecoder.decodeWithInfo(bytes);
-          final format = SubtitleTimelineRemapper.detectFormat(
-            decoded.text,
-            fileName: fileNameHint,
-          );
+          final format = SubtitleTimelineRemapper.detectFormat(decoded.text, fileName: fileNameHint);
           final out = _processAndRemapText(
             workingText: decoded.text,
             openCcMode: openCcMode,
@@ -738,9 +669,7 @@ class SubtitleMemoryEngine {
         });
       }
 
-      final result =
-          await processInWorker(null) ??
-          (await processInWorker(await LegacyCodePageTables.prepare()))!;
+      final result = await processInWorker(null) ?? (await processInWorker(await LegacyCodePageTables.prepare()))!;
       return _PreparedMemorySlot(
         sourceFilePath: trimmedLocalPath,
         processedContent: result.content,
@@ -751,9 +680,7 @@ class SubtitleMemoryEngine {
         displayTitle: request.displayTitle ?? request.fileName,
         hasTimelineRemap: request.hasTimelineRemap,
         cloudSubsetApplied: false,
-        isDerivedVariant:
-            request.openCcMode != SubtitleOpenCcMode.none ||
-            request.hasTimelineRemap,
+        isDerivedVariant: request.openCcMode != SubtitleOpenCcMode.none || request.hasTimelineRemap,
       );
     }
 
@@ -765,15 +692,10 @@ class SubtitleMemoryEngine {
     var workingText = decoded.text;
     var cloudApplied = false;
 
-    final detectedFormat = SubtitleTimelineRemapper.detectFormat(
-      workingText,
-      fileName: fileNameHint,
-    );
+    final detectedFormat = SubtitleTimelineRemapper.detectFormat(workingText, fileName: fileNameHint);
 
     // 若启用云端子集化且目标源已授权，仅对未含 [Fonts] 的 ASS/SSA 正文发起按域云端子集化。
-    if (request.enableCloudSubset &&
-        detectedFormat == SubtitleTextFormat.ass &&
-        cloudSubsetTransform != null) {
+    if (request.enableCloudSubset && detectedFormat == SubtitleTextFormat.ass && cloudSubsetTransform != null) {
       final subsetted = await cloudSubsetTransform!(workingText);
       if (subsetted != null && subsetted.isNotEmpty) {
         workingText = subsetted;
@@ -782,9 +704,7 @@ class SubtitleMemoryEngine {
     }
 
     // 检测到 ASS 内嵌 `[Fonts]` UUE 块时，自动提取校验并入单级哈希池刷新 `sub-fonts-dir`。
-    if (detectedFormat == SubtitleTextFormat.ass &&
-        onAssContentPrepared != null &&
-        workingText.contains('[Fonts]')) {
+    if (detectedFormat == SubtitleTextFormat.ass && onAssContentPrepared != null && workingText.contains('[Fonts]')) {
       await onAssContentPrepared!(workingText);
     }
 
@@ -824,16 +744,11 @@ class SubtitleMemoryEngine {
       displayTitle: request.displayTitle ?? request.fileName,
       hasTimelineRemap: request.hasTimelineRemap,
       cloudSubsetApplied: cloudApplied,
-      isDerivedVariant:
-          request.openCcMode != SubtitleOpenCcMode.none ||
-          request.hasTimelineRemap,
+      isDerivedVariant: request.openCcMode != SubtitleOpenCcMode.none || request.hasTimelineRemap,
     );
   }
 
-  ({int trackId, bool reused})? _ensureMountedTrack(
-    LibMpvClient client,
-    _PreparedMemorySlot slot,
-  ) {
+  ({int trackId, bool reused})? _ensureMountedTrack(LibMpvClient client, _PreparedMemorySlot slot) {
     if (slot.existingTrackId != null) {
       return (trackId: slot.existingTrackId!, reused: true);
     }
@@ -848,13 +763,10 @@ class SubtitleMemoryEngine {
     };
 
     // 按「规范化源路径 + 内容 SHA-1」隔离去重键，避免不同外挂文件经 OpenCC 转换后撞同内容 SHA-1 互相覆盖源路径归属。
-    final sourceKey =
-        (slot.sourceFilePath != null && slot.sourceFilePath!.isNotEmpty)
+    final sourceKey = (slot.sourceFilePath != null && slot.sourceFilePath!.isNotEmpty)
         ? _normalizePathKey(slot.sourceFilePath!)
         : '';
-    final cacheKey = sourceKey.isEmpty
-        ? contentSha1
-        : '$sourceKey::$contentSha1';
+    final cacheKey = sourceKey.isEmpty ? contentSha1 : '$sourceKey::$contentSha1';
 
     // 命中当前物理周期已挂载且仍在 track-list 中的同源同内容内存轨，直接去重复用。
     final cachedId = _mountedMemoryTracksBySha1[cacheKey];
@@ -863,44 +775,31 @@ class SubtitleMemoryEngine {
         _cloudSubsetTrackIds.add(cachedId);
         if (sourceKey.isNotEmpty) {
           _cloudSubsetTrackIdBySourcePath[sourceKey] = cachedId;
-          _sourcePathByMountedTrackId.putIfAbsent(
-            cachedId,
-            () => slot.sourceFilePath!,
-          );
+          _sourcePathByMountedTrackId.putIfAbsent(cachedId, () => slot.sourceFilePath!);
         }
       } else if (sourceKey.isNotEmpty) {
         if (!slot.isDerivedVariant) {
           _originalTrackIdBySourcePath[sourceKey] = cachedId;
           _mountedTrackIdBySourcePath[sourceKey] = cachedId;
         }
-        _sourcePathByMountedTrackId.putIfAbsent(
-          cachedId,
-          () => slot.sourceFilePath!,
-        );
+        _sourcePathByMountedTrackId.putIfAbsent(cachedId, () => slot.sourceFilePath!);
       }
       return (trackId: cachedId, reused: true);
     }
 
-    final title =
-        (slot.displayTitle != null && slot.displayTitle!.trim().isNotEmpty)
+    final title = (slot.displayTitle != null && slot.displayTitle!.trim().isNotEmpty)
         ? slot.displayTitle!.trim()
         : 'KonataMem_${contentSha1.substring(0, 8)}';
 
     // 统一使用 `cached` 静默载入 `track-list`，即使开启 `sub-auto=fuzzy` 亦绝不自动抢选 `sid`，
     // 由单一串行权威意图通道显式提交最终 `sid`。
-    final rc = client.command([
-      'sub-add',
-      'memory://$content',
-      'cached',
-      title,
-    ]);
+    final rc = client.command(['sub-add', 'memory://$content', 'cached', title]);
     if (rc < 0) return null;
 
     final refreshedTracks = client.readTrackList();
     int? mountedId;
     for (final track in refreshedTracks) {
-      if (track.type == MpvTrackType.subtitle &&
-          !existingSubIds.contains(track.id)) {
+      if (track.type == MpvTrackType.subtitle && !existingSubIds.contains(track.id)) {
         mountedId = track.id;
       }
     }
@@ -926,9 +825,7 @@ class SubtitleMemoryEngine {
             _cloudSubsetTrackIds.remove(previousSubsetId);
             _cloudSubsetFontsDirByTrackId.remove(previousSubsetId);
             _sourcePathByMountedTrackId.remove(previousSubsetId);
-            _mountedMemoryTracksBySha1.removeWhere(
-              (_, id) => id == previousSubsetId,
-            );
+            _mountedMemoryTracksBySha1.removeWhere((_, id) => id == previousSubsetId);
           }
         }
         _cloudSubsetTrackIdBySourcePath[sourceKey] = resolvedTrackId;
@@ -944,21 +841,14 @@ class SubtitleMemoryEngine {
         _originalTrackIdBySourcePath[sourceKey] = resolvedTrackId;
         _mountedTrackIdBySourcePath[sourceKey] = resolvedTrackId;
       } else {
-        _mountedTrackIdBySourcePath.putIfAbsent(
-          sourceKey,
-          () => resolvedTrackId,
-        );
+        _mountedTrackIdBySourcePath.putIfAbsent(sourceKey, () => resolvedTrackId);
       }
       _sourcePathByMountedTrackId[resolvedTrackId] = slot.sourceFilePath!;
     }
     return (trackId: resolvedTrackId, reused: false);
   }
 
-  void _writeSubDelay(
-    LibMpvClient client,
-    double seconds, {
-    bool refreshIfPaused = true,
-  }) {
+  void _writeSubDelay(LibMpvClient client, double seconds, {bool refreshIfPaused = true}) {
     final rc = client.setPropertyDouble('sub-delay', seconds);
     if (rc < 0) {
       client.setPropertyString('sub-delay', seconds.toStringAsFixed(2));

@@ -36,8 +36,7 @@ class KonataRootBackGate extends StatefulWidget {
   State<KonataRootBackGate> createState() => _KonataRootBackGateState();
 }
 
-class _KonataRootBackGateState extends State<KonataRootBackGate>
-    with WidgetsBindingObserver {
+class _KonataRootBackGateState extends State<KonataRootBackGate> with WidgetsBindingObserver {
   bool _lastFullscreenActive = false;
 
   @override

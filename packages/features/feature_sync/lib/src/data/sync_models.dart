@@ -25,9 +25,7 @@ abstract final class SyncChannelIds {
 
 /// 跨设备同步与备份通用工具函数（确定性哈希、规范化身份键与凭据/路径脱敏）。
 abstract final class SyncSanitizer {
-  static final RegExp _nonWordPattern = RegExp(
-    r'[\s\-_:：·•.,，。!！?？()（）\[\]【】/\\]+',
-  );
+  static final RegExp _nonWordPattern = RegExp(r'[\s\-_:：·•.,，。!！?？()（）\[\]【】/\\]+');
   static final RegExp _windowsDrivePathPattern = RegExp(r'^[A-Za-z]:[\\/]');
   static final RegExp _uncPathPattern = RegExp(r'^\\\\[^\\]+\\');
   static final RegExp _unixAbsoluteLocalPattern = RegExp(
@@ -37,10 +35,7 @@ abstract final class SyncSanitizer {
     r'^(https?://[^/\s:@]+:)([^/\s@]+)(@)',
     caseSensitive: false,
   );
-  static final RegExp _authHeaderPattern = RegExp(
-    r'^(?:Bearer|Basic|Digest)\s+\S+',
-    caseSensitive: false,
-  );
+  static final RegExp _authHeaderPattern = RegExp(r'^(?:Bearer|Basic|Digest)\s+\S+', caseSensitive: false);
 
   /// 归一化标题用于跨端兜底匹配。
   static String normalizeTitleKey(String raw) {
@@ -50,9 +45,7 @@ abstract final class SyncSanitizer {
   /// 计算基于 `WorkRecord` 的跨端主身份键。
   static String primaryWorkKeyFor(WorkRecord work) {
     if (work.tmdbId != null && work.tmdbMediaType != null) {
-      final season = work.tmdbMediaType == TmdbMediaType.tv
-          ? (work.matchedSeason ?? 1)
-          : 0;
+      final season = work.tmdbMediaType == TmdbMediaType.tv ? (work.matchedSeason ?? 1) : 0;
       return 'tmdb:${work.tmdbMediaType!.name}:${work.tmdbId}:s$season';
     }
     if (work.bangumiId != null) {
@@ -77,9 +70,7 @@ abstract final class SyncSanitizer {
 
     addUnique(primaryWorkKeyFor(work));
     if (work.tmdbId != null && work.tmdbMediaType != null) {
-      final season = work.tmdbMediaType == TmdbMediaType.tv
-          ? (work.matchedSeason ?? 1)
-          : 0;
+      final season = work.tmdbMediaType == TmdbMediaType.tv ? (work.matchedSeason ?? 1) : 0;
       addUnique('tmdb:${work.tmdbMediaType!.name}:${work.tmdbId}:s$season');
     }
     if (work.bangumiId != null) {
@@ -88,9 +79,7 @@ abstract final class SyncSanitizer {
     // 旧版本可能在改绑后残留自动生成的身份键。当前来源编号已在上方加入，
     // 只保留独立的自定义键；仅有旧键的作品仍由主身份键兜底。
     final canonical = work.canonicalKey?.trim();
-    if (canonical != null &&
-        !canonical.startsWith('tmdb:') &&
-        !canonical.startsWith('bgm:')) {
+    if (canonical != null && !canonical.startsWith('tmdb:') && !canonical.startsWith('bgm:')) {
       addUnique(canonical);
     }
     final titleKey = normalizeTitleKey(work.title);
@@ -118,23 +107,14 @@ abstract final class SyncSanitizer {
   }
 
   /// 归一化媒体源位置键用于跨设备媒体源去重（保留本机已有源标识与安全存储密码）。
-  static String normalizeSourceLocationKey(
-    MediaSourceKind kind,
-    String rawLocation,
-  ) {
+  static String normalizeSourceLocationKey(MediaSourceKind kind, String rawLocation) {
     final trimmed = rawLocation.trim();
     if (kind == MediaSourceKind.local) {
-      final slash = trimmed
-          .replaceAll('\\', '/')
-          .replaceAll(RegExp(r'/+$'), '');
-      final lower = _windowsDrivePathPattern.hasMatch(slash)
-          ? slash.toLowerCase()
-          : slash;
+      final slash = trimmed.replaceAll('\\', '/').replaceAll(RegExp(r'/+$'), '');
+      final lower = _windowsDrivePathPattern.hasMatch(slash) ? slash.toLowerCase() : slash;
       return '${kind.name}::$lower';
     }
-    final normalized = trimmed
-        .replaceAll('\\', '/')
-        .replaceAll(RegExp(r'/+$'), '');
+    final normalized = trimmed.replaceAll('\\', '/').replaceAll(RegExp(r'/+$'), '');
     final uri = Uri.tryParse(normalized);
     if (uri != null && uri.scheme.isNotEmpty && uri.host.isNotEmpty) {
       final portPart = uri.hasPort ? ':${uri.port}' : '';
@@ -153,10 +133,7 @@ abstract final class SyncSanitizer {
       final userOnly = uri.userInfo.split(':').first;
       return uri.replace(userInfo: userOnly).toString();
     }
-    return trimmed.replaceFirstMapped(
-      _urlUserInfoPasswordPattern,
-      (m) => '${m[1]}***${m[3]}',
-    );
+    return trimmed.replaceFirstMapped(_urlUserInfoPasswordPattern, (m) => '${m[1]}***${m[3]}');
   }
 
   /// 判断任意字符串是否为本机绝对文件系统路径或本机自定义封面协议路径。
@@ -227,11 +204,7 @@ abstract final class SyncSanitizer {
     required int schemaVersion,
     required Map<String, Object?> data,
   }) {
-    return computeMapSha256(<String, Object?>{
-      'sliceId': sliceId,
-      'schemaVersion': schemaVersion,
-      'data': data,
-    });
+    return computeMapSha256(<String, Object?>{'sliceId': sliceId, 'schemaVersion': schemaVersion, 'data': data});
   }
 
   static final _digestEncoder = JsonUtf8Encoder(null, null, 1024);
@@ -273,20 +246,13 @@ abstract final class SyncSanitizer {
     }
     if (value is Map) {
       final sortedKeys = value.keys.map((k) => k.toString()).toList()..sort();
-      final originalByKey = <String, Object?>{
-        for (final entry in value.entries) entry.key.toString(): entry.value,
-      };
-      return <String, Object?>{
-        for (final key in sortedKeys)
-          key: _canonicalizeValue(originalByKey[key]),
-      };
+      final originalByKey = <String, Object?>{for (final entry in value.entries) entry.key.toString(): entry.value};
+      return <String, Object?>{for (final key in sortedKeys) key: _canonicalizeValue(originalByKey[key])};
     }
     if (value is List) {
       if (value.isEmpty) return const <Object?>[];
       final order = _RowKeyOrder();
-      return <Object?>[
-        for (final item in value) _canonicalizeValue(item, order),
-      ];
+      return <Object?>[for (final item in value) _canonicalizeValue(item, order)];
     }
     return value;
   }
@@ -351,8 +317,7 @@ final class _CanonicalJsonMap extends UnmodifiableMapBase<String, Object?> {
 }
 
 /// 跨数据库同步事务应用上下文实现（统一桥接 `library.db` 与 `user_state.db` 写事务句柄）。
-final class DatabaseBundleSyncTransactionContext
-    implements SyncTransactionContext {
+final class DatabaseBundleSyncTransactionContext implements SyncTransactionContext {
   /// 创建双库同步事务上下文。
   const DatabaseBundleSyncTransactionContext({
     required this.localDeviceId,
@@ -417,12 +382,8 @@ final class KonataBackupArchive {
     required String appVersion,
     required List<SyncSlicePayload> slicePayloads,
   }) {
-    final sliceIds = <String>[
-      for (final payload in slicePayloads) payload.sliceId,
-    ];
-    final slicesMap = <String, Object?>{
-      for (final payload in slicePayloads) payload.sliceId: payload.toJson(),
-    };
+    final sliceIds = <String>[for (final payload in slicePayloads) payload.sliceId];
+    final slicesMap = <String, Object?>{for (final payload in slicePayloads) payload.sliceId: payload.toJson()};
     final digest = SyncSanitizer.computeMapSha256(slicesMap);
     return KonataBackupArchive(
       schemaVersion: currentSchemaVersion,
@@ -433,11 +394,9 @@ final class KonataBackupArchive {
       platform: platform,
       appVersion: appVersion,
       sliceIds: List<String>.unmodifiable(sliceIds),
-      slices: Map<String, SyncSlicePayload>.unmodifiable(
-        <String, SyncSlicePayload>{
-          for (final payload in slicePayloads) payload.sliceId: payload,
-        },
-      ),
+      slices: Map<String, SyncSlicePayload>.unmodifiable(<String, SyncSlicePayload>{
+        for (final payload in slicePayloads) payload.sliceId: payload,
+      }),
       payloadSha256: digest,
     );
   }
@@ -483,9 +442,7 @@ final class KonataBackupArchive {
     'appVersion': appVersion,
     'sliceIds': sliceIds,
     'payloadSha256': payloadSha256,
-    'slices': <String, Object?>{
-      for (final entry in slices.entries) entry.key: entry.value.toJson(),
-    },
+    'slices': <String, Object?>{for (final entry in slices.entries) entry.key: entry.value.toJson()},
   };
 
   /// 解析并强制校验归档格式与 `SHA-256` 完整性；损坏或篡改时抛出 [FormatException]。
@@ -509,9 +466,7 @@ final class KonataBackupArchive {
       throw const FormatException('检测到旧版 Konata v1/v2 备份，需经专用迁移后恢复；当前未导入任何数据');
     }
     final schemaVersion = root['schemaVersion'];
-    if (schemaVersion is! int ||
-        schemaVersion <= 0 ||
-        schemaVersion > currentSchemaVersion) {
+    if (schemaVersion is! int || schemaVersion <= 0 || schemaVersion > currentSchemaVersion) {
       throw FormatException('不支持的备份归档版本：$schemaVersion');
     }
     final format = (root['format'] ?? '').toString();
@@ -566,10 +521,7 @@ final class KonataBackupArchive {
     );
   }
 
-  static SyncSlicePayload _parseSlicePayload(
-    String expectedSliceId,
-    Map<String, Object?> map,
-  ) {
+  static SyncSlicePayload _parseSlicePayload(String expectedSliceId, Map<String, Object?> map) {
     final sliceId = (map['sliceId'] ?? expectedSliceId).toString().trim();
     if (sliceId.isEmpty || sliceId != expectedSliceId) {
       throw const FormatException('备份切片标识与索引不匹配');
@@ -587,9 +539,7 @@ final class KonataBackupArchive {
       schemaVersion: version,
       exportedAtMs: (map['exportedAtMs'] as num?)?.toInt() ?? 0,
       sourceDeviceId: (map['sourceDeviceId'] ?? '').toString(),
-      data: Map<String, Object?>.unmodifiable(
-        SyncSanitizer.coerceStringKeyMap(rawData),
-      ),
+      data: Map<String, Object?>.unmodifiable(SyncSanitizer.coerceStringKeyMap(rawData)),
     );
   }
 }
@@ -679,20 +629,16 @@ final class KonataBackupPreviewReport {
   final int? legacyFormatVersion;
 
   /// 累计预计新增数量。
-  int get totalInserts =>
-      slicePreviews.fold<int>(0, (sum, item) => sum + item.insertCount);
+  int get totalInserts => slicePreviews.fold<int>(0, (sum, item) => sum + item.insertCount);
 
   /// 累计预计更新数量。
-  int get totalUpdates =>
-      slicePreviews.fold<int>(0, (sum, item) => sum + item.updateCount);
+  int get totalUpdates => slicePreviews.fold<int>(0, (sum, item) => sum + item.updateCount);
 
   /// 累计预计删除数量。
-  int get totalDeletes =>
-      slicePreviews.fold<int>(0, (sum, item) => sum + item.deleteCount);
+  int get totalDeletes => slicePreviews.fold<int>(0, (sum, item) => sum + item.deleteCount);
 
   /// 累计跳过数量。
-  int get totalSkipped =>
-      slicePreviews.fold<int>(0, (sum, item) => sum + item.skippedCount);
+  int get totalSkipped => slicePreviews.fold<int>(0, (sum, item) => sum + item.skippedCount);
 
   /// 是否存在至少一项预计落盘变更。
   bool get hasAnyChanges => slicePreviews.any((item) => item.hasChanges);
@@ -737,16 +683,13 @@ final class KonataSyncOutcome {
   final int remoteDevicesMerged;
 
   /// 总新增条数。
-  int get totalInserts =>
-      sliceOutcomes.fold<int>(0, (sum, item) => sum + item.insertCount);
+  int get totalInserts => sliceOutcomes.fold<int>(0, (sum, item) => sum + item.insertCount);
 
   /// 总更新条数。
-  int get totalUpdates =>
-      sliceOutcomes.fold<int>(0, (sum, item) => sum + item.updateCount);
+  int get totalUpdates => sliceOutcomes.fold<int>(0, (sum, item) => sum + item.updateCount);
 
   /// 总删除条数。
-  int get totalDeletes =>
-      sliceOutcomes.fold<int>(0, (sum, item) => sum + item.deleteCount);
+  int get totalDeletes => sliceOutcomes.fold<int>(0, (sum, item) => sum + item.deleteCount);
 
   /// 生成面向用户与诊断日志的简体中文摘要。
   String toSummaryMessage() {
@@ -773,20 +716,10 @@ final class WebDavSyncConfig {
   static const String defaultRemoteDir = 'konata-sync';
 
   /// 可选的后台定时同步间隔预设（分钟；`0` 表示关闭定时轮询）。
-  static const List<int> allowedAutoSyncIntervalsMinutes = <int>[
-    0,
-    3,
-    5,
-    10,
-    15,
-    30,
-    60,
-    120,
-  ];
+  static const List<int> allowedAutoSyncIntervalsMinutes = <int>[0, 3, 5, 10, 15, 30, 60, 120];
 
   /// 规范化定时同步间隔分钟数。
-  static int normalizeIntervalMinutes(int minutes) =>
-      minutes <= 0 ? 0 : minutes;
+  static int normalizeIntervalMinutes(int minutes) => minutes <= 0 ? 0 : minutes;
 
   /// 将定时同步间隔格式化为中文标签。
   static String formatIntervalLabel(int minutes) {
@@ -884,10 +817,7 @@ final class WebDavSyncConfig {
 
   /// 验证归一化后的同步目录，保存与传输共用此边界。
   List<String>? get validatedRemoteSegments {
-    final segments = normalizedRemoteDir
-        .split('/')
-        .where((s) => s.isNotEmpty)
-        .toList();
+    final segments = normalizedRemoteDir.split('/').where((s) => s.isNotEmpty).toList();
     return segments.every(isSafePathSegment) ? segments : null;
   }
 
@@ -919,14 +849,9 @@ final class WebDavSyncConfig {
       username: username ?? this.username,
       password: password ?? this.password,
       autoSyncOnStartup: autoSyncOnStartup ?? this.autoSyncOnStartup,
-      autoSyncOnPlaybackStop:
-          autoSyncOnPlaybackStop ?? this.autoSyncOnPlaybackStop,
-      autoSyncIntervalMinutes: normalizeIntervalMinutes(
-        autoSyncIntervalMinutes ?? this.autoSyncIntervalMinutes,
-      ),
-      selectedSliceIds: clearSelectedSliceIds
-          ? null
-          : (selectedSliceIds ?? this.selectedSliceIds),
+      autoSyncOnPlaybackStop: autoSyncOnPlaybackStop ?? this.autoSyncOnPlaybackStop,
+      autoSyncIntervalMinutes: normalizeIntervalMinutes(autoSyncIntervalMinutes ?? this.autoSyncIntervalMinutes),
+      selectedSliceIds: clearSelectedSliceIds ? null : (selectedSliceIds ?? this.selectedSliceIds),
     );
   }
 }
@@ -1017,14 +942,10 @@ final class WebDavSyncManifest {
   final Map<String, WebDavSliceWatermark> slices;
 
   /// 按切片与设备精确查找水位条目。
-  WebDavSliceWatermark? findEntry(String sliceId, String deviceId) =>
-      slices['$sliceId::$deviceId'];
+  WebDavSliceWatermark? findEntry(String sliceId, String deviceId) => slices['$sliceId::$deviceId'];
 
   /// 返回除本机外属于指定切片的全部远端分片水位。
-  List<WebDavSliceWatermark> remoteEntriesForSlice({
-    required String sliceId,
-    required String localDeviceId,
-  }) {
+  List<WebDavSliceWatermark> remoteEntriesForSlice({required String sliceId, required String localDeviceId}) {
     final result = <WebDavSliceWatermark>[
       for (final entry in slices.values)
         if (entry.sliceId == sliceId && entry.deviceId != localDeviceId) entry,
@@ -1034,17 +955,14 @@ final class WebDavSyncManifest {
 
   /// 更新或追加指定分片水位并返回新清单。
   WebDavSyncManifest withEntry(WebDavSliceWatermark watermark) {
-    final next = Map<String, WebDavSliceWatermark>.of(slices)
-      ..[watermark.compositeKey] = watermark;
+    final next = Map<String, WebDavSliceWatermark>.of(slices)..[watermark.compositeKey] = watermark;
     return WebDavSyncManifest(schemaVersion: schemaVersion, slices: next);
   }
 
   /// 序列化为 JSON 对象。
   Map<String, Object?> toJson() => <String, Object?>{
     'schemaVersion': schemaVersion,
-    'slices': <String, Object?>{
-      for (final entry in slices.entries) entry.key: entry.value.toJson(),
-    },
+    'slices': <String, Object?>{for (final entry in slices.entries) entry.key: entry.value.toJson()},
   };
 
   /// 严格解析当前清单，拒绝旧版或损坏数据，避免后续上传覆盖远端记录。
@@ -1059,14 +977,10 @@ final class WebDavSyncManifest {
     final map = <String, WebDavSliceWatermark>{};
     for (final entry in rawSlices.entries) {
       final raw = entry.value;
-      if (raw is! Map ||
-          raw['schemaVersion'] is! int ||
-          raw['updatedAtMs'] is! int) {
+      if (raw is! Map || raw['schemaVersion'] is! int || raw['updatedAtMs'] is! int) {
         throw const FormatException('远端同步清单分片结构无效');
       }
-      final wm = WebDavSliceWatermark.fromJson(
-        SyncSanitizer.coerceStringKeyMap(raw),
-      );
+      final wm = WebDavSliceWatermark.fromJson(SyncSanitizer.coerceStringKeyMap(raw));
       if (wm.sliceId.isEmpty ||
           wm.deviceId.isEmpty ||
           wm.shardPath.isEmpty ||
@@ -1077,8 +991,6 @@ final class WebDavSyncManifest {
       }
       map[wm.compositeKey] = wm;
     }
-    return WebDavSyncManifest(
-      slices: Map<String, WebDavSliceWatermark>.unmodifiable(map),
-    );
+    return WebDavSyncManifest(slices: Map<String, WebDavSliceWatermark>.unmodifiable(map));
   }
 }

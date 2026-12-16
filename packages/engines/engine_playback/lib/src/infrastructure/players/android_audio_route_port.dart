@@ -42,10 +42,7 @@ abstract interface class AndroidAudioRoutePort {
   void unbindRouteListeners({required Object owner});
 
   /// 在 Android 14+ 上主动请求或取消 USB DAC 逐位直通混音器属性。
-  Future<AndroidBitPerfectNegotiationResult> negotiateBitPerfectUsb({
-    required bool enable,
-    int? preferredSampleRateHz,
-  });
+  Future<AndroidBitPerfectNegotiationResult> negotiateBitPerfectUsb({required bool enable, int? preferredSampleRateHz});
 
   /// 释放监听器注册表资源。
   void dispose();

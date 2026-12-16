@@ -30,13 +30,8 @@ abstract final class PipAspectRatioPolicy {
   static const double maxRatio = 2.39;
 
   /// 根据视频帧宽高计算钳制在 `[0.42, 2.39]` 区间内的有理数分子与分母。
-  static ({int numerator, int denominator, double ratio}) clampRational(
-    int videoWidth,
-    int videoHeight,
-  ) {
-    final raw = (videoWidth > 0 && videoHeight > 0)
-        ? videoWidth / videoHeight
-        : 16.0 / 9.0;
+  static ({int numerator, int denominator, double ratio}) clampRational(int videoWidth, int videoHeight) {
+    final raw = (videoWidth > 0 && videoHeight > 0) ? videoWidth / videoHeight : 16.0 / 9.0;
     final clamped = raw.clamp(minRatio, maxRatio).toDouble();
     const scale = 1000;
     final numerator = (clamped * scale).round().clamp(420, 2390);

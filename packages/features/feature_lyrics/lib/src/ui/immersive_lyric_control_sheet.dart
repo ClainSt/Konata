@@ -13,12 +13,7 @@ enum _LyricControlTab { candidates, offsets }
 /// 全端统一沉浸歌词控制侧栏：换候选、手动重搜、恢复自动、双语/罗马音开关与单曲/专辑/输出路由三级偏移实时校准。
 class ImmersiveLyricControlSheet extends StatefulWidget {
   /// 创建歌词控制侧栏。
-  const ImmersiveLyricControlSheet({
-    super.key,
-    required this.controller,
-    required this.onClose,
-    this.embedded = false,
-  });
+  const ImmersiveLyricControlSheet({super.key, required this.controller, required this.onClose, this.embedded = false});
 
   /// 歌词展示与控制状态协调器。
   final LyricDisplayController controller;
@@ -30,12 +25,10 @@ class ImmersiveLyricControlSheet extends StatefulWidget {
   final bool embedded;
 
   @override
-  State<ImmersiveLyricControlSheet> createState() =>
-      _ImmersiveLyricControlSheetState();
+  State<ImmersiveLyricControlSheet> createState() => _ImmersiveLyricControlSheetState();
 }
 
-class _ImmersiveLyricControlSheetState
-    extends State<ImmersiveLyricControlSheet> {
+class _ImmersiveLyricControlSheetState extends State<ImmersiveLyricControlSheet> {
   final ScrollController _scrollCtrl = ScrollController();
   late final TextEditingController _titleCtrl;
   late final TextEditingController _artistCtrl;
@@ -65,10 +58,7 @@ class _ImmersiveLyricControlSheetState
     if (_searching) return;
     setState(() => _searching = true);
     try {
-      final results = await widget.controller.searchCandidatesManual(
-        title: _titleCtrl.text,
-        artist: _artistCtrl.text,
-      );
+      final results = await widget.controller.searchCandidatesManual(title: _titleCtrl.text, artist: _artistCtrl.text);
       if (!mounted) return;
       setState(() => _hasManualSearched = true);
       if (results.isEmpty) {
@@ -141,11 +131,7 @@ class _ImmersiveLyricControlSheetState
                 label: '换候选与重搜',
                 icon: Icons.manage_search_rounded,
               ),
-              KonataSegmentOption(
-                value: _LyricControlTab.offsets,
-                label: '三级时间轴校准',
-                icon: Icons.tune_rounded,
-              ),
+              KonataSegmentOption(value: _LyricControlTab.offsets, label: '三级时间轴校准', icon: Icons.tune_rounded),
             ],
           );
 
@@ -197,10 +183,7 @@ class _ImmersiveLyricControlSheetState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
-                  child: tabCapsule,
-                ),
+                Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12), child: tabCapsule),
                 Expanded(
                   child: KonataDraggableScrollbar(
                     controller: _scrollCtrl,
@@ -226,9 +209,7 @@ class _ImmersiveLyricControlSheetState
     required bool showRomaji,
     required LyricOffsetSnapshot offset,
   }) {
-    final totalLabel = LyricOffsetResolver.formatOffsetSeconds(
-      offset.totalOffsetMillis,
-    );
+    final totalLabel = LyricOffsetResolver.formatOffsetSeconds(offset.totalOffsetMillis);
     return KonataSurfaceCard(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Column(
@@ -302,37 +283,7 @@ class _ImmersiveLyricControlSheetState
             ],
           ),
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              KonataPillButton.secondary(
-                key: const ValueKey('lyric_quick_offset_minus_200'),
-                label: '-0.2s',
-                compact: true,
-                onPressed: () =>
-                    unawaited(widget.controller.adjustTrackOffsetMillis(-200)),
-              ),
-              KonataPillButton.secondary(
-                key: const ValueKey('lyric_quick_offset_reset'),
-                label: '归零',
-                compact: true,
-                onPressed: () => unawaited(
-                  widget.controller.setTrackOffsetMillis(
-                    0,
-                    userOffsetLocked: false,
-                  ),
-                ),
-              ),
-              KonataPillButton.secondary(
-                key: const ValueKey('lyric_quick_offset_plus_200'),
-                label: '+0.2s',
-                compact: true,
-                onPressed: () =>
-                    unawaited(widget.controller.adjustTrackOffsetMillis(200)),
-              ),
-            ],
-          ),
+          _quickOffsetButtons(),
         ],
       ),
     );
@@ -370,9 +321,7 @@ class _ImmersiveLyricControlSheetState
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        userEdited
-                            ? '已手动锁定，自动检索与版本升级不会覆盖'
-                            : '自动多源竞速匹配中，支持手动切换或重新检索',
+                        userEdited ? '已手动锁定，自动检索与版本升级不会覆盖' : '自动多源竞速匹配中，支持手动切换或重新检索',
                         style: KonataTheme.captionStyle(p),
                       ),
                     ],
@@ -403,10 +352,7 @@ class _ImmersiveLyricControlSheetState
                     children: [
                       Text(
                         '双语译文',
-                        style: TextStyle(
-                          color: p.textSecondary,
-                          fontSize: KonataTheme.fontSizeBodySm,
-                        ),
+                        style: TextStyle(color: p.textSecondary, fontSize: KonataTheme.fontSizeBodySm),
                       ),
                       const SizedBox(width: 8),
                       KonataSwitch(
@@ -421,10 +367,7 @@ class _ImmersiveLyricControlSheetState
                     children: [
                       Text(
                         '罗马音注音',
-                        style: TextStyle(
-                          color: p.textSecondary,
-                          fontSize: KonataTheme.fontSizeBodySm,
-                        ),
+                        style: TextStyle(color: p.textSecondary, fontSize: KonataTheme.fontSizeBodySm),
                       ),
                       const SizedBox(width: 8),
                       KonataSwitch(
@@ -448,11 +391,7 @@ class _ImmersiveLyricControlSheetState
           children: [
             Text(
               '手动重搜在线歌词',
-              style: TextStyle(
-                color: p.textPrimary,
-                fontSize: KonataTheme.fontSizeBodySm,
-                fontWeight: FontWeight.w600,
-              ),
+              style: TextStyle(color: p.textPrimary, fontSize: KonataTheme.fontSizeBodySm, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 10),
             KonataSoftTextField(
@@ -480,9 +419,7 @@ class _ImmersiveLyricControlSheetState
                 label: _searching ? '正在检索…' : '搜索候选',
                 icon: Icons.search_rounded,
                 compact: true,
-                onPressed: _searching
-                    ? null
-                    : () => unawaited(_runManualSearch()),
+                onPressed: _searching ? null : () => unawaited(_runManualSearch()),
               ),
             ),
           ],
@@ -493,20 +430,14 @@ class _ImmersiveLyricControlSheetState
         padding: const EdgeInsets.only(left: 2, bottom: 8),
         child: Text(
           candidates.isEmpty ? '候选列表' : '可选候选（共 ${candidates.length} 条）',
-          style: TextStyle(
-            color: p.textSecondary,
-            fontSize: KonataTheme.fontSizeCaption,
-            fontWeight: FontWeight.w600,
-          ),
+          style: TextStyle(color: p.textSecondary, fontSize: KonataTheme.fontSizeCaption, fontWeight: FontWeight.w600),
         ),
       ),
       if (candidates.isEmpty)
         KonataSurfaceCard(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
           child: Text(
-            _hasManualSearched
-                ? '未找到可用的同步歌词，请修改关键词后重试。'
-                : '当前尚未缓存其他候选，点击上方「搜索候选」即可枚举全部已启用来源结果。',
+            _hasManualSearched ? '未找到可用的同步歌词，请修改关键词后重试。' : '当前尚未缓存其他候选，点击上方「搜索候选」即可枚举全部已启用来源结果。',
             style: KonataTheme.captionStyle(p),
           ),
         )
@@ -516,9 +447,7 @@ class _ImmersiveLyricControlSheetState
             p: p,
             index: i,
             scored: candidates[i],
-            isSelected:
-                candidates[i].candidate.source == source &&
-                candidates[i].candidate.sourceId == sourceId,
+            isSelected: candidates[i].candidate.source == source && candidates[i].candidate.sourceId == sourceId,
           ),
           if (i + 1 < candidates.length) const SizedBox(height: 8),
         ],
@@ -535,13 +464,8 @@ class _ImmersiveLyricControlSheetState
     final durText = c.durationSeconds != null && c.durationSeconds! > 0
         ? PlaybackFormatters.formatMediaDuration(c.durationSeconds!)
         : '';
-    final subParts = <String>[
-      if (c.artist.trim().isNotEmpty) c.artist.trim(),
-      if (durText.isNotEmpty) durText,
-    ];
-    final minH = KonataAdaptiveTokens.isAndroid
-        ? KonataAdaptiveTokens.touchTarget
-        : 0.0;
+    final subParts = <String>[if (c.artist.trim().isNotEmpty) c.artist.trim(), if (durText.isNotEmpty) durText];
+    final minH = KonataAdaptiveTokens.isAndroid ? KonataAdaptiveTokens.touchTarget : 0.0;
 
     return GestureDetector(
       key: ValueKey('lyric_candidate_item_$index'),
@@ -552,14 +476,9 @@ class _ImmersiveLyricControlSheetState
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           decoration: BoxDecoration(
-            color: isSelected
-                ? KonataPlaybackTokens.activePillBg(p)
-                : p.softFill,
+            color: isSelected ? KonataPlaybackTokens.activePillBg(p) : p.softFill,
             borderRadius: KonataTheme.borderRadiusControl,
-            border: Border.all(
-              color: isSelected ? p.hoverBorder : p.hairline,
-              width: 1,
-            ),
+            border: Border.all(color: isSelected ? p.hoverBorder : p.hairline, width: 1),
           ),
           child: Row(
             children: [
@@ -572,9 +491,7 @@ class _ImmersiveLyricControlSheetState
                       style: TextStyle(
                         color: p.textPrimary,
                         fontSize: KonataTheme.fontSizeBodySm,
-                        fontWeight: isSelected
-                            ? FontWeight.w700
-                            : FontWeight.w600,
+                        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
                       ),
                     ),
                     if (subParts.isNotEmpty) ...[
@@ -593,8 +510,7 @@ class _ImmersiveLyricControlSheetState
                       children: [
                         KonataSpecBadge(label: _sourceLabel(c.source)),
                         if (c.hasWordTiming) const KonataSpecBadge(label: '逐字'),
-                        if (c.hasTranslation)
-                          const KonataSpecBadge(label: '译文'),
+                        if (c.hasTranslation) const KonataSpecBadge(label: '译文'),
                         if (c.hasRomaji) const KonataSpecBadge(label: '罗马音'),
                       ],
                     ),
@@ -603,9 +519,7 @@ class _ImmersiveLyricControlSheetState
               ),
               const SizedBox(width: 10),
               Icon(
-                isSelected
-                    ? Icons.check_circle_rounded
-                    : Icons.radio_button_unchecked_rounded,
+                isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
                 size: 20,
                 color: isSelected ? p.progressFill : p.textMuted,
               ),
@@ -625,18 +539,10 @@ class _ImmersiveLyricControlSheetState
     bool includeQuickOffsetBar = false,
   }) {
     final hasAlbum = widget.controller.canAdjustAlbumOffset;
-    final totalLabel = LyricOffsetResolver.formatOffsetSeconds(
-      offset.totalOffsetMillis,
-    );
-    final trackLabel = LyricOffsetResolver.formatOffsetSeconds(
-      offset.trackOffsetMillis,
-    );
-    final albumLabel = LyricOffsetResolver.formatOffsetSeconds(
-      offset.albumOffsetMillis,
-    );
-    final routeLabel = LyricOffsetResolver.formatOffsetSeconds(
-      offset.routeOffsetMillis,
-    );
+    final totalLabel = LyricOffsetResolver.formatOffsetSeconds(offset.totalOffsetMillis);
+    final trackLabel = LyricOffsetResolver.formatOffsetSeconds(offset.trackOffsetMillis);
+    final albumLabel = LyricOffsetResolver.formatOffsetSeconds(offset.albumOffsetMillis);
+    final routeLabel = LyricOffsetResolver.formatOffsetSeconds(offset.routeOffsetMillis);
 
     return [
       KonataSurfaceCard(
@@ -648,10 +554,7 @@ class _ImmersiveLyricControlSheetState
               children: [
                 Text(
                   '当前生效总偏移',
-                  style: TextStyle(
-                    color: p.textSecondary,
-                    fontSize: KonataTheme.fontSizeBodySm,
-                  ),
+                  style: TextStyle(color: p.textSecondary, fontSize: KonataTheme.fontSizeBodySm),
                 ),
                 const Spacer(),
                 Text(
@@ -671,42 +574,7 @@ class _ImmersiveLyricControlSheetState
               '正值歌词提前 · 负值歌词延后（单曲 $trackLabel + 专辑 $albumLabel + ${offset.activeRouteKind.label} $routeLabel）',
               style: KonataTheme.captionStyle(p),
             ),
-            if (includeQuickOffsetBar) ...[
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  KonataPillButton.secondary(
-                    key: const ValueKey('lyric_quick_offset_minus_200'),
-                    label: '-0.2s',
-                    compact: true,
-                    onPressed: () => unawaited(
-                      widget.controller.adjustTrackOffsetMillis(-200),
-                    ),
-                  ),
-                  KonataPillButton.secondary(
-                    key: const ValueKey('lyric_quick_offset_reset'),
-                    label: '归零',
-                    compact: true,
-                    onPressed: () => unawaited(
-                      widget.controller.setTrackOffsetMillis(
-                        0,
-                        userOffsetLocked: false,
-                      ),
-                    ),
-                  ),
-                  KonataPillButton.secondary(
-                    key: const ValueKey('lyric_quick_offset_plus_200'),
-                    label: '+0.2s',
-                    compact: true,
-                    onPressed: () => unawaited(
-                      widget.controller.adjustTrackOffsetMillis(200),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+            if (includeQuickOffsetBar) ...[const SizedBox(height: 10), _quickOffsetButtons()],
           ],
         ),
       ),
@@ -715,44 +583,9 @@ class _ImmersiveLyricControlSheetState
         p: p,
         title: '单曲偏移',
         subtitle: '仅作用于当前曲目并永久锁定，不被自动检索覆盖',
-        valueKey: const ValueKey('lyric_track_offset_value'),
+        keyPrefix: 'lyric_track_offset',
         valueLabel: trackLabel,
-        stepButtons: [
-          _OffsetStepSpec(
-            key: const ValueKey('lyric_track_offset_minus_500'),
-            label: '-0.5s',
-            onTap: () =>
-                unawaited(widget.controller.adjustTrackOffsetMillis(-500)),
-          ),
-          _OffsetStepSpec(
-            key: const ValueKey('lyric_track_offset_minus_100'),
-            label: '-0.1s',
-            onTap: () =>
-                unawaited(widget.controller.adjustTrackOffsetMillis(-100)),
-          ),
-          _OffsetStepSpec(
-            key: const ValueKey('lyric_track_offset_reset'),
-            label: '归零',
-            onTap: () => unawaited(
-              widget.controller.setTrackOffsetMillis(
-                0,
-                userOffsetLocked: false,
-              ),
-            ),
-          ),
-          _OffsetStepSpec(
-            key: const ValueKey('lyric_track_offset_plus_100'),
-            label: '+0.1s',
-            onTap: () =>
-                unawaited(widget.controller.adjustTrackOffsetMillis(100)),
-          ),
-          _OffsetStepSpec(
-            key: const ValueKey('lyric_track_offset_plus_500'),
-            label: '+0.5s',
-            onTap: () =>
-                unawaited(widget.controller.adjustTrackOffsetMillis(500)),
-          ),
-        ],
+        onStep: _applyTrackStep,
         footerAction: offset.trackOffsetMillis == 0
             ? null
             : Align(
@@ -762,9 +595,7 @@ class _ImmersiveLyricControlSheetState
                   label: '一键应用到整张专辑',
                   icon: Icons.album_outlined,
                   compact: true,
-                  onPressed: hasAlbum
-                      ? () => unawaited(_promoteOffsetToAlbum())
-                      : null,
+                  onPressed: hasAlbum ? () => unawaited(_promoteOffsetToAlbum()) : null,
                 ),
               ),
       ),
@@ -778,51 +609,9 @@ class _ImmersiveLyricControlSheetState
             : albumTitle.trim().isNotEmpty
             ? '作用于「${albumTitle.trim()}」全部曲目'
             : '作用于当前专辑目录内全部曲目',
-        valueKey: const ValueKey('lyric_album_offset_value'),
+        keyPrefix: 'lyric_album_offset',
         valueLabel: albumLabel,
-        stepButtons: [
-          _OffsetStepSpec(
-            key: const ValueKey('lyric_album_offset_minus_500'),
-            label: '-0.5s',
-            onTap: () => unawaited(
-              widget.controller.setAlbumOffsetMillis(
-                offset.albumOffsetMillis - 500,
-              ),
-            ),
-          ),
-          _OffsetStepSpec(
-            key: const ValueKey('lyric_album_offset_minus_100'),
-            label: '-0.1s',
-            onTap: () => unawaited(
-              widget.controller.setAlbumOffsetMillis(
-                offset.albumOffsetMillis - 100,
-              ),
-            ),
-          ),
-          _OffsetStepSpec(
-            key: const ValueKey('lyric_album_offset_reset'),
-            label: '归零',
-            onTap: () => unawaited(widget.controller.setAlbumOffsetMillis(0)),
-          ),
-          _OffsetStepSpec(
-            key: const ValueKey('lyric_album_offset_plus_100'),
-            label: '+0.1s',
-            onTap: () => unawaited(
-              widget.controller.setAlbumOffsetMillis(
-                offset.albumOffsetMillis + 100,
-              ),
-            ),
-          ),
-          _OffsetStepSpec(
-            key: const ValueKey('lyric_album_offset_plus_500'),
-            label: '+0.5s',
-            onTap: () => unawaited(
-              widget.controller.setAlbumOffsetMillis(
-                offset.albumOffsetMillis + 500,
-              ),
-            ),
-          ),
-        ],
+        onStep: (step) => widget.controller.setAlbumOffsetMillis(step == 0 ? 0 : offset.albumOffsetMillis + step),
       ),
       const SizedBox(height: 12),
       KonataSurfaceCard(
@@ -832,17 +621,10 @@ class _ImmersiveLyricControlSheetState
           children: [
             Text(
               '输出路由全局延迟',
-              style: TextStyle(
-                color: p.textPrimary,
-                fontSize: KonataTheme.fontSizeBodySm,
-                fontWeight: FontWeight.w600,
-              ),
+              style: TextStyle(color: p.textPrimary, fontSize: KonataTheme.fontSizeBodySm, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 4),
-            Text(
-              '当前活跃路由：${offset.activeRouteKind.label}（有线与蓝牙独立保存，切换耳机自动生效）',
-              style: KonataTheme.captionStyle(p),
-            ),
+            Text('当前活跃路由：${offset.activeRouteKind.label}（有线与蓝牙独立保存，切换耳机自动生效）', style: KonataTheme.captionStyle(p)),
             const SizedBox(height: 12),
             _buildRouteDelayRow(
               p: p,
@@ -867,14 +649,47 @@ class _ImmersiveLyricControlSheetState
     ];
   }
 
+  Future<void> _applyTrackStep(int step) => step == 0
+      ? widget.controller.setTrackOffsetMillis(0, userOffsetLocked: false)
+      : widget.controller.adjustTrackOffsetMillis(step);
+
+  Widget _quickOffsetButtons() =>
+      _offsetButtons(keyPrefix: 'lyric_quick_offset', steps: const [-200, 0, 200], onStep: _applyTrackStep);
+
+  Widget _offsetButtons({
+    required String keyPrefix,
+    required List<int> steps,
+    required Future<void> Function(int) onStep,
+    bool enabled = true,
+  }) {
+    String suffix(int step) => switch (step) {
+      0 => 'reset',
+      < 0 => 'minus_${step.abs()}',
+      _ => 'plus_$step',
+    };
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final step in steps)
+          KonataPillButton.secondary(
+            key: ValueKey('${keyPrefix}_${suffix(step)}'),
+            label: step == 0 ? '归零' : LyricOffsetResolver.formatOffsetSeconds(step),
+            compact: true,
+            onPressed: enabled ? () => unawaited(onStep(step)) : null,
+          ),
+      ],
+    );
+  }
+
   Widget _buildOffsetCard({
     required KonataPalette p,
     required String title,
     required String subtitle,
-    required Key valueKey,
+    required String keyPrefix,
     required String valueLabel,
     bool enabled = true,
-    required List<_OffsetStepSpec> stepButtons,
+    required Future<void> Function(int) onStep,
     Widget? footerAction,
   }) {
     return KonataSurfaceCard(
@@ -895,7 +710,7 @@ class _ImmersiveLyricControlSheetState
               const Spacer(),
               Text(
                 valueLabel,
-                key: valueKey,
+                key: ValueKey('${keyPrefix}_value'),
                 style: TextStyle(
                   color: p.textPrimary,
                   fontSize: KonataTheme.fontSizeBody,
@@ -908,23 +723,13 @@ class _ImmersiveLyricControlSheetState
           const SizedBox(height: 4),
           Text(subtitle, style: KonataTheme.captionStyle(p)),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final step in stepButtons)
-                KonataPillButton.secondary(
-                  key: step.key,
-                  label: step.label,
-                  compact: true,
-                  onPressed: enabled ? step.onTap : null,
-                ),
-            ],
+          _offsetButtons(
+            keyPrefix: keyPrefix,
+            steps: const [-500, -100, 0, 100, 500],
+            onStep: onStep,
+            enabled: enabled,
           ),
-          if (footerAction != null) ...[
-            const SizedBox(height: 10),
-            footerAction,
-          ],
+          if (footerAction != null) ...[const SizedBox(height: 10), footerAction],
         ],
       ),
     );
@@ -950,10 +755,7 @@ class _ImmersiveLyricControlSheetState
                 fontWeight: active ? FontWeight.w600 : FontWeight.w500,
               ),
             ),
-            if (active) ...[
-              const SizedBox(width: 6),
-              const KonataSpecBadge(label: '当前'),
-            ],
+            if (active) ...[const SizedBox(width: 6), const KonataSpecBadge(label: '当前')],
             const Spacer(),
             Text(
               LyricOffsetResolver.formatOffsetSeconds(millis),
@@ -968,48 +770,12 @@ class _ImmersiveLyricControlSheetState
           ],
         ),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            KonataPillButton.secondary(
-              key: ValueKey('${keyPrefix}_minus_100'),
-              label: '-0.1s',
-              compact: true,
-              onPressed: () => unawaited(
-                widget.controller.setRouteOffsetMillis(kind, millis - 100),
-              ),
-            ),
-            KonataPillButton.secondary(
-              key: ValueKey('${keyPrefix}_reset'),
-              label: '归零',
-              compact: true,
-              onPressed: () =>
-                  unawaited(widget.controller.setRouteOffsetMillis(kind, 0)),
-            ),
-            KonataPillButton.secondary(
-              key: ValueKey('${keyPrefix}_plus_100'),
-              label: '+0.1s',
-              compact: true,
-              onPressed: () => unawaited(
-                widget.controller.setRouteOffsetMillis(kind, millis + 100),
-              ),
-            ),
-          ],
+        _offsetButtons(
+          keyPrefix: keyPrefix,
+          steps: const [-100, 0, 100],
+          onStep: (step) => widget.controller.setRouteOffsetMillis(kind, step == 0 ? 0 : millis + step),
         ),
       ],
     );
   }
-}
-
-class _OffsetStepSpec {
-  const _OffsetStepSpec({
-    required this.key,
-    required this.label,
-    required this.onTap,
-  });
-
-  final Key key;
-  final String label;
-  final VoidCallback onTap;
 }

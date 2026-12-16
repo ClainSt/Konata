@@ -51,10 +51,7 @@ abstract final class KonataMediaExtensions {
   };
 
   /// 目录扫描阶段纳入音频或 CD 资产的扩展名集合（包含 `.cue` 分轨清单）。
-  static const Set<String> scannableAudio = <String>{
-    '.cue',
-    ...playableAudio,
-  };
+  static const Set<String> scannableAudio = <String>{'.cue', ...playableAudio};
 
   /// 支持作为视频外挂音轨挂载的扩展名集合（传递给 `audio-files-append`）。
   static const Set<String> externalAudio = <String>{
@@ -84,33 +81,13 @@ abstract final class KonataMediaExtensions {
   };
 
   /// 全站支持的外挂字幕扩展名集合（覆盖文本字幕与位图字幕）。
-  static const Set<String> subtitle = <String>{
-    '.ass',
-    '.ssa',
-    '.srt',
-    '.vtt',
-    '.sup',
-    '.idx',
-    '.sub',
-  };
+  static const Set<String> subtitle = <String>{'.ass', '.ssa', '.srt', '.vtt', '.sup', '.idx', '.sub'};
 
   /// 支持内存直注与文本编码归一的文本类外挂字幕扩展名集合。
-  static const Set<String> textSubtitle = <String>{
-    '.ass',
-    '.ssa',
-    '.srt',
-    '.vtt',
-  };
+  static const Set<String> textSubtitle = <String>{'.ass', '.ssa', '.srt', '.vtt'};
 
   /// 扫图画集与封面支持的静态图片扩展名集合。
-  static const Set<String> scanImage = <String>{
-    '.jpg',
-    '.jpeg',
-    '.png',
-    '.webp',
-    '.bmp',
-    '.avif',
-  };
+  static const Set<String> scanImage = <String>{'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.avif'};
 
   /// 全站唯一权威片源介质标签词表（小写归一化，覆盖蓝光、光盘、电视与流媒体压制源）。
   static const Set<String> sourceTags = <String>{
@@ -163,9 +140,7 @@ abstract final class KonataMediaExtensions {
   static final String sourceTagAlternation = _buildAlternation(sourceTags);
 
   /// 由 [explicitSourceTags] 派生的无歧义片源标签正则分组（供无括号场景串去噪）。
-  static final String explicitSourceTagAlternation = _buildAlternation(
-    explicitSourceTags,
-  );
+  static final String explicitSourceTagAlternation = _buildAlternation(explicitSourceTags);
 
   /// 供文件选择器使用的无前导点字幕扩展名列表。
   static final List<String> subtitleExtensionsNoDot = List<String>.unmodifiable(
@@ -173,25 +148,21 @@ abstract final class KonataMediaExtensions {
   );
 
   /// 由 [video] 权威集合派生出的视频扩展名正则分组（不含首点）。
-  static final String videoExtensionAlternation = video
-      .map((ext) => ext.substring(1))
-      .join('|');
+  static final String videoExtensionAlternation = video.map((ext) => ext.substring(1)).join('|');
 
   static String _buildAlternation(Set<String> tokens) {
-    final sorted = tokens.toList()
-      ..sort((a, b) => b.length.compareTo(a.length));
+    final sorted = tokens.toList()..sort((a, b) => b.length.compareTo(a.length));
     return sorted.map(RegExp.escape).join('|');
   }
 
   /// 由 [video] 权威集合派生的视频末尾后缀正则模式。
   static final String videoExtensionSuffixPattern =
-      r'\.(?:' '$videoExtensionAlternation' r')$';
+      r'\.(?:'
+      '$videoExtensionAlternation'
+      r')$';
 
   /// 匹配文件名末尾视频扩展名的大小写不敏感正则。
-  static final RegExp trailingVideoExtensionRegex = RegExp(
-    videoExtensionSuffixPattern,
-    caseSensitive: false,
-  );
+  static final RegExp trailingVideoExtensionRegex = RegExp(videoExtensionSuffixPattern, caseSensitive: false);
 
   /// 提取小写文件扩展名（含点号；无扩展名或以点开头隐藏文件返回空串）。
   static String extensionOf(String pathOrName) {
@@ -203,36 +174,28 @@ abstract final class KonataMediaExtensions {
   }
 
   /// 是否为受支持的视频容器文件。
-  static bool isVideoFile(String pathOrName) =>
-      video.contains(extensionOf(pathOrName));
+  static bool isVideoFile(String pathOrName) => video.contains(extensionOf(pathOrName));
 
   /// 是否为 `.cue` 分轨清单文件。
-  static bool isCueSheetFile(String pathOrName) =>
-      extensionOf(pathOrName) == '.cue';
+  static bool isCueSheetFile(String pathOrName) => extensionOf(pathOrName) == '.cue';
 
   /// 是否为可直接播放的音频文件（不含 `.cue`）。
-  static bool isPlayableAudioFile(String pathOrName) =>
-      playableAudio.contains(extensionOf(pathOrName));
+  static bool isPlayableAudioFile(String pathOrName) => playableAudio.contains(extensionOf(pathOrName));
 
   /// 是否为扫描阶段识别的音频或分轨清单文件。
-  static bool isScannableAudioFile(String pathOrName) =>
-      scannableAudio.contains(extensionOf(pathOrName));
+  static bool isScannableAudioFile(String pathOrName) => scannableAudio.contains(extensionOf(pathOrName));
 
   /// 是否为支持外挂挂载的独立音轨文件。
-  static bool isExternalAudioFile(String pathOrName) =>
-      externalAudio.contains(extensionOf(pathOrName));
+  static bool isExternalAudioFile(String pathOrName) => externalAudio.contains(extensionOf(pathOrName));
 
   /// 是否为受支持的外挂字幕文件。
-  static bool isSubtitleFile(String pathOrName) =>
-      subtitle.contains(extensionOf(pathOrName));
+  static bool isSubtitleFile(String pathOrName) => subtitle.contains(extensionOf(pathOrName));
 
   /// 是否为可文本解码重映射的文本外挂字幕文件。
-  static bool isTextSubtitleFile(String pathOrName) =>
-      textSubtitle.contains(extensionOf(pathOrName));
+  static bool isTextSubtitleFile(String pathOrName) => textSubtitle.contains(extensionOf(pathOrName));
 
   /// 是否为受支持的扫图图片文件。
-  static bool isScanImageFile(String pathOrName) =>
-      scanImage.contains(extensionOf(pathOrName));
+  static bool isScanImageFile(String pathOrName) => scanImage.contains(extensionOf(pathOrName));
 
   /// 按文件名后缀推导回环流网桥与 HTTP 响应使用的标准 MIME 类型。
   static String mimeTypeFor(String pathOrName) {

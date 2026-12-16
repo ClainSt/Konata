@@ -44,11 +44,7 @@ void main() {
         nameCn: '测试 OVA',
         posterUrl: 'https://lain.bgm.tv/pic/cover/l/ova.jpg',
       );
-      const highBgm = ScoredBangumiCandidate(
-        subject: subject,
-        score: 72.0,
-        reasons: ['exact title'],
-      );
+      const highBgm = ScoredBangumiCandidate(subject: subject, score: 72.0, reasons: ['exact title']);
       expect(
         WorkWallEligibility.shouldPromoteBangumiOnly(
           folder: folder,
@@ -68,11 +64,7 @@ void main() {
         isFalse,
       );
 
-      const medOk = ScoredBangumiCandidate(
-        subject: subject,
-        score: 42.0,
-        reasons: ['title match'],
-      );
+      const medOk = ScoredBangumiCandidate(subject: subject, score: 42.0, reasons: ['title match']);
       expect(
         WorkWallEligibility.shouldPromoteBangumiOnly(
           folder: folder,
@@ -83,11 +75,7 @@ void main() {
         isTrue,
       );
 
-      const medConflict = ScoredBangumiCandidate(
-        subject: subject,
-        score: 45.0,
-        reasons: ['year conflict'],
-      );
+      const medConflict = ScoredBangumiCandidate(subject: subject, score: 45.0, reasons: ['year conflict']);
       expect(
         WorkWallEligibility.shouldPromoteBangumiOnly(
           folder: folder,
@@ -145,22 +133,14 @@ void main() {
 
     test('TMDB 背景图低清（720p）或带文字时触发 Fanart 1080p 升级，1080p 无字则保持 TMDB', () {
       expect(
-        WorkWallEligibility.isTmdbBackdropSuboptimal(
-          selectedBackdropPath: null,
-          candidateBackdrops: const [],
-        ),
+        WorkWallEligibility.isTmdbBackdropSuboptimal(selectedBackdropPath: null, candidateBackdrops: const []),
         isTrue,
       );
       expect(
         WorkWallEligibility.isTmdbBackdropSuboptimal(
           selectedBackdropPath: '/bg_720p.jpg',
           candidateBackdrops: const [
-            TmdbArtworkImage(
-              filePath: '/bg_720p.jpg',
-              isoLanguage: null,
-              width: 1280,
-              height: 720,
-            ),
+            TmdbArtworkImage(filePath: '/bg_720p.jpg', isoLanguage: null, width: 1280, height: 720),
           ],
         ),
         isTrue,
@@ -169,12 +149,7 @@ void main() {
         WorkWallEligibility.isTmdbBackdropSuboptimal(
           selectedBackdropPath: '/bg_texted.jpg',
           candidateBackdrops: const [
-            TmdbArtworkImage(
-              filePath: '/bg_texted.jpg',
-              isoLanguage: 'en',
-              width: 1920,
-              height: 1080,
-            ),
+            TmdbArtworkImage(filePath: '/bg_texted.jpg', isoLanguage: 'en', width: 1920, height: 1080),
           ],
         ),
         isTrue,
@@ -279,22 +254,15 @@ void main() {
     test('FanartUrlHelper 精确完成 /fanart/ 与 /preview/ 双向转换并升级 HTTPS', () {
       const rawHttp = 'http://assets.fanart.tv/fanart/tv/424536/tvposter/p1.jpg';
       final preview = FanartUrlHelper.toPreviewUrl(rawHttp);
-      expect(
-        preview,
-        'https://assets.fanart.tv/preview/tv/424536/tvposter/p1.jpg',
-      );
-      expect(
-        FanartUrlHelper.toOriginalUrl(preview),
-        'https://assets.fanart.tv/fanart/tv/424536/tvposter/p1.jpg',
-      );
+      expect(preview, 'https://assets.fanart.tv/preview/tv/424536/tvposter/p1.jpg');
+      expect(FanartUrlHelper.toOriginalUrl(preview), 'https://assets.fanart.tv/fanart/tv/424536/tvposter/p1.jpg');
     });
 
     test('魔具少女分季徽标纠偏：第 1 季跳过第 2 季《通》自动选第 1 季高清，第 2 季优先选《通》', () {
       const fanartLogos = <FanartLogoCandidate>[
         FanartLogoCandidate(
           id: '145609',
-          url:
-              'https://assets.fanart.tv/fanart/maken-ki-battling-venus-621c4c6a4c46c.png',
+          url: 'https://assets.fanart.tv/fanart/maken-ki-battling-venus-621c4c6a4c46c.png',
           kind: FanartLogoKind.hdTvLogo,
           lang: 'ja',
           likes: 1,
@@ -334,10 +302,7 @@ void main() {
       expect(s1Ranked.first.filePath, contains('maken-ki-5678d8daa917e.png'));
       expect(s1Ranked[1].filePath, contains('maken-ki-4ee2c66ca3f34.png'));
       // 第 2 季《通》仍保留在手动选图列表末尾，但不参与第 1 季默认首推。
-      expect(
-        s1Ranked.last.filePath,
-        contains('maken-ki-battling-venus-621c4c6a4c46c.png'),
-      );
+      expect(s1Ranked.last.filePath, contains('maken-ki-battling-venus-621c4c6a4c46c.png'));
 
       final s2Ranked = ClearLogoResolver.mergeAndRankLogos(
         tmdbLogos: const [],
@@ -347,17 +312,12 @@ void main() {
         mediaType: TmdbMediaType.tv,
         matchedSeason: 2,
       );
-      expect(
-        s2Ranked.first.filePath,
-        contains('maken-ki-battling-venus-621c4c6a4c46c.png'),
-      );
+      expect(s2Ranked.first.filePath, contains('maken-ki-battling-venus-621c4c6a4c46c.png'));
     });
 
     test('已落盘错季徽标的非锁定作品自动触发详情页自愈纠偏，人工锁定后严格尊重用户选择', () async {
-      const s2WrongLogo =
-          'https://assets.fanart.tv/fanart/maken-ki-battling-venus-621c4c6a4c46c.png';
-      const s1CorrectLogo =
-          'https://assets.fanart.tv/fanart/maken-ki-5678d8daa917e.png';
+      const s2WrongLogo = 'https://assets.fanart.tv/fanart/maken-ki-battling-venus-621c4c6a4c46c.png';
+      const s1CorrectLogo = 'https://assets.fanart.tv/fanart/maken-ki-5678d8daa917e.png';
 
       const unlockedS1 = Work(
         id: 'w_makenki_s1',
@@ -381,20 +341,8 @@ void main() {
       );
       const cfg = TmdbNetworkConfig(credential: 'test_tmdb_key');
 
-      expect(
-        ClearLogoResolver.shouldAttemptDetailLogoBackfill(
-          work: unlockedS1,
-          config: cfg,
-        ),
-        isTrue,
-      );
-      expect(
-        ClearLogoResolver.shouldAttemptDetailLogoBackfill(
-          work: lockedS1,
-          config: cfg,
-        ),
-        isFalse,
-      );
+      expect(ClearLogoResolver.shouldAttemptDetailLogoBackfill(work: unlockedS1, config: cfg), isTrue);
+      expect(ClearLogoResolver.shouldAttemptDetailLogoBackfill(work: lockedS1, config: cfg), isFalse);
 
       final mockClient = MockClient((request) async {
         final path = request.url.path;
@@ -419,18 +367,8 @@ void main() {
                 'name': 'Maken-Ki!',
                 'thetvdb_id': '252474',
                 'hdtvlogo': [
-                  {
-                    'id': '145609',
-                    'url': s2WrongLogo,
-                    'lang': 'ja',
-                    'likes': '1',
-                  },
-                  {
-                    'id': '59138',
-                    'url': s1CorrectLogo,
-                    'lang': 'ja',
-                    'likes': '0',
-                  },
+                  {'id': '145609', 'url': s2WrongLogo, 'lang': 'ja', 'likes': '1'},
+                  {'id': '59138', 'url': s1CorrectLogo, 'lang': 'ja', 'likes': '0'},
                 ],
               }),
             ),
@@ -457,13 +395,7 @@ void main() {
 
       // 自愈后再次检查不再重复发起网络探测。
       final healed = unlockedS1.copyWith(logoPath: outcome.logoPath);
-      expect(
-        ClearLogoResolver.shouldAttemptDetailLogoBackfill(
-          work: healed,
-          config: cfg,
-        ),
-        isFalse,
-      );
+      expect(ClearLogoResolver.shouldAttemptDetailLogoBackfill(work: healed, config: cfg), isFalse);
     });
 
     test('TMDB 透明徽标贝叶斯平滑评分防止 1 票虚高条目反超多人投票共识图', () {

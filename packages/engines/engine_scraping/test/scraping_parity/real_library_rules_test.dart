@@ -5,11 +5,9 @@ import '../support/test_helpers.dart';
 
 const _mb = 1024 * 1024;
 
-List<GroupedWorkFolder> _group(List<ScannedFileInput> files) =>
-    groupAndSplitFiles(sourceId: 's', files: files);
+List<GroupedWorkFolder> _group(List<ScannedFileInput> files) => groupAndSplitFiles(sourceId: 's', files: files);
 
-EpisodeSlotAssignment _slot(GroupedWorkFolder g, String path) =>
-    g.slotAssignmentsByPath[path]!;
+EpisodeSlotAssignment _slot(GroupedWorkFolder g, String path) => g.slotAssignmentsByPath[path]!;
 
 String _ep(int n) => n.toString().padLeft(2, '0');
 
@@ -24,28 +22,16 @@ void main() {
           videoInput('$root/CHS/[Group] Getter Robo G - ${_ep(i)}.mkv'),
           videoInput('$root/CHT/[Group] Getter Robo G - ${_ep(i)}.mkv'),
         ],
-        videoInput(
-          '$root/Creditless OPEDs/[Group] Getter Robo G NCOP.mkv',
-          size: 80 * _mb,
-        ),
-        videoInput(
-          '$root/NC Ver/[Group] Getter Robo G - 01 NC.mkv',
-          size: 80 * _mb,
-        ),
-        videoInput(
-          '$root/BD Menu/[Group] Getter Robo G Menu 01.mkv',
-          size: 20 * _mb,
-        ),
+        videoInput('$root/Creditless OPEDs/[Group] Getter Robo G NCOP.mkv', size: 80 * _mb),
+        videoInput('$root/NC Ver/[Group] Getter Robo G - 01 NC.mkv', size: 80 * _mb),
+        videoInput('$root/BD Menu/[Group] Getter Robo G Menu 01.mkv', size: 20 * _mb),
       ]);
       expect(groups, hasLength(1));
       final g = groups.single;
       expect(g.explicitTmdbId, 39369);
       expect(g.cleanTitle, '盖塔机器人G');
       expect(g.year, 1975);
-      expect(
-        _slot(g, '$root/CHS/[Group] Getter Robo G - 02.mkv').episodeNumber,
-        2,
-      );
+      expect(_slot(g, '$root/CHS/[Group] Getter Robo G - 02.mkv').episodeNumber, 2);
       for (final extra in [
         '$root/Creditless OPEDs/[Group] Getter Robo G NCOP.mkv',
         '$root/NC Ver/[Group] Getter Robo G - 01 NC.mkv',
@@ -74,9 +60,7 @@ void main() {
       const root = '动画-单作品/与魔共舞 (2015) {tmdb-68768}';
       final groups = _group([
         for (var i = 1; i <= 12; i++)
-          videoInput(
-            '$root/[Shiniori-Raws] Dance with Devils - ${_ep(i)} (BD 1920x1080 x265 10bit FLAC).mkv',
-          ),
+          videoInput('$root/[Shiniori-Raws] Dance with Devils - ${_ep(i)} (BD 1920x1080 x265 10bit FLAC).mkv'),
         videoInput(
           '$root/[Shiniori-Raws] Dance with Devils Fortuna The Movie (BD 1920x1080 x265 10bit FLAC).mkv',
           size: 4000 * _mb,
@@ -93,29 +77,18 @@ void main() {
     test('「标题 (年份)」目录名写明 `A & B` 时仍允许拆分为多部作品', () {
       const root = '动画-多作品/FLCL作品集/FLCL Alternative & FLCL Progressive (2018)';
       final groups = _group([
-        videoInput(
-          '$root/[Group] FLCL Alternative [BDRip 1080p].mkv',
-          size: 4000 * _mb,
-        ),
-        videoInput(
-          '$root/[Group] FLCL Progressive [BDRip 1080p].mkv',
-          size: 4000 * _mb,
-        ),
+        videoInput('$root/[Group] FLCL Alternative [BDRip 1080p].mkv', size: 4000 * _mb),
+        videoInput('$root/[Group] FLCL Progressive [BDRip 1080p].mkv', size: 4000 * _mb),
       ]);
-      expect(groups.map((g) => g.cleanTitle).toSet(), {
-        'FLCL Alternative',
-        'FLCL Progressive',
-      });
+      expect(groups.map((g) => g.cleanTitle).toSet(), {'FLCL Alternative', 'FLCL Progressive'});
     });
   });
 
   group('同目录多系列主干拆分', () {
     test('同组同规模的 `Title` 与 `Title II` 按续季拆分，而非合并为同集多版本', () {
       const root = '动画-多作品/花牌情缘 (2011) {tmdb-45247}';
-      String s1(int i) =>
-          '$root/[Liuyun&VCB-S&ANK-Raws] Chihayafuru [${_ep(i)}][Hi10p_1080p][x264_flac].mkv';
-      String s2(int i) =>
-          '$root/[Liuyun&VCB-S&ANK-Raws] Chihayafuru II [${_ep(i)}][Hi10p_1080p][x264_flac].mkv';
+      String s1(int i) => '$root/[Liuyun&VCB-S&ANK-Raws] Chihayafuru [${_ep(i)}][Hi10p_1080p][x264_flac].mkv';
+      String s2(int i) => '$root/[Liuyun&VCB-S&ANK-Raws] Chihayafuru II [${_ep(i)}][Hi10p_1080p][x264_flac].mkv';
       final g = _group([
         for (var i = 1; i <= 12; i++) ...[videoInput(s1(i)), videoInput(s2(i))],
       ]).single;
@@ -137,10 +110,8 @@ void main() {
       expect(_slot(g1, r2(5)).seasonNumber, 2);
 
       const maou = '打工吧！！魔王大人 S1+S2 (2022) {tmdb-45997}';
-      String m1(int i) =>
-          '$maou/[ReinForce] Hataraku Maou-sama! - ${_ep(i)} (BDRip 1920x1080 x264 FLAC).mkv';
-      String m2(int i) =>
-          '$maou/[ReinForce] Hataraku Maou-sama!! - ${_ep(i)} (BDRip 1920x1080 x264 FLAC).mkv';
+      String m1(int i) => '$maou/[ReinForce] Hataraku Maou-sama! - ${_ep(i)} (BDRip 1920x1080 x264 FLAC).mkv';
+      String m2(int i) => '$maou/[ReinForce] Hataraku Maou-sama!! - ${_ep(i)} (BDRip 1920x1080 x264 FLAC).mkv';
       final g2 = _group([
         for (var i = 1; i <= 10; i++) ...[videoInput(m1(i)), videoInput(m2(i))],
       ]).single;
@@ -150,12 +121,9 @@ void main() {
 
     test('体积显著偏小的同组衍生短篇降级为特典，不同压制组的同集仍是多版本', () {
       const root = '动画-单作品/猎龙飞船 (2020) {tmdb-94000}';
-      String main(int i) =>
-          '$root/[AI-Raws] 空挺ドラゴンズ #${_ep(i)} (BD HEVC 1920x1080 FLAC)[DC123664].mkv';
-      String mini(int i) =>
-          '$root/[AI-Raws] 空挺ドラゴンズ MIKA’S キッチン #${_ep(i)} (BD HEVC 1920x1080 FLAC)[D120525B].mkv';
-      String other(int i) =>
-          '$root/[OtherSub] Kuutei Dragons - ${_ep(i)} [1080p].mkv';
+      String main(int i) => '$root/[AI-Raws] 空挺ドラゴンズ #${_ep(i)} (BD HEVC 1920x1080 FLAC)[DC123664].mkv';
+      String mini(int i) => '$root/[AI-Raws] 空挺ドラゴンズ MIKA’S キッチン #${_ep(i)} (BD HEVC 1920x1080 FLAC)[D120525B].mkv';
+      String other(int i) => '$root/[OtherSub] Kuutei Dragons - ${_ep(i)} [1080p].mkv';
       final g = _group([
         for (var i = 1; i <= 12; i++) ...[
           videoInput(main(i), size: 1000 * _mb),
@@ -172,13 +140,10 @@ void main() {
 
     test('连续剧目录里无集号的剧场版、OVA 降级为特典', () {
       const root = '动画-多作品/机动战士高达 作品集/∀高达 (1999) {tmdb-37546}';
-      const movie =
-          '$root/[VCB-Studio] Turn A Gundam I Earth Light [Ma10p_1080p][x265_flac].mkv';
+      const movie = '$root/[VCB-Studio] Turn A Gundam I Earth Light [Ma10p_1080p][x265_flac].mkv';
       final g = _group([
         for (var i = 1; i <= 12; i++)
-          videoInput(
-            '$root/[VCB-Studio] Turn A Gundam [${_ep(i)}][Ma10p_1080p][x265_flac].mkv',
-          ),
+          videoInput('$root/[VCB-Studio] Turn A Gundam [${_ep(i)}][Ma10p_1080p][x265_flac].mkv'),
         videoInput(movie, size: 6000 * _mb),
       ]).single;
       expect(_slot(g, movie).category, EpisodeCategory.extra);
@@ -195,9 +160,7 @@ void main() {
         'Code Geass Lelouch of the Rebellion R2',
       );
       expect(
-        PersonalFilenameParser.extractAnimeSearchKeyword(
-          '[FLsnow_feat.AO][Aikatsu_on_Parade!][BD_01][AVC_FLAC].mkv',
-        ),
+        PersonalFilenameParser.extractAnimeSearchKeyword('[FLsnow_feat.AO][Aikatsu_on_Parade!][BD_01][AVC_FLAC].mkv'),
         'Aikatsu on Parade!',
       );
       expect(
@@ -224,18 +187,10 @@ void main() {
         '粉羽社&超古代',
         'Nekomoe kissaten&LoliHouse',
       ]) {
-        expect(
-          PersonalFilenameParser.isReleaseGroupTag(tag),
-          isTrue,
-          reason: tag,
-        );
+        expect(PersonalFilenameParser.isReleaseGroupTag(tag), isTrue, reason: tag);
       }
       for (final title in ['TIGER & BUNNY', 'Carole & Tuesday', 'Quick Draw']) {
-        expect(
-          PersonalFilenameParser.isReleaseGroupTag(title),
-          isFalse,
-          reason: title,
-        );
+        expect(PersonalFilenameParser.isReleaseGroupTag(title), isFalse, reason: title);
       }
     });
 
@@ -264,33 +219,17 @@ void main() {
     });
 
     test('日文罗马音单词 `Ii` 不再被当作第 2 季', () {
-      expect(
-        DirectoryAnalyzer.splitSeasonSuffix(
-          'Raise wa Tanin ga Ii',
-          isSeries: true,
-        ).season,
-        isNull,
-      );
-      expect(
-        DirectoryAnalyzer.splitSeasonSuffix(
-          'Mob Psycho 100 II',
-          isSeries: true,
-        ).season,
-        2,
-      );
+      expect(DirectoryAnalyzer.splitSeasonSuffix('Raise wa Tanin ga Ii', isSeries: true).season, isNull);
+      expect(DirectoryAnalyzer.splitSeasonSuffix('Mob Psycho 100 II', isSeries: true).season, 2);
     });
 
     test('片名自带特典词（`Shomin Sample`）时正片不被误降级为样片', () {
       const root = '动画-单作品/我被绑架到贵族女校当“庶民样本” (2015) {tmdb-64552}';
-      const ep =
-          '$root/[VCB-Studio] Shomin Sample [01][Ma10p_1080p][x265_2flac].mkv';
-      const ncop =
-          '$root/[VCB-Studio] Shomin Sample [NCOP][Ma10p_1080p][x265_flac].mkv';
+      const ep = '$root/[VCB-Studio] Shomin Sample [01][Ma10p_1080p][x265_2flac].mkv';
+      const ncop = '$root/[VCB-Studio] Shomin Sample [NCOP][Ma10p_1080p][x265_flac].mkv';
       final g = _group([
         for (var i = 1; i <= 12; i++)
-          videoInput(
-            '$root/[VCB-Studio] Shomin Sample [${_ep(i)}][Ma10p_1080p][x265_2flac].mkv',
-          ),
+          videoInput('$root/[VCB-Studio] Shomin Sample [${_ep(i)}][Ma10p_1080p][x265_2flac].mkv'),
         videoInput(ncop, size: 80 * _mb),
       ]).single;
       expect(_slot(g, ep).category, EpisodeCategory.main);
@@ -300,49 +239,19 @@ void main() {
 
   group('目录与搜索词', () {
     test('特典词元目录与全方括号分卷目录识别', () {
-      for (final dir in [
-        'NC Ver',
-        'BD Menu',
-        'PV&CM',
-        'Non Credit',
-        'Bonus DVD',
-        'Special CD1',
-      ]) {
-        expect(
-          CloudMediaFileClassifier.isSupplementarySubdirectory(dir),
-          isTrue,
-          reason: dir,
-        );
+      for (final dir in ['NC Ver', 'BD Menu', 'PV&CM', 'Non Credit', 'Bonus DVD', 'Special CD1']) {
+        expect(CloudMediaFileClassifier.isSupplementarySubdirectory(dir), isTrue, reason: dir);
       }
-      expect(
-        CloudMediaFileClassifier.isSupplementarySubdirectory(
-          '[Snow-Raws] ToHeart 映像特典',
-        ),
-        isTrue,
-      );
-      expect(
-        CloudMediaFileClassifier.isSupplementarySubdirectory('CHS'),
-        isFalse,
-      );
-      expect(
-        CloudMediaFileClassifier.isSupplementarySubdirectory('Mofu Mofu!'),
-        isFalse,
-      );
-      expect(
-        SupplementaryFolderRules.isSupplementarySegment(
-          '[FLsnow_feat.AO][Aikatsu_on_Parade!][BDrip_1]',
-        ),
-        isTrue,
-      );
+      expect(CloudMediaFileClassifier.isSupplementarySubdirectory('[Snow-Raws] ToHeart 映像特典'), isTrue);
+      expect(CloudMediaFileClassifier.isSupplementarySubdirectory('CHS'), isFalse);
+      expect(CloudMediaFileClassifier.isSupplementarySubdirectory('Mofu Mofu!'), isFalse);
+      expect(CloudMediaFileClassifier.isSupplementarySegment('[FLsnow_feat.AO][Aikatsu_on_Parade!][BDrip_1]'), isTrue);
     });
 
     for (final title in ['86', 'K', "W'Z", '1984']) {
       test('短片名 $title 不被年份分类或父系列挤出首轮搜索', () {
         final root = '2021/星光系列/$title';
-        final folder = _group([
-          for (var i = 1; i <= 3; i++)
-            videoInput('$root/$title - ${_ep(i)}.mkv'),
-        ]).single;
+        final folder = _group([for (var i = 1; i <= 3; i++) videoInput('$root/$title - ${_ep(i)}.mkv')]).single;
         expect(folder.cleanTitle, title);
         final terms = buildSearchQueries(folder);
         expect(terms.first, title);
@@ -353,20 +262,11 @@ void main() {
 
     for (final title in ['86', 'K', '曾', '1984', '星光之旅 2099']) {
       test('双源同名与集数吻合时主标题 $title 参与评分', () {
-        final folder = _group([
-          for (var i = 1; i <= 3; i++)
-            videoInput('2021/$title/$title - ${_ep(i)}.mkv'),
-        ]).single;
+        final folder = _group([for (var i = 1; i <= 3; i++) videoInput('2021/$title/$title - ${_ep(i)}.mkv')]).single;
         expect(folder.matchingInventory.titleHints, contains(title));
         expect(folder.year, isNull);
         expect(extractSearchYear(folder), isNull);
-        final candidate = BangumiSubjectCandidate(
-          id: 12,
-          name: title,
-          totalEpisodes: 3,
-          platform: 'TV',
-          year: 2021,
-        );
+        final candidate = BangumiSubjectCandidate(id: 12, name: title, totalEpisodes: 3, platform: 'TV', year: 2021);
         final decision = evaluateMatch(
           folder,
           [
@@ -375,13 +275,7 @@ void main() {
               title: title,
               mediaType: TmdbMediaType.tv,
               year: 2021,
-              seasons: const [
-                TmdbSeasonSummary(
-                  name: '第一季',
-                  seasonNumber: 1,
-                  episodeCount: 3,
-                ),
-              ],
+              seasons: const [TmdbSeasonSummary(name: '第一季', seasonNumber: 1, episodeCount: 3)],
             ),
           ],
           bangumiCandidates: [candidate],
@@ -394,45 +288,23 @@ void main() {
 
     test('数字番名不能仅凭集数绑定相似数字，集号和原盘流不算标题证据', () {
       for (final title in ['86', '01', '00000']) {
-        final folder = _group([
-          for (var i = 1; i <= 3; i++)
-            videoInput('2021/$title/$title - ${_ep(i)}.mkv'),
-        ]).single;
+        final folder = _group([for (var i = 1; i <= 3; i++) videoInput('2021/$title/$title - ${_ep(i)}.mkv')]).single;
         if (title != '86') {
           expect(folder.matchingInventory.titleHints, isNot(contains(title)));
         }
         for (final other in ['186', '68', '860', '86 第二季']) {
           final match = evaluateBangumiMatch(folder, [
-            BangumiSubjectCandidate(
-              id: 13,
-              name: other,
-              totalEpisodes: 3,
-              platform: 'TV',
-              year: 2021,
-            ),
+            BangumiSubjectCandidate(id: 13, name: other, totalEpisodes: 3, platform: 'TV', year: 2021),
           ]);
           expect(match.tier, isNot(MatchTier.high), reason: '$title 与 $other');
         }
       }
     });
 
-    for (final (title, remote) in [
-      ('86', '086'),
-      ('1984', '19840'),
-      ('1984', '1984传说'),
-    ]) {
+    for (final (title, remote) in [('86', '086'), ('1984', '19840'), ('1984', '1984传说')]) {
       test('数字主标题 $title 与 $remote 同集数也不能自动绑定', () {
-        final folder = _group([
-          for (var i = 1; i <= 3; i++)
-            videoInput('$title/$title - ${_ep(i)}.mkv'),
-        ]).single;
-        final bgm = BangumiSubjectCandidate(
-          id: 11,
-          name: remote,
-          totalEpisodes: 3,
-          year: 2021,
-          platform: 'TV',
-        );
+        final folder = _group([for (var i = 1; i <= 3; i++) videoInput('$title/$title - ${_ep(i)}.mkv')]).single;
+        final bgm = BangumiSubjectCandidate(id: 11, name: remote, totalEpisodes: 3, year: 2021, platform: 'TV');
         final decision = evaluateMatch(
           folder,
           [
@@ -441,13 +313,7 @@ void main() {
               title: remote,
               mediaType: TmdbMediaType.tv,
               year: 2021,
-              seasons: const [
-                TmdbSeasonSummary(
-                  name: '第一季',
-                  seasonNumber: 1,
-                  episodeCount: 3,
-                ),
-              ],
+              seasons: const [TmdbSeasonSummary(name: '第一季', seasonNumber: 1, episodeCount: 3)],
             ),
           ],
           bangumiCandidates: [bgm],
@@ -470,10 +336,7 @@ void main() {
         videoInput('2021/星光之旅 2099/星光之旅 2099 - 01.mkv'),
         videoInput('2021/星光之旅 2099/星光之旅 2099 - 02.mkv'),
       ]).single;
-      final terms = buildSearchQueries(
-        folder,
-        extraQueries: ['BD', 'SP', '01'],
-      );
+      final terms = buildSearchQueries(folder, extraQueries: ['BD', 'SP', '01']);
       expect(terms.first, '星光之旅 2099');
       expect(terms, isNot(contains('2099')));
       expect(terms, isNot(contains('2021')));
@@ -485,10 +348,7 @@ void main() {
     test('搜索词剔除压制组名、技术参数与画质标记', () {
       const root = '动画-多作品/摇曳露营△系列/电影 摇曳露营△ 1080P (2022)';
       final g = _group([
-        videoInput(
-          '$root/[Nekomoe kissaten][Yuru Camp Movie][BDRip 1080p HEVC-10bit FLAC].mkv',
-          size: 8000 * _mb,
-        ),
+        videoInput('$root/[Nekomoe kissaten][Yuru Camp Movie][BDRip 1080p HEVC-10bit FLAC].mkv', size: 8000 * _mb),
       ]).single;
       final queries = buildSearchQueries(g);
       expect(g.cleanTitle, '电影 摇曳露营△');
@@ -522,10 +382,7 @@ void main() {
 
     test('剧集目录在两侧同号条目都存在时选中标题一致的剧集', () {
       expect(series.isMovieHint, isFalse);
-      expect(
-        chooseExplicitTypeCandidate(series, tv: tv, movie: movie).mediaType,
-        TmdbMediaType.tv,
-      );
+      expect(chooseExplicitTypeCandidate(series, tv: tv, movie: movie).mediaType, TmdbMediaType.tv);
     });
 
     test('电影提示错误时仍按标题与年份选回正确一侧', () {
@@ -541,10 +398,7 @@ void main() {
         titleHints: series.titleHints,
         fileHints: series.fileHints,
       );
-      expect(
-        chooseExplicitTypeCandidate(misleading, tv: tv, movie: movie).mediaType,
-        TmdbMediaType.tv,
-      );
+      expect(chooseExplicitTypeCandidate(misleading, tv: tv, movie: movie).mediaType, TmdbMediaType.tv);
     });
   });
 
@@ -561,22 +415,14 @@ void main() {
         '[WBX-SUB][Precure_All-Stars_New_Stage][Extra]',
         '[S1.O.F.S&FLsnow][Aikatsu! x PriPara THE MOVIE][BDrip][SP Live]',
       ]) {
-        expect(
-          CloudMediaFileClassifier.isSupplementarySubdirectory(dir),
-          isTrue,
-          reason: dir,
-        );
+        expect(CloudMediaFileClassifier.isSupplementarySubdirectory(dir), isTrue, reason: dir);
       }
 
       const clannadRoot = '动画-多作品/Key社 作品集/剧场版 CLANNAD (2007) {tmdb-16516}';
-      const clannadMain =
-          '$clannadRoot/劇場版 CLANNAD [DVD 720x480 23.976fps AVC-yuv420p10 FLAC] - fch1993.mkv';
-      const clannadSpot =
-          '$clannadRoot/TVスポット/劇場版 CLANNAD -クラナド- - 第1弾 (15秒) [DVD 712x362].mkv';
-      const clannadMv =
-          '$clannadRoot/ミコージック・クリップ/劇場版 CLANNAD -クラナド- - 「メグメル」0426Ver. [DVD].mkv';
-      const clannadAnnounce =
-          '$clannadRoot/劇場アナウンス/劇場版 CLANNAD -クラナド- - 渚・智代・杏 [DVD].mkv';
+      const clannadMain = '$clannadRoot/劇場版 CLANNAD [DVD 720x480 23.976fps AVC-yuv420p10 FLAC] - fch1993.mkv';
+      const clannadSpot = '$clannadRoot/TVスポット/劇場版 CLANNAD -クラナド- - 第1弾 (15秒) [DVD 712x362].mkv';
+      const clannadMv = '$clannadRoot/ミコージック・クリップ/劇場版 CLANNAD -クラナド- - 「メグメル」0426Ver. [DVD].mkv';
+      const clannadAnnounce = '$clannadRoot/劇場アナウンス/劇場版 CLANNAD -クラナド- - 渚・智代・杏 [DVD].mkv';
       final clannad = _group([
         videoInput(clannadMain, size: 1559 * _mb),
         videoInput(clannadSpot, size: 5 * _mb),
@@ -619,25 +465,16 @@ void main() {
       final groups = _group(files);
       expect(groups, hasLength(1));
       expect(groups.single.mainEpisodeNumbers.toSet().length, 12);
-      expect(
-        _slot(groups.single, '$root/「ピクチャードラマ１ 『教えて 湯音ちゃん』」.mkv').category,
-        EpisodeCategory.extra,
-      );
-      expect(
-        _slot(groups.single, '$root/「SD『湯音＆アリス』スペシャル映像（しゃっくり編）」.mkv').category,
-        EpisodeCategory.extra,
-      );
+      expect(_slot(groups.single, '$root/「ピクチャードラマ１ 『教えて 湯音ちゃん』」.mkv').category, EpisodeCategory.extra);
+      expect(_slot(groups.single, '$root/「SD『湯音＆アリス』スペシャル映像（しゃっくり編）」.mkv').category, EpisodeCategory.extra);
     });
 
     test('偶像活动Planet剧场版：十余条 BD_SP_Live 与 BD_Special_Talk 归入特典不拆出假作品且不被高频词误遮蔽', () {
       const root = '动画-系列作未收集/偶像活动系列/偶像活动Planet！剧场版';
-      const movie =
-          '$root/[FLsnow_feat.AO][Aikatsu_Planet!][BD_Movie][AVC_FLAC].mkv';
-      const talk =
-          '$root/[FLsnow_feat.AO][Aikatsu_Planet!][BD_Special_Talk][AVC_FLAC].mkv';
+      const movie = '$root/[FLsnow_feat.AO][Aikatsu_Planet!][BD_Movie][AVC_FLAC].mkv';
+      const talk = '$root/[FLsnow_feat.AO][Aikatsu_Planet!][BD_Special_Talk][AVC_FLAC].mkv';
       final lives = [
-        for (var i = 1; i <= 18; i++)
-          '$root/[FLsnow_feat.AO][Aikatsu_Planet!][BD_SP_Live_${_ep(i)}][AVC_FLAC].mkv',
+        for (var i = 1; i <= 18; i++) '$root/[FLsnow_feat.AO][Aikatsu_Planet!][BD_SP_Live_${_ep(i)}][AVC_FLAC].mkv',
       ];
       final groups = _group([
         videoInput(movie, size: 2798 * _mb),
@@ -728,18 +565,9 @@ void main() {
     test('薄樱鬼双章剧场版拆分为两部独立电影并保留章节副标题', () {
       const root = '动画-多作品/薄樱鬼系列/薄樱鬼 剧场版 (2013) {tmdb-461067}';
       final groups = _group([
-        videoInput(
-          '$root/[AI-Raws] 劇場版 薄桜鬼 第一章 京都乱舞 (BD HEVC 1920x1080 FLAC)[8550EB3A].mkv',
-          size: 4159 * _mb,
-        ),
-        videoInput(
-          '$root/[AI-Raws] 劇場版 薄桜鬼 第二章 士魂蒼穹 (BD HEVC 1920x1080 FLAC)[8ADCD915].mkv',
-          size: 3993 * _mb,
-        ),
-        videoInput(
-          '$root/[AI-Raws] 劇場版 薄桜鬼 予告編・PV・CM集 (BD HEVC 1920x1080 FLAC)[DE9DC841].mkv',
-          size: 255 * _mb,
-        ),
+        videoInput('$root/[AI-Raws] 劇場版 薄桜鬼 第一章 京都乱舞 (BD HEVC 1920x1080 FLAC)[8550EB3A].mkv', size: 4159 * _mb),
+        videoInput('$root/[AI-Raws] 劇場版 薄桜鬼 第二章 士魂蒼穹 (BD HEVC 1920x1080 FLAC)[8ADCD915].mkv', size: 3993 * _mb),
+        videoInput('$root/[AI-Raws] 劇場版 薄桜鬼 予告編・PV・CM集 (BD HEVC 1920x1080 FLAC)[DE9DC841].mkv', size: 255 * _mb),
       ]);
       expect(groups, hasLength(2));
       expect(groups.every((g) => g.isMovieHint), isTrue);
@@ -751,22 +579,10 @@ void main() {
     test('特『刀剑乱舞-花丸-』雪月花三卷剧场版拆分为三部独立电影且迷你动画归特典', () {
       const root = '动画-多作品/刀剑乱舞系列/特『刀剑乱舞-花丸-』～雪月花～ (2022) {tmdb-978039}';
       final groups = _group([
-        videoInput(
-          '$root/[AI-Raws] 特・刀剣乱舞-花丸- #1～雪の巻～ (BD HEVC 1920x1080 FLAC).mkv',
-          size: 4903 * _mb,
-        ),
-        videoInput(
-          '$root/[AI-Raws] 特・刀剣乱舞-花丸- #2～月の巻～ (BD HEVC 1920x1080 FLAC).mkv',
-          size: 5495 * _mb,
-        ),
-        videoInput(
-          '$root/[AI-Raws] 特・刀剣乱舞-花丸- #3～華の巻～ (BD HEVC 1920x1080 FLAC).mkv',
-          size: 4282 * _mb,
-        ),
-        videoInput(
-          '$root/[AI-Raws] 特・刀剣乱舞-花丸- 先付けミニアニメ『花丸日記』①あぶらげ編 (BD HEVC 1920x1080 FLAC).mkv',
-          size: 24 * _mb,
-        ),
+        videoInput('$root/[AI-Raws] 特・刀剣乱舞-花丸- #1～雪の巻～ (BD HEVC 1920x1080 FLAC).mkv', size: 4903 * _mb),
+        videoInput('$root/[AI-Raws] 特・刀剣乱舞-花丸- #2～月の巻～ (BD HEVC 1920x1080 FLAC).mkv', size: 5495 * _mb),
+        videoInput('$root/[AI-Raws] 特・刀剣乱舞-花丸- #3～華の巻～ (BD HEVC 1920x1080 FLAC).mkv', size: 4282 * _mb),
+        videoInput('$root/[AI-Raws] 特・刀剣乱舞-花丸- 先付けミニアニメ『花丸日記』①あぶらげ編 (BD HEVC 1920x1080 FLAC).mkv', size: 24 * _mb),
       ]);
       expect(groups, hasLength(3));
       expect(groups.every((g) => g.isMovieHint), isTrue);
@@ -779,8 +595,7 @@ void main() {
       const root = '动画-多作品/西尾维新 作品集/物语系列 第二季 (2013) {tmdb-46195}';
       final files = <ScannedFileInput>[
         for (final arc in ['倾物语', '囮物语']) ...[
-          for (var i = 1; i <= 4; i++)
-            videoInput('$root/$arc/[VCB-S] $arc [${_ep(i)}][1080p].mkv'),
+          for (var i = 1; i <= 4; i++) videoInput('$root/$arc/[VCB-S] $arc [${_ep(i)}][1080p].mkv'),
           videoInput('$root/$arc/SPs/[VCB-S] $arc [NCOP].mkv', size: 80 * _mb),
           ScannedFileInput(
             relativePath: '$root/$arc/CDs/ost.flac',
@@ -799,36 +614,22 @@ void main() {
     test('防误拆底线：单章剧场版、PRIVILEGE DISC、7 集 OVA 与单集副标题含「映画」绝不误拆', () {
       const nanoha = '动画-多作品/魔法少女奈叶系列/魔法少女奈叶 The MOVIE 1st (2010) {tmdb-50716}';
       final nanohaGroups = _group([
-        videoInput(
-          '$nanoha/MAIN MOVIE/[FLsnow][NANOHA_The_Movie_1st][Main_Movie].mkv',
-          size: 8000 * _mb,
-        ),
-        videoInput(
-          '$nanoha/PRIVILEGE DISC/[FLsnow][NANOHA_The_Movie_1st][CV_Chat].mkv',
-          size: 900 * _mb,
-        ),
+        videoInput('$nanoha/MAIN MOVIE/[FLsnow][NANOHA_The_Movie_1st][Main_Movie].mkv', size: 8000 * _mb),
+        videoInput('$nanoha/PRIVILEGE DISC/[FLsnow][NANOHA_The_Movie_1st][CV_Chat].mkv', size: 900 * _mb),
       ]);
       expect(nanohaGroups, hasLength(1));
 
       const uc = '未添加TMDB ID/机动战士高达 作品集/机动战士高达UC (2010) {tmdb-45500}';
       final ucGroups = _group([
         for (var i = 1; i <= 7; i++)
-          videoInput(
-            '$uc/[Group] Mobile Suit Gundam Unicorn Movie ${_ep(i)} - Ep $i.mkv',
-            size: 3500 * _mb,
-          ),
+          videoInput('$uc/[Group] Mobile Suit Gundam Unicorn Movie ${_ep(i)} - Ep $i.mkv', size: 3500 * _mb),
       ]);
       expect(ucGroups, hasLength(1));
 
-      const precure =
-          '动画-多作品/光之美少女 作品集/【第十四代】Star☆Twinkle 光之美少女 (2019) {tmdb-85322}';
+      const precure = '动画-多作品/光之美少女 作品集/【第十四代】Star☆Twinkle 光之美少女 (2019) {tmdb-85322}';
       final precureGroups = _group([
-        for (var i = 1; i <= 10; i++)
-          videoInput('$precure/[Group] Star Twinkle Precure - ${_ep(i)}.mkv'),
-        videoInput(
-          '$precure/[Group] Star Twinkle Precure - 11 さよならララ！？映画監督は宇宙人☆.mkv',
-          size: 900 * _mb,
-        ),
+        for (var i = 1; i <= 10; i++) videoInput('$precure/[Group] Star Twinkle Precure - ${_ep(i)}.mkv'),
+        videoInput('$precure/[Group] Star Twinkle Precure - 11 さよならララ！？映画監督は宇宙人☆.mkv', size: 900 * _mb),
       ]);
       expect(precureGroups, hasLength(1));
       expect(precureGroups.single.mainEpisodeNumbers, hasLength(11));
@@ -837,30 +638,15 @@ void main() {
     test('未添加TMDB ID 与系列分类目录不污染搜索词，独立 OAD01..10 提取第 0 季集号', () {
       const root = '未添加TMDB ID/新撰组异闻录 铁系列/新撰组异闻录 铁 ～想道～';
       final folder = _group([
-        videoInput(
-          '$root/[AI-Raws] 劇場版 PEACEMAKER鐵 #01 前篇 想道 (BD HEVC).mkv',
-          size: 1477 * _mb,
-        ),
+        videoInput('$root/[AI-Raws] 劇場版 PEACEMAKER鐵 #01 前篇 想道 (BD HEVC).mkv', size: 1477 * _mb),
       ]).single;
       final queries = buildSearchQueries(folder);
-      expect(
-        queries.any((q) => q.contains('未添加TMDB')),
-        isFalse,
-        reason: '分类目录未添加TMDB ID不得进入检索词',
-      );
+      expect(queries.any((q) => q.contains('未添加TMDB')), isFalse, reason: '分类目录未添加TMDB ID不得进入检索词');
 
-      final oadInv = DirectoryAnalyzer.analyze(
-        '出包王女Darkness OAD (2012) {tmdb-34742}',
-        [
-          for (var i = 1; i <= 10; i++)
-            (
-              path:
-                  '[VCB-Studio] To LOVE-Ru Darkness OADs [OAD${_ep(i)}][Ma10p_1080p].mkv',
-              size: 1200 * _mb,
-            ),
-        ],
-        anchoredRoot: true,
-      );
+      final oadInv = DirectoryAnalyzer.analyze('出包王女Darkness OAD (2012) {tmdb-34742}', [
+        for (var i = 1; i <= 10; i++)
+          (path: '[VCB-Studio] To LOVE-Ru Darkness OADs [OAD${_ep(i)}][Ma10p_1080p].mkv', size: 1200 * _mb),
+      ], anchoredRoot: true);
       expect(oadInv.shape, WorkShape.series);
       expect(oadInv.episodeCount, 10);
       expect(oadInv.main.every((item) => item.season == 0), isTrue);

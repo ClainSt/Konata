@@ -59,8 +59,7 @@ class WorkLibraryItem {
 
   /// 首条代表性媒体文件的相对路径。
   String? get firstVariantRelativePath =>
-      _storedFirstVariantRelativePath ??
-      (variants.isNotEmpty ? variants.first.relativePath : null);
+      _storedFirstVariantRelativePath ?? (variants.isNotEmpty ? variants.first.relativePath : null);
 
   /// 已识别分集数量。
   final int episodeCount;
@@ -84,12 +83,10 @@ class WorkLibraryItem {
   final String? crossSourceBadgeLabel;
 
   /// 返回附带跨来源角标文案的新展示副本。
-  WorkLibraryItem withCrossSourceBadge(String? badgeLabel) =>
-      _copy(work, badgeLabel);
+  WorkLibraryItem withCrossSourceBadge(String? badgeLabel) => _copy(work, badgeLabel);
 
   /// 仅更新作品缓存字段，保留版本、分集统计及跨来源角标。
-  WorkLibraryItem withUpdatedWork(Work updated) =>
-      _copy(updated, crossSourceBadgeLabel);
+  WorkLibraryItem withUpdatedWork(Work updated) => _copy(updated, crossSourceBadgeLabel);
 
   WorkLibraryItem _copy(Work work, String? badgeLabel) {
     return WorkLibraryItem(
@@ -129,10 +126,7 @@ List<WorkLibraryItem> annotateCrossSourceBadges(List<WorkLibraryItem> items) {
     updated ??= List<WorkLibraryItem>.of(items);
     for (final idx in indices) {
       final item = updated[idx];
-      final label = _formatSourceBadgeLabel(
-        item.primarySourceKind,
-        item.primarySourceLabel,
-      );
+      final label = _formatSourceBadgeLabel(item.primarySourceKind, item.primarySourceLabel);
       if (label != null && label.isNotEmpty) {
         updated[idx] = item.withCrossSourceBadge(label);
       }
@@ -151,33 +145,6 @@ String? _formatSourceBadgeLabel(MediaSourceKind? kind, String? label) {
     MediaSourceKind.cloudDrive => '云盘',
     null => null,
   };
-}
-
-/// Bangumi 独立条目与 TMDB 母系列混搭混合绑定请求参数。
-class HybridMatchRequest {
-  /// 创建双源混合绑定请求。
-  const HybridMatchRequest({
-    required this.bangumiSubject,
-    required this.tmdbDetail,
-    required this.tmdbSeasonNumber,
-    required this.startEpisodeNumber,
-    this.customSlotsByVariantId,
-  });
-
-  /// 提供独立标题、封面、评分与简介的 Bangumi 条目。
-  final BangumiSubjectCandidate bangumiSubject;
-
-  /// 提供横版背景原画与分集剧照的 TMDB 母系列条目。
-  final TmdbWorkDetail tmdbDetail;
-
-  /// 对应的 TMDB 季号。
-  final int tmdbSeasonNumber;
-
-  /// 正片文件的起始 TMDB 映射集号。
-  final int startEpisodeNumber;
-
-  /// 可选按物理版本 ID 显式覆盖的季/集槽位映射。
-  final Map<String, ({int season, int episode})>? customSlotsByVariantId;
 }
 
 /// 将源作品合并入目标作品时的正片或特典归类策略。
@@ -273,9 +240,7 @@ abstract final class ReviewReasonLabels {
     final clean = rawReason?.trim() ?? '';
     if (clean.isEmpty) return '存在多条相似候选，建议人工核对';
     final prefix = clean.contains(':') ? clean.split(':').first.trim() : clean;
-    final detail = clean.contains(':')
-        ? clean.substring(clean.indexOf(':') + 1).trim()
-        : '';
+    final detail = clean.contains(':') ? clean.substring(clean.indexOf(':') + 1).trim() : '';
     final mapped = _labels[prefix] ?? _labels[clean];
     if (mapped != null) {
       return detail.isEmpty ? mapped : '$mapped：$detail';
@@ -284,10 +249,7 @@ abstract final class ReviewReasonLabels {
   }
 
   /// 批量翻译复核与候选理由标签并去重保留原始顺序。
-  static List<String> formatAll(
-    Iterable<String> rawReasons, {
-    String? fallback,
-  }) {
+  static List<String> formatAll(Iterable<String> rawReasons, {String? fallback}) {
     final seen = <String>{};
     final result = <String>[];
     for (final raw in rawReasons) {
@@ -326,8 +288,7 @@ abstract final class ReviewReasonLabels {
   }
 
   /// 判断当前复核原因是否由网络波动引起（兼容旧调用方命名）。
-  static bool isNetworkError(String? rawReason) =>
-      isNetworkDegradedReason(rawReason);
+  static bool isNetworkError(String? rawReason) => isNetworkDegradedReason(rawReason);
 }
 
 /// 媒体文件与标题展示通用格式化工具（零状态纯函数）。
@@ -348,13 +309,7 @@ abstract final class MediaDisplayFormatter {
     List<MediaVariant> variants, {
     Map<String, MediaSource> sourcesById = const <String, MediaSource>{},
   }) => summarizeReviewFolderLabel(
-    variants.map(
-      (v) => (
-        sourceId: v.sourceId,
-        relativePath: v.relativePath,
-        fileName: v.fileName,
-      ),
-    ),
+    variants.map((v) => (sourceId: v.sourceId, relativePath: v.relativePath, fileName: v.fileName)),
     sourcesById: sourcesById,
   );
 
@@ -375,13 +330,9 @@ abstract final class MediaDisplayFormatter {
       }
     }
     final cleanDir = bestDir?.trim() ?? '';
-    final sourceLabel = bestSourceId != null
-        ? sourcesById[bestSourceId]?.label.trim()
-        : null;
+    final sourceLabel = bestSourceId != null ? sourcesById[bestSourceId]?.label.trim() : null;
     if (cleanDir.isEmpty) {
-      return (sourceLabel != null && sourceLabel.isNotEmpty)
-          ? '[$sourceLabel]'
-          : '未记录目录';
+      return (sourceLabel != null && sourceLabel.isNotEmpty) ? '[$sourceLabel]' : '未记录目录';
     }
     if (sourceLabel != null && sourceLabel.isNotEmpty) {
       return '[$sourceLabel] $cleanDir';
@@ -390,10 +341,7 @@ abstract final class MediaDisplayFormatter {
   }
 
   /// 判断副标题（原名）与主标题存在足够信息增量时才展示，避免冗余重复。
-  static bool shouldShowOriginalSubtitle({
-    required String title,
-    required String? originalTitle,
-  }) {
+  static bool shouldShowOriginalSubtitle({required String title, required String? originalTitle}) {
     final orig = originalTitle?.trim() ?? '';
     if (orig.isEmpty) return false;
     final cleanTitle = title.trim();
@@ -427,9 +375,6 @@ abstract final class MediaDisplayFormatter {
 
   /// 在长文件名符号附近插入零宽可断点，防止极窄视口出现溢出或乱行切断。
   static String formatWrappableFileName(String raw) {
-    return raw
-        .replaceAll('_', '_\u200B')
-        .replaceAll('.', '.\u200B')
-        .replaceAll('-', '-\u200B');
+    return raw.replaceAll('_', '_\u200B').replaceAll('.', '.\u200B').replaceAll('-', '-\u200B');
   }
 }

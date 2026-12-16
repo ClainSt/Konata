@@ -15,12 +15,7 @@ enum MatchLevel {
 /// 单个候选的打分明细。
 class ScoredTmdbCandidate {
   /// 创建候选打分明细。
-  const ScoredTmdbCandidate({
-    required this.detail,
-    required this.score,
-    required this.reasons,
-    this.matchedSeason,
-  });
+  const ScoredTmdbCandidate({required this.detail, required this.score, required this.reasons, this.matchedSeason});
 
   /// TMDB 候选详情。
   final TmdbWorkDetail detail;
@@ -102,10 +97,7 @@ class MatchCandidate {
   /// 从 TMDB 详情读取打分所需的字段，补齐原名与季别名。
   factory MatchCandidate.fromTmdb(TmdbWorkDetail detail) {
     final aliases = <String>[...detail.aliases];
-    final seen = <String>{
-      detail.title.trim().toLowerCase(),
-      for (final a in aliases) a.trim().toLowerCase(),
-    };
+    final seen = <String>{detail.title.trim().toLowerCase(), for (final a in aliases) a.trim().toLowerCase()};
     void addAlias(String value) {
       final t = value.trim();
       if (t.isEmpty) return;
@@ -124,9 +116,7 @@ class MatchCandidate {
           SeasonInfo(
             s.seasonNumber,
             s.episodeCount,
-            int.tryParse(
-              _releaseYear.firstMatch(s.airDate ?? '')?.group(0) ?? '',
-            ),
+            int.tryParse(_releaseYear.firstMatch(s.airDate ?? '')?.group(0) ?? ''),
             name: sName.isNotEmpty ? sName : null,
             airDate: s.airDate,
           ),
@@ -179,18 +169,14 @@ class MatchCandidate {
 
   String get key => '$type:$id';
 
-  factory MatchCandidate.fromJson(
-    String provider,
-    Map<String, dynamic> json,
-  ) => MatchCandidate(
+  factory MatchCandidate.fromJson(String provider, Map<String, dynamic> json) => MatchCandidate(
     provider: provider,
     id: (json['id'] as num).toInt(),
     type: '${json['type'] ?? (provider == 'tmdb' ? 'tv' : 'anime')}',
     title: '${json['title'] ?? ''}',
     year: (json['year'] as num?)?.toInt(),
     airDate: (json['air_date'] ?? json['airDate'] ?? json['date'])?.toString(),
-    isSpecialFormat:
-        json['is_special_format'] == true || json['isSpecialFormat'] == true,
+    isSpecialFormat: json['is_special_format'] == true || json['isSpecialFormat'] == true,
     aliases: [
       for (final alias in json['aliases'] as List? ?? const [])
         if (alias is String && alias.trim().isNotEmpty) alias,
@@ -203,9 +189,7 @@ class MatchCandidate {
             (row[1] as num).toInt(),
             (row.length > 2 ? row[2] as num? : null)?.toInt(),
             name: row.length > 3 && row[3] is String ? row[3] as String : null,
-            airDate: row.length > 4 && row[4] is String
-                ? row[4] as String
-                : null,
+            airDate: row.length > 4 && row[4] is String ? row[4] as String : null,
           )
         else if (row is Map)
           SeasonInfo(
@@ -220,13 +204,7 @@ class MatchCandidate {
 }
 
 class SeasonInfo {
-  const SeasonInfo(
-    this.number,
-    this.count,
-    this.year, {
-    this.name,
-    this.airDate,
-  });
+  const SeasonInfo(this.number, this.count, this.year, {this.name, this.airDate});
   final int number, count;
   final int? year;
   final String? name;
@@ -265,8 +243,7 @@ class MatchResult {
   final MatchTier tier;
   final List<ScoredCandidate> ranking;
   final List<int> siblingIds;
-  ScoredCandidate? get best =>
-      tier == MatchTier.none || ranking.isEmpty ? null : ranking.first;
+  ScoredCandidate? get best => tier == MatchTier.none || ranking.isEmpty ? null : ranking.first;
   MatchCandidate? get candidate => best?.candidate;
   int? get season => best?.season;
   static const empty = MatchResult(MatchTier.none, []);
@@ -312,9 +289,7 @@ const _latinStopwords = <String>{
 
 DateTime? _parseFullDate(String? raw) {
   if (raw == null) return null;
-  final m = RegExp(
-    r'((?:19|20)\d{2})\D+(\d{1,2})\D+(\d{1,2})',
-  ).firstMatch(raw.trim());
+  final m = RegExp(r'((?:19|20)\d{2})\D+(\d{1,2})\D+(\d{1,2})').firstMatch(raw.trim());
   if (m == null) return null;
   final y = int.tryParse(m.group(1)!);
   final mo = int.tryParse(m.group(2)!);
@@ -349,8 +324,6 @@ double _wmSimilarity(String a, String b) {
   final dice = 2 * shared / (a.length + b.length - 2) * 0.9;
   // 较长的本地标题几乎完整落入更长官方名称且包含独立分隔词元时的补充匹配分支
   // （如 `キノの旅 病気の国` 与 `キノの旅 the Beautiful World 病気の国`），即使 Dice 被稀释仍保持有效召回。
-  final coverage = shorter.length >= 6
-      ? shared / (shorter.length - 1) * 0.8
-      : 0.0;
+  final coverage = shorter.length >= 6 ? shared / (shorter.length - 1) * 0.8 : 0.0;
   return dice > coverage ? dice : coverage;
 }

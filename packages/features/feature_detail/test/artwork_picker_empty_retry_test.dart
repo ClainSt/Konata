@@ -23,17 +23,14 @@ Finder get _retry => _inside(find.widgetWithText(KonataPillButton, '重新加载
 
 Finder get _field => _inside(find.byType(EditableText));
 
-String _path(WidgetTester tester) =>
-    tester.widget<EditableText>(_field).controller.text;
+String _path(WidgetTester tester) => tester.widget<EditableText>(_field).controller.text;
 
 /// 使用真实控制器和候选服务，网络端口只返回本测试控制的条目响应。
 final class _Fixture {
   final requests = <Completer<KonataHttpResponse>>[];
 
   Future<KonataHttpResponse> respond(String method, Uri uri) {
-    if (method == 'GET' &&
-        uri.host == 'api.bgm.tv' &&
-        uri.path == '/v0/subjects/$_subject') {
+    if (method == 'GET' && uri.host == 'api.bgm.tv' && uri.path == '/v0/subjects/$_subject') {
       final pending = Completer<KonataHttpResponse>();
       requests.add(pending);
       return pending.future;
@@ -57,10 +54,7 @@ final class _Fixture {
     );
   }
 
-  Future<void> open(
-    WidgetTester tester, {
-    Size size = const Size(1280, 900),
-  }) async {
+  Future<void> open(WidgetTester tester, {Size size = const Size(1280, 900)}) async {
     final (harness, controller) = (await tester.runAsync(() async {
       final harness = await DetailTestHarness.create(httpHandler: respond);
       await harness.repository.upsertWork(
@@ -110,10 +104,7 @@ final class _Fixture {
 }
 
 void main() {
-  for (final (name, size) in const [
-    ('常规视口', Size(1280, 900)),
-    ('短窄视口 520×390', Size(520, 390)),
-  ]) {
+  for (final (name, size) in const [('常规视口', Size(1280, 900)), ('短窄视口 520×390', Size(520, 390))]) {
     testWidgets('空候选显示中性状态，重试和本地入口仍可到达：$name', (tester) async {
       final fixture = _Fixture();
       await fixture.open(tester, size: size);
@@ -191,10 +182,7 @@ void main() {
         fixture.candidate(1);
         await tester.pump();
         expect(state.mounted, isTrue, reason: '响应必须在状态仍存活时处理');
-        expect(
-          find.text('Bangumi 官方候选图片 (1)', skipOffstage: false),
-          findsNothing,
-        );
+        expect(find.text('Bangumi 官方候选图片 (1)', skipOffstage: false), findsNothing);
       } else {
         await tester.pumpAndSettle();
         expect(state.mounted, isFalse);

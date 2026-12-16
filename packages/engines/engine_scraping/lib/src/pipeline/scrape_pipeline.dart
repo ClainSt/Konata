@@ -51,12 +51,10 @@ import 'work_directory_sync_service.dart';
 typedef ScrapeProgressListener = void Function(ScrapeProgress progress);
 
 /// 单部作品完成落库后的实时通知回调（供媒体库即刻展示已匹配成果）。
-typedef ScrapeWorkPersistedListener =
-    void Function(String workId, ScrapeStatus status, String displayTitle);
+typedef ScrapeWorkPersistedListener = void Function(String workId, ScrapeStatus status, String displayTitle);
 
 /// 媒体源网关构建函数。
-typedef GatewayBuilder =
-    Future<MediaSourceGateway> Function(MediaSource source);
+typedef GatewayBuilder = Future<MediaSourceGateway> Function(MediaSource source);
 
 /// 单条待复核作品手动触发「重新匹配」的结果状态。
 enum RematchWorkOutcome {
@@ -79,12 +77,7 @@ enum RematchWorkOutcome {
 /// 单条待复核作品手动「重新匹配」的强类型执行结果。
 class RematchWorkResult {
   /// 创建重新匹配结果。
-  const RematchWorkResult({
-    required this.outcome,
-    this.work,
-    this.candidateCount = 0,
-    this.errorMessage,
-  });
+  const RematchWorkResult({required this.outcome, this.work, this.candidateCount = 0, this.errorMessage});
 
   /// 执行结果分类。
   final RematchWorkOutcome outcome;
@@ -140,16 +133,9 @@ class ScrapePipeline {
   }) : _repository = repository,
        _tmdbService = tmdbService,
        _bangumiService = bangumiService,
-       _sharedRelationCache =
-           bangumiRelationCache ?? <int, List<BangumiRelatedSubject>>{},
-       _persister = ScrapeWorkPersister(
-         repository,
-         photosStorage: _photosStorage,
-       ),
-       _candidateFetcher = ScrapeCandidateFetcher(
-         tmdbService,
-         bangumiService: bangumiService,
-       ),
+       _sharedRelationCache = bangumiRelationCache ?? <int, List<BangumiRelatedSubject>>{},
+       _persister = ScrapeWorkPersister(repository, photosStorage: _photosStorage),
+       _candidateFetcher = ScrapeCandidateFetcher(tmdbService, bangumiService: bangumiService),
        _interactiveCandidateFetcher = ScrapeCandidateFetcher(
          tmdbService,
          bangumiService: bangumiService,
@@ -165,10 +151,7 @@ class ScrapePipeline {
       computeWorker: _computeWorker,
       mappingIndex: _mappingIndex,
     );
-    _artworkEnricher = ScrapeArtworkEnricher(
-      fanartService: _fanartService,
-      mappingIndex: _mappingIndex,
-    );
+    _artworkEnricher = ScrapeArtworkEnricher(fanartService: _fanartService, mappingIndex: _mappingIndex);
     _workDirectorySync = WorkDirectorySyncService(
       repository: _repository,
       tmdbService: _tmdbService,
@@ -218,10 +201,8 @@ class ScrapePipeline {
   }
 
   /// 对单个作品所在目录执行轻量自动同步（自动追加追番新集、清理已删失效集与孤儿剧集）。
-  Future<SingleWorkSyncResult> syncSingleWorkDirectory(
-    String workId, {
-    bool Function()? isCancelled,
-  }) => _workDirectorySync.syncSingleWork(workId, isCancelled: isCancelled);
+  Future<SingleWorkSyncResult> syncSingleWorkDirectory(String workId, {bool Function()? isCancelled}) =>
+      _workDirectorySync.syncSingleWork(workId, isCancelled: isCancelled);
 
   /// 对指定媒体源执行完整的扫描 + 四段漏斗刮削流水线。
   ///
@@ -266,13 +247,8 @@ class ScrapePipeline {
     _tmdbService.beginSessionCache();
     try {
       await ReleaseGroups.prepare();
-      final ignored = IgnoredSourcePaths(
-        source,
-        await _repository.getIgnoredFolders(source.id),
-      );
-      final store = source.kind == MediaSourceKind.webdav
-          ? _snapshotStore
-          : null;
+      final ignored = IgnoredSourcePaths(source, await _repository.getIgnoredFolders(source.id));
+      final store = source.kind == MediaSourceKind.webdav ? _snapshotStore : null;
       final snapshotKey = store == null
           ? ''
           : DirectoryScanSnapshotStore.keyFor(
@@ -286,9 +262,7 @@ class ScrapePipeline {
               DirectoryScanner.normalizeScanRoots(effectiveRoots),
               ignoredPaths: ignored.sortedKeys,
             );
-      final previousSnapshot = store != null
-          ? await store.load(snapshotKey)
-          : null;
+      final previousSnapshot = store != null ? await store.load(snapshotKey) : null;
 
       _logDecision(
         code: 'scraper.scan.start',
@@ -331,10 +305,7 @@ class ScrapePipeline {
             source,
             gateway,
             scanRoots: effectiveRoots,
-            detectLocalCovers: MediaSourceLocation.usesDirectPath(
-              source.kind,
-              source.location,
-            ),
+            detectLocalCovers: MediaSourceLocation.usesDirectPath(source.kind, source.location),
             snapshotKey: snapshotKey,
             previousSnapshot: previous,
             onCheckpoint: store == null ? null : checkpoint,
@@ -347,10 +318,7 @@ class ScrapePipeline {
           gateway,
           scanRoots: effectiveRoots,
           shouldIgnore: ignored.isEmpty ? null : ignored.contains,
-          detectLocalCovers: MediaSourceLocation.usesDirectPath(
-            source.kind,
-            source.location,
-          ),
+          detectLocalCovers: MediaSourceLocation.usesDirectPath(source.kind, source.location),
           profileOverride: DirectoryScanProfile.forSourceKind(source.kind),
           sourceId: snapshotKey,
           previousSnapshot: previous,
@@ -362,9 +330,7 @@ class ScrapePipeline {
       }
 
       // 枚举目录期间可能已有其他同步任务补录新集，旧目录结果无权删除这些新增记录。
-      final variantsBeforeScan = await _repository.getVariantsBySource(
-        source.id,
-      );
+      final variantsBeforeScan = await _repository.getVariantsBySource(source.id);
       meter.enter('目录扫描');
       DirectoryScanResult scanResult;
       try {
@@ -374,8 +340,7 @@ class ScrapePipeline {
         // 断点记录的待扫目录可能已被移除，重新列举父目录以确认当前拓扑。
         if (previousSnapshot == null ||
             previousSnapshot.isComplete ||
-            SourceAccessErrorClassifier.classify(error, source.kind).kind !=
-                SourceAccessProblemKind.path) {
+            SourceAccessErrorClassifier.classify(error, source.kind).kind != SourceAccessProblemKind.path) {
           rethrow;
         }
         _logDecision(
@@ -403,27 +368,18 @@ class ScrapePipeline {
           variantsBeforeScan.isNotEmpty) {
         // 同目录漏报单个文件也必须复查。远端复查只列出缺失文件的直接父目录。
         final roots = DirectoryScanner.normalizeScanRoots(effectiveRoots);
-        final live = {
-          for (final f in scanResult.files)
-            f.relativePath.replaceAll('\\', '/'),
-        };
+        final live = {for (final f in scanResult.files) f.relativePath.replaceAll('\\', '/')};
         final missing = <String>{};
         for (final v in variantsBeforeScan) {
           if (ignored.contains(v.relativePath)) continue;
           final path = v.relativePath.replaceAll('\\', '/');
-          if (!live.contains(path) &&
-              roots.any((root) => root.isEmpty || path.startsWith('$root/'))) {
+          if (!live.contains(path) && roots.any((root) => root.isEmpty || path.startsWith('$root/'))) {
             missing.add(path);
             unverifiedWorkIds.add(v.workId);
           }
         }
         if (missing.isNotEmpty) {
-          listingsConsistent = await _workDirectorySync.confirmMissingFiles(
-            gateway,
-            source.kind,
-            missing,
-            isCancelled,
-          );
+          listingsConsistent = await _workDirectorySync.confirmMissingFiles(gateway, source.kind, missing, isCancelled);
           if (!listingsConsistent) {
             unverifiedDirectories.addAll(missing.map(parentOf));
           }
@@ -440,13 +396,9 @@ class ScrapePipeline {
       }
 
       final verifiedSnapshot = completedSnapshot;
-      if (store != null &&
-          verifiedSnapshot != null &&
-          (!listingsConsistent || !(isCancelled?.call() ?? false))) {
+      if (store != null && verifiedSnapshot != null && (!listingsConsistent || !(isCancelled?.call() ?? false))) {
         try {
-          await store.save(
-            verifiedSnapshot.withoutListings(unverifiedDirectories),
-          );
+          await store.save(verifiedSnapshot.withoutListings(unverifiedDirectories));
         } catch (error, stackTrace) {
           developer.log(
             '保存复核后的目录扫描快照失败',
@@ -480,25 +432,17 @@ class ScrapePipeline {
         ),
       );
 
-      if (!source.hasSameConnection(
-        await _repository.findSourceById(source.id),
-      )) {
+      if (!source.hasSameConnection(await _repository.findSourceById(source.id))) {
         throw StateError('扫描期间媒体源已移除或连接已更改，请重新扫描');
       }
-      final existingSourceVariants = await _repository.getVariantsBySource(
-        source.id,
-      );
+      final existingSourceVariants = await _repository.getVariantsBySource(source.id);
       final allExistingWorks = await _repository.getAllWorks();
       final unmappedVideoIds = existingSourceVariants.isEmpty
           ? const <String>{}
           : await _repository.getUnmappedVideoIds(source.id);
-      final worksById = <String, Work>{
-        for (final w in allExistingWorks) w.id: w,
-      };
+      final worksById = <String, Work>{for (final w in allExistingWorks) w.id: w};
       final scanIndex = ScanVariantIndex(existingSourceVariants);
-      final sourceVariantByPath = ScrapeWorkPersister.indexVariantsByPath(
-        existingSourceVariants,
-      );
+      final sourceVariantByPath = ScrapeWorkPersister.indexVariantsByPath(existingSourceVariants);
       final workIdByRelPath = <String, String>{};
       final unlockedVariantsByWorkId = <String, List<MediaVariant>>{};
       final lockedByNormalizedPath = <String, MediaVariant?>{};
@@ -508,13 +452,10 @@ class ScrapePipeline {
         if (variant.workLocked || variant.scopeLocked) {
           final norm = _normalizeSourceRelPath(variant.relativePath);
           if (norm.isNotEmpty) {
-            lockedByNormalizedPath[norm] =
-                lockedByNormalizedPath.containsKey(norm) ? null : variant;
+            lockedByNormalizedPath[norm] = lockedByNormalizedPath.containsKey(norm) ? null : variant;
           }
         } else {
-          unlockedVariantsByWorkId
-              .putIfAbsent(variant.workId, () => <MediaVariant>[])
-              .add(variant);
+          unlockedVariantsByWorkId.putIfAbsent(variant.workId, () => <MediaVariant>[]).add(variant);
         }
       }
 
@@ -539,17 +480,13 @@ class ScrapePipeline {
             exact ??
             (lockedByNormalizedPath.isEmpty
                 ? null
-                : lockedByNormalizedPath[_normalizeSourceRelPath(
-                    file.relativePath,
-                  )]);
-        if (lockedVariant != null &&
-            (lockedVariant.workLocked || lockedVariant.scopeLocked)) {
+                : lockedByNormalizedPath[_normalizeSourceRelPath(file.relativePath)]);
+        if (lockedVariant != null && (lockedVariant.workLocked || lockedVariant.scopeLocked)) {
           lockedActiveWorkIds.add(lockedVariant.workId);
           lockedActiveVariantIds.add(lockedVariant.id);
           // 手动锁定仅保护作品归属及作用域，文件大小和云盘标识仍跟随扫描结果。
           if (file.fileSize != lockedVariant.fileSize ||
-              (file.remoteFileId != null &&
-                  file.remoteFileId != lockedVariant.remoteFileId)) {
+              (file.remoteFileId != null && file.remoteFileId != lockedVariant.remoteFileId)) {
             refreshedLocked[lockedVariant.id] = file;
           }
         } else {
@@ -561,15 +498,9 @@ class ScrapePipeline {
       if (MediaSourceLocation.usesDirectPath(source.kind, source.location) &&
           scanResult.localCoverByFolder.isNotEmpty) {
         for (final entry in scanResult.localCoverByFolder.entries) {
-          final segments = entry.value
-              .split('/')
-              .where((seg) => seg.isNotEmpty)
-              .toList(growable: false);
+          final segments = entry.value.split('/').where((seg) => seg.isNotEmpty).toList(growable: false);
           if (segments.isEmpty) continue;
-          localCoverAbsByFolder[entry.key] = p.joinAll([
-            source.location,
-            ...segments,
-          ]);
+          localCoverAbsByFolder[entry.key] = p.joinAll([source.location, ...segments]);
         }
       }
 
@@ -589,23 +520,15 @@ class ScrapePipeline {
                   if (listingsConsistent) return true;
                   return !folder.variants.any(
                     (file) =>
-                        unverifiedWorkIds.contains(
-                          workIdByRelPath[file.relativePath],
-                        ) ||
-                        unverifiedDirectories.contains(
-                          parentOf(file.relativePath.replaceAll('\\', '/')),
-                        ),
+                        unverifiedWorkIds.contains(workIdByRelPath[file.relativePath]) ||
+                        unverifiedDirectories.contains(parentOf(file.relativePath.replaceAll('\\', '/'))),
                   );
                 })
                 .toList(growable: false);
       // 零开销三级难度排程：按「简单（显式 ID）→ 中等（常规无 ID）→ 困难（乱目录/高歧义）」稳定排序，
       // 让简单目录最先瞬间匹配并实时上墙展示，困难目录排在末尾并按需启动第二套专属救援规则。
-      final groupedWorks = MatchDifficultyClassifier.sortByDifficulty(
-        filteredWorks,
-      );
-      final tierCounts = MatchDifficultyClassifier.countByDifficulty(
-        groupedWorks,
-      );
+      final groupedWorks = MatchDifficultyClassifier.sortByDifficulty(filteredWorks);
+      final tierCounts = MatchDifficultyClassifier.countByDifficulty(groupedWorks);
 
       meter.enter('逐部刮削');
       meter.processing.start();
@@ -617,9 +540,7 @@ class ScrapePipeline {
           easyWorks: tierCounts.easy,
           mediumWorks: tierCounts.medium,
           hardWorks: tierCounts.hard,
-          currentDifficulty: groupedWorks.isEmpty
-              ? null
-              : groupedWorks.first.matchDifficulty,
+          currentDifficulty: groupedWorks.isEmpty ? null : groupedWorks.first.matchDifficulty,
         ),
       );
 
@@ -629,13 +550,9 @@ class ScrapePipeline {
       final splitClustersByRoot = <String, List<GroupedWorkFolder>>{};
       for (final folder in groupedWorks) {
         if (!folder.isSplitCluster) continue;
-        final normRoot = _normalizeSourceRelPath(
-          folder.physicalRootFolder ?? '',
-        );
+        final normRoot = _normalizeSourceRelPath(folder.physicalRootFolder ?? '');
         if (normRoot.isEmpty) continue;
-        splitClustersByRoot
-            .putIfAbsent(normRoot, () => <GroupedWorkFolder>[])
-            .add(folder);
+        splitClustersByRoot.putIfAbsent(normRoot, () => <GroupedWorkFolder>[]).add(folder);
       }
       for (final entry in splitClustersByRoot.entries) {
         final root = entry.key;
@@ -689,9 +606,7 @@ class ScrapePipeline {
       // 阶段 3 受控跨作品并发池：重叠多部作品的在线元数据往返，同时对写库与进度上报串行加锁防竞态。
       final effectiveConcurrency = _maxWorkConcurrency < 1
           ? 1
-          : (_maxWorkConcurrency > groupedWorks.length
-                ? groupedWorks.length
-                : _maxWorkConcurrency);
+          : (_maxWorkConcurrency > groupedWorks.length ? groupedWorks.length : _maxWorkConcurrency);
       var nextIndex = 0;
       var cancelledDuringScrape = false;
       Object? fatalError;
@@ -706,23 +621,13 @@ class ScrapePipeline {
           }
           if (nextIndex >= groupedWorks.length) return;
           final folder = groupedWorks[nextIndex++];
-          emit(
-            tracker.advance(
-              currentItemName: folder.cleanTitle,
-              currentDifficulty: folder.matchDifficulty,
-            ),
-          );
+          emit(tracker.advance(currentItemName: folder.cleanTitle, currentDifficulty: folder.matchDifficulty));
 
           final _FolderProcessResult result;
           try {
             result = await meter.work(
               folder.cleanTitle,
-              () => _processSingleFolderSafe(
-                source.id,
-                folder,
-                scanContext: scanContext,
-                isCancelled: isCancelled,
-              ),
+              () => _processSingleFolderSafe(source.id, folder, scanContext: scanContext, isCancelled: isCancelled),
               isCancelled: isCancelled,
             );
           } on ScrapeWorkConflict catch (conflict) {
@@ -731,17 +636,11 @@ class ScrapePipeline {
             conflictedWorkIds.add(conflict.workId);
             // 同一目录可能包含多部独立特别篇。任一切片冲突都要保留其他切片原有的文件。
             for (final file in folder.variants) {
-              final previous = scanContext.scanIndex.findByPath(
-                file.sourceId,
-                file.relativePath,
-              );
+              final previous = scanContext.scanIndex.findByPath(file.sourceId, file.relativePath);
               if (previous != null) conflictedWorkIds.add(previous.workId);
             }
             emit(
-              tracker.advance(
-                processedWorks: tracker.snapshot.processedWorks + 1,
-                currentItemName: '已跳过扫描期间发生变更的作品',
-              ),
+              tracker.advance(processedWorks: tracker.snapshot.processedWorks + 1, currentItemName: '已跳过扫描期间发生变更的作品'),
             );
             continue;
           } catch (error, stackTrace) {
@@ -762,40 +661,24 @@ class ScrapePipeline {
           workIdByFolderPath[folder.folderRelativePath] = result.workId;
           for (final v in folder.variants) {
             final key = '${v.sourceId}::${v.relativePath}';
-            activeVariantIds.add(
-              sourceVariantByPath[key]?.id ??
-                  ScrapeWorkPersister.deterministicId(key),
-            );
+            activeVariantIds.add(sourceVariantByPath[key]?.id ?? ScrapeWorkPersister.deterministicId(key));
           }
           if (result.didPersist) {
             if (!result.episodeSyncOnly) {
               identityMutatedWorkIds.add(result.workId);
               identityMutatedWorkIds.addAll(result.extraWorkIds);
             }
-            onWorkPersisted?.call(
-              result.workId,
-              result.status,
-              result.displayTitle,
-            );
+            onWorkPersisted?.call(result.workId, result.status, result.displayTitle);
           }
           final snap = tracker.snapshot;
           emit(
             tracker.advance(
               processedWorks: snap.processedWorks + 1,
-              matchedWorks:
-                  snap.matchedWorks +
-                  (result.status == ScrapeStatus.matched ? 1 : 0),
-              reviewWorks:
-                  snap.reviewWorks +
-                  (result.status == ScrapeStatus.needsReview ? 1 : 0),
-              unmatchedWorks:
-                  snap.unmatchedWorks +
-                  (result.status == ScrapeStatus.unmatched ? 1 : 0),
-              hardRescuedWorks:
-                  snap.hardRescuedWorks + (result.rescuedByHardRules ? 1 : 0),
-              lastMatchedTitle: result.status == ScrapeStatus.matched
-                  ? result.displayTitle
-                  : null,
+              matchedWorks: snap.matchedWorks + (result.status == ScrapeStatus.matched ? 1 : 0),
+              reviewWorks: snap.reviewWorks + (result.status == ScrapeStatus.needsReview ? 1 : 0),
+              unmatchedWorks: snap.unmatchedWorks + (result.status == ScrapeStatus.unmatched ? 1 : 0),
+              hardRescuedWorks: snap.hardRescuedWorks + (result.rescuedByHardRules ? 1 : 0),
+              lastMatchedTitle: result.status == ScrapeStatus.matched ? result.displayTitle : null,
             ),
           );
         }
@@ -809,9 +692,7 @@ class ScrapePipeline {
                 emit(tracker.snapshot.copyWith(performance: meter.snapshot()));
               });
         try {
-          await Future.wait([
-            for (var i = 0; i < effectiveConcurrency; i++) runWorker(),
-          ]);
+          await Future.wait([for (var i = 0; i < effectiveConcurrency; i++) runWorker()]);
         } finally {
           pulse?.cancel();
           meter.processing.stop();
@@ -837,8 +718,7 @@ class ScrapePipeline {
 
       // 支持全量与局部 scanRoots 范围修剪：非空 scopedRoots 仅清理对应目录前缀下的失联条目，绝不误删未选目录作品。
       // 断点续扫期间已完成目录可能被单作品自动同步更新，留待后续校验确认缺失项。
-      final canPruneStale =
-          listingsConsistent && !scanResult.resumedFromCheckpoint;
+      final canPruneStale = listingsConsistent && !scanResult.resumedFromCheckpoint;
       final normalizedScopedRoots = effectiveRoots
           .map(_normalizeSourceRelPath)
           .where((r) => r.isNotEmpty)
@@ -846,9 +726,7 @@ class ScrapePipeline {
       bool withinScopedRoots(String rawRelPath) {
         if (normalizedScopedRoots.isEmpty) return true;
         final norm = _normalizeSourceRelPath(rawRelPath);
-        return normalizedScopedRoots.any(
-          (root) => norm == root || norm.startsWith('$root/'),
-        );
+        return normalizedScopedRoots.any((root) => norm == root || norm.startsWith('$root/'));
       }
 
       if (conflictedWorkIds.isNotEmpty) {
@@ -863,20 +741,14 @@ class ScrapePipeline {
       }
       final hadStaleSourceVariant =
           canPruneStale &&
-          existingSourceVariants.any(
-            (v) =>
-                withinScopedRoots(v.relativePath) &&
-                !activeVariantIds.contains(v.id),
-          );
+          existingSourceVariants.any((v) => withinScopedRoots(v.relativePath) && !activeVariantIds.contains(v.id));
       if (canPruneStale && refreshedLocked.isNotEmpty) {
         final original = {
           for (final v in variantsBeforeScan)
             if (refreshedLocked.containsKey(v.id)) v.id: v,
         };
         await _repository.runInTransaction(() async {
-          if (!source.hasSameConnection(
-            await _repository.findSourceById(source.id),
-          )) {
+          if (!source.hasSameConnection(await _repository.findSourceById(source.id))) {
             return;
           }
           final current = await _repository.getVariantsBySource(source.id);
@@ -898,9 +770,7 @@ class ScrapePipeline {
           source: source,
           variantsBeforeScan: conflictedWorkIds.isEmpty
               ? variantsBeforeScan
-              : variantsBeforeScan
-                    .where((v) => !conflictedWorkIds.contains(v.workId))
-                    .toList(growable: false),
+              : variantsBeforeScan.where((v) => !conflictedWorkIds.contains(v.workId)).toList(growable: false),
           isCancelled: isCancelled,
           activeWorkIds: activeWorkIds,
           activeVariantIds: activeVariantIds,
@@ -911,22 +781,17 @@ class ScrapePipeline {
       // 方案 A：自动归并同一媒体源下匹配至完全相同强身份（TMDB 或 Bangumi）的多版本作品卡片
       // （涵盖多压制组洗版目录、不同兄弟目录及合集拆簇，完整保留多版本正片、特典、CD、Scan 与播放进度）。
       var mergedAnyWork = false;
-      String? mergeWarning = listingsConsistent
-          ? null
-          : '远端目录清单不一致或复查失败，已跳过清理和自动合并，相关作品保留原记录，请稍后重新扫描';
-      if (listingsConsistent &&
-          activeWorkIds.isNotEmpty &&
-          !(isCancelled?.call() ?? false)) {
-        final mergeRes =
-            await ReleaseGroupWorkMerger.mergeSameSourceIdentityWorks(
-              expectedSource: source,
-              diagnosticLog: _diagnosticLog,
-              repository: _repository,
-              sourceId: source.id,
-              focusWorkIds: activeWorkIds,
-              photosStorage: _photosStorage,
-              isCancelled: isCancelled,
-            );
+      String? mergeWarning = listingsConsistent ? null : '远端目录清单不一致或复查失败，已跳过清理和自动合并，相关作品保留原记录，请稍后重新扫描';
+      if (listingsConsistent && activeWorkIds.isNotEmpty && !(isCancelled?.call() ?? false)) {
+        final mergeRes = await ReleaseGroupWorkMerger.mergeSameSourceIdentityWorks(
+          expectedSource: source,
+          diagnosticLog: _diagnosticLog,
+          repository: _repository,
+          sourceId: source.id,
+          focusWorkIds: activeWorkIds,
+          photosStorage: _photosStorage,
+          isCancelled: isCancelled,
+        );
         mergeWarning = mergeRes.warning;
         if (mergeWarning != null) {
           _logDecision(
@@ -934,10 +799,7 @@ class ScrapePipeline {
             message: mergeWarning,
             severity: DiagnosticSeverity.warn,
             source: 'ScrapePipeline.scanAndScrapeSource',
-            context: {
-              'conflicts': mergeRes.skippedConflicts.length,
-              'incomplete': mergeRes.followUpFailures.length,
-            },
+            context: {'conflicts': mergeRes.skippedConflicts.length, 'incomplete': mergeRes.followUpFailures.length},
           );
         }
         if (mergeRes.absorbedIds.isNotEmpty) {
@@ -958,10 +820,7 @@ class ScrapePipeline {
       }
 
       // 当局部扫描新入库的作品在同源范围外存在同身份/同名旧副本，且旧目录已在源端消失时，自动清除该幽灵重复作品。
-      if (canPruneStale &&
-          effectiveRoots.isNotEmpty &&
-          activeWorkIds.isNotEmpty &&
-          !(isCancelled?.call() ?? false)) {
+      if (canPruneStale && effectiveRoots.isNotEmpty && activeWorkIds.isNotEmpty && !(isCancelled?.call() ?? false)) {
         await pruneMovedOutOfScopeGhostWorks(
           repository: _repository,
           gateway: gateway,
@@ -984,13 +843,10 @@ class ScrapePipeline {
 
       // 变更门控：仅当本次存在新增/身份变更/归并/修剪作品时才运行系列自动编组，
       // 且仅对本次发生身份变动的作品发起 Bangumi 关联与 ClearLogo 交叉校验，消除大库收尾冗余网络风暴。
-      if (identityMutatedWorkIds.isNotEmpty ||
-          mergedAnyWork ||
-          hadStaleSourceVariant) {
+      if (identityMutatedWorkIds.isNotEmpty || mergedAnyWork || hadStaleSourceVariant) {
         final focusBangumiIds = <int>{
           for (final id in identityMutatedWorkIds)
-            if ((scanContext.worksById[id]?.bangumiId ?? 0) > 0)
-              scanContext.worksById[id]!.bangumiId!,
+            if ((scanContext.worksById[id]?.bangumiId ?? 0) > 0) scanContext.worksById[id]!.bangumiId!,
         };
         try {
           meter.enter('系列关联');
@@ -1005,11 +861,7 @@ class ScrapePipeline {
             isCancelled: isCancelled,
             onRelationProgress: (done, total) {
               if (total > 0 && !(isCancelled?.call() ?? false)) {
-                emit(
-                  tracker.advance(
-                    currentItemName: '正在整理系列归组 ($done/$total)...',
-                  ),
-                );
+                emit(tracker.advance(currentItemName: '正在整理系列归组 ($done/$total)...'));
               }
             },
           );
@@ -1047,9 +899,7 @@ class ScrapePipeline {
           'unmatchedWorks': completed.unmatchedWorks,
           'totalWorks': completed.totalWorks,
           'elapsedMs': completed.performance?.elapsed.inMilliseconds,
-          'phaseMs': completed.performance?.phases.map(
-            (k, v) => MapEntry(k, v ~/ 1000),
-          ),
+          'phaseMs': completed.performance?.phases.map((k, v) => MapEntry(k, v ~/ 1000)),
           'scanPasses': completed.performance?.scanPasses,
           'reusedDirectories': completed.performance?.reusedDirectories,
           'scanRateLimits': completed.performance?.scanRateLimits,
@@ -1097,12 +947,7 @@ class ScrapePipeline {
     bool Function()? isCancelled,
   }) async {
     try {
-      return await _processSingleFolder(
-        sourceId,
-        folder,
-        scanContext: scanContext,
-        isCancelled: isCancelled,
-      );
+      return await _processSingleFolder(sourceId, folder, scanContext: scanContext, isCancelled: isCancelled);
     } catch (error) {
       if (!NetworkErrorSanitizer.isTransientNetworkError(error)) {
         rethrow;
@@ -1110,9 +955,7 @@ class ScrapePipeline {
       if (isCancelled?.call() ?? false) {
         return _FolderProcessResult(
           status: ScrapeStatus.needsReview,
-          workId: ScrapeWorkPersister.deterministicId(
-            '$sourceId::${folder.folderRelativePath}',
-          ),
+          workId: ScrapeWorkPersister.deterministicId('$sourceId::${folder.folderRelativePath}'),
           displayTitle: folder.cleanTitle,
           didPersist: false,
         );
@@ -1133,10 +976,7 @@ class ScrapePipeline {
           severity: DiagnosticSeverity.warn,
           source: 'ScrapePipeline._processSingleFolderSafe',
           error: error,
-          context: <String, Object?>{
-            'sourceId': sourceId,
-            'folder': folder.folderRelativePath,
-          },
+          context: <String, Object?>{'sourceId': sourceId, 'folder': folder.folderRelativePath},
         );
         final existing = await _persister.findExistingWorkForFolder(
           sourceId,
@@ -1145,11 +985,7 @@ class ScrapePipeline {
           worksById: scanContext.worksById,
           excludedSplitWorkIds: scanContext.conflictingSplitWorkIdsFor(folder),
         );
-        final workId =
-            existing?.id ??
-            ScrapeWorkPersister.deterministicId(
-              '$sourceId::${folder.folderRelativePath}',
-            );
+        final workId = existing?.id ?? ScrapeWorkPersister.deterministicId('$sourceId::${folder.folderRelativePath}');
         if (existing != null && existing.scrapeStatus == ScrapeStatus.matched) {
           await _commitScannedFolder(
             scanContext: scanContext,
@@ -1165,11 +1001,10 @@ class ScrapePipeline {
             didPersist: true,
           );
         }
-        final canPromoteLocalCover =
-            WorkWallEligibility.shouldPromoteCoverFallback(
-              folder: folder,
-              coverPath: folder.localPosterPath,
-            );
+        final canPromoteLocalCover = WorkWallEligibility.shouldPromoteCoverFallback(
+          folder: folder,
+          coverPath: folder.localPosterPath,
+        );
         final fallbackWork = canPromoteLocalCover
             ? ScrapeWorkPersister.buildCoverFallbackWork(
                 id: workId,
@@ -1183,17 +1018,9 @@ class ScrapePipeline {
                 folderTmdbHint: folder.explicitTmdbId,
                 isManualLocked: false,
                 scrapeStatus: ScrapeStatus.needsReview,
-                reviewReason: NetworkErrorSanitizer.toUserMessage(
-                  error,
-                  prefix: 'TMDB 网络异常，已使用本地目录降级入库',
-                ),
+                reviewReason: NetworkErrorSanitizer.toUserMessage(error, prefix: 'TMDB 网络异常，已使用本地目录降级入库'),
               );
-        await _commitScannedFolder(
-          scanContext: scanContext,
-          expected: existing,
-          work: fallbackWork,
-          folder: folder,
-        );
+        await _commitScannedFolder(scanContext: scanContext, expected: existing, work: fallbackWork, folder: folder);
         return _FolderProcessResult(
           status: fallbackWork.scrapeStatus,
           workId: workId,
@@ -1222,15 +1049,8 @@ class ScrapePipeline {
           scanContext.scanIndex,
         );
       }
-      if (!splitSeasonZeroOwners.hasNewFiles ||
-          splitSeasonZeroOwners.ownersById.values.any(
-            (w) => w.isManualLocked,
-          )) {
-        return _keepSeasonZeroOwners(
-          splitSeasonZeroOwners,
-          scanContext,
-          isCancelled,
-        );
+      if (!splitSeasonZeroOwners.hasNewFiles || splitSeasonZeroOwners.ownersById.values.any((w) => w.isManualLocked)) {
+        return _keepSeasonZeroOwners(splitSeasonZeroOwners, scanContext, isCancelled);
       }
     }
 
@@ -1241,11 +1061,7 @@ class ScrapePipeline {
       worksById: scanContext.worksById,
       excludedSplitWorkIds: scanContext.conflictingSplitWorkIdsFor(folder),
     );
-    final workId =
-        existing?.id ??
-        ScrapeWorkPersister.deterministicId(
-          '$sourceId::${folder.folderRelativePath}',
-        );
+    final workId = existing?.id ?? ScrapeWorkPersister.deterministicId('$sourceId::${folder.folderRelativePath}');
 
     // 增量重扫零请求快跳：已成功入库（TMDB / Bangumi 独立条目 / Fanart / 本地封面 / 人工锁定）且物理文件集与字幕未变化、
     // 且未出现新的显式 ID/季提示时，直接沿用既有入库结果并跳过全部在线 API 与重复写库；详情页始终保留手动重抓与补绑入口。
@@ -1255,21 +1071,17 @@ class ScrapePipeline {
             existing.bangumiId != null ||
             existing.tvdbId != null ||
             existing.isManualLocked ||
-            (existing.posterPath != null &&
-                existing.posterPath!.trim().isNotEmpty));
+            (existing.posterPath != null && existing.posterPath!.trim().isNotEmpty));
     if (!splitSeasonZeroOwners.isSplit &&
         existing != null &&
         existing.scrapeStatus == ScrapeStatus.matched &&
         hasMatchedIdentityOrCover &&
         _canFastSkipUnchangedMatchedWork(
           unmappedVideoIds: scanContext.unmappedVideoIds,
-          bangumiAvailable:
-              _bangumiService != null &&
-              (existing.tmdbId == null || _tmdbService.isConfigured),
+          bangumiAvailable: _bangumiService != null && (existing.tmdbId == null || _tmdbService.isConfigured),
           existing: existing,
           folder: folder,
-          existingUnlockedVariants:
-              scanContext.unlockedVariantsByWorkId[existing.id] ?? const [],
+          existingUnlockedVariants: scanContext.unlockedVariantsByWorkId[existing.id] ?? const [],
           mappingIndex: _mappingIndex,
         )) {
       return _FolderProcessResult(
@@ -1286,11 +1098,7 @@ class ScrapePipeline {
         existing != null &&
         !existing.isManualLocked &&
         existing.scrapeStatus == ScrapeStatus.matched &&
-        _canUseIncrementalEpisodeFastPath(
-          existing: existing,
-          folder: folder,
-          mappingIndex: _mappingIndex,
-        )) {
+        _canUseIncrementalEpisodeFastPath(existing: existing, folder: folder, mappingIndex: _mappingIndex)) {
       await _workDirectorySync.syncMatchedWorkEpisodesOnly(
         work: existing,
         folder: folder,
@@ -1316,22 +1124,16 @@ class ScrapePipeline {
     final seasons = _extractReferencedSeasons(folder);
 
     // 阶段 1：人工锁定保护，跳过自动重刮削，仅同步新增文件与剧集关联（保留手动文件映射与 Bangumi 穿插校准）。
-    if (!splitSeasonZeroOwners.isSplit &&
-        existing != null &&
-        existing.isManualLocked) {
+    if (!splitSeasonZeroOwners.isSplit && existing != null && existing.isManualLocked) {
       _logDecision(
         code: 'scraper.work.manual_lock_preserved',
         message: '保留人工锁定作品元数据并仅同步分集文件：${existing.title}',
         source: 'ScrapePipeline._processSingleFolder',
-        context: <String, Object?>{
-          'workId': existing.id,
-          'title': existing.title,
-        },
+        context: <String, Object?>{'workId': existing.id, 'title': existing.title},
       );
       final lockedSeasons = <int>{
         ...seasons,
-        if (existing.matchedSeason != null && existing.matchedSeason! > 0)
-          existing.matchedSeason!,
+        if (existing.matchedSeason != null && existing.matchedSeason! > 0) existing.matchedSeason!,
       };
       TmdbWorkDetail? lockedDetail;
       if (existing.tmdbId != null && existing.tmdbMediaType != null) {
@@ -1343,18 +1145,12 @@ class ScrapePipeline {
             includeImages: false,
           );
         } catch (error) {
-          developer.log(
-            '锁定作品详情预拉失败，继续本地分集同步',
-            name: 'konata.scrape_orchestrator',
-            error: error,
-          );
+          developer.log('锁定作品详情预拉失败，继续本地分集同步', name: 'konata.scrape_orchestrator', error: error);
           lockedDetail = null;
         }
       }
       final preRemap =
-          (lockedDetail != null &&
-              lockedDetail.mediaType == TmdbMediaType.tv &&
-              lockedDetail.seasons.isNotEmpty)
+          (lockedDetail != null && lockedDetail.mediaType == TmdbMediaType.tv && lockedDetail.seasons.isNotEmpty)
           ? EpisodeRemapper.buildPlan(
               folder: folder,
               tmdbSeasons: lockedDetail.seasons,
@@ -1364,33 +1160,21 @@ class ScrapePipeline {
       if (preRemap != null) {
         lockedSeasons.addAll(preRemap.referencedSeasons);
       }
-      if (lockedDetail?.collectionId != null &&
-          lockedDetail!.collectionId! > 0) {
-        _tmdbCollectionIdByTmdbId[lockedDetail.tmdbId] =
-            lockedDetail.collectionId!;
+      if (lockedDetail?.collectionId != null && lockedDetail!.collectionId! > 0) {
+        _tmdbCollectionIdByTmdbId[lockedDetail.tmdbId] = lockedDetail.collectionId!;
       }
-      final episodes =
-          (existing.tmdbId != null && existing.tmdbMediaType != null)
-          ? await _candidateFetcher.fetchEpisodesForDetail(
-              existing.tmdbId!,
-              existing.tmdbMediaType!,
-              lockedSeasons,
-            )
+      final episodes = (existing.tmdbId != null && existing.tmdbMediaType != null)
+          ? await _candidateFetcher.fetchEpisodesForDetail(existing.tmdbId!, existing.tmdbMediaType!, lockedSeasons)
           : const <TmdbEpisodeDetail>[];
       final bgmEps =
           (existing.bangumiId != null &&
               ((preRemap?.hasInterspersedSpecialCandidate ?? false) ||
                   episodes.isEmpty ||
                   episodes.any((e) => e.title.trim().isEmpty)))
-          ? await _candidateFetcher.fetchBangumiEpisodes(
-              existing.bangumiId!,
-              type: null,
-            )
+          ? await _candidateFetcher.fetchBangumiEpisodes(existing.bangumiId!, type: null)
           : const <BangumiEpisodeEntry>[];
       final finalRemap =
-          (lockedDetail != null &&
-              lockedDetail.mediaType == TmdbMediaType.tv &&
-              lockedDetail.seasons.isNotEmpty)
+          (lockedDetail != null && lockedDetail.mediaType == TmdbMediaType.tv && lockedDetail.seasons.isNotEmpty)
           ? EpisodeRemapper.buildPlan(
               folder: folder,
               tmdbSeasons: lockedDetail.seasons,
@@ -1408,16 +1192,12 @@ class ScrapePipeline {
         );
       }
       await scanContext.persistMutex.synchronized(() async {
-        final retained =
-            existing.tmdbMediaType == TmdbMediaType.tv &&
-                (existing.matchedSeason ?? 0) > 0
+        final retained = existing.tmdbMediaType == TmdbMediaType.tv && (existing.matchedSeason ?? 0) > 0
             ? retainedEpisodeMapping(
                 work: existing,
                 folder: folder,
                 episodes: await _repository.getEpisodesByWork(existing.id),
-                variants:
-                    scanContext.unlockedVariantsByWorkId[existing.id] ??
-                    const [],
+                variants: scanContext.unlockedVariantsByWorkId[existing.id] ?? const [],
               )
             : null;
         await _commitScannedFolder(
@@ -1428,11 +1208,7 @@ class ScrapePipeline {
           folder: folder,
           tmdbEpisodes: episodes,
           bangumiEpisodes: bgmEps,
-          remapPlan: reconcileSeasonMapping(
-            finalRemap,
-            retained?.plan,
-            lockedDetail?.seasons ?? const [],
-          ),
+          remapPlan: reconcileSeasonMapping(finalRemap, retained?.plan, lockedDetail?.seasons ?? const []),
         );
       });
       return _FolderProcessResult(
@@ -1450,17 +1226,10 @@ class ScrapePipeline {
 
     // 阶段 2：显式文件夹 `[tmdbid=xxx]` / `.nfo` 精确直连通道（含首选 404 跨类型重试与 Bangumi 补充封面）。
     var effectiveFolder = folder;
-    if (!splitSeasonZeroOwners.isSplit &&
-        _tmdbService.isConfigured &&
-        folder.explicitTmdbId != null) {
-      final detail = await _candidateFetcher.fetchExplicitDetail(
-        folder,
-        onNetworkError: recordTmdbError,
-      );
+    if (!splitSeasonZeroOwners.isSplit && _tmdbService.isConfigured && folder.explicitTmdbId != null) {
+      final detail = await _candidateFetcher.fetchExplicitDetail(folder, onNetworkError: recordTmdbError);
       if (detail != null) {
-        final preSeason =
-            folder.seasonHint ??
-            rules.fallbackResolveSeason(folder: folder, detail: detail);
+        final preSeason = folder.seasonHint ?? rules.fallbackResolveSeason(folder: folder, detail: detail);
         // 显式 TMDB 目录优先通过离线双向索引 O(log N) 反查精准 Bangumi ID 直拉详情，
         // 避免对海量显式 ID 目录逐部发起模糊关键词 POST 搜索；未命中时平滑回退常规搜索。
         final reverseMatches =
@@ -1474,9 +1243,7 @@ class ScrapePipeline {
         // 电影或已锁定季号时直接取前 3 条（覆盖分割放送上下季）；多季剧集未定季时仅在候选数 <= 3 才直拉，
         // 避免长篇多季番（如 5+ 季）只取前两季遗漏真实季条目。
         final allowReverseDirect =
-            preSeason != null ||
-            detail.mediaType == TmdbMediaType.movie ||
-            reverseMatches.length <= 3;
+            preSeason != null || detail.mediaType == TmdbMediaType.movie || reverseMatches.length <= 3;
         final directBgmIds = <int>[
           if (folder.explicitBangumiId != null) folder.explicitBangumiId!,
           if (allowReverseDirect)
@@ -1553,26 +1320,16 @@ class ScrapePipeline {
     // 已有特别篇重新拆分时需要保留联网前的分集编排，包括单独改过标题或集号的记录。
     final splitBindings = <String, ManualWorkBinding>{};
     if (_bangumiService != null && effectiveFolder.variants.length >= 2) {
-      final originalOwners = <String, Work>{
-        ...splitSeasonZeroOwners.ownersById,
-      };
+      final originalOwners = <String, Work>{...splitSeasonZeroOwners.ownersById};
       if (existing != null) originalOwners[existing.id] = existing;
       for (final owner in originalOwners.values) {
-        splitBindings[owner.id] = await ManualWorkBinding.capture(
-          _repository,
-          owner,
-        );
+        splitBindings[owner.id] = await ManualWorkBinding.capture(_repository, owner);
       }
     }
 
-    final pending = splitSeasonZeroOwners.isSplit
-        ? scanContext.worksById[splitSeasonZeroOwners.reviewId]
-        : null;
+    final pending = splitSeasonZeroOwners.isSplit ? scanContext.worksById[splitSeasonZeroOwners.reviewId] : null;
     if (pending != null) {
-      splitBindings[pending.id] = await ManualWorkBinding.capture(
-        _repository,
-        pending,
-      );
+      splitBindings[pending.id] = await ManualWorkBinding.capture(_repository, pending);
     }
     final resolution = await _matchResolver.resolve(
       effectiveFolder,
@@ -1593,20 +1350,17 @@ class ScrapePipeline {
     final decision = resolution.decision;
     final requestError = tmdbNetworkError ?? resolution.bangumiNetworkError;
     // 限流或超时时没有新候选，并不代表上次的待复核信息已失效。
-    final keepCandidates =
-        requestError != null && decision.topCandidates.isEmpty;
+    final keepCandidates = requestError != null && decision.topCandidates.isEmpty;
 
     if (decision.level == MatchLevel.autoBind && decision.best != null) {
-      final resolvedSeason =
-          decision.matchedSeason ?? decision.best!.matchedSeason;
+      final resolvedSeason = decision.matchedSeason ?? decision.best!.matchedSeason;
       if (resolvedSeason == 0 &&
           decision.best!.detail.mediaType == TmdbMediaType.tv &&
           decision.bestBangumi != null &&
           _bangumiService != null) {
         final existingByBgm = <int, String>{
           ...splitSeasonZeroOwners.workIdByBangumiId,
-          if (existing != null && (existing.bangumiId ?? 0) > 0)
-            existing.bangumiId!: existing.id,
+          if (existing != null && (existing.bangumiId ?? 0) > 0) existing.bangumiId!: existing.id,
         };
         final slices = await SeasonZeroWorkSplitter.tryPlanSplit(
           sourceId: sourceId,
@@ -1619,35 +1373,26 @@ class ScrapePipeline {
           knownBangumiCandidates: resolution.bangumiCandidates,
           mappingIndex: _mappingIndex,
           relationCache: _bangumiRelationCache,
-          existingWorkIdByBangumiId: existingByBgm.isEmpty
-              ? null
-              : existingByBgm,
+          existingWorkIdByBangumiId: existingByBgm.isEmpty ? null : existingByBgm,
           priority: RequestPriority.background,
         );
         if (slices != null && slices.length >= 2) {
           final ids = {for (final slice in slices) slice.workId};
-          if (!ids.containsAll(
-            splitBindings.keys.where((id) => id != pending?.id),
-          )) {
+          if (!ids.containsAll(splitBindings.keys.where((id) => id != pending?.id))) {
             throw ScrapeWorkConflict(workId);
           }
           for (final slice in slices) {
             final id = slice.workId;
             final previous = scanContext.worksById[id];
-            if (previous != null &&
-                (!splitBindings.containsKey(id) || previous.isManualLocked)) {
+            if (previous != null && (!splitBindings.containsKey(id) || previous.isManualLocked)) {
               throw ScrapeWorkConflict(id);
             }
             for (final file in slice.folder.variants) {
-              final previousFile = scanContext.scanIndex.findByPath(
-                file.sourceId,
-                file.relativePath,
-              );
+              final previousFile = scanContext.scanIndex.findByPath(file.sourceId, file.relativePath);
               if (previousFile != null &&
                   previousFile.workId != id &&
                   (!splitBindings.containsKey(previousFile.workId) ||
-                      (splitSeasonZeroOwners.isSplit &&
-                          previousFile.workId != pending?.id) ||
+                      (splitSeasonZeroOwners.isSplit && previousFile.workId != pending?.id) ||
                       previousFile.mappingLocked ||
                       previousFile.workLocked ||
                       previousFile.scopeLocked)) {
@@ -1658,19 +1403,13 @@ class ScrapePipeline {
           if (isCancelled?.call() ?? false) throw ScrapeWorkConflict(workId);
           // 只处理已确认的第 0 季，避免重复拉取原目录默认的第 1 季。
           // 已有独立条目仅更新物理属性，新增特别篇单独获取详情。
-          final retained = splitSeasonZeroOwners.isSplit
-              ? splitSeasonZeroOwners
-              : null;
+          final retained = splitSeasonZeroOwners.isSplit ? splitSeasonZeroOwners : null;
           final targets = slices.where(
             (slice) =>
                 retained == null ||
                 !retained.ownersById.containsKey(slice.workId) ||
                 slice.folder.variants.any(
-                  (file) =>
-                      scanContext.scanIndex
-                          .findByPath(file.sourceId, file.relativePath)
-                          ?.workId !=
-                      slice.workId,
+                  (file) => scanContext.scanIndex.findByPath(file.sourceId, file.relativePath)?.workId != slice.workId,
                 ),
           );
           final plans = await Future.wait(
@@ -1709,10 +1448,7 @@ class ScrapePipeline {
           return _FolderProcessResult(
             status: ScrapeStatus.matched,
             workId: slices.first.workId,
-            extraWorkIds: slices
-                .skip(1)
-                .map((s) => s.workId)
-                .toList(growable: false),
+            extraWorkIds: slices.skip(1).map((s) => s.workId).toList(growable: false),
             displayTitle: scanContext.worksById[slices.first.workId]!.title,
             didPersist: true,
             rescuedByHardRules: resolution.rescuedByHardRules,
@@ -1720,11 +1456,7 @@ class ScrapePipeline {
         }
       }
       if (splitSeasonZeroOwners.isSplit) {
-        return _keepSeasonZeroOwners(
-          splitSeasonZeroOwners,
-          scanContext,
-          isCancelled,
-        );
+        return _keepSeasonZeroOwners(splitSeasonZeroOwners, scanContext, isCancelled);
       }
       final status = await _bindAndPersistDetail(
         workId: workId,
@@ -1741,19 +1473,14 @@ class ScrapePipeline {
       return _FolderProcessResult(
         status: status,
         workId: workId,
-        displayTitle:
-            scanContext.worksById[workId]?.title ?? decision.best!.detail.title,
+        displayTitle: scanContext.worksById[workId]?.title ?? decision.best!.detail.title,
         didPersist: status == ScrapeStatus.matched,
         rescuedByHardRules: resolution.rescuedByHardRules,
       );
     }
 
     if (splitSeasonZeroOwners.isSplit) {
-      return _keepSeasonZeroOwners(
-        splitSeasonZeroOwners,
-        scanContext,
-        isCancelled,
-      );
+      return _keepSeasonZeroOwners(splitSeasonZeroOwners, scanContext, isCancelled);
     }
 
     // 既有 Bangumi 单源作品在次轮扫描尝试升级补齐 TMDB 时：
@@ -1766,10 +1493,7 @@ class ScrapePipeline {
         existing.tmdbId == null &&
         existing.bangumiId != null &&
         existing.scrapeStatus == ScrapeStatus.matched) {
-      final mappedTargets = BangumiTmdbIndex.resolveTargets(
-        existing.bangumiId!,
-        index: _mappingIndex,
-      );
+      final mappedTargets = BangumiTmdbIndex.resolveTargets(existing.bangumiId!, index: _mappingIndex);
       if (mappedTargets.length == 1) {
         final target = mappedTargets.single;
         TmdbWorkDetail? mappedDetail;
@@ -1794,10 +1518,7 @@ class ScrapePipeline {
           }
         }
         if (mappedDetail != null && !(isCancelled?.call() ?? false)) {
-          final attachedBgm =
-              resolution.bestBangumi?.subject.id == existing.bangumiId
-              ? resolution.bestBangumi
-              : null;
+          final attachedBgm = resolution.bestBangumi?.subject.id == existing.bangumiId ? resolution.bestBangumi : null;
           final status = await _bindAndPersistDetail(
             workId: workId,
             existing: existing,
@@ -1806,10 +1527,7 @@ class ScrapePipeline {
             matchedSeason:
                 target.season ??
                 effectiveFolder.seasonHint ??
-                rules.fallbackResolveSeason(
-                  folder: effectiveFolder,
-                  detail: mappedDetail,
-                ),
+                rules.fallbackResolveSeason(folder: effectiveFolder, detail: mappedDetail),
             bangumiCandidate: attachedBgm,
             seasons: seasons,
             isManualLocked: false,
@@ -1819,16 +1537,13 @@ class ScrapePipeline {
           return _FolderProcessResult(
             status: status,
             workId: workId,
-            displayTitle:
-                scanContext.worksById[workId]?.title ?? mappedDetail.title,
+            displayTitle: scanContext.worksById[workId]?.title ?? mappedDetail.title,
             didPersist: status == ScrapeStatus.matched,
           );
         }
       }
       if (tmdbNetworkError == null) {
-        final kept = existing.reviewReason != null
-            ? existing.copyWith(clearReviewReason: true)
-            : existing;
+        final kept = existing.reviewReason != null ? existing.copyWith(clearReviewReason: true) : existing;
         await scanContext.persistMutex.synchronized(() async {
           await _commitScannedFolder(
             scanContext: scanContext,
@@ -1856,8 +1571,7 @@ class ScrapePipeline {
         folder.explicitBangumiId != existing.bangumiId &&
         (folder.explicitBangumiId ?? 0) > 0 &&
         confirmedBangumi?.subject.id == folder.explicitBangumiId;
-    if (((!_tmdbService.isConfigured && !explicitCorrection) ||
-            tmdbNetworkError != null) &&
+    if (((!_tmdbService.isConfigured && !explicitCorrection) || tmdbNetworkError != null) &&
         existing != null &&
         existing.scrapeStatus == ScrapeStatus.matched) {
       await scanContext.persistMutex.synchronized(() async {
@@ -1878,10 +1592,7 @@ class ScrapePipeline {
     }
 
     final fallbackBgmCandidate =
-        decision.bestBangumi ??
-        (tmdbNetworkError != null || explicitCorrection
-            ? resolution.bestBangumi
-            : null);
+        decision.bestBangumi ?? (tmdbNetworkError != null || explicitCorrection ? resolution.bestBangumi : null);
     if (decision.best == null && fallbackBgmCandidate != null) {
       final bgmWall = await _artworkEnricher.evaluateBangumiOnly(
         folder: effectiveFolder,
@@ -1889,19 +1600,13 @@ class ScrapePipeline {
         bangumiTier: resolution.bangumiTier,
         priority: RequestPriority.background,
       );
-      final bgmStatus =
-          (bgmWall.canPromote ||
-              (tmdbNetworkError == null &&
-                  decision.level == MatchLevel.autoBind))
+      final bgmStatus = (bgmWall.canPromote || (tmdbNetworkError == null && decision.level == MatchLevel.autoBind))
           ? ScrapeStatus.matched
           : ScrapeStatus.needsReview;
       // 即便仅凭 Bangumi 封面先上墙展示，当本次降级源于瞬时 TMDB 网络超时/中断时仍记录 reviewReason，
       // 确保下一次扫描自动自愈补齐 TMDB 元数据、16:9 背景图与跨目录多版本归并，而非永久快跳锁死。
       final bgmReviewReason = tmdbNetworkError != null
-          ? NetworkErrorSanitizer.toUserMessage(
-              tmdbNetworkError!,
-              prefix: 'TMDB 网络异常，已降级使用 Bangumi 元数据入库',
-            )
+          ? NetworkErrorSanitizer.toUserMessage(tmdbNetworkError!, prefix: 'TMDB 网络异常，已降级使用 Bangumi 元数据入库')
           : (bgmStatus == ScrapeStatus.matched ? null : decision.reviewReason);
       final builtBgmWork = ScrapeWorkPersister.buildBangumiOnlyWork(
         id: workId,
@@ -1921,20 +1626,11 @@ class ScrapePipeline {
         candidate: builtBgmWork,
         preserveScanArtwork: true,
       );
-      final bgmEpisodes =
-          (bgmStatus == ScrapeStatus.matched || tmdbNetworkError != null)
-          ? await _candidateFetcher.fetchBangumiEpisodes(
-              fallbackBgmCandidate.subject.id,
-              type: null,
-            )
+      final bgmEpisodes = (bgmStatus == ScrapeStatus.matched || tmdbNetworkError != null)
+          ? await _candidateFetcher.fetchBangumiEpisodes(fallbackBgmCandidate.subject.id, type: null)
           : const <BangumiEpisodeEntry>[];
       if (isCancelled?.call() ?? false) {
-        return _FolderProcessResult(
-          status: bgmStatus,
-          workId: workId,
-          displayTitle: work.title,
-          didPersist: false,
-        );
+        return _FolderProcessResult(status: bgmStatus, workId: workId, displayTitle: work.title, didPersist: false);
       }
       await scanContext.persistMutex.synchronized(() async {
         await _commitScannedFolder(
@@ -1993,8 +1689,7 @@ class ScrapePipeline {
       );
     }
 
-    final status =
-        requestError != null || decision.level == MatchLevel.reviewRequired
+    final status = requestError != null || decision.level == MatchLevel.reviewRequired
         ? ScrapeStatus.needsReview
         : ScrapeStatus.unmatched;
     final reviewReason = requestError != null
@@ -2023,12 +1718,7 @@ class ScrapePipeline {
         candidates: keepCandidates ? null : decision.topCandidates,
       );
     });
-    return _FolderProcessResult(
-      status: status,
-      workId: workId,
-      displayTitle: work.title,
-      didPersist: true,
-    );
+    return _FolderProcessResult(status: status, workId: workId, displayTitle: work.title, didPersist: true);
   }
 
   // 网络请求结束后才取得写锁。只有作品、剧集和文件映射全部提交成功，
@@ -2055,9 +1745,7 @@ class ScrapePipeline {
         remapPlan: remapPlan,
         seasonName: seasonName,
         writeWork: writeWork,
-        candidates: candidates == null
-            ? null
-            : ScrapeWorkPersister.topCandidates(work.id, candidates),
+        candidates: candidates == null ? null : ScrapeWorkPersister.topCandidates(work.id, candidates),
       ),
     ], scanContext: scanContext);
   }
@@ -2072,9 +1760,7 @@ class ScrapePipeline {
     bool clearCandidates = false,
     bool Function()? isCancelled,
   }) async {
-    final firstId = plans.isEmpty
-        ? retainedSplit!.ownersById.keys.first
-        : plans.first.work.id;
+    final firstId = plans.isEmpty ? retainedSplit!.ownersById.keys.first : plans.first.work.id;
     final staleById = <String, List<String>>{};
     void checkCancelled() {
       if (isCancelled?.call() ?? false) {
@@ -2085,24 +1771,14 @@ class ScrapePipeline {
     Future<void> prepare(ScrapeTransfer? transfer) async {
       checkCancelled();
       final source = scanContext?.source;
-      if (source != null &&
-          !source.hasSameConnection(
-            await _repository.findSourceById(source.id),
-          )) {
+      if (source != null && !source.hasSameConnection(await _repository.findSourceById(source.id))) {
         throw ScrapeWorkConflict(firstId);
       }
       if (source != null) {
         // 网络匹配期间用户可能已移出作品并设置忽略，旧计划不可重新建档。
-        final ignored = scanContext!.ignored.recheck(
-          source,
-          await _repository.getIgnoredFolders(source.id),
-        );
+        final ignored = scanContext!.ignored.recheck(source, await _repository.getIgnoredFolders(source.id));
         if (!ignored.isEmpty &&
-            plans.any(
-              (plan) => plan.folder.variants.any(
-                (file) => ignored.contains(file.relativePath),
-              ),
-            )) {
+            plans.any((plan) => plan.folder.variants.any((file) => ignored.contains(file.relativePath)))) {
           throw ScrapeWorkConflict(firstId);
         }
       }
@@ -2127,9 +1803,7 @@ class ScrapePipeline {
         // upsertWork 会校验已有作品，新增或只同步文件时单独核对。
         if (!plan.writeWork || expected == null) {
           final current = await _repository.findWorkById(id);
-          if (expected == null
-              ? current != null
-              : current == null || !expected.hasSameScrapeState(current)) {
+          if (expected == null ? current != null : current == null || !expected.hasSameScrapeState(current)) {
             throw ScrapeWorkConflict(id);
           }
         }
@@ -2154,15 +1828,11 @@ class ScrapePipeline {
           seasonName: plan.seasonName,
           resetManualLocks: plan.resetManualLocks,
           scanIndex: scanContext?.scanIndex,
-          preloadedSourceVariantsById: scanContext == null
-              ? capturedFiles
-              : null,
+          preloadedSourceVariantsById: scanContext == null ? capturedFiles : null,
           transfer: transfer,
           deferredStillCleanup: staleById[work.id]!,
         );
-        final candidates = clearCandidates
-            ? const <ScrapeCandidateSummary>[]
-            : plan.candidates;
+        final candidates = clearCandidates ? const <ScrapeCandidateSummary>[] : plan.candidates;
         if (candidates != null) {
           if (transfer != null) {
             transfer.candidates[work.id] = candidates;
@@ -2197,18 +1867,13 @@ class ScrapePipeline {
         (scanContext != null &&
             plans.any(
               (plan) => plan.folder.variants.any((file) {
-                final old = scanContext.scanIndex.findByPath(
-                  file.sourceId,
-                  file.relativePath,
-                );
+                final old = scanContext.scanIndex.findByPath(file.sourceId, file.relativePath);
                 return old != null &&
                     (old.workId != plan.work.id ||
-                        (old.episodeId != null &&
-                            (!old.mappingLocked || plan.resetManualLocks)));
+                        (old.episodeId != null && (!old.mappingLocked || plan.resetManualLocks)));
               }),
             ));
-    if ((movesExistingFiles ? _repository : null)
-        case final ScrapeTransferStore store) {
+    if ((movesExistingFiles ? _repository : null) case final ScrapeTransferStore store) {
       await store.commitScrapeTransfer(firstId, prepare, checkCancelled);
     } else {
       await _repository.runInTransaction(() => prepare(null));
@@ -2260,12 +1925,7 @@ class ScrapePipeline {
     );
     if (isCancelled?.call() ?? false) return ScrapeStatus.unmatched;
     await scanContext.persistMutex.synchronized(() async {
-      await _commitPreparedFolders(
-        [plan],
-        scanContext: scanContext,
-        clearCandidates: true,
-        isCancelled: isCancelled,
-      );
+      await _commitPreparedFolders([plan], scanContext: scanContext, clearCandidates: true, isCancelled: isCancelled);
       _publishMatchedWork(plan.work);
     });
     return ScrapeStatus.matched;
@@ -2289,14 +1949,10 @@ class ScrapePipeline {
     );
     final effectiveDetail = bundle.detail;
     final preRemap = bundle.preRemap;
-    if (effectiveDetail.collectionId != null &&
-        effectiveDetail.collectionId! > 0) {
-      _tmdbCollectionIdByTmdbId[effectiveDetail.tmdbId] =
-          effectiveDetail.collectionId!;
+    if (effectiveDetail.collectionId != null && effectiveDetail.collectionId! > 0) {
+      _tmdbCollectionIdByTmdbId[effectiveDetail.tmdbId] = effectiveDetail.collectionId!;
     }
-    final seasonDetail = matchedSeason != null
-        ? bundle.seasonDetails[matchedSeason]
-        : null;
+    final seasonDetail = matchedSeason != null ? bundle.seasonDetails[matchedSeason] : null;
 
     final effectiveBgmId = bangumiCandidate?.subject.id ?? existing?.bangumiId;
     final needBgmEpisodes =
@@ -2311,16 +1967,11 @@ class ScrapePipeline {
         ? (matchedSeason == 0
               ? await _candidateFetcher.fetchBangumiEpisodesForSeasonZero(
                   effectiveBgmId,
-                  expectedMainCount: expectedMainCount > 0
-                      ? expectedMainCount
-                      : 1,
+                  expectedMainCount: expectedMainCount > 0 ? expectedMainCount : 1,
                   subjectHint: bangumiCandidate?.subject,
                   relationCache: _bangumiRelationCache,
                 )
-              : await _candidateFetcher.fetchBangumiEpisodes(
-                  effectiveBgmId,
-                  type: null,
-                ))
+              : await _candidateFetcher.fetchBangumiEpisodes(effectiveBgmId, type: null))
         : const <BangumiEpisodeEntry>[];
 
     final artwork = _artworkEnricher.enrichTmdbDetail(
@@ -2332,10 +1983,7 @@ class ScrapePipeline {
     );
 
     // 两路没有数据依赖，等待双方收尾并保留原始异常类型供网络降级判断。
-    final (fanartEnrich, bangumiEpisodes) = await _joinMetadata(
-      artwork,
-      loadEpisodes(),
-    );
+    final (fanartEnrich, bangumiEpisodes) = await _joinMetadata(artwork, loadEpisodes());
 
     final candidateWork = ScrapeWorkPersister.buildMatchedWork(
       id: workId,
@@ -2362,9 +2010,7 @@ class ScrapePipeline {
       preserveScanArtwork: true,
     );
 
-    final remapPlan =
-        (effectiveDetail.mediaType == TmdbMediaType.tv &&
-            effectiveDetail.seasons.isNotEmpty)
+    final remapPlan = (effectiveDetail.mediaType == TmdbMediaType.tv && effectiveDetail.seasons.isNotEmpty)
         ? EpisodeRemapper.buildPlan(
             folder: folder,
             tmdbSeasons: effectiveDetail.seasons,
@@ -2408,22 +2054,15 @@ class ScrapePipeline {
   }
 
   /// 判断仅命中 Bangumi 的未锁定作品是否属于可自愈的 TMDB 缺失降级态（此前因 TMDB 网络异常降级，或离线映射表明确存在对应 TMDB 条目）。
-  static bool _needsTmdbUpgradeFromBangumiOnly(
-    Work existing,
-    BangumiTmdbIndex? mappingIndex,
-  ) {
+  static bool _needsTmdbUpgradeFromBangumiOnly(Work existing, BangumiTmdbIndex? mappingIndex) {
     if (existing.isManualLocked || existing.metadataLocked) return false;
     if (existing.tmdbId != null && existing.tmdbId! > 0) return false;
     final bgmId = existing.bangumiId;
     if (bgmId == null || bgmId <= 0) return false;
-    if (existing.reviewReason != null &&
-        existing.reviewReason!.trim().isNotEmpty) {
+    if (existing.reviewReason != null && existing.reviewReason!.trim().isNotEmpty) {
       return true;
     }
-    return BangumiTmdbIndex.resolveTargets(
-      bgmId,
-      index: mappingIndex,
-    ).isNotEmpty;
+    return BangumiTmdbIndex.resolveTargets(bgmId, index: mappingIndex).isNotEmpty;
   }
 
   /// 判断已自动匹配的作品发生文件增删时是否可走零搜索增量剧集同步快通道。
@@ -2432,19 +2071,15 @@ class ScrapePipeline {
     required GroupedWorkFolder folder,
     BangumiTmdbIndex? mappingIndex,
   }) {
-    final hasIdentity =
-        (existing.tmdbId != null && existing.tmdbMediaType != null) ||
-        existing.bangumiId != null;
+    final hasIdentity = (existing.tmdbId != null && existing.tmdbMediaType != null) || existing.bangumiId != null;
     if (!hasIdentity) return false;
     if (_needsTmdbUpgradeFromBangumiOnly(existing, mappingIndex)) {
       return false;
     }
-    if (folder.explicitTmdbId != null &&
-        folder.explicitTmdbId != existing.tmdbId) {
+    if (folder.explicitTmdbId != null && folder.explicitTmdbId != existing.tmdbId) {
       return false;
     }
-    if (folder.explicitBangumiId != null &&
-        folder.explicitBangumiId != existing.bangumiId) {
+    if (folder.explicitBangumiId != null && folder.explicitBangumiId != existing.bangumiId) {
       return false;
     }
     if (existing.tmdbId != null &&
@@ -2497,12 +2132,7 @@ class ScrapePipeline {
     final changed = split.hasChanges || plans.isNotEmpty;
     if (changed) {
       await context.persistMutex.synchronized(() async {
-        await _commitPreparedFolders(
-          plans,
-          scanContext: context,
-          retainedSplit: split,
-          isCancelled: isCancelled,
-        );
+        await _commitPreparedFolders(plans, scanContext: context, retainedSplit: split, isCancelled: isCancelled);
         for (final plan in plans) {
           for (final file in plan.folder.variants) {
             context.workIdByRelPath[file.relativePath] = plan.work.id;
@@ -2552,15 +2182,11 @@ class ScrapePipeline {
     if (existingUnlockedVariants.length > folder.variants.length) {
       // 归并后的多目录/多拆簇作品按当前物理根目录前缀切片比对：
       // 同一物理根目录下若存在其他兄弟拆簇，其变体已隶属各自独立 workId，不会混入当前 existing 的变体集。
-      final rawRoot = (folder.physicalRootFolder ?? folder.folderRelativePath)
-          .trim()
-          .replaceAll('\\', '/');
+      final rawRoot = (folder.physicalRootFolder ?? folder.folderRelativePath).trim().replaceAll('\\', '/');
       if (rawRoot.isNotEmpty) {
         final prefix = '$rawRoot/';
         final inFolder = existingUnlockedVariants
-            .where(
-              (v) => v.relativePath.replaceAll('\\', '/').startsWith(prefix),
-            )
+            .where((v) => v.relativePath.replaceAll('\\', '/').startsWith(prefix))
             .toList(growable: false);
         if (inFolder.length == folder.variants.length) {
           scopedExisting = inFolder;
@@ -2570,8 +2196,7 @@ class ScrapePipeline {
     if (scopedExisting.length != folder.variants.length) {
       return false;
     }
-    if (unmappedVideoIds.isNotEmpty &&
-        scopedExisting.any((file) => unmappedVideoIds.contains(file.id))) {
+    if (unmappedVideoIds.isNotEmpty && scopedExisting.any((file) => unmappedVideoIds.contains(file.id))) {
       return false;
     }
     if (bangumiAvailable &&
@@ -2581,8 +2206,7 @@ class ScrapePipeline {
         folder.explicitBangumiId != existing.bangumiId) {
       return false;
     }
-    if (folder.explicitTmdbId != null &&
-        folder.explicitTmdbId != existing.tmdbId) {
+    if (folder.explicitTmdbId != null && folder.explicitTmdbId != existing.tmdbId) {
       return false;
     }
     if (existing.tmdbId != null &&
@@ -2609,15 +2233,10 @@ class ScrapePipeline {
     return true;
   }
 
-  Set<int> _extractReferencedSeasons(GroupedWorkFolder folder) =>
-      rules.referencedSeasonsToFetch(folder);
+  Set<int> _extractReferencedSeasons(GroupedWorkFolder folder) => rules.referencedSeasonsToFetch(folder);
 
   /// 恢复所选字段前只读取原有绑定，避免一次恢复触发全量重匹配、换季或拆分。
-  Future<Work?> resetWorkFieldsToAuto(
-    String workId,
-    Set<WorkResetField> fields, {
-    Work? expectedArtwork,
-  }) async {
+  Future<Work?> resetWorkFieldsToAuto(String workId, Set<WorkResetField> fields, {Work? expectedArtwork}) async {
     final old = await _repository.findWorkById(workId);
     if (expectedArtwork != null) {
       WorkResetField.verifyArtwork(expectedArtwork, old, fields);
@@ -2629,11 +2248,7 @@ class ScrapePipeline {
     final mediaType = old.tmdbMediaType;
     final hasTmdb = tmdbId != null && mediaType != null;
     final detail = hasTmdb
-        ? await _tmdbService.getWorkDetail(
-            tmdbId,
-            mediaType,
-            priority: RequestPriority.interactive,
-          )
+        ? await _tmdbService.getWorkDetail(tmdbId, mediaType, priority: RequestPriority.interactive)
         : null;
     if (hasTmdb && detail == null) {
       throw StateError('无法获取 TMDB 条目详情，已保留手动设置');
@@ -2646,13 +2261,7 @@ class ScrapePipeline {
     final seasons = <int>{?season};
     if (reset.mappings && detail != null) {
       for (final folder in folders) {
-        seasons.addAll(
-          rules.referencedSeasonsToFetch(
-            folder,
-            matchedSeason: season,
-            detail: detail,
-          ),
-        );
+        seasons.addAll(rules.referencedSeasonsToFetch(folder, matchedSeason: season, detail: detail));
         if (detail.seasons.isNotEmpty) {
           seasons.addAll(
             EpisodeRemapper.buildPlan(
@@ -2664,21 +2273,13 @@ class ScrapePipeline {
         }
       }
     }
-    final bundle =
-        hasTmdb && mediaType == TmdbMediaType.tv && seasons.isNotEmpty
-        ? await _interactiveCandidateFetcher.fetchSeasonBundle(
-            tmdbId,
-            mediaType,
-            seasons,
-          )
+    final bundle = hasTmdb && mediaType == TmdbMediaType.tv && seasons.isNotEmpty
+        ? await _interactiveCandidateFetcher.fetchSeasonBundle(tmdbId, mediaType, seasons)
         : null;
     if (bundle != null &&
         seasons.any(
           (number) =>
-              (number == season ||
-                  detail!.seasons.any(
-                    (s) => s.seasonNumber == number && s.episodeCount > 0,
-                  )) &&
+              (number == season || detail!.seasons.any((s) => s.seasonNumber == number && s.episodeCount > 0)) &&
               !bundle.seasonDetails.containsKey(number),
         )) {
       throw StateError('未取得所需季度资料，已保留手动设置');
@@ -2686,10 +2287,7 @@ class ScrapePipeline {
 
     final subjectId = old.bangumiId;
     final subject = reset.needsSubject && subjectId != null
-        ? await _bangumiService?.getSubjectDetail(
-            subjectId,
-            priority: RequestPriority.interactive,
-          )
+        ? await _bangumiService?.getSubjectDetail(subjectId, priority: RequestPriority.interactive)
         : null;
     final seasonDetail = bundle?.seasonDetails[season];
     final next = await reset.prepare(
@@ -2703,14 +2301,8 @@ class ScrapePipeline {
 
     final tmdbEpisodes = bundle?.episodes ?? const <TmdbEpisodeDetail>[];
     final bgmEpisodes =
-        reset.mappings &&
-            subjectId != null &&
-            folders.isNotEmpty &&
-            (season == 0 || tmdbEpisodes.isEmpty)
-        ? await _interactiveCandidateFetcher.fetchBangumiEpisodes(
-            subjectId,
-            type: null,
-          )
+        reset.mappings && subjectId != null && folders.isNotEmpty && (season == 0 || tmdbEpisodes.isEmpty)
+        ? await _interactiveCandidateFetcher.fetchBangumiEpisodes(subjectId, type: null)
         : const <BangumiEpisodeEntry>[];
     final stale = <String>[];
     await binding.commitMappingUpdate(
@@ -2772,9 +2364,7 @@ class ScrapePipeline {
       _repository,
       workId,
       expected: expectedWork,
-      reviewTarget: requireReviewCandidate
-          ? (tmdbId: tmdbId, mediaType: mediaType)
-          : null,
+      reviewTarget: requireReviewCandidate ? (tmdbId: tmdbId, mediaType: mediaType) : null,
     );
     return _rebindCapturedWork(
       binding,
@@ -2804,22 +2394,12 @@ class ScrapePipeline {
     final existing = binding.original;
     void reportStep(int step, String label, {String? detail}) {
       onProgress?.call(
-        WorkRescrapeProgress(
-          workId: workId,
-          stageLabel: label,
-          stepIndex: step,
-          totalSteps: 6,
-          detailText: detail,
-        ),
+        WorkRescrapeProgress(workId: workId, stageLabel: label, stepIndex: step, totalSteps: 6, detailText: detail),
       );
     }
 
     reportStep(2, '正在拉取 TMDB 与 Bangumi 详情...');
-    final detail = await _tmdbService.getWorkDetail(
-      tmdbId,
-      mediaType,
-      priority: RequestPriority.interactive,
-    );
+    final detail = await _tmdbService.getWorkDetail(tmdbId, mediaType, priority: RequestPriority.interactive);
     if (detail == null) {
       throw StateError('无法获取 TMDB 条目详情: $tmdbId');
     }
@@ -2841,26 +2421,17 @@ class ScrapePipeline {
         existing.tmdbMediaType == TmdbMediaType.movie &&
         mediaType == TmdbMediaType.tv &&
         matchedSeasonOverride == 0;
-    final sameTmdbRefresh =
-        existing.tmdbId == tmdbId &&
-        existing.tmdbMediaType == mediaType &&
-        !resetManualLocks;
+    final sameTmdbRefresh = existing.tmdbId == tmdbId && existing.tmdbMediaType == mediaType && !resetManualLocks;
     final preserveExistingBangumi = sameTmdbRefresh || upgradeToSpecial;
     BangumiSubjectCandidate? existingBgmDetail;
-    if (_bangumiService != null &&
-        existing.bangumiId != null &&
-        preserveExistingBangumi) {
+    if (_bangumiService != null && existing.bangumiId != null && preserveExistingBangumi) {
       try {
         existingBgmDetail = await _bangumiService.getSubjectDetail(
           existing.bangumiId!,
           priority: RequestPriority.interactive,
         );
       } catch (error) {
-        developer.log(
-          '刷新既有 Bangumi 详情失败，回退常规候选匹配',
-          name: 'konata.scrape_orchestrator',
-          error: error,
-        );
+        developer.log('刷新既有 Bangumi 详情失败，回退常规候选匹配', name: 'konata.scrape_orchestrator', error: error);
       }
     }
 
@@ -2871,9 +2442,7 @@ class ScrapePipeline {
               targetFolder,
               extraQueries: [detail.title, ...detail.aliases.take(2)],
             );
-      final bgmById = <int, BangumiSubjectCandidate>{
-        for (final c in searchedBgm) c.id: c,
-      };
+      final bgmById = <int, BangumiSubjectCandidate>{for (final c in searchedBgm) c.id: c};
       if (existingBgmDetail != null) {
         bgmById[existingBgmDetail.id] = existingBgmDetail;
       }
@@ -2892,11 +2461,8 @@ class ScrapePipeline {
           fallbackSeason;
 
       final sameSeason =
-          existing.matchedSeason == null ||
-          matchedSeason == null ||
-          existing.matchedSeason == matchedSeason;
-      final effectiveBangumi =
-          (existingBgmDetail != null && (upgradeToSpecial || sameSeason))
+          existing.matchedSeason == null || matchedSeason == null || existing.matchedSeason == matchedSeason;
+      final effectiveBangumi = (existingBgmDetail != null && (upgradeToSpecial || sameSeason))
           ? (matchDecision.bestBangumi?.subject.id == existingBgmDetail.id
                 ? ScoredBangumiCandidate(
                     subject: existingBgmDetail,
@@ -2928,17 +2494,11 @@ class ScrapePipeline {
           knownBangumiCandidates: bgmRescue,
           mappingIndex: _mappingIndex,
           relationCache: _bangumiRelationCache,
-          existingWorkIdByBangumiId: {
-            if ((existing.bangumiId ?? 0) > 0) existing.bangumiId!: existing.id,
-          },
+          existingWorkIdByBangumiId: {if ((existing.bangumiId ?? 0) > 0) existing.bangumiId!: existing.id},
           priority: RequestPriority.interactive,
         );
         if (splitSlices != null && splitSlices.length >= 2) {
-          reportStep(
-            3,
-            '正在拉取特别篇分集清单与剧照...',
-            detail: '识别到 ${splitSlices.length} 部独立特别篇',
-          );
+          reportStep(3, '正在拉取特别篇分集清单与剧照...', detail: '识别到 ${splitSlices.length} 部独立特别篇');
           // 只允许拆分明确属于本次交互的文件。目标 ID 已有其他内容时不得直接覆盖。
           final bindings = <String, ManualWorkBinding>{existing.id: binding};
           if (!splitSlices.any((slice) => slice.workId == existing.id)) {
@@ -2946,8 +2506,7 @@ class ScrapePipeline {
           }
           for (final slice in splitSlices) {
             if (slice.workId == existing.id) continue;
-            if (!resetManualLocks &&
-                slice.folder.variants.any(binding.protectedFile)) {
+            if (!resetManualLocks && slice.folder.variants.any(binding.protectedFile)) {
               throw ScrapeWorkConflict.protectedFile(existing.id);
             }
             final other = await _repository.findWorkById(slice.workId);
@@ -2960,16 +2519,11 @@ class ScrapePipeline {
                 other.hasFieldLock) {
               throw ScrapeWorkConflict(other.id);
             }
-            bindings[other.id] = await ManualWorkBinding.capture(
-              _repository,
-              other,
-            );
+            bindings[other.id] = await ManualWorkBinding.capture(_repository, other);
           }
-          final bundle = await _interactiveCandidateFetcher.fetchSeasonBundle(
-            detail.tmdbId,
-            detail.mediaType,
-            const {0},
-          );
+          final bundle = await _interactiveCandidateFetcher.fetchSeasonBundle(detail.tmdbId, detail.mediaType, const {
+            0,
+          });
           final seasonDetail = bundle.seasonDetails[0];
           // 拆分规划最多四部。请求仍由原有的网络调度器限流，不在事务中等待网络。
           reportStep(4, '正在获取独立特别篇的剧照和分集...');
@@ -3003,24 +2557,17 @@ class ScrapePipeline {
                 fanartPosterOverride: sliceEnrich.posterOverride,
                 fanartPosterFallback: sliceEnrich.posterFallback,
                 fanartBackdropOverride: sliceEnrich.backdropOverride,
-                fanartPortraitBackdropOverride:
-                    sliceEnrich.portraitBackdropOverride,
+                fanartPortraitBackdropOverride: sliceEnrich.portraitBackdropOverride,
                 fanartLogoOverride: sliceEnrich.logoOverride,
-                fallbackYear:
-                    slice.bangumiCandidate.subject.year ?? fallbackYear,
+                fallbackYear: slice.bangumiCandidate.subject.year ?? fallbackYear,
                 folderTmdbHint: tmdbId,
-                isManualLocked: slice.workId == existing.id
-                    ? nextManualLocked
-                    : false,
+                isManualLocked: slice.workId == existing.id ? nextManualLocked : false,
                 logoNegativeMask: sliceEnrich.logoNegativeMask,
               );
               final sliceUpdated = ScrapeWorkPersister.mergeWorkWithLocks(
-                existing: slice.workId == existing.id
-                    ? mergeBase
-                    : sliceExisting,
+                existing: slice.workId == existing.id ? mergeBase : sliceExisting,
                 candidate: sliceBuilt,
-                resetManualLocks:
-                    resetManualLocks && slice.workId == existing.id,
+                resetManualLocks: resetManualLocks && slice.workId == existing.id,
               );
               if (sliceUpdated.bangumiId != slice.bangumiCandidate.subject.id) {
                 throw ScrapeWorkConflict(sliceUpdated.id);
@@ -3032,8 +2579,7 @@ class ScrapePipeline {
                 tmdbEpisodes: bundle.episodes,
                 bangumiEpisodes: sliceBgmEpisodes,
                 seasonName: seasonDetail?.name,
-                resetManualLocks:
-                    resetManualLocks && slice.workId == existing.id,
+                resetManualLocks: resetManualLocks && slice.workId == existing.id,
               );
             }),
           );
@@ -3045,12 +2591,8 @@ class ScrapePipeline {
             clearCandidates: true,
           );
           final focusWorkIds = {for (final plan in plans) plan.work.id};
-          final focusBangumiIds = {
-            for (final plan in plans) plan.work.bangumiId!,
-          };
-          final primaryUpdated = plans
-              .singleWhere((p) => p.work.id == existing.id)
-              .work;
+          final focusBangumiIds = {for (final plan in plans) plan.work.bangumiId!};
+          final primaryUpdated = plans.singleWhere((p) => p.work.id == existing.id).work;
           if (detail.collectionId != null && detail.collectionId! > 0) {
             _tmdbCollectionIdByTmdbId[detail.tmdbId] = detail.collectionId!;
           }
@@ -3067,28 +2609,15 @@ class ScrapePipeline {
           return (await _repository.findWorkById(workId)) ?? primaryUpdated;
         }
       }
-      final preRemap =
-          (detail.mediaType == TmdbMediaType.tv && detail.seasons.isNotEmpty)
-          ? EpisodeRemapper.buildPlan(
-              folder: targetFolder,
-              tmdbSeasons: detail.seasons,
-              matchedSeason: matchedSeason,
-            )
+      final preRemap = (detail.mediaType == TmdbMediaType.tv && detail.seasons.isNotEmpty)
+          ? EpisodeRemapper.buildPlan(folder: targetFolder, tmdbSeasons: detail.seasons, matchedSeason: matchedSeason)
           : null;
       final seasonsToFetch = <int>{
-        ...rules.referencedSeasonsToFetch(
-          targetFolder,
-          matchedSeason: matchedSeason,
-          detail: detail,
-        ),
+        ...rules.referencedSeasonsToFetch(targetFolder, matchedSeason: matchedSeason, detail: detail),
         if (preRemap != null) ...preRemap.referencedSeasons,
         for (final other in folders)
           if (!identical(other, targetFolder))
-            ...rules.referencedSeasonsToFetch(
-              other,
-              matchedSeason: matchedSeason,
-              detail: detail,
-            ),
+            ...rules.referencedSeasonsToFetch(other, matchedSeason: matchedSeason, detail: detail),
         ...binding.seasons,
       };
       reportStep(3, '正在拉取分集清单与官方剧照...');
@@ -3097,9 +2626,7 @@ class ScrapePipeline {
         detail.mediaType,
         seasonsToFetch,
       );
-      final seasonDetail = matchedSeason != null
-          ? bundle.seasonDetails[matchedSeason]
-          : null;
+      final seasonDetail = matchedSeason != null ? bundle.seasonDetails[matchedSeason] : null;
 
       reportStep(4, '正在获取高清封面与透明标题...');
       final fanartEnrich = await _artworkEnricher.enrichTmdbDetail(
@@ -3143,22 +2670,15 @@ class ScrapePipeline {
             updated.bangumiId!,
             priority: RequestPriority.interactive,
           );
-          if (bgmDetail != null &&
-              bgmDetail.score != null &&
-              bgmDetail.score! > 0) {
+          if (bgmDetail != null && bgmDetail.score != null && bgmDetail.score! > 0) {
             updated = updated.copyWith(
               bangumiScore: bgmDetail.score,
-              bangumiPosterPath:
-                  updated.bangumiPosterPath ?? bgmDetail.posterUrl,
+              bangumiPosterPath: updated.bangumiPosterPath ?? bgmDetail.posterUrl,
             );
           }
         } catch (error) {
           // Bangumi 评分补全失败不阻断 TMDB 重绑定流程。
-          developer.log(
-            '可恢复异常已记录',
-            name: 'konata.scrape_orchestrator',
-            error: error,
-          );
+          developer.log('可恢复异常已记录', name: 'konata.scrape_orchestrator', error: error);
         }
       }
       final effectiveBgmId = updated.bangumiId;
@@ -3172,19 +2692,13 @@ class ScrapePipeline {
       final expectedMainCount = targetFolder.mainEpisodeNumbers.toSet().length;
       final bgmEpisodes = needBgmEpisodes
           ? (matchedSeason == 0
-                ? await _interactiveCandidateFetcher
-                      .fetchBangumiEpisodesForSeasonZero(
-                        effectiveBgmId,
-                        expectedMainCount: expectedMainCount > 0
-                            ? expectedMainCount
-                            : 1,
-                        subjectHint: effectiveBangumi?.subject,
-                        relationCache: _bangumiRelationCache,
-                      )
-                : await _interactiveCandidateFetcher.fetchBangumiEpisodes(
+                ? await _interactiveCandidateFetcher.fetchBangumiEpisodesForSeasonZero(
                     effectiveBgmId,
-                    type: null,
-                  ))
+                    expectedMainCount: expectedMainCount > 0 ? expectedMainCount : 1,
+                    subjectHint: effectiveBangumi?.subject,
+                    relationCache: _bangumiRelationCache,
+                  )
+                : await _interactiveCandidateFetcher.fetchBangumiEpisodes(effectiveBgmId, type: null))
           : const <BangumiEpisodeEntry>[];
       reportStep(5, '正在同步剧集与多版本映射...');
       final deferredStills = <String>[];
@@ -3231,11 +2745,7 @@ class ScrapePipeline {
 
     final fallbackBgmCandidate = existingBgmDetail == null
         ? null
-        : ScoredBangumiCandidate(
-            subject: existingBgmDetail,
-            score: 100.0,
-            reasons: const ['existing_bangumi_refresh'],
-          );
+        : ScoredBangumiCandidate(subject: existingBgmDetail, score: 100.0, reasons: const ['existing_bangumi_refresh']);
     final fanartFallback = await _artworkEnricher.enrichTmdbDetail(
       detail: detail,
       seasonDetail: null,
@@ -3304,10 +2814,7 @@ class ScrapePipeline {
   /// 为已绑定 TMDB 的 TV 剧集静默补拉缺失的官方单集剧照与单集标题（严防扫描期单季超时后永久误落入本地抽帧）。
   Future<void> _backfillMissingTmdbEpisodeStills(Work work) async {
     final tmdbId = work.tmdbId;
-    if (tmdbId == null ||
-        tmdbId <= 0 ||
-        work.tmdbMediaType != TmdbMediaType.tv ||
-        work.matchedSeason == 0) {
+    if (tmdbId == null || tmdbId <= 0 || work.tmdbMediaType != TmdbMediaType.tv || work.matchedSeason == 0) {
       return;
     }
     final episodes = await _repository.getEpisodesByWork(work.id);
@@ -3319,33 +2826,22 @@ class ScrapePipeline {
       if (ep.episodeNumber == null || ep.episodeNumber! <= 0) continue;
       final targetSeason = ep.seasonNumber > 0
           ? ep.seasonNumber
-          : (work.matchedSeason != null && work.matchedSeason! > 0
-                ? work.matchedSeason!
-                : 0);
+          : (work.matchedSeason != null && work.matchedSeason! > 0 ? work.matchedSeason! : 0);
       if (targetSeason <= 0) continue;
       final still = ep.stillPath?.trim() ?? '';
-      final needsStill =
-          still.isEmpty ||
-          ScrapeWorkPersister.isAutoExtractedLocalStillPath(still);
-      final needsTitle = EpisodeTitleFormatter.isGenericEpisodePlaceholder(
-        ep.title ?? '',
-      );
+      final needsStill = still.isEmpty || ScrapeWorkPersister.isAutoExtractedLocalStillPath(still);
+      final needsTitle = EpisodeTitleFormatter.isGenericEpisodePlaceholder(ep.title ?? '');
       if (needsStill || needsTitle) {
         missingSeasons.add(targetSeason);
       }
     }
     if (missingSeasons.isEmpty) return;
 
-    final bundle = await _candidateFetcher.fetchSeasonBundle(
-      tmdbId,
-      TmdbMediaType.tv,
-      missingSeasons,
-    );
+    final bundle = await _candidateFetcher.fetchSeasonBundle(tmdbId, TmdbMediaType.tv, missingSeasons);
     if (bundle.episodes.isEmpty) return;
 
     final tmdbByKey = <String, TmdbEpisodeDetail>{
-      for (final e in bundle.episodes)
-        '${e.seasonNumber}:${e.episodeNumber}': e,
+      for (final e in bundle.episodes) '${e.seasonNumber}:${e.episodeNumber}': e,
     };
     final before = {for (final ep in episodes) ep.id: ep};
     final staleAutoStills = <String>{};
@@ -3374,9 +2870,7 @@ class ScrapePipeline {
         }
         final lookupSeason = ep.seasonNumber > 0
             ? ep.seasonNumber
-            : (work.matchedSeason != null && work.matchedSeason! > 0
-                  ? work.matchedSeason!
-                  : 0);
+            : (work.matchedSeason != null && work.matchedSeason! > 0 ? work.matchedSeason! : 0);
         if (lookupSeason <= 0) continue;
         final tmdbEp = tmdbByKey['$lookupSeason:${ep.episodeNumber}'];
         if (tmdbEp == null) continue;
@@ -3385,17 +2879,11 @@ class ScrapePipeline {
         final tmdbStill = tmdbEp.stillPath?.trim() ?? '';
         final upgradeStill =
             tmdbStill.isNotEmpty &&
-            (currentStill.isEmpty ||
-                ScrapeWorkPersister.isAutoExtractedLocalStillPath(
-                  currentStill,
-                ));
+            (currentStill.isEmpty || ScrapeWorkPersister.isAutoExtractedLocalStillPath(currentStill));
         final tmdbTitle = tmdbEp.title.trim();
-        final upgradeTitle =
-            tmdbTitle.isNotEmpty &&
-            EpisodeTitleFormatter.isGenericEpisodePlaceholder(ep.title ?? '');
+        final upgradeTitle = tmdbTitle.isNotEmpty && EpisodeTitleFormatter.isGenericEpisodePlaceholder(ep.title ?? '');
         final tmdbOverview = tmdbEp.overview?.trim() ?? '';
-        final upgradeOverview =
-            tmdbOverview.isNotEmpty && (ep.overview?.trim().isEmpty ?? true);
+        final upgradeOverview = tmdbOverview.isNotEmpty && (ep.overview?.trim().isEmpty ?? true);
         if (!upgradeStill && !upgradeTitle && !upgradeOverview) continue;
 
         if (upgradeStill &&
@@ -3428,21 +2916,11 @@ class ScrapePipeline {
     return interactive ? ScrapeRequestScope.refresh(run) : run();
   }
 
-  Future<Work?> _refreshBoundWork(
-    String workId,
-    bool interactive,
-    WorkRescrapeProgressListener? onProgress,
-  ) async {
+  Future<Work?> _refreshBoundWork(String workId, bool interactive, WorkRescrapeProgressListener? onProgress) async {
     await ReleaseGroups.prepare();
     void reportStep(int step, String label, {String? detail}) {
       onProgress?.call(
-        WorkRescrapeProgress(
-          workId: workId,
-          stageLabel: label,
-          stepIndex: step,
-          totalSteps: 6,
-          detailText: detail,
-        ),
+        WorkRescrapeProgress(workId: workId, stageLabel: label, stepIndex: step, totalSteps: 6, detailText: detail),
       );
     }
 
@@ -3478,11 +2956,7 @@ class ScrapePipeline {
               }
             }
           } catch (error) {
-            developer.log(
-              '交互重抓检查孤岛电影升级母剧特别篇失败，回退常规刷新',
-              name: 'konata.scrape_orchestrator',
-              error: error,
-            );
+            developer.log('交互重抓检查孤岛电影升级母剧特别篇失败，回退常规刷新', name: 'konata.scrape_orchestrator', error: error);
           }
         }
 
@@ -3518,11 +2992,7 @@ class ScrapePipeline {
                 priority: RequestPriority.interactive,
               );
             } catch (error) {
-              developer.log(
-                '回退刷新 Bangumi 详情失败',
-                name: 'konata.scrape_orchestrator',
-                error: error,
-              );
+              developer.log('回退刷新 Bangumi 详情失败', name: 'konata.scrape_orchestrator', error: error);
             }
           }
           final hasFallbackSource =
@@ -3563,12 +3033,8 @@ class ScrapePipeline {
                         rebound.logoPath!.trim().isEmpty ||
                         rebound.logoPath!.trim().startsWith('/') ||
                         hasSeasonMismatchLogo)) ||
-                (!rebound.backdropLocked &&
-                    (rebound.backdropPath == null ||
-                        rebound.backdropPath!.trim().isEmpty)) ||
-                (!rebound.posterLocked &&
-                    (rebound.posterPath == null ||
-                        rebound.posterPath!.trim().isEmpty)));
+                (!rebound.backdropLocked && (rebound.backdropPath == null || rebound.backdropPath!.trim().isEmpty)) ||
+                (!rebound.posterLocked && (rebound.posterPath == null || rebound.posterPath!.trim().isEmpty)));
         if (needsInteractiveLogoOrArt) {
           reportStep(6, '正在核验透明标题与高清背景...');
           final outcome = await _clearLogoResolver.resolveForWork(
@@ -3579,22 +3045,16 @@ class ScrapePipeline {
             fillPosterIfMissing: true,
             priority: RequestPriority.interactive,
           );
-          final nextLogo = rebound.logoLocked
-              ? rebound.logoPath
-              : (outcome.logoPath ?? rebound.logoPath);
+          final nextLogo = rebound.logoLocked ? rebound.logoPath : (outcome.logoPath ?? rebound.logoPath);
           final nextBackdrop = rebound.backdropLocked
               ? rebound.backdropPath
               : (outcome.upgradedBackdropPath ?? rebound.backdropPath);
           final nextPoster = rebound.posterLocked
               ? rebound.posterPath
-              : ((rebound.posterPath == null ||
-                        rebound.posterPath!.trim().isEmpty)
+              : ((rebound.posterPath == null || rebound.posterPath!.trim().isEmpty)
                     ? (outcome.fallbackPosterPath ?? rebound.posterPath)
                     : rebound.posterPath);
-          final clearNeg =
-              nextLogo != null &&
-              nextLogo.trim().isNotEmpty &&
-              outcome.negativeMask == 0;
+          final clearNeg = nextLogo != null && nextLogo.trim().isNotEmpty && outcome.negativeMask == 0;
           final beforeArtwork = rebound;
           rebound = rebound.copyWith(
             logoPath: nextLogo,
@@ -3610,9 +3070,7 @@ class ScrapePipeline {
         return rebound;
       }
 
-      final missingLogo =
-          !existing.logoLocked &&
-          (existing.logoPath == null || existing.logoPath!.trim().isEmpty);
+      final missingLogo = !existing.logoLocked && (existing.logoPath == null || existing.logoPath!.trim().isEmpty);
       final hasSeasonMismatchLogo =
           !existing.logoLocked &&
           ClearLogoRanker.isKnownSeasonMismatchLogo(
@@ -3628,16 +3086,11 @@ class ScrapePipeline {
           (hasSeasonMismatchLogo ||
               (existing.logoPath != null &&
                   existing.logoPath!.trim().startsWith('/') &&
-                  (existing.logoNegativeMask &
-                          ClearLogoNegativeMask.multiSourceUpgraded) ==
-                      0));
+                  (existing.logoNegativeMask & ClearLogoNegativeMask.multiSourceUpgraded) == 0));
       final missingBackdrop =
-          !existing.backdropLocked &&
-          (existing.backdropPath == null ||
-              existing.backdropPath!.trim().isEmpty);
+          !existing.backdropLocked && (existing.backdropPath == null || existing.backdropPath!.trim().isEmpty);
       final missingPoster =
-          !existing.posterLocked &&
-          (existing.posterPath == null || existing.posterPath!.trim().isEmpty);
+          !existing.posterLocked && (existing.posterPath == null || existing.posterPath!.trim().isEmpty);
 
       // 严守「TMDB 官方分集剧照优先于本地抽帧」：
       // 已绑定 TMDB 的剧集若存在缺失官方剧照或占位集名的正片集（如扫描期季详情瞬时超时所致），
@@ -3646,10 +3099,7 @@ class ScrapePipeline {
         await _backfillMissingTmdbEpisodeStills(existing);
       }
 
-      if (!missingLogo &&
-          !canUpgradeLogo &&
-          !missingBackdrop &&
-          !missingPoster) {
+      if (!missingLogo && !canUpgradeLogo && !missingBackdrop && !missingPoster) {
         return existing;
       }
 
@@ -3662,11 +3112,7 @@ class ScrapePipeline {
           includeImages: true,
         );
       } catch (error) {
-        developer.log(
-          '后台拉取 TMDB 详情失败，继续尝试 Fanart 艺术图补全',
-          name: 'konata.scrape_orchestrator',
-          error: error,
-        );
+        developer.log('后台拉取 TMDB 详情失败，继续尝试 Fanart 艺术图补全', name: 'konata.scrape_orchestrator', error: error);
       }
 
       if (_clearLogoResolver != null) {
@@ -3679,11 +3125,8 @@ class ScrapePipeline {
           fillPosterIfMissing: missingPoster,
           priority: RequestPriority.background,
         );
-        final nextLogo = existing.logoLocked
-            ? existing.logoPath
-            : (outcome.logoPath ?? existing.logoPath);
-        final nextTvdb =
-            outcome.resolvedTvdbId ?? detail?.tvdbId ?? existing.tvdbId;
+        final nextLogo = existing.logoLocked ? existing.logoPath : (outcome.logoPath ?? existing.logoPath);
+        final nextTvdb = outcome.resolvedTvdbId ?? detail?.tvdbId ?? existing.tvdbId;
         final canUpgradeRemoteBackdrop =
             !existing.backdropLocked &&
             (missingBackdrop ||
@@ -3693,9 +3136,7 @@ class ScrapePipeline {
         final nextBackdrop = existing.backdropLocked
             ? existing.backdropPath
             : (outcome.upgradedBackdropPath ??
-                  (canUpgradeRemoteBackdrop
-                      ? (detail?.backdropPath ?? existing.backdropPath)
-                      : existing.backdropPath));
+                  (canUpgradeRemoteBackdrop ? (detail?.backdropPath ?? existing.backdropPath) : existing.backdropPath));
         final detailPosterSuboptimal =
             detail != null &&
             WorkWallEligibility.isTmdbPosterSuboptimal(
@@ -3705,9 +3146,7 @@ class ScrapePipeline {
         final nextPoster = existing.posterLocked
             ? existing.posterPath
             : (missingPoster
-                  ? ((detailPosterSuboptimal
-                            ? outcome.fallbackPosterPath
-                            : null) ??
+                  ? ((detailPosterSuboptimal ? outcome.fallbackPosterPath : null) ??
                         detail?.posterPath ??
                         outcome.fallbackPosterPath ??
                         existing.posterPath)
@@ -3727,11 +3166,7 @@ class ScrapePipeline {
           backdropPath: nextBackdrop,
           posterPath: nextPoster,
           tvdbId: nextTvdb,
-          clearLogoNegative:
-              nextLogo != null &&
-              nextLogo.trim().isNotEmpty &&
-              nextNegMask == 0 &&
-              nextNegUntil == null,
+          clearLogoNegative: nextLogo != null && nextLogo.trim().isNotEmpty && nextNegMask == 0 && nextNegUntil == null,
           logoNegativeUntil: nextNegUntil,
           logoNegativeMask: nextNegMask,
         );
@@ -3742,9 +3177,7 @@ class ScrapePipeline {
             bangumiService: _bangumiService,
             tmdbService: _tmdbService,
             tmdbCollectionIdByTmdbId: _tmdbCollectionIdByTmdbId,
-            focusBangumiIds: {
-              if ((updated.bangumiId ?? 0) > 0) updated.bangumiId!,
-            },
+            focusBangumiIds: {if ((updated.bangumiId ?? 0) > 0) updated.bangumiId!},
             focusWorkIds: {updated.id},
             relationCache: _bangumiRelationCache,
           );
@@ -3753,9 +3186,7 @@ class ScrapePipeline {
       }
 
       if (detail == null) return existing;
-      final nextLogo = missingLogo
-          ? (detail.logoPath ?? existing.logoPath)
-          : existing.logoPath;
+      final nextLogo = missingLogo ? (detail.logoPath ?? existing.logoPath) : existing.logoPath;
       final nextTvdb = detail.tvdbId ?? existing.tvdbId;
       final canUpgradeRemoteBackdrop =
           !existing.backdropLocked &&
@@ -3801,37 +3232,7 @@ class ScrapePipeline {
     }
 
     final binding = await ManualWorkBinding.capture(_repository, existing);
-    final episodes = binding.episodes;
-    final mainEpNums =
-        episodes
-            .where(
-              (e) =>
-                  e.category == EpisodeCategory.main &&
-                  e.episodeNumber != null &&
-                  e.episodeNumber! > 0,
-            )
-            .map((e) => e.episodeNumber!)
-            .toSet()
-            .toList()
-          ..sort();
-    final extraQueries = <String>[
-      existing.title.trim(),
-      if (existing.originalTitle != null) existing.originalTitle!.trim(),
-    ].where((s) => s.isNotEmpty).toSet().toList(growable: false);
-
-    var folder = await _selectBindingFolder(binding);
-    folder ??= GroupedWorkFolder(
-      folderRelativePath: existing.title,
-      folderName: existing.title,
-      cleanTitle: existing.title,
-      explicitTmdbId: existing.folderTmdbHint,
-      year: existing.year,
-      seasonHint: existing.matchedSeason,
-      mainEpisodeNumbers: mainEpNums,
-      variants: const [],
-      titleHints: extraQueries,
-      extraSearchQueries: extraQueries,
-    );
+    final (:folder, :mainEpNums, :extraQueries) = await _bindingSearch(binding);
 
     final explicitId = existing.folderTmdbHint ?? folder.explicitTmdbId;
     if (_tmdbService.isConfigured && explicitId != null) {
@@ -3845,9 +3246,7 @@ class ScrapePipeline {
               explicitMediaType: folder.explicitMediaType,
               year: folder.year ?? existing.year,
               seasonHint: folder.seasonHint ?? existing.matchedSeason,
-              mainEpisodeNumbers: folder.mainEpisodeNumbers.isNotEmpty
-                  ? folder.mainEpisodeNumbers
-                  : mainEpNums,
+              mainEpisodeNumbers: folder.mainEpisodeNumbers.isNotEmpty ? folder.mainEpisodeNumbers : mainEpNums,
               isMovieHint: folder.isMovieHint,
               variants: folder.variants,
               titleHints: folder.titleHints,
@@ -3855,15 +3254,9 @@ class ScrapePipeline {
             );
       TmdbWorkDetail? explicitDetail;
       try {
-        explicitDetail = await _candidateFetcher.fetchExplicitDetail(
-          explicitFolder,
-        );
+        explicitDetail = await _candidateFetcher.fetchExplicitDetail(explicitFolder);
       } catch (error) {
-        developer.log(
-          '显式 TMDB 补绑查询失败，回退 Bangumi/Fanart 刷新',
-          name: 'konata.scrape_orchestrator',
-          error: error,
-        );
+        developer.log('显式 TMDB 补绑查询失败，回退 Bangumi/Fanart 刷新', name: 'konata.scrape_orchestrator', error: error);
       }
       if (explicitDetail != null) {
         return _rebindCapturedWork(
@@ -3878,35 +3271,22 @@ class ScrapePipeline {
     final bgmById = <int, BangumiSubjectCandidate>{};
     final boundBgmId = existing.bangumiId;
     final directBgm = boundBgmId != null && !_tmdbService.isConfigured;
-    reportStep(
-      2,
-      directBgm ? '正在刷新已绑定的 Bangumi 条目...' : '正在检索 Bangumi 与 TMDB 候选...',
-    );
+    reportStep(2, directBgm ? '正在刷新已绑定的 Bangumi 条目...' : '正在检索 Bangumi 与 TMDB 候选...');
     // 仅刷新已绑番组时不做关键词重搜。分集与详情互不依赖，交互刷新时同时请求。
-    final preparedEpisodes =
-        directBgm && interactive && folder.variants.isNotEmpty
-        ? _interactiveCandidateFetcher.fetchBangumiEpisodes(
-            boundBgmId,
-            type: null,
-          )
+    final preparedEpisodes = directBgm && interactive && folder.variants.isNotEmpty
+        ? _interactiveCandidateFetcher.fetchBangumiEpisodes(boundBgmId, type: null)
         : null;
     if (_bangumiService != null && existing.bangumiId != null) {
       try {
         final bgmDetail = await _bangumiService.getSubjectDetail(
           existing.bangumiId!,
-          priority: interactive
-              ? RequestPriority.interactive
-              : RequestPriority.background,
+          priority: interactive ? RequestPriority.interactive : RequestPriority.background,
         );
         if (bgmDetail != null) {
           bgmById[bgmDetail.id] = bgmDetail;
         }
       } catch (error) {
-        developer.log(
-          '可恢复异常已记录',
-          name: 'konata.scrape_orchestrator',
-          error: error,
-        );
+        developer.log('可恢复异常已记录', name: 'konata.scrape_orchestrator', error: error);
       }
     }
     if (directBgm) {
@@ -3920,28 +3300,19 @@ class ScrapePipeline {
         onProgress: onProgress,
       );
     }
-    final searchedBgm = await _candidateFetcher.fetchBangumiCandidates(
-      folder,
-      extraQueries: extraQueries,
-    );
+    final searchedBgm = await _candidateFetcher.fetchBangumiCandidates(folder, extraQueries: extraQueries);
     for (final c in searchedBgm) {
       bgmById.putIfAbsent(c.id, () => c);
     }
     final bgmCandidates = bgmById.values.toList(growable: false);
-    final bgmEval = await _computeWorker.evaluateBangumiMatch(
-      folder,
-      bgmCandidates,
-    );
+    final bgmEval = await _computeWorker.evaluateBangumiMatch(folder, bgmCandidates);
 
     var candidates = const <TmdbWorkDetail>[];
     // 已有可信 Bangumi ID（如降级入库的条目）时，先查离线映射直连拉取对应 TMDB 详情入池，避免长副标题关键词搜索漏召回。
     final mappedBgmId = existing.bangumiId ?? bgmEval.best?.subject.id;
     final mappedDetails = <TmdbWorkDetail>[];
     if (mappedBgmId != null && mappedBgmId > 0) {
-      final mappedTargets = BangumiTmdbIndex.resolveTargets(
-        mappedBgmId,
-        index: _mappingIndex,
-      );
+      final mappedTargets = BangumiTmdbIndex.resolveTargets(mappedBgmId, index: _mappingIndex);
       if (mappedTargets.isNotEmpty) {
         final seenTargetKeys = <String>{};
         final directTargets = <({TmdbMediaType type, int id})>[
@@ -3949,18 +3320,9 @@ class ScrapePipeline {
             if (seenTargetKeys.add(t.key)) (type: t.type, id: t.id),
         ].take(3).toList(growable: false);
         try {
-          mappedDetails.addAll(
-            await _candidateFetcher.fetchDetailsByIds(
-              directTargets,
-              includeImages: false,
-            ),
-          );
+          mappedDetails.addAll(await _candidateFetcher.fetchDetailsByIds(directTargets, includeImages: false));
         } catch (error) {
-          developer.log(
-            '离线映射直连 TMDB 补绑查询失败，继续关键词检索',
-            name: 'konata.scrape_orchestrator',
-            error: error,
-          );
+          developer.log('离线映射直连 TMDB 补绑查询失败，继续关键词检索', name: 'konata.scrape_orchestrator', error: error);
         }
       }
     }
@@ -3971,11 +3333,7 @@ class ScrapePipeline {
         extraQueries: extraQueries,
       );
     } catch (error) {
-      developer.log(
-        'TMDB 候选拉取不可用，继续执行 Bangumi 与 Fanart 补全',
-        name: 'konata.scrape_orchestrator',
-        error: error,
-      );
+      developer.log('TMDB 候选拉取不可用，继续执行 Bangumi 与 Fanart 补全', name: 'konata.scrape_orchestrator', error: error);
     }
     if (mappedDetails.isNotEmpty) {
       final mergedByKey = <String, TmdbWorkDetail>{
@@ -3996,14 +3354,9 @@ class ScrapePipeline {
         ? bgmById[boundBgmId]
         : decision.bestBangumi?.subject ?? bgmEval.best?.subject;
     if (rescueTarget != null &&
-        (decision.best == null ||
-            (decision.best!.detail.backdropPath?.trim().isEmpty ?? true))) {
+        (decision.best == null || (decision.best!.detail.backdropPath?.trim().isEmpty ?? true))) {
       try {
-        final rescued = await _candidateFetcher.rescueTmdbByBangumi(
-          folder,
-          rescueTarget,
-          existingDetails: candidates,
-        );
+        final rescued = await _candidateFetcher.rescueTmdbByBangumi(folder, rescueTarget, existingDetails: candidates);
         if (rescued.length > candidates.length) {
           candidates = rescued;
           decision = await _computeWorker.evaluateMatch(
@@ -4014,11 +3367,7 @@ class ScrapePipeline {
           );
         }
       } catch (error) {
-        developer.log(
-          'TMDB 交叉救回不可用，保留 Bangumi/Fanart 刷新',
-          name: 'konata.scrape_orchestrator',
-          error: error,
-        );
+        developer.log('TMDB 交叉救回不可用，保留 Bangumi/Fanart 刷新', name: 'konata.scrape_orchestrator', error: error);
       }
     }
 
@@ -4026,8 +3375,7 @@ class ScrapePipeline {
     final allowBind =
         best != null &&
         (decision.level == MatchLevel.autoBind ||
-            (existing.bangumiId != null &&
-                decision.level != MatchLevel.unmatched) ||
+            (existing.bangumiId != null && decision.level != MatchLevel.unmatched) ||
             (interactive && decision.level != MatchLevel.unmatched));
     if (allowBind) {
       return _rebindCapturedWork(
@@ -4064,63 +3412,21 @@ class ScrapePipeline {
   ///
   /// 复用完整在线匹配流水线（显式 TMDB 编号直连 + Bangumi/TMDB 联合打分），
   /// 命中高置信度时自动升级为已匹配并清理复核原因；存在候选或仍遇网络异常时如实写回最新状态与原因。
-  Future<RematchWorkResult> rematchReviewWork(
-    String workId, {
-    Work? expectedWork,
-  }) => ScrapeRequestScope.refresh(
-    () => _rematchReviewWork(workId, expectedWork),
-  );
+  Future<RematchWorkResult> rematchReviewWork(String workId, {Work? expectedWork}) =>
+      ScrapeRequestScope.refresh(() => _rematchReviewWork(workId, expectedWork));
 
-  Future<RematchWorkResult> _rematchReviewWork(
-    String workId,
-    Work? expectedWork,
-  ) async {
+  Future<RematchWorkResult> _rematchReviewWork(String workId, Work? expectedWork) async {
     final existing = await _repository.findWorkById(workId);
-    if (expectedWork != null &&
-        (existing == null || !existing.hasSameScrapeState(expectedWork))) {
+    if (expectedWork != null && (existing == null || !existing.hasSameScrapeState(expectedWork))) {
       throw ScrapeWorkConflict(workId);
     }
     await ReleaseGroups.prepare();
     if (existing == null) {
-      return const RematchWorkResult(
-        outcome: RematchWorkOutcome.unmatched,
-        errorMessage: '作品不存在或已被移除',
-      );
+      return const RematchWorkResult(outcome: RematchWorkOutcome.unmatched, errorMessage: '作品不存在或已被移除');
     }
 
     final binding = await ManualWorkBinding.capture(_repository, existing);
-    final episodes = binding.episodes;
-    final mainEpNums =
-        episodes
-            .where(
-              (e) =>
-                  e.category == EpisodeCategory.main &&
-                  e.episodeNumber != null &&
-                  e.episodeNumber! > 0,
-            )
-            .map((e) => e.episodeNumber!)
-            .toSet()
-            .toList()
-          ..sort();
-    final extraQueries = <String>[
-      existing.title.trim(),
-      if (existing.originalTitle != null) existing.originalTitle!.trim(),
-    ].where((s) => s.isNotEmpty).toSet().toList(growable: false);
-
-    var folder =
-        await _selectBindingFolder(binding) ??
-        GroupedWorkFolder(
-          folderRelativePath: existing.title,
-          folderName: existing.title,
-          cleanTitle: existing.title,
-          explicitTmdbId: existing.folderTmdbHint,
-          year: existing.year,
-          seasonHint: existing.matchedSeason,
-          mainEpisodeNumbers: mainEpNums,
-          variants: const [],
-          titleHints: extraQueries,
-          extraSearchQueries: extraQueries,
-        );
+    var (:folder, :mainEpNums, :extraQueries) = await _bindingSearch(binding);
     final explicitId = existing.folderTmdbHint ?? folder.explicitTmdbId;
     if (explicitId != null && folder.explicitTmdbId == null) {
       folder = GroupedWorkFolder(
@@ -4131,9 +3437,7 @@ class ScrapePipeline {
         explicitMediaType: folder.explicitMediaType,
         year: folder.year ?? existing.year,
         seasonHint: folder.seasonHint ?? existing.matchedSeason,
-        mainEpisodeNumbers: folder.mainEpisodeNumbers.isNotEmpty
-            ? folder.mainEpisodeNumbers
-            : mainEpNums,
+        mainEpisodeNumbers: folder.mainEpisodeNumbers.isNotEmpty ? folder.mainEpisodeNumbers : mainEpNums,
         isMovieHint: folder.isMovieHint,
         variants: folder.variants,
         inventory: folder.inventory,
@@ -4142,9 +3446,7 @@ class ScrapePipeline {
         isSplitCluster: folder.isSplitCluster,
         titleHints: folder.titleHints,
         fileHints: folder.fileHints,
-        extraSearchQueries: folder.extraSearchQueries.isNotEmpty
-            ? folder.extraSearchQueries
-            : extraQueries,
+        extraSearchQueries: folder.extraSearchQueries.isNotEmpty ? folder.extraSearchQueries : extraQueries,
         parentTmdbId: folder.parentTmdbId,
         parentTmdbType: folder.parentTmdbType,
         allowParentTmdbCandidate: folder.allowParentTmdbCandidate,
@@ -4155,9 +3457,7 @@ class ScrapePipeline {
     }
 
     // 未找到可信的替换对象时，不能让已有绑定退回未识别或把人工选定的作品移出海报墙。
-    final hasBinding =
-        existing.scrapeStatus == ScrapeStatus.matched ||
-        existing.isManualLocked;
+    final hasBinding = existing.scrapeStatus == ScrapeStatus.matched || existing.isManualLocked;
     RematchWorkResult keepExisting() => RematchWorkResult(
       outcome: RematchWorkOutcome.unmatched,
       work: existing,
@@ -4168,30 +3468,17 @@ class ScrapePipeline {
       if (error is ScrapeWorkConflict) throw error;
       final userMessage = NetworkErrorSanitizer.toUserMessage(error);
       if (hasBinding) {
-        return RematchWorkResult(
-          outcome: RematchWorkOutcome.networkError,
-          work: existing,
-          errorMessage: userMessage,
-        );
+        return RematchWorkResult(outcome: RematchWorkOutcome.networkError, work: existing, errorMessage: userMessage);
       }
       final reason = NetworkErrorSanitizer.isTransientNetworkError(error)
           ? NetworkErrorSanitizer.toUserMessage(
               error,
-              prefix: existing.bangumiId != null
-                  ? 'TMDB 网络异常，已降级使用 Bangumi 元数据入库'
-                  : 'TMDB 网络异常，已使用本地目录降级入库',
+              prefix: existing.bangumiId != null ? 'TMDB 网络异常，已降级使用 Bangumi 元数据入库' : 'TMDB 网络异常，已使用本地目录降级入库',
             )
           : userMessage;
-      final refreshed = existing.copyWith(
-        scrapeStatus: ScrapeStatus.needsReview,
-        reviewReason: reason,
-      );
+      final refreshed = existing.copyWith(scrapeStatus: ScrapeStatus.needsReview, reviewReason: reason);
       await binding.commit(refreshed, clearCandidates: false);
-      return RematchWorkResult(
-        outcome: RematchWorkOutcome.networkError,
-        work: refreshed,
-        errorMessage: userMessage,
-      );
+      return RematchWorkResult(outcome: RematchWorkOutcome.networkError, work: refreshed, errorMessage: userMessage);
     }
 
     Object? tmdbNetworkError;
@@ -4219,10 +3506,7 @@ class ScrapePipeline {
             explicitDetail.mediaType,
             markManualLocked: existing.isManualLocked,
           );
-          return RematchWorkResult(
-            outcome: RematchWorkOutcome.matched,
-            work: bound,
-          );
+          return RematchWorkResult(outcome: RematchWorkOutcome.matched, work: bound);
         } catch (error) {
           return persistNetworkFailure(error);
         }
@@ -4240,10 +3524,7 @@ class ScrapePipeline {
     // 阶段 2：复用统一在线匹配决策器（高优交互通道）执行全量 TMDB + Bangumi 匹配。
     ScrapeMatchResolution resolution;
     try {
-      resolution = await _interactiveMatchResolver.resolve(
-        effectiveFolder,
-        computeWorker: _computeWorker,
-      );
+      resolution = await _interactiveMatchResolver.resolve(effectiveFolder, computeWorker: _computeWorker);
     } catch (error) {
       return persistNetworkFailure(error);
     }
@@ -4263,10 +3544,7 @@ class ScrapePipeline {
           decision.best!.detail.mediaType,
           markManualLocked: existing.isManualLocked,
         );
-        return RematchWorkResult(
-          outcome: RematchWorkOutcome.matched,
-          work: bound,
-        );
+        return RematchWorkResult(outcome: RematchWorkOutcome.matched, work: bound);
       } catch (error) {
         return persistNetworkFailure(error);
       }
@@ -4285,15 +3563,10 @@ class ScrapePipeline {
         bangumiTier: resolution.bangumiTier,
         priority: RequestPriority.interactive,
       );
-      final promoted =
-          bgmWall.canPromote || decision.level == MatchLevel.autoBind;
+      final promoted = bgmWall.canPromote || decision.level == MatchLevel.autoBind;
       if (!promoted && hasBinding) return keepExisting();
-      final bgmStatus = promoted
-          ? ScrapeStatus.matched
-          : ScrapeStatus.needsReview;
-      final bgmReason = promoted
-          ? null
-          : (decision.reviewReason ?? '未能匹配到对应 TMDB 条目，请手动核实');
+      final bgmStatus = promoted ? ScrapeStatus.matched : ScrapeStatus.needsReview;
+      final bgmReason = promoted ? null : (decision.reviewReason ?? '未能匹配到对应 TMDB 条目，请手动核实');
       final builtBgm = ScrapeWorkPersister.buildBangumiOnlyWork(
         id: existing.id,
         folder: effectiveFolder,
@@ -4307,15 +3580,9 @@ class ScrapePipeline {
         logoPath: bgmWall.fanartLogo,
         isManualLocked: existing.isManualLocked,
       );
-      final updated = ScrapeWorkPersister.mergeWorkWithLocks(
-        existing: existing,
-        candidate: builtBgm,
-      );
+      final updated = ScrapeWorkPersister.mergeWorkWithLocks(existing: existing, candidate: builtBgm);
       final bgmEpisodes = promoted
-          ? await _interactiveCandidateFetcher.fetchBangumiEpisodes(
-              fallbackBgmCandidate.subject.id,
-              type: null,
-            )
+          ? await _interactiveCandidateFetcher.fetchBangumiEpisodes(fallbackBgmCandidate.subject.id, type: null)
           : const <BangumiEpisodeEntry>[];
       await _commitBangumiUpdate(
         binding,
@@ -4331,9 +3598,7 @@ class ScrapePipeline {
           bangumiService: _bangumiService,
           tmdbService: _tmdbService,
           tmdbCollectionIdByTmdbId: _tmdbCollectionIdByTmdbId,
-          focusBangumiIds: {
-            if ((updated.bangumiId ?? 0) > 0) updated.bangumiId!,
-          },
+          focusBangumiIds: {if ((updated.bangumiId ?? 0) > 0) updated.bangumiId!},
           focusWorkIds: {updated.id},
           relationCache: _bangumiRelationCache,
         );
@@ -4350,8 +3615,7 @@ class ScrapePipeline {
     }
 
     if (hasBinding) return keepExisting();
-    if (decision.level == MatchLevel.reviewRequired ||
-        decision.topCandidates.isNotEmpty) {
+    if (decision.level == MatchLevel.reviewRequired || decision.topCandidates.isNotEmpty) {
       final updated = existing.copyWith(
         scrapeStatus: ScrapeStatus.needsReview,
         reviewReason: decision.reviewReason ?? '多个候选分数接近，需人工核实',
@@ -4359,10 +3623,8 @@ class ScrapePipeline {
       await binding.commit(
         updated,
         clearCandidates: false,
-        writeEpisodes: (_) => _repository.saveScrapeCandidates(
-          workId,
-          ScrapeWorkPersister.topCandidates(workId, decision.topCandidates),
-        ),
+        writeEpisodes: (_) =>
+            _repository.saveScrapeCandidates(workId, ScrapeWorkPersister.topCandidates(workId, decision.topCandidates)),
       );
       return RematchWorkResult(
         outcome: RematchWorkOutcome.needsReview,
@@ -4376,16 +3638,41 @@ class ScrapePipeline {
       reviewReason: decision.reviewReason ?? '未搜索到匹配词条，请手动检索或指定 TMDB ID',
     );
     await binding.commit(updated);
-    return RematchWorkResult(
-      outcome: RematchWorkOutcome.unmatched,
-      work: updated,
-    );
+    return RematchWorkResult(outcome: RematchWorkOutcome.unmatched, work: updated);
+  }
+
+  // 刷新和手动重试共享同一绑定快照，目录丢失时仍可按原名、年份与正片集号检索。
+  Future<({GroupedWorkFolder folder, List<int> mainEpNums, List<String> extraQueries})> _bindingSearch(
+    ManualWorkBinding binding,
+  ) async {
+    final existing = binding.original;
+    final mainEpNums = <int>{
+      for (final ep in binding.episodes)
+        if (ep.category == EpisodeCategory.main && (ep.episodeNumber ?? 0) > 0) ep.episodeNumber!,
+    }.toList()..sort();
+    final extraQueries = <String>[
+      existing.title.trim(),
+      if (existing.originalTitle != null) existing.originalTitle!.trim(),
+    ].where((s) => s.isNotEmpty).toSet().toList(growable: false);
+    final folder =
+        await _selectBindingFolder(binding) ??
+        GroupedWorkFolder(
+          folderRelativePath: existing.title,
+          folderName: existing.title,
+          cleanTitle: existing.title,
+          explicitTmdbId: existing.folderTmdbHint,
+          year: existing.year,
+          seasonHint: existing.matchedSeason,
+          mainEpisodeNumbers: mainEpNums,
+          variants: const [],
+          titleHints: extraQueries,
+          extraSearchQueries: extraQueries,
+        );
+    return (folder: folder, mainEpNums: mainEpNums, extraQueries: extraQueries);
   }
 
   // 仅用主目录判断作品身份，实际写入时仍按各个来源及目录独立套用分集规则。
-  Future<GroupedWorkFolder?> _selectBindingFolder(
-    ManualWorkBinding binding,
-  ) async {
+  Future<GroupedWorkFolder?> _selectBindingFolder(ManualWorkBinding binding) async {
     final grouped = await binding.groupedFolders(_computeWorker);
     final existing = binding.original;
     if (grouped.isEmpty) return null;
@@ -4402,13 +3689,9 @@ class ScrapePipeline {
       if (g.cleanTitle.trim().toLowerCase() == normTitle) return g;
     }
     var best = grouped.first;
-    var bestVideos = best.variants
-        .where((v) => v.assetKind == AssetKind.video)
-        .length;
+    var bestVideos = best.variants.where((v) => v.assetKind == AssetKind.video).length;
     for (final g in grouped.skip(1)) {
-      final count = g.variants
-          .where((v) => v.assetKind == AssetKind.video)
-          .length;
+      final count = g.variants.where((v) => v.assetKind == AssetKind.video).length;
       if (count > bestVideos) {
         best = g;
         bestVideos = count;
@@ -4427,12 +3710,7 @@ class ScrapePipeline {
     WorkRescrapeProgressListener? onProgress,
   }) async {
     onProgress?.call(
-      WorkRescrapeProgress(
-        workId: existing.id,
-        stageLabel: '正在获取 Bangumi 与艺术图元数据...',
-        stepIndex: 4,
-        totalSteps: 6,
-      ),
+      WorkRescrapeProgress(workId: existing.id, stageLabel: '正在获取 Bangumi 与艺术图元数据...', stepIndex: 4, totalSteps: 6),
     );
     final resolvedTvdbId =
         existing.tvdbId ??
@@ -4442,22 +3720,15 @@ class ScrapePipeline {
           tmdbId: existing.tmdbId,
           mediaType: existing.tmdbMediaType,
         );
-    final effectiveFanartType = existing.tmdbMediaType == TmdbMediaType.movie
-        ? TmdbMediaType.movie
-        : TmdbMediaType.tv;
+    final effectiveFanartType = existing.tmdbMediaType == TmdbMediaType.movie ? TmdbMediaType.movie : TmdbMediaType.tv;
     final hasFanartId = effectiveFanartType == TmdbMediaType.movie
         ? (existing.tmdbId != null && existing.tmdbId! > 0)
         : (resolvedTvdbId != null && resolvedTvdbId > 0);
-    final missingLogo =
-        !existing.logoLocked &&
-        (existing.logoPath == null || existing.logoPath!.trim().isEmpty);
+    final missingLogo = !existing.logoLocked && (existing.logoPath == null || existing.logoPath!.trim().isEmpty);
     final missingBackdrop =
-        !existing.backdropLocked &&
-        (existing.backdropPath == null ||
-            existing.backdropPath!.trim().isEmpty);
+        !existing.backdropLocked && (existing.backdropPath == null || existing.backdropPath!.trim().isEmpty);
     final missingPoster =
-        !existing.posterLocked &&
-        (existing.posterPath == null || existing.posterPath!.trim().isEmpty);
+        !existing.posterLocked && (existing.posterPath == null || existing.posterPath!.trim().isEmpty);
 
     FanartArtworkResult? fanartBundle;
     if (hasFanartId &&
@@ -4468,16 +3739,12 @@ class ScrapePipeline {
         mediaType: effectiveFanartType,
         tmdbId: existing.tmdbId,
         tvdbId: resolvedTvdbId,
-        priority: interactive
-            ? RequestPriority.interactive
-            : RequestPriority.background,
+        priority: interactive ? RequestPriority.interactive : RequestPriority.background,
         forceRefresh: interactive,
       );
     }
 
-    final fanartPoster = fanartBundle?.bestPosterUrlForSeason(
-      existing.matchedSeason,
-    );
+    final fanartPoster = fanartBundle?.bestPosterUrlForSeason(existing.matchedSeason);
     final fanartBackdrop = fanartBundle?.bestBackgroundUrl;
     final rankedFanartLogos = ClearLogoResolver.toRankedFanartLogos(
       fanartBundle?.logos ?? const [],
@@ -4486,14 +3753,10 @@ class ScrapePipeline {
       mediaType: effectiveFanartType,
       matchedSeason: existing.matchedSeason,
     );
-    final fanartLogo = rankedFanartLogos.isEmpty
-        ? fanartBundle?.bestLogoUrl
-        : rankedFanartLogos.first.filePath;
+    final fanartLogo = rankedFanartLogos.isEmpty ? fanartBundle?.bestLogoUrl : rankedFanartLogos.first.filePath;
 
     final nextTitle = (!existing.metadataLocked && bgmSubject != null)
-        ? (bgmSubject.displayTitle.trim().isNotEmpty
-              ? bgmSubject.displayTitle.trim()
-              : existing.title)
+        ? (bgmSubject.displayTitle.trim().isNotEmpty ? bgmSubject.displayTitle.trim() : existing.title)
         : existing.title;
     final nextOverview = (!existing.metadataLocked && bgmSubject != null)
         ? (_nonEmpty(bgmSubject.summary) ?? existing.overview)
@@ -4501,8 +3764,7 @@ class ScrapePipeline {
     final nextYear = (!existing.metadataLocked && bgmSubject != null)
         ? (bgmSubject.year ?? existing.year)
         : existing.year;
-    final nextBgmPoster =
-        _nonEmpty(bgmSubject?.posterUrl) ?? existing.bangumiPosterPath;
+    final nextBgmPoster = _nonEmpty(bgmSubject?.posterUrl) ?? existing.bangumiPosterPath;
     final nextPoster = existing.posterLocked
         ? existing.posterPath
         : ((interactive || missingPoster)
@@ -4510,14 +3772,10 @@ class ScrapePipeline {
               : existing.posterPath);
     final nextBackdrop = existing.backdropLocked
         ? existing.backdropPath
-        : ((interactive || missingBackdrop)
-              ? (fanartBackdrop ?? existing.backdropPath)
-              : existing.backdropPath);
+        : ((interactive || missingBackdrop) ? (fanartBackdrop ?? existing.backdropPath) : existing.backdropPath);
     final nextLogo = existing.logoLocked
         ? existing.logoPath
-        : ((interactive || missingLogo)
-              ? (fanartLogo ?? existing.logoPath)
-              : existing.logoPath);
+        : ((interactive || missingLogo) ? (fanartLogo ?? existing.logoPath) : existing.logoPath);
     final nextScore = bgmSubject?.score ?? existing.bangumiScore;
     final nextStatus =
         (existing.scrapeStatus != ScrapeStatus.matched &&
@@ -4565,16 +3823,9 @@ class ScrapePipeline {
         diagnosticLog: _diagnosticLog,
       );
     } else {
-      final bgmEpisodes =
-          interactive &&
-              updated.bangumiId != null &&
-              folder != null &&
-              folder.variants.isNotEmpty
+      final bgmEpisodes = interactive && updated.bangumiId != null && folder != null && folder.variants.isNotEmpty
           ? await (preparedEpisodes ??
-                _interactiveCandidateFetcher.fetchBangumiEpisodes(
-                  updated.bangumiId!,
-                  type: null,
-                ))
+                _interactiveCandidateFetcher.fetchBangumiEpisodes(updated.bangumiId!, type: null))
           : const <BangumiEpisodeEntry>[];
       await _commitBangumiUpdate(
         binding,
@@ -4604,10 +3855,7 @@ class ScrapePipeline {
     final captured = {for (final v in current) v.id: v};
     final transfer = ScrapeTransfer();
     for (final folder in folders) {
-      final plan =
-          detail != null &&
-              detail.mediaType == TmdbMediaType.tv &&
-              detail.seasons.isNotEmpty
+      final plan = detail != null && detail.mediaType == TmdbMediaType.tv && detail.seasons.isNotEmpty
           ? EpisodeRemapper.buildPlan(
               folder: folder,
               tmdbSeasons: detail.seasons,
@@ -4657,18 +3905,13 @@ class ScrapePipeline {
     List<ScoredTmdbCandidate>? candidates,
   }) async {
     final stale = <String>[];
-    final folders = folder == null
-        ? const <GroupedWorkFolder>[]
-        : await binding.groupedFolders(_computeWorker);
+    final folders = folder == null ? const <GroupedWorkFolder>[] : await binding.groupedFolders(_computeWorker);
     await binding.commitMappingUpdate(
       updated,
       clearCandidates: clearCandidates,
       prepare: (edit, current) async {
         if (candidates != null) {
-          edit.candidates = ScrapeWorkPersister.topCandidates(
-            updated.id,
-            candidates,
-          );
+          edit.candidates = ScrapeWorkPersister.topCandidates(updated.id, candidates);
         }
         if (folders.isNotEmpty) {
           await _syncBoundFolders(
@@ -4808,10 +4051,7 @@ class _ScanBatchContext {
 
   Set<String>? conflictingSplitWorkIdsFor(GroupedWorkFolder folder) {
     if (!folder.isSplitCluster) return null;
-    final normRoot = (folder.physicalRootFolder ?? '')
-        .trim()
-        .replaceAll('\\', '/')
-        .replaceAll(RegExp(r'^/+|/+$'), '');
+    final normRoot = (folder.physicalRootFolder ?? '').trim().replaceAll('\\', '/').replaceAll(RegExp(r'^/+|/+$'), '');
     if (normRoot.isEmpty) return null;
     return conflictingSplitWorkIdsByRoot[normRoot];
   }

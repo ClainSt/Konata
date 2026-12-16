@@ -118,8 +118,7 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
   @override
   void didUpdateWidget(covariant CdDrawerCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_coverIdentity(oldWidget) != _coverIdentity(widget) ||
-        oldWidget.coverLoader != widget.coverLoader) {
+    if (_coverIdentity(oldWidget) != _coverIdentity(widget) || oldWidget.coverLoader != widget.coverLoader) {
       _loadEpoch++;
       _cover = null;
       _loadLocalCoverIfSafe();
@@ -155,9 +154,7 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
       if (!MediaSourceLocation.usesDirectPath(source.kind, source.location)) {
         return null;
       }
-      final absPath = LocalSourceGateway(
-        rootPath: source.location,
-      ).resolveAbsolutePath(variant.relativePath);
+      final absPath = LocalSourceGateway(rootPath: source.location).resolveAbsolutePath(variant.relativePath);
       final audioFile = File(absPath);
       final raf = await audioFile.open();
       try {
@@ -183,9 +180,7 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
 
         final header = await raf.read(1536 * 1024);
         if (header.isEmpty) return null;
-        final bytes = AudioAssetExtractor.extractEmbeddedCoverFromHeaderBytes(
-          header,
-        );
+        final bytes = AudioAssetExtractor.extractEmbeddedCoverFromHeaderBytes(header);
         return bytes == null || bytes.isEmpty ? null : MemoryImage(bytes);
       } finally {
         await raf.close();
@@ -201,12 +196,8 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
     final v = widget.variant;
     final ext = MediaDisplayFormatter.fileExtensionUpper(v.fileName);
     final subLine = MediaDisplayFormatter.formatBytes(v.fileSize);
-    final shared =
-        widget.showSeriesSharedBadge &&
-        v.assetScope == SupplementaryAssetScope.seriesShared;
-    final displayTitle =
-        (widget.displayTitleOverride != null &&
-            widget.displayTitleOverride!.trim().isNotEmpty)
+    final shared = widget.showSeriesSharedBadge && v.assetScope == SupplementaryAssetScope.seriesShared;
+    final displayTitle = (widget.displayTitleOverride != null && widget.displayTitleOverride!.trim().isNotEmpty)
         ? widget.displayTitleOverride!.trim()
         : _stripAssetExtension(v.fileName);
     final borderColor = _hovered
@@ -228,10 +219,7 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 AnimatedContainer(
-                  duration: KonataTheme.motionDuration(
-                    context,
-                    KonataTheme.motionFast,
-                  ),
+                  duration: KonataTheme.motionDuration(context, KonataTheme.motionFast),
                   curve: Curves.easeOutCubic,
                   decoration: BoxDecoration(
                     borderRadius: KonataTheme.borderRadiusCard,
@@ -255,13 +243,8 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
                             Image(
                               image: ResizeImage.resizeIfNeeded(
                                 ((widget.resolvedMaxTextWidth ??
-                                            (widget.cardWidth.isFinite
-                                                ? widget.cardWidth
-                                                : 176.0)) *
-                                        (MediaQuery.maybeDevicePixelRatioOf(
-                                              context,
-                                            ) ??
-                                            2.0))
+                                            (widget.cardWidth.isFinite ? widget.cardWidth : 176.0)) *
+                                        (MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0))
                                     .round()
                                     .clamp(160, 420),
                                 null,
@@ -270,26 +253,19 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
                               fit: BoxFit.cover,
                               filterQuality: FilterQuality.medium,
                               gaplessPlayback: true,
-                              errorBuilder: (_, _, _) =>
-                                  _buildOpticalDiscFallback(),
+                              errorBuilder: (_, _, _) => _buildOpticalDiscFallback(),
                             )
                           else
                             _buildOpticalDiscFallback(),
                           if (!KonataAdaptiveTokens.isAndroid && _hovered)
-                            const IgnorePointer(
-                              child: ColoredBox(
-                                color: KonataTheme.scrimBlackLight,
-                              ),
-                            ),
+                            const IgnorePointer(child: ColoredBox(color: KonataTheme.scrimBlackLight)),
                           if (shared || ext.isNotEmpty)
                             Positioned(
                               top: 6,
                               left: 6,
                               right: 6,
                               child: Wrap(
-                                alignment: shared
-                                    ? WrapAlignment.spaceBetween
-                                    : WrapAlignment.end,
+                                alignment: shared ? WrapAlignment.spaceBetween : WrapAlignment.end,
                                 spacing: 4,
                                 runSpacing: 4,
                                 children: [
@@ -306,17 +282,10 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   color: KonataTheme.scrimBlackDense,
-                                  border: Border.all(
-                                    color: KonataTheme.overlayWhiteBorderStrong,
-                                    width: 1,
-                                  ),
+                                  border: Border.all(color: KonataTheme.overlayWhiteBorderStrong, width: 1),
                                 ),
                                 alignment: Alignment.center,
-                                child: const Icon(
-                                  Icons.play_arrow_rounded,
-                                  size: 20,
-                                  color: KonataTheme.pureWhite,
-                                ),
+                                child: const Icon(Icons.play_arrow_rounded, size: 20, color: KonataTheme.pureWhite),
                               ),
                             ),
                         ],
@@ -334,9 +303,7 @@ class _CdDrawerCardState extends State<CdDrawerCard> {
                   style: KonataTheme.detailTextStyle(
                     palette: palette,
                     color: (widget.onDarkBackdrop || palette.isDark)
-                        ? (_hovered
-                              ? KonataTheme.pureWhite
-                              : KonataTheme.overlayWhiteTextStrong)
+                        ? (_hovered ? KonataTheme.pureWhite : KonataTheme.overlayWhiteTextStrong)
                         : palette.textPrimary,
                     fontSize: KonataTheme.fontSizeBodyXs,
                     fontWeight: FontWeight.w600,
@@ -407,19 +374,12 @@ class _MiniTag extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2),
       decoration: BoxDecoration(
         color: KonataPlaybackTokens.glassSurface(p),
-        border: Border.all(
-          color: KonataPlaybackTokens.glassBorder(p),
-          width: 0.8,
-        ),
+        border: Border.all(color: KonataPlaybackTokens.glassBorder(p), width: 0.8),
         borderRadius: KonataTheme.borderRadiusChip,
       ),
       child: KonataCapsuleText(
         label,
-        style: TextStyle(
-          color: p.textPrimary,
-          fontSize: KonataTheme.fontSizeBadge,
-          fontWeight: FontWeight.w600,
-        ),
+        style: TextStyle(color: p.textPrimary, fontSize: KonataTheme.fontSizeBadge, fontWeight: FontWeight.w600),
       ),
     );
   }

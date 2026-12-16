@@ -24,19 +24,14 @@ final class WebDavSyncException implements Exception {
   final int? statusCode;
 
   @override
-  String toString() => statusCode == null
-      ? 'WebDavSyncException: $message'
-      : 'WebDavSyncException($statusCode): $message';
+  String toString() =>
+      statusCode == null ? 'WebDavSyncException: $message' : 'WebDavSyncException($statusCode): $message';
 }
 
 /// 清单及其 HTTP 写入前置条件；不存在时只能使用 If-None-Match 创建。
 final class WebDavManifestSnapshot {
   /// 保留读取时的强 ETag，避免覆盖其他设备随后发布的清单。
-  const WebDavManifestSnapshot(
-    this.manifest, {
-    required this.exists,
-    this.etag,
-  });
+  const WebDavManifestSnapshot(this.manifest, {required this.exists, this.etag});
 
   /// 当前清单内容。
   final WebDavSyncManifest manifest;
@@ -56,9 +51,7 @@ final class WebDavManifestSnapshot {
 
 /// 条件覆盖只接受强实体标记，连接探测与正式清单共用此规则。
 String _requireStrongEtag(String? tag) {
-  if (tag == null ||
-      RegExp(r'^"[\x21\x23-\x7E\x80-\xFF]*"$').firstMatch(tag)?.end !=
-          tag.length) {
+  if (tag == null || RegExp(r'^"[\x21\x23-\x7E\x80-\xFF]*"$').firstMatch(tag)?.end != tag.length) {
     throw const WebDavSyncException('服务器未提供强 ETag，无法安全更新同步清单');
   }
   return tag;
@@ -109,11 +102,7 @@ final class WebDavSyncTransport {
   final Duration _requestTimeout;
 
   /// 新分片采用内容版本路径；已发布的旧分片不能被新数据覆盖。
-  static String buildShardRelativePath({
-    required String sliceId,
-    required String deviceId,
-    required String sha256,
-  }) {
+  static String buildShardRelativePath({required String sliceId, required String deviceId, required String sha256}) {
     final safeSlice = _sanitizePathSegment(sliceId);
     final safeDevice = _sanitizePathSegment(deviceId);
     if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(sha256)) {
@@ -126,15 +115,9 @@ final class WebDavSyncTransport {
   static Uri resolveRelativeUri(WebDavSyncConfig config, String relativePath) {
     final baseUri = _requireBaseUri(config);
     final remoteSegments = _requireRemoteSegments(config);
-    final relSegments = _validatedPathSegments(
-      SyncSanitizer.normalizeRelativePath(relativePath),
-    );
+    final relSegments = _validatedPathSegments(SyncSanitizer.normalizeRelativePath(relativePath));
 
-    final segments = <String>[
-      ...baseUri.pathSegments.where((s) => s.isNotEmpty),
-      ...remoteSegments,
-      ...relSegments,
-    ];
+    final segments = <String>[...baseUri.pathSegments.where((s) => s.isNotEmpty), ...remoteSegments, ...relSegments];
     return baseUri.replace(pathSegments: segments, queryParameters: null);
   }
 
@@ -154,10 +137,7 @@ final class WebDavSyncTransport {
     expected.requireWritable();
     if (parallel) {
       // 两个目录各用独立随机文件。即使一方失败，也等待另一方完成清理。
-      await Future.wait([
-        _verifyWriteAccess(config, isShard: false),
-        _verifyWriteAccess(config, isShard: true),
-      ]);
+      await Future.wait([_verifyWriteAccess(config, isShard: false), _verifyWriteAccess(config, isShard: true)]);
       return;
     }
     await _verifyWriteAccess(config, isShard: false);
@@ -165,10 +145,7 @@ final class WebDavSyncTransport {
   }
 
   /// 按实际清单和分片的目录及内容类型探测写入能力，不触碰正式数据。
-  Future<void> _verifyWriteAccess(
-    WebDavSyncConfig config, {
-    required bool isShard,
-  }) async {
+  Future<void> _verifyWriteAccess(WebDavSyncConfig config, {required bool isShard}) async {
     final random = Random.secure();
     final token = List.generate(
       16,
@@ -176,30 +153,21 @@ final class WebDavSyncTransport {
     ).map((value) => value.toRadixString(16).padLeft(2, '0')).join();
     final uri = resolveRelativeUri(
       config,
-      isShard
-          ? '$slicesDirectoryName/konata-probe-$token.json.gz'
-          : 'konata-probe-$token.json',
+      isShard ? '$slicesDirectoryName/konata-probe-$token.json.gz' : 'konata-probe-$token.json',
     );
     List<int> revision(int value) {
-      final bytes = utf8.encode(
-        jsonEncode({'probe': token, 'revision': value}),
-      );
+      final bytes = utf8.encode(jsonEncode({'probe': token, 'revision': value}));
       return isShard ? gzip.encode(bytes) : bytes;
     }
 
     final bytes = revision(1);
     final updatedBytes = revision(2);
-    final contentType = isShard
-        ? 'application/gzip'
-        : 'application/json; charset=utf-8';
+    final contentType = isShard ? 'application/gzip' : 'application/json; charset=utf-8';
     Future<http.Response> create(List<int> body) => _sendWithAuth(
       config: config,
       method: 'PUT',
       uri: uri,
-      headers: {
-        HttpHeaders.contentTypeHeader: contentType,
-        'If-None-Match': '*',
-      },
+      headers: {HttpHeaders.contentTypeHeader: contentType, 'If-None-Match': '*'},
       body: body,
     );
     try {
@@ -223,27 +191,20 @@ final class WebDavSyncTransport {
     try {
       // 重复创建必须拒绝，并实际保留原字节；分片允许拒绝重复创建的 405。
       final duplicate = await create(updatedBytes);
-      if (duplicate.statusCode != 412 &&
-          !(isShard && duplicate.statusCode == 405)) {
+      if (duplicate.statusCode != 412 && !(isShard && duplicate.statusCode == 405)) {
         throw WebDavSyncException(
           '服务器未正确拒绝重复条件创建，无法保证多设备同步安全（HTTP ${duplicate.statusCode}）',
           statusCode: duplicate.statusCode,
         );
       }
-      final downloaded = await _sendWithAuth(
-        config: config,
-        method: 'GET',
-        uri: uri,
-      );
+      final downloaded = await _sendWithAuth(config: config, method: 'GET', uri: uri);
       if (downloaded.statusCode != 200) {
         throw _buildHttpException('无法读取同步测试文件', downloaded.statusCode);
       }
       _verifyProbeBody(downloaded, bytes);
       if (isShard) return;
 
-      final etag = _requireStrongEtag(
-        _readCaseInsensitiveHeader(downloaded.headers, 'etag'),
-      );
+      final etag = _requireStrongEtag(_readCaseInsensitiveHeader(downloaded.headers, 'etag'));
       Future<http.Response> putRevision(List<int> body) => _sendWithAuth(
         config: config,
         method: 'PUT',
@@ -262,11 +223,7 @@ final class WebDavSyncTransport {
           statusCode: stale.statusCode,
         );
       }
-      final verified = await _sendWithAuth(
-        config: config,
-        method: 'GET',
-        uri: uri,
-      );
+      final verified = await _sendWithAuth(config: config, method: 'GET', uri: uri);
       if (verified.statusCode != 200) {
         throw _buildHttpException('无法读取更新后的同步测试文件', verified.statusCode);
       }
@@ -286,59 +243,31 @@ final class WebDavSyncTransport {
   }
 
   /// 首次写入结果不明时，仅在原字节及强标记均核实后删除。
-  Future<void> _recoverUncertainProbeCreate(
-    WebDavSyncConfig config,
-    Uri uri,
-    List<int> expected,
-  ) async {
-    final readback = await _sendWithAuth(
-      config: config,
-      method: 'GET',
-      uri: uri,
-    );
+  Future<void> _recoverUncertainProbeCreate(WebDavSyncConfig config, Uri uri, List<int> expected) async {
+    final readback = await _sendWithAuth(config: config, method: 'GET', uri: uri);
     if (readback.statusCode == 404) return;
     if (readback.statusCode != 200) {
       throw _buildHttpException('无法确认同步测试文件归属', readback.statusCode);
     }
     _verifyProbeBody(readback, expected);
-    final etag = _requireStrongEtag(
-      _readCaseInsensitiveHeader(readback.headers, 'etag'),
-    );
+    final etag = _requireStrongEtag(_readCaseInsensitiveHeader(readback.headers, 'etag'));
     await _deleteProbe(config, uri, etag: etag);
   }
 
-  Future<void> _deleteProbe(
-    WebDavSyncConfig config,
-    Uri uri, {
-    String? etag,
-  }) async {
-    final deleted = await _sendWithAuth(
-      config: config,
-      method: 'DELETE',
-      uri: uri,
-      headers: {'If-Match': ?etag},
-    );
-    if ((deleted.statusCode < 200 || deleted.statusCode >= 300) &&
-        deleted.statusCode != 404) {
+  Future<void> _deleteProbe(WebDavSyncConfig config, Uri uri, {String? etag}) async {
+    final deleted = await _sendWithAuth(config: config, method: 'DELETE', uri: uri, headers: {'If-Match': ?etag});
+    if ((deleted.statusCode < 200 || deleted.statusCode >= 300) && deleted.statusCode != 404) {
       throw _buildHttpException('无法清理独立的同步测试文件', deleted.statusCode);
     }
   }
 
-  static WebDavSyncException _probeCleanupFailure(
-    WebDavSyncException primary,
-    WebDavSyncException cleanup,
-  ) => WebDavSyncException(
-    '${primary.message}；清理测试文件也失败：${cleanup.message}',
-    statusCode: primary.statusCode,
-  );
+  static WebDavSyncException _probeCleanupFailure(WebDavSyncException primary, WebDavSyncException cleanup) =>
+      WebDavSyncException('${primary.message}；清理测试文件也失败：${cleanup.message}', statusCode: primary.statusCode);
 
   static void _verifyProbeBody(http.Response response, List<int> expected) {
     final actual = response.bodyBytes;
     if (actual.length != expected.length ||
-        !List.generate(
-          expected.length,
-          (i) => i,
-        ).every((i) => actual[i] == expected[i])) {
+        !List.generate(expected.length, (i) => i).every((i) => actual[i] == expected[i])) {
       throw const WebDavSyncException('同步测试文件内容与上传内容不一致');
     }
   }
@@ -346,29 +275,15 @@ final class WebDavSyncTransport {
   /// 逐级 `MKCOL` 创建同步根目录及 `slices/` 子目录（幂等容忍已存在）。
   Future<void> ensureSyncDirectories(WebDavSyncConfig config) async {
     final baseUri = _requireBaseUri(config);
-    final baseSegments = baseUri.pathSegments
-        .where((s) => s.isNotEmpty)
-        .toList();
-    final syncSegments = <String>[
-      ..._requireRemoteSegments(config),
-      slicesDirectoryName,
-    ];
+    final baseSegments = baseUri.pathSegments.where((s) => s.isNotEmpty).toList();
+    final syncSegments = <String>[..._requireRemoteSegments(config), slicesDirectoryName];
 
     final current = List<String>.of(baseSegments);
     for (final segment in syncSegments) {
       current.add(segment);
-      final dirUri = baseUri.replace(
-        pathSegments: <String>[...current, ''],
-        queryParameters: null,
-      );
-      final res = await _sendWithAuth(
-        config: config,
-        method: 'MKCOL',
-        uri: dirUri,
-      );
-      if (res.statusCode == 200 ||
-          res.statusCode == 201 ||
-          res.statusCode == 204) {
+      final dirUri = baseUri.replace(pathSegments: <String>[...current, ''], queryParameters: null);
+      final res = await _sendWithAuth(config: config, method: 'MKCOL', uri: dirUri);
+      if (res.statusCode == 200 || res.statusCode == 201 || res.statusCode == 204) {
         continue;
       }
       // 405 可表示目录已存在，也可能是服务端禁止写入；必须确认目标确实可访问。
@@ -382,15 +297,9 @@ final class WebDavSyncTransport {
         if (probe.statusCode == 207) continue;
       }
       if (res.statusCode == 401 || res.statusCode == 403) {
-        throw WebDavSyncException(
-          'WebDAV 鉴权失败（HTTP ${res.statusCode}），请检查账号或应用密码',
-          statusCode: res.statusCode,
-        );
+        throw WebDavSyncException('WebDAV 鉴权失败（HTTP ${res.statusCode}），请检查账号或应用密码', statusCode: res.statusCode);
       }
-      throw WebDavSyncException(
-        '无法在 WebDAV 上准备同步目录（HTTP ${res.statusCode}）',
-        statusCode: res.statusCode,
-      );
+      throw WebDavSyncException('无法在 WebDAV 上准备同步目录（HTTP ${res.statusCode}）', statusCode: res.statusCode);
     }
   }
 
@@ -444,10 +353,7 @@ final class WebDavSyncTransport {
       uri: uri,
       headers: <String, String>{
         HttpHeaders.contentTypeHeader: 'application/json; charset=utf-8',
-        if (expected.exists)
-          'If-Match': expected.etag!
-        else
-          'If-None-Match': '*',
+        if (expected.exists) 'If-Match': expected.etag! else 'If-None-Match': '*',
       },
       body: body,
     );
@@ -457,27 +363,19 @@ final class WebDavSyncTransport {
   }
 
   /// 下载并解压校验单个远端切片分片（`.json.gz`）。
-  Future<DownloadedSliceShard> downloadSliceShard(
-    WebDavSyncConfig config,
-    WebDavSliceWatermark watermark,
-  ) async {
+  Future<DownloadedSliceShard> downloadSliceShard(WebDavSyncConfig config, WebDavSliceWatermark watermark) async {
     _validateShardPath(watermark);
     final uri = resolveRelativeUri(config, watermark.shardPath);
     final res = await _sendWithAuth(config: config, method: 'GET', uri: uri);
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw _buildHttpException(
-        '下载同步切片 `${watermark.sliceId}` 失败',
-        res.statusCode,
-      );
+      throw _buildHttpException('下载同步切片 `${watermark.sliceId}` 失败', res.statusCode);
     }
     if (res.bodyBytes.isEmpty) {
       throw WebDavSyncException('远端切片 `${watermark.sliceId}` 内容为空');
     }
 
     final List<int> jsonBytes;
-    if (res.bodyBytes.length >= 2 &&
-        res.bodyBytes[0] == 0x1f &&
-        res.bodyBytes[1] == 0x8b) {
+    if (res.bodyBytes.length >= 2 && res.bodyBytes[0] == 0x1f && res.bodyBytes[1] == 0x8b) {
       try {
         final output = _BoundedShardSink();
         final decoder = gzip.decoder.startChunkedConversion(output);
@@ -518,14 +416,8 @@ final class WebDavSyncTransport {
     }
     final sliceId = watermark.sliceId;
     final schemaVersion = watermark.schemaVersion;
-    final data = Map<String, Object?>.unmodifiable(
-      SyncSanitizer.coerceStringKeyMap(rawData),
-    );
-    final actualSha = SyncSanitizer.computeSliceDataSha256(
-      sliceId: sliceId,
-      schemaVersion: schemaVersion,
-      data: data,
-    );
+    final data = Map<String, Object?>.unmodifiable(SyncSanitizer.coerceStringKeyMap(rawData));
+    final actualSha = SyncSanitizer.computeSliceDataSha256(sliceId: sliceId, schemaVersion: schemaVersion, data: data);
     if (watermark.sha256.isNotEmpty && actualSha != watermark.sha256) {
       throw WebDavSyncException('远端切片 `$sliceId` SHA-256 校验失败，已终止合并');
     }
@@ -533,8 +425,7 @@ final class WebDavSyncTransport {
     final payload = SyncSlicePayload(
       sliceId: sliceId,
       schemaVersion: schemaVersion,
-      exportedAtMs:
-          (root['exportedAtMs'] as num?)?.toInt() ?? watermark.updatedAtMs,
+      exportedAtMs: (root['exportedAtMs'] as num?)?.toInt() ?? watermark.updatedAtMs,
       sourceDeviceId: (root['sourceDeviceId'] ?? watermark.deviceId).toString(),
       data: data,
     );
@@ -549,10 +440,7 @@ final class WebDavSyncTransport {
   }) async {
     _validateShardPath(watermark);
     final uri = resolveRelativeUri(config, watermark.shardPath);
-    final envelope = <String, Object?>{
-      ...payload.toJson(),
-      'sha256': watermark.sha256,
-    };
+    final envelope = <String, Object?>{...payload.toJson(), 'sha256': watermark.sha256};
     final gzBytes = encodeSyncJson(
       envelope,
       compress: true,
@@ -565,10 +453,7 @@ final class WebDavSyncTransport {
       config: config,
       method: 'PUT',
       uri: uri,
-      headers: const <String, String>{
-        HttpHeaders.contentTypeHeader: 'application/gzip',
-        'If-None-Match': '*',
-      },
+      headers: const <String, String>{HttpHeaders.contentTypeHeader: 'application/gzip', 'If-None-Match': '*'},
       body: gzBytes,
     );
     if (res.statusCode == 412 || res.statusCode == 405) {
@@ -603,20 +488,12 @@ final class WebDavSyncTransport {
     final ownsClient = _clientFactory != null;
     final client = ownsClient
         ? _clientFactory(config)
-        : pool.acquireClient(
-            rootUri: rootUri,
-            username: username,
-            password: password,
-          );
+        : pool.acquireClient(rootUri: rootUri, username: username, password: password);
 
     try {
       String? authHeader;
       if (username.isNotEmpty || password.isNotEmpty) {
-        final cachedDigest = pool.readDigestChallenge(
-          rootUri: rootUri,
-          username: username,
-          password: password,
-        );
+        final cachedDigest = pool.readDigestChallenge(rootUri: rootUri, username: username, password: password);
         if (cachedDigest != null) {
           authHeader = WebDavDigestAuth.buildAuthorizationHeader(
             wwwAuthenticateHeader: cachedDigest,
@@ -638,19 +515,10 @@ final class WebDavSyncTransport {
         body: body,
       );
 
-      if (response.statusCode == 401 &&
-          (username.isNotEmpty || password.isNotEmpty)) {
-        final challenge = _readCaseInsensitiveHeader(
-          response.headers,
-          'www-authenticate',
-        );
+      if (response.statusCode == 401 && (username.isNotEmpty || password.isNotEmpty)) {
+        final challenge = _readCaseInsensitiveHeader(response.headers, 'www-authenticate');
         if (challenge != null && challenge.toLowerCase().contains('digest')) {
-          pool.rememberDigestChallenge(
-            rootUri: rootUri,
-            username: username,
-            password: password,
-            challenge: challenge,
-          );
+          pool.rememberDigestChallenge(rootUri: rootUri, username: username, password: password, challenge: challenge);
           final digestHeader = WebDavDigestAuth.buildAuthorizationHeader(
             wwwAuthenticateHeader: challenge,
             method: method,
@@ -675,9 +543,7 @@ final class WebDavSyncTransport {
     } on WebDavSyncException {
       rethrow;
     } catch (error) {
-      throw WebDavSyncException(
-        NetworkErrorSanitizer.toUserMessage(error, prefix: 'WebDAV 请求失败'),
-      );
+      throw WebDavSyncException(NetworkErrorSanitizer.toUserMessage(error, prefix: 'WebDAV 请求失败'));
     } finally {
       if (ownsClient) {
         client.close();
@@ -697,8 +563,7 @@ final class WebDavSyncTransport {
     for (var hop = 0; hop <= WebDavGatewayConfig.maxRedirects; hop++) {
       final req = http.Request(method, currentUri)
         ..followRedirects = false
-        ..headers[HttpHeaders.userAgentHeader] =
-            WebDavGatewayConfig.defaultUserAgent;
+        ..headers[HttpHeaders.userAgentHeader] = WebDavGatewayConfig.defaultUserAgent;
       req.headers.addAll(headers);
       if (authHeader != null && authHeader.isNotEmpty) {
         req.headers[HttpHeaders.authorizationHeader] = authHeader;
@@ -715,13 +580,8 @@ final class WebDavSyncTransport {
         isShard ? '同步分片超过 32 MiB 安全上限' : '同步响应超过 4 MiB 安全上限',
       );
       if (_isRedirect(response.statusCode)) {
-        final location = _readCaseInsensitiveHeader(
-          response.headers,
-          'location',
-        );
-        if (location != null &&
-            location.trim().isNotEmpty &&
-            hop < WebDavGatewayConfig.maxRedirects) {
+        final location = _readCaseInsensitiveHeader(response.headers, 'location');
+        if (location != null && location.trim().isNotEmpty && hop < WebDavGatewayConfig.maxRedirects) {
           final nextUri = currentUri.resolve(location.trim());
           if (nextUri.scheme != uri.scheme ||
               nextUri.host != uri.host ||
@@ -743,11 +603,7 @@ final class WebDavSyncTransport {
   }
 
   /// 限制声明长度、实际累计长度和整个正文接收时间。
-  Future<http.Response> _readBoundedResponse(
-    http.StreamedResponse streamed,
-    int limit,
-    String message,
-  ) async {
+  Future<http.Response> _readBoundedResponse(http.StreamedResponse streamed, int limit, String message) async {
     if ((streamed.contentLength ?? 0) > limit) {
       await streamed.stream.listen((_) {}).cancel();
       throw WebDavSyncException(message);
@@ -764,10 +620,7 @@ final class WebDavSyncTransport {
       unawaited(subscription.cancel().catchError((Object _) {}));
     }
 
-    final timer = Timer(
-      _requestTimeout,
-      () => reject(const WebDavSyncException('WebDAV 响应读取超时')),
-    );
+    final timer = Timer(_requestTimeout, () => reject(const WebDavSyncException('WebDAV 响应读取超时')));
     try {
       subscription = streamed.stream.listen(
         (chunk) {
@@ -832,16 +685,9 @@ final class WebDavSyncTransport {
   }
 
   static bool _isRedirect(int statusCode) =>
-      statusCode == 301 ||
-      statusCode == 302 ||
-      statusCode == 303 ||
-      statusCode == 307 ||
-      statusCode == 308;
+      statusCode == 301 || statusCode == 302 || statusCode == 303 || statusCode == 307 || statusCode == 308;
 
-  static String? _readCaseInsensitiveHeader(
-    Map<String, String> headers,
-    String targetName,
-  ) {
+  static String? _readCaseInsensitiveHeader(Map<String, String> headers, String targetName) {
     final lower = targetName.toLowerCase();
     for (final entry in headers.entries) {
       if (entry.key.toLowerCase() == lower) {
@@ -853,22 +699,13 @@ final class WebDavSyncTransport {
 
   static WebDavSyncException _buildHttpException(String prefix, int status) {
     if (status == 401 || status == 403) {
-      return WebDavSyncException(
-        '$prefix（HTTP $status：账号或应用密码认证失败）',
-        statusCode: status,
-      );
+      return WebDavSyncException('$prefix（HTTP $status：账号或应用密码认证失败）', statusCode: status);
     }
     if (status == 405) {
-      return WebDavSyncException(
-        '$prefix：服务器不允许此操作，请检查 WebDAV 地址及同步目录写入权限（HTTP 405）',
-        statusCode: status,
-      );
+      return WebDavSyncException('$prefix：服务器不允许此操作，请检查 WebDAV 地址及同步目录写入权限（HTTP 405）', statusCode: status);
     }
     if (status == 501) {
-      return WebDavSyncException(
-        '$prefix：WebDAV 服务未实现该操作，请检查同步目录是否支持条件覆盖写入（HTTP 501）',
-        statusCode: status,
-      );
+      return WebDavSyncException('$prefix：WebDAV 服务未实现该操作，请检查同步目录是否支持条件覆盖写入（HTTP 501）', statusCode: status);
     }
     return WebDavSyncException('$prefix（HTTP $status）', statusCode: status);
   }
@@ -899,8 +736,7 @@ final class _BoundedShardSink implements Sink<List<int>> {
 
   @override
   void add(List<int> chunk) {
-    if (chunk.length >
-        WebDavSyncTransport.maxDecodedShardBytes - _bytes.length) {
+    if (chunk.length > WebDavSyncTransport.maxDecodedShardBytes - _bytes.length) {
       throw const WebDavSyncException('同步分片解压后超过 128 MiB 安全上限');
     }
     _bytes.add(chunk);

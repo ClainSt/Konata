@@ -34,8 +34,7 @@ class KonataAdaptiveShell extends StatefulWidget {
     this.onSearchChanged,
     this.searchPageIndex = 0,
     this.navigationHidden = false,
-    this.navigationRefractionEnabled =
-        KonataNavigationRefractionScope.prototypeEnabled,
+    this.navigationRefractionEnabled = KonataNavigationRefractionScope.prototypeEnabled,
     this.desktopAmbientBackdropEnabled = false,
     this.miniKind = FloatingMiniPlayerKind.none,
     this.normalizedMiniAnchor,
@@ -116,8 +115,7 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
 
   void _activateSearch() {
     if (widget.onSearchChanged == null) return;
-    if (widget.selectedIndex != widget.searchPageIndex &&
-        widget.searchPageIndex < widget.navItems.length) {
+    if (widget.selectedIndex != widget.searchPageIndex && widget.searchPageIndex < widget.navItems.length) {
       widget.onSelectedIndexChanged(widget.searchPageIndex);
     }
     setState(() => _searchExpanded = true);
@@ -136,8 +134,7 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
   @override
   Widget build(BuildContext context) {
     final shortcuts = <ShortcutActivator, VoidCallback>{
-      const SingleActivator(LogicalKeyboardKey.keyK, control: true):
-          _activateSearch,
+      const SingleActivator(LogicalKeyboardKey.keyK, control: true): _activateSearch,
     };
 
     if (KonataAdaptiveTokens.isAndroid) {
@@ -152,15 +149,11 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
         visualState: widget.visualState,
         edgeSide: widget.edgeSide,
       );
-      final canvasColor = context.palette.isDark
-          ? KonataTheme.cinemaObsidian
-          : KonataTheme.themePreviewLightCanvas;
+      final canvasColor = context.palette.isDark ? KonataTheme.cinemaObsidian : KonataTheme.themePreviewLightCanvas;
       final continuousNavigation = !widget.navigationHidden;
       final navigationInset = MediaQuery.paddingOf(context).bottom;
       final navigationOptics =
-          widget.navigationRefractionEnabled &&
-          !widget.navigationHidden &&
-          widget.navItems.isNotEmpty;
+          widget.navigationRefractionEnabled && !widget.navigationHidden && widget.navItems.isNotEmpty;
       final capsule = CapsuleNavigation(
         vertical: geometry.verticalNavigation,
         alreadySoftBackdrop: geometry.verticalNavigation,
@@ -186,9 +179,7 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
                 enabled: navigationOptics,
                 child: Stack(
                   children: <Widget>[
-                    const Positioned.fill(
-                      child: KonataAmbientShellBackdrop(opaqueBase: true),
-                    ),
+                    const Positioned.fill(child: KonataAmbientShellBackdrop(opaqueBase: true)),
                     Positioned.fill(
                       left: geometry.leftClearance,
                       child: RepaintBoundary(
@@ -197,31 +188,22 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
                           child: KonataKeepAliveTabSwitcher(
                             activeIndex: widget.selectedIndex,
                             scrimFadeColor: canvasColor,
-                            idleEvictAfter: KonataPlaybackTokens
-                                .backgroundTabEvictIdleDuration,
+                            idleEvictAfter: KonataPlaybackTokens.backgroundTabEvictIdleDuration,
                             children: widget.pages,
                           ),
                         ),
                       ),
                     ),
                     if (continuousNavigation && navigationInset > 0)
-                      _ShellNavigationSafetyFade(
-                        inset: navigationInset,
-                        surface: canvasColor,
-                      ),
+                      _ShellNavigationSafetyFade(inset: navigationInset, surface: canvasColor),
                     if (!widget.navigationHidden)
                       AnimatedPositioned.fromRect(
                         key: ValueKey(geometry.verticalNavigation),
-                        duration: KonataTheme.motionDuration(
-                          context,
-                          KonataTheme.motionMedium,
-                        ),
+                        duration: KonataTheme.motionDuration(context, KonataTheme.motionMedium),
                         curve: KonataTheme.interactionCurve,
                         rect: geometry.navigationRect,
                         // 独立缓存边界会保留旧采样坐标；实验导航由同一渲染域绘制。
-                        child: navigationOptics
-                            ? capsule
-                            : RepaintBoundary(child: capsule),
+                        child: navigationOptics ? capsule : RepaintBoundary(child: capsule),
                       ),
                   ],
                 ),
@@ -232,15 +214,12 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
       );
     }
 
-    final desktopOptics =
-        widget.navigationRefractionEnabled && widget.navItems.isNotEmpty;
+    final desktopOptics = widget.navigationRefractionEnabled && widget.navItems.isNotEmpty;
     final topBar = KonataTopNavBar(
       items: widget.navItems,
       selectedIndex: widget.selectedIndex,
       onSelectedIndexChanged: widget.onSelectedIndexChanged,
-      showSearch:
-          widget.onSearchChanged != null &&
-          widget.selectedIndex == widget.searchPageIndex,
+      showSearch: widget.onSearchChanged != null && widget.selectedIndex == widget.searchPageIndex,
       searchQuery: widget.searchQuery,
       onSearchChanged: widget.onSearchChanged ?? (_) {},
       searchFocusNode: _searchFocusNode,
@@ -270,20 +249,12 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
             child: Stack(
               children: <Widget>[
                 if (widget.desktopAmbientBackdropEnabled)
-                  const Positioned.fill(
-                    child: KonataAmbientShellBackdrop(
-                      opaqueBase: false,
-                      intensity: 0.62,
-                    ),
-                  ),
+                  const Positioned.fill(child: KonataAmbientShellBackdrop(opaqueBase: false, intensity: 0.62)),
                 Column(
                   children: <Widget>[
                     RepaintBoundary(child: topBar),
                     Expanded(
-                      child: KonataTopClearanceScope(
-                        topClearance: 0,
-                        child: ClipRect(child: tabSwitcher),
-                      ),
+                      child: KonataTopClearanceScope(topClearance: 0, child: ClipRect(child: tabSwitcher)),
                     ),
                   ],
                 ),
@@ -298,10 +269,7 @@ class _KonataAdaptiveShellState extends State<KonataAdaptiveShell> {
 
 /// 在内容与浮动导航之间只铺近底部的过渡，手势区内仍为可计算前景对比的实底。
 class _ShellNavigationSafetyFade extends StatelessWidget {
-  const _ShellNavigationSafetyFade({
-    required this.inset,
-    required this.surface,
-  });
+  const _ShellNavigationSafetyFade({required this.inset, required this.surface});
 
   final double inset;
   final Color surface;

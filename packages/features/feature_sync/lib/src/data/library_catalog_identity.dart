@@ -38,9 +38,7 @@ Map<String, T> catalogAliases<T extends Object, K extends Object>({
   for (final entry in byRemote.entries) {
     final k = entry.key;
     final target = byLocal[k];
-    if (target == null ||
-        ambiguous.contains(k) ||
-        reserved.contains(id(target))) {
+    if (target == null || ambiguous.contains(k) || reserved.contains(id(target))) {
       continue;
     }
     if (multiple.contains(k) && (deleted(target) || deleted(entry.value))) {
@@ -54,16 +52,11 @@ Map<String, T> catalogAliases<T extends Object, K extends Object>({
 /// 按媒体源处理路径大小写，避免把远端与安卓的两个真实文件挤到同一个路径。
 final class CatalogVariantPaths {
   CatalogVariantPaths(Iterable<SyncLibrarySourceItem> sources)
-    : _paths = MediaSourcePathKeys(
-        sources.map((source) => (source.id, source.kind, source.location)),
-      );
+    : _paths = MediaSourcePathKeys(sources.map((source) => (source.id, source.kind, source.location)));
 
   final MediaSourcePathKeys _paths;
 
-  (String, String) key(
-    SyncLibraryVariantItem variant, [
-    String? mappedSourceId,
-  ]) {
+  (String, String) key(SyncLibraryVariantItem variant, [String? mappedSourceId]) {
     final source = mappedSourceId ?? variant.sourceId;
     final path = variant.normalizedRelativePath;
     return _paths.key(source, path);

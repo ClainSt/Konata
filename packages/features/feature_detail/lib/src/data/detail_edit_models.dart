@@ -1,13 +1,7 @@
 import 'package:engine_scraping/engine_scraping.dart';
 
 /// 编辑框中的完整文字字段，空值表示用户主动清空。
-typedef WorkMetadataEdit = ({
-  String title,
-  String? originalTitle,
-  int? year,
-  String? overview,
-  bool lockMetadata,
-});
+typedef WorkMetadataEdit = ({String title, String? originalTitle, int? year, String? overview, bool lockMetadata});
 
 /// 记录弹窗打开时可编辑的版本与作品，防止旧草稿覆盖改绑或移动后的文件。
 typedef WorkEditSnapshot = ({
@@ -82,11 +76,7 @@ typedef SeriesEditSnapshot = ({SeriesGroup? group, List<Work> members});
 /// 系列内成员排序与展示标签编辑请求。
 class SeriesMemberEdit {
   /// 创建系列成员编辑项。
-  const SeriesMemberEdit({
-    required this.workId,
-    required this.order,
-    required this.label,
-  });
+  const SeriesMemberEdit({required this.workId, required this.order, required this.label});
 
   /// 作品唯一主键。
   final String workId;
@@ -101,11 +91,7 @@ class SeriesMemberEdit {
 /// 附属资源共享范围编辑请求。
 class SupplementaryScopeEdit {
   /// 创建附属资源范围编辑项。
-  const SupplementaryScopeEdit({
-    required this.variantId,
-    required this.scope,
-    required this.targetWorkId,
-  });
+  const SupplementaryScopeEdit({required this.variantId, required this.scope, required this.targetWorkId});
 
   /// 物理文件版本主键。
   final String variantId;
@@ -115,33 +101,6 @@ class SupplementaryScopeEdit {
 
   /// 独享模式下的归属目标作品主键。
   final String targetWorkId;
-}
-
-/// `Bangumi` 独立条目与 `TMDB` 指定季/集的双源混合绑定请求。
-class HybridMatchRequest {
-  /// 创建双源混合绑定请求。
-  const HybridMatchRequest({
-    required this.bangumiSubject,
-    required this.tmdbDetail,
-    required this.tmdbSeasonNumber,
-    required this.startEpisodeNumber,
-    this.customSlotsByVariantId,
-  });
-
-  /// 选定的 `Bangumi` 独立条目。
-  final BangumiSubjectCandidate bangumiSubject;
-
-  /// 选定的 `TMDB` 母系列作品详情。
-  final TmdbWorkDetail tmdbDetail;
-
-  /// 目标 `TMDB` 季号（例如特别篇为 `0`）。
-  final int tmdbSeasonNumber;
-
-  /// 起始映射 `TMDB` 集号。
-  final int startEpisodeNumber;
-
-  /// 可选按物理版本主键显式覆盖的目标季号与集号。
-  final Map<String, ({int season, int episode})>? customSlotsByVariantId;
 }
 
 /// 合并或迁移操作的可观测执行结果。
@@ -175,14 +134,7 @@ class WorkMergeOutcome {
 }
 
 /// 独立拆包归属提交后的可恢复后置步骤。
-enum WorkSplitFollowUp {
-  binding,
-  targetResolution,
-  playbackHistory,
-  scrapeCandidates,
-  series,
-  notification,
-}
+enum WorkSplitFollowUp { binding, targetResolution, playbackHistory, scrapeCandidates, series, notification }
 
 /// 拆包结果始终指向已提交的作品；后置失败不等于归属回滚。
 final class WorkSplitOutcome {
@@ -280,18 +232,13 @@ class EditableFileMappingRow {
   bool isTmdbSpecial;
 
   /// 新增普通特典时同时避开资料库和当前编辑中的特别篇。
-  static int nextSpecialNumber(
-    Iterable<Episode> episodes,
-    Iterable<EditableFileMappingRow> rows,
-  ) {
+  static int nextSpecialNumber(Iterable<Episode> episodes, Iterable<EditableFileMappingRow> rows) {
     final used = <int>{
       for (final ep in episodes)
-        if (ep.category == EpisodeCategory.extra &&
-            (ep.extraType ?? ExtraKind.sp) == ExtraKind.sp)
+        if (ep.category == EpisodeCategory.extra && (ep.extraType ?? ExtraKind.sp) == ExtraKind.sp)
           ep.episodeNumber ?? 0,
       for (final r in rows)
-        if (r.category == EpisodeCategory.extra && r.extraType == ExtraKind.sp)
-          r.episodeNumber,
+        if (r.category == EpisodeCategory.extra && r.extraType == ExtraKind.sp) r.episodeNumber,
     };
     var next = 1;
     for (final n in used) {

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:engine_playback/engine_playback.dart';
+
 import '../domain/lyric_candidate.dart';
 import '../domain/lyric_candidate_scorer.dart';
 import '../domain/lyric_cleaner.dart';
@@ -16,15 +18,11 @@ class LrclibLyricProvider {
 
   /// 先尝试精确接口；只有身份相符的同步候选才能省略后续关键词搜索。
   Future<List<LyricCandidate>> fetchCandidates(LyricSearchQuery query) async {
-    final hasExactArgs =
-        query.artist.trim().isNotEmpty &&
-        query.durationSeconds != null &&
-        query.durationSeconds! > 0;
+    final hasExactArgs = query.artist.trim().isNotEmpty && query.durationSeconds != null && query.durationSeconds! > 0;
     final exact = hasExactArgs ? await getExact(query) : null;
     if (exact != null &&
         exact.isSynced &&
-        LyricCandidateScorer.identityEvidence(query, exact) ==
-            LyricIdentityEvidence.confirmed) {
+        LyricCandidateScorer.identityEvidence(query, exact) == LyricIdentityEvidence.confirmed) {
       return [exact];
     }
 
@@ -37,59 +35,38 @@ class LrclibLyricProvider {
       return [exact];
     }
     if (searched.isEmpty) return [exact];
-    if (!exact.isSynced ||
-        searched.any((hit) => hit.sourceId == exact.sourceId)) {
+    if (!exact.isSynced || searched.any((hit) => hit.sourceId == exact.sourceId)) {
       return searched;
     }
     return [...searched, exact];
   }
 
   /// 按曲名、歌手与整秒时长精确获取单曲歌词；未命中或非成功状态返回 `null`。
-  Future<LyricCandidate?> getExact(
-    LyricSearchQuery query, {
-    String? titleOverride,
-    String? artistOverride,
-  }) async {
+  Future<LyricCandidate?> getExact(LyricSearchQuery query, {String? titleOverride, String? artistOverride}) async {
     final trackName = (titleOverride ?? query.title).trim();
     final artistName = (artistOverride ?? query.artist).trim();
     final duration = query.durationSeconds;
-    if (trackName.isEmpty ||
-        artistName.isEmpty ||
-        duration == null ||
-        duration <= 0) {
+    if (trackName.isEmpty || artistName.isEmpty || duration == null || duration <= 0) {
       return null;
     }
 
-    final uri = Uri.parse(LyricLookupConfig.lrclibGetEndpoint).replace(
-      queryParameters: {
-        'track_name': trackName,
-        'artist_name': artistName,
-        'duration': '${duration.round()}',
-      },
-    );
+    final uri = Uri.parse(
+      LyricLookupConfig.lrclibGetEndpoint,
+    ).replace(queryParameters: {'track_name': trackName, 'artist_name': artistName, 'duration': '${duration.round()}'});
     final resp = await _transport.get(
       uri,
       headers: const {'User-Agent': LyricLookupConfig.userAgent},
       timeout: LyricLookupConfig.requestTimeout,
     );
     if (resp.statusCode != 200) return null;
-    final decoded = jsonDecode(
-      utf8.decode(resp.bodyBytes, allowMalformed: true),
-    );
+    final decoded = jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true));
     if (decoded is! Map) return null;
     return _parseItem(decoded, fallbackTitle: trackName, fallbackIndex: 0);
   }
 
   /// 按曲名与歌手关键词搜索，返回同步歌词候选以及仅含纯文本的备选候选。
-  Future<List<LyricCandidate>> search(
-    LyricSearchQuery query, {
-    String? titleOverride,
-    String? artistOverride,
-  }) => _search(
-    query,
-    titleOverride: titleOverride,
-    artistOverride: artistOverride,
-  );
+  Future<List<LyricCandidate>> search(LyricSearchQuery query, {String? titleOverride, String? artistOverride}) =>
+      _search(query, titleOverride: titleOverride, artistOverride: artistOverride);
 
   Future<List<LyricCandidate>> _search(
     LyricSearchQuery query, {
@@ -101,12 +78,9 @@ class LrclibLyricProvider {
     final artistName = (artistOverride ?? query.artist).trim();
     if (trackName.isEmpty) return const [];
 
-    final uri = Uri.parse(LyricLookupConfig.lrclibSearchEndpoint).replace(
-      queryParameters: {
-        'track_name': trackName,
-        if (artistName.isNotEmpty) 'artist_name': artistName,
-      },
-    );
+    final uri = Uri.parse(
+      LyricLookupConfig.lrclibSearchEndpoint,
+    ).replace(queryParameters: {'track_name': trackName, if (artistName.isNotEmpty) 'artist_name': artistName});
     final resp = await _transport.get(
       uri,
       headers: const {'User-Agent': LyricLookupConfig.userAgent},
@@ -126,11 +100,7 @@ class LrclibLyricProvider {
     final out = <LyricCandidate>[];
     for (final item in decoded) {
       if (item is! Map) continue;
-      final parsed = _parseItem(
-        item,
-        fallbackTitle: trackName,
-        fallbackIndex: out.length,
-      );
+      final parsed = _parseItem(item, fallbackTitle: trackName, fallbackIndex: out.length);
       if (parsed != null) out.add(parsed);
     }
     return out;
@@ -182,7 +152,7 @@ class LrclibLyricProvider {
         album: album,
         durationSeconds: durationSec,
         lrcContent: '',
-        plainLyrics: LyricCleaner.decodeHtmlEntities(rawPlain),
+        plainLyrics: CueLyricAlignmentHelper.decodeHtmlEntities(rawPlain),
         isSynced: false,
         isInstrumental: isInstrumental,
       );

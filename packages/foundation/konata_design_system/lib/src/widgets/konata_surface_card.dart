@@ -62,9 +62,7 @@ class _KonataSurfaceCardState extends State<KonataSurfaceCard> {
       return DecoratedBox(
         decoration: BoxDecoration(
           color: widget.backgroundColor,
-          gradient: widget.backgroundColor == null
-              ? KonataTheme.opticalSheenGradient(p, baseColor: p.surface)
-              : null,
+          gradient: widget.backgroundColor == null ? KonataTheme.opticalSheenGradient(p, baseColor: p.surface) : null,
           borderRadius: radius,
           border: Border.all(color: widget.borderColor ?? p.hairline, width: 1),
         ),
@@ -73,24 +71,15 @@ class _KonataSurfaceCardState extends State<KonataSurfaceCard> {
     }
 
     final box = AnimatedContainer(
-      duration: KonataOverlayStyle.reduced(context)
-          ? Duration.zero
-          : KonataTheme.motionMicro,
+      duration: KonataOverlayStyle.reduced(context) ? Duration.zero : KonataTheme.motionMicro,
       padding: widget.padding,
       decoration: BoxDecoration(
         color: widget.backgroundColor,
         gradient: widget.backgroundColor == null
-            ? KonataTheme.opticalSheenGradient(
-                p,
-                hovered: _hovered,
-                baseColor: _hovered ? p.surfaceHover : p.surface,
-              )
+            ? KonataTheme.opticalSheenGradient(p, hovered: _hovered, baseColor: _hovered ? p.surfaceHover : p.surface)
             : null,
         borderRadius: radius,
-        border: Border.all(
-          color: widget.borderColor ?? (_hovered ? p.hoverBorder : p.hairline),
-          width: 1,
-        ),
+        border: Border.all(color: widget.borderColor ?? (_hovered ? p.hoverBorder : p.hairline), width: 1),
       ),
       child: widget.child,
     );
@@ -181,25 +170,15 @@ class _KonataListTileState extends State<KonataListTile> {
           widget.title,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: p.textPrimary,
-            fontSize: widget.titleFontSize,
-            fontWeight: FontWeight.w600,
-          ),
+          style: TextStyle(color: p.textPrimary, fontSize: widget.titleFontSize, fontWeight: FontWeight.w600),
         ),
         if (widget.subtitle != null && widget.subtitle!.isNotEmpty) ...[
           const SizedBox(height: 3),
           Text(
             widget.subtitle!,
             maxLines: widget.subtitleMaxLines,
-            overflow: widget.subtitleMaxLines == null
-                ? TextOverflow.clip
-                : TextOverflow.ellipsis,
-            style: TextStyle(
-              color: p.textSecondary,
-              fontSize: KonataTheme.fontSizeBodyXs,
-              height: 1.4,
-            ),
+            overflow: widget.subtitleMaxLines == null ? TextOverflow.clip : TextOverflow.ellipsis,
+            style: TextStyle(color: p.textSecondary, fontSize: KonataTheme.fontSizeBodyXs, height: 1.4),
           ),
         ],
       ],
@@ -208,10 +187,7 @@ class _KonataListTileState extends State<KonataListTile> {
     if (widget.trailing == null) {
       return Row(
         children: [
-          if (widget.leading != null) ...[
-            widget.leading!,
-            const SizedBox(width: 14),
-          ],
+          if (widget.leading != null) ...[widget.leading!, const SizedBox(width: 14)],
           Expanded(child: titleBlock),
         ],
       );
@@ -220,30 +196,21 @@ class _KonataListTileState extends State<KonataListTile> {
     final leadingRow = Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        if (widget.leading != null) ...[
-          widget.leading!,
-          const SizedBox(width: 14),
-        ],
+        if (widget.leading != null) ...[widget.leading!, const SizedBox(width: 14)],
         Expanded(child: titleBlock),
       ],
     );
 
-    final scale = (MediaQuery.textScalerOf(context).scale(14.0) / 14.0).clamp(
-      1.0,
-      1.45,
-    );
+    final scale = (MediaQuery.textScalerOf(context).scale(14.0) / 14.0).clamp(1.0, 1.45);
     final hasSubtitle = widget.subtitle != null && widget.subtitle!.isNotEmpty;
     var minLead = widget.leading != null ? 176.0 : 140.0;
     if (!hasSubtitle) {
       final titlePainter = TextPainter(
         text: TextSpan(
           text: widget.title,
-          style: DefaultTextStyle.of(context).style.merge(
-            TextStyle(
-              fontSize: widget.titleFontSize,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+          style: DefaultTextStyle.of(
+            context,
+          ).style.merge(TextStyle(fontSize: widget.titleFontSize, fontWeight: FontWeight.w600)),
         ),
         maxLines: 1,
         textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
@@ -269,10 +236,7 @@ class _KonataListTileState extends State<KonataListTile> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final clickable = widget.onTap != null;
-    final content = Padding(
-      padding: widget.padding,
-      child: _buildContent(context, p),
-    );
+    final content = Padding(padding: widget.padding, child: _buildContent(context, p));
 
     // 非交互行不创建焦点或悬停目标；普通触屏列表维持轻量点击路径。
     if (!clickable) {
@@ -324,11 +288,7 @@ class _KonataListTileState extends State<KonataListTile> {
       );
     }
     if (android) {
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: content,
-      );
+      return GestureDetector(behavior: HitTestBehavior.opaque, onTap: widget.onTap, child: content);
     }
 
     return MouseRegion(
@@ -353,11 +313,7 @@ class _KonataListTileState extends State<KonataListTile> {
 /// 表单/列表分组区标题。
 class KonataSectionLabel extends StatelessWidget {
   /// 创建分组标题。
-  const KonataSectionLabel({
-    super.key,
-    required this.text,
-    this.padding = const EdgeInsets.only(bottom: 8),
-  });
+  const KonataSectionLabel({super.key, required this.text, this.padding = const EdgeInsets.only(bottom: 8)});
 
   /// 标题文本。
   final String text;
@@ -370,13 +326,7 @@ class KonataSectionLabel extends StatelessWidget {
     final p = context.palette;
     return Padding(
       padding: padding,
-      child: Text(
-        text,
-        style: KonataTheme.captionStyle(
-          p,
-          fontSize: KonataTheme.fontSizeCaption,
-        ),
-      ),
+      child: Text(text, style: KonataTheme.captionStyle(p, fontSize: KonataTheme.fontSizeCaption)),
     );
   }
 }

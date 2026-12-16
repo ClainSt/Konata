@@ -89,10 +89,7 @@ abstract final class ScanGalleryRepository {
       ..._sharedOwners(work, members),
     ], includeExclusiveFor: work.id);
     final keys = _pathKeys(library.mediaSources.listAll());
-    return {
-      for (final path in paths)
-        keys.key(path.sourceId.value, path.relativePath),
-    }.length;
+    return {for (final path in paths) keys.key(path.sourceId.value, path.relativePath)}.length;
   }
 
   /// 仅判断标签可见性，不加载作品详情和整套系列的艺术图。
@@ -116,10 +113,7 @@ abstract final class ScanGalleryRepository {
       photosStorage?.cacheWorkTitle(member.id.value, member.title);
     }
     final owners = [work.id, ..._sharedOwners(work, members)];
-    final grouped = library.mediaVariants.scansByWork(
-      owners,
-      includeExclusiveFor: work.id,
-    );
+    final grouped = library.mediaVariants.scansByWork(owners, includeExclusiveFor: work.id);
     // 同源路径冲突时，优先当前作品，再按系列成员顺序和作品内的路径、主键取首条。
     final sources = library.mediaSources.listAll();
     final keys = _pathKeys(sources);
@@ -141,12 +135,8 @@ abstract final class ScanGalleryRepository {
       return a.path.compareTo(b.path);
     });
 
-    final sourcesById = <String, MediaSourceRecord>{
-      for (final src in sources) src.id.value: src,
-    };
-    final sourceViewsById = <String, MediaSourceView>{
-      for (final src in sources) src.id.value: src.toReadView(),
-    };
+    final sourcesById = <String, MediaSourceRecord>{for (final src in sources) src.id.value: src};
+    final sourceViewsById = <String, MediaSourceView>{for (final src in sources) src.id.value: src.toReadView()};
 
     final variants = [for (final scan in scans) toDomainVariant(scan.record)];
     final scanSummary = SupplementarySubclassifier.groupScanVariants(variants);
@@ -155,9 +145,7 @@ abstract final class ScanGalleryRepository {
       work: (id: work.id, title: work.title),
       scanVariants: List<MediaVariant>.unmodifiable(variants),
       sourcesById: Map<String, MediaSourceRecord>.unmodifiable(sourcesById),
-      sourceViewsById: Map<String, MediaSourceView>.unmodifiable(
-        sourceViewsById,
-      ),
+      sourceViewsById: Map<String, MediaSourceView>.unmodifiable(sourceViewsById),
       scanSummary: scanSummary,
       showSeriesSharedBadge: members.length >= 2,
     );
@@ -199,10 +187,7 @@ abstract final class ScanGalleryRepository {
     return [for (final row in rows) _decodeWork(row)];
   }
 
-  static Iterable<WorkId> _sharedOwners(
-    _ScanWork work,
-    List<_ScanWork> members,
-  ) sync* {
+  static Iterable<WorkId> _sharedOwners(_ScanWork work, List<_ScanWork> members) sync* {
     for (final member in members) {
       if (member.id != work.id && !_isSameInstallment(work, member)) {
         yield member.id;

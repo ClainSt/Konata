@@ -3,20 +3,18 @@ import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
 
 import 'package:feature_settings/feature_settings.dart';
-import 'package:flutter/rendering.dart'
-    show RenderParagraph, RenderRepaintBoundary;
+import 'package:flutter/rendering.dart' show RenderParagraph, RenderRepaintBoundary;
 import 'package:flutter/widgets.dart';
-import 'package:flutter_acrylic/flutter_acrylic.dart' as acrylic;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:konata/bootstrap/app_bootstrap.dart';
 import 'package:konata/bootstrap/feature_runtime_wiring.dart';
 import 'package:konata/bootstrap/windows_platform_bridges.dart';
-import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
-import 'package:konata_storage/konata_storage.dart';
 import 'package:window_manager/window_manager.dart' as wm;
+
+import 'support/windows_test_host.dart';
 
 const _boundary = ValueKey('native_settings_capture');
 
@@ -31,9 +29,7 @@ void main() {
     final output = Directory(outputPath);
     expect(output.existsSync(), isTrue);
     expect(output.listSync(), isEmpty);
-    final root = await File(
-      Platform.resolvedExecutable,
-    ).parent.createTemp('konata-native-settings-');
+    final root = await File(Platform.resolvedExecutable).parent.createTemp('konata-native-settings-');
     final host = WindowsPlaybackWindowAdapter();
     final bridge = WindowsD3d11VideoBridge();
     KonataBootstrapContext? bootstrap;
@@ -42,8 +38,7 @@ void main() {
     Finder category(String id) => find.byKey(ValueKey('settings_category_$id'));
     final panel = find.byType(SettingsNetworkPanel);
     final back = find.byKey(const ValueKey('settings_detail_back'));
-    AdaptiveSettingsContainer<String> container() =>
-        tester.widget(find.byType(AdaptiveSettingsContainer<String>));
+    AdaptiveSettingsContainer<String> container() => tester.widget(find.byType(AdaptiveSettingsContainer<String>));
     Size viewSize() => tester.view.physicalSize / tester.view.devicePixelRatio;
     Future<void> frames() async {
       for (var i = 0; i < 8; i++) {
@@ -62,20 +57,13 @@ void main() {
 
     Future<void> capture(String name) async {
       await frames();
-      final boundary = tester.renderObject<RenderRepaintBoundary>(
-        find.byKey(_boundary),
-      );
-      final image = await boundary.toImage(
-        pixelRatio: tester.view.devicePixelRatio,
-      );
+      final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(_boundary));
+      final image = await boundary.toImage(pixelRatio: tester.view.devicePixelRatio);
       try {
         final data = (await image.toByteData(format: ImageByteFormat.png))!;
         final file = File('${output.path}/$name.png');
         expect(file.existsSync(), isFalse);
-        await file.writeAsBytes(
-          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-          flush: true,
-        );
+        await file.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
         expect(image.width, closeTo(tester.view.physicalSize.width, 2));
         expect(image.height, closeTo(tester.view.physicalSize.height, 2));
       } finally {
@@ -94,54 +82,20 @@ void main() {
     }
 
     try {
-      await acrylic.Window.initialize();
-      final win =
-          wm.WindowManager.instance.getCurrent() ??
-          (throw StateError('原生窗口未就绪'));
-      win.isFullScreen = false;
-      if (win.isMaximized) win.unmaximize();
-      win.titleBarStyle = wm.TitleBarStyle.hidden;
-      win.isWindowControlButtonsVisible = false;
       const minimum = KonataPlaybackTokens.desktopNormalWindowMinSize;
-      win.minimumSize = wm.SizeToNative(minimum).toNative();
-      win.setSize(wm.SizeToNative(const Size(1280, 800)).toNative(), false);
-      win.center();
-      win.show();
-      bootstrap = await KonataBootstrapContext.initialize(
-        platform: KonataPlatform.windows,
-        storageRoot: PortableStorageRootService(overrideRootPath: root.path),
-        secureStorage: InMemorySecureStorage(),
-        filePicker: const NoopFilePickerPort(),
-        backupFilePort: const NoopBackupFilePort(),
-        urlOpener: const NoopUrlOpenerPort(),
-        hostWindow: host,
-        desktopSurfaceBridge: bridge,
-        desktopProfileDelegate: createWindowsMpvProfileDelegate(),
-        legacyCodePageDecoder: windowsLegacyCodePageDecoder,
-        useInMemoryDatabases: true,
-        autoStartDetailWarmupAndBackfill: false,
-        autoStartOngoingWorksSync: false,
-      );
-      saveAppearancePrefs(
-        bootstrap.scopedPrefs,
-        const HostAppearanceState(themeMode: ThemeMode.dark),
-      );
+      final win = await showTestWindow();
+      bootstrap = await startWindowsTestHost(root, host: host, bridge: bridge);
+      saveAppearancePrefs(bootstrap.scopedPrefs, const HostAppearanceState(themeMode: ThemeMode.dark));
       await tester.pumpWidget(
         RepaintBoundary(
           key: _boundary,
-          child: KonataBootstrapApp(
-            bootstrap: bootstrap,
-            platformLabel: 'Windows',
-          ),
+          child: KonataBootstrapApp(bootstrap: bootstrap, platformLabel: 'Windows'),
         ),
       );
       await frames();
       await tester.tap(find.byKey(const ValueKey('desktop_nav_settings')));
       await until(() => page.evaluate().length == 1, '真实设置首页未打开');
-      final providers = ProviderScope.containerOf(
-        tester.element(page),
-        listen: false,
-      );
+      final providers = ProviderScope.containerOf(tester.element(page), listen: false);
       final settings = providers.read(settingsControllerProvider);
       await select('network');
       expect(container().selected, 'network');
@@ -163,8 +117,7 @@ void main() {
         win.setSize(wm.SizeToNative(requested).toNative(), false);
         await until(() {
           final actual = viewSize();
-          return (actual.width - requested.width).abs() < 40 &&
-              (actual.height - requested.height).abs() < 40;
+          return (actual.width - requested.width).abs() < 40 && (actual.height - requested.height).abs() < 40;
         }, '原生窗口未达到预期尺寸：$name');
         await frames();
         final viewport = viewSize();
@@ -184,24 +137,14 @@ void main() {
         expect(viewport.width, lessThanOrEqualTo(outer.width + 2));
         expect(viewport.height, lessThanOrEqualTo(outer.height + 2));
         expect(container().selected, 'network');
-        final net = tester
-            .getSize(find.byType(AdaptiveSettingsContainer<String>))
-            .width;
+        final net = tester.getSize(find.byType(AdaptiveSettingsContainer<String>)).width;
         final categories = container().categories;
-        final longest = categories.reduce(
-          (a, b) => a.title.length >= b.title.length ? a : b,
-        );
+        final longest = categories.reduce((a, b) => a.title.length >= b.title.length ? a : b);
         final row = category(longest.value);
         await tester.ensureVisible(row);
         await frames();
-        final title = find.descendant(
-          of: row,
-          matching: find.text(longest.title),
-        );
-        expect(
-          tester.renderObject<RenderParagraph>(title).didExceedMaxLines,
-          isFalse,
-        );
+        final title = find.descendant(of: row, matching: find.text(longest.title));
+        expect(tester.renderObject<RenderParagraph>(title).didExceedMaxLines, isFalse);
         expect(tester.getSize(row).height, greaterThanOrEqualTo(48));
         final columns = tester.widget<KonataListTile>(row).trailing == null;
         if (scale <= 1 && net >= 580 && viewport.height >= 500) {
@@ -210,20 +153,9 @@ void main() {
         if (requested != minimum && scale <= 2) expect(columns, isTrue);
         if (columns) {
           expect(panel, findsOneWidget);
-          expect(
-            tester.getRect(row).right,
-            lessThanOrEqualTo(tester.getRect(panel).left),
-          );
-          final scrollbar = find
-              .ancestor(
-                of: panel,
-                matching: find.byType(KonataDraggableScrollbar),
-              )
-              .first;
-          expect(
-            tester.getSize(scrollbar).width,
-            greaterThanOrEqualTo(360 * scale.clamp(1.0, 2.0)),
-          );
+          expect(tester.getRect(row).right, lessThanOrEqualTo(tester.getRect(panel).left));
+          final scrollbar = find.ancestor(of: panel, matching: find.byType(KonataDraggableScrollbar)).first;
+          expect(tester.getSize(scrollbar).width, greaterThanOrEqualTo(360 * scale.clamp(1.0, 2.0)));
         } else {
           expect(panel, findsNothing);
           await select('network');
@@ -247,47 +179,28 @@ void main() {
           ('Bangumi 服务', '恢复默认'),
           ('Fanart.tv 透明徽标', '获取个人 Key'),
         ]) {
-          final text = find.descendant(
-            of: panel,
-            matching: find.text(cardTitle),
-          );
+          final text = find.descendant(of: panel, matching: find.text(cardTitle));
           await tester.ensureVisible(text);
           await frames();
           expect(text, findsOneWidget);
           final paragraph = tester.renderObject<RenderParagraph>(text);
           expect(paragraph.didExceedMaxLines, isFalse);
           for (var i = 0; i < cardTitle.length; i++) {
-            expect(
-              paragraph.getBoxesForSelection(
-                TextSelection(baseOffset: i, extentOffset: i + 1),
-              ),
-              isNotEmpty,
-            );
+            expect(paragraph.getBoxesForSelection(TextSelection(baseOffset: i, extentOffset: i + 1)), isNotEmpty);
           }
-          final card = find
-              .ancestor(of: text, matching: find.byType(KonataSurfaceCard))
-              .first;
+          final card = find.ancestor(of: text, matching: find.byType(KonataSurfaceCard)).first;
           final button = find.descendant(of: card, matching: find.text(action));
           expect(button, findsOneWidget);
           await tester.ensureVisible(button);
           await frames();
           expect(button.hitTestable(), findsOneWidget);
-          expect(
-            tester.getRect(text).overlaps(tester.getRect(button)),
-            isFalse,
-          );
+          expect(tester.getRect(text).overlaps(tester.getRect(button)), isFalse);
           final fontSize = tester.widget<Text>(text).style!.fontSize!;
           expect(fontSize, inInclusiveRange(16.5, 18.0));
-          cardResults.add({
-            'title': cardTitle,
-            'font_size': fontSize,
-            'complete': true,
-          });
+          cardResults.add({'title': cardTitle, 'font_size': fontSize, 'complete': true});
           expect(tester.takeException(), isNull);
           if (cardTitle == 'TMDB API 密钥' || cardTitle == 'Fanart.tv 透明徽标') {
-            final section = cardTitle.startsWith('TMDB')
-                ? 'credential'
-                : 'fanart';
+            final section = cardTitle.startsWith('TMDB') ? 'credential' : 'fanart';
             await capture('$name-$section');
           }
         }
@@ -323,9 +236,7 @@ void main() {
       evidence['minimum_unchanged'] = true;
       evidence['font_scale_is_local_override'] = false;
       evidence['system_font_scale'] = nativeFontScale;
-      await File(
-        '${output.path}/settings-evidence.json',
-      ).writeAsString(jsonEncode(evidence), flush: true);
+      await File('${output.path}/settings-evidence.json').writeAsString(jsonEncode(evidence), flush: true);
       binding.reportData = evidence;
       debugPrint('WINDOWS_SETTINGS_NATIVE_EVIDENCE=${jsonEncode(evidence)}');
     } finally {

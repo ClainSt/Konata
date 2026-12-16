@@ -26,10 +26,7 @@ final class GuangYaSessionRegistry {
 
   void _check() {
     if (_closed) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.network,
-        '云盘会话中心已关闭',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.network, '云盘会话中心已关闭');
     }
   }
 
@@ -62,28 +59,14 @@ final class GuangYaSessionRegistry {
         uri.hasQuery ||
         uri.hasFragment ||
         uri.pathSegments.length > 1 ||
-        uri.pathSegments.any(
-          (s) =>
-              s.isEmpty ||
-              s == '.' ||
-              s == '..' ||
-              s.contains('/') ||
-              s.contains('\\'),
-        )) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.path,
-        '云盘媒体源地址无效',
-      );
+        uri.pathSegments.any((s) => s.isEmpty || s == '.' || s == '..' || s.contains('/') || s.contains('\\'))) {
+      throw const SourceAccessException(SourceAccessProblemKind.path, '云盘媒体源地址无效');
     }
     return uri;
   }
 
   CloudDriveProviderContribution get contribution =>
-      CloudDriveProviderContribution(
-        scheme: 'guangyapan',
-        displayName: '光鸭云盘',
-        create: create,
-      );
+      CloudDriveProviderContribution(scheme: 'guangyapan', displayName: '光鸭云盘', create: create);
 
   Future<CloudDriveGateway> create(MediaSourceView source) async {
     final uri = _location(source);
@@ -94,10 +77,7 @@ final class GuangYaSessionRegistry {
         final saved = await credentials.read(account);
         _check();
         if (saved == null) {
-          throw const SourceAccessException(
-            SourceAccessProblemKind.authentication,
-            '请在本机授权云盘账号',
-          );
+          throw const SourceAccessException(SourceAccessProblemKind.authentication, '请在本机授权云盘账号');
         }
         var expected = saved;
         final protocol = LegacyGuangYaProtocol(
@@ -105,11 +85,7 @@ final class GuangYaSessionRegistry {
           request: request,
           spacing: spacing,
           persistRefresh: (token) async {
-            await credentials.rotate(
-              account,
-              expected: expected,
-              refreshToken: token,
-            );
+            await credentials.rotate(account, expected: expected, refreshToken: token);
             expected = GuangYaCredentials(
               clientId: saved.clientId,
               deviceId: saved.deviceId,
@@ -127,11 +103,10 @@ final class GuangYaSessionRegistry {
   }
 
   /// 重新授权后立即失效旧网关；不携带其他应用的会话。
-  Future<void> authorize(String account, GuangYaCredentials value) =>
-      _serial(account, () async {
-        await credentials.save(account, value);
-        await _sessions.remove(account)?.close();
-      });
+  Future<void> authorize(String account, GuangYaCredentials value) => _serial(account, () async {
+    await credentials.save(account, value);
+    await _sessions.remove(account)?.close();
+  });
 
   /// 本机注销先关闭读取会话，再删除授权，不写入远端。
   Future<void> signOut(String account) => _serial(account, () async {
@@ -162,10 +137,7 @@ final class _AccountSession {
   // 同一账号的媒体、字幕及浏览网关共享目录快照，避免重复排队请求。
   Future<List<GuangYaFile>> list(String parentId) async {
     if (_closed) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.network,
-        '云盘账号会话已关闭',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.network, '云盘账号会话已关闭');
     }
     final cached = _directories.remove(parentId);
     if (cached != null && _clock.elapsedMilliseconds < cached.expiresAt) {
@@ -177,10 +149,7 @@ final class _AccountSession {
     final task = protocol.list(parentId).then((files) {
       final snapshot = List<GuangYaFile>.unmodifiable(files);
       if (!_closed) {
-        _directories[parentId] = (
-          files: snapshot,
-          expiresAt: _clock.elapsedMilliseconds + 30000,
-        );
+        _directories[parentId] = (files: snapshot, expiresAt: _clock.elapsedMilliseconds + 30000);
         if (_directories.length > 64) {
           _directories.remove(_directories.keys.first);
         }
@@ -227,10 +196,7 @@ final class _ProtocolLease implements GuangYaProtocol {
 
   void _check() {
     if (_closed) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.network,
-        '云盘读取会话已关闭',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.network, '云盘读取会话已关闭');
     }
   }
 

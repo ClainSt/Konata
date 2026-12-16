@@ -9,11 +9,7 @@ import 'directory_grouper.dart';
 /// 单集元数据对齐目标（保留本地 BD 正片集号不变，仅重定位 TMDB 剧照/标题查找槽位）。
 class EpisodeMetadataOverride {
   /// 创建单集元数据重定位目标。
-  const EpisodeMetadataOverride({
-    this.tmdbSeasonNumber,
-    this.tmdbEpisodeNumber,
-    this.preferBangumiTitle = false,
-  });
+  const EpisodeMetadataOverride({this.tmdbSeasonNumber, this.tmdbEpisodeNumber, this.preferBangumiTitle = false});
 
   /// 对齐后的 TMDB 目标季号；为 `null` 表示本地该集在 TMDB 中无对应分集，禁止回落按原集号错查。
   final int? tmdbSeasonNumber;
@@ -28,11 +24,7 @@ class EpisodeMetadataOverride {
 /// 正片顺序流中穿插的特别篇 / 总集篇槽位重映射信息。
 class InterspersedSpecialMapping {
   /// 创建穿插特别篇槽位信息。
-  const InterspersedSpecialMapping({
-    this.tmdbSpecialEpisodeNumber,
-    this.bangumiEpisode,
-    this.fallbackTitle,
-  });
+  const InterspersedSpecialMapping({this.tmdbSpecialEpisodeNumber, this.bangumiEpisode, this.fallbackTitle});
 
   /// 协同命中 TMDB `Season 0` 时的目标特别篇集号。
   final int? tmdbSpecialEpisodeNumber;
@@ -71,12 +63,10 @@ class EpisodeRemapPlan {
   final bool hasInterspersedSpecialCandidate;
 
   /// 查询指定原始季/集号对应的最终 TMDB 季/集槽位；无需重映射时返回 `null`。
-  ({int seasonNumber, int episodeNumber})? resolve(int season, int episode) =>
-      remappedSlots['$season:$episode'];
+  ({int seasonNumber, int episodeNumber})? resolve(int season, int episode) => remappedSlots['$season:$episode'];
 
   /// 查询指定本地季/集号是否需要重定位 TMDB 元数据查询槽位。
-  EpisodeMetadataOverride? resolveMetadataTarget(int season, int episode) =>
-      metadataOverrides['$season:$episode'];
+  EpisodeMetadataOverride? resolveMetadataTarget(int season, int episode) => metadataOverrides['$season:$episode'];
 
   /// 解析多集合并文件区间 `[start, end]` 重映射后的结束集号。
   ///
@@ -109,9 +99,7 @@ class EpisodeRemapPlan {
       }
       return end;
     }
-    if (first.episodeNumber < 1 ||
-        width >= remappedSlots.length ||
-        resolveSpecial(season, start) != null) {
+    if (first.episodeNumber < 1 || width >= remappedSlots.length || resolveSpecial(season, start) != null) {
       return null;
     }
     for (var offset = 1; offset <= width; offset++) {
@@ -129,8 +117,7 @@ class EpisodeRemapPlan {
   }
 
   /// 查询指定原始季/集号是否被判定为穿插特别篇/总集篇。
-  InterspersedSpecialMapping? resolveSpecial(int season, int episode) =>
-      specialSlots['$season:$episode'];
+  InterspersedSpecialMapping? resolveSpecial(int season, int episode) => specialSlots['$season:$episode'];
 }
 
 /// 跨季绝对集号与 Bangumi 穿插特别篇自动对齐器（纯函数，零 IO）。
@@ -167,8 +154,7 @@ class EpisodeRemapper {
     if (preRemap?.hasInterspersedSpecialCandidate ?? false) {
       return true;
     }
-    if (matchedSeason == 0 &&
-        tmdbEpisodes.where((e) => e.seasonNumber == 0).length > 1) {
+    if (matchedSeason == 0 && tmdbEpisodes.where((e) => e.seasonNumber == 0).length > 1) {
       return true;
     }
     if (tmdbEpisodes.isEmpty) {
@@ -202,28 +188,20 @@ class EpisodeRemapper {
       final category = slot?.category ?? parsed.category;
       if (category == EpisodeCategory.main) {
         final season =
-            slot?.seasonNumber ??
-            (matchedSeason != null && matchedSeason >= 0
-                ? matchedSeason
-                : parsed.season);
-        final effectiveSeason = matchedSeason != null && matchedSeason >= 0
-            ? matchedSeason
-            : (season > 0 ? season : 1);
+            slot?.seasonNumber ?? (matchedSeason != null && matchedSeason >= 0 ? matchedSeason : parsed.season);
+        final effectiveSeason = matchedSeason != null && matchedSeason >= 0 ? matchedSeason : (season > 0 ? season : 1);
         final ep = slot?.episodeNumber ?? parsed.episode;
         final epEnd = slot == null ? parsed.episodeEnd : slot.episodeEnd;
         rawSeasons.add(effectiveSeason);
         if (ep != null && ep > 0) {
-          final covered = mainBySeason.putIfAbsent(effectiveSeason, () => {})
-            ..add(ep);
+          final covered = mainBySeason.putIfAbsent(effectiveSeason, () => {})..add(ep);
           // 多集合并文件覆盖的后续集号同样参与绝对集号判定与重映射。
           if (epEnd != null) {
             for (var delta = 1; delta <= epEnd - ep; delta++) {
               covered.add(ep + delta);
             }
           }
-          variantsBySeasonEp
-              .putIfAbsent('$effectiveSeason:$ep', () => [])
-              .add(variant);
+          variantsBySeasonEp.putIfAbsent('$effectiveSeason:$ep', () => []).add(variant);
         }
       } else {
         hasExtra = true;
@@ -231,20 +209,12 @@ class EpisodeRemapper {
     }
 
     if (rawSeasons.isEmpty) {
-      rawSeasons.add(
-        (matchedSeason != null && matchedSeason >= 0)
-            ? matchedSeason
-            : (folder.seasonHint ?? 1),
-      );
+      rawSeasons.add((matchedSeason != null && matchedSeason >= 0) ? matchedSeason : (folder.seasonHint ?? 1));
     }
 
-    final remappedSlots =
-        Map<String, ({int seasonNumber, int episodeNumber})>.from(
-          computeRemapping(
-            tmdbSeasons: tmdbSeasons,
-            mainEpisodesBySeason: mainBySeason,
-          ),
-        );
+    final remappedSlots = Map<String, ({int seasonNumber, int episodeNumber})>.from(
+      computeRemapping(tmdbSeasons: tmdbSeasons, mainEpisodesBySeason: mainBySeason),
+    );
 
     final specialResult = _computeInterspersedSpecials(
       folder: folder,
@@ -290,9 +260,7 @@ class EpisodeRemapper {
       metadataOverrides: Map.unmodifiable(alignedOrder.metadataOverrides),
       referencedSeasons: Set.unmodifiable(targetSeasons),
       hasInterspersedSpecialCandidate:
-          specialResult.hasCandidate ||
-          specialResult.specialSlots.isNotEmpty ||
-          alignedOrder.hasCandidate,
+          specialResult.hasCandidate || specialResult.specialSlots.isNotEmpty || alignedOrder.hasCandidate,
     );
   }
 
@@ -301,11 +269,8 @@ class EpisodeRemapper {
     required List<TmdbSeasonSummary> tmdbSeasons,
     required Map<int, Set<int>> mainEpisodesBySeason,
   }) {
-    final validSeasons =
-        tmdbSeasons
-            .where((s) => s.seasonNumber >= 1 && s.episodeCount > 0)
-            .toList()
-          ..sort((a, b) => a.seasonNumber.compareTo(b.seasonNumber));
+    final validSeasons = tmdbSeasons.where((s) => s.seasonNumber >= 1 && s.episodeCount > 0).toList()
+      ..sort((a, b) => a.seasonNumber.compareTo(b.seasonNumber));
     if (validSeasons.isEmpty || mainEpisodesBySeason.isEmpty) {
       return const {};
     }
@@ -339,20 +304,13 @@ class EpisodeRemapper {
       // 情形 1：本地已明确分季（如 S2/S3），验证是否全季采用“含前序季累计”的绝对集号。
       if (epCount != null && offset > 0) {
         final rawHits = eps.where((e) => e >= 1 && e <= epCount).length;
-        final shiftedHits = eps
-            .where((e) => (e - offset) >= 1 && (e - offset) <= epCount)
-            .length;
+        final shiftedHits = eps.where((e) => (e - offset) >= 1 && (e - offset) <= epCount).length;
         final minRequired = (eps.length * 0.6).ceil();
-        if (rawHits * 3 < eps.length &&
-            shiftedHits > rawHits &&
-            shiftedHits >= minRequired) {
+        if (rawHits * 3 < eps.length && shiftedHits > rawHits && shiftedHits >= minRequired) {
           for (final ep in eps) {
             final localEp = ep - offset;
             if (localEp >= 1 && localEp <= epCount) {
-              result['$rawSeason:$ep'] = (
-                seasonNumber: rawSeason,
-                episodeNumber: localEp,
-              );
+              result['$rawSeason:$ep'] = (seasonNumber: rawSeason, episodeNumber: localEp);
             }
           }
           continue;
@@ -374,10 +332,7 @@ class EpisodeRemapper {
             for (final ep in overflowEps) {
               for (final r in cumulativeRanges) {
                 if (ep >= r.start && ep <= r.end) {
-                  result['1:$ep'] = (
-                    seasonNumber: r.season,
-                    episodeNumber: ep - r.offset,
-                  );
+                  result['1:$ep'] = (seasonNumber: r.season, episodeNumber: ep - r.offset);
                   break;
                 }
               }
@@ -400,8 +355,7 @@ class EpisodeRemapper {
     required List<TmdbSeasonSummary> tmdbSeasons,
     required Map<int, Set<int>> mainBySeason,
     required Map<String, List<MediaVariant>> variantsBySeasonEp,
-    required Map<String, ({int seasonNumber, int episodeNumber})>
-    alreadyRemapped,
+    required Map<String, ({int seasonNumber, int episodeNumber})> alreadyRemapped,
     required List<TmdbEpisodeDetail> tmdbEpisodes,
     required List<BangumiEpisodeEntry> bangumiEpisodes,
   }) {
@@ -409,9 +363,7 @@ class EpisodeRemapper {
     final remappedMain = <String, ({int seasonNumber, int episodeNumber})>{};
     var hasCandidate = false;
 
-    final seasonZeroEps = tmdbEpisodes
-        .where((e) => e.seasonNumber == 0)
-        .toList(growable: false);
+    final seasonZeroEps = tmdbEpisodes.where((e) => e.seasonNumber == 0).toList(growable: false);
 
     for (final entry in mainBySeason.entries) {
       final season = entry.key;
@@ -423,19 +375,11 @@ class EpisodeRemapper {
         continue;
       }
 
-      final seasonMainEps =
-          tmdbEpisodes.where((e) => e.seasonNumber == season).toList()
-            ..sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
-      final summaryCount =
-          tmdbSeasons
-              .where((s) => s.seasonNumber == season)
-              .firstOrNull
-              ?.episodeCount ??
-          0;
+      final seasonMainEps = tmdbEpisodes.where((e) => e.seasonNumber == season).toList()
+        ..sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
+      final summaryCount = tmdbSeasons.where((s) => s.seasonNumber == season).firstOrNull?.episodeCount ?? 0;
       final tmdbCount = seasonMainEps.isNotEmpty
-          ? (summaryCount > seasonMainEps.length
-                ? summaryCount
-                : seasonMainEps.length)
+          ? (summaryCount > seasonMainEps.length ? summaryCount : seasonMainEps.length)
           : summaryCount;
       if (tmdbCount <= 0) continue;
 
@@ -448,23 +392,12 @@ class EpisodeRemapper {
       final bgmTimeline = _buildBangumiBroadcastTimeline(bangumiEpisodes);
       final claimedS0 = <int>{};
       final candidates =
-          <
-            ({
-              int rawEp,
-              double score,
-              String? fileHint,
-              BangumiEpisodeEntry? bgmEp,
-              TmdbEpisodeDetail? tmdbS0,
-            })
-          >[];
+          <({int rawEp, double score, String? fileHint, BangumiEpisodeEntry? bgmEp, TmdbEpisodeDetail? tmdbS0})>[];
 
       for (var i = 0; i < eps.length; i++) {
         final rawEp = eps[i];
         final variants = variantsBySeasonEp['$season:$rawEp'] ?? const [];
-        final fileHint = _extractInterspersedHintFromVariants(
-          variants,
-          folderTitle: folder.cleanTitle,
-        );
+        final fileHint = _extractInterspersedHintFromVariants(variants, folderTitle: folder.cleanTitle);
 
         var score = 0.0;
         if (fileHint != null) {
@@ -499,13 +432,7 @@ class EpisodeRemapper {
             seasonZeroEps: seasonZeroEps,
             claimedS0: claimedS0,
           );
-          candidates.add((
-            rawEp: rawEp,
-            score: score,
-            fileHint: fileHint,
-            bgmEp: bgmSlot,
-            tmdbS0: bestS0,
-          ));
+          candidates.add((rawEp: rawEp, score: score, fileHint: fileHint, bgmEp: bgmSlot, tmdbS0: bestS0));
         }
       }
 
@@ -515,8 +442,7 @@ class EpisodeRemapper {
         return cmp != 0 ? cmp : a.rawEp.compareTo(b.rawEp);
       });
 
-      final chosen = candidates.take(overflow).toList()
-        ..sort((a, b) => a.rawEp.compareTo(b.rawEp));
+      final chosen = candidates.take(overflow).toList()..sort((a, b) => a.rawEp.compareTo(b.rawEp));
       final chosenSet = <int>{};
 
       for (final pick in chosen) {
@@ -544,23 +470,17 @@ class EpisodeRemapper {
         if (shift <= 0) continue;
         final shiftedEp = rawEp - shift;
         if (shiftedEp >= 1 && shiftedEp <= tmdbCount) {
-          remappedMain['$season:$rawEp'] = (
-            seasonNumber: season,
-            episodeNumber: shiftedEp,
-          );
+          remappedMain['$season:$rawEp'] = (seasonNumber: season, episodeNumber: shiftedEp);
         }
       }
     }
 
-    return (
-      hasCandidate: hasCandidate,
-      specialSlots: specialSlots,
-      remappedMain: remappedMain,
-    );
+    return (hasCandidate: hasCandidate, specialSlots: specialSlots, remappedMain: remappedMain);
   }
 
-  static List<({BangumiEpisodeEntry episode, bool isInterspersedSpecial})>
-  _buildBangumiBroadcastTimeline(List<BangumiEpisodeEntry> bangumiEpisodes) {
+  static List<({BangumiEpisodeEntry episode, bool isInterspersedSpecial})> _buildBangumiBroadcastTimeline(
+    List<BangumiEpisodeEntry> bangumiEpisodes,
+  ) {
     if (bangumiEpisodes.isEmpty) return const [];
 
     final mainEps = bangumiEpisodes.where((e) => e.type == 0).toList()
@@ -571,12 +491,7 @@ class EpisodeRemapper {
       });
     if (mainEps.isEmpty) return const [];
 
-    final datedMain =
-        mainEps
-            .map((e) => _parseAirDate(e.airDate))
-            .whereType<DateTime>()
-            .toList()
-          ..sort();
+    final datedMain = mainEps.map((e) => _parseAirDate(e.airDate)).whereType<DateTime>().toList()..sort();
     final minMainDate = datedMain.isNotEmpty ? datedMain.first : null;
     final maxMainDate = datedMain.isNotEmpty ? datedMain.last : null;
 
@@ -589,8 +504,7 @@ class EpisodeRemapper {
         return false;
       }
       final title = '${sp.nameCn} ${sp.name}'.trim();
-      if (_promoSpTitlePattern.hasMatch(title) &&
-          !_interspersedMarker.hasMatch(title)) {
+      if (_promoSpTitlePattern.hasMatch(title) && !_interspersedMarker.hasMatch(title)) {
         return false;
       }
       return true;
@@ -600,21 +514,14 @@ class EpisodeRemapper {
       // 部分番剧在 Bangumi 直接将总集篇/特别篇收入 type=0 正片序列，检查其标题标记。
       return [
         for (final m in mainEps)
-          (
-            episode: m,
-            isInterspersedSpecial: _interspersedMarker.hasMatch(
-              '${m.nameCn} ${m.name}',
-            ),
-          ),
+          (episode: m, isInterspersedSpecial: _interspersedMarker.hasMatch('${m.nameCn} ${m.name}')),
       ];
     }
 
     final merged =
         <({BangumiEpisodeEntry episode, bool isSp, DateTime? date})>[
-          for (final m in mainEps)
-            (episode: m, isSp: false, date: _parseAirDate(m.airDate)),
-          for (final sp in spEps)
-            (episode: sp, isSp: true, date: _parseAirDate(sp.airDate)),
+          for (final m in mainEps) (episode: m, isSp: false, date: _parseAirDate(m.airDate)),
+          for (final sp in spEps) (episode: sp, isSp: true, date: _parseAirDate(sp.airDate)),
         ]..sort((a, b) {
           if (a.date != null && b.date != null) {
             final cmp = a.date!.compareTo(b.date!);
@@ -626,27 +533,16 @@ class EpisodeRemapper {
           return sa.compareTo(sb);
         });
 
-    return [
-      for (final item in merged)
-        (episode: item.episode, isInterspersedSpecial: item.isSp),
-    ];
+    return [for (final item in merged) (episode: item.episode, isInterspersedSpecial: item.isSp)];
   }
 
-  static String? _extractInterspersedHintFromVariants(
-    List<MediaVariant> variants, {
-    required String folderTitle,
-  }) {
+  static String? _extractInterspersedHintFromVariants(List<MediaVariant> variants, {required String folderTitle}) {
     final normFolder = _normalizeAlphaNum(folderTitle);
     for (final v in variants) {
       final strippedTitle = normFolder.isEmpty
           ? v.fileName
-          : v.fileName.replaceAll(
-              RegExp(RegExp.escape(folderTitle), caseSensitive: false),
-              ' ',
-            );
-      final bracketMatches = RegExp(
-        r'\[([^\]]+)\]|\(([^)]+)\)|【([^】]+)】',
-      ).allMatches(strippedTitle);
+          : v.fileName.replaceAll(RegExp(RegExp.escape(folderTitle), caseSensitive: false), ' ');
+      final bracketMatches = RegExp(r'\[([^\]]+)\]|\(([^)]+)\)|【([^】]+)】').allMatches(strippedTitle);
       for (final m in bracketMatches) {
         final raw = (m.group(1) ?? m.group(2) ?? m.group(3) ?? '').trim();
         if (raw.isEmpty) continue;
@@ -665,10 +561,7 @@ class EpisodeRemapper {
     return null;
   }
 
-  static BangumiEpisodeEntry? _matchBangumiSpByHint(
-    String hint,
-    List<BangumiEpisodeEntry> bangumiEpisodes,
-  ) {
+  static BangumiEpisodeEntry? _matchBangumiSpByHint(String hint, List<BangumiEpisodeEntry> bangumiEpisodes) {
     final hintTokens = _tokenize(hint);
     if (hintTokens.isEmpty) return null;
 
@@ -695,9 +588,7 @@ class EpisodeRemapper {
         indexInLocalSequence >= seasonMainEps.length) {
       return null;
     }
-    final prevDate = _parseAirDate(
-      seasonMainEps[indexInLocalSequence - 1].airDate,
-    );
+    final prevDate = _parseAirDate(seasonMainEps[indexInLocalSequence - 1].airDate);
     final nextDate = _parseAirDate(seasonMainEps[indexInLocalSequence].airDate);
     if (prevDate == null || nextDate == null) return null;
     if (nextDate.difference(prevDate).inDays < 10) return null;
@@ -730,9 +621,7 @@ class EpisodeRemapper {
       if (fileHint != null) ..._tokenize(fileHint),
       if (bgmEp != null) ..._tokenize('${bgmEp.nameCn} ${bgmEp.name}'),
     };
-    final compactQuery = _normalizeAlphaNum(
-      '${fileHint ?? ''} ${bgmEp?.nameCn ?? ''} ${bgmEp?.name ?? ''}',
-    );
+    final compactQuery = _normalizeAlphaNum('${fileHint ?? ''} ${bgmEp?.nameCn ?? ''} ${bgmEp?.name ?? ''}');
 
     TmdbEpisodeDetail? best;
     var bestScore = 0;
@@ -741,8 +630,7 @@ class EpisodeRemapper {
       if (claimedS0.contains(s0.episodeNumber)) continue;
       var score = 0;
 
-      if (gapCandidate != null &&
-          s0.episodeNumber == gapCandidate.episodeNumber) {
+      if (gapCandidate != null && s0.episodeNumber == gapCandidate.episodeNumber) {
         score += 35;
       }
 
@@ -757,10 +645,7 @@ class EpisodeRemapper {
       }
 
       if (queryTokens.isNotEmpty) {
-        final titleOverlap = _tokenOverlapScore(
-          queryTokens,
-          '${s0.title} ${s0.overview ?? ''}',
-        );
+        final titleOverlap = _tokenOverlapScore(queryTokens, '${s0.title} ${s0.overview ?? ''}');
         score += titleOverlap * 20;
       }
 
@@ -769,10 +654,7 @@ class EpisodeRemapper {
         score += 45;
       } else {
         // 去除后缀后比对核心词串（例如 `wugban` 命中 `wugbannewchapter`）
-        final prefixWords = compactQuery
-            .replaceAll('special', '')
-            .replaceAll('recap', '')
-            .trim();
+        final prefixWords = compactQuery.replaceAll('special', '').replaceAll('recap', '').trim();
         if (prefixWords.length >= 5 && compactS0.contains(prefixWords)) {
           score += 45;
         }
@@ -790,32 +672,24 @@ class EpisodeRemapper {
   static const double _alignMinSim = 0.50;
   static final RegExp _halfEpisodeSplit = RegExp(r'\s*[/／]\s*');
   static final RegExp _cjkOrKana = RegExp(r'[\u4e00-\u9fff\u3040-\u30ff]');
-  static final RegExp _nonWordTitle = RegExp(
-    r'[^a-z0-9\u4e00-\u9fff\u3040-\u30ff]+',
-  );
+  static final RegExp _nonWordTitle = RegExp(r'[^a-z0-9\u4e00-\u9fff\u3040-\u30ff]+');
 
   /// 基于 Bangumi 正片标题语义与 TMDB 季内/`Season 0` 分集列表执行保序对齐，
   /// 解决 BD 完整集序与 TMDB 电视放送版（拆并半集、未放送回落入 `Season 0` 或放送乱序）错位问题。
   ///
   /// 仅重定位每集查询 TMDB 剧照/简介的目标槽位，严格保持用户本地 BD 逻辑集号与正片集数不变。
-  static ({
-    bool hasCandidate,
-    Map<String, EpisodeMetadataOverride> metadataOverrides,
-  })
-  _computeBangumiAlignedOrder({
+  static ({bool hasCandidate, Map<String, EpisodeMetadataOverride> metadataOverrides}) _computeBangumiAlignedOrder({
     required List<TmdbSeasonSummary> tmdbSeasons,
     required Map<int, Set<int>> mainBySeason,
-    required Map<String, ({int seasonNumber, int episodeNumber})>
-    alreadyRemapped,
+    required Map<String, ({int seasonNumber, int episodeNumber})> alreadyRemapped,
     required Map<String, InterspersedSpecialMapping> specialSlots,
     required List<TmdbEpisodeDetail> tmdbEpisodes,
     required List<BangumiEpisodeEntry> bangumiEpisodes,
   }) {
     var hasCandidate = false;
     final overrides = <String, EpisodeMetadataOverride>{};
-    final seasonZeroEps =
-        tmdbEpisodes.where((e) => e.seasonNumber == 0).toList()
-          ..sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
+    final seasonZeroEps = tmdbEpisodes.where((e) => e.seasonNumber == 0).toList()
+      ..sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
 
     for (final entry in mainBySeason.entries) {
       final season = entry.key;
@@ -826,25 +700,15 @@ class EpisodeRemapper {
         continue;
       }
       final seasonTouched = eps.any(
-        (ep) =>
-            alreadyRemapped.containsKey('$season:$ep') ||
-            specialSlots.containsKey('$season:$ep'),
+        (ep) => alreadyRemapped.containsKey('$season:$ep') || specialSlots.containsKey('$season:$ep'),
       );
       if (seasonTouched) continue;
 
-      final seasonMainEps =
-          tmdbEpisodes.where((e) => e.seasonNumber == season).toList()
-            ..sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
-      final summaryCount =
-          tmdbSeasons
-              .where((s) => s.seasonNumber == season)
-              .firstOrNull
-              ?.episodeCount ??
-          0;
+      final seasonMainEps = tmdbEpisodes.where((e) => e.seasonNumber == season).toList()
+        ..sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
+      final summaryCount = tmdbSeasons.where((s) => s.seasonNumber == season).firstOrNull?.episodeCount ?? 0;
       final tmdbCount = seasonMainEps.isNotEmpty
-          ? (summaryCount > seasonMainEps.length
-                ? summaryCount
-                : seasonMainEps.length)
+          ? (summaryCount > seasonMainEps.length ? summaryCount : seasonMainEps.length)
           : summaryCount;
       if (tmdbCount <= 0) continue;
 
@@ -866,10 +730,7 @@ class EpisodeRemapper {
       final m = eps.length;
       final n = seasonMainEps.length;
       final simMatrix = List.generate(m, (_) => List<double>.filled(n, 0.0));
-      final partialMatrix = List.generate(
-        m,
-        (_) => List<bool>.filled(n, false),
-      );
+      final partialMatrix = List.generate(m, (_) => List<bool>.filled(n, false));
       for (var i = 0; i < m; i++) {
         for (var j = 0; j < n; j++) {
           final res = _episodeTitleSimilarity(bgmMain[i], seasonMainEps[j]);
@@ -879,9 +740,7 @@ class EpisodeRemapper {
       }
 
       // 统计按本地原始集号直连 TMDB 的直接命中质量。
-      final tmdbMainIdxByEp = <int, int>{
-        for (var j = 0; j < n; j++) seasonMainEps[j].episodeNumber: j,
-      };
+      final tmdbMainIdxByEp = <int, int>{for (var j = 0; j < n; j++) seasonMainEps[j].episodeNumber: j};
       var directStrong = 0;
       var directTotal = 0.0;
       for (var i = 0; i < m; i++) {
@@ -907,8 +766,7 @@ class EpisodeRemapper {
           }
           final sim = simMatrix[i - 1][j - 1];
           if (sim >= _alignMinSim) {
-            final identityBonus =
-                eps[i - 1] == seasonMainEps[j - 1].episodeNumber ? 0.01 : 0.0;
+            final identityBonus = eps[i - 1] == seasonMainEps[j - 1].episodeNumber ? 0.01 : 0.0;
             final diag = dp[i - 1][j - 1] + sim + identityBonus;
             if (diag > best) {
               best = diag;
@@ -940,8 +798,7 @@ class EpisodeRemapper {
 
       // 第二阶段：对未在主季配对的本地集，优先在 TMDB Season 0 中按标题检索未放送/OVA 回，
       // 其次在未占用的主季分集中兜底处理乱序放送回。
-      final matchedS0ByIdx =
-          <int, ({TmdbEpisodeDetail ep, double score, bool partial})>{};
+      final matchedS0ByIdx = <int, ({TmdbEpisodeDetail ep, double score, bool partial})>{};
       final claimedS0 = <int>{};
       for (var i = 0; i < m; i++) {
         if (matchedMainByIdx.containsKey(i)) continue;
@@ -960,14 +817,9 @@ class EpisodeRemapper {
         if (bestS0 != null) {
           claimedS0.add(bestS0.episodeNumber);
           final multiSegBgm =
-              _splitEpisodeSegments(bgmMain[i].nameCn).length > 1 ||
-              _splitEpisodeSegments(bgmMain[i].name).length > 1;
+              _splitEpisodeSegments(bgmMain[i].nameCn).length > 1 || _splitEpisodeSegments(bgmMain[i].name).length > 1;
           final singleSegS0 = _splitEpisodeSegments(bestS0.title).length <= 1;
-          matchedS0ByIdx[i] = (
-            ep: bestS0,
-            score: bestS0Score,
-            partial: bestS0Partial || (multiSegBgm && singleSegS0),
-          );
+          matchedS0ByIdx[i] = (ep: bestS0, score: bestS0Score, partial: bestS0Partial || (multiSegBgm && singleSegS0));
           continue;
         }
 
@@ -995,8 +847,7 @@ class EpisodeRemapper {
         if (mainJ != null) {
           alignedStrong++;
           alignedTotal += simMatrix[i][mainJ];
-          if (seasonMainEps[mainJ].episodeNumber != eps[i] ||
-              partialMatrix[i][mainJ]) {
+          if (seasonMainEps[mainJ].episodeNumber != eps[i] || partialMatrix[i][mainJ]) {
             hasDifference = true;
           }
         } else if (matchedS0ByIdx[i] case final s0Pick?) {
@@ -1012,14 +863,12 @@ class EpisodeRemapper {
           hasDifference &&
           alignedStrong >= 3 &&
           (eps.length > seasonMainEps.length
-              ? (alignedStrong > directStrong &&
-                    alignedTotal >= directTotal + 1.2)
+              ? (alignedStrong > directStrong && alignedTotal >= directTotal + 1.2)
               : (eps.length == seasonMainEps.length
                     ? (directStrong * 2 < eps.length &&
                           alignedStrong >= (eps.length * 0.65).ceil() &&
                           alignedTotal >= directTotal + 2.5)
-                    : (alignedStrong > directStrong &&
-                          alignedTotal >= directTotal + 1.5)));
+                    : (alignedStrong > directStrong && alignedTotal >= directTotal + 1.5)));
       if (!accepted) continue;
 
       for (var i = 0; i < m; i++) {
@@ -1038,9 +887,7 @@ class EpisodeRemapper {
             preferBangumiTitle: s0Pick.partial,
           );
         } else {
-          overrides[slotKey] = const EpisodeMetadataOverride(
-            preferBangumiTitle: true,
-          );
+          overrides[slotKey] = const EpisodeMetadataOverride(preferBangumiTitle: true);
         }
       }
     }
@@ -1096,9 +943,7 @@ class EpisodeRemapper {
             sumMatched += bestS;
           }
         }
-        final fullPairCount = bgmSegs.length > tmdbSegs.length
-            ? bgmSegs.length
-            : tmdbSegs.length;
+        final fullPairCount = bgmSegs.length > tmdbSegs.length ? bgmSegs.length : tmdbSegs.length;
         if (matchedPairs == fullPairCount && fullPairCount > 0) {
           final avg = sumMatched / matchedPairs;
           if (avg > candScore) candScore = avg;
@@ -1122,9 +967,7 @@ class EpisodeRemapper {
     if (bestScore >= 0.45) {
       final bgmDate = _parseAirDate(bgm.airDate);
       final tmdbDate = _parseAirDate(tmdb.airDate);
-      if (bgmDate != null &&
-          tmdbDate != null &&
-          bgmDate.difference(tmdbDate).inDays.abs() <= 2) {
+      if (bgmDate != null && tmdbDate != null && bgmDate.difference(tmdbDate).inDays.abs() <= 2) {
         bestScore = (bestScore + 0.08).clamp(0.0, 1.0);
       }
     }
@@ -1203,12 +1046,7 @@ class EpisodeRemapper {
         .toLowerCase()
         .split(_tokenSeparator)
         .map((t) => t.trim())
-        .where(
-          (t) =>
-              t.length >= 2 &&
-              !_techNoiseBracket.hasMatch(t) &&
-              !stopWords.contains(t),
-        )
+        .where((t) => t.length >= 2 && !_techNoiseBracket.hasMatch(t) && !stopWords.contains(t))
         .toSet();
   }
 
@@ -1223,6 +1061,5 @@ class EpisodeRemapper {
     return hits;
   }
 
-  static String _normalizeAlphaNum(String raw) =>
-      raw.toLowerCase().replaceAll(RegExp(r'[^a-z0-9\u4e00-\u9fff]+'), '');
+  static String _normalizeAlphaNum(String raw) => raw.toLowerCase().replaceAll(RegExp(r'[^a-z0-9\u4e00-\u9fff]+'), '');
 }

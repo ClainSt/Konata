@@ -18,6 +18,8 @@ import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 import 'package:window_manager/window_manager.dart' as wm;
 
+import 'support/windows_test_host.dart';
+
 const _subject = 1606;
 const _work = WorkId.trusted('windows-public-bangumi-cover');
 const _boundary = ValueKey('bangumi_cover_capture');
@@ -28,9 +30,7 @@ Future<Uri> _publicCover(Map<String, Object?> report) async {
     ..connectionTimeout = const Duration(seconds: 12)
     ..userAgent = 'ClainSt/Konata (+https://github.com/ClainSt/Konata)';
   try {
-    final request = await client.getUrl(
-      Uri.https('api.bgm.tv', '/v0/subjects/$_subject'),
-    );
+    final request = await client.getUrl(Uri.https('api.bgm.tv', '/v0/subjects/$_subject'));
     request.followRedirects = false;
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
     final response = await request.close().timeout(const Duration(seconds: 18));
@@ -71,8 +71,7 @@ Future<void> _explainCdnFailure(Uri cover, Map<String, Object?> report) async {
     request.followRedirects = false;
     final response = await request.close().timeout(const Duration(seconds: 10));
     report['diagnostic_cdn_head_status'] = response.statusCode;
-    report['diagnostic_cdn_content_type'] =
-        response.headers.contentType?.mimeType;
+    report['diagnostic_cdn_content_type'] = response.headers.contentType?.mimeType;
   } catch (error) {
     report['diagnostic_cdn_error_type'] = error.runtimeType.toString();
   } finally {
@@ -119,10 +118,7 @@ void main() {
       Future<void> tap(Finder target) async {
         await until(() => target.evaluate().length == 1, '未找到操作入口：$target');
         await tester.ensureVisible(target);
-        await until(
-          () => target.hitTestable().evaluate().length == 1,
-          '入口不可触达',
-        );
+        await until(() => target.hitTestable().evaluate().length == 1, '入口不可触达');
         await tester.tap(target.hitTestable());
         await tester.pump();
       }
@@ -134,20 +130,10 @@ void main() {
         await acrylic.Window.initialize();
         final window = wm.WindowManager.instance.getCurrent()!;
         window.show();
-        final ctx = await KonataBootstrapContext.initialize(
-          platform: KonataPlatform.windows,
-          storageRoot: PortableStorageRootService(overrideRootPath: root.path),
-          secureStorage: InMemorySecureStorage(),
-          filePicker: const NoopFilePickerPort(),
-          backupFilePort: const NoopBackupFilePort(),
-          urlOpener: const NoopUrlOpenerPort(),
-          hostWindow: WindowsPlaybackWindowAdapter(),
-          desktopSurfaceBridge: WindowsD3d11VideoBridge(),
-          desktopProfileDelegate: createWindowsMpvProfileDelegate(),
-          legacyCodePageDecoder: windowsLegacyCodePageDecoder,
-          useInMemoryDatabases: true,
-          autoStartDetailWarmupAndBackfill: false,
-          autoStartOngoingWorksSync: false,
+        final ctx = await startWindowsTestHost(
+          root,
+          host: WindowsPlaybackWindowAdapter(),
+          bridge: WindowsD3d11VideoBridge(),
         );
         boot = ctx;
         ctx.databases.library.works.upsert(
@@ -162,11 +148,7 @@ void main() {
         await tester.pumpWidget(
           RepaintBoundary(
             key: _boundary,
-            child: KonataBootstrapApp(
-              bootstrap: ctx,
-              platformLabel: 'Windows',
-              windowHost: WindowsWindowHost(),
-            ),
+            child: KonataBootstrapApp(bootstrap: ctx, platformLabel: 'Windows', windowHost: WindowsWindowHost()),
           ),
         );
         final shell = find.byType(KonataAdaptiveShell);
@@ -174,12 +156,7 @@ void main() {
         final providers = ProviderScope.containerOf(tester.element(shell));
         unawaited(providers.read(appNavigatorProvider).openWorkDetail(_work));
         await tap(find.byKey(const Key('detail_gear_menu_button')));
-        await tap(
-          find.descendant(
-            of: find.byType(KonataPopoverOptionTile),
-            matching: find.text('编辑封面海报'),
-          ),
-        );
+        await tap(find.descendant(of: find.byType(KonataPopoverOptionTile), matching: find.text('编辑封面海报')));
         stage = 'public_candidate';
         await until(() => dialog.evaluate().length == 1, '未进入正式封面选择器');
         final picker = tester.widget<WorkArtworkPickerDialog>(dialog);
@@ -194,54 +171,33 @@ void main() {
           expect(work.tvdbId, isNull);
         }
         report['controller_subject'] = bundle.work.bangumiId;
-        final mirror = Uri.parse(
-          KonataNetworkConfig.defaultBangumiBackupImageBase,
-        );
+        final mirror = Uri.parse(KonataNetworkConfig.defaultBangumiBackupImageBase);
         final candidate = find.descendant(
           of: dialog,
           matching: find.byWidgetPredicate((w) {
             if (w is! DetailManagedImage) return false;
             final u = Uri.tryParse(w.url);
-            return u != null &&
-                (u == cover || u == cover.replace(host: mirror.host));
+            return u != null && (u == cover || u == cover.replace(host: mirror.host));
           }),
         );
         await until(() => candidate.evaluate().length == 1, '未显示与匿名条目一致的候选');
-        expect(
-          find.descendant(
-            of: dialog,
-            matching: find.text('Bangumi 官方候选图片 (1)'),
-          ),
-          findsOneWidget,
-        );
-        final chosen = Uri.parse(
-          tester.widget<DetailManagedImage>(candidate).url,
-        );
+        expect(find.descendant(of: dialog, matching: find.text('Bangumi 官方候选图片 (1)')), findsOneWidget);
+        final chosen = Uri.parse(tester.widget<DetailManagedImage>(candidate).url);
         reference = chosen;
         report['candidate_url'] = chosen.toString();
-        report['candidate_address_kind'] = chosen == cover
-            ? 'official-address'
-            : 'packaged-public-mirror-address';
+        report['candidate_address_kind'] = chosen == cover ? 'official-address' : 'packaged-public-mirror-address';
         stage = 'cdn_decode_paint';
         await tester.ensureVisible(candidate);
         final decoded = find.descendant(
           of: candidate,
-          matching: find.byWidgetPredicate(
-            (w) => w is RawImage && w.image != null,
-          ),
+          matching: find.byWidgetPredicate((w) => w is RawImage && w.image != null),
         );
         await until(() => decoded.evaluate().length == 1, '远程候选未解码为可绘制的图片');
         final image = tester.widget<RawImage>(decoded).image!;
         expect(image.width, greaterThan(1));
         expect(image.height, greaterThan(1));
-        final resolution = find.descendant(
-          of: dialog,
-          matching: find.text('${image.width}×${image.height}'),
-        );
-        await until(
-          () => resolution.evaluate().length == 1,
-          '生产回调未显示候选首帧的实际尺寸',
-        );
+        final resolution = find.descendant(of: dialog, matching: find.text('${image.width}×${image.height}'));
+        await until(() => resolution.evaluate().length == 1, '生产回调未显示候选首帧的实际尺寸');
         final rect = tester.getRect(decoded);
         final view = tester.view.physicalSize / tester.view.devicePixelRatio;
         final visible = rect.intersect(Offset.zero & view);
@@ -256,13 +212,10 @@ void main() {
             .renderObject<RenderRepaintBoundary>(find.byKey(_boundary))
             .toImage(pixelRatio: tester.view.devicePixelRatio);
         try {
-          final data = (await screenshot.toByteData(
-            format: ImageByteFormat.png,
-          ))!;
-          await File('${output.path}/bangumi-cover.png').writeAsBytes(
-            data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-            flush: true,
-          );
+          final data = (await screenshot.toByteData(format: ImageByteFormat.png))!;
+          await File(
+            '${output.path}/bangumi-cover.png',
+          ).writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
         } finally {
           screenshot.dispose();
         }
@@ -272,31 +225,19 @@ void main() {
         report['failed_stage'] = stage;
         report['error_type'] = error.runtimeType.toString();
         report['observed_picker_items'] = tester
-            .widgetList<DetailManagedImage>(
-              find.descendant(
-                of: dialog,
-                matching: find.byType(DetailManagedImage),
-              ),
-            )
+            .widgetList<DetailManagedImage>(find.descendant(of: dialog, matching: find.byType(DetailManagedImage)))
             .map((widget) {
               final uri = Uri.tryParse(widget.url);
               return uri != null &&
                       uri.scheme == 'https' &&
-                      {
-                        'lain.bgm.tv',
-                        'lain.bgm.lat',
-                        'lain.bangumi.tv',
-                        'lain.chii.in',
-                      }.contains(uri.host) &&
+                      {'lain.bgm.tv', 'lain.bgm.lat', 'lain.bangumi.tv', 'lain.chii.in'}.contains(uri.host) &&
                       uri.path.startsWith('/pic/cover/')
                   ? '${uri.host}${uri.path}'
                   : 'unrecognized-address';
             })
             .toList();
         report['picker_messages'] = tester
-            .widgetList<Text>(
-              find.descendant(of: dialog, matching: find.byType(Text)),
-            )
+            .widgetList<Text>(find.descendant(of: dialog, matching: find.byType(Text)))
             .map((t) => t.data ?? '')
             .where(
               (s) =>
@@ -311,9 +252,7 @@ void main() {
             .toList();
         // 空列表既可能是请求失败，也可能没有海报；只在界面已经判失败后核对同一正式服务。
         // 成功结果会复用缓存，失败可能重新请求。此独立诊断不得改变原结果或充当界面证据。
-        if (stage == 'public_candidate' &&
-            dialog.evaluate().length == 1 &&
-            report['controller_subject'] == _subject) {
+        if (stage == 'public_candidate' && dialog.evaluate().length == 1 && report['controller_subject'] == _subject) {
           final elapsed = Stopwatch()..start();
           final observation = <String, Object?>{
             'kind': 'after-failure-same-service-cache-or-requery',
@@ -324,24 +263,14 @@ void main() {
             final scope = ProviderScope.containerOf(tester.element(dialog));
             final item = await scope
                 .read(detailBangumiServiceProvider)
-                .getSubjectDetail(
-                  _subject,
-                  priority: RequestPriority.interactive,
-                )
+                .getSubjectDetail(_subject, priority: RequestPriority.interactive)
                 .timeout(const Duration(seconds: 30));
             observation['subject_id'] = item?.id;
             final url = Uri.tryParse(item?.posterUrl ?? '');
-            observation['result'] = item == null
-                ? 'no-subject'
-                : 'subject-returned';
+            observation['result'] = item == null ? 'no-subject' : 'subject-returned';
             if (url != null &&
                 url.scheme == 'https' &&
-                {
-                  'lain.bgm.tv',
-                  'lain.bgm.lat',
-                  'lain.bangumi.tv',
-                  'lain.chii.in',
-                }.contains(url.host) &&
+                {'lain.bgm.tv', 'lain.bgm.lat', 'lain.bangumi.tv', 'lain.chii.in'}.contains(url.host) &&
                 url.path.startsWith('/pic/cover/')) {
               observation['public_poster'] = '${url.host}${url.path}';
             }
@@ -349,9 +278,7 @@ void main() {
             observation['result'] = 'error';
             observation['error_type'] = problem.runtimeType.toString();
             if (problem is StateError) {
-              final status = RegExp(
-                r'HTTP (\d{3})',
-              ).firstMatch(problem.toString());
+              final status = RegExp(r'HTTP (\d{3})').firstMatch(problem.toString());
               if (status != null) observation['http_status'] = status.group(1);
             }
           } finally {
@@ -373,9 +300,7 @@ void main() {
           report['cleanup_failed'] = true;
           rethrow;
         } finally {
-          await File(
-            '${output.path}/bangumi-cover.json',
-          ).writeAsString(jsonEncode(report), flush: true);
+          await File('${output.path}/bangumi-cover.json').writeAsString(jsonEncode(report), flush: true);
           binding.reportData = report;
         }
       }

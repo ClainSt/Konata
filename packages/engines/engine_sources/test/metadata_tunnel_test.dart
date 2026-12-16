@@ -14,42 +14,29 @@ void main() {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => server.close(force: true));
       server.listen((request) async {
-        requests.add(
-          '${server.port} ${request.method} ${request.headers.host}',
-        );
+        requests.add('${server.port} ${request.method} ${request.headers.host}');
         expect(request.headers.value(HttpHeaders.authorizationHeader), isNull);
         expect(request.uri.toString(), isNot(contains('private_marker')));
         request.response.statusCode = HttpStatus.proxyAuthenticationRequired;
         await request.response.close();
       });
-      return KonataNetworkConfig(
-        proxyMode: ProxyMode.custom,
-        proxyUrl: '127.0.0.1:${server.port}',
-      );
+      return KonataNetworkConfig(proxyMode: ProxyMode.custom, proxyUrl: '127.0.0.1:${server.port}');
     }
 
     final first = await bindProxy();
     final second = await bindProxy();
-    final client = KonataHttpClient(
-      config: first,
-      maxTransientTransportRetries: 0,
-    );
+    final client = KonataHttpClient(config: first, maxTransientTransportRetries: 0);
     addTearDown(client.close);
     for (final config in [first, second]) {
       if (config == second) client.updateConfig(config);
       await expectLater(
         client.getWithFallback(
-          Uri.https('api.tmdb.org', '/3/configuration', {
-            'api_key': 'private_marker',
-          }),
+          Uri.https('api.tmdb.org', '/3/configuration', {'api_key': 'private_marker'}),
           headers: {HttpHeaders.authorizationHeader: 'Bearer private_marker'},
         ),
         throwsA(isA<http.ClientException>()),
       );
-      expect(
-        requests.last,
-        '${Uri.parse('http://${config.proxyUrl}').port} CONNECT api.tmdb.org',
-      );
+      expect(requests.last, '${Uri.parse('http://${config.proxyUrl}').port} CONNECT api.tmdb.org');
     }
     expect(requests, hasLength(2));
   });
@@ -63,10 +50,7 @@ void main() {
       socket.listen(
         (data) async {
           if (!sent) {
-            expect(
-              ascii.decode(data),
-              startsWith('CONNECT api.bgm.tv:443 HTTP/1.1'),
-            );
+            expect(ascii.decode(data), startsWith('CONNECT api.bgm.tv:443 HTTP/1.1'));
             sent = true;
             socket.write('HTTP/1.1 200 OK\r\n');
             await socket.flush();
@@ -83,10 +67,7 @@ void main() {
       );
     });
     final client = KonataHttpClient(
-      config: KonataNetworkConfig(
-        proxyMode: ProxyMode.custom,
-        proxyUrl: '127.0.0.1:${server.port}',
-      ),
+      config: KonataNetworkConfig(proxyMode: ProxyMode.custom, proxyUrl: '127.0.0.1:${server.port}'),
       maxTransientTransportRetries: 0,
     );
     addTearDown(client.close);

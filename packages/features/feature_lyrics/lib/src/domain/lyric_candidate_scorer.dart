@@ -42,16 +42,10 @@ abstract final class LyricCandidateScorer {
   };
 
   /// 判定候选能否自动匹配，不把缺失字段、来源偏好或歌词附加能力当作身份证据。
-  static LyricIdentityEvidence identityEvidence(
-    LyricSearchQuery query,
-    LyricCandidate candidate,
-  ) {
+  static LyricIdentityEvidence identityEvidence(LyricSearchQuery query, LyricCandidate candidate) {
     if (_hasVersionConflict(query.title, candidate.title) ||
         candidate.isInstrumental !=
-            LyricVersionMatcher.isInstrumentalTrack(
-              title: query.title,
-              fileName: query.fileName,
-            )) {
+            LyricVersionMatcher.isInstrumentalTrack(title: query.title, fileName: query.fileName)) {
       return LyricIdentityEvidence.manualOnly;
     }
     if (!query.matchesIdentityTitle(candidate.title)) {
@@ -59,27 +53,14 @@ abstract final class LyricCandidateScorer {
     }
     final local = query.durationSeconds;
     final remote = candidate.durationSeconds;
-    if (local != null &&
-        local > 0 &&
-        remote != null &&
-        remote > 0 &&
-        (local - remote).abs() > 2.5) {
+    if (local != null && local > 0 && remote != null && remote > 0 && (local - remote).abs() > 2.5) {
       return LyricIdentityEvidence.manualOnly;
     }
-    final artistMatches = LyricTextSimilarity.compareArtistIdentity(
-      query.artist,
-      candidate.artist,
-    );
+    final artistMatches = LyricTextSimilarity.compareArtistIdentity(query.artist, candidate.artist);
     if (artistMatches != null) {
-      return artistMatches
-          ? LyricIdentityEvidence.confirmed
-          : LyricIdentityEvidence.manualOnly;
+      return artistMatches ? LyricIdentityEvidence.confirmed : LyricIdentityEvidence.manualOnly;
     }
-    return query.matchesIdentityAlbum(candidate.album) &&
-            local != null &&
-            local > 0 &&
-            remote != null &&
-            remote > 0
+    return query.matchesIdentityAlbum(candidate.album) && local != null && local > 0 && remote != null && remote > 0
         ? LyricIdentityEvidence.confirmed
         : LyricIdentityEvidence.manualOnly;
   }
@@ -129,10 +110,7 @@ abstract final class LyricCandidateScorer {
     // 候选被来源显式标记为纯音乐而当前曲目并非伴奏时，不叠加同步/能力加分，防止越过低置信度阈值误显示。
     final instrumentalConflict =
         candidate.isInstrumental &&
-        !LyricVersionMatcher.isInstrumentalTrack(
-          title: query.title,
-          fileName: query.fileName,
-        );
+        !LyricVersionMatcher.isInstrumentalTrack(title: query.title, fileName: query.fileName);
     var value = instrumentalConflict ? meta : (meta + 0.08);
     if (!instrumentalConflict) {
       if (candidate.hasTranslation) value += 0.05;
@@ -141,10 +119,7 @@ abstract final class LyricCandidateScorer {
     }
 
     // 时间轴完整性校验：逆序过多或首尾明显越界时降低置信度。
-    if (_hasTimingAnomaly(
-      cleaned,
-      trackDurationSeconds: query.durationSeconds ?? candidate.durationSeconds,
-    )) {
+    if (_hasTimingAnomaly(cleaned, trackDurationSeconds: query.durationSeconds ?? candidate.durationSeconds)) {
       value -= LyricMatchThresholds.timingAnomalyPenalty;
     }
 
@@ -177,19 +152,13 @@ abstract final class LyricCandidateScorer {
     }
     if (titleS < 0.6) value -= 0.50;
     if (isCandidateInstrumental &&
-        !LyricVersionMatcher.isInstrumentalTrack(
-          title: query.title,
-          fileName: query.fileName,
-        )) {
+        !LyricVersionMatcher.isInstrumentalTrack(title: query.title, fileName: query.fileName)) {
       value -= 0.40;
     }
     return value.clamp(0.0, 1.0);
   }
 
-  static bool _hasTimingAnomaly(
-    CleanedLyricResult cleaned, {
-    double? trackDurationSeconds,
-  }) {
+  static bool _hasTimingAnomaly(CleanedLyricResult cleaned, {double? trackDurationSeconds}) {
     if (cleaned.outOfOrderRatio > LyricMatchThresholds.maxOutOfOrderRatio) {
       return true;
     }
@@ -218,9 +187,7 @@ abstract final class LyricCandidateScorer {
   /// 仅比较曲名中的关键版本标签（如电视剪辑版、短版、现场版、不插电版、混音版），歌手括注不参与。
   static bool _hasVersionConflict(String queryTitle, String candidateTitle) {
     final queryTags = LyricVersionMatcher.extractVersionTags(title: queryTitle);
-    final candTags = LyricVersionMatcher.extractVersionTags(
-      title: candidateTitle,
-    );
+    final candTags = LyricVersionMatcher.extractVersionTags(title: candidateTitle);
     for (final tag in _criticalTags) {
       if (queryTags.contains(tag) != candTags.contains(tag)) return true;
     }

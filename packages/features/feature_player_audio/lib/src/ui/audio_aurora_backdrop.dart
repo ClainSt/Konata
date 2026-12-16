@@ -6,7 +6,9 @@ import 'package:flutter/widgets.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
-import '../data/data.dart';
+import '../data/artwork_palette_service.dart';
+import '../data/audio_playback_models.dart';
+import '../data/smart_cover_alignment.dart';
 
 /// 基于封面聚类色板的三点式低功耗径向流光舞台背景（无高开销逐帧全屏着色器）。
 class AudioAuroraBackdrop extends StatefulWidget {
@@ -35,22 +37,11 @@ class AudioAuroraBackdrop extends StatefulWidget {
   State<AudioAuroraBackdrop> createState() => _AudioAuroraBackdropState();
 }
 
-typedef _AuroraPaintColors = ({
-  Color base,
-  Color q1,
-  Color q2,
-  Color q3,
-  Color q4,
-  Color accent,
-});
+typedef _AuroraPaintColors = ({Color base, Color q1, Color q2, Color q3, Color q4, Color accent});
 
 _AuroraPaintColors _paintColors(ArtworkAuroraPalette palette) => (
   // 恒定深邃暗基底，避免随外部浅色主题漂白。
-  base: Color.lerp(
-    const Color(0xFF0E0B12),
-    Color(palette.surfaceTintArgb),
-    0.18,
-  )!,
+  base: Color.lerp(const Color(0xFF0E0B12), Color(palette.surfaceTintArgb), 0.18)!,
   q1: Color(palette.quadrantTopLeftArgb),
   q2: Color(palette.quadrantTopRightArgb),
   q3: Color(palette.quadrantBottomLeftArgb),
@@ -58,11 +49,7 @@ _AuroraPaintColors _paintColors(ArtworkAuroraPalette palette) => (
   accent: Color(palette.accentArgb),
 );
 
-_AuroraPaintColors _lerpPaintColors(
-  _AuroraPaintColors from,
-  _AuroraPaintColors to,
-  double t,
-) {
+_AuroraPaintColors _lerpPaintColors(_AuroraPaintColors from, _AuroraPaintColors to, double t) {
   if (t <= 0) return from;
   if (t >= 1) return to;
   return (
@@ -75,8 +62,7 @@ _AuroraPaintColors _lerpPaintColors(
   );
 }
 
-class _AudioAuroraBackdropState extends State<AudioAuroraBackdrop>
-    with SingleTickerProviderStateMixin {
+class _AudioAuroraBackdropState extends State<AudioAuroraBackdrop> with SingleTickerProviderStateMixin {
   ArtworkAuroraPalette _palette = ArtworkAuroraPalette.fallback;
   _AuroraPaintColors _from = _paintColors(ArtworkAuroraPalette.fallback);
   _AuroraPaintColors _to = _paintColors(ArtworkAuroraPalette.fallback);
@@ -88,11 +74,7 @@ class _AudioAuroraBackdropState extends State<AudioAuroraBackdrop>
   @override
   void initState() {
     super.initState();
-    _motion = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 520),
-      value: 1,
-    );
+    _motion = AnimationController(vsync: this, duration: const Duration(milliseconds: 520), value: 1);
     _resolvePaletteIfNeeded();
   }
 
@@ -106,11 +88,7 @@ class _AudioAuroraBackdropState extends State<AudioAuroraBackdrop>
     }
   }
 
-  _AuroraPaintColors get _paintedColors => _lerpPaintColors(
-    _from,
-    _to,
-    Curves.easeOutCubic.transform(_motion.value),
-  );
+  _AuroraPaintColors get _paintedColors => _lerpPaintColors(_from, _to, Curves.easeOutCubic.transform(_motion.value));
 
   void _setPalette(ArtworkAuroraPalette next) {
     if (_palette == next) return;
@@ -137,8 +115,7 @@ class _AudioAuroraBackdropState extends State<AudioAuroraBackdrop>
   @override
   void didUpdateWidget(covariant AudioAuroraBackdrop oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.coverVariantTag != widget.coverVariantTag ||
-        !identical(oldWidget.cover, widget.cover)) {
+    if (oldWidget.coverVariantTag != widget.coverVariantTag || !identical(oldWidget.cover, widget.cover)) {
       _resolvePaletteIfNeeded();
     }
   }
@@ -175,10 +152,7 @@ class _AudioAuroraBackdropState extends State<AudioAuroraBackdrop>
         fit: StackFit.expand,
         children: [
           RepaintBoundary(
-            child: AnimatedBuilder(
-              animation: _motion,
-              builder: (context, _) => _AuroraBackdropPaint(_paintedColors),
-            ),
+            child: AnimatedBuilder(animation: _motion, builder: (context, _) => _AuroraBackdropPaint(_paintedColors)),
           ),
           widget.child,
         ],
@@ -213,11 +187,7 @@ class _AuroraBackdropPaint extends StatelessWidget {
               gradient: RadialGradient(
                 center: const Alignment(-0.78, -0.72),
                 radius: 1.05,
-                colors: [
-                  q1.withValues(alpha: 0.56),
-                  q1.withValues(alpha: 0.16),
-                  Colors.transparent,
-                ],
+                colors: [q1.withValues(alpha: 0.56), q1.withValues(alpha: 0.16), Colors.transparent],
                 stops: const [0.0, 0.46, 1.0],
               ),
             ),
@@ -228,11 +198,7 @@ class _AuroraBackdropPaint extends StatelessWidget {
               gradient: RadialGradient(
                 center: const Alignment(0.76, -0.68),
                 radius: 1.02,
-                colors: [
-                  q2.withValues(alpha: 0.48),
-                  q2.withValues(alpha: 0.12),
-                  Colors.transparent,
-                ],
+                colors: [q2.withValues(alpha: 0.48), q2.withValues(alpha: 0.12), Colors.transparent],
                 stops: const [0.0, 0.48, 1.0],
               ),
             ),
@@ -243,11 +209,7 @@ class _AuroraBackdropPaint extends StatelessWidget {
               gradient: RadialGradient(
                 center: const Alignment(-0.72, 0.74),
                 radius: 1.05,
-                colors: [
-                  q3.withValues(alpha: 0.44),
-                  q3.withValues(alpha: 0.10),
-                  Colors.transparent,
-                ],
+                colors: [q3.withValues(alpha: 0.44), q3.withValues(alpha: 0.10), Colors.transparent],
                 stops: const [0.0, 0.50, 1.0],
               ),
             ),
@@ -258,11 +220,7 @@ class _AuroraBackdropPaint extends StatelessWidget {
               gradient: RadialGradient(
                 center: const Alignment(0.76, 0.72),
                 radius: 1.10,
-                colors: [
-                  q4.withValues(alpha: 0.52),
-                  q4.withValues(alpha: 0.14),
-                  Colors.transparent,
-                ],
+                colors: [q4.withValues(alpha: 0.52), q4.withValues(alpha: 0.14), Colors.transparent],
                 stops: const [0.0, 0.50, 1.0],
               ),
             ),
@@ -337,12 +295,10 @@ class SmartCoverAlignmentBuilder extends StatefulWidget {
   final Widget Function(BuildContext context, Alignment alignment) builder;
 
   @override
-  State<SmartCoverAlignmentBuilder> createState() =>
-      _SmartCoverAlignmentBuilderState();
+  State<SmartCoverAlignmentBuilder> createState() => _SmartCoverAlignmentBuilderState();
 }
 
-class _SmartCoverAlignmentBuilderState
-    extends State<SmartCoverAlignmentBuilder> {
+class _SmartCoverAlignmentBuilderState extends State<SmartCoverAlignmentBuilder> {
   Alignment _alignment = Alignment.center;
   String? _lastKey;
 
@@ -355,8 +311,7 @@ class _SmartCoverAlignmentBuilderState
   @override
   void didUpdateWidget(covariant SmartCoverAlignmentBuilder oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.coverKey != widget.coverKey ||
-        !identical(oldWidget.bytes, widget.bytes)) {
+    if (oldWidget.coverKey != widget.coverKey || !identical(oldWidget.bytes, widget.bytes)) {
       _syncAlignment();
     }
   }
@@ -439,9 +394,7 @@ class AudioCoverArtworkView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const fallbackPlaceholder = KonataCdDiscPlaceholder(
-      transparentBackdrop: true,
-    );
+    const fallbackPlaceholder = KonataCdDiscPlaceholder(transparentBackdrop: true);
 
     Widget buildWithAlignment(Alignment alignment) {
       final source = cover;
@@ -466,16 +419,10 @@ class AudioCoverArtworkView extends StatelessWidget {
           );
         }
         if (ref is RemoteArtworkRef && ref.uri.trim().isNotEmpty) {
-          return Image.network(
-            ref.uri,
-            fit: fit,
-            alignment: alignment,
-            errorBuilder: (_, _, _) => fallbackPlaceholder,
-          );
+          return Image.network(ref.uri, fit: fit, alignment: alignment, errorBuilder: (_, _, _) => fallbackPlaceholder);
         }
         final fallbackUrl = source.fallbackUrl?.trim() ?? '';
-        if (fallbackUrl.startsWith('http://') ||
-            fallbackUrl.startsWith('https://')) {
+        if (fallbackUrl.startsWith('http://') || fallbackUrl.startsWith('https://')) {
           return Image.network(
             fallbackUrl,
             fit: fit,
@@ -495,9 +442,7 @@ class AudioCoverArtworkView extends StatelessWidget {
       return fallbackPlaceholder;
     }
 
-    final memBytes = cover is MemoryAudioCover
-        ? (cover as MemoryAudioCover).bytes
-        : null;
+    final memBytes = cover is MemoryAudioCover ? (cover as MemoryAudioCover).bytes : null;
     final Widget inner = (alignmentCache != null && memBytes != null)
         ? SmartCoverAlignmentBuilder(
             coverKey: coverKey,
@@ -506,9 +451,7 @@ class AudioCoverArtworkView extends StatelessWidget {
             builder: (_, alignment) => buildWithAlignment(alignment),
           )
         : buildWithAlignment(
-            cover is ManagedPosterAudioCover
-                ? KonataSmartCoverFraming.defaultPosterAlignment
-                : Alignment.center,
+            cover is ManagedPosterAudioCover ? KonataSmartCoverFraming.defaultPosterAlignment : Alignment.center,
           );
 
     return ClipRRect(
@@ -517,12 +460,7 @@ class AudioCoverArtworkView extends StatelessWidget {
         decoration: BoxDecoration(
           color: const Color(0xFF16131D),
           borderRadius: BorderRadius.circular(borderRadius),
-          border: showBorder
-              ? Border.all(
-                  color: Colors.white.withValues(alpha: 0.14),
-                  width: 0.8,
-                )
-              : null,
+          border: showBorder ? Border.all(color: Colors.white.withValues(alpha: 0.14), width: 0.8) : null,
         ),
         child: inner,
       ),
@@ -579,11 +517,7 @@ class ImmersiveCoverWithReflection extends StatelessWidget {
               spreadRadius: -6,
               offset: const Offset(0, 24),
             ),
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.28),
-              blurRadius: 18,
-              offset: const Offset(0, 8),
-            ),
+            BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 18, offset: const Offset(0, 8)),
           ],
         ),
         child: AudioCoverArtworkView(
@@ -614,17 +548,14 @@ class ImmersiveCoverWithReflection extends StatelessWidget {
                 Positioned(
                   left: -KonataPlaybackTokens.albumReflectionMaskBleed,
                   top: -KonataPlaybackTokens.albumReflectionMaskBleed,
-                  width:
-                      size + KonataPlaybackTokens.albumReflectionMaskBleed * 2,
-                  height:
-                      size + KonataPlaybackTokens.albumReflectionMaskBleed * 2,
+                  width: size + KonataPlaybackTokens.albumReflectionMaskBleed * 2,
+                  height: size + KonataPlaybackTokens.albumReflectionMaskBleed * 2,
                   child: ShaderMask(
                     shaderCallback: (bounds) =>
                         const LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors:
-                              KonataPlaybackTokens.albumReflectionMaskColors,
+                          colors: KonataPlaybackTokens.albumReflectionMaskColors,
                           stops: [0.0, 0.55, 1.0],
                         ).createShader(
                           Rect.fromLTWH(
@@ -636,13 +567,9 @@ class ImmersiveCoverWithReflection extends StatelessWidget {
                         ),
                     blendMode: BlendMode.dstIn,
                     child: Padding(
-                      padding: const EdgeInsets.all(
-                        KonataPlaybackTokens.albumReflectionMaskBleed,
-                      ),
+                      padding: const EdgeInsets.all(KonataPlaybackTokens.albumReflectionMaskBleed),
                       child: ImageFiltered(
-                        imageFilter: KonataTheme.blurFilterDecalOf(
-                          KonataPlaybackTokens.albumReflectionBlurSigma,
-                        ),
+                        imageFilter: KonataTheme.blurFilterDecalOf(KonataPlaybackTokens.albumReflectionBlurSigma),
                         child: Transform(
                           alignment: Alignment.center,
                           transform: Matrix4.diagonal3Values(1.0, -1.0, 1.0),
@@ -670,12 +597,7 @@ class ImmersiveCoverWithReflection extends StatelessWidget {
 /// 歌词态顶部与紧凑视图专用迷你方形封面图。
 class ImmersiveMicroCover extends StatelessWidget {
   /// 创建紧凑方形封面缩略图。
-  const ImmersiveMicroCover({
-    super.key,
-    required this.cover,
-    this.size = 72.0,
-    this.coverKey,
-  });
+  const ImmersiveMicroCover({super.key, required this.cover, this.size = 72.0, this.coverKey});
 
   final AudioCoverSource cover;
   final double size;
@@ -685,11 +607,7 @@ class ImmersiveMicroCover extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox.square(
       dimension: size,
-      child: AudioCoverArtworkView(
-        cover: cover,
-        coverKey: coverKey,
-        borderRadius: 12.0,
-      ),
+      child: AudioCoverArtworkView(cover: cover, coverKey: coverKey, borderRadius: 12.0),
     );
   }
 }

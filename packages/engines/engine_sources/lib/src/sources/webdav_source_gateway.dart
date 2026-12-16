@@ -15,11 +15,7 @@ import 'webdav_digest_auth.dart';
 part 'webdav_connection_pool.dart';
 
 /// WebDAV 远程媒体源只读网关（支持 Basic/Digest 质询认证、30x 跨源凭据隔离与字节范围流式读取）。
-class WebDavSourceGateway
-    implements
-        MediaSourceGateway,
-        ValidatedByteRangeGateway,
-        FileValidatorProbeGateway {
+class WebDavSourceGateway implements MediaSourceGateway, ValidatedByteRangeGateway, FileValidatorProbeGateway {
   /// 创建 WebDAV 网关。
   WebDavSourceGateway({
     required Uri rootUri,
@@ -33,11 +29,7 @@ class WebDavSourceGateway
        _client =
            httpClient ??
            (connectionPool != null
-               ? connectionPool.acquireClient(
-                   rootUri: _normalizeRoot(rootUri),
-                   username: username,
-                   password: password,
-                 )
+               ? connectionPool.acquireClient(rootUri: _normalizeRoot(rootUri), username: username, password: password)
                : _createDefaultHttpClient()),
        _ownsClient = httpClient == null && connectionPool == null;
 
@@ -62,17 +54,11 @@ class WebDavSourceGateway
   bool _closed = false;
   String? _lastDigestChallenge;
   int _nonceCount = 0;
-  final Map<String, _CachedRedirectEntry> _localRedirectCache =
-      <String, _CachedRedirectEntry>{};
-  final Set<Future<void> Function()> _activeStreamAborters =
-      <Future<void> Function()>{};
+  final Map<String, _CachedRedirectEntry> _localRedirectCache = <String, _CachedRedirectEntry>{};
+  final Set<Future<void> Function()> _activeStreamAborters = <Future<void> Function()>{};
 
   Map<String, _CachedRedirectEntry> get _redirectCache =>
-      _connectionPool?._redirectCacheFor(
-        rootUri: _rootUri,
-        username: username,
-        password: password,
-      ) ??
+      _connectionPool?._redirectCacheFor(rootUri: _rootUri, username: username, password: password) ??
       _localRedirectCache;
 
   /// 解析直链查询参数中的签名过期时间，结合短有效期计算安全缓存截止时刻。
@@ -82,18 +68,14 @@ class WebDavSourceGateway
       final key = entry.key.toLowerCase();
       final value = int.tryParse(entry.value.trim());
       if (value == null) continue;
-      if ((key == 'expires' || key == 'x-oss-expires' || key == 'e') &&
-          value > 1700000000 &&
-          value < 4102444800) {
+      if ((key == 'expires' || key == 'x-oss-expires' || key == 'e') && value > 1700000000 && value < 4102444800) {
         final candidate = DateTime.fromMillisecondsSinceEpoch(
           value * 1000,
           isUtc: true,
         ).toLocal().subtract(WebDavGatewayConfig.redirectExpirySafetyMargin);
         if (candidate.isBefore(expiresAt)) expiresAt = candidate;
       } else if (key == 'x-amz-expires' && value > 0 && value <= 604800) {
-        final candidate = now
-            .add(Duration(seconds: value))
-            .subtract(WebDavGatewayConfig.redirectExpirySafetyMargin);
+        final candidate = now.add(Duration(seconds: value)).subtract(WebDavGatewayConfig.redirectExpirySafetyMargin);
         if (candidate.isBefore(expiresAt)) expiresAt = candidate;
       }
     }
@@ -121,10 +103,7 @@ class WebDavSourceGateway
     final cache = _redirectCache;
     final key = originUri.toString();
     cache.remove(key);
-    cache[key] = _CachedRedirectEntry(
-      targetUri: resolvedUri,
-      expiresAt: expiresAt,
-    );
+    cache[key] = _CachedRedirectEntry(targetUri: resolvedUri, expiresAt: expiresAt);
     while (cache.length > WebDavGatewayConfig.maxCachedRedirects) {
       cache.remove(cache.keys.first);
     }
@@ -139,19 +118,11 @@ class WebDavSourceGateway
     try {
       await response.stream.drain<void>().timeout(const Duration(seconds: 5));
     } catch (error) {
-      developer.log(
-        '排空 WebDAV 轻量响应体超时或中断，改用强制取消',
-        name: 'konata.webdav_source_gateway',
-        error: error,
-      );
+      developer.log('排空 WebDAV 轻量响应体超时或中断，改用强制取消', name: 'konata.webdav_source_gateway', error: error);
       try {
         await response.stream.listen(null).cancel();
       } catch (cancelErr) {
-        developer.log(
-          '强制取消 WebDAV 响应流忽略',
-          name: 'konata.webdav_source_gateway',
-          error: cancelErr,
-        );
+        developer.log('强制取消 WebDAV 响应流忽略', name: 'konata.webdav_source_gateway', error: cancelErr);
       }
     }
   }
@@ -183,20 +154,11 @@ class WebDavSourceGateway
       return headers;
     }
 
-    final pooledChallenge = _connectionPool?.readDigestChallenge(
-      rootUri: _rootUri,
-      username: user,
-      password: password,
-    );
-    final challenge =
-        overrideChallenge ?? pooledChallenge ?? _lastDigestChallenge;
+    final pooledChallenge = _connectionPool?.readDigestChallenge(rootUri: _rootUri, username: user, password: password);
+    final challenge = overrideChallenge ?? pooledChallenge ?? _lastDigestChallenge;
     if (challenge != null) {
       final nc = _connectionPool != null
-          ? _connectionPool._nextNonceCount(
-              rootUri: _rootUri,
-              username: user,
-              password: password,
-            )
+          ? _connectionPool._nextNonceCount(rootUri: _rootUri, username: user, password: password)
           : (++_nonceCount);
       final digestHeader = WebDavDigestAuth.buildAuthorizationHeader(
         wwwAuthenticateHeader: challenge,
@@ -219,20 +181,14 @@ class WebDavSourceGateway
 
   /// 对路径逐段执行严格单次 UTF-8 百分号编码（确保特殊符号精确编码且不二次编码）。
   Uri _resolveUri(String relativePath, {required bool asDirectory}) {
-    final segments = relativePath
-        .replaceAll('\\', '/')
-        .split('/')
-        .where((s) => s.isNotEmpty && s != '.')
-        .toList();
+    final segments = relativePath.replaceAll('\\', '/').split('/').where((s) => s.isNotEmpty && s != '.').toList();
     if (segments.any((s) => s == '..')) {
       throw ArgumentError('非法相对路径: $relativePath');
     }
     final baseSegments = _rootUri.pathSegments.where((s) => s.isNotEmpty);
     final all = <String>[...baseSegments, ...segments];
     final encodedSegments = all.map(Uri.encodeComponent).join('/');
-    final encodedPath = all.isEmpty
-        ? '/'
-        : '/$encodedSegments${asDirectory ? '/' : ''}';
+    final encodedPath = all.isEmpty ? '/' : '/$encodedSegments${asDirectory ? '/' : ''}';
     final authority = _rootUri.hasAuthority ? '//${_rootUri.authority}' : '';
     return Uri.parse('${_rootUri.scheme}:$authority$encodedPath');
   }
@@ -265,29 +221,19 @@ class WebDavSourceGateway
       final req = http.Request(method, uri)
         ..followRedirects = false
         ..headers.addAll(headers);
-      req.headers.putIfAbsent(
-        HttpHeaders.userAgentHeader,
-        () => WebDavGatewayConfig.defaultUserAgent,
-      );
+      req.headers.putIfAbsent(HttpHeaders.userAgentHeader, () => WebDavGatewayConfig.defaultUserAgent);
       if (body != null && body.isNotEmpty) {
         req.body = body;
       }
       return req;
     }
 
-    Future<http.StreamedResponse> sendWithStaleRetry(
-      Map<String, String> headers,
-    ) async {
+    Future<http.StreamedResponse> sendWithStaleRetry(Map<String, String> headers) async {
       try {
-        return await activeClient
-            .send(build(headers))
-            .timeout(effectiveTimeout);
+        return await activeClient.send(build(headers)).timeout(effectiveTimeout);
       } catch (error) {
         // 当池化保活连接被服务端半关闭时，立即换新连接无感重试一次。
-        final isStaleSocket =
-            error is SocketException ||
-            error is HttpException ||
-            error is http.ClientException;
+        final isStaleSocket = error is SocketException || error is HttpException || error is http.ClientException;
         if (!isStaleSocket) rethrow;
         return activeClient.send(build(headers)).timeout(effectiveTimeout);
       }
@@ -298,13 +244,8 @@ class WebDavSourceGateway
         : <String, String>{...?extraHeaders};
     var streamed = await sendWithStaleRetry(initialHeaders);
 
-    if (includeCredentials &&
-        streamed.statusCode == 401 &&
-        username != null &&
-        username!.isNotEmpty) {
-      final wwwAuth =
-          streamed.headers['www-authenticate'] ??
-          streamed.headers['WWW-Authenticate'];
+    if (includeCredentials && streamed.statusCode == 401 && username != null && username!.isNotEmpty) {
+      final wwwAuth = streamed.headers['www-authenticate'] ?? streamed.headers['WWW-Authenticate'];
       if (wwwAuth != null && wwwAuth.toLowerCase().contains('digest ')) {
         await _safeDrainResponse(streamed);
         _lastDigestChallenge = wwwAuth;
@@ -345,17 +286,13 @@ class WebDavSourceGateway
 
     for (var hop = 0; hop <= WebDavGatewayConfig.maxRedirects; hop++) {
       if (_closed) throw StateError('WebDAV 网关已关闭');
-      final initialBody =
-          body ??
-          (hop == 0 ? buildRequest(const <String, String>{}).body : null);
+      final initialBody = body ?? (hop == 0 ? buildRequest(const <String, String>{}).body : null);
       final streamed = await _sendSingleWithDigest(
         method: currentMethod,
         uri: currentUri,
         includeCredentials: allowCredentials,
         extraHeaders: extraHeaders,
-        body: (initialBody != null && initialBody.isNotEmpty)
-            ? initialBody
-            : null,
+        body: (initialBody != null && initialBody.isNotEmpty) ? initialBody : null,
         activeClient: activeClient,
         timeoutOverride: timeoutOverride,
       );
@@ -365,17 +302,13 @@ class WebDavSourceGateway
         throw StateError('WebDAV 网关已关闭');
       }
       if (!_isRedirectStatus(streamed.statusCode)) {
-        if (hop > 0 &&
-            (streamed.statusCode == HttpStatus.ok ||
-                streamed.statusCode == HttpStatus.partialContent)) {
+        if (hop > 0 && (streamed.statusCode == HttpStatus.ok || streamed.statusCode == HttpStatus.partialContent)) {
           onFinalRedirectUri?.call(currentUri);
         }
         return streamed;
       }
 
-      final location =
-          streamed.headers[HttpHeaders.locationHeader] ??
-          streamed.headers['Location'];
+      final location = streamed.headers[HttpHeaders.locationHeader] ?? streamed.headers['Location'];
       if (location == null || location.trim().isEmpty) {
         return streamed;
       }
@@ -409,35 +342,23 @@ class WebDavSourceGateway
         HttpHeaders.contentTypeHeader: 'application/xml; charset=utf-8',
       },
     );
-    final response = await http.Response.fromStream(
-      streamed,
-    ).timeout(requestTimeout);
-    if (response.statusCode == 429 ||
-        response.statusCode == 503 ||
-        response.statusCode == 509) {
+    final response = await http.Response.fromStream(streamed).timeout(requestTimeout);
+    if (response.statusCode == 429 || response.statusCode == 503 || response.statusCode == 509) {
       throw SourceRateLimitException(
         statusCode: response.statusCode,
         message: 'WebDAV PROPFIND 触发限流: HTTP ${response.statusCode}',
-        retryAfter: SourceAccessErrorClassifier.parseRetryAfterHeader(
-          response.headers,
-        ),
+        retryAfter: SourceAccessErrorClassifier.parseRetryAfterHeader(response.headers),
         uri: targetUri,
       );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw HttpException(
-        'WebDAV PROPFIND 失败: HTTP ${response.statusCode}',
-        uri: targetUri,
-      );
+      throw HttpException('WebDAV PROPFIND 失败: HTTP ${response.statusCode}', uri: targetUri);
     }
 
     return _parsePropfindXml(utf8.decode(response.bodyBytes), targetUri);
   }
 
-  static final _statusLine = RegExp(
-    r'^(?:HTTP/\S+\s+)?(\d{3})(?:\s|$)',
-    caseSensitive: false,
-  );
+  static final _statusLine = RegExp(r'^(?:HTTP/\S+\s+)?(\d{3})(?:\s|$)', caseSensitive: false);
 
   static int? _responseStatus(XmlElement node) {
     final status = node.findElements('status', namespaceUri: '*').firstOrNull;
@@ -490,9 +411,7 @@ class WebDavSourceGateway
         _incompleteListing();
       }
       for (var i = 0; i < parent.length; i++) {
-        if (parts[i] != parent[i] &&
-            (i >= rootDepth ||
-                parts[i].toLowerCase() != parent[i].toLowerCase())) {
+        if (parts[i] != parent[i] && (i >= rootDepth || parts[i].toLowerCase() != parent[i].toLowerCase())) {
           _incompleteListing();
         }
       }
@@ -511,10 +430,7 @@ class WebDavSourceGateway
       for (final ps in node.findElements('propstat', namespaceUri: '*')) {
         final code = _responseStatus(ps);
         if (code != null && (code < 200 || code >= 300)) {
-          if (code != 404 &&
-              ps
-                  .findAllElements('resourcetype', namespaceUri: '*')
-                  .isNotEmpty) {
+          if (code != 404 && ps.findAllElements('resourcetype', namespaceUri: '*').isNotEmpty) {
             _incompleteListing(code);
           }
           failedStatus ??= code;
@@ -527,16 +443,12 @@ class WebDavSourceGateway
 
       final isDir =
           okProps
-              .expand(
-                (pr) => pr.findElements('resourcetype', namespaceUri: '*'),
-              )
+              .expand((pr) => pr.findElements('resourcetype', namespaceUri: '*'))
               .expand((rt) => rt.findElements('collection', namespaceUri: '*'))
               .isNotEmpty ||
           trailingSlash;
       final sizeText = okProps
-          .expand(
-            (pr) => pr.findElements('getcontentlength', namespaceUri: '*'),
-          )
+          .expand((pr) => pr.findElements('getcontentlength', namespaceUri: '*'))
           .map((e) => e.innerText.trim())
           .firstWhere((t) => t.isNotEmpty, orElse: () => '0');
       final size = int.tryParse(sizeText) ?? 0;
@@ -579,10 +491,7 @@ class WebDavSourceGateway
   }
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) async {
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) async {
     final uri = _resolveUri(relativePath, asDirectory: false);
     final streamed = await _sendWithDigestRetry(
       (headers) => http.Request('GET', uri)..headers.addAll(headers),
@@ -590,45 +499,29 @@ class WebDavSourceGateway
       uri: uri,
       extraHeaders: <String, String>{'Range': 'bytes=0-${maxBytes - 1}'},
     );
-    final response = await http.Response.fromStream(
-      streamed,
-    ).timeout(requestTimeout);
+    final response = await http.Response.fromStream(streamed).timeout(requestTimeout);
     if (response.statusCode == 404) return null;
-    if (response.statusCode == 429 ||
-        response.statusCode == 503 ||
-        response.statusCode == 509) {
+    if (response.statusCode == 429 || response.statusCode == 503 || response.statusCode == 509) {
       throw SourceRateLimitException(
         statusCode: response.statusCode,
         message: 'WebDAV 读取文本触发限流: HTTP ${response.statusCode}',
-        retryAfter: SourceAccessErrorClassifier.parseRetryAfterHeader(
-          response.headers,
-        ),
+        retryAfter: SourceAccessErrorClassifier.parseRetryAfterHeader(response.headers),
         uri: uri,
       );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw HttpException(
-        'WebDAV 读取文本失败: HTTP ${response.statusCode}',
-        uri: uri,
-      );
+      throw HttpException('WebDAV 读取文本失败: HTTP ${response.statusCode}', uri: uri);
     }
-    final bytes = response.bodyBytes.length > maxBytes
-        ? response.bodyBytes.sublist(0, maxBytes)
-        : response.bodyBytes;
+    final bytes = response.bodyBytes.length > maxBytes ? response.bodyBytes.sublist(0, maxBytes) : response.bodyBytes;
     return utf8.decode(bytes, allowMalformed: true);
   }
 
   static String? _extractCacheValidator(Map<String, String> headers) {
-    final rawEtag = (headers[HttpHeaders.etagHeader] ?? headers['ETag'] ?? '')
-        .trim();
+    final rawEtag = (headers[HttpHeaders.etagHeader] ?? headers['ETag'] ?? '').trim();
     if (rawEtag.isNotEmpty) {
       return rawEtag;
     }
-    final rawModified =
-        (headers[HttpHeaders.lastModifiedHeader] ??
-                headers['Last-Modified'] ??
-                '')
-            .trim();
+    final rawModified = (headers[HttpHeaders.lastModifiedHeader] ?? headers['Last-Modified'] ?? '').trim();
     if (rawModified.isNotEmpty) {
       try {
         final parsed = HttpDate.parse(rawModified);
@@ -641,12 +534,9 @@ class WebDavSourceGateway
   }
 
   @override
-  Future<({int? length, String? validator})> probeFileMetadata(
-    String relativePath,
-  ) async {
+  Future<({int? length, String? validator})> probeFileMetadata(String relativePath) async {
     final uri = _resolveUri(relativePath, asDirectory: false);
-    final headTimeout =
-        requestTimeout < WebDavGatewayConfig.defaultHeadProbeTimeout
+    final headTimeout = requestTimeout < WebDavGatewayConfig.defaultHeadProbeTimeout
         ? requestTimeout
         : WebDavGatewayConfig.defaultHeadProbeTimeout;
     String? headValidator;
@@ -671,11 +561,7 @@ class WebDavSourceGateway
       }
     } catch (error) {
       // 兼容禁用 HEAD、对 HEAD 超时或主动断连的 WebDAV 服务，立即回退首字节探测。
-      developer.log(
-        'HEAD 探测失败，回退 Range 探测',
-        name: 'konata.webdav_source_gateway',
-        error: error,
-      );
+      developer.log('HEAD 探测失败，回退 Range 探测', name: 'konata.webdav_source_gateway', error: error);
     }
 
     final probeResp = await _sendWithDigestRetry(
@@ -688,8 +574,7 @@ class WebDavSourceGateway
     if (probeResp.statusCode == 404) {
       return (length: null, validator: null);
     }
-    final validator =
-        _extractCacheValidator(probeResp.headers) ?? headValidator;
+    final validator = _extractCacheValidator(probeResp.headers) ?? headValidator;
     final contentRange = probeResp.headers[HttpHeaders.contentRangeHeader];
     if (contentRange != null) {
       final match = RegExp(r'/\s*(\d+)\s*$').firstMatch(contentRange);
@@ -700,10 +585,7 @@ class WebDavSourceGateway
     }
     if (probeResp.statusCode == HttpStatus.ok) {
       final lenStr = probeResp.headers[HttpHeaders.contentLengthHeader];
-      return (
-        length: lenStr != null ? int.tryParse(lenStr) : null,
-        validator: validator,
-      );
+      return (length: lenStr != null ? int.tryParse(lenStr) : null, validator: validator);
     }
     return (length: null, validator: validator);
   }
@@ -715,8 +597,7 @@ class WebDavSourceGateway
   }
 
   static String? _extractStrongEtag(Map<String, String> headers) {
-    final raw = (headers[HttpHeaders.etagHeader] ?? headers['ETag'] ?? '')
-        .trim();
+    final raw = (headers[HttpHeaders.etagHeader] ?? headers['ETag'] ?? '').trim();
     if (raw.isEmpty || raw.startsWith('W/') || raw.startsWith('w/')) {
       return null;
     }
@@ -731,8 +612,7 @@ class WebDavSourceGateway
     String? expectedStrongValidator,
   }) async {
     final uri = _resolveUri(relativePath, asDirectory: false);
-    final streamTimeout =
-        requestTimeout == WebDavGatewayConfig.defaultRequestTimeout
+    final streamTimeout = requestTimeout == WebDavGatewayConfig.defaultRequestTimeout
         ? WebDavGatewayConfig.defaultStreamOpenTimeout
         : requestTimeout;
     final hasValidator =
@@ -744,9 +624,7 @@ class WebDavSourceGateway
     final extraHeaders = <String, String>{};
     // 完整文件从头读取走标准 GET，避免向部分网盘发送开放式区间请求头引发兼容挂起。
     if (!isFullFromStart) {
-      final rangeHeader = endInclusive != null
-          ? 'bytes=$start-$endInclusive'
-          : 'bytes=$start-';
+      final rangeHeader = endInclusive != null ? 'bytes=$start-$endInclusive' : 'bytes=$start-';
       extraHeaders['Range'] = rangeHeader;
     }
     if (hasValidator) {
@@ -759,8 +637,7 @@ class WebDavSourceGateway
     if (cachedRedirectUri != null) {
       try {
         final directResp = await _sendWithDigestRetry(
-          (headers) =>
-              http.Request('GET', cachedRedirectUri)..headers.addAll(headers),
+          (headers) => http.Request('GET', cachedRedirectUri)..headers.addAll(headers),
           method: 'GET',
           uri: cachedRedirectUri,
           extraHeaders: extraHeaders,
@@ -782,10 +659,7 @@ class WebDavSourceGateway
         }
       } catch (_) {
         // 传输异常可能附带直链和签名，只记录固定的回源阶段。
-        developer.log(
-          'WebDAV 缓存 302 直链失效，自动回源重新签发',
-          name: 'konata.webdav_source_gateway',
-        );
+        developer.log('WebDAV 缓存 302 直链失效，自动回源重新签发', name: 'konata.webdav_source_gateway');
         _evictCachedRedirect(uri);
       }
     }
@@ -799,8 +673,7 @@ class WebDavSourceGateway
           extraHeaders: extraHeaders,
           client: _client,
           timeoutOverride: streamTimeout,
-          onFinalRedirectUri: (resolved) =>
-              _rememberCachedRedirect(uri, resolved),
+          onFinalRedirectUri: (resolved) => _rememberCachedRedirect(uri, resolved),
         );
 
     if (_closed) {
@@ -811,9 +684,7 @@ class WebDavSourceGateway
     if (status == HttpStatus.unauthorized || status == HttpStatus.forbidden) {
       await streamed.stream.listen(null).cancel();
       throw TerminalSourceAuthException(
-        status == HttpStatus.forbidden
-            ? 'WebDAV 拒绝访问该资源 (HTTP 403)'
-            : 'WebDAV 认证失败，请核对账号与密码 (HTTP 401)',
+        status == HttpStatus.forbidden ? 'WebDAV 拒绝访问该资源 (HTTP 403)' : 'WebDAV 认证失败，请核对账号与密码 (HTTP 401)',
         statusCode: status,
       );
     }
@@ -836,15 +707,10 @@ class WebDavSourceGateway
       isPartial = true;
       final match = rangeValue == null
           ? null
-          : RegExp(
-              r'^bytes\s+(\d+)-(\d+)/(\d+|\*)$',
-              caseSensitive: false,
-            ).firstMatch(rangeValue.trim());
+          : RegExp(r'^bytes\s+(\d+)-(\d+)/(\d+|\*)$', caseSensitive: false).firstMatch(rangeValue.trim());
       final actualStart = match == null ? null : int.tryParse(match.group(1)!);
       final actualEnd = match == null ? null : int.tryParse(match.group(2)!);
-      final total = match == null || match.group(3) == '*'
-          ? null
-          : int.tryParse(match.group(3)!);
+      final total = match == null || match.group(3) == '*' ? null : int.tryParse(match.group(3)!);
       final expectedEnd = endInclusive == null
           ? null
           : (total != null && endInclusive >= total ? total - 1 : endInclusive);
@@ -854,9 +720,7 @@ class WebDavSourceGateway
           (expectedEnd != null && actualEnd != expectedEnd) ||
           (total != null && actualEnd >= total)) {
         await streamed.stream.listen(null).cancel();
-        throw const UpstreamRangeMismatchException(
-          'WebDAV Content-Range 与请求范围不一致',
-        );
+        throw const UpstreamRangeMismatchException('WebDAV Content-Range 与请求范围不一致');
       }
       actualEndValue = actualEnd;
       totalLength = total;
@@ -865,16 +729,12 @@ class WebDavSourceGateway
         start == 0 &&
         endInclusive == null &&
         (expectedStrongValidator == null || expectedStrongValidator.isEmpty)) {
-      expectedBytes = int.tryParse(
-        streamed.headers[HttpHeaders.contentLengthHeader] ?? '',
-      );
+      expectedBytes = int.tryParse(streamed.headers[HttpHeaders.contentLengthHeader] ?? '');
       totalLength = expectedBytes;
     } else {
       await streamed.stream.listen(null).cancel();
       if (status == HttpStatus.ok) {
-        throw const UpstreamRangeMismatchException(
-          'WebDAV 对 Range 请求返回 200 整包响应，拒绝错位拼接',
-        );
+        throw const UpstreamRangeMismatchException('WebDAV 对 Range 请求返回 200 整包响应，拒绝错位拼接');
       }
       throw HttpException('WebDAV Range 读取失败: HTTP $status', uri: uri);
     }
@@ -898,11 +758,7 @@ class WebDavSourceGateway
           await streamed.stream.listen(null).cancel();
         }
       } catch (error) {
-        developer.log(
-          '释放 WebDAV 响应流忽略',
-          name: 'konata.webdav_source_gateway',
-          error: error,
-        );
+        developer.log('释放 WebDAV 响应流忽略', name: 'konata.webdav_source_gateway', error: error);
       } finally {
         // 网关主动关闭时必须唤醒仍在等待字节的下游，取消监听不等待自身的结束事件。
         if (listened && !controller.isClosed) {
@@ -941,16 +797,8 @@ class WebDavSourceGateway
             }
           },
           onDone: () {
-            if (!streamReleased &&
-                !controller.isClosed &&
-                expectedBytes != null &&
-                received != expectedBytes) {
-              controller.addError(
-                HttpException(
-                  'WebDAV 响应提前结束，实际 $received / $expectedBytes 字节',
-                  uri: uri,
-                ),
-              );
+            if (!streamReleased && !controller.isClosed && expectedBytes != null && received != expectedBytes) {
+              controller.addError(HttpException('WebDAV 响应提前结束，实际 $received / $expectedBytes 字节', uri: uri));
             }
             streamReleased = true;
             _activeStreamAborters.remove(aborter);
@@ -977,16 +825,8 @@ class WebDavSourceGateway
   }
 
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async {
-    final validated = await openValidatedByteRange(
-      relativePath,
-      start: start,
-      endInclusive: endInclusive,
-    );
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async {
+    final validated = await openValidatedByteRange(relativePath, start: start, endInclusive: endInclusive);
     return validated.stream;
   }
 
@@ -996,10 +836,7 @@ class WebDavSourceGateway
       await listDirectory('');
       return null;
     } catch (error) {
-      return SourceAccessErrorClassifier.toChineseMessage(
-        error,
-        MediaSourceKind.webdav,
-      );
+      return SourceAccessErrorClassifier.toChineseMessage(error, MediaSourceKind.webdav);
     }
   }
 

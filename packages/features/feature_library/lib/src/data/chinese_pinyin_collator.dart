@@ -30,8 +30,7 @@ abstract final class ChinesePinyinCollator {
   static bool get isLoaded => _loadedRanks != null;
 
   /// 判断标题或发行组是否包含需要拼音表排序的汉字。
-  static bool needsTable(String value) =>
-      value.codeUnits.any((unit) => unit >= _cjkStart && unit <= _cjkEnd);
+  static bool needsTable(String value) => value.codeUnits.any((unit) => unit >= _cjkStart && unit <= _cjkEnd);
 
   /// 在有汉字排序需求时异步读取排序表。
   static Future<void> prepare() async {
@@ -107,12 +106,10 @@ abstract final class ChinesePinyinCollator {
           if (diff == 0) diff = da - db;
           k++;
         }
-        if (startA + k < left.length &&
-            _isAsciiDigit(left.codeUnitAt(startA + k))) {
+        if (startA + k < left.length && _isAsciiDigit(left.codeUnitAt(startA + k))) {
           return 1;
         }
-        if (startB + k < right.length &&
-            _isAsciiDigit(right.codeUnitAt(startB + k))) {
+        if (startB + k < right.length && _isAsciiDigit(right.codeUnitAt(startB + k))) {
           return -1;
         }
         if (diff != 0) return diff;

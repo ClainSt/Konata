@@ -23,10 +23,7 @@ void main() {
       const empty = KonataNetworkConfig();
       expect(empty.credentialKind, TmdbCredentialKind.none);
 
-      const v3 = KonataNetworkConfig(
-        credential: 'abc123456',
-        tmdbBackupApiBase: 'https://mirror.example/3///',
-      );
+      const v3 = KonataNetworkConfig(credential: 'abc123456', tmdbBackupApiBase: 'https://mirror.example/3///');
       expect(v3.credentialKind, TmdbCredentialKind.v3ApiKey);
       expect(v3.normalizedTmdbBackupApiBase, 'https://mirror.example/3');
 

@@ -16,15 +16,9 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
   required List<String> scopedRoots,
   bool Function()? isCancelled,
 }) async {
-  final pathKeys = MediaSourcePathKeys([
-    (source.id, source.kind, source.location),
-  ]);
-  String normalized(String path) =>
-      pathKeys.key(source.id, IgnoredSourcePaths.normalize(path)).$2;
-  final normScoped = scopedRoots
-      .map(normalized)
-      .where((path) => path.isNotEmpty)
-      .toSet();
+  final pathKeys = MediaSourcePathKeys([(source.id, source.kind, source.location)]);
+  String normalized(String path) => pathKeys.key(source.id, IgnoredSourcePaths.normalize(path)).$2;
+  final normScoped = scopedRoots.map(normalized).where((path) => path.isNotEmpty).toSet();
   if (normScoped.isEmpty || newlyActiveWorkIds.isEmpty) return;
   bool inScoped(String input) {
     var path = normalized(input);
@@ -38,15 +32,10 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
   }
 
   final allWorks = await repository.getAllWorks();
-  final newWorks = allWorks
-      .where((w) => newlyActiveWorkIds.contains(w.id))
-      .toList(growable: false);
+  final newWorks = allWorks.where((w) => newlyActiveWorkIds.contains(w.id)).toList(growable: false);
   if (newWorks.isEmpty) return;
 
-  final ignored = IgnoredSourcePaths(
-    source,
-    await repository.getIgnoredFolders(source.id),
-  );
+  final ignored = IgnoredSourcePaths(source, await repository.getIgnoredFolders(source.id));
   final allSourceVariants = await repository.getVariantsBySource(source.id);
   final variantsByWork = <String, List<MediaVariant>>{};
   for (final v in allSourceVariants) {
@@ -58,8 +47,7 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
   List<(String, int)> videos(String id) => identities.putIfAbsent(id, () {
     final files = [
       for (final v in variantsByWork[id] ?? const <MediaVariant>[])
-        if (v.assetKind == AssetKind.video)
-          (v.fileName.toLowerCase(), v.fileSize),
+        if (v.assetKind == AssetKind.video) (v.fileName.toLowerCase(), v.fileSize),
     ];
     if (files.length > 1) {
       files.sort((a, b) {
@@ -75,12 +63,7 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
   final byBangumi = <int, List<Work>>{};
   final byFiles = <int, List<Work>>{};
   bool relevant(List<MediaVariant> files, IgnoredSourcePaths rules) =>
-      files.any(
-        (v) =>
-            v.assetKind == AssetKind.video &&
-            inScoped(v.relativePath) &&
-            !rules.contains(v.relativePath),
-      );
+      files.any((v) => v.assetKind == AssetKind.video && inScoped(v.relativePath) && !rules.contains(v.relativePath));
   for (final work in newWorks) {
     final files = variantsByWork[work.id];
     if (files == null || !relevant(files, ignored)) continue;
@@ -103,12 +86,8 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
 
   bool matches(Work old, Work next) {
     if (old.id == next.id || !variantsByWork.containsKey(next.id)) return false;
-    if ((old.matchedSeason != null &&
-            next.matchedSeason != null &&
-            old.matchedSeason != next.matchedSeason) ||
-        (old.tmdbMediaType != null &&
-            next.tmdbMediaType != null &&
-            old.tmdbMediaType != next.tmdbMediaType)) {
+    if ((old.matchedSeason != null && next.matchedSeason != null && old.matchedSeason != next.matchedSeason) ||
+        (old.tmdbMediaType != null && next.tmdbMediaType != null && old.tmdbMediaType != next.tmdbMediaType)) {
       return false;
     }
     final bothBangumi = (old.bangumiId ?? 0) > 0 && (next.bangumiId ?? 0) > 0;
@@ -135,9 +114,7 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
     for (var i = 0; i < left.length; i++) {
       if (left[i] != right[i]) return false;
     }
-    return (old.title.trim().isNotEmpty &&
-            old.title.trim().toLowerCase() ==
-                next.title.trim().toLowerCase()) ||
+    return (old.title.trim().isNotEmpty && old.title.trim().toLowerCase() == next.title.trim().toLowerCase()) ||
         left.every((file) => file.$1.length >= 16 && file.$2 > 0);
   }
 
@@ -151,9 +128,7 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
   Future<bool> isDirDefinitelyMissing(String relDir) async {
     final slash = relDir.lastIndexOf('/');
     final parent = slash > 0 ? relDir.substring(0, slash) : '';
-    final leaf = (slash > 0 ? relDir.substring(slash + 1) : relDir)
-        .trim()
-        .toLowerCase();
+    final leaf = (slash > 0 ? relDir.substring(slash + 1) : relDir).trim().toLowerCase();
     Set<String>? siblings;
     if (listedChildrenByParent.containsKey(parent)) {
       siblings = listedChildrenByParent[parent];
@@ -164,8 +139,7 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
       } catch (err) {
         // 父目录返回路径错误时继续向上确认，至少要有一次成功列举才能证明缺失。
         if (parent.isNotEmpty &&
-            SourceAccessErrorClassifier.classify(err, source.kind).kind ==
-                SourceAccessProblemKind.path &&
+            SourceAccessErrorClassifier.classify(err, source.kind).kind == SourceAccessProblemKind.path &&
             !(isCancelled?.call() ?? false) &&
             await isDirDefinitelyMissing(parent)) {
           siblings = const <String>{};
@@ -189,9 +163,7 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
     try {
       await gateway.listDirectory(path);
     } catch (error) {
-      absent =
-          SourceAccessErrorClassifier.classify(error, source.kind).kind ==
-          SourceAccessProblemKind.path;
+      absent = SourceAccessErrorClassifier.classify(error, source.kind).kind == SourceAccessProblemKind.path;
     }
     return absentByPath[path] = absent;
   }
@@ -219,10 +191,7 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
     final outOfScopeDirs = <String>{};
     var anyInScope = false;
     for (final v in oldVars) {
-      final norm = v.relativePath
-          .trim()
-          .replaceAll('\\', '/')
-          .replaceAll(RegExp(r'^/+|/+$'), '');
+      final norm = v.relativePath.trim().replaceAll('\\', '/').replaceAll(RegExp(r'^/+|/+$'), '');
       if (inScoped(norm)) {
         anyInScope = true;
         break;
@@ -259,17 +228,12 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
           !sameFiles(oldVars, await repository.getVariantsByWork(w.id))) {
         return;
       }
-      final currentIgnored = ignored.recheck(
-        source,
-        await repository.getIgnoredFolders(source.id),
-      );
+      final currentIgnored = ignored.recheck(source, await repository.getIgnoredFolders(source.id));
       if (oldVars.any((v) => currentIgnored.contains(v.relativePath))) return;
       for (final candidate in matchesBefore) {
         final next = await repository.findWorkById(candidate.id);
         if (next == null || !next.hasSameScrapeState(candidate)) continue;
-        final files = (await repository.getVariantsByWork(
-          next.id,
-        )).where((v) => v.sourceId == source.id).toList();
+        final files = (await repository.getVariantsByWork(next.id)).where((v) => v.sourceId == source.id).toList();
         if (!sameFiles(variantsByWork[next.id]!, files) ||
             !relevant(files, currentIgnored) ||
             !matches(current, next)) {

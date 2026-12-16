@@ -71,41 +71,98 @@ Future<Map<String, Object?>> generateCodecMatrixFixtures({
   final g01Dir = Directory(p.join(outputDir.path, 'g01_bdrip'));
   g01Dir.createSync(recursive: true);
   final g01Chap = File(p.join(tmpDir.path, 'g01_chapters.txt'));
-  await _writeChaptersMeta(g01Chap, const [
-    (0, 600, 'OP'),
-    (600, 1400, 'Part A'),
-    (1400, 2000, 'ED'),
-  ]);
+  await _writeChaptersMeta(g01Chap, const [(0, 600, 'OP'), (600, 1400, 'Part A'), (1400, 2000, 'ED')]);
   final g01Mkv = File(p.join(g01Dir.path, 'g01_bdrip_hevc10_flac.mkv'));
   final g01Ass = File(p.join(g01Dir.path, 'g01_bdrip_hevc10_flac.tcjp.ass'));
-  await _writeUtf8Ass(
-    g01Ass,
-    r'這是繁體中文與日本語の同時雙語字幕測試\Nこれはテスト字幕です',
-  );
+  await _writeUtf8Ass(g01Ass, r'這是繁體中文與日本語の同時雙語字幕測試\Nこれはテスト字幕です');
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=2',
-    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2',
-    '-f', 'lavfi', '-i', 'anoisesrc=color=pink:amplitude=0.05:sample_rate=48000:duration=2',
-    '-i', g01Chap.path,
-    '-map', '0:v:0', '-map', '1:a:0', '-map', '2:a:0', '-map_chapters', '3',
-    '-c:v', 'libx265', '-pix_fmt', 'yuv420p10le', '-profile:v', 'main10',
-    '-preset', 'ultrafast', '-crf', '28', '-x265-params', 'log-level=error',
-    '-c:a:0', 'flac', '-ac:a:0', '2',
-    '-metadata:s:a:0', 'language=jpn', '-metadata:s:a:0', 'title=FLAC 2.0',
-    '-c:a:1', 'flac', '-ac:a:1', '6',
-    '-metadata:s:a:1', 'language=jpn', '-metadata:s:a:1', 'title=FLAC 5.1',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=640x360:rate=24:duration=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:sample_rate=48000:duration=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'anoisesrc=color=pink:amplitude=0.05:sample_rate=48000:duration=2',
+    '-i',
+    g01Chap.path,
+    '-map',
+    '0:v:0',
+    '-map',
+    '1:a:0',
+    '-map',
+    '2:a:0',
+    '-map_chapters',
+    '3',
+    '-c:v',
+    'libx265',
+    '-pix_fmt',
+    'yuv420p10le',
+    '-profile:v',
+    'main10',
+    '-preset',
+    'ultrafast',
+    '-crf',
+    '28',
+    '-x265-params',
+    'log-level=error',
+    '-c:a:0',
+    'flac',
+    '-ac:a:0',
+    '2',
+    '-metadata:s:a:0',
+    'language=jpn',
+    '-metadata:s:a:0',
+    'title=FLAC 2.0',
+    '-c:a:1',
+    'flac',
+    '-ac:a:1',
+    '6',
+    '-metadata:s:a:1',
+    'language=jpn',
+    '-metadata:s:a:1',
+    'title=FLAC 5.1',
     g01Mkv.path,
   ]);
   // 额外生成 8 秒连续无章节切换的真实 HEVC Main10 + FLAC 稳态样本，供 OSD 3 秒自动隐藏后 >=2 秒零帧实测使用。
   final g01Steady = File(p.join(g01Dir.path, 'g01_steady_hevc10_flac_8s.mkv'));
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=8',
-    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=8',
-    '-c:v', 'libx265', '-pix_fmt', 'yuv420p10le', '-profile:v', 'main10',
-    '-preset', 'ultrafast', '-crf', '32', '-x265-params', 'log-level=error',
-    '-c:a', 'flac', '-ac', '2',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=640x360:rate=24:duration=8',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:sample_rate=48000:duration=8',
+    '-c:v',
+    'libx265',
+    '-pix_fmt',
+    'yuv420p10le',
+    '-profile:v',
+    'main10',
+    '-preset',
+    'ultrafast',
+    '-crf',
+    '32',
+    '-x265-params',
+    'log-level=error',
+    '-c:a',
+    'flac',
+    '-ac',
+    '2',
     g01Steady.path,
   ]);
   groups['G01'] = {
@@ -124,57 +181,132 @@ Future<Map<String, Object?>> generateCodecMatrixFixtures({
   await _writeUtf8Ass(g02Tc, '繁體中文字幕內封測試（WEBRip HEVC Main10）');
   final g02Mkv = File(p.join(g02Dir.path, 'g02_webrip_hevc10_aac_fonts.mkv'));
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=2',
-    '-f', 'lavfi', '-i', 'sine=frequency=523:sample_rate=48000:duration=2',
-    '-i', g02Sc.path,
-    '-i', g02Tc.path,
-    '-map', '0:v:0', '-map', '1:a:0', '-map', '2:s:0', '-map', '3:s:0',
-    '-c:v', 'libx265', '-pix_fmt', 'yuv420p10le', '-profile:v', 'main10',
-    '-preset', 'ultrafast', '-crf', '28', '-x265-params', 'log-level=error',
-    '-c:a', 'aac', '-b:a', '128k', '-ac', '2',
-    '-c:s', 'ass',
-    '-metadata:s:s:0', 'language=chi', '-metadata:s:s:0', 'title=简体中文',
-    '-metadata:s:s:1', 'language=chi', '-metadata:s:s:1', 'title=繁體中文',
-    '-attach', ttfPath,
-    '-metadata:s:t:0', 'mimetype=application/x-truetype-font',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=640x360:rate=24:duration=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=523:sample_rate=48000:duration=2',
+    '-i',
+    g02Sc.path,
+    '-i',
+    g02Tc.path,
+    '-map',
+    '0:v:0',
+    '-map',
+    '1:a:0',
+    '-map',
+    '2:s:0',
+    '-map',
+    '3:s:0',
+    '-c:v',
+    'libx265',
+    '-pix_fmt',
+    'yuv420p10le',
+    '-profile:v',
+    'main10',
+    '-preset',
+    'ultrafast',
+    '-crf',
+    '28',
+    '-x265-params',
+    'log-level=error',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '128k',
+    '-ac',
+    '2',
+    '-c:s',
+    'ass',
+    '-metadata:s:s:0',
+    'language=chi',
+    '-metadata:s:s:0',
+    'title=简体中文',
+    '-metadata:s:s:1',
+    'language=chi',
+    '-metadata:s:s:1',
+    'title=繁體中文',
+    '-attach',
+    ttfPath,
+    '-metadata:s:t:0',
+    'mimetype=application/x-truetype-font',
     g02Mkv.path,
   ]);
-  groups['G02'] = {
-    'primary': _relPosix(outputDir, g02Mkv),
-    'size_bytes': g02Mkv.lengthSync(),
-  };
+  groups['G02'] = {'primary': _relPosix(outputDir, g02Mkv), 'size_bytes': g02Mkv.lengthSync()};
 
   // G03（Opus 新番）：MKV + HEVC Main10 + Opus (2.0 & 5.1) + 命名 OP/ED 章节
   final g03Dir = Directory(p.join(outputDir.path, 'g03_opus'));
   g03Dir.createSync(recursive: true);
   final g03Chap = File(p.join(tmpDir.path, 'g03_chapters.txt'));
-  await _writeChaptersMeta(g03Chap, const [
-    (0, 650, 'Opening'),
-    (650, 1450, 'Main Story'),
-    (1450, 2000, 'Ending'),
-  ]);
+  await _writeChaptersMeta(g03Chap, const [(0, 650, 'Opening'), (650, 1450, 'Main Story'), (1450, 2000, 'Ending')]);
   final g03Mkv = File(p.join(g03Dir.path, 'g03_hevc10_opus_multi.mkv'));
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=2',
-    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2',
-    '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000:duration=2',
-    '-i', g03Chap.path,
-    '-filter_complex', '[2:a]aformat=channel_layouts=5.1[a51]',
-    '-map', '0:v:0', '-map', '1:a:0', '-map', '[a51]', '-map_chapters', '3',
-    '-c:v', 'libx265', '-pix_fmt', 'yuv420p10le', '-profile:v', 'main10',
-    '-preset', 'ultrafast', '-crf', '28', '-x265-params', 'log-level=error',
-    '-c:a:0', 'libopus', '-b:a:0', '128k', '-ac:a:0', '2',
-    '-metadata:s:a:0', 'title=Opus 2.0',
-    '-c:a:1', 'libopus', '-b:a:1', '256k', '-mapping_family:a:1', '1',
-    '-metadata:s:a:1', 'title=Opus 5.1',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=640x360:rate=24:duration=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:sample_rate=48000:duration=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=330:sample_rate=48000:duration=2',
+    '-i',
+    g03Chap.path,
+    '-filter_complex',
+    '[2:a]aformat=channel_layouts=5.1[a51]',
+    '-map',
+    '0:v:0',
+    '-map',
+    '1:a:0',
+    '-map',
+    '[a51]',
+    '-map_chapters',
+    '3',
+    '-c:v',
+    'libx265',
+    '-pix_fmt',
+    'yuv420p10le',
+    '-profile:v',
+    'main10',
+    '-preset',
+    'ultrafast',
+    '-crf',
+    '28',
+    '-x265-params',
+    'log-level=error',
+    '-c:a:0',
+    'libopus',
+    '-b:a:0',
+    '128k',
+    '-ac:a:0',
+    '2',
+    '-metadata:s:a:0',
+    'title=Opus 2.0',
+    '-c:a:1',
+    'libopus',
+    '-b:a:1',
+    '256k',
+    '-mapping_family:a:1',
+    '1',
+    '-metadata:s:a:1',
+    'title=Opus 5.1',
     g03Mkv.path,
   ]);
-  groups['G03'] = {
-    'primary': _relPosix(outputDir, g03Mkv),
-    'size_bytes': g03Mkv.lengthSync(),
-  };
+  groups['G03'] = {'primary': _relPosix(outputDir, g03Mkv), 'size_bytes': g03Mkv.lengthSync()};
 
   // G04（8-bit 主力）：MKV + H.264 High 8-bit + FLAC，MP4 + H.264 High 8-bit + AAC
   final g04Dir = Directory(p.join(outputDir.path, 'g04_h264_8bit'));
@@ -182,21 +314,65 @@ Future<Map<String, Object?>> generateCodecMatrixFixtures({
   final g04Mkv = File(p.join(g04Dir.path, 'g04_h264_high8_flac.mkv'));
   final g04Mp4 = File(p.join(g04Dir.path, 'g04_h264_high8_aac.mp4'));
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=2',
-    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2',
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-profile:v', 'high',
-    '-preset', 'veryfast', '-crf', '26',
-    '-c:a', 'flac', '-ac', '2',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=640x360:rate=24:duration=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:sample_rate=48000:duration=2',
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    '-profile:v',
+    'high',
+    '-preset',
+    'veryfast',
+    '-crf',
+    '26',
+    '-c:a',
+    'flac',
+    '-ac',
+    '2',
     g04Mkv.path,
   ]);
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=2',
-    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2',
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-profile:v', 'high',
-    '-preset', 'veryfast', '-crf', '26',
-    '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-movflags', '+faststart',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=640x360:rate=24:duration=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:sample_rate=48000:duration=2',
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    '-profile:v',
+    'high',
+    '-preset',
+    'veryfast',
+    '-crf',
+    '26',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '128k',
+    '-ac',
+    '2',
+    '-movflags',
+    '+faststart',
     g04Mp4.path,
   ]);
   groups['G04'] = {
@@ -210,17 +386,34 @@ Future<Map<String, Object?>> generateCodecMatrixFixtures({
   g05Dir.createSync(recursive: true);
   final g05Mkv = File(p.join(g05Dir.path, 'g05_h264_hi10p_flac.mkv'));
   final g05Ass = File(p.join(g05Dir.path, 'g05_h264_hi10p_flac.big5.ass'));
-  await _writeBig5Ass(
-    g05Ass,
-    '電影院裡的皇后與頭髮乾乾淨淨，臺灣動畫收藏庫驚鴻一瞥、鬱鬱寡歡與鐘錶店老闆',
-  );
+  await _writeBig5Ass(g05Ass, '電影院裡的皇后與頭髮乾乾淨淨，臺灣動畫收藏庫驚鴻一瞥、鬱鬱寡歡與鐘錶店老闆');
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=2',
-    '-f', 'lavfi', '-i', 'sine=frequency=494:sample_rate=48000:duration=2',
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p10le', '-profile:v', 'high10',
-    '-preset', 'ultrafast', '-crf', '26',
-    '-c:a', 'flac', '-ac', '2',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=640x360:rate=24:duration=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=494:sample_rate=48000:duration=2',
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p10le',
+    '-profile:v',
+    'high10',
+    '-preset',
+    'ultrafast',
+    '-crf',
+    '26',
+    '-c:a',
+    'flac',
+    '-ac',
+    '2',
     g05Mkv.path,
   ]);
   groups['G05'] = {
@@ -234,19 +427,37 @@ Future<Map<String, Object?>> generateCodecMatrixFixtures({
   g06Dir.createSync(recursive: true);
   final g06Mkv = File(p.join(g06Dir.path, 'g06_2160p_hevc_main12_flac.mkv'));
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi',
-    '-i', "color=c=0x223355:size=3840x2160:rate=24:duration=1.5,geq=lum='mod(X/16+N*8,255)':cb=128:cr=128",
-    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=1.5',
-    '-c:v', 'libx265', '-pix_fmt', 'yuv420p12le', '-profile:v', 'main12',
-    '-preset', 'ultrafast', '-crf', '34', '-x265-params', 'log-level=error',
-    '-c:a', 'flac', '-ac', '2',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    "color=c=0x223355:size=3840x2160:rate=24:duration=1.5,geq=lum='mod(X/16+N*8,255)':cb=128:cr=128",
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:sample_rate=48000:duration=1.5',
+    '-c:v',
+    'libx265',
+    '-pix_fmt',
+    'yuv420p12le',
+    '-profile:v',
+    'main12',
+    '-preset',
+    'ultrafast',
+    '-crf',
+    '34',
+    '-x265-params',
+    'log-level=error',
+    '-c:a',
+    'flac',
+    '-ac',
+    '2',
     g06Mkv.path,
   ]);
-  groups['G06'] = {
-    'primary': _relPosix(outputDir, g06Mkv),
-    'size_bytes': g06Mkv.lengthSync(),
-  };
+  groups['G06'] = {'primary': _relPosix(outputDir, g06Mkv), 'size_bytes': g06Mkv.lengthSync()};
 
   // G07（4:4:4 Rext + VFR 组）：MKV + HEVC Rext (yuv444p10le, 24/60fps 真实混帧) + FLAC
   final g07Dir = Directory(p.join(outputDir.path, 'g07_hevc_rext_vfr'));
@@ -256,35 +467,84 @@ Future<Map<String, Object?>> generateCodecMatrixFixtures({
   final g07List = File(p.join(tmpDir.path, 'g07_concat.txt'));
   final g07Mkv = File(p.join(g07Dir.path, 'g07_hevc_rext_444p10_vfr.mkv'));
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=1',
-    '-c:v', 'libx265', '-pix_fmt', 'yuv444p10le', '-profile:v', 'main444-10',
-    '-preset', 'ultrafast', '-crf', '28', '-x265-params', 'log-level=error',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=640x360:rate=24:duration=1',
+    '-c:v',
+    'libx265',
+    '-pix_fmt',
+    'yuv444p10le',
+    '-profile:v',
+    'main444-10',
+    '-preset',
+    'ultrafast',
+    '-crf',
+    '28',
+    '-x265-params',
+    'log-level=error',
     g07Part24.path,
   ]);
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=60:duration=1',
-    '-c:v', 'libx265', '-pix_fmt', 'yuv444p10le', '-profile:v', 'main444-10',
-    '-preset', 'ultrafast', '-crf', '28', '-x265-params', 'log-level=error',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=640x360:rate=60:duration=1',
+    '-c:v',
+    'libx265',
+    '-pix_fmt',
+    'yuv444p10le',
+    '-profile:v',
+    'main444-10',
+    '-preset',
+    'ultrafast',
+    '-crf',
+    '28',
+    '-x265-params',
+    'log-level=error',
     g07Part60.path,
   ]);
   final p24 = g07Part24.path.replaceAll('\\', '/');
   final p60 = g07Part60.path.replaceAll('\\', '/');
   await g07List.writeAsString("file '$p24'\nfile '$p60'\n", encoding: utf8);
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'concat', '-safe', '0', '-i', g07List.path,
-    '-f', 'lavfi', '-i', 'sine=frequency=587:sample_rate=48000:duration=2',
-    '-map', '0:v:0', '-map', '1:a:0',
-    '-c:v', 'copy', '-fps_mode', 'passthrough',
-    '-c:a', 'flac', '-ac', '2',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'concat',
+    '-safe',
+    '0',
+    '-i',
+    g07List.path,
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=587:sample_rate=48000:duration=2',
+    '-map',
+    '0:v:0',
+    '-map',
+    '1:a:0',
+    '-c:v',
+    'copy',
+    '-fps_mode',
+    'passthrough',
+    '-c:a',
+    'flac',
+    '-ac',
+    '2',
     g07Mkv.path,
   ]);
-  groups['G07'] = {
-    'primary': _relPosix(outputDir, g07Mkv),
-    'size_bytes': g07Mkv.lengthSync(),
-  };
+  groups['G07'] = {'primary': _relPosix(outputDir, g07Mkv), 'size_bytes': g07Mkv.lengthSync()};
 
   // G08（AV1 组）：MKV (AV1 10-bit + FLAC) 与 WebM (AV1 8-bit + Opus)
   final g08Dir = Directory(p.join(outputDir.path, 'g08_av1'));
@@ -292,19 +552,59 @@ Future<Map<String, Object?>> generateCodecMatrixFixtures({
   final g08Mkv = File(p.join(g08Dir.path, 'g08_av1_10bit_flac.mkv'));
   final g08Webm = File(p.join(g08Dir.path, 'g08_av1_8bit_opus.webm'));
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=2',
-    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2',
-    '-c:v', 'libsvtav1', '-pix_fmt', 'yuv420p10le', '-preset', '10', '-crf', '36',
-    '-c:a', 'flac', '-ac', '2',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=640x360:rate=24:duration=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:sample_rate=48000:duration=2',
+    '-c:v',
+    'libsvtav1',
+    '-pix_fmt',
+    'yuv420p10le',
+    '-preset',
+    '10',
+    '-crf',
+    '36',
+    '-c:a',
+    'flac',
+    '-ac',
+    '2',
     g08Mkv.path,
   ]);
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=2',
-    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2',
-    '-c:v', 'libsvtav1', '-pix_fmt', 'yuv420p', '-preset', '10', '-crf', '36',
-    '-c:a', 'libopus', '-b:a', '128k', '-ac', '2',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=640x360:rate=24:duration=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:sample_rate=48000:duration=2',
+    '-c:v',
+    'libsvtav1',
+    '-pix_fmt',
+    'yuv420p',
+    '-preset',
+    '10',
+    '-crf',
+    '36',
+    '-c:a',
+    'libopus',
+    '-b:a',
+    '128k',
+    '-ac',
+    '2',
     g08Webm.path,
   ]);
   groups['G08'] = {
@@ -326,27 +626,79 @@ Future<Map<String, Object?>> generateCodecMatrixFixtures({
       'master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50):'
       'max-cll=1000,400';
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi',
-    '-i', "color=c=0x402060:size=3840x2160:rate=24:duration=1.5,geq=lum='mod(X/16+N*6,255)':cb=128:cr=128",
-    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=1.5',
-    '-i', g09Sup.path,
-    '-filter_complex', '[1:a]aformat=channel_layouts=5.1(side)[a51]',
-    '-map', '0:v:0', '-map', '[a51]', '-map', '2:s:0',
-    '-c:v', 'libx265', '-pix_fmt', 'yuv420p10le', '-profile:v', 'main10',
-    '-preset', 'ultrafast', '-crf', '34',
-    '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc',
-    '-x265-params', hdrParams,
-    '-c:a', 'truehd', '-strict', '-2',
-    '-c:s', 'copy',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    "color=c=0x402060:size=3840x2160:rate=24:duration=1.5,geq=lum='mod(X/16+N*6,255)':cb=128:cr=128",
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:sample_rate=48000:duration=1.5',
+    '-i',
+    g09Sup.path,
+    '-filter_complex',
+    '[1:a]aformat=channel_layouts=5.1(side)[a51]',
+    '-map',
+    '0:v:0',
+    '-map',
+    '[a51]',
+    '-map',
+    '2:s:0',
+    '-c:v',
+    'libx265',
+    '-pix_fmt',
+    'yuv420p10le',
+    '-profile:v',
+    'main10',
+    '-preset',
+    'ultrafast',
+    '-crf',
+    '34',
+    '-color_primaries',
+    'bt2020',
+    '-color_trc',
+    'smpte2084',
+    '-colorspace',
+    'bt2020nc',
+    '-x265-params',
+    hdrParams,
+    '-c:a',
+    'truehd',
+    '-strict',
+    '-2',
+    '-c:s',
+    'copy',
     g09Mkv.path,
   ]);
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-i', g09Mkv.path,
-    '-map', '0:v:0', '-map', '0:a:0', '-map', '0:s:0',
-    '-c:v', 'copy', '-c:a', 'ac3', '-b:a', '448k', '-ac', '6', '-c:s', 'copy',
-    '-f', 'mpegts',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-i',
+    g09Mkv.path,
+    '-map',
+    '0:v:0',
+    '-map',
+    '0:a:0',
+    '-map',
+    '0:s:0',
+    '-c:v',
+    'copy',
+    '-c:a',
+    'ac3',
+    '-b:a',
+    '448k',
+    '-ac',
+    '6',
+    '-c:s',
+    'copy',
+    '-f',
+    'mpegts',
     g09M2ts.path,
   ]);
   groups['G09'] = {
@@ -360,25 +712,71 @@ Future<Map<String, Object?>> generateCodecMatrixFixtures({
   g10Dir.createSync(recursive: true);
   final g10Mkv = File(p.join(g10Dir.path, 'g10_dts_ac3_eac3_51.mkv'));
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=2',
-    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2',
-    '-f', 'lavfi', '-i', 'sine=frequency=554:sample_rate=48000:duration=2',
-    '-f', 'lavfi', '-i', 'sine=frequency=659:sample_rate=48000:duration=2',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=640x360:rate=24:duration=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:sample_rate=48000:duration=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=554:sample_rate=48000:duration=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=659:sample_rate=48000:duration=2',
     '-filter_complex',
     '[1:a]aformat=channel_layouts=5.1(side)[a1];[2:a]aformat=channel_layouts=5.1[a2];[3:a]aformat=channel_layouts=5.1[a3]',
-    '-map', '0:v:0', '-map', '[a1]', '-map', '[a2]', '-map', '[a3]',
-    '-c:v', 'libx265', '-pix_fmt', 'yuv420p10le', '-profile:v', 'main10',
-    '-preset', 'ultrafast', '-crf', '28', '-x265-params', 'log-level=error',
-    '-c:a:0', 'dca', '-strict', '-2', '-b:a:0', '768k', '-metadata:s:a:0', 'title=DTS 5.1',
-    '-c:a:1', 'ac3', '-b:a:1', '448k', '-metadata:s:a:1', 'title=AC3 5.1',
-    '-c:a:2', 'eac3', '-b:a:2', '448k', '-metadata:s:a:2', 'title=E-AC3 5.1',
+    '-map',
+    '0:v:0',
+    '-map',
+    '[a1]',
+    '-map',
+    '[a2]',
+    '-map',
+    '[a3]',
+    '-c:v',
+    'libx265',
+    '-pix_fmt',
+    'yuv420p10le',
+    '-profile:v',
+    'main10',
+    '-preset',
+    'ultrafast',
+    '-crf',
+    '28',
+    '-x265-params',
+    'log-level=error',
+    '-c:a:0',
+    'dca',
+    '-strict',
+    '-2',
+    '-b:a:0',
+    '768k',
+    '-metadata:s:a:0',
+    'title=DTS 5.1',
+    '-c:a:1',
+    'ac3',
+    '-b:a:1',
+    '448k',
+    '-metadata:s:a:1',
+    'title=AC3 5.1',
+    '-c:a:2',
+    'eac3',
+    '-b:a:2',
+    '448k',
+    '-metadata:s:a:2',
+    'title=E-AC3 5.1',
     g10Mkv.path,
   ]);
-  groups['G10'] = {
-    'primary': _relPosix(outputDir, g10Mkv),
-    'size_bytes': g10Mkv.lengthSync(),
-  };
+  groups['G10'] = {'primary': _relPosix(outputDir, g10Mkv), 'size_bytes': g10Mkv.lengthSync()};
 
   // G11（ALAC 无损组）：MKV 内封 ALAC + 同目录外挂 .m4a (ALAC)
   final g11Dir = Directory(p.join(outputDir.path, 'g11_alac'));
@@ -386,18 +784,47 @@ Future<Map<String, Object?>> generateCodecMatrixFixtures({
   final g11Mkv = File(p.join(g11Dir.path, 'g11_alac_lossless.mkv'));
   final g11M4a = File(p.join(g11Dir.path, 'g11_alac_lossless.commentary.m4a'));
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=2',
-    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2',
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-profile:v', 'high',
-    '-preset', 'veryfast', '-crf', '26',
-    '-c:a', 'alac', '-ac', '2',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=640x360:rate=24:duration=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:sample_rate=48000:duration=2',
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    '-profile:v',
+    'high',
+    '-preset',
+    'veryfast',
+    '-crf',
+    '26',
+    '-c:a',
+    'alac',
+    '-ac',
+    '2',
     g11Mkv.path,
   ]);
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000:duration=2',
-    '-c:a', 'alac', '-ac', '2',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=660:sample_rate=48000:duration=2',
+    '-c:a',
+    'alac',
+    '-ac',
+    '2',
     g11M4a.path,
   ]);
   groups['G11'] = {
@@ -412,26 +839,87 @@ Future<Map<String, Object?>> generateCodecMatrixFixtures({
   final g12Dvd = File(p.join(g12Dir.path, 'g12_dvd_720x480_sar32x27_ac3_mp3.mkv'));
   final g12Mp4 = File(p.join(g12Dir.path, 'g12_tail_moov_stream.mp4'));
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'testsrc2=size=720x480:rate=24:duration=2,setsar=32/27',
-    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2',
-    '-f', 'lavfi', '-i', 'sine=frequency=523:sample_rate=48000:duration=2',
-    '-map', '0:v:0', '-map', '1:a:0', '-map', '2:a:0',
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-profile:v', 'high',
-    '-preset', 'veryfast', '-crf', '26',
-    '-c:a:0', 'ac3', '-b:a:0', '192k', '-ac:a:0', '2',
-    '-c:a:1', 'libmp3lame', '-b:a:1', '192k', '-ac:a:1', '2',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=720x480:rate=24:duration=2,setsar=32/27',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:sample_rate=48000:duration=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=523:sample_rate=48000:duration=2',
+    '-map',
+    '0:v:0',
+    '-map',
+    '1:a:0',
+    '-map',
+    '2:a:0',
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    '-profile:v',
+    'high',
+    '-preset',
+    'veryfast',
+    '-crf',
+    '26',
+    '-c:a:0',
+    'ac3',
+    '-b:a:0',
+    '192k',
+    '-ac:a:0',
+    '2',
+    '-c:a:1',
+    'libmp3lame',
+    '-b:a:1',
+    '192k',
+    '-ac:a:1',
+    '2',
     g12Dvd.path,
   ]);
   // 使用轻度动态噪点确保 5 秒 720x480 尾部 moov MP4 真实体积 >= 6 MiB（远大于 1 MiB 首窗），
   // 从而在 LocalStreamBridge 实测中清晰区分首尾 Range 秒开与整文件顺序读取。
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'testsrc2=size=720x480:rate=24:duration=5,noise=alls=22:allf=t,setsar=32/27',
-    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=5',
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-profile:v', 'high',
-    '-preset', 'veryfast', '-b:v', '12000k', '-maxrate', '14000k', '-bufsize', '14000k',
-    '-c:a', 'aac', '-b:a', '128k', '-ac', '2',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=720x480:rate=24:duration=5,noise=alls=22:allf=t,setsar=32/27',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:sample_rate=48000:duration=5',
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    '-profile:v',
+    'high',
+    '-preset',
+    'veryfast',
+    '-b:v',
+    '12000k',
+    '-maxrate',
+    '14000k',
+    '-bufsize',
+    '14000k',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '128k',
+    '-ac',
+    '2',
     g12Mp4.path,
   ]);
   final moovCheck = await _inspectMp4MoovPlacement(g12Mp4);
@@ -451,9 +939,18 @@ Future<Map<String, Object?>> generateCodecMatrixFixtures({
   final bonusWv = File(p.join(bonusDir.path, 'bonus_wavpack.wv'));
   final bonusDsf = File(p.join(bonusDir.path, 'bonus_dsd64.dsf'));
   await _runFfmpeg(ffmpegPath, [
-    '-y', '-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=1.5',
-    '-c:a', 'wavpack', '-ac', '2',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:sample_rate=48000:duration=1.5',
+    '-c:a',
+    'wavpack',
+    '-ac',
+    '2',
     bonusWv.path,
   ]);
   await _writeMinimalDsf(bonusDsf, durationSeconds: 1.5);
@@ -467,10 +964,7 @@ Future<Map<String, Object?>> generateCodecMatrixFixtures({
   for (final entry in groups.entries) {
     if (entry.key == 'AUDIO_BONUS') continue;
     final primaryRel = entry.value['primary']! as String;
-    entry.value['probe_primary'] = await _probeMediaSummary(
-      ffprobePath,
-      File(p.join(outputDir.path, primaryRel)),
-    );
+    entry.value['probe_primary'] = await _probeMediaSummary(ffprobePath, File(p.join(outputDir.path, primaryRel)));
     final secondaryRel = entry.value['secondary'] as String?;
     if (secondaryRel != null) {
       entry.value['probe_secondary'] = await _probeMediaSummary(
@@ -490,19 +984,13 @@ Future<Map<String, Object?>> generateCodecMatrixFixtures({
     'groups': groups,
   };
   final manifestFile = File(p.join(outputDir.path, 'manifest.json'));
-  await manifestFile.writeAsString(
-    const JsonEncoder.withIndent('  ').convert(manifest),
-    encoding: utf8,
-  );
+  await manifestFile.writeAsString(const JsonEncoder.withIndent('  ').convert(manifest), encoding: utf8);
   return manifest;
 }
 
 Future<({String ffmpeg, String ffprobe})> _resolveFfmpegTools() async {
   final envBin = (Platform.environment['FFMPEG_BIN'] ?? '').trim();
-  final candidates = <String>[
-    if (envBin.isNotEmpty) envBin,
-    r'D:\工具\ffmpeg\bin\ffmpeg.exe',
-  ];
+  final candidates = <String>[if (envBin.isNotEmpty) envBin, r'D:\工具\ffmpeg\bin\ffmpeg.exe'];
   final whereCmd = Platform.isWindows ? 'where' : 'which';
   try {
     final res = await Process.run(whereCmd, ['ffmpeg']);
@@ -534,9 +1022,7 @@ String _resolveTtfAttachmentPath(Directory repoRoot) {
   final candidates = [
     r'C:\Windows\Fonts\marlett.ttf',
     r'C:\Windows\Fonts\lucon.ttf',
-    p.join(
-      repoRoot.path, 'apps', 'konata', 'assets', 'fonts', 'KonataNotoCJK-VF.ttf',
-    ),
+    p.join(repoRoot.path, 'apps', 'konata', 'assets', 'fonts', 'KonataNotoCJK-VF.ttf'),
   ];
   for (final path in candidates) {
     if (File(path).existsSync()) return path;
@@ -549,23 +1035,13 @@ String _relPosix(Directory root, File file) {
 }
 
 Future<void> _runFfmpeg(String ffmpegPath, List<String> args) async {
-  final res = await Process.run(
-    ffmpegPath,
-    args,
-    stdoutEncoding: utf8,
-    stderrEncoding: utf8,
-  );
+  final res = await Process.run(ffmpegPath, args, stdoutEncoding: utf8, stderrEncoding: utf8);
   if (res.exitCode != 0) {
-    throw StateError(
-      'ffmpeg 执行失败 (exit=${res.exitCode}): ${args.join(' ')}\n${res.stderr}',
-    );
+    throw StateError('ffmpeg 执行失败 (exit=${res.exitCode}): ${args.join(' ')}\n${res.stderr}');
   }
 }
 
-Future<void> _writeChaptersMeta(
-  File file,
-  List<(int startMs, int endMs, String title)> chapters,
-) async {
+Future<void> _writeChaptersMeta(File file, List<(int startMs, int endMs, String title)> chapters) async {
   final buf = StringBuffer(';FFMETADATA1\n');
   for (final c in chapters) {
     buf
@@ -633,11 +1109,7 @@ Future<void> _writeBig5Ass(File file, String dialogueText) async {
 }
 
 /// 生成符合蓝光 PGS 规范的图形字幕 `.sup` 二进制包（含展示与清屏两组段）。
-Future<void> _writeMinimalPgsSup(
-  File file, {
-  required int width,
-  required int height,
-}) async {
+Future<void> _writeMinimalPgsSup(File file, {required int width, required int height}) async {
   Uint8List segment(int pts90k, int segType, Uint8List payload) {
     final buf = Uint8List(13 + payload.length);
     final bd = ByteData.sublistView(buf);
@@ -687,11 +1159,7 @@ Future<void> _writeMinimalPgsSup(
   wdsBd.setUint16(6, objW, Endian.big);
   wdsBd.setUint16(8, objH, Endian.big);
 
-  final pds = Uint8List.fromList(const [
-    0, 0,
-    0, 16, 128, 128, 0,
-    1, 235, 128, 128, 255,
-  ]);
+  final pds = Uint8List.fromList(const [0, 0, 0, 16, 128, 128, 0, 1, 235, 128, 128, 255]);
 
   final dataLen = 4 + rleBytes.length;
   final ods = Uint8List(11 + rleBytes.length);
@@ -727,10 +1195,7 @@ Future<void> _writeMinimalPgsSup(
 }
 
 /// 生成标准 DSD64（2.8224 MHz 立体声）`.dsf` 无损音频样本。
-Future<void> _writeMinimalDsf(
-  File file, {
-  required double durationSeconds,
-}) async {
+Future<void> _writeMinimalDsf(File file, {required double durationSeconds}) async {
   const sampleRate = 2822400;
   const channels = 2;
   const blockSize = 4096;
@@ -806,20 +1271,10 @@ Future<Map<String, Object?>> _inspectMp4MoovPlacement(File file) async {
   };
 }
 
-Future<Map<String, Object?>> _probeMediaSummary(
-  String ffprobePath,
-  File file,
-) async {
+Future<Map<String, Object?>> _probeMediaSummary(String ffprobePath, File file) async {
   final res = await Process.run(
     ffprobePath,
-    [
-      '-v', 'quiet',
-      '-print_format', 'json',
-      '-show_format',
-      '-show_streams',
-      '-show_chapters',
-      file.path,
-    ],
+    ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', '-show_chapters', file.path],
     stdoutEncoding: utf8,
     stderrEncoding: utf8,
   );
@@ -827,12 +1282,8 @@ Future<Map<String, Object?>> _probeMediaSummary(
     throw StateError('ffprobe 探测失败 (${file.path}): ${res.stderr}');
   }
   final raw = jsonDecode(res.stdout.toString()) as Map<String, Object?>;
-  final streams = ((raw['streams'] as List<Object?>?) ?? const [])
-      .cast<Map<String, Object?>>();
-  final video = streams.firstWhere(
-    (s) => s['codec_type'] == 'video',
-    orElse: () => const <String, Object?>{},
-  );
+  final streams = ((raw['streams'] as List<Object?>?) ?? const []).cast<Map<String, Object?>>();
+  final video = streams.firstWhere((s) => s['codec_type'] == 'video', orElse: () => const <String, Object?>{});
   final audios = streams
       .where((s) => s['codec_type'] == 'audio')
       .map(

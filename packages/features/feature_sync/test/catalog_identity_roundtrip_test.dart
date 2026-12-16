@@ -84,25 +84,15 @@ void _add(
   );
 }
 
-Future<void> _apply(
-  KonataDatabaseBundle from,
-  KonataDatabaseBundle to, {
-  bool overwrite = false,
-}) async {
+Future<void> _apply(KonataDatabaseBundle from, KonataDatabaseBundle to, {bool overwrite = false}) async {
   final source = LibraryCatalogSyncSlice(libraryDb: from.library);
   final target = LibraryCatalogSyncSlice(libraryDb: to.library);
   final r = await source.exportSlice(localDeviceId: 'source');
   final l = await target.exportSlice(localDeviceId: 'target');
-  final plan = overwrite
-      ? target.planOverwrite(local: l, remote: r)
-      : target.planMerge(local: l, remote: r);
+  final plan = overwrite ? target.planOverwrite(local: l, remote: r) : target.planMerge(local: l, remote: r);
   to.library.engine.runTransaction((tx) {
     target.applyMergePlan(
-      DatabaseBundleSyncTransactionContext(
-        localDeviceId: 'target',
-        appliedAtMs: 7000,
-        libraryTx: tx,
-      ),
+      DatabaseBundleSyncTransactionContext(localDeviceId: 'target', appliedAtMs: 7000, libraryTx: tx),
       plan,
     );
   });
@@ -121,19 +111,11 @@ void _checkActive(KonataDatabaseBundle db) {
   expect(file.workId, lib.works.listVisible().single.id);
   expect(file.episodeId, lib.episodes.listAll().single.id);
   expect(lib.episodes.listAll().single.workId, file.workId);
-  expect(
-    lib.works.listVisible().single.seriesId,
-    lib.seriesGroups.listAll().single.id,
-  );
+  expect(lib.works.listVisible().single.seriesId, lib.seriesGroups.listAll().single.id);
 }
 
 void main() {
-  for (final legacy in [
-    'tmdb:tv:314:s2',
-    'tmdb:movie:73:s0',
-    'bgm:561',
-    'tmdb:tv:73:s2',
-  ]) {
+  for (final legacy in ['tmdb:tv:314:s2', 'tmdb:movie:73:s0', 'bgm:561', 'tmdb:tv:73:s2']) {
     test('改绑后的旧编号不参与跨设备匹配 $legacy', () {
       final work = WorkRecord(
         id: const WorkId.trusted('rebind'),
@@ -152,12 +134,7 @@ void main() {
   }
   test('自定义跨端键与仅有旧键的记录仍可按原标识匹配', () {
     for (final key in ['personal:a', 'bgm:561']) {
-      final work = WorkRecord(
-        id: const WorkId.trusted('legacy'),
-        title: '原作',
-        canonicalKey: key,
-        updatedAtMs: 1,
-      );
+      final work = WorkRecord(id: const WorkId.trusted('legacy'), title: '原作', canonicalKey: key, updatedAtMs: 1);
       expect(SyncSanitizer.allWorkKeysFor(work), contains(key));
     }
   });
@@ -188,14 +165,8 @@ void main() {
   for (final locked in [true, false]) {
     test('智能合并保留本机锁定自定义图，未锁定图仍接受新远程图，锁定 $locked', () async {
       const work = WorkId.trusted('work');
-      final custom = ArtworkRef.localCustom(
-        localPath: 'photos/private.jpg',
-        locked: locked,
-      );
-      const remote = ArtworkRef.remote(
-        source: ArtworkSource.tmdb,
-        uri: '/remote.jpg',
-      );
+      final custom = ArtworkRef.localCustom(localPath: 'photos/private.jpg', locked: locked);
+      const remote = ArtworkRef.remote(source: ArtworkSource.tmdb, uri: '/remote.jpg');
       for (final db in [source, target]) {
         final incoming = identical(db, source);
         final art = incoming ? remote : custom;
@@ -216,18 +187,11 @@ void main() {
       final row = target.library.works.listVisible().single;
       expect(row.title, '已修正');
       final chosen = locked ? custom : remote;
-      expect([
-        row.posterRef,
-        row.backdropRef,
-        row.portraitBackdropRef,
-        row.logoRef,
-      ], everyElement(chosen));
+      expect([row.posterRef, row.backdropRef, row.portraitBackdropRef, row.logoRef], everyElement(chosen));
       final slice = LibraryCatalogSyncSlice(libraryDb: target.library);
       final local = await slice.exportSlice(localDeviceId: 'local');
       expect(local.data.toString(), isNot(contains('private.jpg')));
-      final other = await LibraryCatalogSyncSlice(
-        libraryDb: source.library,
-      ).exportSlice(localDeviceId: 'source');
+      final other = await LibraryCatalogSyncSlice(libraryDb: source.library).exportSlice(localDeviceId: 'source');
       expect(slice.planMerge(local: local, remote: other).hasChanges, isFalse);
     });
   }
@@ -258,8 +222,7 @@ void main() {
           case '作品所属系列':
             (remote.data['seriesGroups'] as List).clear();
           case '空文件路径':
-            ((remote.data['variants'] as List).single as Map)['relativePath'] =
-                ' ';
+            ((remote.data['variants'] as List).single as Map)['relativePath'] = ' ';
         }
         expect(
           () => mode == KonataRestoreMode.overwrite
@@ -317,19 +280,11 @@ void main() {
     target.library.works.upsert(WorkRecord(id: unrelated, title: '别的作品'));
     for (final key in ['ep', 'work::ep']) {
       target.library.episodes.upsert(
-        EpisodeRecord(
-          id: EpisodeId(key),
-          workId: unrelated,
-          seasonNumber: 1,
-          episodeNumber: 2,
-        ),
+        EpisodeRecord(id: EpisodeId(key), workId: unrelated, seasonNumber: 1, episodeNumber: 2),
       );
     }
     await expectLater(_apply(source, target), throwsFormatException);
-    expect(target.library.episodes.listAll().map((e) => e.workId), [
-      unrelated,
-      unrelated,
-    ]);
+    expect(target.library.episodes.listAll().map((e) => e.workId), [unrelated, unrelated]);
     expect(target.library.mediaVariants.listAll(), isEmpty);
   });
 
@@ -347,9 +302,7 @@ void main() {
       (MediaSourceKind.smb, 'smb://nas.invalid/share'),
     ]) {
       test('同址 $kind 同步标签后仍可使用本机绑定，覆盖 $overwrite', () async {
-        final credentials = SourceCredentialStore(
-          storage: InMemorySecureStorage(),
-        );
+        final credentials = SourceCredentialStore(storage: InMemorySecureStorage());
         final sourceId = SourceId('local');
         final connection = MediaSourceView(
           id: sourceId,
@@ -401,10 +354,7 @@ void main() {
         await _apply(source, target, overwrite: overwrite);
         final next = current(sourceId)!;
         expect(next.label, '更新名称');
-        expect(
-          await credentials.readForSource(next, currentSource: current),
-          'fixture-only',
-        );
+        expect(await credentials.readForSource(next, currentSource: current), 'fixture-only');
         expect(next.username, connection.username);
         expect(next.location, connection.location);
       });
@@ -417,20 +367,8 @@ void main() {
     ]) {
       test('目录 $location 的两个仅大小写不同的文件各自保留，覆盖 $overwrite', () async {
         _add(source, kind: kind, location: location);
-        _add(
-          source,
-          kind: kind,
-          location: location,
-          variant: 'other',
-          path: 'show/EP01.mkv',
-        );
-        _add(
-          target,
-          source: 'target',
-          kind: kind,
-          location: location,
-          variant: 'main',
-        );
+        _add(source, kind: kind, location: location, variant: 'other', path: 'show/EP01.mkv');
+        _add(target, source: 'target', kind: kind, location: location, variant: 'main');
         await _apply(source, target, overwrite: overwrite);
         await _apply(source, target);
         expect(

@@ -22,11 +22,7 @@ void main() {
       expect(miniRect.overlaps(cramped.navigationRect), isFalse);
     });
 
-    for (final size in const <Size>[
-      Size(1024, 700),
-      Size(1280, 800),
-      Size(800, 1280),
-    ]) {
+    for (final size in const <Size>[Size(1024, 700), Size(1280, 800), Size(800, 1280)]) {
       test('平板双方向左竖悬浮胶囊与视频小窗安全停靠 $size', () {
         final layout = AdaptiveCapsuleLayout(
           size: size,
@@ -36,15 +32,9 @@ void main() {
         );
         expect(layout.tablet, isTrue);
         expect(layout.verticalNavigation, isTrue);
-        expect(
-          layout.navigationRect.left,
-          safe.left + KonataAdaptiveTokens.tabletNavEdgeGap,
-        );
+        expect(layout.navigationRect.left, safe.left + KonataAdaptiveTokens.tabletNavEdgeGap);
         expect(layout.navigationRect.height, lessThan(size.height));
-        expect(
-          layout.navigationRect.center.dy,
-          closeTo(safe.top + (size.height - safe.vertical) / 2, 0.5),
-        );
+        expect(layout.navigationRect.center.dy, closeTo(safe.top + (size.height - safe.vertical) / 2, 0.5));
         final miniRect = layout.floatingMiniWindowRect!;
         expect(miniRect.width / miniRect.height, closeTo(16 / 9, 0.02));
         expect(miniRect.overlaps(layout.navigationRect), isFalse);
@@ -86,13 +76,7 @@ void main() {
       );
       final desktopRect = desktop.floatingMiniWindowRect!;
       final desktopBounds = desktop.safeBoundsFor(desktopRect.size);
-      expect(
-        desktopRect.left,
-        closeTo(
-          desktopBounds.minX + 0.42 * (desktopBounds.maxX - desktopBounds.minX),
-          0.5,
-        ),
-      );
+      expect(desktopRect.left, closeTo(desktopBounds.minX + 0.42 * (desktopBounds.maxX - desktopBounds.minX), 0.5));
       expect(desktop.leftClearance, 0);
       expect(desktop.bottomClearance, 0);
 
@@ -122,26 +106,12 @@ void main() {
       }
     });
 
-    for (final size in const [
-      Size(320, 640),
-      Size(390, 844),
-      Size(844, 390),
-      Size(1024, 700),
-    ]) {
+    for (final size in const [Size(320, 640), Size(390, 844), Size(844, 390), Size(1024, 700)]) {
       test('音频小窗各状态不改变主导航位置 $size', () {
-        final baseline = AdaptiveCapsuleLayout(
-          size: size,
-          safe: safe,
-          android: true,
-        );
+        final baseline = AdaptiveCapsuleLayout(size: size, safe: safe, android: true);
         for (final state in FloatingMiniVisualState.values) {
           for (final side in FloatingMiniEdgeSide.values) {
-            for (final anchor in <Offset?>[
-              null,
-              const Offset(0, 1),
-              const Offset(1, 1),
-              const Offset(0.4, 0.3),
-            ]) {
+            for (final anchor in <Offset?>[null, const Offset(0, 1), const Offset(1, 1), const Offset(0.4, 0.3)]) {
               final active = AdaptiveCapsuleLayout(
                 size: size,
                 safe: safe,
@@ -154,10 +124,7 @@ void main() {
               expect(active.navigationRect, baseline.navigationRect);
               final miniRect = active.floatingMiniWindowRect!;
               expect(miniRect.overlaps(active.navigationRect), isFalse);
-              expect(
-                active.bottomClearance,
-                greaterThanOrEqualTo(baseline.bottomClearance),
-              );
+              expect(active.bottomClearance, greaterThanOrEqualTo(baseline.bottomClearance));
               if (state == FloatingMiniVisualState.expanded) {
                 expect(miniRect.width, greaterThan(miniRect.height));
               }
@@ -175,9 +142,7 @@ void main() {
       (TargetPlatform.android, Size(1024, 700), '平板横屏'),
       (TargetPlatform.windows, Size(1440, 900), 'Windows 桌面'),
     ]) {
-      testWidgets('KonataAdaptiveShell 四视口零溢出与导航形态校验：${entry.$3}', (
-        tester,
-      ) async {
+      testWidgets('KonataAdaptiveShell 四视口零溢出与导航形态校验：${entry.$3}', (tester) async {
         debugDefaultTargetPlatformOverride = entry.$1;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
@@ -228,9 +193,7 @@ void main() {
         } else {
           expect(find.byType(CapsuleNavigation), findsOneWidget);
           expect(find.byType(KonataTopNavBar), findsNothing);
-          final capsule = tester.widget<CapsuleNavigation>(
-            find.byType(CapsuleNavigation),
-          );
+          final capsule = tester.widget<CapsuleNavigation>(find.byType(CapsuleNavigation));
           final expectVertical = entry.$2.shortestSide >= 600;
           expect(capsule.vertical, expectVertical);
           final blur = find.descendant(
@@ -389,19 +352,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('top_nav_fluid_indicator')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('top_nav_fluid_indicator')), findsOneWidget);
 
       await tester.tap(find.byTooltip('搜索媒体库'));
       await tester.pumpAndSettle();
       expect(expanded, isTrue);
 
-      await tester.enterText(
-        find.byKey(const ValueKey('top_nav_search_text_field')),
-        '冰菓',
-      );
+      await tester.enterText(find.byKey(const ValueKey('top_nav_search_text_field')), '冰菓');
       await tester.pump(const Duration(milliseconds: 220));
       expect(dispatched, '冰菓');
 

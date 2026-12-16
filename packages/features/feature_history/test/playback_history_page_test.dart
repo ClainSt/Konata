@@ -1,6 +1,5 @@
 import 'package:feature_history/feature_history.dart';
-import 'package:flutter/foundation.dart'
-    show debugDefaultTargetPlatformOverride;
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/widgets.dart';
@@ -10,111 +9,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
 
-final class _FakeNavigator implements AppNavigator {
-  final List<WorkId> videoResumedWorks = <WorkId>[];
-  final List<WorkId> openedDetails = <WorkId>[];
-
-  @override
-  Future<void> openAudioPlayer({
-    required WorkId workId,
-    VariantId? variantId,
-    int? initialCueTrackIndex,
-    int? initialPositionSeconds,
-  }) async {}
-
-  @override
-  Future<void> openSettings({String? sectionId}) async {}
-
-  @override
-  Future<void> openVideoPlayer({
-    required WorkId workId,
-    EpisodeId? episodeId,
-    VariantId? variantId,
-  }) async {
-    videoResumedWorks.add(workId);
-  }
-
-  @override
-  Future<void> openWorkDetail(WorkId workId, {String? initialTabId}) async {
-    openedDetails.add(workId);
-  }
-
-  @override
-  Future<bool> pop() async => true;
-
-  @override
-  Future<void> switchNavSection(String sectionId) async {}
-}
-
-final class _FakeLog implements DiagnosticLogPort {
-  @override
-  void clear() {}
-
-  @override
-  Future<String> buildJsonBundle() async => '{}';
-
-  @override
-  Future<String> buildTextReport() async => '';
-
-  @override
-  void logError({
-    required DiagnosticSubsystem subsystem,
-    required String code,
-    required String message,
-    required Object error,
-    StackTrace? stackTrace,
-    DiagnosticSeverity severity = DiagnosticSeverity.error,
-    String? source,
-    Map<String, Object?> context = const <String, Object?>{},
-  }) {}
-
-  @override
-  void logEvent({
-    required DiagnosticSubsystem subsystem,
-    required String code,
-    required String message,
-    DiagnosticSeverity severity = DiagnosticSeverity.info,
-    String? source,
-    Map<String, Object?> context = const <String, Object?>{},
-    Object? error,
-    StackTrace? stackTrace,
-  }) {}
-
-  @override
-  void recordBreadcrumb({
-    required String category,
-    required String label,
-    String? source,
-    String? detail,
-  }) {}
-
-  @override
-  void Function() registerSnapshotContributor(
-    String sectionId,
-    DiagnosticSnapshotContributor contributor,
-  ) => () {};
-
-  @override
-  void setVerbose(bool enabled) {}
-
-  @override
-  List<DiagnosticEvent> snapshotEvents() => const <DiagnosticEvent>[];
-
-  @override
-  List<DiagnosticFaultSummary> summarizeFaults() =>
-      const <DiagnosticFaultSummary>[];
-
-  @override
-  DiagnosticSummaryCounts get summaryCounts => const DiagnosticSummaryCounts(
-    totalEvents: 0,
-    warningCount: 0,
-    errorCount: 0,
-    breadcrumbCount: 0,
-  );
-
-  @override
-  bool get verboseEnabled => false;
-}
+import 'history_test_navigator.dart';
 
 void main() {
   testWidgets('五百条记录在连续提交时合并刷新，标签休眠期间不重建并在切回时一次追平', (tester) async {
@@ -124,12 +19,7 @@ void main() {
     addTearDown(visible.dispose);
     const source = SourceId.trusted('isolated');
     db.library.mediaSources.upsert(
-      const MediaSourceRecord(
-        id: source,
-        kind: MediaSourceKind.local,
-        label: '隔离来源',
-        location: 'D:/test',
-      ),
+      const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '隔离来源', location: 'D:/test'),
     );
     final records = <PlaybackRecordEntity>[];
     db.library.engine.runTransaction((tx) {
@@ -142,12 +32,7 @@ void main() {
         }
         db.library.episodes.upsertInTx(
           tx,
-          EpisodeRecord(
-            id: ep,
-            workId: work,
-            seasonNumber: 1,
-            episodeNumber: i % 10 + 1,
-          ),
+          EpisodeRecord(id: ep, workId: work, seasonNumber: 1, episodeNumber: i % 10 + 1),
         );
         db.library.mediaVariants.upsertInTx(
           tx,
@@ -181,8 +66,8 @@ void main() {
     });
     final deps = FeatureHistoryDependencies(
       databases: db,
-      navigator: _FakeNavigator(),
-      diagnosticLog: _FakeLog(),
+      navigator: HistoryTestNavigator(),
+      diagnosticLog: DiagnosticLogStore(),
       platform: KonataPlatform.windows,
     );
     await tester.pumpWidget(
@@ -205,10 +90,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final page = tester.element(find.byType(PlaybackHistoryPage));
-    final controller = ProviderScope.containerOf(
-      page,
-      listen: false,
-    ).read(historyControllerProvider);
+    final controller = ProviderScope.containerOf(page, listen: false).read(historyControllerProvider);
     expect(controller.totalCount, 500);
     var changes = 0;
     void changed() => changes++;
@@ -222,9 +104,7 @@ void main() {
       changes = 0;
       final stopwatch = Stopwatch()..start();
       for (var i = 0; i < 16; i++) {
-        db.library.works.upsert(
-          WorkRecord(id: records.last.workId, title: '更新$revision-$i'),
-        );
+        db.library.works.upsert(WorkRecord(id: records.last.workId, title: '更新$revision-$i'));
       }
       final last = records.last;
       db.userState.playbackRecords.upsert(
@@ -268,9 +148,7 @@ void main() {
     expect(first.workTitle, '更新$revision-15');
     expect(first.record.positionSeconds, revision);
     controller.removeListener(changed);
-    debugPrint(
-      '历史窗口五百条，十六次作品写入和一次进度更新，前台微秒$foreground，休眠微秒$hidden，刷新次数$notifications，切回$changes',
-    );
+    debugPrint('历史窗口五百条，十六次作品写入和一次进度更新，前台微秒$foreground，休眠微秒$hidden，刷新次数$notifications，切回$changes');
     expect(notifications, [1, 1, 1, 1, 1, 0, 0, 0, 0, 0]);
     expect(changes, 1);
     expect(tester.takeException(), isNull);
@@ -280,16 +158,9 @@ void main() {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
     db.library.mediaSources.upsert(
-      const MediaSourceRecord(
-        id: SourceId.trusted('s'),
-        kind: MediaSourceKind.local,
-        label: '测试',
-        location: 'D:/test',
-      ),
+      const MediaSourceRecord(id: SourceId.trusted('s'), kind: MediaSourceKind.local, label: '测试', location: 'D:/test'),
     );
-    db.library.works.upsert(
-      const WorkRecord(id: WorkId.trusted('album'), title: '早期音频'),
-    );
+    db.library.works.upsert(const WorkRecord(id: WorkId.trusted('album'), title: '早期音频'));
     db.library.mediaVariants.upsert(
       const MediaVariantRecord(
         id: VariantId.trusted('ost'),
@@ -317,8 +188,8 @@ void main() {
     });
     final deps = FeatureHistoryDependencies(
       databases: db,
-      navigator: _FakeNavigator(),
-      diagnosticLog: _FakeLog(),
+      navigator: HistoryTestNavigator(),
+      diagnosticLog: DiagnosticLogStore(),
       platform: KonataPlatform.windows,
     );
     await tester.pumpWidget(
@@ -341,46 +212,11 @@ void main() {
   });
 
   for (final (label, size, scale, platform, target, compact) in [
-    (
-      '手机竖屏',
-      const Size(375.4, 834.5),
-      1.0,
-      KonataPlatform.androidPhone,
-      TargetPlatform.android,
-      true,
-    ),
-    (
-      '手机大字体压力',
-      const Size(375.4, 834.5),
-      2.0,
-      KonataPlatform.androidPhone,
-      TargetPlatform.android,
-      true,
-    ),
-    (
-      '平板竖屏',
-      const Size(812.8, 1219.2),
-      1.0,
-      KonataPlatform.androidTablet,
-      TargetPlatform.android,
-      false,
-    ),
-    (
-      '平板横屏',
-      const Size(1219.2, 812.8),
-      1.0,
-      KonataPlatform.androidTablet,
-      TargetPlatform.android,
-      false,
-    ),
-    (
-      '桌面最小窗口',
-      const Size(947, 613.5),
-      1.0,
-      KonataPlatform.windows,
-      TargetPlatform.windows,
-      false,
-    ),
+    ('手机竖屏', const Size(375.4, 834.5), 1.0, KonataPlatform.androidPhone, TargetPlatform.android, true),
+    ('手机大字体压力', const Size(375.4, 834.5), 2.0, KonataPlatform.androidPhone, TargetPlatform.android, true),
+    ('平板竖屏', const Size(812.8, 1219.2), 1.0, KonataPlatform.androidTablet, TargetPlatform.android, false),
+    ('平板横屏', const Size(1219.2, 812.8), 1.0, KonataPlatform.androidTablet, TargetPlatform.android, false),
+    ('桌面最小窗口', const Size(947, 613.5), 1.0, KonataPlatform.windows, TargetPlatform.windows, false),
   ]) {
     testWidgets('时间轴长标题与展开内容适配 $label', (tester) async {
       debugDefaultTargetPlatformOverride = target;
@@ -392,7 +228,7 @@ void main() {
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       final db = KonataDatabaseBundle.openInMemory();
       addTearDown(db.close);
-      final navigator = _FakeNavigator();
+      final navigator = HistoryTestNavigator();
       final toast = KonataToastController();
       addTearDown(toast.dispose);
       const title = '测试作品超长名称完整阅读与播放记录响应式文字层级验证第一季特别篇剧场版收藏纪念合集';
@@ -417,14 +253,12 @@ void main() {
       final deps = FeatureHistoryDependencies(
         databases: db,
         navigator: navigator,
-        diagnosticLog: _FakeLog(),
+        diagnosticLog: DiagnosticLogStore(),
         platform: platform,
       );
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            featureHistoryDependenciesProvider.overrideWithValue(deps),
-          ],
+          overrides: [featureHistoryDependenciesProvider.overrideWithValue(deps)],
           child: MaterialApp(
             theme: KonataTheme.darkTheme(),
             home: KonataToastScope(
@@ -442,19 +276,10 @@ void main() {
       final paragraph = tester.renderObject<RenderParagraph>(titleFinder);
       expect(paragraph.didExceedMaxLines, isFalse, reason: '时间轴作品全名不可省略');
       for (var i = 0; i < title.length; i++) {
-        expect(
-          paragraph.getBoxesForSelection(
-            TextSelection(baseOffset: i, extentOffset: i + 1),
-          ),
-          isNotEmpty,
-        );
+        expect(paragraph.getBoxesForSelection(TextSelection(baseOffset: i, extentOffset: i + 1)), isNotEmpty);
       }
       final card = find.byType(HistoryWorkTimelineCard);
-      expect(
-        tester.widget<HistoryWorkTimelineCard>(card).compact,
-        compact,
-        reason: '紧凑布局应由净空间决定',
-      );
+      expect(tester.widget<HistoryWorkTimelineCard>(card).compact, compact, reason: '紧凑布局应由净空间决定');
       await tester.tap(titleFinder.hitTestable());
       await tester.pumpAndSettle();
       final episode = find.byType(HistoryExpandedEpisodeRow).first;
@@ -464,7 +289,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.tap(episode.hitTestable());
       await tester.pumpAndSettle();
-      expect(navigator.videoResumedWorks.single, workId);
+      expect(navigator.videoCalls.single.workId, workId);
     });
   }
   testWidgets('正片记录滚轮只移动横向列表，到达两端也不带动外页，移出后恢复纵向滚动', (tester) async {
@@ -475,7 +300,7 @@ void main() {
     addTearDown(tester.view.reset);
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
-    final navigator = _FakeNavigator();
+    final navigator = HistoryTestNavigator();
     final toast = KonataToastController();
     addTearDown(toast.dispose);
     const title = '加速世界';
@@ -516,7 +341,7 @@ void main() {
     final deps = FeatureHistoryDependencies(
       databases: db,
       navigator: navigator,
-      diagnosticLog: _FakeLog(),
+      diagnosticLog: DiagnosticLogStore(),
       platform: KonataPlatform.windows,
     );
     await tester.pumpWidget(
@@ -540,23 +365,15 @@ void main() {
     await tester.tap(titleFinder.hitTestable());
     await tester.pumpAndSettle();
     final row = find.byType(HistoryExpandedEpisodeRow).first;
-    final inner = Scrollable.of(
-      tester.element(row),
-      axis: Axis.horizontal,
-    ).position;
-    final outer = Scrollable.of(
-      tester.element(row),
-      axis: Axis.vertical,
-    ).position;
+    final inner = Scrollable.of(tester.element(row), axis: Axis.horizontal).position;
+    final outer = Scrollable.of(tester.element(row), axis: Axis.vertical).position;
     final inside = tester.getCenter(row);
     final outside = tester.getCenter(titleFinder);
     final start = outer.pixels;
     expect(outer.extentAfter, greaterThan(120));
     expect(inner.extentAfter, greaterThan(120));
     Future<void> wheel(Offset at, Offset delta) async {
-      await tester.sendEventToBinding(
-        PointerScrollEvent(position: at, scrollDelta: delta),
-      );
+      await tester.sendEventToBinding(PointerScrollEvent(position: at, scrollDelta: delta));
       await tester.pumpAndSettle();
     }
 
@@ -581,16 +398,12 @@ void main() {
   testWidgets('播放记录时间轴页面适配四组视口并支持展开续播与清空墓碑', (tester) async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
-    final navigator = _FakeNavigator();
+    final navigator = HistoryTestNavigator();
     final today = DateTime.now();
     final now = DateTime(today.year, today.month, today.day, 12);
 
-    db.library.works.upsert(
-      const WorkRecord(id: WorkId.trusted('w_1'), title: '灵能百分百'),
-    );
-    db.library.works.upsert(
-      const WorkRecord(id: WorkId.trusted('w_2'), title: '轻音少女'),
-    );
+    db.library.works.upsert(const WorkRecord(id: WorkId.trusted('w_1'), title: '灵能百分百'));
+    db.library.works.upsert(const WorkRecord(id: WorkId.trusted('w_2'), title: '轻音少女'));
     db.userState.playbackRecords.upsert(
       PlaybackRecordEntity(
         id: 'p_today_1',
@@ -610,10 +423,7 @@ void main() {
         workId: const WorkId.trusted('w_1'),
         episodeId: const EpisodeId.trusted('ep_2'),
         variantId: const VariantId.trusted('v_2'),
-        playedAtMs: now
-            .subtract(const Duration(minutes: 25))
-            .toUtc()
-            .millisecondsSinceEpoch,
+        playedAtMs: now.subtract(const Duration(minutes: 25)).toUtc().millisecondsSinceEpoch,
         episodeNumber: 2,
         episodeTitle: '关于青春的烦恼',
         positionSeconds: 90,
@@ -626,10 +436,7 @@ void main() {
         workId: const WorkId.trusted('w_2'),
         episodeId: const EpisodeId.trusted('ep_k1'),
         variantId: const VariantId.trusted('v_k1'),
-        playedAtMs: now
-            .subtract(const Duration(days: 1))
-            .toUtc()
-            .millisecondsSinceEpoch,
+        playedAtMs: now.subtract(const Duration(days: 1)).toUtc().millisecondsSinceEpoch,
         episodeNumber: 5,
         episodeTitle: '顾问老师！',
         positionSeconds: 1440,
@@ -645,16 +452,11 @@ void main() {
     final deps = FeatureHistoryDependencies(
       databases: db,
       navigator: navigator,
-      diagnosticLog: _FakeLog(),
+      diagnosticLog: DiagnosticLogStore(),
       platform: KonataPlatform.windows,
     );
 
-    const viewports = <Size>[
-      Size(390, 780),
-      Size(780, 390),
-      Size(1024, 700),
-      Size(1440, 900),
-    ];
+    const viewports = <Size>[Size(390, 780), Size(780, 390), Size(1024, 700), Size(1440, 900)];
 
     for (final viewport in viewports) {
       tester.view.physicalSize = viewport;
@@ -666,19 +468,13 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            featureHistoryDependenciesProvider.overrideWithValue(deps),
-          ],
+          overrides: [featureHistoryDependenciesProvider.overrideWithValue(deps)],
           child: MaterialApp(
             theme: KonataTheme.darkTheme(),
             home: KonataToastScope(
               controller: toastController,
               child: Scaffold(
-                body:
-                    featureHistoryManifest.navSections.single.viewBuilder(
-                          const ViewSlotContext(),
-                        )
-                        as Widget,
+                body: featureHistoryManifest.navSections.single.viewBuilder(const ViewSlotContext()) as Widget,
               ),
             ),
           ),
@@ -687,18 +483,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('播放记录'), findsOneWidget);
+      expect(find.text(now.toIso8601String().substring(0, 10).replaceAll('-', '.')), findsOneWidget);
       expect(
-        find.text(now.toIso8601String().substring(0, 10).replaceAll('-', '.')),
-        findsOneWidget,
-      );
-      expect(
-        find.text(
-          now
-              .subtract(const Duration(days: 1))
-              .toIso8601String()
-              .substring(0, 10)
-              .replaceAll('-', '.'),
-        ),
+        find.text(now.subtract(const Duration(days: 1)).toIso8601String().substring(0, 10).replaceAll('-', '.')),
         findsOneWidget,
       );
       expect(find.text('灵能百分百'), findsOneWidget);
@@ -712,7 +499,7 @@ void main() {
 
     await tester.tap(find.byType(HistoryExpandedEpisodeRow).first);
     await tester.pump();
-    expect(navigator.videoResumedWorks.first.value, equals('w_1'));
+    expect(navigator.videoCalls.first.workId.value, equals('w_1'));
 
     await tester.tap(find.byIcon(Icons.delete_sweep_outlined));
     await tester.pumpAndSettle();
@@ -733,26 +520,12 @@ void main() {
   testWidgets('支持介质胶囊过滤、横向展开抽屉与批量标记已看已听状态持久化', (tester) async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
-    final navigator = _FakeNavigator();
+    final navigator = HistoryTestNavigator();
     final today = DateTime.now();
     final now = DateTime(today.year, today.month, today.day, 12);
 
-    db.library.works.upsert(
-      const WorkRecord(
-        id: WorkId.trusted('w_v'),
-        title: '葬送的芙莉莲',
-        year: 2023,
-        updatedAtMs: 100,
-      ),
-    );
-    db.library.works.upsert(
-      const WorkRecord(
-        id: WorkId.trusted('w_a'),
-        title: '孤独摇滚精选',
-        year: 2022,
-        updatedAtMs: 100,
-      ),
-    );
+    db.library.works.upsert(const WorkRecord(id: WorkId.trusted('w_v'), title: '葬送的芙莉莲', year: 2023, updatedAtMs: 100));
+    db.library.works.upsert(const WorkRecord(id: WorkId.trusted('w_a'), title: '孤独摇滚精选', year: 2022, updatedAtMs: 100));
     db.library.mediaSources.upsert(
       const MediaSourceRecord(
         id: SourceId.trusted('src_1'),
@@ -822,22 +595,13 @@ void main() {
         seasonNumber: 0,
         episodeTitle: '青春コンプレックス',
         sourceKind: MediaSourceKind.local,
-        playedAtMs: now
-            .subtract(const Duration(minutes: 10))
-            .toUtc()
-            .millisecondsSinceEpoch,
+        playedAtMs: now.subtract(const Duration(minutes: 10)).toUtc().millisecondsSinceEpoch,
         positionSeconds: 80,
         durationSeconds: 200,
       ),
     );
 
-    db.library.works.upsert(
-      const WorkRecord(
-        id: WorkId.trusted('w_v2'),
-        title: '第二部动画',
-        updatedAtMs: 100,
-      ),
-    );
+    db.library.works.upsert(const WorkRecord(id: WorkId.trusted('w_v2'), title: '第二部动画', updatedAtMs: 100));
     db.library.episodes.upsert(
       const EpisodeRecord(
         id: EpisodeId.trusted('ep_v2'),
@@ -871,10 +635,7 @@ void main() {
         seasonNumber: 1,
         episodeNumber: 1,
         episodeTitle: '第二部第一话',
-        playedAtMs: now
-            .subtract(const Duration(minutes: 5))
-            .toUtc()
-            .millisecondsSinceEpoch,
+        playedAtMs: now.subtract(const Duration(minutes: 5)).toUtc().millisecondsSinceEpoch,
         positionSeconds: 120,
         durationSeconds: 1440,
       ),
@@ -883,7 +644,7 @@ void main() {
     final deps = FeatureHistoryDependencies(
       databases: db,
       navigator: navigator,
-      diagnosticLog: _FakeLog(),
+      diagnosticLog: DiagnosticLogStore(),
       platform: KonataPlatform.windows,
     );
     final toastController = KonataToastController();
@@ -901,11 +662,7 @@ void main() {
           home: KonataToastScope(
             controller: toastController,
             child: Scaffold(
-              body:
-                  featureHistoryManifest.navSections.single.viewBuilder(
-                        const ViewSlotContext(),
-                      )
-                      as Widget,
+              body: featureHistoryManifest.navSections.single.viewBuilder(const ViewSlotContext()) as Widget,
             ),
           ),
         ),
@@ -918,25 +675,15 @@ void main() {
     expect(find.byType(HistoryWorkTimelineCard), findsNWidgets(2));
     expect(find.text('全部'), findsNothing);
     expect(find.text('孤独摇滚精选'), findsNothing);
-    final videoCard = find.byWidgetPredicate(
-      (w) => w is HistoryWorkTimelineCard && w.group.workTitle == '葬送的芙莉莲',
-    );
-    final otherCard = find.byWidgetPredicate(
-      (w) => w is HistoryWorkTimelineCard && w.group.workTitle == '第二部动画',
-    );
+    final videoCard = find.byWidgetPredicate((w) => w is HistoryWorkTimelineCard && w.group.workTitle == '葬送的芙莉莲');
+    final otherCard = find.byWidgetPredicate((w) => w is HistoryWorkTimelineCard && w.group.workTitle == '第二部动画');
     expect(tester.getTopLeft(videoCard).dy, tester.getTopLeft(otherCard).dy);
-    expect(
-      tester.getTopLeft(videoCard).dx,
-      isNot(tester.getTopLeft(otherCard).dx),
-    );
+    expect(tester.getTopLeft(videoCard).dx, isNot(tester.getTopLeft(otherCard).dx));
     await tester.tap(find.text('葬送的芙莉莲'));
     await tester.pumpAndSettle();
     final singleRow = find.byType(HistoryExpandedEpisodeRow);
     expect(singleRow, findsOneWidget);
-    expect(
-      tester.getSize(singleRow).width,
-      greaterThan(tester.getSize(videoCard).width - 30),
-    );
+    expect(tester.getSize(singleRow).width, greaterThan(tester.getSize(videoCard).width - 30));
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.text('音频'));
@@ -955,13 +702,7 @@ void main() {
     await tester.tap(find.textContaining('标为已完播'));
     await tester.pumpAndSettle();
     expect(find.text('已听完'), findsOneWidget);
-    expect(
-      db.userState.playbackRecords
-          .listAllWithTombstones()
-          .where((r) => r.isCompleted)
-          .length,
-      1,
-    );
+    expect(db.userState.playbackRecords.listAllWithTombstones().where((r) => r.isCompleted).length, 1);
 
     await tester.tap(find.text('视频'));
     await tester.pumpAndSettle();
@@ -973,11 +714,6 @@ void main() {
     await tester.tap(find.textContaining('标为已完播'));
     await tester.pumpAndSettle();
     expect(find.text('已看完'), findsWidgets);
-    expect(
-      db.userState.playbackRecords.listAllWithTombstones().every(
-        (r) => r.isCompleted,
-      ),
-      isTrue,
-    );
+    expect(db.userState.playbackRecords.listAllWithTombstones().every((r) => r.isCompleted), isTrue);
   });
 }

@@ -95,9 +95,7 @@ class SeriesAutoLinker {
     caseSensitive: false,
   );
 
-  static final RegExp _yearFolderPattern = RegExp(
-    r'^(?:19|20)\d{2}(?:[-._]\d{1,2})?(?:年.*)?$',
-  );
+  static final RegExp _yearFolderPattern = RegExp(r'^(?:19|20)\d{2}(?:[-._]\d{1,2})?(?:年.*)?$');
 
   static final RegExp _seasonMarkerDirPattern = RegExp(
     r'(?:^|[\s._-])(?:season[\s._-]*\d+|s0?\d+|第\s*[0-9一二三四五六七八九十两]+\s*[季期]|系列|合集|全集|series|collection|剧场版|movie|ova|oad)(?:$|[\s._-])',
@@ -127,9 +125,7 @@ class SeriesAutoLinker {
   static final RegExp _cjkCharPattern = RegExp(r'[\u4e00-\u9fff\u3040-\u30ff]');
   static final RegExp _leadingSlashPattern = RegExp(r'^/+');
   static final RegExp _whitespaceCollapsePattern = RegExp(r'\s+');
-  static final RegExp _compactStemStripPattern = RegExp(
-    r'[\s\-_:：·・!！?？/／()（）\[\]【】]',
-  );
+  static final RegExp _compactStemStripPattern = RegExp(r'[\s\-_:：·・!！?？/／()（）\[\]【】]');
 
   /// 在全库或局部分析后，对媒体库作品执行自动系列编组与 ClearLogo 交叉纠偏。
   ///
@@ -155,10 +151,7 @@ class SeriesAutoLinker {
     void Function(int completed, int total)? onRelationProgress,
   }) async {
     if (isCancelled?.call() ?? false) return false;
-    final snapshotGuard =
-        preloadedWorks == null &&
-            preloadedVariants == null &&
-            repository is SeriesLibraryReader
+    final snapshotGuard = preloadedWorks == null && preloadedVariants == null && repository is SeriesLibraryReader
         ? (repository as SeriesLibraryReader).captureSnapshotGuard()
         : null;
     final allWorks = preloadedWorks ?? await repository.getAllWorks();
@@ -173,9 +166,7 @@ class SeriesAutoLinker {
     for (final w in allWorks) {
       final sid = w.seriesId;
       final tid = w.tmdbId;
-      if (sid == null ||
-          tid == null ||
-          w.tmdbMediaType != TmdbMediaType.movie) {
+      if (sid == null || tid == null || w.tmdbMediaType != TmdbMediaType.movie) {
         continue;
       }
       final cid = existingGroupById[sid]?.tmdbCollectionId;
@@ -189,9 +180,7 @@ class SeriesAutoLinker {
       if (w.seriesLocked && (w.seriesId == null || w.seriesId!.isEmpty)) {
         return false;
       }
-      return w.scrapeStatus == ScrapeStatus.matched ||
-          w.isManualLocked ||
-          w.seriesLocked;
+      return w.scrapeStatus == ScrapeStatus.matched || w.isManualLocked || w.seriesLocked;
     }).toList();
 
     if (eligibleWorks.isEmpty) {
@@ -199,9 +188,7 @@ class SeriesAutoLinker {
     }
 
     final uf = _UnionFind(eligibleWorks.length);
-    final indexByWorkId = <String, int>{
-      for (var i = 0; i < eligibleWorks.length; i++) eligibleWorks[i].id: i,
-    };
+    final indexByWorkId = <String, int>{for (var i = 0; i < eligibleWorks.length; i++) eligibleWorks[i].id: i};
 
     // 1. 同 TMDB ID 分组（例如同剧集 Season 1 / Season 2 / Season 0 拆出的独立作品）。
     final byTmdbKey = <String, List<int>>{};
@@ -217,9 +204,7 @@ class SeriesAutoLinker {
       if (w.tmdbId != null && w.tmdbId! > 0) {
         final key = '${w.tmdbMediaType?.name ?? 'tv'}::${w.tmdbId}';
         byTmdbKey.putIfAbsent(key, () => []).add(i);
-        final cid = w.tmdbMediaType == TmdbMediaType.movie
-            ? effectiveCollectionByTmdbId[w.tmdbId!]
-            : null;
+        final cid = w.tmdbMediaType == TmdbMediaType.movie ? effectiveCollectionByTmdbId[w.tmdbId!] : null;
         if (cid != null && cid > 0) {
           byCollectionId.putIfAbsent(cid, () => []).add(i);
         }
@@ -249,18 +234,12 @@ class SeriesAutoLinker {
     for (final variant in videos) {
       final index = indexByWorkId[variant.workId];
       if (index == null) continue;
-      videoPaths
-          .putIfAbsent((index, variant.sourceId), () => [])
-          .add(variant.relativePath);
+      videoPaths.putIfAbsent((index, variant.sourceId), () => []).add(variant.relativePath);
     }
     final byRootKey = <(String, String), List<_WorkFolderDescriptor>>{};
     final bySameWorkDir = <(String, String), List<int>>{};
     for (final entry in videoPaths.entries) {
-      final desc = _describeWorkFolder(
-        workIndex: entry.key.$1,
-        sourceId: entry.key.$2,
-        relativePaths: entry.value,
-      );
+      final desc = _describeWorkFolder(workIndex: entry.key.$1, sourceId: entry.key.$2, relativePaths: entry.value);
       if (desc == null) continue;
       if (desc.collectionRoot != null) {
         final key = (desc.sourceId, desc.collectionRoot!);
@@ -316,8 +295,7 @@ class SeriesAutoLinker {
           try {
             final relations = await bangumiService.getRelatedSubjects(bgmId);
             if (relationCache != null) {
-              if (relationCache.length >= maxRelationCacheEntries &&
-                  !relationCache.containsKey(bgmId)) {
+              if (relationCache.length >= maxRelationCacheEntries && !relationCache.containsKey(bgmId)) {
                 relationCache.remove(relationCache.keys.first);
               }
               relationCache[bgmId] = relations;
@@ -327,11 +305,7 @@ class SeriesAutoLinker {
             }
           } catch (error) {
             // Bangumi 关联查询失败（如离线测试或接口抖动）时不阻断主流程。
-            developer.log(
-              '可恢复异常已记录',
-              name: 'konata.series_auto_linker',
-              error: error,
-            );
+            developer.log('可恢复异常已记录', name: 'konata.series_auto_linker', error: error);
           } finally {
             completedCount++;
             onRelationProgress?.call(completedCount, idsToFetch.length);
@@ -341,9 +315,7 @@ class SeriesAutoLinker {
 
       if (idsToFetch.isNotEmpty && !(isCancelled?.call() ?? false)) {
         onRelationProgress?.call(0, idsToFetch.length);
-        final workerCount = idsToFetch.length < maxConcurrency
-            ? idsToFetch.length
-            : maxConcurrency;
+        final workerCount = idsToFetch.length < maxConcurrency ? idsToFetch.length : maxConcurrency;
         await Future.wait([for (var i = 0; i < workerCount; i++) worker()]);
       }
 
@@ -370,14 +342,11 @@ class SeriesAutoLinker {
       final candidate = eligibleWorks[j];
       final isMovieOrSpinOff =
           candidate.tmdbMediaType == TmdbMediaType.movie ||
-          _spinOffKeywordPattern.hasMatch(
-            '${candidate.title} ${candidate.originalTitle ?? ''}',
-          );
+          _spinOffKeywordPattern.hasMatch('${candidate.title} ${candidate.originalTitle ?? ''}');
       if (!isMovieOrSpinOff) continue;
       final targets = <String>[
         _normalizeSpace(candidate.title),
-        if (candidate.originalTitle != null &&
-            candidate.originalTitle!.trim().isNotEmpty)
+        if (candidate.originalTitle != null && candidate.originalTitle!.trim().isNotEmpty)
           _normalizeSpace(candidate.originalTitle!),
       ];
       spinOffEntries.add((index: j, work: candidate, targets: targets));
@@ -385,8 +354,7 @@ class SeriesAutoLinker {
 
     // 对每部剧场版/衍生作仅择优关联「匹配词干最长且不跨子世界观」的 TV 正主，
     // 防止泛化母前缀（如 UC《机动战士高达》）把平行世界观衍生剧场版（如《铁血的奥尔芬斯 猎杀兀尔德》）误吸并组。
-    final tvStemsList =
-        <({int index, Work work, List<({String lower, int length})> stems})>[];
+    final tvStemsList = <({int index, Work work, List<({String lower, int length})> stems})>[];
     for (var i = 0; i < eligibleWorks.length; i++) {
       final tvCandidate = eligibleWorks[i];
       if (!_isTvLikeWork(tvCandidate)) continue;
@@ -413,10 +381,7 @@ class SeriesAutoLinker {
           if (_hasConflictingSubFranchise(tvCandidate, spinOffCandidate)) {
             continue;
           }
-          final matchedLen = _longestMatchedCrossTypeStemLength(
-            tvEntry.stems,
-            entry.targets,
-          );
+          final matchedLen = _longestMatchedCrossTypeStemLength(tvEntry.stems, entry.targets);
           if (matchedLen <= 0) continue;
           if (matchedLen > bestStemLen) {
             bestStemLen = matchedLen;
@@ -446,10 +411,7 @@ class SeriesAutoLinker {
 
     for (final rawMembers in components.values) {
       if (isCancelled?.call() ?? false) return false;
-      final componentTouched = _shouldRunOnlineLogoReconcile(
-        rawMembers,
-        focusWorkIds: focusWorkIds,
-      );
+      final componentTouched = _shouldRunOnlineLogoReconcile(rawMembers, focusWorkIds: focusWorkIds);
       final logoHealResult = await _reconcileSeriesClearLogos(
         members: rawMembers,
         tmdbService: componentTouched ? tmdbService : null,
@@ -459,17 +421,13 @@ class SeriesAutoLinker {
       final members = logoHealResult.healedMembers;
       final healedWorkIds = logoHealResult.healedWorkIds;
 
-      final hasLockedMember = members.any(
-        (w) => w.seriesLocked && w.seriesId != null && w.seriesId!.isNotEmpty,
-      );
+      final hasLockedMember = members.any((w) => w.seriesLocked && w.seriesId != null && w.seriesId!.isNotEmpty);
       if (members.length < 2 && !hasLockedMember) {
         for (final w in members) {
           final logoChanged = healedWorkIds.contains(w.id);
           final needClearSeries = !w.seriesLocked && w.seriesId != null;
           if (needClearSeries || logoChanged) {
-            pendingWorks.add(
-              needClearSeries ? w.copyWith(clearSeries: true) : w,
-            );
+            pendingWorks.add(needClearSeries ? w.copyWith(clearSeries: true) : w);
           }
         }
         continue;
@@ -495,15 +453,8 @@ class SeriesAutoLinker {
       }
 
       // 将成员按领域层统一时间线（TV 季号 -> 首播年份 -> 剧场版/OVA 时间序）排列。
-      final sortedMembers = SeriesSeasonFormatter.sortSeriesMembers(
-        members,
-        respectLockedOrder: false,
-      );
-      final groupTitle = _deriveSeriesTitle(
-        existingGroup,
-        sortedMembers,
-        hasLockedMember: hasLockedMember,
-      );
+      final sortedMembers = SeriesSeasonFormatter.sortSeriesMembers(members, respectLockedOrder: false);
+      final groupTitle = _deriveSeriesTitle(existingGroup, sortedMembers, hasLockedMember: hasLockedMember);
       final now = DateTime.now();
       if (existingGroup == null ||
           existingGroup.title != groupTitle ||
@@ -548,25 +499,16 @@ class SeriesAutoLinker {
         nextOrder++;
 
         final keepCustomLabel =
-            w.seriesId == targetSeriesId &&
-            !SeriesSeasonFormatter.isGenericRoleLabel(w.seriesLabel);
+            w.seriesId == targetSeriesId && !SeriesSeasonFormatter.isGenericRoleLabel(w.seriesLabel);
         final assignedLabel = keepCustomLabel
             ? w.seriesLabel!.trim()
-            : _defaultSeriesLabel(
-                w,
-                fallbackIndex: assignedOrder,
-                sortedMembers: sortedMembers,
-              );
+            : _defaultSeriesLabel(w, fallbackIndex: assignedOrder, sortedMembers: sortedMembers);
         if (logoChanged ||
             w.seriesId != targetSeriesId ||
             w.seriesOrder != assignedOrder ||
             w.seriesLabel != assignedLabel) {
           pendingWorks.add(
-            w.copyWith(
-              seriesId: targetSeriesId,
-              seriesOrder: assignedOrder,
-              seriesLabel: assignedLabel,
-            ),
+            w.copyWith(seriesId: targetSeriesId, seriesOrder: assignedOrder, seriesLabel: assignedLabel),
           );
         }
       }
@@ -595,9 +537,7 @@ class SeriesAutoLinker {
       }
     }
 
-    if (pendingWorks.isEmpty &&
-        pendingGroups.isEmpty &&
-        removedGroupIds.isEmpty) {
+    if (pendingWorks.isEmpty && pendingGroups.isEmpty && removedGroupIds.isEmpty) {
       return false;
     }
     // 关联查询与图片探测都在事务外完成。只有成员和系列仍对应同一份快照时，
@@ -605,13 +545,7 @@ class SeriesAutoLinker {
     if (isCancelled?.call() ?? false) return false;
     try {
       return await repository.runInTransaction(() async {
-        if (snapshotGuard?.call() != true &&
-            !await _matchesSnapshot(
-              repository,
-              allWorks,
-              existingGroupById,
-              videos,
-            )) {
+        if (snapshotGuard?.call() != true && !await _matchesSnapshot(repository, allWorks, existingGroupById, videos)) {
           return false;
         }
         void checkCancelled() {
@@ -649,12 +583,7 @@ class SeriesAutoLinker {
     return [
       for (final v in variants)
         if (v.assetKind == AssetKind.video)
-          (
-            id: v.id,
-            workId: v.workId,
-            sourceId: v.sourceId,
-            relativePath: v.relativePath,
-          ),
+          (id: v.id, workId: v.workId, sourceId: v.sourceId, relativePath: v.relativePath),
     ];
   }
 
@@ -691,22 +620,17 @@ class SeriesAutoLinker {
   }
 
   static bool _isTvLikeWork(Work w) {
-    return w.tmdbMediaType == TmdbMediaType.tv ||
-        (w.tmdbMediaType == null && w.matchedSeason != null);
+    return w.tmdbMediaType == TmdbMediaType.tv || (w.tmdbMediaType == null && w.matchedSeason != null);
   }
 
-  static String _normalizeSpace(String raw) =>
-      raw.trim().replaceAll(_whitespaceCollapsePattern, ' ');
+  static String _normalizeSpace(String raw) => raw.trim().replaceAll(_whitespaceCollapsePattern, ' ');
 
   static List<({String lower, int length})> _extractPreparedStems(Work tvWork) {
     final seen = <String>{};
     final result = <({String lower, int length})>[];
     for (final raw in [tvWork.title, tvWork.originalTitle]) {
       if (raw == null || raw.trim().isEmpty) continue;
-      final stripped = raw
-          .trim()
-          .replaceFirst(_trailingSeasonSuffixPattern, '')
-          .trim();
+      final stripped = raw.trim().replaceFirst(_trailingSeasonSuffixPattern, '').trim();
       final stem = _normalizeSpace(stripped);
       if (stem.isEmpty) continue;
       final lower = stem.toLowerCase();
@@ -720,73 +644,27 @@ class SeriesAutoLinker {
   }
 
   /// 独立世界观/平行子系列隔离表（主要用于避免高达各 AU 剧场版/衍生作借泛化前缀串入 UC 0079 等主线组）。
-  static final _subFranchisePatterns =
-      List<(String tag, RegExp pattern)>.unmodifiable([
-        (
-          'gundam_ibo',
-          RegExp(
-            r'铁血|鉄血|奥尔芬斯|オルフェンズ|\b(?:tekketsu|iron[\s-]*blooded|orphans|urdr[\s-]*hunt)\b|猎杀兀尔德|ウルズハント',
-            caseSensitive: false,
-          ),
-        ),
-        (
-          'gundam_seed',
-          RegExp(r'(?<![a-z])seed(?![a-z])|シード', caseSensitive: false),
-        ),
-        (
-          'gundam_00',
-          RegExp(
-            r'(?:高达|ガンダム|gundam)[\s._-]*00(?![0-9])',
-            caseSensitive: false,
-          ),
-        ),
-        (
-          'gundam_age',
-          RegExp(
-            r'(?:高达|ガンダム|gundam)[\s._-]*age(?![a-z])',
-            caseSensitive: false,
-          ),
-        ),
-        (
-          'gundam_wing',
-          RegExp(
-            r'(?:高达|ガンダム|gundam)[\s._-]*(?:w(?![a-z])|wing\b)|无尽的华尔兹|エンドレスワルツ',
-            caseSensitive: false,
-          ),
-        ),
-        (
-          'gundam_x',
-          RegExp(r'(?:高达|ガンダム|gundam)[\s._-]*x(?![a-z])', caseSensitive: false),
-        ),
-        (
-          'gundam_witch',
-          RegExp(r'水星的魔女|水星の魔女|witch\s+from\s+mercury', caseSensitive: false),
-        ),
-        ('gundam_reco', RegExp(r'复国|レコンギスタ|reconguista', caseSensitive: false)),
-        (
-          'gundam_turn_a',
-          RegExp(r'∀|turn[\s._-]*a[\s._-]*gundam|倒a高达', caseSensitive: false),
-        ),
-        (
-          'gundam_build',
-          RegExp(
-            r'创战者|创形者|ビルドファイターズ|ビルドダイバーズ|gundam\s+build',
-            caseSensitive: false,
-          ),
-        ),
-        (
-          'gundam_sd',
-          RegExp(
-            r'(?<![a-z])sd[\s._-]*(?:高达|ガンダム|gundam)',
-            caseSensitive: false,
-          ),
-        ),
-        ('gundam_gqux', RegExp(r'gquuuuuux|ジークアクス', caseSensitive: false)),
-        (
-          'gundam_g',
-          RegExp(r'机动武斗传|機動武闘伝|g[\s._-]*gundam', caseSensitive: false),
-        ),
-      ]);
+  static final _subFranchisePatterns = List<(String tag, RegExp pattern)>.unmodifiable([
+    (
+      'gundam_ibo',
+      RegExp(
+        r'铁血|鉄血|奥尔芬斯|オルフェンズ|\b(?:tekketsu|iron[\s-]*blooded|orphans|urdr[\s-]*hunt)\b|猎杀兀尔德|ウルズハント',
+        caseSensitive: false,
+      ),
+    ),
+    ('gundam_seed', RegExp(r'(?<![a-z])seed(?![a-z])|シード', caseSensitive: false)),
+    ('gundam_00', RegExp(r'(?:高达|ガンダム|gundam)[\s._-]*00(?![0-9])', caseSensitive: false)),
+    ('gundam_age', RegExp(r'(?:高达|ガンダム|gundam)[\s._-]*age(?![a-z])', caseSensitive: false)),
+    ('gundam_wing', RegExp(r'(?:高达|ガンダム|gundam)[\s._-]*(?:w(?![a-z])|wing\b)|无尽的华尔兹|エンドレスワルツ', caseSensitive: false)),
+    ('gundam_x', RegExp(r'(?:高达|ガンダム|gundam)[\s._-]*x(?![a-z])', caseSensitive: false)),
+    ('gundam_witch', RegExp(r'水星的魔女|水星の魔女|witch\s+from\s+mercury', caseSensitive: false)),
+    ('gundam_reco', RegExp(r'复国|レコンギスタ|reconguista', caseSensitive: false)),
+    ('gundam_turn_a', RegExp(r'∀|turn[\s._-]*a[\s._-]*gundam|倒a高达', caseSensitive: false)),
+    ('gundam_build', RegExp(r'创战者|创形者|ビルドファイターズ|ビルドダイバーズ|gundam\s+build', caseSensitive: false)),
+    ('gundam_sd', RegExp(r'(?<![a-z])sd[\s._-]*(?:高达|ガンダム|gundam)', caseSensitive: false)),
+    ('gundam_gqux', RegExp(r'gquuuuuux|ジークアクス', caseSensitive: false)),
+    ('gundam_g', RegExp(r'机动武斗传|機動武闘伝|g[\s._-]*gundam', caseSensitive: false)),
+  ]);
 
   static final RegExp _remasterLabelPattern = RegExp(
     r'(?:HD\s*)?(?:重制版|重製版|Remaster(?:ed)?)|リマスター',
@@ -813,10 +691,7 @@ class SeriesAutoLinker {
     return tagA != tagB;
   }
 
-  static int _longestMatchedCrossTypeStemLength(
-    List<({String lower, int length})> stems,
-    List<String> targets,
-  ) {
+  static int _longestMatchedCrossTypeStemLength(List<({String lower, int length})> stems, List<String> targets) {
     var best = 0;
     for (final target in targets) {
       final targetLower = target.toLowerCase();
@@ -836,10 +711,7 @@ class SeriesAutoLinker {
   ///
   /// 仅当未指定变更范围、分量包含本次变更成员，或本轮编组刚将尚未共享同一 `seriesId` 的成员合并时返回真；
   /// 离线已知误传表与已落库路径碰撞检查始终在内存中 0 耗时执行，不受此门控限制。
-  static bool _shouldRunOnlineLogoReconcile(
-    List<Work> members, {
-    Set<String>? focusWorkIds,
-  }) {
+  static bool _shouldRunOnlineLogoReconcile(List<Work> members, {Set<String>? focusWorkIds}) {
     if (focusWorkIds == null) return true;
     for (final w in members) {
       if (focusWorkIds.contains(w.id)) return true;
@@ -853,8 +725,7 @@ class SeriesAutoLinker {
     return false;
   }
 
-  static Future<({List<Work> healedMembers, Set<String> healedWorkIds})>
-  _reconcileSeriesClearLogos({
+  static Future<({List<Work> healedMembers, Set<String> healedWorkIds})> _reconcileSeriesClearLogos({
     required List<Work> members,
     TmdbService? tmdbService,
     bool Function()? isCancelled,
@@ -905,11 +776,7 @@ class SeriesAutoLinker {
               return (index: idx, detail: detail);
             } catch (error) {
               // 离线或接口异常时不阻断本地编组修复。
-              developer.log(
-                '可恢复异常已记录',
-                name: 'konata.series_auto_linker',
-                error: error,
-              );
+              developer.log('可恢复异常已记录', name: 'konata.series_auto_linker', error: error);
               return (index: idx, detail: null);
             }
           }(),
@@ -942,15 +809,9 @@ class SeriesAutoLinker {
       final currentLogo = tv.logoPath?.trim() ?? '';
       if (currentLogo.isEmpty) continue;
 
-      final mistaggedTargets = tv.tmdbId != null
-          ? TmdbService.tmdbMistaggedTvLogoTargets[tv.tmdbId!]
-          : null;
-      final isKnownMistagged =
-          mistaggedTargets != null && mistaggedTargets.containsKey(currentLogo);
-      final collidesWithMovie =
-          !tv.posterLocked &&
-          !tv.metadataLocked &&
-          movieLogoPaths.contains(currentLogo);
+      final mistaggedTargets = tv.tmdbId != null ? TmdbService.tmdbMistaggedTvLogoTargets[tv.tmdbId!] : null;
+      final isKnownMistagged = mistaggedTargets != null && mistaggedTargets.containsKey(currentLogo);
+      final collidesWithMovie = !tv.posterLocked && !tv.metadataLocked && movieLogoPaths.contains(currentLogo);
 
       if (!isKnownMistagged && !collidesWithMovie) {
         continue;
@@ -965,9 +826,7 @@ class SeriesAutoLinker {
           if (expectedMovieId != null && mv.tmdbId != expectedMovieId) {
             continue;
           }
-          if ((mv.logoPath == null || mv.logoPath!.trim().isEmpty) &&
-              !mv.posterLocked &&
-              !mv.metadataLocked) {
+          if ((mv.logoPath == null || mv.logoPath!.trim().isEmpty) && !mv.posterLocked && !mv.metadataLocked) {
             working[j] = mv.copyWith(logoPath: currentLogo);
             healedIds.add(mv.id);
           }
@@ -975,10 +834,7 @@ class SeriesAutoLinker {
       }
 
       String? replacementLogo;
-      if (tmdbService != null &&
-          tv.tmdbId != null &&
-          tv.tmdbId! > 0 &&
-          !(isCancelled?.call() ?? false)) {
+      if (tmdbService != null && tv.tmdbId != null && tv.tmdbId! > 0 && !(isCancelled?.call() ?? false)) {
         try {
           final detail = await tmdbService.getWorkDetail(
             tv.tmdbId!,
@@ -989,8 +845,7 @@ class SeriesAutoLinker {
             for (final candidate in detail.candidateLogos) {
               final path = candidate.filePath.trim();
               if (path.isEmpty || path == currentLogo) continue;
-              if (mistaggedTargets != null &&
-                  mistaggedTargets.containsKey(path)) {
+              if (mistaggedTargets != null && mistaggedTargets.containsKey(path)) {
                 continue;
               }
               if (movieLogoPaths.contains(path)) continue;
@@ -1000,17 +855,11 @@ class SeriesAutoLinker {
           }
         } catch (error) {
           // 离线态直接清除错误 ClearLogo，由详情页文字标题稳妥接管。
-          developer.log(
-            '可恢复异常已记录',
-            name: 'konata.series_auto_linker',
-            error: error,
-          );
+          developer.log('可恢复异常已记录', name: 'konata.series_auto_linker', error: error);
         }
       }
 
-      working[i] = replacementLogo != null
-          ? tv.copyWith(logoPath: replacementLogo)
-          : tv.copyWith(clearLogoPath: true);
+      working[i] = replacementLogo != null ? tv.copyWith(logoPath: replacementLogo) : tv.copyWith(clearLogoPath: true);
       healedIds.add(tv.id);
     }
 
@@ -1027,19 +876,14 @@ class SeriesAutoLinker {
     return false;
   }
 
-  static String _pickSeriesId(
-    List<Work> members,
-    Map<String, SeriesGroup> existingGroupById,
-  ) {
+  static String _pickSeriesId(List<Work> members, Map<String, SeriesGroup> existingGroupById) {
     for (final w in members) {
       if (w.seriesLocked && w.seriesId != null && w.seriesId!.isNotEmpty) {
         return w.seriesId!;
       }
     }
     for (final w in members) {
-      if (w.seriesId != null &&
-          w.seriesId!.isNotEmpty &&
-          existingGroupById.containsKey(w.seriesId)) {
+      if (w.seriesId != null && w.seriesId!.isNotEmpty && existingGroupById.containsKey(w.seriesId)) {
         return w.seriesId!;
       }
     }
@@ -1047,14 +891,8 @@ class SeriesAutoLinker {
     return _stableSeriesId('series::${sortedIds.first}');
   }
 
-  static String _deriveSeriesTitle(
-    SeriesGroup? existing,
-    List<Work> sortedMembers, {
-    bool hasLockedMember = false,
-  }) {
-    if (hasLockedMember &&
-        existing != null &&
-        existing.title.trim().isNotEmpty) {
+  static String _deriveSeriesTitle(SeriesGroup? existing, List<Work> sortedMembers, {bool hasLockedMember = false}) {
+    if (hasLockedMember && existing != null && existing.title.trim().isNotEmpty) {
       return existing.title.trim();
     }
     final countByTmdbId = <int, int>{};
@@ -1066,22 +904,14 @@ class SeriesAutoLinker {
 
     String cleanAnchorTitle(Work w) {
       final raw = w.title.trim();
-      final stripped = raw
-          .replaceFirst(_trailingSeasonSuffixPattern, '')
-          .trim();
+      final stripped = raw.replaceFirst(_trailingSeasonSuffixPattern, '').trim();
       return stripped.isEmpty ? raw : stripped;
     }
 
     final ranked = List<Work>.of(sortedMembers)
       ..sort((a, b) {
-        final aIsPrimaryTv =
-            _isTvLikeWork(a) &&
-            a.matchedSeason != 0 &&
-            !_remasterLabelPattern.hasMatch(a.title);
-        final bIsPrimaryTv =
-            _isTvLikeWork(b) &&
-            b.matchedSeason != 0 &&
-            !_remasterLabelPattern.hasMatch(b.title);
+        final aIsPrimaryTv = _isTvLikeWork(a) && a.matchedSeason != 0 && !_remasterLabelPattern.hasMatch(a.title);
+        final bIsPrimaryTv = _isTvLikeWork(b) && b.matchedSeason != 0 && !_remasterLabelPattern.hasMatch(b.title);
         if (aIsPrimaryTv != bIsPrimaryTv) return aIsPrimaryTv ? -1 : 1;
 
         final aSpinOff = _spinOffTitleNoisePattern.hasMatch(a.title);
@@ -1096,12 +926,8 @@ class SeriesAutoLinker {
         final bYear = b.year ?? 9999;
         if (aYear != bYear) return aYear.compareTo(bYear);
 
-        final aCount = (a.tmdbMediaType == TmdbMediaType.tv && a.tmdbId != null)
-            ? (countByTmdbId[a.tmdbId!] ?? 0)
-            : 0;
-        final bCount = (b.tmdbMediaType == TmdbMediaType.tv && b.tmdbId != null)
-            ? (countByTmdbId[b.tmdbId!] ?? 0)
-            : 0;
+        final aCount = (a.tmdbMediaType == TmdbMediaType.tv && a.tmdbId != null) ? (countByTmdbId[a.tmdbId!] ?? 0) : 0;
+        final bCount = (b.tmdbMediaType == TmdbMediaType.tv && b.tmdbId != null) ? (countByTmdbId[b.tmdbId!] ?? 0) : 0;
         if (aCount != bCount) return bCount.compareTo(aCount);
 
         final aClean = cleanAnchorTitle(a);
@@ -1115,31 +941,19 @@ class SeriesAutoLinker {
     return cleanAnchorTitle(ranked.first);
   }
 
-  static String _defaultSeriesLabel(
-    Work w, {
-    required int fallbackIndex,
-    required List<Work> sortedMembers,
-  }) {
+  static String _defaultSeriesLabel(Work w, {required int fallbackIndex, required List<Work> sortedMembers}) {
     final tvMembers = sortedMembers
-        .where(
-          (m) => m.tmdbMediaType == TmdbMediaType.tv && m.matchedSeason != 0,
-        )
+        .where((m) => m.tmdbMediaType == TmdbMediaType.tv && m.matchedSeason != 0)
         .toList(growable: false);
     final distinctTvTmdbIds = <int>{for (final m in tvMembers) ?m.tmdbId};
     final tvSeasonCountByTmdbId = <int, int>{};
     for (final m in tvMembers) {
       if (m.tmdbId != null && (m.matchedSeason ?? 0) > 0) {
-        tvSeasonCountByTmdbId.update(
-          m.tmdbId!,
-          (v) => v + 1,
-          ifAbsent: () => 1,
-        );
+        tvSeasonCountByTmdbId.update(m.tmdbId!, (v) => v + 1, ifAbsent: () => 1);
       }
     }
 
-    if (w.tmdbMediaType == TmdbMediaType.tv &&
-        w.matchedSeason != null &&
-        w.matchedSeason! > 0) {
+    if (w.tmdbMediaType == TmdbMediaType.tv && w.matchedSeason != null && w.matchedSeason! > 0) {
       final isSingleSeasonInMultiShowFranchise =
           distinctTvTmdbIds.length >= 2 &&
           w.matchedSeason == 1 &&
@@ -1148,10 +962,7 @@ class SeriesAutoLinker {
       if (isSingleSeasonInMultiShowFranchise) {
         final normOwn = _normalizeSpace(w.title).toLowerCase();
         final hasSameTitleDiffYear = tvMembers.any(
-          (other) =>
-              other.id != w.id &&
-              _normalizeSpace(other.title).toLowerCase() == normOwn &&
-              other.year != w.year,
+          (other) => other.id != w.id && _normalizeSpace(other.title).toLowerCase() == normOwn && other.year != w.year,
         );
         if (hasSameTitleDiffYear && w.year != null) {
           return '${w.year} 版';
@@ -1165,9 +976,7 @@ class SeriesAutoLinker {
       return SeriesLabelPresets.seasonLabel(w.matchedSeason!);
     }
     if (w.tmdbMediaType == TmdbMediaType.movie) {
-      final movieCount = sortedMembers
-          .where((m) => m.tmdbMediaType == TmdbMediaType.movie)
-          .length;
+      final movieCount = sortedMembers.where((m) => m.tmdbMediaType == TmdbMediaType.movie).length;
       if (movieCount <= 1) {
         return '剧场版';
       }
@@ -1184,9 +993,7 @@ class SeriesAutoLinker {
     }
     if (w.matchedSeason == 0) return '特别篇';
     // 无有效季号时严禁拿列表序号伪造「第 5 季」等虚假季号，优先解析标题内显式季号或保留清晰作品短名。
-    final parsedSeason = SeasonNumberParser.splitSeasonSuffix(
-      w.title,
-    ).seasonNumber;
+    final parsedSeason = SeasonNumberParser.splitSeasonSuffix(w.title).seasonNumber;
     if (parsedSeason != null && parsedSeason > 0) {
       return SeriesLabelPresets.seasonLabel(parsedSeason);
     }
@@ -1194,9 +1001,7 @@ class SeriesAutoLinker {
       return 'HD重制版';
     }
     final cleanTitle = w.title.trim();
-    return cleanTitle.isNotEmpty
-        ? cleanTitle
-        : SeriesLabelPresets.seasonLabel(fallbackIndex);
+    return cleanTitle.isNotEmpty ? cleanTitle : SeriesLabelPresets.seasonLabel(fallbackIndex);
   }
 
   static _WorkFolderDescriptor? _describeWorkFolder({
@@ -1206,9 +1011,7 @@ class SeriesAutoLinker {
   }) {
     final dirChainCounts = <String, int>{};
     for (final raw in relativePaths) {
-      final norm = raw
-          .replaceAll('\\', '/')
-          .replaceFirst(_leadingSlashPattern, '');
+      final norm = raw.replaceAll('\\', '/').replaceFirst(_leadingSlashPattern, '');
       final slashIdx = norm.lastIndexOf('/');
       if (slashIdx <= 0) continue;
       final dirPath = norm.substring(0, slashIdx);
@@ -1217,12 +1020,8 @@ class SeriesAutoLinker {
     if (dirChainCounts.isEmpty) return null;
 
     // 选取代表性目录（多数主视频所在目录）。
-    final sortedDirs = dirChainCounts.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final segments = sortedDirs.first.key
-        .split('/')
-        .where((s) => s.trim().isNotEmpty)
-        .toList();
+    final sortedDirs = dirChainCounts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    final segments = sortedDirs.first.key.split('/').where((s) => s.trim().isNotEmpty).toList();
     if (segments.isEmpty) return null;
 
     var hadSeasonSegment = false;
@@ -1258,10 +1057,7 @@ class SeriesAutoLinker {
       }
     }
 
-    final validRootPath =
-        rootPath != null && !_isGenericFolder(rootPath.split('/').last)
-        ? rootPath
-        : null;
+    final validRootPath = rootPath != null && !_isGenericFolder(rootPath.split('/').last) ? rootPath : null;
     final workDirLeaf = sortedDirs.first.key.split('/').last;
     if (validRootPath == null && _isGenericFolder(workDirLeaf)) {
       return null;

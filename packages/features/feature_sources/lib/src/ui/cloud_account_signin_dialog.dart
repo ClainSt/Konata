@@ -3,10 +3,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
 /// 只处理用户主动授权步骤，凭据由宿主安全存储。
-Future<String?> showCloudAccountSignInDialog(
-  BuildContext context,
-  CloudAccountSignInPort session,
-) async {
+Future<String?> showCloudAccountSignInDialog(BuildContext context, CloudAccountSignInPort session) async {
   try {
     return await showKonataGlassDialog<String>(
       context: context,
@@ -23,8 +20,7 @@ class _CloudAccountSignInDialog extends StatefulWidget {
   final CloudAccountSignInPort session;
 
   @override
-  State<_CloudAccountSignInDialog> createState() =>
-      _CloudAccountSignInDialogState();
+  State<_CloudAccountSignInDialog> createState() => _CloudAccountSignInDialogState();
 }
 
 class _CloudAccountSignInDialogState extends State<_CloudAccountSignInDialog> {
@@ -50,35 +46,22 @@ class _CloudAccountSignInDialogState extends State<_CloudAccountSignInDialog> {
     final detail = switch (error) {
       RiskControlled() => '服务端要求额外验证或触发风控，请通过官方授权入口处理。',
       SourceRateLimitException() => '服务端限制请求频率，请遵循服务方的冷却要求。',
-      SourceAccessException(kind: SourceAccessProblemKind.permission) =>
-        '客户端权限或认证入口被拒绝，请核对获准使用的客户端配置。',
-      SourceAccessException(kind: SourceAccessProblemKind.network) =>
-        '网络连接或授权服务异常，请检查网络及代理设置。',
+      SourceAccessException(kind: SourceAccessProblemKind.permission) => '客户端权限或认证入口被拒绝，请核对获准使用的客户端配置。',
+      SourceAccessException(kind: SourceAccessProblemKind.network) => '网络连接或授权服务异常，请检查网络及代理设置。',
       SourceAccessException(kind: SourceAccessProblemKind.timeout) => '授权请求超时。',
       SourceAccessException(kind: SourceAccessProblemKind.tls) => '安全连接校验失败。',
-      SourceAccessException(kind: SourceAccessProblemKind.unknown) =>
-        '授权接口或响应格式不兼容，需确认服务方支持的接口。',
-      SourceAccessException(kind: SourceAccessProblemKind.authentication) =>
-        '服务端未接受授权请求或未返回必要的验证会话。',
+      SourceAccessException(kind: SourceAccessProblemKind.unknown) => '授权接口或响应格式不兼容，需确认服务方支持的接口。',
+      SourceAccessException(kind: SourceAccessProblemKind.authentication) => '服务端未接受授权请求或未返回必要的验证会话。',
       _ => '授权发生未知错误，请检查客户端配置。',
     };
     final diagnostic = error is SourceAccessException ? error.cause : null;
     final status = switch (error) {
       SourceRateLimitException(:final statusCode) => statusCode,
-      _ =>
-        diagnostic is CloudAuthorizationDiagnostic
-            ? diagnostic.httpStatus
-            : null,
+      _ => diagnostic is CloudAuthorizationDiagnostic ? diagnostic.httpStatus : null,
     };
-    final code = diagnostic is CloudAuthorizationDiagnostic
-        ? diagnostic.serviceCode
-        : null;
-    final statusText = status != null && status >= 100 && status <= 599
-        ? ' HTTP $status'
-        : '';
-    final codeText = code != null && code >= 0 && code <= 999999
-        ? ' 服务端代码 $code'
-        : '';
+    final code = diagnostic is CloudAuthorizationDiagnostic ? diagnostic.serviceCode : null;
+    final statusText = status != null && status >= 100 && status <= 599 ? ' HTTP $status' : '';
+    final codeText = code != null && code >= 0 && code <= 999999 ? ' 服务端代码 $code' : '';
     return '$stage失败：$detail$statusText$codeText';
   }
 
@@ -88,15 +71,11 @@ class _CloudAccountSignInDialogState extends State<_CloudAccountSignInDialog> {
     final number = _phone.text.trim();
     final dialCode = _dialCode.text.trim();
     final input = sent ? _code.text.trim() : '$dialCode$number';
-    if (!sent &&
-        (!RegExp(r'^\+[1-9]\d{0,2}$').hasMatch(dialCode) ||
-            !RegExp(r'^\d+$').hasMatch(number))) {
+    if (!sent && (!RegExp(r'^\+[1-9]\d{0,2}$').hasMatch(dialCode) || !RegExp(r'^\d+$').hasMatch(number))) {
       setState(() => _error = '请输入有效区号与手机号');
       return;
     }
-    if (!(sent ? RegExp(r'^\d{4,8}$') : RegExp(r'^\+[1-9]\d{6,14}$')).hasMatch(
-      input,
-    )) {
+    if (!(sent ? RegExp(r'^\d{4,8}$') : RegExp(r'^\+[1-9]\d{6,14}$')).hasMatch(input)) {
       setState(() => _error = sent ? '请输入有效短信验证码' : '请输入包含国际区号的手机号');
       return;
     }
@@ -133,10 +112,7 @@ class _CloudAccountSignInDialogState extends State<_CloudAccountSignInDialog> {
         width: 420,
         onClose: _busy ? () {} : () => Navigator.of(context).pop(),
         actions: [
-          KonataPillButton.ghost(
-            label: '取消',
-            onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          ),
+          KonataPillButton.ghost(label: '取消', onPressed: _busy ? null : () => Navigator.of(context).pop()),
           KonataPillButton.primary(
             label: _busy ? '处理中…' : (_sent ? '确认授权' : '发送验证码'),
             onPressed: _busy || _failed ? null : _submit,
@@ -155,11 +131,7 @@ class _CloudAccountSignInDialogState extends State<_CloudAccountSignInDialog> {
                   children: [
                     SizedBox(
                       width: 84,
-                      child: KonataSoftTextField(
-                        controller: _dialCode,
-                        label: '区号',
-                        keyboardType: TextInputType.phone,
-                      ),
+                      child: KonataSoftTextField(controller: _dialCode, label: '区号', keyboardType: TextInputType.phone),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -185,10 +157,7 @@ class _CloudAccountSignInDialogState extends State<_CloudAccountSignInDialog> {
                   ),
                 ),
               ],
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                Text(_error!),
-              ],
+              if (_error != null) ...[const SizedBox(height: 12), Text(_error!)],
             ],
           ),
         ),

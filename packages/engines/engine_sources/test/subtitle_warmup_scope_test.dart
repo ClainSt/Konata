@@ -4,11 +4,7 @@ import 'package:engine_sources/engine_sources.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:test/test.dart';
 
-MediaSourceView _source({
-  String root = 'old',
-  String user = 'alpha',
-  int updated = 1,
-}) => MediaSourceView(
+MediaSourceView _source({String root = 'old', String user = 'alpha', int updated = 1}) => MediaSourceView(
   id: const SourceId.trusted('web'),
   kind: MediaSourceKind.webdav,
   location: root,
@@ -17,24 +13,17 @@ MediaSourceView _source({
   updatedAtMs: updated,
 );
 
-RemoteEntry _entry(String path, {bool dir = false}) => RemoteEntry(
-  name: path.split('/').last,
-  relativePath: path,
-  isDirectory: dir,
-);
+RemoteEntry _entry(String path, {bool dir = false}) =>
+    RemoteEntry(name: path.split('/').last, relativePath: path, isDirectory: dir);
 
 final class _Gateway implements MediaSourceGateway {
   _Gateway(this.read);
   final Future<List<RemoteEntry>> Function(String) read;
   bool closed = false;
   @override
-  Future<List<RemoteEntry>> listDirectory(String relativePath) =>
-      read(relativePath);
+  Future<List<RemoteEntry>> listDirectory(String relativePath) => read(relativePath);
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 262144,
-  }) async => null;
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 262144}) async => null;
   @override
   Future<String?> testConnection() async => null;
   @override
@@ -64,9 +53,7 @@ final class _Factory implements MediaSourceGatewayFactoryPort {
         return [_entry('$path/sub.ass')];
       }
       return [
-        _entry(
-          '$path/${source.location}-${source.username}-${source.updatedAtMs}.mkv',
-        ),
+        _entry('$path/${source.location}-${source.username}-${source.updatedAtMs}.mkv'),
         _entry('$path/Fonts', dir: true),
         _entry('$path/Subs', dir: true),
       ];
@@ -80,17 +67,12 @@ void main() {
   late _Factory factory;
   late SubtitleDirectoryIndex index;
   late WorkDetailWarmupService warmup;
-  Future<SubtitleDirectorySnapshot?> read(
-    MediaSourceView source, [
-    String dir = 'Show',
-  ]) => warmup.warmupDirectory(source: source, dirRelativePath: dir);
+  Future<SubtitleDirectorySnapshot?> read(MediaSourceView source, [String dir = 'Show']) =>
+      warmup.warmupDirectory(source: source, dirRelativePath: dir);
   setUp(() {
     index = SubtitleDirectoryIndex();
     factory = _Factory();
-    warmup = WorkDetailWarmupService(
-      gatewayFactory: factory,
-      directoryIndex: index,
-    );
+    warmup = WorkDetailWarmupService(gatewayFactory: factory, directoryIndex: index);
   });
   tearDown(() {
     expect(factory.gateways.every((gateway) => gateway.closed), isTrue);
@@ -137,11 +119,7 @@ void main() {
   }
 
   test('逻辑同目录并发预热只创建一个网关，分隔符和末尾斜线不影响复用', () async {
-    final results = await Future.wait([
-      read(_source(), 'Show'),
-      read(_source(), 'Show/'),
-      read(_source(), 'Show\\'),
-    ]);
+    final results = await Future.wait([read(_source(), 'Show'), read(_source(), 'Show/'), read(_source(), 'Show\\')]);
     expect(factory.gateways, hasLength(1));
     expect(results[1], same(results.first));
     expect(results[2], same(results.first));

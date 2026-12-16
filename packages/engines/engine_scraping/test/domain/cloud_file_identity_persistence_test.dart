@@ -10,12 +10,7 @@ void main() {
     final repo = db.repository;
     const source = 'cloud-fixture';
     await repo.upsertMediaSource(
-      const MediaSource(
-        id: source,
-        kind: MediaSourceKind.cloudDrive,
-        label: '云盘',
-        location: 'guangyapan://fixture/',
-      ),
+      const MediaSource(id: source, kind: MediaSourceKind.cloudDrive, label: '云盘', location: 'guangyapan://fixture/'),
     );
     const work = Work(id: 'work-fixture', title: '86');
     await repo.upsertWork(work);
@@ -48,16 +43,9 @@ void main() {
         assetKind: AssetKind.video,
       ),
     ];
-    final group = DirectoryGrouper.groupFiles(
-      sourceId: source,
-      files: files,
-    ).single;
-    final expected = {
-      for (final file in files) file.relativePath: file.remoteFileId,
-    };
-    expect({
-      for (final v in group.variants) v.relativePath: v.remoteFileId,
-    }, expected);
+    final group = DirectoryGrouper.groupFiles(sourceId: source, files: files).single;
+    final expected = {for (final file in files) file.relativePath: file.remoteFileId};
+    expect({for (final v in group.variants) v.relativePath: v.remoteFileId}, expected);
     // 模拟旧库或审计测试库已有非确定性 ID：重扫必须沿用物理文件身份。
     await repo.upsertMediaVariant(
       const MediaVariant(
@@ -69,34 +57,19 @@ void main() {
         fileSize: 100,
       ),
     );
-    await ScrapeWorkPersister(repo).syncEpisodesAndVariants(
-      work: work,
-      folder: group,
-      tmdbEpisodes: const [],
-    );
+    await ScrapeWorkPersister(repo).syncEpisodesAndVariants(work: work, folder: group, tmdbEpisodes: const []);
     final loaded = await repo.getVariantsByWork(work.id);
     expect(loaded.length, files.length);
-    expect(
-      loaded.singleWhere((v) => v.relativePath == files.first.relativePath).id,
-      'imported-episode-id',
-    );
-    await ScrapeWorkPersister(repo).syncEpisodesAndVariants(
-      work: work,
-      folder: group,
-      tmdbEpisodes: const [],
-    );
+    expect(loaded.singleWhere((v) => v.relativePath == files.first.relativePath).id, 'imported-episode-id');
+    await ScrapeWorkPersister(repo).syncEpisodesAndVariants(work: work, folder: group, tmdbEpisodes: const []);
     expect((await repo.getVariantsByWork(work.id)).length, files.length);
     expect({for (final v in loaded) v.relativePath: v.remoteFileId}, expected);
-    final records = db.bundle.library.mediaVariants.listBySource(
-      const SourceId.trusted(source),
-    );
+    final records = db.bundle.library.mediaVariants.listBySource(const SourceId.trusted(source));
     expect({for (final v in records) v.relativePath: v.remoteFileId}, expected);
     final copied = loaded.map((v) => v.copyWith(workLocked: true)).toList();
     await repo.upsertMediaVariantsBatch(copied);
     final reloaded = await repo.getVariantsByWork(work.id);
-    expect({
-      for (final v in reloaded) v.relativePath: v.remoteFileId,
-    }, expected);
+    expect({for (final v in reloaded) v.relativePath: v.remoteFileId}, expected);
     expect(reloaded.every((v) => v.workLocked), isTrue);
   });
 }

@@ -22,29 +22,18 @@ class _EpisodesSection extends StatelessWidget {
 
     if (episodes.isEmpty) {
       return Center(
-        child: Text(
-          '暂无分集数据',
-          style: TextStyle(color: p.textMuted, fontSize: 13),
-        ),
+        child: Text('暂无分集数据', style: TextStyle(color: p.textMuted, fontSize: 13)),
       );
     }
 
-    final sameEpVariants =
-        bundle?.variantsForEpisode(state.currentEpisode.id) ??
-        const <MediaVariantRecord>[];
+    final sameEpVariants = bundle?.variantsForEpisode(state.currentEpisode.id) ?? const <MediaVariantRecord>[];
 
-    final mainCount = episodes
-        .where((ep) => ep.category == EpisodeCategory.main)
-        .length;
+    final mainCount = episodes.where((ep) => ep.category == EpisodeCategory.main).length;
     final headers = <Widget>[
       if (members.length > 1) ...[
         Text(
           '所属系列季度',
-          style: TextStyle(
-            color: p.textSecondary,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
+          style: TextStyle(color: p.textSecondary, fontSize: 12, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 6),
         Wrap(
@@ -60,11 +49,8 @@ class _EpisodesSection extends StatelessWidget {
                   seriesGroup: bundle?.seriesGroup,
                   fallbackOrder: i + 1,
                 ),
-                borderColor: members[i].id == state.currentWork?.id
-                    ? p.accent
-                    : null,
-                onPressed: () =>
-                    unawaited(controller.switchSeriesWork(members[i].id)),
+                borderColor: members[i].id == state.currentWork?.id ? p.accent : null,
+                onPressed: () => unawaited(controller.switchSeriesWork(members[i].id)),
               ),
           ],
         ),
@@ -73,11 +59,7 @@ class _EpisodesSection extends StatelessWidget {
       if (sameEpVariants.length > 1) ...[
         Text(
           '当前分集版本切换',
-          style: TextStyle(
-            color: p.textSecondary,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
+          style: TextStyle(color: p.textSecondary, fontSize: 12, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 6),
         for (final variant in sameEpVariants)
@@ -101,12 +83,9 @@ class _EpisodesSection extends StatelessWidget {
           itemBuilder: (context, index) {
             if (index < headers.length) return headers[index];
             final ep = episodes[index - headers.length];
-            final watched =
-                bundle?.playbackByEpisodeId[ep.id.value]?.isCompleted ?? false;
+            final watched = bundle?.playbackByEpisodeId[ep.id.value]?.isCompleted ?? false;
             final selected = ep.id == state.currentEpisode.id;
-            final completed = selected
-                ? state.isCompletedCurrentEpisode
-                : watched;
+            final completed = selected ? state.isCompletedCurrentEpisode : watched;
             return Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: _SelectableOptionRow(
@@ -119,19 +98,12 @@ class _EpisodesSection extends StatelessWidget {
                 subtitle: watched ? '已看完' : null,
                 selected: selected,
                 trailing: KonataCapsuleIconButton(
-                  icon: completed
-                      ? Icons.check_circle_rounded
-                      : Icons.check_circle_outline_rounded,
+                  icon: completed ? Icons.check_circle_rounded : Icons.check_circle_outline_rounded,
                   tooltip: '标记完播',
                   size: 18,
                   color: p.accent,
                   onTap: () {
-                    unawaited(
-                      controller.markEpisodeCompleted(
-                        ep.id,
-                        completed: !completed,
-                      ),
-                    );
+                    unawaited(controller.markEpisodeCompleted(ep.id, completed: !completed));
                   },
                 ),
                 onTap: () => unawaited(controller.switchEpisode(ep)),
@@ -145,11 +117,7 @@ class _EpisodesSection extends StatelessWidget {
 }
 
 class _SubtitlesSection extends StatelessWidget {
-  const _SubtitlesSection({
-    required this.controller,
-    required this.state,
-    required this.prefs,
-  });
+  const _SubtitlesSection({required this.controller, required this.state, required this.prefs});
 
   final VideoPlaybackController controller;
   final VideoPlaybackState state;
@@ -176,8 +144,7 @@ class _SubtitlesSection extends StatelessWidget {
           VideoTrackRowData.subtitle(
             state.subtitles[i],
             i,
-            () =>
-                unawaited(controller.selectSubtitleChoice(state.subtitles[i])),
+            () => unawaited(controller.selectSubtitleChoice(state.subtitles[i])),
           ),
       ],
       disableSelected: state.subtitles.every((s) => !s.selected),
@@ -192,25 +159,14 @@ class _SubtitlesSection extends StatelessWidget {
           selected: state.subtitleOpenCcMode,
           options: const [
             KonataSegmentOption(value: SubtitleOpenCcMode.none, label: '原文'),
-            KonataSegmentOption(
-              value: SubtitleOpenCcMode.toSimplified,
-              label: '转简体',
-            ),
-            KonataSegmentOption(
-              value: SubtitleOpenCcMode.toTraditional,
-              label: '转繁体',
-            ),
+            KonataSegmentOption(value: SubtitleOpenCcMode.toSimplified, label: '转简体'),
+            KonataSegmentOption(value: SubtitleOpenCcMode.toTraditional, label: '转繁体'),
           ],
-          onChanged: (mode) =>
-              unawaited(controller.setSubtitleOpenCcMode(mode)),
+          onChanged: (mode) => unawaited(controller.setSubtitleOpenCcMode(mode)),
         ),
         const SizedBox(height: 8),
-        Text(
-          '适用于外挂文本字幕，保留原始文件。',
-          style: TextStyle(color: p.textMuted, fontSize: 12),
-        ),
-        if (prefs.enableCloudSubset &&
-            prefs.fontInAssEndpoint.trim().isNotEmpty) ...[
+        Text('适用于外挂文本字幕，保留原始文件。', style: TextStyle(color: p.textMuted, fontSize: 12)),
+        if (prefs.enableCloudSubset && prefs.fontInAssEndpoint.trim().isNotEmpty) ...[
           const SizedBox(height: 8),
           KonataPillButton.secondary(
             compact: true,
@@ -218,8 +174,7 @@ class _SubtitlesSection extends StatelessWidget {
             label: state.isApplyingCloudSubset ? '字库子集化中…' : '云端字库子集化',
             onPressed: state.isApplyingCloudSubset || !hasAss
                 ? null
-                : () =>
-                      unawaited(controller.applyCloudSubsetToCurrentSubtitle()),
+                : () => unawaited(controller.applyCloudSubsetToCurrentSubtitle()),
           ),
         ],
         const SizedBox(height: 16),
@@ -236,73 +191,42 @@ class _SubtitlesSection extends StatelessWidget {
         KonataDropdown<SubtitleAssOverrideMode>(
           value: q.subOverrideMode,
           options: const [
-            KonataDropdownOption(
-              value: SubtitleAssOverrideMode.preserveAss,
-              label: '保留原始特效',
-            ),
-            KonataDropdownOption(
-              value: SubtitleAssOverrideMode.scaleOnly,
-              label: '仅缩放字号',
-            ),
-            KonataDropdownOption(
-              value: SubtitleAssOverrideMode.forceStyle,
-              label: '覆盖字幕样式',
-            ),
+            KonataDropdownOption(value: SubtitleAssOverrideMode.preserveAss, label: '保留原始特效'),
+            KonataDropdownOption(value: SubtitleAssOverrideMode.scaleOnly, label: '仅缩放字号'),
+            KonataDropdownOption(value: SubtitleAssOverrideMode.forceStyle, label: '覆盖字幕样式'),
           ],
-          onChanged: (mode) => store.updateQualityConfig(
-            (c) => c.copyWith(subOverrideMode: mode),
-          ),
+          onChanged: (mode) => store.updateQualityConfig((c) => c.copyWith(subOverrideMode: mode)),
         ),
         const SizedBox(height: 8),
         _PlaybackValueStepper(
           label: '字幕字号',
           value: '${q.subFontSize}',
-          onDecrease: () => store.updateQualityConfig(
-            (c) => c.copyWith(subFontSize: (c.subFontSize - 2).clamp(24, 96)),
-          ),
-          onIncrease: () => store.updateQualityConfig(
-            (c) => c.copyWith(subFontSize: (c.subFontSize + 2).clamp(24, 96)),
-          ),
-          onReset: () => store.updateQualityConfig(
-            (c) => c.copyWith(
-              subFontSize: const PlaybackQualityConfig().subFontSize,
-            ),
-          ),
+          onDecrease: () =>
+              store.updateQualityConfig((c) => c.copyWith(subFontSize: (c.subFontSize - 2).clamp(24, 96))),
+          onIncrease: () =>
+              store.updateQualityConfig((c) => c.copyWith(subFontSize: (c.subFontSize + 2).clamp(24, 96))),
+          onReset: () =>
+              store.updateQualityConfig((c) => c.copyWith(subFontSize: const PlaybackQualityConfig().subFontSize)),
         ),
         _PlaybackValueStepper(
           label: '底部边距',
           value: '${q.subBottomMargin}',
-          onDecrease: () => store.updateQualityConfig(
-            (c) => c.copyWith(
-              subBottomMargin: (c.subBottomMargin - 2).clamp(0, 120),
-            ),
-          ),
-          onIncrease: () => store.updateQualityConfig(
-            (c) => c.copyWith(
-              subBottomMargin: (c.subBottomMargin + 2).clamp(0, 120),
-            ),
-          ),
+          onDecrease: () =>
+              store.updateQualityConfig((c) => c.copyWith(subBottomMargin: (c.subBottomMargin - 2).clamp(0, 120))),
+          onIncrease: () =>
+              store.updateQualityConfig((c) => c.copyWith(subBottomMargin: (c.subBottomMargin + 2).clamp(0, 120))),
           onReset: () => store.updateQualityConfig(
-            (c) => c.copyWith(
-              subBottomMargin: const PlaybackQualityConfig().subBottomMargin,
-            ),
+            (c) => c.copyWith(subBottomMargin: const PlaybackQualityConfig().subBottomMargin),
           ),
         ),
-        Text(
-          '保留原始特效时，ASS 字幕沿用原文件的样式。',
-          style: TextStyle(color: p.textMuted, fontSize: 12),
-        ),
+        Text('保留原始特效时，ASS 字幕沿用原文件的样式。', style: TextStyle(color: p.textMuted, fontSize: 12)),
       ],
     );
   }
 }
 
 class _AudioSection extends StatelessWidget {
-  const _AudioSection({
-    required this.controller,
-    required this.state,
-    required this.prefs,
-  });
+  const _AudioSection({required this.controller, required this.state, required this.prefs});
 
   final VideoPlaybackController controller;
   final VideoPlaybackState state;
@@ -315,9 +239,7 @@ class _AudioSection extends StatelessWidget {
     for (final dev in state.availableAudioDevices) {
       if (dev.name.isEmpty || devices.containsKey(dev.name)) continue;
       final description = dev.description.trim();
-      devices[dev.name] = description.isEmpty || description == dev.name
-          ? '音频设备 ${devices.length}'
-          : description;
+      devices[dev.name] = description.isEmpty || description == dev.name ? '音频设备 ${devices.length}' : description;
     }
     final device = prefs.qualityConfig.audioDevice;
     return VideoTrackSelector(
@@ -338,20 +260,15 @@ class _AudioSection extends StatelessWidget {
         KonataDropdown<String>(
           value: devices.containsKey(device) ? device : null,
           hintText: '已选设备不可用，请重新选择',
-          options: [
-            for (final entry in devices.entries)
-              KonataDropdownOption(value: entry.key, label: entry.value),
-          ],
+          options: [for (final entry in devices.entries) KonataDropdownOption(value: entry.key, label: entry.value)],
           onChanged: (value) => unawaited(controller.selectAudioDevice(value)),
         ),
         const SizedBox(height: 12),
         _PlaybackValueStepper(
           label: '音频延迟',
           value: '${state.audioDelaySeconds.toStringAsFixed(1)}s',
-          onDecrease: () =>
-              controller.setAudioDelay(state.audioDelaySeconds - 0.1),
-          onIncrease: () =>
-              controller.setAudioDelay(state.audioDelaySeconds + 0.1),
+          onDecrease: () => controller.setAudioDelay(state.audioDelaySeconds - 0.1),
+          onIncrease: () => controller.setAudioDelay(state.audioDelaySeconds + 0.1),
           onReset: () => controller.setAudioDelay(0),
         ),
         const SizedBox(height: 16),
@@ -396,8 +313,8 @@ class _VideoAndShadersSection extends StatelessWidget {
                 for (final preset in VideoQualityPreset.values)
                   KonataDropdownOption(value: preset, label: preset.label),
               ],
-              onChanged: (preset) => controller.env.preferencesStore
-                  .updateQualityConfig((c) => c.copyWith(preset: preset)),
+              onChanged: (preset) =>
+                  controller.env.preferencesStore.updateQualityConfig((c) => c.copyWith(preset: preset)),
             ),
             const SizedBox(height: 8),
             AdaptiveSettingTile(
@@ -405,8 +322,8 @@ class _VideoAndShadersSection extends StatelessWidget {
               subtitle: '自动启用硬件加速，异常源回退软解',
               trailing: KonataSwitch(
                 value: quality.hardwareDecode,
-                onChanged: (v) => controller.env.preferencesStore
-                    .updateQualityConfig((c) => c.copyWith(hardwareDecode: v)),
+                onChanged: (v) =>
+                    controller.env.preferencesStore.updateQualityConfig((c) => c.copyWith(hardwareDecode: v)),
               ),
             ),
             AdaptiveSettingTile(
@@ -414,8 +331,8 @@ class _VideoAndShadersSection extends StatelessWidget {
               subtitle: '平滑低码率动漫暗场渐变色块',
               trailing: KonataSwitch(
                 value: quality.debandEnabled,
-                onChanged: (v) => controller.env.preferencesStore
-                    .updateQualityConfig((c) => c.copyWith(debandEnabled: v)),
+                onChanged: (v) =>
+                    controller.env.preferencesStore.updateQualityConfig((c) => c.copyWith(debandEnabled: v)),
               ),
             ),
             const SizedBox(height: 12),
@@ -424,8 +341,7 @@ class _VideoAndShadersSection extends StatelessWidget {
             KonataDropdown<VideoAspectMode>(
               value: state.aspectMode,
               options: [
-                for (final mode in VideoAspectMode.values)
-                  KonataDropdownOption(value: mode, label: mode.label),
+                for (final mode in VideoAspectMode.values) KonataDropdownOption(value: mode, label: mode.label),
               ],
               onChanged: controller.setAspectMode,
             ),
@@ -456,26 +372,16 @@ class _VideoAndShadersSection extends StatelessWidget {
             AdaptiveSettingTile(
               title: '纯音频模式',
               subtitle: '关闭视频画面解码与渲染，仅保留音轨输出',
-              trailing: KonataSwitch(
-                value: state.audioOnlyMode,
-                onChanged: (_) => controller.toggleAudioOnlyMode(),
-              ),
+              trailing: KonataSwitch(value: state.audioOnlyMode, onChanged: (_) => controller.toggleAudioOnlyMode()),
             ),
             const SizedBox(height: 10),
             Text(
               '自定义显卡着色器脚本',
-              style: TextStyle(
-                color: p.textSecondary,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
+              style: TextStyle(color: p.textSecondary, fontSize: 12, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 6),
             if (state.availableShaders.isEmpty)
-              Text(
-                '暂无可用着色器文件，可在播放器设置中导入脚本',
-                style: TextStyle(color: p.textMuted, fontSize: 12),
-              )
+              Text('暂无可用着色器文件，可在播放器设置中导入脚本', style: TextStyle(color: p.textMuted, fontSize: 12))
             else
               for (final shader in state.availableShaders)
                 Padding(
@@ -484,8 +390,7 @@ class _VideoAndShadersSection extends StatelessWidget {
                     title: shader.name,
                     trailing: KonataSwitch(
                       value: activeShaderPaths.contains(shader.path),
-                      onChanged: (enabled) =>
-                          controller.toggleShaderPath(shader.path, enabled),
+                      onChanged: (enabled) => controller.toggleShaderPath(shader.path, enabled),
                     ),
                   ),
                 ),
@@ -519,14 +424,9 @@ class _SelectableOptionRow extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
         decoration: BoxDecoration(
-          color: selected
-              ? p.accent.withValues(alpha: 0.16)
-              : p.hairline.withValues(alpha: 0.10),
+          color: selected ? p.accent.withValues(alpha: 0.16) : p.hairline.withValues(alpha: 0.10),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: selected ? p.accent.withValues(alpha: 0.55) : p.hairline,
-            width: 1,
-          ),
+          border: Border.all(color: selected ? p.accent.withValues(alpha: 0.55) : p.hairline, width: 1),
         ),
         child: Row(
           children: [

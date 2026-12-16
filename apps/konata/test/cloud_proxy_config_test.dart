@@ -29,14 +29,8 @@ void main() {
         },
       );
     });
-    var current = KonataNetworkConfig(
-      proxyMode: ProxyMode.custom,
-      proxyUrl: 'socks5://127.0.0.1:${proxy.port}',
-    );
-    final transport = GuangYaHttpTransport(
-      config: () => current,
-      configureProxy: configureCustomProxy,
-    );
+    var current = KonataNetworkConfig(proxyMode: ProxyMode.custom, proxyUrl: 'socks5://127.0.0.1:${proxy.port}');
+    final transport = GuangYaHttpTransport(config: () => current, configureProxy: configureCustomProxy);
     addTearDown(transport.close);
     final client = transport.createClient();
     addTearDown(() => client.close(force: true));

@@ -31,13 +31,9 @@ abstract final class ScanViewerAvailability {
       return const Center(child: Text('未提供有效作品标识，无法加载扫图画廊'));
     }
     final rawVolumeKey = context.arguments['volumeKey'];
-    final volumeKey = rawVolumeKey is String && rawVolumeKey.trim().isNotEmpty
-        ? rawVolumeKey
-        : null;
+    final volumeKey = rawVolumeKey is String && rawVolumeKey.trim().isNotEmpty ? rawVolumeKey : null;
     final rawController = context.arguments['scrollController'];
-    final scrollController = rawController is ScrollController
-        ? rawController
-        : null;
+    final scrollController = rawController is ScrollController ? rawController : null;
     final rawOnScanTap = context.arguments['onScanTap'];
     final onScanTap = rawOnScanTap is ScanTapCallback ? rawOnScanTap : null;
 
@@ -45,9 +41,7 @@ abstract final class ScanViewerAvailability {
       workId: workId,
       inlineRail: context.arguments['inlineRail'] == true,
       onDarkBackdrop: context.arguments['onDarkBackdrop'] == true,
-      searchQuery: context.arguments['searchQuery'] is String
-          ? context.arguments['searchQuery'] as String
-          : '',
+      searchQuery: context.arguments['searchQuery'] is String ? context.arguments['searchQuery'] as String : '',
       initialVolumeKey: volumeKey,
       scrollController: scrollController,
       onScanTap: onScanTap,
@@ -65,8 +59,7 @@ abstract final class ScanViewerAvailability {
   }
 }
 
-Object _buildScanViewerTabSlot(ViewSlotContext context) =>
-    ScanViewerAvailability.buildTabView(context);
+Object _buildScanViewerTabSlot(ViewSlotContext context) => ScanViewerAvailability.buildTabView(context);
 
 /// `feature_scan_viewer` 静态声明式扩展清单常量（可直接注册于全局扩展点清单）。
 const FeatureManifest featureScanViewerManifest = FeatureManifest(
@@ -86,9 +79,7 @@ const FeatureManifest featureScanViewerManifest = FeatureManifest(
 );
 
 /// 构造绑定动态作品扫图可见性判定的扩展清单（当作品无扫图时详情页自动隐藏「扫图」标签）。
-FeatureManifest createFeatureScanViewerManifest({
-  required KonataDatabaseBundle databases,
-}) {
+FeatureManifest createFeatureScanViewerManifest({required KonataDatabaseBundle databases}) {
   return FeatureManifest(
     id: 'feature_scan_viewer',
     displayName: '扫图画廊',
@@ -101,8 +92,7 @@ FeatureManifest createFeatureScanViewerManifest({
         order: 40,
         viewBuilder: _buildScanViewerTabSlot,
         inlineRailHeight: ScanViewerAvailability.inlineRailHeight,
-        isVisibleForWork: (workId) =>
-            ScanViewerAvailability.hasScansForWork(databases, workId),
+        isVisibleForWork: (workId) => ScanViewerAvailability.hasScansForWork(databases, workId),
       ),
     ],
   );

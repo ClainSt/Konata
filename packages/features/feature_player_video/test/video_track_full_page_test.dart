@@ -3,8 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:engine_playback/engine_playback.dart';
 import 'package:feature_player_video/feature_player_video.dart';
-import 'package:flutter/foundation.dart'
-    show debugDefaultTargetPlatformOverride;
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -17,17 +16,13 @@ import 'support/video_test_harness.dart';
 Future<void> _capture(WidgetTester tester, String name) async {
   final root = Platform.environment['KONATA_TRACK_CAPTURE'];
   if (root == null) return;
-  final boundary = tester.renderObject<RenderRepaintBoundary>(
-    find.byKey(const ValueKey('track_full_page_capture')),
-  );
+  final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('track_full_page_capture')));
   await tester.runAsync(() async {
     final image = await boundary.toImage();
     try {
       final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
       Directory(root).createSync(recursive: true);
-      File('$root/$name.png').writeAsBytesSync(
-        bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
-      );
+      File('$root/$name.png').writeAsBytesSync(bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes));
     } finally {
       image.dispose();
     }
@@ -44,9 +39,7 @@ void main() {
   // 原生模拟客户端的异步文件及字体准备须在真实时钟下完成。
   setUp(() async {
     clients.clear();
-    harness = await VideoTestHarness.create(
-      platform: KonataPlatform.androidPhone,
-    );
+    harness = await VideoTestHarness.create(platform: KonataPlatform.androidPhone);
     addTearDown(harness.dispose);
     final seeded = await harness.seedSampleAnime();
     controller = harness.createController(
@@ -57,7 +50,6 @@ void main() {
       },
       enablePeriodicTimers: false,
     );
-    addTearDown(controller.dispose);
     request = VideoLaunchRequest(workId: seeded.work.id, initialPlaying: false);
     await controller.initialize(request).timeout(const Duration(seconds: 25));
     client = harness.engine.activeNativeClient! as FakeLibMpvClient;
@@ -96,11 +88,7 @@ void main() {
     tester.view.physicalSize = const Size(810, 386);
     tester.view.devicePixelRatio = 1;
     tester.view.padding = const FakeViewPadding(top: 12, bottom: 18, right: 28);
-    tester.view.viewPadding = const FakeViewPadding(
-      top: 12,
-      bottom: 18,
-      right: 28,
-    );
+    tester.view.viewPadding = const FakeViewPadding(top: 12, bottom: 18, right: 28);
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -108,17 +96,12 @@ void main() {
     await tester.runAsync(() async {
       const relative = 'apps/konata/assets/fonts/KonataNotoCJK-VF.ttf';
       final rootFont = File(relative);
-      final file = rootFont.existsSync()
-          ? rootFont
-          : File('../../../$relative');
-      final font = FontLoader('KonataNotoCJK')
-        ..addFont(file.readAsBytes().then(ByteData.sublistView));
+      final file = rootFont.existsSync() ? rootFont : File('../../../$relative');
+      final font = FontLoader('KonataNotoCJK')..addFont(file.readAsBytes().then(ByteData.sublistView));
       await font.load();
       final path = Platform.environment['KONATA_DETAIL_CAPTURE_ICONS'];
-      if (Platform.environment['KONATA_TRACK_CAPTURE'] != null &&
-          path != null) {
-        final icons = FontLoader('MaterialIcons')
-          ..addFont(File(path).readAsBytes().then(ByteData.sublistView));
+      if (Platform.environment['KONATA_TRACK_CAPTURE'] != null && path != null) {
+        final icons = FontLoader('MaterialIcons')..addFont(File(path).readAsBytes().then(ByteData.sublistView));
         await icons.load();
       }
     });
@@ -127,14 +110,10 @@ void main() {
     final episode = controller.state.currentEpisode.id;
     final variant = controller.state.currentVariant.id;
     final mediaEpoch = harness.engine.physicalMediaEpoch;
-    final loadCount = client.commands
-        .where((c) => c.first == 'loadfile')
-        .length;
+    final loadCount = client.commands.where((c) => c.first == 'loadfile').length;
     expect(loadCount, greaterThan(0));
 
-    final subButton = find.byKey(
-      const ValueKey('video_subtitles_sheet_button'),
-    );
+    final subButton = find.byKey(const ValueKey('video_subtitles_sheet_button'));
     final audioButton = find.byKey(const ValueKey('video_audio_sheet_button'));
     final sheet = find.byKey(const ValueKey('video_side_sheet'));
     final edit = find.descendant(
@@ -173,46 +152,23 @@ void main() {
       expect(tester.widget<EditableText>(edit).focusNode.hasFocus, isTrue);
       expect(target.hitTestable(), findsOneWidget);
       await _capture(tester, 'keyboard-2x');
-      debugPrint(
-        '键盘缩高：轨道 ${tester.getRect(target)}，列表 ${tester.getRect(list)}，搜索 ${tester.getRect(edit)}',
-      );
-      expect(
-        tester.getRect(target).bottom,
-        lessThanOrEqualTo(tester.getRect(list).bottom + .5),
-      );
-      expect(
-        find.byKey(const ValueKey('video_track_disable')).hitTestable(),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('video_track_add_external')).hitTestable(),
-        findsOneWidget,
-      );
+      debugPrint('键盘缩高：轨道 ${tester.getRect(target)}，列表 ${tester.getRect(list)}，搜索 ${tester.getRect(edit)}');
+      expect(tester.getRect(target).bottom, lessThanOrEqualTo(tester.getRect(list).bottom + .5));
+      expect(find.byKey(const ValueKey('video_track_disable')).hitTestable(), findsOneWidget);
+      expect(find.byKey(const ValueKey('video_track_add_external')).hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.tap(target);
       await tester.pumpAndSettle();
       expect(client.properties['sid'].toString(), '166');
 
       tester.view.viewInsets = FakeViewPadding.zero;
-      tester.view.padding = const FakeViewPadding(
-        top: 12,
-        bottom: 18,
-        right: 28,
-      );
+      tester.view.padding = const FakeViewPadding(top: 12, bottom: 18, right: 28);
       await tester.pumpAndSettle();
       expect(tester.widget<EditableText>(edit).controller.text, 'fr pgs');
-      expect(
-        controller.state.subtitles
-            .singleWhere((s) => s.mpvTrackId == 166)
-            .selected,
-        isTrue,
-      );
+      expect(controller.state.subtitles.singleWhere((s) => s.mpvTrackId == 166).selected, isTrue);
 
       await _capture(tester, 'keyboard-restored-selection');
-      final close = find.descendant(
-        of: sheet,
-        matching: find.byType(KonataGlassCloseButton),
-      );
+      final close = find.descendant(of: sheet, matching: find.byType(KonataGlassCloseButton));
       await tester.tap(close);
       await tester.pumpAndSettle();
       expect(sheet, findsNothing);
@@ -233,10 +189,7 @@ void main() {
       expect(harness.engine.physicalMediaEpoch, mediaEpoch);
       expect(harness.engine.activeNativeClient, same(client));
       expect(client.isDisposed, isFalse);
-      expect(
-        client.commands.where((c) => c.first == 'loadfile').length,
-        loadCount,
-      );
+      expect(client.commands.where((c) => c.first == 'loadfile').length, loadCount);
       expect(controller.state.currentEpisode.id, episode);
       expect(controller.state.currentVariant.id, variant);
       expect(controller.positionNotifier.value.inSeconds, 65);

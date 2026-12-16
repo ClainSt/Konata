@@ -20,9 +20,7 @@ final FeatureManifest featurePlayerVideoManifest = FeatureManifest(
       iconKey: 'player',
       order: 30,
       supportedPlatforms: allKonataPlatforms,
-      viewBuilder: (slot) => const SettingsPlayersPanel(
-        key: ValueKey('manifest_settings_players_panel'),
-      ),
+      viewBuilder: (slot) => const SettingsPlayersPanel(key: ValueKey('manifest_settings_players_panel')),
     ),
     SettingsSectionContribution(
       id: 'external_tools',
@@ -31,9 +29,7 @@ final FeatureManifest featurePlayerVideoManifest = FeatureManifest(
       iconKey: 'tune',
       order: 40,
       supportedPlatforms: <KonataPlatform>{KonataPlatform.windows},
-      viewBuilder: (slot) => const SettingsExternalToolsPanel(
-        key: ValueKey('manifest_settings_external_tools_panel'),
-      ),
+      viewBuilder: (slot) => const SettingsExternalToolsPanel(key: ValueKey('manifest_settings_external_tools_panel')),
     ),
   ],
 );

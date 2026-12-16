@@ -23,11 +23,10 @@ Map<String, Object?> row(String id, String name, {int kind = 1}) => {
   'fileSize': 42,
 };
 
-KonataHttpResponse page(List<Map<String, Object?>> rows, int total) =>
-    response({
-      'code': 0,
-      'data': {'list': rows, 'total': total},
-    });
+KonataHttpResponse page(List<Map<String, Object?>> rows, int total) => response({
+  'code': 0,
+  'data': {'list': rows, 'total': total},
+});
 
 LegacyGuangYaProtocol protocol(
   GuangYaRequest request, {
@@ -82,10 +81,7 @@ void main() {
     final api = protocol((method, uri, headers, body) async {
       if (uri.host == 'account.guangyapan.com') {
         refreshes++;
-        expect(
-          body?['refresh_token'],
-          refreshes == 1 ? 'refresh-fixture-initial' : 'refresh-fixture-one',
-        );
+        expect(body?['refresh_token'], refreshes == 1 ? 'refresh-fixture-initial' : 'refresh-fixture-one');
         return response(token(refreshes == 1 ? 'one' : 'two'));
       }
       if (headers['Authorization'] == 'Bearer access-fixture-one') {
@@ -168,10 +164,7 @@ void main() {
       if (body?['page'] == 0) {
         return page(List.generate(100, (i) => row('id-$i', 'file-$i')), 102);
       }
-      return page([
-        row('dir', 'folder', kind: 2),
-        row('unknown', 'unknown', kind: 9),
-      ], 102);
+      return page([row('dir', 'folder', kind: 2), row('unknown', 'unknown', kind: 9)], 102);
     });
     addTearDown(api.close);
     final files = await api.list('root');
@@ -183,13 +176,7 @@ void main() {
     for (final duplicate in [false, true]) {
       final api = protocol((method, uri, headers, body) async {
         if (uri.host == 'account.guangyapan.com') return response(token('one'));
-        return page(
-          List.generate(
-            100,
-            (i) => row(duplicate ? 'same' : 'id-$i', 'file-$i'),
-          ),
-          200,
-        );
+        return page(List.generate(100, (i) => row(duplicate ? 'same' : 'id-$i', 'file-$i')), 200);
       }, maxPages: 1);
       try {
         await expectLater(api.list(''), throwsA(isA<SourceAccessException>()));
@@ -207,17 +194,11 @@ void main() {
         expect(body?['fileId'], 'fixture-id');
         return response({
           'msg': 'success',
-          'data': {
-            'signedURL': primary,
-            'downloadUrl': ' https://cdn.example.invalid/file?sig=fixture ',
-          },
+          'data': {'signedURL': primary, 'downloadUrl': ' https://cdn.example.invalid/file?sig=fixture '},
         });
       });
       try {
-        expect(
-          (await api.link('fixture-id')).uri,
-          Uri.parse('https://cdn.example.invalid/file?sig=fixture'),
-        );
+        expect((await api.link('fixture-id')).uri, Uri.parse('https://cdn.example.invalid/file?sig=fixture'));
       } finally {
         await api.close();
       }
@@ -242,10 +223,7 @@ void main() {
         if (url.contains('signature=')) {
           expect((await api.link('id')).uri.scheme, 'https');
         } else {
-          await expectLater(
-            api.link('id'),
-            throwsA(isA<SourceAccessException>()),
-          );
+          await expectLater(api.link('id'), throwsA(isA<SourceAccessException>()));
         }
       } finally {
         await api.close();
@@ -268,10 +246,7 @@ void main() {
     expect(entries.single.remoteFileId, 'file');
     expect(await gateway.probeFileLength('CDs/sample.flac'), 42);
     expect(await gateway.readTextFile('CDs/sample.flac', maxBytes: 10), isNull);
-    await expectLater(
-      gateway.listDirectory('../'),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(gateway.listDirectory('../'), throwsA(isA<SourceAccessException>()));
   });
 
   test('一万零一条目录保留精确文件标识并限制请求次数', () async {
@@ -309,10 +284,7 @@ void main() {
         }
         switch (mode) {
           case 'duplicate':
-            return page([
-              row('id-0', 'file-0'),
-              row('id-101', 'file-101'),
-            ], 102);
+            return page([row('id-0', 'file-0'), row('id-101', 'file-101')], 102);
           case 'changed':
             return page([row('id-100', 'file-100')], 101);
           case 'overshoot':
@@ -322,10 +294,7 @@ void main() {
         }
       });
       try {
-        await expectLater(
-          api.list('root'),
-          throwsA(isA<SourceAccessException>()),
-        );
+        await expectLater(api.list('root'), throwsA(isA<SourceAccessException>()));
         expect(calls, 2);
       } finally {
         await api.close();
@@ -335,9 +304,7 @@ void main() {
 
   test('宽目录树深度优先减少缓存驱逐后的重复父目录请求', () async {
     const branches = 96;
-    Future<({int calls, int elapsedMs, List<String> paths})> sample(
-      bool depthFirst,
-    ) async {
+    Future<({int calls, int elapsedMs, List<String> paths})> sample(bool depthFirst) async {
       var calls = 0;
       final api = protocol((method, uri, headers, body) async {
         if (uri.host == 'account.guangyapan.com') return response(token('one'));
@@ -345,21 +312,14 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 1));
         final parent = body!['parentId'] as String;
         if (parent == 'root') {
-          return page(
-            List.generate(branches, (i) => row('dir-$i', 'dir-$i', kind: 2)),
-            branches,
-          );
+          return page(List.generate(branches, (i) => row('dir-$i', 'dir-$i', kind: 2)), branches);
         }
         if (parent.startsWith('dir-')) {
           return page([row('sub-$parent', 'Scans', kind: 2)], 1);
         }
         return page([row('file-$parent', '01.jpg')], 1);
       });
-      final gateway = GuangYaGateway(
-        protocol: api,
-        rootId: 'root',
-        listingHintTtl: Duration.zero,
-      );
+      final gateway = GuangYaGateway(protocol: api, rootId: 'root', listingHintTtl: Duration.zero);
       final queue = <String>[''];
       final paths = <String>[];
       final watch = Stopwatch()..start();
@@ -379,11 +339,7 @@ void main() {
           }
         }
         paths.sort();
-        return (
-          calls: calls,
-          elapsedMs: watch.elapsedMilliseconds,
-          paths: paths,
-        );
+        return (calls: calls, elapsedMs: watch.elapsedMilliseconds, paths: paths);
       } finally {
         await gateway.close();
       }
@@ -402,9 +358,7 @@ void main() {
       expect(after.paths.length, branches);
       oldTimes.add(before.elapsedMs);
       newTimes.add(after.elapsedMs);
-      stdout.writeln(
-        '第${i + 1}次：广度 ${before.calls} 次/${before.elapsedMs}ms，深度 ${after.calls} 次/${after.elapsedMs}ms',
-      );
+      stdout.writeln('第${i + 1}次：广度 ${before.calls} 次/${before.elapsedMs}ms，深度 ${after.calls} 次/${after.elapsedMs}ms');
     }
     oldTimes.sort();
     newTimes.sort();
@@ -419,10 +373,7 @@ void main() {
       if (uri.host == 'account.guangyapan.com') return response(token('one'));
       starts.add(clock.elapsedMilliseconds);
       if (fail) {
-        throw const SourceAccessException(
-          SourceAccessProblemKind.network,
-          'fixture',
-        );
+        throw const SourceAccessException(SourceAccessProblemKind.network, 'fixture');
       }
       return page([], 0);
     }, spacing: const Duration(milliseconds: 550));
@@ -434,9 +385,7 @@ void main() {
     await expectLater(api.list('root'), throwsA(isA<SourceAccessException>()));
     fail = false;
     await api.list('root');
-    final gaps = [
-      for (var i = 1; i < starts.length; i++) starts[i] - starts[i - 1],
-    ];
+    final gaps = [for (var i = 1; i < starts.length; i++) starts[i] - starts[i - 1]];
     expect(gaps.take(7), everyElement(greaterThanOrEqualTo(540)));
     expect(gaps.skip(7).take(4), everyElement(greaterThanOrEqualTo(340)));
     expect(gaps.last, greaterThanOrEqualTo(540));
@@ -454,19 +403,12 @@ void main() {
       final id = body!['parentId'] as String;
       calls.add(id);
       if (id == 'root') {
-        return page([
-          row('dir', 'A', kind: 2),
-          if (duplicate) row('other', 'A', kind: 2),
-        ], duplicate ? 2 : 1);
+        return page([row('dir', 'A', kind: 2), if (duplicate) row('other', 'A', kind: 2)], duplicate ? 2 : 1);
       }
       if (id == 'dir') return page([row('sub', 'Scans', kind: 2)], 1);
       return page([row('file', '01.jpg')], 1);
     });
-    final gateway = GuangYaGateway(
-      protocol: api,
-      rootId: 'root',
-      directoryCacheTtl: Duration.zero,
-    );
+    final gateway = GuangYaGateway(protocol: api, rootId: 'root', directoryCacheTtl: Duration.zero);
     addTearDown(gateway.close);
     await gateway.listDirectory('');
     await gateway.listDirectory('A');
@@ -475,10 +417,7 @@ void main() {
     expect(calls, ['root', 'dir', 'sub']);
     duplicate = true;
     await gateway.listDirectory('');
-    await expectLater(
-      gateway.listDirectory('A'),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(gateway.listDirectory('A'), throwsA(isA<SourceAccessException>()));
     expect(calls, ['root', 'dir', 'sub', 'root', 'root']);
   });
 
@@ -491,10 +430,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 1));
         final id = body!['parentId'] as String;
         if (id == 'root') {
-          return page(
-            List.generate(12, (i) => row('dir-$i', 'dir-$i', kind: 2)),
-            12,
-          );
+          return page(List.generate(12, (i) => row('dir-$i', 'dir-$i', kind: 2)), 12);
         }
         if (id.startsWith('dir-')) {
           return page([row('sub-$id', 'Scans', kind: 2)], 1);
@@ -512,9 +448,7 @@ void main() {
       final watch = Stopwatch()..start();
       try {
         while (pending.isNotEmpty) {
-          for (final entry in await gateway.listDirectory(
-            pending.removeLast(),
-          )) {
+          for (final entry in await gateway.listDirectory(pending.removeLast())) {
             if (entry.isDirectory) {
               pending.add(entry.relativePath);
             } else {
@@ -539,9 +473,7 @@ void main() {
       expect(a.files, b.files);
       before.add(a.ms);
       after.add(b.ms);
-      stdout.writeln(
-        '第${i + 1}次：${a.calls}次/${a.ms}ms → ${b.calls}次/${b.ms}ms',
-      );
+      stdout.writeln('第${i + 1}次：${a.calls}次/${a.ms}ms → ${b.calls}次/${b.ms}ms');
     }
     before.sort();
     after.sort();
@@ -555,20 +487,11 @@ void main() {
       calls++;
       return page([row('id-$calls', 'file-$calls')], 1);
     });
-    final gateway = GuangYaGateway(
-      protocol: api,
-      rootId: 'root',
-      directoryCacheTtl: Duration.zero,
-    );
+    final gateway = GuangYaGateway(protocol: api, rootId: 'root', directoryCacheTtl: Duration.zero);
     addTearDown(gateway.close);
-    final batch = await Future.wait(
-      List.generate(20, (_) => gateway.listDirectory('')),
-    );
+    final batch = await Future.wait(List.generate(20, (_) => gateway.listDirectory('')));
     expect(calls, 1);
-    expect(
-      batch.every((entries) => entries.single.remoteFileId == 'id-1'),
-      isTrue,
-    );
+    expect(batch.every((entries) => entries.single.remoteFileId == 'id-1'), isTrue);
     expect((await gateway.listDirectory('')).single.remoteFileId, 'id-2');
     expect(calls, 2);
   });
@@ -584,9 +507,7 @@ void main() {
       links++;
       return response({
         'code': 0,
-        'data': {
-          'signedURL': 'https://cdn.example.invalid/media?generation=$links',
-        },
+        'data': {'signedURL': 'https://cdn.example.invalid/media?generation=$links'},
       });
     });
     final gateway = GuangYaGateway(protocol: api, rootId: 'root');
@@ -594,14 +515,10 @@ void main() {
     final upstream = await gateway.upstreamFor('file.mkv');
     await gateway.listDirectory('');
     expect(listings, 1);
-    final first = await Future.wait(
-      List.generate(20, (_) => upstream.current()),
-    );
+    final first = await Future.wait(List.generate(20, (_) => upstream.current()));
     expect(links, 1);
     expect(first.every((link) => link.uri.query == 'generation=1'), isTrue);
-    final second = await Future.wait(
-      List.generate(20, (_) => upstream.renew()),
-    );
+    final second = await Future.wait(List.generate(20, (_) => upstream.renew()));
     expect(links, 2);
     expect(second.every((link) => link.uri.query == 'generation=2'), isTrue);
     expect((await upstream.current()).uri.query, 'generation=2');
@@ -616,16 +533,10 @@ void main() {
       return KonataHttpResponse.text('{}', statusCode: 429);
     });
     addTearDown(api.close);
-    final limited = isA<SourceRateLimitException>().having(
-      (e) => e.retryAfter!.inMilliseconds,
-      '冷却时间',
-      greaterThan(0),
-    );
+    final limited = isA<SourceRateLimitException>().having((e) => e.retryAfter!.inMilliseconds, '冷却时间', greaterThan(0));
     await Future.wait([
-      for (var i = 0; i < 10; i++)
-        expectLater(api.list('root'), throwsA(limited)),
-      for (var i = 0; i < 10; i++)
-        expectLater(api.link('file'), throwsA(limited)),
+      for (var i = 0; i < 10; i++) expectLater(api.list('root'), throwsA(limited)),
+      for (var i = 0; i < 10; i++) expectLater(api.link('file'), throwsA(limited)),
     ]);
     expect(business, 1);
     await expectLater(api.list('root'), throwsA(limited));
@@ -640,24 +551,12 @@ void main() {
     });
     addTearDown(api.close);
     await Future.wait(
-      List.generate(
-        20,
-        (_) => expectLater(
-          api.list('root'),
-          throwsA(isA<SourceRateLimitException>()),
-        ),
-      ),
+      List.generate(20, (_) => expectLater(api.list('root'), throwsA(isA<SourceRateLimitException>()))),
     );
     expect(calls, 1);
     await expectLater(
       api.link('file'),
-      throwsA(
-        isA<SourceRateLimitException>().having(
-          (e) => e.retryAfter!.inSeconds,
-          '剩余冷却',
-          greaterThan(80),
-        ),
-      ),
+      throwsA(isA<SourceRateLimitException>().having((e) => e.retryAfter!.inSeconds, '剩余冷却', greaterThan(80))),
     );
     expect(calls, 1);
   });
@@ -674,13 +573,7 @@ void main() {
       return page([], 0);
     });
     final requests = Future.wait(
-      List.generate(
-        10,
-        (_) => expectLater(
-          api.list('root'),
-          throwsA(isA<SourceAccessException>()),
-        ),
-      ),
+      List.generate(10, (_) => expectLater(api.list('root'), throwsA(isA<SourceAccessException>()))),
     );
     await entered.future;
     await api.close();
@@ -699,17 +592,11 @@ void main() {
       return page([], 0);
     });
     final gateway = GuangYaGateway(protocol: api, rootId: 'root');
-    final pending = expectLater(
-      gateway.listDirectory(''),
-      throwsA(isA<SourceAccessException>()),
-    );
+    final pending = expectLater(gateway.listDirectory(''), throwsA(isA<SourceAccessException>()));
     await entered.future;
     await gateway.close();
     release.complete();
     await pending;
-    await expectLater(
-      gateway.listDirectory(''),
-      throwsA(isA<SourceAccessException>()),
-    );
+    await expectLater(gateway.listDirectory(''), throwsA(isA<SourceAccessException>()));
   });
 }

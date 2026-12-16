@@ -35,21 +35,16 @@ final class CloudDriveEntryDao {
   final KonataSqliteEngine _engine;
   static const _tables = {CloudDriveEntriesSchema.table};
 
-  void replaceDirectory(
-    SourceId sourceId,
-    String parentId,
-    Iterable<CloudDriveEntryRecord> entries,
-  ) {
+  void replaceDirectory(SourceId sourceId, String parentId, Iterable<CloudDriveEntryRecord> entries) {
     final rows = entries.toList(growable: false);
     if (rows.any((r) => r.sourceId != sourceId || r.parentId != parentId)) {
       throw ArgumentError('目录快照包含不同媒体源或父目录');
     }
     _engine.runTransaction((tx) {
-      tx.execute(
-        'DELETE FROM cloud_drive_entries WHERE source_id = ? AND parent_id = ?;',
-        [sourceId.value, parentId],
-        _tables,
-      );
+      tx.execute('DELETE FROM cloud_drive_entries WHERE source_id = ? AND parent_id = ?;', [
+        sourceId.value,
+        parentId,
+      ], _tables);
       for (final r in rows) {
         tx.execute(
           '''
@@ -79,17 +74,14 @@ content_hash=excluded.content_hash,listed_at_ms=excluded.listed_at_ms;
   }
 
   CloudDriveEntryRecord? find(SourceId sourceId, String fileId) {
-    final rows = _engine.select(
-      'SELECT * FROM cloud_drive_entries WHERE source_id = ? AND file_id = ?;',
-      [sourceId.value, fileId],
-    );
+    final rows = _engine.select('SELECT * FROM cloud_drive_entries WHERE source_id = ? AND file_id = ?;', [
+      sourceId.value,
+      fileId,
+    ]);
     return rows.isEmpty ? null : _map(rows.single);
   }
 
-  List<CloudDriveEntryRecord> listDirectory(
-    SourceId sourceId,
-    String parentId,
-  ) => [
+  List<CloudDriveEntryRecord> listDirectory(SourceId sourceId, String parentId) => [
     for (final row in _engine.select(
       'SELECT * FROM cloud_drive_entries WHERE source_id = ? AND parent_id = ? ORDER BY name,file_id;',
       [sourceId.value, parentId],
@@ -99,9 +91,7 @@ content_hash=excluded.content_hash,listed_at_ms=excluded.listed_at_ms;
 
   void clearSource(SourceId sourceId) {
     _engine.runTransaction((tx) {
-      tx.execute('DELETE FROM cloud_drive_entries WHERE source_id = ?;', [
-        sourceId.value,
-      ], _tables);
+      tx.execute('DELETE FROM cloud_drive_entries WHERE source_id = ?;', [sourceId.value], _tables);
     });
   }
 

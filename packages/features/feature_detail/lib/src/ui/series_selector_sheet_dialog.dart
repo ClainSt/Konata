@@ -32,9 +32,7 @@ Future<void> showSeriesSelectorModal(
       showDragHandle: false,
       backgroundColor: Colors.transparent,
       barrierLabel: '关闭系列选择抽屉',
-      barrierColor: KonataTheme.glassModalBarrier(
-        Theme.of(context).brightness == Brightness.dark,
-      ),
+      barrierColor: KonataTheme.glassModalBarrier(Theme.of(context).brightness == Brightness.dark),
       sheetAnimationStyle: KonataOverlayStyle.animationStyle(context),
       builder: (dialogCtx) {
         final p = dialogCtx.palette;
@@ -62,9 +60,7 @@ Future<void> showSeriesSelectorModal(
                 const SizedBox(width: 8),
                 _SeriesCountBadge(count: members.length),
                 const SizedBox(width: 8),
-                KonataGlassCloseButton(
-                  onPressed: () => Navigator.of(dialogCtx).pop(),
-                ),
+                KonataGlassCloseButton(onPressed: () => Navigator.of(dialogCtx).pop()),
               ],
             ),
           ),
@@ -100,9 +96,7 @@ Future<void> showSeriesSelectorModal(
         height: dialogHeight,
         maxHeight: dialogHeight,
         title: title,
-        inlineHeaderTrailing:
-            size.width >= 600 &&
-            size.height >= KonataAdaptiveTokens.shortViewportHeight,
+        inlineHeaderTrailing: size.width >= 600 && size.height >= KonataAdaptiveTokens.shortViewportHeight,
         headerTrailing: Padding(
           padding: const EdgeInsets.only(left: 10),
           child: _SeriesCountBadge(count: members.length),
@@ -123,10 +117,7 @@ Future<void> showSeriesSelectorModal(
   );
 }
 
-String _resolveModalTitle({
-  required SeriesGroup? seriesGroup,
-  required List<Work> members,
-}) {
+String _resolveModalTitle({required SeriesGroup? seriesGroup, required List<Work> members}) {
   final groupTitle = (seriesGroup?.title ?? '').trim();
   if (groupTitle.isNotEmpty) return groupTitle;
   if (members.isNotEmpty) return '同系列作品';
@@ -150,11 +141,7 @@ class _SeriesCountBadge extends StatelessWidget {
       ),
       child: Text(
         '$count 部',
-        style: TextStyle(
-          color: p.accent,
-          fontSize: KonataTypography.of(context).caption,
-          fontWeight: FontWeight.w700,
-        ),
+        style: TextStyle(color: p.accent, fontSize: KonataTypography.of(context).caption, fontWeight: FontWeight.w700),
       ),
     );
   }
@@ -225,29 +212,20 @@ class _SeriesSelectorBodyState extends State<_SeriesSelectorBody> {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                for (
-                  var i = 0;
-                  i < SeriesWorkMediaFilter.values.length;
-                  i++
-                ) ...[
+                for (var i = 0; i < SeriesWorkMediaFilter.values.length; i++) ...[
                   if (i > 0) const SizedBox(width: 8),
                   _MediaFilterPill(
                     filter: SeriesWorkMediaFilter.values[i],
                     count: counts[SeriesWorkMediaFilter.values[i]] ?? 0,
                     selected: _mediaFilter == SeriesWorkMediaFilter.values[i],
-                    onTap: () =>
-                        _updateFilters(filter: SeriesWorkMediaFilter.values[i]),
+                    onTap: () => _updateFilters(filter: SeriesWorkMediaFilter.values[i]),
                   ),
                 ],
               ],
             ),
           ),
         ),
-        SizedBox(
-          height: KonataGlassDialog.isLandscapeCompactInputActive(context)
-              ? 0
-              : 10,
-        ),
+        SizedBox(height: KonataGlassDialog.isLandscapeCompactInputActive(context) ? 0 : 10),
         KonataSoftTextField(
           key: const Key('series_selector_search_field'),
           controller: _searchCtrl,
@@ -261,20 +239,12 @@ class _SeriesSelectorBodyState extends State<_SeriesSelectorBody> {
                     _searchCtrl.clear();
                     _updateFilters(query: '');
                   },
-                  child: Icon(
-                    Icons.close_rounded,
-                    size: 16,
-                    color: p.textSecondary,
-                  ),
+                  child: Icon(Icons.close_rounded, size: 16, color: p.textSecondary),
                 )
               : null,
         ),
         const SizedBox(height: 12),
-        Expanded(
-          child: filtered.isEmpty
-              ? _buildEmptyState(p)
-              : _buildMemberList(filtered),
-        ),
+        Expanded(child: filtered.isEmpty ? _buildEmptyState(p) : _buildMemberList(filtered)),
       ],
     );
   }
@@ -285,19 +255,11 @@ class _SeriesSelectorBodyState extends State<_SeriesSelectorBody> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.collections_bookmark_outlined,
-              size: 30,
-              color: p.textSecondary.withValues(alpha: 0.72),
-            ),
+            Icon(Icons.collections_bookmark_outlined, size: 30, color: p.textSecondary.withValues(alpha: 0.72)),
             const SizedBox(height: 10),
             Text(
               '没有匹配当前筛选条件的系列作品',
-              style: KonataTheme.bodyLabelStyle(
-                p,
-                color: p.textSecondary,
-                fontSize: KonataTypography.of(context).body,
-              ),
+              style: KonataTheme.bodyLabelStyle(p, color: p.textSecondary, fontSize: KonataTypography.of(context).body),
             ),
             const SizedBox(height: 10),
             KonataPillButton.ghost(
@@ -343,11 +305,7 @@ class _SeriesSelectorBodyState extends State<_SeriesSelectorBody> {
                 children: [
                   Expanded(child: card(first)),
                   const SizedBox(width: 12),
-                  Expanded(
-                    child: first + 1 < items.length
-                        ? card(first + 1)
-                        : const SizedBox.shrink(),
-                  ),
+                  Expanded(child: first + 1 < items.length ? card(first + 1) : const SizedBox.shrink()),
                 ],
               );
             },
@@ -359,12 +317,7 @@ class _SeriesSelectorBodyState extends State<_SeriesSelectorBody> {
 }
 
 class _MediaFilterPill extends StatelessWidget {
-  const _MediaFilterPill({
-    required this.filter,
-    required this.count,
-    required this.selected,
-    required this.onTap,
-  });
+  const _MediaFilterPill({required this.filter, required this.count, required this.selected, required this.onTap});
 
   final SeriesWorkMediaFilter filter;
   final int count;
@@ -380,16 +333,12 @@ class _MediaFilterPill extends StatelessWidget {
         key: ValueKey<String>('series_filter_${filter.name}'),
         onTap: onTap,
         child: AnimatedContainer(
-          duration: KonataOverlayStyle.reduced(context)
-              ? Duration.zero
-              : KonataTheme.motionMicro,
+          duration: KonataOverlayStyle.reduced(context) ? Duration.zero : KonataTheme.motionMicro,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
             color: selected ? p.primaryButtonBg : p.softFill,
             borderRadius: KonataTheme.borderRadiusPill,
-            border: Border.all(
-              color: selected ? p.primaryButtonBg : p.hoverBorder,
-            ),
+            border: Border.all(color: selected ? p.primaryButtonBg : p.hoverBorder),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -406,9 +355,7 @@ class _MediaFilterPill extends StatelessWidget {
               Text(
                 '$count',
                 style: TextStyle(
-                  color: selected
-                      ? p.primaryButtonFg.withValues(alpha: 0.85)
-                      : p.textSecondary,
+                  color: selected ? p.primaryButtonFg.withValues(alpha: 0.85) : p.textSecondary,
                   fontSize: KonataTypography.of(context).caption,
                   fontWeight: FontWeight.w700,
                 ),
@@ -451,10 +398,7 @@ class _SeriesMemberCard extends StatelessWidget {
       seriesGroup: seriesGroup,
       fallbackOrder: orderIndex,
     );
-    final showExtraLabel = SeriesMemberLabelResolver.shouldShowExtraLabel(
-      memberLabel,
-      kindBadge,
-    );
+    final showExtraLabel = SeriesMemberLabelResolver.shouldShowExtraLabel(memberLabel, kindBadge);
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -462,9 +406,7 @@ class _SeriesMemberCard extends StatelessWidget {
         key: ValueKey<String>('series_member_item_${work.id}'),
         onTap: onTap,
         child: AnimatedContainer(
-          duration: KonataOverlayStyle.reduced(context)
-              ? Duration.zero
-              : KonataTheme.motionMicro,
+          duration: KonataOverlayStyle.reduced(context) ? Duration.zero : KonataTheme.motionMicro,
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: active ? p.accent.withValues(alpha: 0.14) : p.softFill,
@@ -492,13 +434,7 @@ class _SeriesMemberCard extends StatelessWidget {
                         )
                       : ColoredBox(
                           color: p.elevatedSurface,
-                          child: Center(
-                            child: Icon(
-                              Icons.photo_outlined,
-                              size: 20,
-                              color: p.textSecondary,
-                            ),
-                          ),
+                          child: Center(child: Icon(Icons.photo_outlined, size: 20, color: p.textSecondary)),
                         ),
                 ),
               ),
@@ -514,14 +450,9 @@ class _SeriesMemberCard extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                           decoration: BoxDecoration(
-                            color: active
-                                ? p.accent.withValues(alpha: 0.18)
-                                : p.elevatedSurface,
+                            color: active ? p.accent.withValues(alpha: 0.18) : p.elevatedSurface,
                             borderRadius: KonataTheme.borderRadiusChip,
                           ),
                           child: Text(
@@ -552,8 +483,7 @@ class _SeriesMemberCard extends StatelessWidget {
                             ),
                           ),
                         ],
-                        if (active)
-                          Icon(Icons.check_rounded, size: 16, color: p.accent),
+                        if (active) Icon(Icons.check_rounded, size: 16, color: p.accent),
                       ],
                     ),
                     const SizedBox(height: 6),

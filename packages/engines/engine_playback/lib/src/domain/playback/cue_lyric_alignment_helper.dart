@@ -3,11 +3,7 @@ import 'dart:math' as math;
 /// 单条带时间轴的歌词行（供 CUE/LRC 解析与跨轨时间对齐复用）。
 class CueTimedLyricEntry {
   /// 创建带时间戳的歌词条目。
-  const CueTimedLyricEntry({
-    required this.timeSeconds,
-    required this.text,
-    this.rawBody = '',
-  });
+  const CueTimedLyricEntry({required this.timeSeconds, required this.text, this.rawBody = ''});
 
   /// 起始时间（秒）。
   final double timeSeconds;
@@ -30,9 +26,7 @@ abstract final class CueLyricAlignmentHelper {
   /// DP 跳过单行的惩罚代价（秒）。
   static const double dpSkipPenaltySeconds = 0.85;
 
-  static final RegExp _htmlNumericEntityRegex = RegExp(
-    r'&#(x?[0-9a-fA-F]+);',
-  );
+  static final RegExp _htmlNumericEntityRegex = RegExp(r'&#(x?[0-9a-fA-F]+);');
 
   /// 解码歌词文本中常见的 HTML 字符实体。
   static String decodeHtmlEntities(String raw) {
@@ -148,17 +142,12 @@ abstract final class CueLyricAlignmentHelper {
     return result;
   }
 
-  static Map<int, String> _alignGreedyWindow(
-    List<CueTimedLyricEntry> mainRows,
-    List<CueTimedLyricEntry> auxRows,
-  ) {
+  static Map<int, String> _alignGreedyWindow(List<CueTimedLyricEntry> mainRows, List<CueTimedLyricEntry> auxRows) {
     final result = <int, String>{};
     var j = 0;
     for (var i = 0; i < mainRows.length && j < auxRows.length; i++) {
       final t = mainRows[i].timeSeconds;
-      while (j + 1 < auxRows.length &&
-          (auxRows[j + 1].timeSeconds - t).abs() <=
-              (auxRows[j].timeSeconds - t).abs()) {
+      while (j + 1 < auxRows.length && (auxRows[j + 1].timeSeconds - t).abs() <= (auxRows[j].timeSeconds - t).abs()) {
         j++;
       }
       if ((auxRows[j].timeSeconds - t).abs() <= maxDpMatchGapSeconds) {

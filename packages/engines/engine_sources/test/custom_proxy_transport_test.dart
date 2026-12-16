@@ -15,10 +15,7 @@ Future<({Uri url, List<String> direct})> _origin() async {
     req.response.write('未经过代理');
     await req.response.close();
   });
-  return (
-    url: Uri.parse('http://127.0.0.1:${server.port}/catalog'),
-    direct: direct,
-  );
+  return (url: Uri.parse('http://127.0.0.1:${server.port}/catalog'), direct: direct);
 }
 
 void main() {
@@ -28,10 +25,7 @@ void main() {
       final proxy = await _LocalProxy.start();
       const direct = KonataNetworkConfig(proxyMode: ProxyMode.none);
       final scheduler = PriorityHttpScheduler(backgroundConcurrency: 1);
-      final transport = KonataHttpClient(
-        config: enable ? direct : proxy.config,
-        scheduler: scheduler,
-      );
+      final transport = KonataHttpClient(config: enable ? direct : proxy.config, scheduler: scheduler);
       addTearDown(transport.close);
       final hold = Completer<void>();
       final entered = Completer<void>();
@@ -77,10 +71,7 @@ void main() {
       );
     });
     final client = KonataHttpClient(
-      config: KonataNetworkConfig(
-        proxyMode: ProxyMode.custom,
-        proxyUrl: 'socks5://127.0.0.1:${proxy.port}',
-      ),
+      config: KonataNetworkConfig(proxyMode: ProxyMode.custom, proxyUrl: 'socks5://127.0.0.1:${proxy.port}'),
       maxTransientTransportRetries: 0,
       primaryTimeout: const Duration(seconds: 2),
       backupTimeout: const Duration(milliseconds: 220),
@@ -99,10 +90,7 @@ void main() {
   test('无法解析的自定义代理不能悄悄改成直连', () async {
     final origin = await _origin();
     final client = KonataHttpClient(
-      config: const KonataNetworkConfig(
-        proxyMode: ProxyMode.custom,
-        proxyUrl: 'missing-port',
-      ),
+      config: const KonataNetworkConfig(proxyMode: ProxyMode.custom, proxyUrl: 'missing-port'),
       maxTransientTransportRetries: 0,
     );
     addTearDown(client.close);
@@ -134,10 +122,7 @@ void main() {
       );
     });
     final client = KonataHttpClient(
-      config: KonataNetworkConfig(
-        proxyMode: ProxyMode.custom,
-        proxyUrl: 'socks5://127.0.0.1:${proxy.port}',
-      ),
+      config: KonataNetworkConfig(proxyMode: ProxyMode.custom, proxyUrl: 'socks5://127.0.0.1:${proxy.port}'),
       maxTransientTransportRetries: 0,
     );
     addTearDown(client.close);
@@ -148,10 +133,7 @@ void main() {
   test('SOCKS5 分片响应后保留原请求路径，同一主机复用一次握手', () async {
     final origin = await _origin();
     final proxy = await _LocalProxy.start();
-    final client = KonataHttpClient(
-      config: proxy.config,
-      maxTransientTransportRetries: 0,
-    );
+    final client = KonataHttpClient(config: proxy.config, maxTransientTransportRetries: 0);
     addTearDown(client.close);
     for (final path in ['/catalog', '/images']) {
       final response = await client.get(origin.url.replace(path: path));
@@ -164,15 +146,9 @@ void main() {
   });
   test('HTTPS 经由 SOCKS5 连接后首先校验目标证书，明文答复不能被接受', () async {
     final proxy = await _LocalProxy.start();
-    final client = KonataHttpClient(
-      config: proxy.config,
-      maxTransientTransportRetries: 0,
-    );
+    final client = KonataHttpClient(config: proxy.config, maxTransientTransportRetries: 0);
     addTearDown(client.close);
-    await expectLater(
-      client.get(Uri.https('fixture.invalid', '/private')),
-      throwsA(isA<HandshakeException>()),
-    );
+    await expectLater(client.get(Uri.https('fixture.invalid', '/private')), throwsA(isA<HandshakeException>()));
     expect(proxy.destinations, ['fixture.invalid:443']);
     expect(proxy.tlsFirstByte, 22);
     expect(proxy.methods, isEmpty);
@@ -196,33 +172,18 @@ void main() {
       );
     });
     final client = KonataHttpClient(
-      config: KonataNetworkConfig(
-        proxyMode: ProxyMode.custom,
-        proxyUrl: 'https://127.0.0.1:${server.port}',
-      ),
+      config: KonataNetworkConfig(proxyMode: ProxyMode.custom, proxyUrl: 'https://127.0.0.1:${server.port}'),
       maxTransientTransportRetries: 0,
     );
     addTearDown(client.close);
-    await expectLater(
-      client.get(origin.url),
-      throwsA(isA<HandshakeException>()),
-    );
+    await expectLater(client.get(origin.url), throwsA(isA<HandshakeException>()));
     expect(seen.first, 22);
     expect(origin.direct, isEmpty);
   });
 
   test('显式默认端口仍是有效代理，缺少端口和无效代理绝不改用直连', () {
-    for (final input in [
-      'http://127.0.0.1:80',
-      '[::1]:80',
-      'https://localhost:443',
-      'socks://localhost:1080',
-    ]) {
-      expect(
-        KonataNetworkConfig.normalizeEndpoint(input, proxy: true),
-        isNotNull,
-        reason: input,
-      );
+    for (final input in ['http://127.0.0.1:80', '[::1]:80', 'https://localhost:443', 'socks://localhost:1080']) {
+      expect(KonataNetworkConfig.normalizeEndpoint(input, proxy: true), isNotNull, reason: input);
     }
     for (final input in [
       'http://127.0.0.1',
@@ -232,11 +193,7 @@ void main() {
       'socks://localhost',
       'localhost:8080/extra',
     ]) {
-      expect(
-        KonataNetworkConfig.normalizeEndpoint(input, proxy: true),
-        isNull,
-        reason: input,
-      );
+      expect(KonataNetworkConfig.normalizeEndpoint(input, proxy: true), isNull, reason: input);
     }
   });
 }
@@ -249,10 +206,8 @@ final class _LocalProxy {
   final methods = <String>[];
   int connections = 0;
   int? tlsFirstByte;
-  KonataNetworkConfig get config => KonataNetworkConfig(
-    proxyMode: ProxyMode.custom,
-    proxyUrl: 'socks5://127.0.0.1:${server.port}',
-  );
+  KonataNetworkConfig get config =>
+      KonataNetworkConfig(proxyMode: ProxyMode.custom, proxyUrl: 'socks5://127.0.0.1:${server.port}');
   static Future<_LocalProxy> start() async {
     final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(server.close);
@@ -286,9 +241,7 @@ final class _LocalProxy {
           final isHost = pending[3] == 3;
           final length = isHost ? pending[4] + 7 : 10;
           if (pending.length < length) return;
-          final host = isHost
-              ? ascii.decode(pending.sublist(5, length - 2))
-              : pending.sublist(4, 8).join('.');
+          final host = isHost ? ascii.decode(pending.sublist(5, length - 2)) : pending.sublist(4, 8).join('.');
           final port = pending[length - 2] * 256 + pending[length - 1];
           destinations.add('$host:$port');
           pending.clear();
@@ -309,9 +262,7 @@ final class _LocalProxy {
         if (!request.endsWith('\r\n\r\n')) return;
         methods.add(request.split('\r\n').first);
         pending.clear();
-        socket.write(
-          'HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: keep-alive\r\n\r\nfixture',
-        );
+        socket.write('HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: keep-alive\r\n\r\nfixture');
       },
       onError: (Object _) {
         socket.destroy();

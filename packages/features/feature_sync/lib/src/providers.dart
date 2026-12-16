@@ -85,99 +85,88 @@ final class FeatureSyncDependencies {
 }
 
 /// 宿主注入点：未在根容器中覆盖时抛出明确配置异常。
-final Provider<FeatureSyncDependencies> featureSyncDependenciesProvider =
-    Provider<FeatureSyncDependencies>((ref) {
-      throw UnimplementedError('必须在宿主应用根容器中覆盖 featureSyncDependenciesProvider');
-    });
+final Provider<FeatureSyncDependencies> featureSyncDependenciesProvider = Provider<FeatureSyncDependencies>((ref) {
+  throw UnimplementedError('必须在宿主应用根容器中覆盖 featureSyncDependenciesProvider');
+});
 
 /// 同步设备元信息与增量水位仓储提供者。
-final Provider<SyncDeviceStore> syncDeviceStoreProvider =
-    Provider<SyncDeviceStore>((ref) {
-      final deps = ref.watch(featureSyncDependenciesProvider);
-      return SyncDeviceStore(
-        deps.databases.userState.syncMeta,
-        nowMs: deps.nowMs,
-      );
-    });
+final Provider<SyncDeviceStore> syncDeviceStoreProvider = Provider<SyncDeviceStore>((ref) {
+  final deps = ref.watch(featureSyncDependenciesProvider);
+  return SyncDeviceStore(deps.databases.userState.syncMeta, nowMs: deps.nowMs);
+});
 
 /// WebDAV 非敏感配置与安全存储密码联合仓储提供者。
-final Provider<WebDavSyncConfigRepository> webDavSyncConfigRepositoryProvider =
-    Provider<WebDavSyncConfigRepository>((ref) {
-      final deps = ref.watch(featureSyncDependenciesProvider);
-      return WebDavSyncConfigRepository(
-        scopedPrefs: deps.scopedPrefs,
-        secureStorage: deps.secureStorage,
-        storageRoot: deps.storageRoot,
-      );
-    });
+final Provider<WebDavSyncConfigRepository> webDavSyncConfigRepositoryProvider = Provider<WebDavSyncConfigRepository>((
+  ref,
+) {
+  final deps = ref.watch(featureSyncDependenciesProvider);
+  return WebDavSyncConfigRepository(
+    scopedPrefs: deps.scopedPrefs,
+    secureStorage: deps.secureStorage,
+    storageRoot: deps.storageRoot,
+  );
+});
 
 /// WebDAV 远端切片压缩传输客户端提供者。
-final Provider<WebDavSyncTransport> webDavSyncTransportProvider =
-    Provider<WebDavSyncTransport>((ref) {
-      final deps = ref.watch(featureSyncDependenciesProvider);
-      return WebDavSyncTransport(
-        connectionPool: deps.connectionPool,
-        clientFactory: deps.httpClientFactory,
-      );
-    });
+final Provider<WebDavSyncTransport> webDavSyncTransportProvider = Provider<WebDavSyncTransport>((ref) {
+  final deps = ref.watch(featureSyncDependenciesProvider);
+  return WebDavSyncTransport(connectionPool: deps.connectionPool, clientFactory: deps.httpClientFactory);
+});
 
 /// `.konata` 本地选择性备份导出与干跑恢复服务提供者。
-final Provider<KonataBackupService> konataBackupServiceProvider =
-    Provider<KonataBackupService>((ref) {
-      final deps = ref.watch(featureSyncDependenciesProvider);
-      final deviceStore = ref.watch(syncDeviceStoreProvider);
-      return KonataBackupService(
-        databases: deps.databases,
-        scopedPrefs: deps.scopedPrefs,
-        deviceStore: deviceStore,
-        extraSlices: deps.extraSlices,
-        appVersion: deps.appVersion,
-        nowMs: deps.nowMs,
-        eventBus: deps.eventBus,
-        diagnosticLog: deps.diagnosticLog,
-        readLegacyCue: deps.readLegacyCue,
-        legacyPreferenceMigrations: deps.legacyPreferenceMigrations,
-      );
-    });
+final Provider<KonataBackupService> konataBackupServiceProvider = Provider<KonataBackupService>((ref) {
+  final deps = ref.watch(featureSyncDependenciesProvider);
+  final deviceStore = ref.watch(syncDeviceStoreProvider);
+  return KonataBackupService(
+    databases: deps.databases,
+    scopedPrefs: deps.scopedPrefs,
+    deviceStore: deviceStore,
+    extraSlices: deps.extraSlices,
+    appVersion: deps.appVersion,
+    nowMs: deps.nowMs,
+    eventBus: deps.eventBus,
+    diagnosticLog: deps.diagnosticLog,
+    readLegacyCue: deps.readLegacyCue,
+    legacyPreferenceMigrations: deps.legacyPreferenceMigrations,
+  );
+});
 
 /// WebDAV 多设备分片协同调度器提供者。
-final Provider<WebDavSyncCoordinator> webDavSyncCoordinatorProvider =
-    Provider<WebDavSyncCoordinator>((ref) {
-      final deps = ref.watch(featureSyncDependenciesProvider);
-      final deviceStore = ref.watch(syncDeviceStoreProvider);
-      final transport = ref.watch(webDavSyncTransportProvider);
-      return WebDavSyncCoordinator(
-        databases: deps.databases,
-        scopedPrefs: deps.scopedPrefs,
-        deviceStore: deviceStore,
-        transport: transport,
-        extraSlices: deps.extraSlices,
-        nowMs: deps.nowMs,
-        eventBus: deps.eventBus,
-        diagnosticLog: deps.diagnosticLog,
-      );
-    });
+final Provider<WebDavSyncCoordinator> webDavSyncCoordinatorProvider = Provider<WebDavSyncCoordinator>((ref) {
+  final deps = ref.watch(featureSyncDependenciesProvider);
+  final deviceStore = ref.watch(syncDeviceStoreProvider);
+  final transport = ref.watch(webDavSyncTransportProvider);
+  return WebDavSyncCoordinator(
+    databases: deps.databases,
+    scopedPrefs: deps.scopedPrefs,
+    deviceStore: deviceStore,
+    transport: transport,
+    extraSlices: deps.extraSlices,
+    nowMs: deps.nowMs,
+    eventBus: deps.eventBus,
+    diagnosticLog: deps.diagnosticLog,
+  );
+});
 
 /// 设置面板与宿主事件联动使用的备份同步控制器提供者。
-final Provider<SyncBackupController> syncBackupControllerProvider =
-    Provider<SyncBackupController>((ref) {
-      final deps = ref.watch(featureSyncDependenciesProvider);
-      final backupService = ref.watch(konataBackupServiceProvider);
-      final configRepo = ref.watch(webDavSyncConfigRepositoryProvider);
-      final coordinator = ref.watch(webDavSyncCoordinatorProvider);
-      final deviceStore = ref.watch(syncDeviceStoreProvider);
+final Provider<SyncBackupController> syncBackupControllerProvider = Provider<SyncBackupController>((ref) {
+  final deps = ref.watch(featureSyncDependenciesProvider);
+  final backupService = ref.watch(konataBackupServiceProvider);
+  final configRepo = ref.watch(webDavSyncConfigRepositoryProvider);
+  final coordinator = ref.watch(webDavSyncCoordinatorProvider);
+  final deviceStore = ref.watch(syncDeviceStoreProvider);
 
-      final controller = SyncBackupController(
-        backupService: backupService,
-        configRepository: configRepo,
-        webDavCoordinator: coordinator,
-        deviceStore: deviceStore,
-        backupFilePort: deps.backupFilePort,
-        diagnosticLog: deps.diagnosticLog,
-        readFileBytes: deps.readFileBytes,
-        nowMs: deps.nowMs,
-      );
-      unawaited(controller.initialize(triggerStartupAutoSync: true));
-      ref.onDispose(controller.dispose);
-      return controller;
-    });
+  final controller = SyncBackupController(
+    backupService: backupService,
+    configRepository: configRepo,
+    webDavCoordinator: coordinator,
+    deviceStore: deviceStore,
+    backupFilePort: deps.backupFilePort,
+    diagnosticLog: deps.diagnosticLog,
+    readFileBytes: deps.readFileBytes,
+    nowMs: deps.nowMs,
+  );
+  unawaited(controller.initialize(triggerStartupAutoSync: true));
+  ref.onDispose(controller.dispose);
+  return controller;
+});

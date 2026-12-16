@@ -26,21 +26,16 @@ abstract final class VideoCutoutSymmetry {
       final r = feature.bounds;
       if (r.isEmpty) continue;
       final nearLeft = r.left <= 2.0 && r.right < viewportSize.width * 0.25;
-      final nearRight =
-          r.right >= viewportSize.width - 2.0 &&
-          r.left > viewportSize.width * 0.75;
+      final nearRight = r.right >= viewportSize.width - 2.0 && r.left > viewportSize.width * 0.75;
       final nearTop = r.top <= 2.0 && r.bottom < viewportSize.height * 0.25;
-      final nearBottom =
-          r.bottom >= viewportSize.height - 2.0 &&
-          r.top > viewportSize.height * 0.75;
+      final nearBottom = r.bottom >= viewportSize.height - 2.0 && r.top > viewportSize.height * 0.75;
 
       if ((nearLeft || nearRight) && !(nearTop && !nearLeft && !nearRight)) {
         if (nearLeft && (!nearTop || r.right <= r.bottom)) {
           leftCut = math.max(leftCut, r.right);
           continue;
         }
-        if (nearRight &&
-            (!nearTop || (viewportSize.width - r.left) <= r.bottom)) {
+        if (nearRight && (!nearTop || (viewportSize.width - r.left) <= r.bottom)) {
           rightCut = math.max(rightCut, viewportSize.width - r.left);
           continue;
         }
@@ -69,9 +64,6 @@ abstract final class VideoCutoutSymmetry {
     final symHorizontal = math.max(leftCut, rightCut);
     final symVertical = math.max(topCut, bottomCut);
 
-    return EdgeInsets.symmetric(
-      horizontal: symHorizontal,
-      vertical: symVertical,
-    );
+    return EdgeInsets.symmetric(horizontal: symHorizontal, vertical: symVertical);
   }
 }

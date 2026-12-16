@@ -33,8 +33,7 @@ class AudioLeafDurationScrubber extends StatefulWidget {
   final bool _edge;
 
   @override
-  State<AudioLeafDurationScrubber> createState() =>
-      _AudioLeafDurationScrubberState();
+  State<AudioLeafDurationScrubber> createState() => _AudioLeafDurationScrubberState();
 }
 
 class _AudioLeafDurationScrubberState extends State<AudioLeafDurationScrubber> {
@@ -114,21 +113,11 @@ class _AudioLeafDurationScrubberState extends State<AudioLeafDurationScrubber> {
                 ),
               );
               return GestureDetector(
-                key: ValueKey(
-                  edge
-                      ? 'salt_smoke_top_progress_line'
-                      : 'audio_leaf_scrubber_track',
-                ),
+                key: ValueKey(edge ? 'salt_smoke_top_progress_line' : 'audio_leaf_scrubber_track'),
                 behavior: HitTestBehavior.opaque,
-                onTapDown: enabled
-                    ? (d) => _seek(at(d.localPosition.dx))
-                    : null,
-                onHorizontalDragStart: enabled
-                    ? (d) => _setPreview(at(d.localPosition.dx))
-                    : null,
-                onHorizontalDragUpdate: enabled
-                    ? (d) => _setPreview(at(d.localPosition.dx))
-                    : null,
+                onTapDown: enabled ? (d) => _seek(at(d.localPosition.dx)) : null,
+                onHorizontalDragStart: enabled ? (d) => _setPreview(at(d.localPosition.dx)) : null,
+                onHorizontalDragUpdate: enabled ? (d) => _setPreview(at(d.localPosition.dx)) : null,
                 onHorizontalDragEnd: (_) => _seek(_preview.value),
                 onHorizontalDragCancel: () => _setPreview(null),
                 child: Listener(
@@ -178,12 +167,7 @@ class _AudioLeafDurationScrubberState extends State<AudioLeafDurationScrubber> {
                     maxMillis: totalMs,
                     style: timeStyle,
                   ),
-                  Text(
-                    totalMs > 0
-                        ? PlaybackRecordHelper.formatClock(total.round())
-                        : '--:--',
-                    style: timeStyle,
-                  ),
+                  Text(totalMs > 0 ? PlaybackRecordHelper.formatClock(total.round()) : '--:--', style: timeStyle),
                 ],
               ),
             ),
@@ -230,29 +214,17 @@ class _ProgressPainter extends CustomPainter {
               ? 3.0
               : 3.5);
     final y = edge ? 0.0 : (size.height - height) * 0.5;
-    RRect bar(double width) => RRect.fromRectAndRadius(
-      Rect.fromLTWH(0, y, width, height),
-      const Radius.circular(999),
-    );
+    RRect bar(double width) => RRect.fromRectAndRadius(Rect.fromLTWH(0, y, width, height), const Radius.circular(999));
     final end = size.width * fraction;
     final filledBar = bar(end);
     canvas.drawRRect(bar(size.width), Paint()..color = track);
-    canvas.drawRRect(
-      filledBar,
-      BoxShadow(
-        color: fill.withValues(alpha: edge ? 0.55 : 0.42),
-        blurRadius: 8,
-      ).toPaint(),
-    );
+    canvas.drawRRect(filledBar, BoxShadow(color: fill.withValues(alpha: edge ? 0.55 : 0.42), blurRadius: 8).toPaint());
     canvas.drawRRect(filledBar, Paint()..color = fill.withValues(alpha: 0.94));
 
     if (edge && !active) return;
     final diameter = edge ? 8.0 : (active ? 12.0 : 9.0);
     final radius = edge ? 4.0 : (9.0 + 3.0 * expansion) * 0.5;
-    final left = (end - diameter * 0.5).clamp(
-      0.0,
-      math.max(0.0, size.width - diameter),
-    );
+    final left = (end - diameter * 0.5).clamp(0.0, math.max(0.0, size.width - diameter));
     final center = Offset(left + radius, y + height * 0.5);
     canvas.drawCircle(
       center,
@@ -280,12 +252,7 @@ class _ProgressPainter extends CustomPainter {
 
 // 仅在四舍五入后的可见秒数变化时更新文字。横屏时钟独立显示实际播放位置。
 class _ElapsedClock extends StatefulWidget {
-  const _ElapsedClock({
-    required this.position,
-    required this.style,
-    this.preview,
-    this.maxMillis,
-  });
+  const _ElapsedClock({required this.position, required this.style, this.preview, this.maxMillis});
 
   final ValueListenable<Duration> position;
   final TextStyle style;
@@ -306,8 +273,7 @@ class _ElapsedClockState extends State<_ElapsedClock> {
       return math.min(preview, max / 1000.0).round();
     }
     final millis = widget.position.value.inMilliseconds;
-    return ((max == null ? math.max(0, millis) : millis.clamp(0, max)) / 1000)
-        .round();
+    return ((max == null ? math.max(0, millis) : millis.clamp(0, max)) / 1000).round();
   }
 
   void _update() {
@@ -345,8 +311,7 @@ class _ElapsedClockState extends State<_ElapsedClock> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      Text(PlaybackRecordHelper.formatClock(_seconds), style: widget.style);
+  Widget build(BuildContext context) => Text(PlaybackRecordHelper.formatClock(_seconds), style: widget.style);
 }
 
 // 时长可能晚于首帧到达，用实际显示的时间格式测量两段时钟所需宽度。
@@ -376,12 +341,8 @@ class _LeafCapsuleClock extends StatelessWidget {
         valueListenable: durationListenable,
         builder: (context, duration, _) {
           final totalSec = (duration.inMilliseconds / 1000.0).round();
-          final totalLabel = totalSec > 0
-              ? PlaybackRecordHelper.formatClock(totalSec)
-              : '--:--';
-          final sample = PlaybackRecordHelper.formatClock(
-            math.max(60, totalSec),
-          );
+          final totalLabel = totalSec > 0 ? PlaybackRecordHelper.formatClock(totalSec) : '--:--';
+          final sample = PlaybackRecordHelper.formatClock(math.max(60, totalSec));
           final painter = TextPainter(
             text: TextSpan(text: '$sample / $sample', style: style),
             textDirection: Directionality.of(context),
@@ -389,10 +350,7 @@ class _LeafCapsuleClock extends StatelessWidget {
           )..layout();
           final stacked = metadataWidth - painter.width < 220;
           painter.dispose();
-          final current = _ElapsedClock(
-            position: positionListenable,
-            style: style,
-          );
+          final current = _ElapsedClock(position: positionListenable, style: style);
           if (stacked) {
             return Column(
               mainAxisSize: MainAxisSize.min,

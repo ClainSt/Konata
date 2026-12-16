@@ -28,8 +28,7 @@ final class SettingsAppearancePrefs {
   }) {
     return SettingsAppearancePrefs(
       themeMode: themeMode ?? this.themeMode,
-      ambientBackdropEnabled:
-          ambientBackdropEnabled ?? this.ambientBackdropEnabled,
+      ambientBackdropEnabled: ambientBackdropEnabled ?? this.ambientBackdropEnabled,
       windowMaterial: windowMaterial ?? this.windowMaterial,
     );
   }
@@ -44,20 +43,11 @@ final class SettingsAppearancePrefs {
   /// 从持久化 JSON 反序列化。
   static SettingsAppearancePrefs fromJson(Map<String, Object?> json) {
     final modeRaw = (json['themeMode'] ?? '').toString().trim();
-    final mode = ThemeMode.values.firstWhere(
-      (candidate) => candidate.name == modeRaw,
-      orElse: () => ThemeMode.dark,
-    );
-    final ambient = json['ambientBackdropEnabled'] is bool
-        ? json['ambientBackdropEnabled']! as bool
-        : false;
+    final mode = ThemeMode.values.firstWhere((candidate) => candidate.name == modeRaw, orElse: () => ThemeMode.dark);
+    final ambient = json['ambientBackdropEnabled'] is bool ? json['ambientBackdropEnabled']! as bool : false;
     // 桌面统一收口为透明亚克力底衬以承载液态玻璃折射，旧云母配置兼容回落至亚克力。
     const material = KonataWindowMaterial.acrylic;
-    return SettingsAppearancePrefs(
-      themeMode: mode,
-      ambientBackdropEnabled: ambient,
-      windowMaterial: material,
-    );
+    return SettingsAppearancePrefs(themeMode: mode, ambientBackdropEnabled: ambient, windowMaterial: material);
   }
 }
 
@@ -67,15 +57,14 @@ final class SettingsAppearanceRepository {
   const SettingsAppearanceRepository(this._scopedPrefs);
 
   /// 外观设置类型安全分片定义。
-  static final TypedPrefsSlice<SettingsAppearancePrefs> slice =
-      TypedPrefsSlice<SettingsAppearancePrefs>(
-        namespace: 'feature_settings.appearance',
-        schemaVersion: 1,
-        syncPolicy: SyncPolicy.portable,
-        defaultValue: const SettingsAppearancePrefs(),
-        decode: (json, _) => SettingsAppearancePrefs.fromJson(json),
-        encode: (value) => value.toJson(),
-      );
+  static final TypedPrefsSlice<SettingsAppearancePrefs> slice = TypedPrefsSlice<SettingsAppearancePrefs>(
+    namespace: 'feature_settings.appearance',
+    schemaVersion: 1,
+    syncPolicy: SyncPolicy.portable,
+    defaultValue: const SettingsAppearancePrefs(),
+    decode: (json, _) => SettingsAppearancePrefs.fromJson(json),
+    encode: (value) => value.toJson(),
+  );
 
   static const _legacyKeys = <String, String>{
     'konata_v2_theme_mode': 'themeMode',
@@ -84,15 +73,14 @@ final class SettingsAppearanceRepository {
   };
 
   /// 旧外观字段由本仓储的类型化偏好切片解释。
-  static final legacyPreferenceMigration =
-      LegacyPreferenceMigrationContribution(
-        namespace: slice.namespace,
-        schemaVersion: slice.schemaVersion,
-        syncPolicy: slice.syncPolicy,
-        section: LegacyPreferenceSection.flat,
-        keys: Set.unmodifiable(_legacyKeys.keys),
-        migrate: _migrateLegacy,
-      );
+  static final legacyPreferenceMigration = LegacyPreferenceMigrationContribution(
+    namespace: slice.namespace,
+    schemaVersion: slice.schemaVersion,
+    syncPolicy: slice.syncPolicy,
+    section: LegacyPreferenceSection.flat,
+    keys: Set.unmodifiable(_legacyKeys.keys),
+    migrate: _migrateLegacy,
+  );
 
   static Map<String, Object?>? _migrateLegacy(
     Map<String, Object?> values,
@@ -100,22 +88,16 @@ final class SettingsAppearanceRepository {
     int? previousSchemaVersion,
   ) {
     if (values.isEmpty) return null;
-    if (previousSchemaVersion != null &&
-        previousSchemaVersion != slice.schemaVersion) {
+    if (previousSchemaVersion != null && previousSchemaVersion != slice.schemaVersion) {
       throw const FormatException('新版外观偏好结构版本未知');
     }
-    final merged = <String, Object?>{
-      ...slice.encode(slice.defaultValue),
-      ...?previous,
-    };
+    final merged = <String, Object?>{...slice.encode(slice.defaultValue), ...?previous};
     for (final entry in _legacyKeys.entries) {
       if (!values.containsKey(entry.key)) continue;
       final value = values[entry.key];
       final valid = switch (entry.value) {
         'themeMode' => ThemeMode.values.any((mode) => mode.name == value),
-        'windowMaterial' => KonataWindowMaterial.values.any(
-          (mode) => mode.name == value,
-        ),
+        'windowMaterial' => KonataWindowMaterial.values.any((mode) => mode.name == value),
         _ => value is bool,
       };
       if (!valid) throw FormatException('旧外观偏好字段类型或值不合法：${entry.key}');

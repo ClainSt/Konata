@@ -43,9 +43,7 @@ Map<String, Object?>? _migrate(
 
     switch (key) {
       case 'defaultAudioEngine':
-        require(
-          PreferredPlaybackEngine.values.any((item) => item.name == value),
-        );
+        require(PreferredPlaybackEngine.values.any((item) => item.name == value));
         imported['preferredAudioEngine'] = value;
       case 'defaultVolume':
         require(value is num && value.isFinite && value >= 0 && value <= 100);
@@ -75,8 +73,7 @@ Map<String, Object?>? _migrate(
   }
   if (imported.isEmpty) return null;
   if (previousSchemaVersion != null &&
-      (previousSchemaVersion < 1 ||
-          previousSchemaVersion > audioPlaybackPrefsSlice.schemaVersion)) {
+      (previousSchemaVersion < 1 || previousSchemaVersion > audioPlaybackPrefsSlice.schemaVersion)) {
     throw const FormatException('新版音频偏好结构版本未知');
   }
   return {...?previous, ...imported};

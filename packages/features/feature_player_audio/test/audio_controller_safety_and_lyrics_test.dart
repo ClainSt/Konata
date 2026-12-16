@@ -21,35 +21,17 @@ void main() {
     db = KonataDatabaseBundle.openInMemory();
     final source = makeTestSource();
     db.library.mediaSources.upsert(
-      MediaSourceRecord(
-        id: source.id,
-        kind: source.kind,
-        label: source.label,
-        location: source.location,
-      ),
+      MediaSourceRecord(id: source.id, kind: source.kind, label: source.label, location: source.location),
     );
     db.library.works.upsert(makeTestWork());
     db.library.works.upsert(makeTestWork(id: 'other'));
-    db.library.mediaVariants.upsert(
-      makeTestCdVariant(id: 'v1', relativePath: 'CD/01. Track A.flac'),
-    );
-    db.library.mediaVariants.upsert(
-      makeTestCdVariant(id: 'v2', relativePath: 'CD/02. Track B.flac'),
-    );
-    db.library.mediaVariants.upsert(
-      makeTestCdVariant(
-        id: 'v3',
-        workId: 'other',
-        relativePath: 'CD/02. Track B.flac',
-      ),
-    );
+    db.library.mediaVariants.upsert(makeTestCdVariant(id: 'v1', relativePath: 'CD/01. Track A.flac'));
+    db.library.mediaVariants.upsert(makeTestCdVariant(id: 'v2', relativePath: 'CD/02. Track B.flac'));
+    db.library.mediaVariants.upsert(makeTestCdVariant(id: 'v3', workId: 'other', relativePath: 'CD/02. Track B.flac'));
     store = ScopedPrefsStore(db.userState);
     prefsRepo = AudioPlaybackPreferences(store: store);
     engine = UnifiedPlaybackEngine();
-    safetyCoordinator = AudiophileSafetyCoordinator(
-      engine: engine,
-      isWindowsOverride: true,
-    );
+    safetyCoordinator = AudiophileSafetyCoordinator(engine: engine, isWindowsOverride: true);
     spawnedClients = <FakeLibMpvClient>[];
   });
 
@@ -113,13 +95,7 @@ void main() {
       if (replaceAlbum) {
         await controller.playCdCollection(
           work: makeTestWork(id: 'other'),
-          variants: [
-            makeTestCdVariant(
-              id: 'v3',
-              workId: 'other',
-              relativePath: 'CD/02. Track B.flac',
-            ),
-          ],
+          variants: [makeTestCdVariant(id: 'v3', workId: 'other', relativePath: 'CD/02. Track B.flac')],
           sources: [makeTestSource()],
         );
       } else {
@@ -129,10 +105,7 @@ void main() {
       expect(previous.variantId, VariantId('v1'));
       expect(previous.positionSeconds, 18);
       expect(previous.isCompleted, isFalse);
-      expect(
-        controller.snapshot.currentItem!.variantId,
-        VariantId(replaceAlbum ? 'v3' : 'v2'),
-      );
+      expect(controller.snapshot.currentItem!.variantId, VariantId(replaceAlbum ? 'v3' : 'v2'));
     });
   }
 
@@ -171,10 +144,7 @@ void main() {
     expect(controller.snapshot.currentItem!.variantId, VariantId('v1'));
     await controller.setPlaying(false);
     expect(mpv.getPropertyFlag('pause'), isTrue);
-    expect(
-      db.userState.playbackRecords.listRecent().single.positionSeconds,
-      18,
-    );
+    expect(db.userState.playbackRecords.listRecent().single.positionSeconds, 18);
   });
 
   test('系统闪避不写入音量偏好、不解除静音，恢复采用最新用户音量', () async {
@@ -182,9 +152,7 @@ void main() {
     addTearDown(controller.dispose);
     await controller.playCdCollection(
       work: makeTestWork(),
-      variants: [
-        makeTestCdVariant(id: 'v1', relativePath: 'CD/01. Track A.flac'),
-      ],
+      variants: [makeTestCdVariant(id: 'v1', relativePath: 'CD/01. Track A.flac')],
       sources: [makeTestSource()],
     );
     final mpv = spawnedClients.single;
@@ -204,63 +172,41 @@ void main() {
   });
 
   test('独占直通默认强制开启 -12 dBFS 限幅链，仅经实证与会话二次解锁后才旁路且支持随时重锁', () async {
-    prefsRepo.update(
-      (p) => p.copyWith(
-        exclusiveAudioOutput: true,
-        audiophileSafetyLimiterEnabled: true,
-      ),
-    );
+    prefsRepo.update((p) => p.copyWith(exclusiveAudioOutput: true, audiophileSafetyLimiterEnabled: true));
     final controller = createController();
     addTearDown(controller.dispose);
 
     await controller.playCdCollection(
       work: makeTestWork(),
-      variants: [
-        makeTestCdVariant(id: 'v1', relativePath: 'CD/01. Track A.flac'),
-      ],
+      variants: [makeTestCdVariant(id: 'v1', relativePath: 'CD/01. Track A.flac')],
       sources: [makeTestSource()],
     );
 
     final mpv = spawnedClients.single;
     expect(controller.snapshot.audiophilePlan.safetyLimiterEngaged, isTrue);
-    expect(
-      mpv.currentAf,
-      contains(AudiophileSafetyPolicy.postDspSafetyLimiterFilter),
-    );
+    expect(mpv.currentAf, contains(AudiophileSafetyPolicy.postDspSafetyLimiterFilter));
 
     // 未检测前不可借解锁操作隐式通过核验或修改持久化门锁。
     final denied = await controller.confirmFullScaleUnlock();
     expect(denied.safetyLimiterEngaged, isTrue);
-    expect(
-      controller.snapshot.audiophileSafetyState.allowFullScaleBypass,
-      isFalse,
-    );
+    expect(controller.snapshot.audiophileSafetyState.allowFullScaleBypass, isFalse);
     expect(prefsRepo.read().audiophileSafetyLimiterEnabled, isTrue);
     // 执行硬件实证并用户显式确认解锁当次会话满幅直通。
     final detected = await controller.verifyAudiophileHardwareRoute();
     expect(detected.verified, isFalse);
-    safetyCoordinator.setBackendMeterVerified(
-      true,
-      deviceFingerprint: detected.deviceFingerprint,
-    );
+    safetyCoordinator.setBackendMeterVerified(true, deviceFingerprint: detected.deviceFingerprint);
     final verifyResult = await controller.verifyAudiophileHardwareRoute();
     expect(verifyResult.verified, isTrue);
     final unlockedPlan = await controller.confirmFullScaleUnlock();
     expect(unlockedPlan.safetyLimiterEngaged, isFalse);
     expect(mpv.currentAf, isEmpty);
-    expect(
-      controller.snapshot.audiophileSafetyState.allowFullScaleBypass,
-      isTrue,
-    );
+    expect(controller.snapshot.audiophileSafetyState.allowFullScaleBypass, isTrue);
     expect(prefsRepo.read().audiophileSafetyLimiterEnabled, isTrue);
 
     // 重新开启安全限幅或发生外设拔出热插拔时，应立即恢复 -12 dBFS 上限。
     await controller.setAudiophileSafetyLimiterEnabled(true);
     expect(controller.snapshot.audiophilePlan.safetyLimiterEngaged, isTrue);
-    expect(
-      mpv.currentAf,
-      contains(AudiophileSafetyPolicy.postDspSafetyLimiterFilter),
-    );
+    expect(mpv.currentAf, contains(AudiophileSafetyPolicy.postDspSafetyLimiterFilter));
 
     safetyCoordinator.handleExternalDeviceRemoved('usb_unplugged');
     await pumpEventQueue();
@@ -270,20 +216,13 @@ void main() {
   });
 
   test('存在正向回放增益 DSP 时，-12 dBFS 限幅器必须位于滤镜链最末端且透传下发参数', () async {
-    prefsRepo.update(
-      (p) => p.copyWith(
-        replayGainMode: AudioReplayGainMode.track,
-        replayGainPreampDb: 4.5,
-      ),
-    );
+    prefsRepo.update((p) => p.copyWith(replayGainMode: AudioReplayGainMode.track, replayGainPreampDb: 4.5));
     final controller = createController();
     addTearDown(controller.dispose);
 
     await controller.playCdCollection(
       work: makeTestWork(),
-      variants: [
-        makeTestCdVariant(id: 'v1', relativePath: 'CD/01. Track A.flac'),
-      ],
+      variants: [makeTestCdVariant(id: 'v1', relativePath: 'CD/01. Track A.flac')],
       sources: [makeTestSource()],
     );
 
@@ -292,9 +231,7 @@ void main() {
     expect(mpv.getPropertyDouble('replaygain-preamp'), closeTo(4.5, 0.01));
     final originalFilters = mpv.currentAf;
     expect(originalFilters, contains('volume=4.5dB'));
-    await safetyCoordinator.reapplyAll(
-      prefsRepo.read().toAudiophilePreferences(),
-    );
+    await safetyCoordinator.reapplyAll(prefsRepo.read().toAudiophilePreferences());
     expect(mpv.currentAf, originalFilters);
     safetyCoordinator.handleExternalDeviceChanged('new-output');
     expect(mpv.currentAf, originalFilters);
@@ -303,19 +240,13 @@ void main() {
     expect(mpv.getPropertyFlag('mute'), isTrue);
     expect(mpv.getPropertyFlag('pause'), isTrue);
     expect(controller.snapshot.audiophilePlan.safetyLimiterEngaged, isTrue);
-    expect(
-      mpv.currentAf,
-      endsWith(AudiophileSafetyPolicy.postDspSafetyLimiterFilter),
-    );
+    expect(mpv.currentAf, endsWith(AudiophileSafetyPolicy.postDspSafetyLimiterFilter));
   });
 
   test('接入 LyricDisplayPort 时仅在切歌/停播低频同步且暂停或隐藏时释放高频位置监听', () async {
     final spyLyrics = SpyLyricDisplayPort();
     final spyWindow = SpyHostWindowPort();
-    final controller = createController(
-      lyricPort: spyLyrics,
-      windowPort: spyWindow,
-    );
+    final controller = createController(lyricPort: spyLyrics, windowPort: spyWindow);
     addTearDown(controller.dispose);
 
     await controller.playCdCollection(
@@ -367,9 +298,7 @@ void main() {
     expect(spyLyrics.clearCount, greaterThanOrEqualTo(1));
     expect(spyWindow.exitMiniCount, 1);
 
-    final latestHistory = db.userState.playbackRecords.findLatestByWork(
-      WorkId('work_cd_1'),
-    );
+    final latestHistory = db.userState.playbackRecords.findLatestByWork(WorkId('work_cd_1'));
     expect(latestHistory, isNotNull);
     expect(latestHistory!.isAudioRecord, isTrue);
   });
@@ -413,12 +342,7 @@ void main() {
     out.add(streamInfo);
 
     final vc = BytesBuilder();
-    void u32(int v) => vc.add(<int>[
-      v & 0xFF,
-      (v >> 8) & 0xFF,
-      (v >> 16) & 0xFF,
-      (v >> 24) & 0xFF,
-    ]);
+    void u32(int v) => vc.add(<int>[v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF]);
     final vendor = utf8.encode('konata');
     u32(vendor.length);
     vc.add(vendor);
@@ -430,12 +354,7 @@ void main() {
       vc.add(b);
     }
     final vcBytes = vc.takeBytes();
-    out.add(<int>[
-      0x84,
-      (vcBytes.length >> 16) & 0xFF,
-      (vcBytes.length >> 8) & 0xFF,
-      vcBytes.length & 0xFF,
-    ]);
+    out.add(<int>[0x84, (vcBytes.length >> 16) & 0xFF, (vcBytes.length >> 8) & 0xFF, vcBytes.length & 0xFF]);
     out.add(vcBytes);
 
     final spyLyrics = SpyLyricDisplayPort();
@@ -443,12 +362,8 @@ void main() {
       'CD/01. 65535.flac': out.takeBytes(),
       'CD/02. Other.m4a': Uint8List.fromList([0, 0, 0, 8]),
     };
-    db.library.mediaVariants.upsert(
-      makeTestCdVariant(id: 'v1', relativePath: 'CD/01. 65535.flac'),
-    );
-    db.library.mediaVariants.upsert(
-      makeTestCdVariant(id: 'v2', relativePath: 'CD/02. Other.m4a'),
-    );
+    db.library.mediaVariants.upsert(makeTestCdVariant(id: 'v1', relativePath: 'CD/01. 65535.flac'));
+    db.library.mediaVariants.upsert(makeTestCdVariant(id: 'v2', relativePath: 'CD/02. Other.m4a'));
     final controller = AudioPlaybackController(
       preferences: prefsRepo,
       assets: AudioPlaybackAssets(),

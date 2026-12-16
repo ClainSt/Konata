@@ -38,10 +38,7 @@ class PipPlaybackRecoverySnapshot {
 
   /// 校验当前快照是否仍在有效复播时间窗口内。
   bool isFresh({DateTime? now}) {
-    if (workId.trim().isEmpty ||
-        episodeId.trim().isEmpty ||
-        variantId.trim().isEmpty ||
-        positionSeconds < 0) {
+    if (workId.trim().isEmpty || episodeId.trim().isEmpty || variantId.trim().isEmpty || positionSeconds < 0) {
       return false;
     }
     final currentMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
@@ -54,9 +51,7 @@ class PipPlaybackRecoverySnapshot {
     final library = databases.library;
     final work = WorkId.trusted(workId);
     final episode = EpisodeId.trusted(episodeId);
-    final variant = library.mediaVariants.findById(
-      VariantId.trusted(variantId),
-    );
+    final variant = library.mediaVariants.findById(VariantId.trusted(variantId));
     return library.works.findById(work) != null &&
         library.episodes.findById(episode)?.workId == work &&
         variant != null &&
@@ -128,8 +123,7 @@ final TypedPrefsSlice<PipPlaybackRecoverySnapshot?> _pipRecoveryPrefsSlice =
       syncPolicy: SyncPolicy.deviceLocal,
       defaultValue: null,
       encode: (value) => value?.toJson() ?? const <String, Object?>{},
-      decode: (json, _) =>
-          json.isEmpty ? null : PipPlaybackRecoverySnapshot.tryFromJson(json),
+      decode: (json, _) => json.isEmpty ? null : PipPlaybackRecoverySnapshot.tryFromJson(json),
     );
 
 /// 基于 [ScopedPrefsStore] 的设备本地画中画恢复状态持久化实现。
@@ -144,17 +138,11 @@ final class ScopedPrefsPipRecoveryStore implements PipRecoveryStore {
 
   @override
   Future<void> saveSnapshot(PipPlaybackRecoverySnapshot snapshot) async {
-    _prefsStore.write(
-      _pipRecoveryPrefsSlice,
-      snapshot,
-      updatedAtMs: snapshot.updatedAtMs,
-    );
+    _prefsStore.write(_pipRecoveryPrefsSlice, snapshot, updatedAtMs: snapshot.updatedAtMs);
   }
 
   @override
-  Future<PipPlaybackRecoverySnapshot?> readFreshSnapshot({
-    DateTime? now,
-  }) async {
+  Future<PipPlaybackRecoverySnapshot?> readFreshSnapshot({DateTime? now}) async {
     final snapshot = _prefsStore.read(_pipRecoveryPrefsSlice);
     if (snapshot == null) return null;
     if (!snapshot.isFresh(now: now)) {
@@ -180,9 +168,7 @@ final class InMemoryPipRecoveryStore implements PipRecoveryStore {
   }
 
   @override
-  Future<PipPlaybackRecoverySnapshot?> readFreshSnapshot({
-    DateTime? now,
-  }) async {
+  Future<PipPlaybackRecoverySnapshot?> readFreshSnapshot({DateTime? now}) async {
     final snapshot = _snapshot;
     if (snapshot == null) return null;
     if (!snapshot.isFresh(now: now)) {

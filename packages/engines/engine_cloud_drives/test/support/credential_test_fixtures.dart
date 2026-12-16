@@ -34,11 +34,7 @@ final class CredentialTestStorage implements SecureStoragePort {
 }
 
 /// 创建仅供测试使用的云盘凭据。
-GuangYaCredentials fixture(
-  String subject,
-  String token, {
-  String client = 'fixture-app',
-}) => GuangYaCredentials(
+GuangYaCredentials fixture(String subject, String token, {String client = 'fixture-app'}) => GuangYaCredentials(
   clientId: client,
   deviceId: '0123456789abcdef0123456789abcdef',
   refreshToken: token,

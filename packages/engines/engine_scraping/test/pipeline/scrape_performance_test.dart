@@ -3,10 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:engine_scraping/engine_scraping.dart';
-import 'package:engine_scraping/src/pipeline/scrape_performance.dart'
-    show ScrapeMeter;
-import 'package:engine_sources/engine_sources.dart'
-    show KonataHttpClient, RequestAttempts;
+import 'package:engine_scraping/src/pipeline/scrape_performance.dart' show ScrapeMeter;
+import 'package:engine_sources/engine_sources.dart' show KonataHttpClient, RequestAttempts;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
@@ -22,10 +20,7 @@ void main() {
     expect(result.workMicros, 0);
     expect(result.slowest, isEmpty);
     expect(before.phases.containsKey('逐部刮削'), isFalse);
-    expect(
-      result.phases.values.reduce((a, b) => a + b),
-      result.elapsed.inMicroseconds,
-    );
+    expect(result.phases.values.reduce((a, b) => a + b), result.elapsed.inMicroseconds);
   });
 
   test('分集小样本复用同类型完整请求，保留数量和类型范围', () async {
@@ -45,10 +40,7 @@ void main() {
       }),
     );
     final service = BangumiService(httpClient: client);
-    final results = await Future.wait([
-      service.getSubjectEpisodes(1),
-      service.getSubjectEpisodes(1, limit: 5),
-    ]);
+    final results = await Future.wait([service.getSubjectEpisodes(1), service.getSubjectEpisodes(1, limit: 5)]);
     expect(results.first, hasLength(8));
     expect(results.last, hasLength(5));
     expect(calls, 1);
@@ -57,11 +49,7 @@ void main() {
   });
 
   test('目录未变化时共享快照，新增目录不会污染旧进度', () {
-    final tracker = ScrapeProgressTracker(
-      sourceId: 'src',
-      sourceLabel: '来源',
-      selectedRoots: [],
-    );
+    final tracker = ScrapeProgressTracker(sourceId: 'src', sourceLabel: '来源', selectedRoots: []);
     tracker.recordFolderVisited('a', 1, true);
     final first = tracker.advance(processedWorks: 1);
     final next = tracker.advance(processedWorks: 2);
@@ -78,10 +66,7 @@ void main() {
     Future<({ScrapePerformance stats, int ms})> run(bool reuse) async {
       final meter = ScrapeMeter();
       final client = KonataHttpClient(
-        config: const TmdbNetworkConfig(
-          credential: 'fixture',
-          fanartApiKeyOverride: 'my_custom_key_123456',
-        ),
+        config: const TmdbNetworkConfig(credential: 'fixture', fanartApiKeyOverride: 'my_custom_key_123456'),
         httpClient: MockClient((req) async {
           await Future<void>.delayed(const Duration(milliseconds: 30));
           final path = req.url.path;
@@ -89,33 +74,19 @@ void main() {
               ? {'season_number': 1, 'name': '季度', 'episodes': <Object?>[]}
               : path.contains('/episodes')
               ? {'total': 0, 'data': <Object?>[]}
-              : {
-                  'id': 12,
-                  'name': '测试',
-                  'images': <String, Object?>{},
-                  'seasons': <Object?>[],
-                };
-          return http.Response.bytes(
-            utf8.encode(jsonEncode(data)),
-            200,
-            headers: {'content-type': 'application/json'},
-          );
+              : {'id': 12, 'name': '测试', 'images': <String, Object?>{}, 'seasons': <Object?>[]};
+          return http.Response.bytes(utf8.encode(jsonEncode(data)), 200, headers: {'content-type': 'application/json'});
         }),
       );
       addTearDown(client.close);
       final tmdb = TmdbService(httpClient: client, enableSessionCache: true);
       final bgm = BangumiService(httpClient: client);
-      final art = FanartService(
-        httpClient: client,
-        artworkCache: reuse ? FanartArtworkCache() : null,
-      );
+      final art = FanartService(httpClient: client, artworkCache: reuse ? FanartArtworkCache() : null);
       final fetcher = ScrapeCandidateFetcher(tmdb);
       final sw = Stopwatch()..start();
       await meter.run(
         () => meter.work('测试', () async {
-          final details = await fetcher.fetchDetailsByIds([
-            (id: 12, type: TmdbMediaType.tv),
-          ], includeImages: reuse);
+          final details = await fetcher.fetchDetailsByIds([(id: 12, type: TmdbMediaType.tv)], includeImages: reuse);
           final bound = await fetcher.fetchBindingMetadata(
             folder: const GroupedWorkFolder(
               folderRelativePath: '作品',
@@ -129,8 +100,7 @@ void main() {
             matchedSeason: 1,
           );
           expect(bound.detail.imagesLoaded, isTrue);
-          Future<FanartArtworkResult> images() =>
-              art.fetchArtworkBundle(mediaType: TmdbMediaType.tv, tvdbId: 12);
+          Future<FanartArtworkResult> images() => art.fetchArtworkBundle(mediaType: TmdbMediaType.tv, tvdbId: 12);
           if (reuse) {
             await (images(), bgm.getSubjectEpisodes(12)).wait;
           } else {
@@ -150,20 +120,13 @@ void main() {
     expect(before.stats.requests['tmdb · 详情']?.count, 1);
     expect(before.stats.requests['fanart · 艺术图']?.count, 2);
     expect(after.stats.requests.containsKey('tmdb · 详情'), isFalse);
-    for (final key in [
-      'tmdb · 详情含图集',
-      'tmdb · 分集',
-      'bangumi · 分集',
-      'fanart · 艺术图',
-    ]) {
+    for (final key in ['tmdb · 详情含图集', 'tmdb · 分集', 'bangumi · 分集', 'fanart · 艺术图']) {
       expect(after.stats.requests[key]?.count, 1, reason: key);
     }
     expect(after.stats.pending, isEmpty);
     expect(after.stats.hits, 1);
     expect(after.stats.slowest.single.title, '测试');
-    stdout.writeln(
-      '固定请求延迟 30 毫秒，组合流程 ${before.ms} → ${after.ms} 毫秒，优化后 ${after.stats.requests}',
-    );
+    stdout.writeln('固定请求延迟 30 毫秒，组合流程 ${before.ms} → ${after.ms} 毫秒，优化后 ${after.stats.requests}');
   });
 
   test('并发任务隔离，在途快照、超时重试及最慢十部独立统计', () async {

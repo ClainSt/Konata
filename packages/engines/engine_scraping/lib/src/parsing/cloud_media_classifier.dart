@@ -10,30 +10,15 @@ class CloudMediaClassifier {
     caseSensitive: false,
   );
 
-  static final RegExp _opDir = RegExp(
-    r'^(?:ncop|op|openings?)$',
-    caseSensitive: false,
-  );
-  static final RegExp _edDir = RegExp(
-    r'^(?:nced|ed|endings?)$',
-    caseSensitive: false,
-  );
+  static final RegExp _opDir = RegExp(r'^(?:ncop|op|openings?)$', caseSensitive: false);
+  static final RegExp _edDir = RegExp(r'^(?:nced|ed|endings?)$', caseSensitive: false);
   static final RegExp _pvDir = RegExp(
     r'^(?:pv|pvs|cm|cms|pv\s*&\s*cm|trailer|trailers|digest|promotional?|tvスポット|プロモーション映像|预告)$',
     caseSensitive: false,
   );
-  static final RegExp _menuDir = RegExp(
-    r'^(?:menu|menus)$',
-    caseSensitive: false,
-  );
-  static final RegExp _ovaDir = RegExp(
-    r'^(?:ova|ovas|oad|oads)$',
-    caseSensitive: false,
-  );
-  static final RegExp _mvDir = RegExp(
-    r'^(?:mv|mvs|music\s*video|ミ[コュ]ージック[・\s]*クリップ)$',
-    caseSensitive: false,
-  );
+  static final RegExp _menuDir = RegExp(r'^(?:menu|menus)$', caseSensitive: false);
+  static final RegExp _ovaDir = RegExp(r'^(?:ova|ovas|oad|oads)$', caseSensitive: false);
+  static final RegExp _mvDir = RegExp(r'^(?:mv|mvs|music\s*video|ミ[コュ]ージック[・\s]*クリップ)$', caseSensitive: false);
 
   static final RegExp _ncopTag = RegExp(
     r'(?:^|[\s._\-\[\(【#])(?:nc[\s._-]*op\d*(?:(?!v\d)[a-z])?(?:v\d+)?|clean[\s._-]*(?:op|opening)\d*(?:(?!v\d)[a-z])?|creditless[\s._-]*(?:a+vant|op|opening)\d*(?:(?!v\d)[a-z])?|non[\s._-]*(?:credit|telop)[^\]\)]*?(?:a+vant|op|opening)\d*(?:(?!v\d)[a-z])?|ノンクレ(?:ジット)?[\s._-]*(?:op|opening)?\d*(?:(?!v\d)[a-z])?(?:v\d+)?|ノンテロップ\s*(?:op|opening)?\d*(?:(?!v\d)[a-z])?|op\s*\d+(?:(?!v\d|ver\b)[a-z])?(?:ver|v\d+)?|op\s*-\s*\d+)(?=$|[\s._\-\]\)】「&])|[\[\(【]\s*(?:ep_?\d+\s+)?op\d*(?:(?!v\d)[a-z])?\s*[\]\)】]|(?:^|\s-\s*|\s版?\s*)オープニング\s*\d*\s*$|(?:^|\s-\s*)op\d*\s*$',
@@ -90,10 +75,7 @@ class CloudMediaClassifier {
   );
 
   /// 判定 `[12(OVA01)]` 类复合括注中的 OVA 编号。
-  static final RegExp _bundledOvaPattern = RegExp(
-    r'\[\s*\d+\s*\(\s*ova\s*0*(\d+)\s*\)\s*\]',
-    caseSensitive: false,
-  );
+  static final RegExp _bundledOvaPattern = RegExp(r'\[\s*\d+\s*\(\s*ova\s*0*(\d+)\s*\)\s*\]', caseSensitive: false);
 
   /// 提取独立特典编号（如 `[OVA01]`、`SP02`、`MenuEX1`、`NCOP2` 等）中的序号。
   static final RegExp _explicitExtraNumberPattern = RegExp(
@@ -101,10 +83,7 @@ class CloudMediaClassifier {
     caseSensitive: false,
   );
 
-  static final RegExp _sampleSuffix = RegExp(
-    r'(?:-sample$|^sample$|[\[\(【]\s*sample\s*[\]\)】])',
-    caseSensitive: false,
-  );
+  static final RegExp _sampleSuffix = RegExp(r'(?:-sample$|^sample$|[\[\(【]\s*sample\s*[\]\)】])', caseSensitive: false);
   static final RegExp _fractionalTag = RegExp(
     r'(?:^|[\s._\-\[\(【E])\d{1,3}\.5(?:v\d+)?(?=$|[\s_\]\)】\(]|\.(?!\d)|-(?![a-zA-Z]))',
     caseSensitive: false,
@@ -142,8 +121,7 @@ class CloudMediaClassifier {
   }
 
   /// 单趟同时返回特典细分类型、强特典判定与已去噪主干（避免热路径重复调用 [detectExtraKind] 与 [isStrongSupplementary]）。
-  static ({ExtraKind? kind, bool isStrong, String cleanedBase})
-  classifyExtraWithStrength({
+  static ({ExtraKind? kind, bool isStrong, String cleanedBase}) classifyExtraWithStrength({
     required String fileName,
     String? relativePath,
     bool hasFractionalEpisode = false,
@@ -152,10 +130,7 @@ class CloudMediaClassifier {
     final cleaned = stripTechnicalNoise(baseName);
 
     // 1. 优先识别文件名中的显式类型关键词（严格遵循决策点 1：花絮/Making/访谈等优先于 MV 与父目录）。
-    final explicitDecision =
-        SupplementarySubclassifier.detectExplicitExtraKindFromFileName(
-          fileName,
-        );
+    final explicitDecision = SupplementarySubclassifier.detectExplicitExtraKindFromFileName(fileName);
     if (explicitDecision != null) {
       return (
         kind: explicitDecision,
@@ -184,8 +159,7 @@ class CloudMediaClassifier {
     if (_sampleSuffix.hasMatch(cleaned) || _pvTag.hasMatch(cleaned)) {
       return (kind: ExtraKind.pv, isStrong: true, cleanedBase: cleaned);
     }
-    if (_bundledOvaPattern.hasMatch(baseName) ||
-        _ovaStrongTag.hasMatch(cleaned)) {
+    if (_bundledOvaPattern.hasMatch(baseName) || _ovaStrongTag.hasMatch(cleaned)) {
       return (kind: ExtraKind.ova, isStrong: true, cleanedBase: cleaned);
     }
 
@@ -209,12 +183,10 @@ class CloudMediaClassifier {
           isSupplementaryDirectory(relativePath) ||
           (!(isWeakContext && _explicitEpMarker.hasMatch(baseName)) &&
               (isStrongSp ||
-                  (_standaloneOrSpTitleTag.hasMatch(cleaned) &&
-                      !_hasFolderStandaloneSpecialTitle(relativePath))));
+                  (_standaloneOrSpTitleTag.hasMatch(cleaned) && !_hasFolderStandaloneSpecialTitle(relativePath))));
       return (kind: ExtraKind.sp, isStrong: isStrong, cleanedBase: cleaned);
     }
-    if (_standaloneOrSpTitleTag.hasMatch(cleaned) &&
-        !_hasFolderStandaloneSpecialTitle(relativePath)) {
+    if (_standaloneOrSpTitleTag.hasMatch(cleaned) && !_hasFolderStandaloneSpecialTitle(relativePath)) {
       return (kind: ExtraKind.sp, isStrong: true, cleanedBase: cleaned);
     }
 
@@ -242,8 +214,7 @@ class CloudMediaClassifier {
     String? relativePath,
     bool hasFractionalEpisode = false,
   }) {
-    if (_detectSpecificExtraFromDirectory(relativePath) != null ||
-        isSupplementaryDirectory(relativePath)) {
+    if (_detectSpecificExtraFromDirectory(relativePath) != null || isSupplementaryDirectory(relativePath)) {
       return true;
     }
     if (_ncopTag.hasMatch(cleaned) ||
@@ -260,13 +231,11 @@ class CloudMediaClassifier {
       return true;
     }
     // 对已含正片 `第08话` / `S01E08` 的仅带弱 `Recap`/`Special`/`総集編` 的集数视为弱特典，交由保护器判断。
-    if (_weakContextExtraTag.hasMatch(cleaned) &&
-        _explicitEpMarker.hasMatch(baseName)) {
+    if (_weakContextExtraTag.hasMatch(cleaned) && _explicitEpMarker.hasMatch(baseName)) {
       return false;
     }
     return _strongSpTag.hasMatch(cleaned) ||
-        (_standaloneOrSpTitleTag.hasMatch(cleaned) &&
-            !_hasFolderStandaloneSpecialTitle(relativePath));
+        (_standaloneOrSpTitleTag.hasMatch(cleaned) && !_hasFolderStandaloneSpecialTitle(relativePath));
   }
 
   /// 是否属于**强特典**（目录即特典或带 NCOP/NCED/Menu/MV/PV/OVA/小数半集/日版特典关键词）。
@@ -277,8 +246,7 @@ class CloudMediaClassifier {
     String? relativePath,
     bool hasFractionalEpisode = false,
   }) {
-    if (_detectSpecificExtraFromDirectory(relativePath) != null ||
-        isSupplementaryDirectory(relativePath)) {
+    if (_detectSpecificExtraFromDirectory(relativePath) != null || isSupplementaryDirectory(relativePath)) {
       return true;
     }
     final baseName = _stripExt(fileName);
@@ -293,11 +261,7 @@ class CloudMediaClassifier {
 
   static bool _hasFolderStandaloneSpecialTitle(String? relativePath) {
     if (relativePath == null || relativePath.trim().isEmpty) return false;
-    final segs = relativePath
-        .replaceAll('\\', '/')
-        .split('/')
-        .where((s) => s.trim().isNotEmpty)
-        .toList();
+    final segs = relativePath.replaceAll('\\', '/').split('/').where((s) => s.trim().isNotEmpty).toList();
     if (segs.length <= 1) return false;
     // 仅检测所在父级或紧邻两层作品目录，避免外层“系列/合集”总目录名污染下属普通集。
     final minIdx = segs.length >= 3 ? segs.length - 3 : 0;
@@ -325,8 +289,7 @@ class CloudMediaClassifier {
   static int? extractExplicitExtraNumber(String baseName) =>
       extractExplicitExtraNumberFromClean(stripTechnicalNoise(baseName));
 
-  static bool hasExplicitEpisodeMarker(String baseName) =>
-      _explicitEpMarker.hasMatch(baseName);
+  static bool hasExplicitEpisodeMarker(String baseName) => _explicitEpMarker.hasMatch(baseName);
 
   static ExtraKind? _detectSpecificExtraFromDirectory(String? relativePath) {
     if (relativePath == null || relativePath.trim().isEmpty) return null;

@@ -5,11 +5,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart'
-    show
-        TargetPlatform,
-        debugDefaultTargetPlatformOverride,
-        debugPrintSynchronously,
-        kDebugMode;
+    show TargetPlatform, debugDefaultTargetPlatformOverride, debugPrintSynchronously, kDebugMode;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,15 +15,8 @@ import 'package:konata_design_system/konata_design_system.dart';
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
-  testWidgets(
-    'Windows 顶栏实际背层折射、拖拽控制交互与回退',
-    skip: !Platform.isWindows,
-    (tester) async {
-    final result = <String, Object?>{
-      'passed': false,
-      'windowsHost': Platform.isWindows,
-      'cases': <Object>[],
-    };
+  testWidgets('Windows 顶栏实际背层折射、拖拽控制交互与回退', skip: !Platform.isWindows, (tester) async {
+    final result = <String, Object?>{'passed': false, 'windowsHost': Platform.isWindows, 'cases': <Object>[]};
     final boundaryKey = GlobalKey();
     final headerKey = GlobalKey();
     var selected = 0;
@@ -54,9 +43,8 @@ void main() {
       final shader = program.fragmentShader();
       final shaderType = ui.ImageFilter.shader(shader).runtimeType;
       shader.dispose();
-      bool hasShader() => tester.layers.whereType<BackdropFilterLayer>().any(
-        (layer) => layer.filter?.runtimeType == shaderType,
-      );
+      bool hasShader() =>
+          tester.layers.whereType<BackdropFilterLayer>().any((layer) => layer.filter?.runtimeType == shaderType);
 
       await tester.pumpWidget(
         StatefulBuilder(
@@ -65,15 +53,9 @@ void main() {
             return RepaintBoundary(
               key: boundaryKey,
               child: MaterialApp(
-                theme: dark
-                    ? KonataTheme.darkTheme()
-                    : KonataTheme.lightTheme(),
+                theme: dark ? KonataTheme.darkTheme() : KonataTheme.lightTheme(),
                 home: MediaQuery(
-                  data: MediaQueryData(
-                    size: const Size(1280, 720),
-                    devicePixelRatio: 1.0,
-                    highContrast: highContrast,
-                  ),
+                  data: MediaQueryData(size: const Size(1280, 720), devicePixelRatio: 1.0, highContrast: highContrast),
                   child: KonataAdaptiveShell(
                     navItems: KonataNavItem.defaults,
                     selectedIndex: selected,
@@ -92,21 +74,13 @@ void main() {
                       key: const ValueKey('win_controls_btn'),
                       behavior: HitTestBehavior.opaque,
                       onTap: () => controlHits++,
-                      child: const SizedBox(
-                        width: 32,
-                        height: 32,
-                        child: Icon(Icons.close_rounded, size: 16),
-                      ),
+                      child: const SizedBox(width: 32, height: 32, child: Icon(Icons.close_rounded, size: 16)),
                     ),
                     pages: <Widget>[
                       Stack(
                         fit: StackFit.expand,
                         children: <Widget>[
-                          const Positioned.fill(
-                            child: CustomPaint(
-                              painter: _StripePainter(Offset.zero),
-                            ),
-                          ),
+                          const Positioned.fill(child: CustomPaint(painter: _StripePainter(Offset.zero))),
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: <Widget>[
@@ -136,11 +110,7 @@ void main() {
           if (hasShader() == expectShader) break;
         }
         await tester.pumpAndSettle();
-        expect(
-          hasShader(),
-          expectShader,
-          reason: 'Windows 顶栏着色器状态与预期不符 ($expectShader)',
-        );
+        expect(hasShader(), expectShader, reason: 'Windows 顶栏着色器状态与预期不符 ($expectShader)');
       }
 
       for (final isDark in [true, false]) {
@@ -155,25 +125,10 @@ void main() {
         // 验证桌面顶栏已移除独立外框胶囊、与窗口标题栏融为一体，且页面标题正确位于顶栏下方。
         final topBarFinder = find.byType(KonataTopNavBar);
         expect(topBarFinder, findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('top_nav_glass_capsule')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const ValueKey('top_nav_utility_glass_capsule')),
-          findsNothing,
-        );
-        expect(
-          find.descendant(
-            of: topBarFinder,
-            matching: find.byType(KonataGlassCapsule),
-          ),
-          findsNothing,
-        );
-        final navRow = find.descendant(
-          of: topBarFinder,
-          matching: find.byKey(const ValueKey('desktop_nav_library')),
-        );
+        expect(find.byKey(const ValueKey('top_nav_glass_capsule')), findsNothing);
+        expect(find.byKey(const ValueKey('top_nav_utility_glass_capsule')), findsNothing);
+        expect(find.descendant(of: topBarFinder, matching: find.byType(KonataGlassCapsule)), findsNothing);
+        final navRow = find.descendant(of: topBarFinder, matching: find.byKey(const ValueKey('desktop_nav_library')));
         final settingsItem = find.descendant(
           of: topBarFinder,
           matching: find.byKey(const ValueKey('desktop_nav_settings')),
@@ -183,24 +138,15 @@ void main() {
         expect(settingsItem, findsOneWidget);
         expect(themeBtn, findsOneWidget);
 
-        final navRect = tester
-            .getRect(navRow)
-            .expandToInclude(tester.getRect(settingsItem));
+        final navRect = tester.getRect(navRow).expandToInclude(tester.getRect(settingsItem));
         final utilRect = tester.getRect(themeBtn);
         final headerRect = tester.getRect(find.byKey(headerKey));
         expect(headerRect.top, greaterThanOrEqualTo(0));
         final titleRect = tester.getRect(find.text('全部作品'));
-        expect(
-          titleRect.top,
-          greaterThanOrEqualTo(KonataTheme.topNavHeight),
-          reason: '桌面顶栏不得遮挡页面标题',
-        );
+        expect(titleRect.top, greaterThanOrEqualTo(KonataTheme.topNavHeight), reason: '桌面顶栏不得遮挡页面标题');
 
         // 空白区拖拽、三键按钮、搜索、主题、切页交互均保持可点。
-        final emptyDragPoint = Offset(
-          (navRect.right + utilRect.left) * 0.5,
-          navRect.center.dy,
-        );
+        final emptyDragPoint = Offset((navRect.right + utilRect.left) * 0.5, navRect.center.dy);
         final beforeDrag = dragHits;
         await tester.tapAt(emptyDragPoint);
         await tester.pump();
@@ -218,10 +164,7 @@ void main() {
 
         await tester.tap(find.byTooltip('搜索媒体库'));
         await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('top_nav_search_text_field')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('top_nav_search_text_field')), findsOneWidget);
         await tester.tap(find.byTooltip('清空并收起'));
         await tester.pumpAndSettle();
 
@@ -239,23 +182,14 @@ void main() {
       // 独立高刷动画帧时间探测（不掺杂截图像素回读耗时）：切换页签 + 展开/收起搜索 + 悬停导航指标扫掠。
       timings.clear();
       final rssBefore = ProcessInfo.currentRss;
-      final testGesture = await tester.createGesture(
-        kind: ui.PointerDeviceKind.mouse,
-      );
+      final testGesture = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
       final sweepRect = tester
           .getRect(find.byKey(const ValueKey('desktop_nav_library')))
-          .expandToInclude(
-            tester.getRect(find.byKey(const ValueKey('desktop_nav_settings'))),
-          );
+          .expandToInclude(tester.getRect(find.byKey(const ValueKey('desktop_nav_settings'))));
       await testGesture.addPointer(location: sweepRect.centerLeft);
       await tester.pump();
       for (var step = 0; step < 6; step++) {
-        await testGesture.moveTo(
-          Offset(
-            sweepRect.left + sweepRect.width * (0.15 + step * 0.14),
-            sweepRect.center.dy,
-          ),
-        );
+        await testGesture.moveTo(Offset(sweepRect.left + sweepRect.width * (0.15 + step * 0.14), sweepRect.center.dy));
         await tester.pump(const Duration(milliseconds: 8));
       }
       await testGesture.removePointer();
@@ -276,18 +210,13 @@ void main() {
         MaterialApp(
           theme: KonataTheme.darkTheme(),
           home: MediaQuery(
-            data: const MediaQueryData(
-              size: Size(900, 620),
-              devicePixelRatio: 1.0,
-            ),
+            data: const MediaQueryData(size: Size(900, 620), devicePixelRatio: 1.0),
             child: KonataNavigationRefractionScope(
               enabled: true,
               child: Stack(
                 fit: StackFit.expand,
                 children: <Widget>[
-                  const Positioned.fill(
-                    child: CustomPaint(painter: _StripePainter(Offset.zero)),
-                  ),
+                  const Positioned.fill(child: CustomPaint(painter: _StripePainter(Offset.zero))),
                   Center(
                     child: LayoutBuilder(
                       builder: (context, constraints) => Column(
@@ -296,10 +225,7 @@ void main() {
                           const KonataGlassCapsule(
                             key: ValueKey('probe_detail_capsule'),
                             radius: 24,
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 18,
-                              vertical: 10,
-                            ),
+                            padding: EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                             child: Text('正片 12'),
                           ),
                           const SizedBox(height: 16),
@@ -325,11 +251,7 @@ void main() {
           .whereType<BackdropFilterLayer>()
           .where((l) => l.filter?.runtimeType == shaderType)
           .length;
-      expect(
-        shaderCount,
-        2,
-        reason: 'LayoutBuilder 下详情胶囊与 KonataGlassPanel 均应接入统一圆角 SDF 折射',
-      );
+      expect(shaderCount, 2, reason: 'LayoutBuilder 下详情胶囊与 KonataGlassPanel 均应接入统一圆角 SDF 折射');
       result['unifiedGlassSurfaces'] = shaderCount;
       result['passed'] = true;
     } catch (e) {
@@ -376,9 +298,8 @@ void main() {
       final shader = program.fragmentShader();
       final shaderType = ui.ImageFilter.shader(shader).runtimeType;
       shader.dispose();
-      bool hasShader() => tester.layers.whereType<BackdropFilterLayer>().any(
-        (layer) => layer.filter?.runtimeType == shaderType,
-      );
+      bool hasShader() =>
+          tester.layers.whereType<BackdropFilterLayer>().any((layer) => layer.filter?.runtimeType == shaderType);
       await tester.pumpWidget(
         StatefulBuilder(
           builder: (context, setState) {
@@ -390,26 +311,18 @@ void main() {
                 child: SizedBox.fromSize(
                   size: size,
                   child: MediaQuery(
-                    data: MediaQueryData(
-                      size: size,
-                      devicePixelRatio: dpr,
-                      highContrast: highContrast,
-                    ),
+                    data: MediaQueryData(size: size, devicePixelRatio: dpr, highContrast: highContrast),
                     child: BackdropGroup(
                       child: KonataAdaptiveShell(
                         navItems: KonataNavItem.defaults,
                         pages: [
-                          KeyedSubtree(
-                            key: key,
-                            child: const SizedBox.expand(),
-                          ),
+                          KeyedSubtree(key: key, child: const SizedBox.expand()),
                           const SizedBox.expand(),
                           const SizedBox.expand(),
                           const SizedBox.expand(),
                         ],
                         selectedIndex: selected,
-                        onSelectedIndexChanged: (i) =>
-                            setState(() => selected = i),
+                        onSelectedIndexChanged: (i) => setState(() => selected = i),
                         onToggleTheme: () {},
                         navigationRefractionEnabled: true,
                       ),
@@ -450,11 +363,7 @@ void main() {
           final rect = tester.getRect(nav);
           expect(tester.widget<CapsuleNavigation>(nav).vertical, isTrue);
           final page = tester.getRect(find.byKey(key));
-          expect(
-            rect.right,
-            lessThanOrEqualTo(page.left),
-            reason: '平板工作区必须继续避让胶囊',
-          );
+          expect(rect.right, lessThanOrEqualTo(page.left), reason: '平板工作区必须继续避让胶囊');
           final before = tester.state(nav);
           final pageElement = key.currentContext;
           update(() => highContrast = true);
@@ -511,8 +420,7 @@ void main() {
       'nativeAndroidVerified': Platform.isAndroid,
       'hardwareVerified': Platform.isAndroid,
       'windowsHost': Platform.isWindows,
-      'productionDefaultEnabled':
-          KonataNavigationRefractionScope.prototypeEnabled,
+      'productionDefaultEnabled': KonataNavigationRefractionScope.prototypeEnabled,
       'passed': false,
       'cases': <Object>[],
     };
@@ -541,9 +449,8 @@ void main() {
       final probeShader = program.fragmentShader();
       final shaderType = ui.ImageFilter.shader(probeShader).runtimeType;
       probeShader.dispose();
-      bool hasShader() => tester.layers.whereType<BackdropFilterLayer>().any(
-        (layer) => layer.filter?.runtimeType == shaderType,
-      );
+      bool hasShader() =>
+          tester.layers.whereType<BackdropFilterLayer>().any((layer) => layer.filter?.runtimeType == shaderType);
       await tester.pumpWidget(
         StatefulBuilder(
           builder: (context, setState) {
@@ -557,25 +464,17 @@ void main() {
                   child: SizedBox.fromSize(
                     size: size,
                     child: MediaQuery(
-                      data: MediaQueryData(
-                        size: size,
-                        devicePixelRatio: dpr,
-                        highContrast: highContrast,
-                      ),
+                      data: MediaQueryData(size: size, devicePixelRatio: dpr, highContrast: highContrast),
                       child: BackdropGroup(
                         child: KonataAdaptiveShell(
                           key: shellKey,
                           navItems: KonataNavItem.defaults,
                           pages: List<Widget>.generate(
                             4,
-                            (_) => CustomPaint(
-                              painter: _StripePainter(phase),
-                              child: const SizedBox.expand(),
-                            ),
+                            (_) => CustomPaint(painter: _StripePainter(phase), child: const SizedBox.expand()),
                           ),
                           selectedIndex: selected,
-                          onSelectedIndexChanged: (index) =>
-                              setState(() => selected = index),
+                          onSelectedIndexChanged: (index) => setState(() => selected = index),
                           onToggleTheme: () {},
                           navigationRefractionEnabled: enabled,
                           navigationHidden: hidden,
@@ -618,14 +517,10 @@ void main() {
         if (kDebugMode && mode != 'on') {
           expect(hasShader(), isFalse, reason: '关闭或高对比必须回退');
         }
-        final boundary =
-            captureKey.currentContext!.findRenderObject()!
-                as RenderRepaintBoundary;
+        final boundary = captureKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
         final image = await boundary.toImage(pixelRatio: dpr);
         try {
-          final data = await image.toByteData(
-            format: ui.ImageByteFormat.rawRgba,
-          );
+          final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
           expect(data, isNotNull);
           return _Pixels(data!, image.width, image.height, dpr);
         } finally {
@@ -684,11 +579,7 @@ void main() {
           for (final probe in probes) {
             final b = _fit(probe, plain, blur), r = _fit(probe, plain, on);
             expect(r.offVariance, greaterThan(150), reason: probe.name);
-            expect(
-              r.shift * probe.sign,
-              inInclusiveRange(.5, 3.05),
-              reason: probe.name,
-            );
+            expect(r.shift * probe.sign, inInclusiveRange(.5, 3.05), reason: probe.name);
             expect(r.improvement, greaterThan(.16), reason: probe.name);
             expect(r.loss, lessThan(.48), reason: probe.name);
             expect(r.loss + .08, lessThan(b.loss), reason: probe.name);
@@ -715,9 +606,8 @@ void main() {
       report['error'] = e.toString();
       rethrow;
     } finally {
-      final merged = Map<String, dynamic>.from(
-        binding.reportData ?? const <String, dynamic>{},
-      )..['navigationShell'] = report;
+      final merged = Map<String, dynamic>.from(binding.reportData ?? const <String, dynamic>{})
+        ..['navigationShell'] = report;
       binding.reportData = merged;
       debugPrintSynchronously('NAVIGATION_SHELL=${jsonEncode(report)}');
       await tester.pumpWidget(const SizedBox.shrink());
@@ -777,10 +667,7 @@ void main() {
             return MaterialApp(
               theme: dark ? KonataTheme.darkTheme() : KonataTheme.lightTheme(),
               home: DefaultTextStyle(
-                style: const TextStyle(
-                  fontSize: 14,
-                  decoration: TextDecoration.none,
-                ),
+                style: const TextStyle(fontSize: 14, decoration: TextDecoration.none),
                 child: Align(
                   alignment: Alignment.topLeft,
                   child: RepaintBoundary(
@@ -788,20 +675,13 @@ void main() {
                     child: SizedBox.fromSize(
                       size: stageSize,
                       child: MediaQuery(
-                        data: MediaQueryData(
-                          size: stageSize,
-                          devicePixelRatio: dpr,
-                        ),
+                        data: MediaQueryData(size: stageSize, devicePixelRatio: dpr),
                         child: KonataNavigationRefractionScope(
                           enabled: enabled,
                           child: Stack(
                             fit: StackFit.expand,
                             children: <Widget>[
-                              Positioned.fill(
-                                child: CustomPaint(
-                                  painter: _StripePainter(phase),
-                                ),
-                              ),
+                              Positioned.fill(child: CustomPaint(painter: _StripePainter(phase))),
                               if (!hidden) ...<Widget>[
                                 Positioned(
                                   left: 16,
@@ -813,8 +693,7 @@ void main() {
                                     navigationRefraction: enabled,
                                     items: KonataNavItem.defaults,
                                     selectedIndex: selected,
-                                    onSelected: (index) =>
-                                        setState(() => selected = index),
+                                    onSelected: (index) => setState(() => selected = index),
                                   ),
                                 ),
                                 const Positioned(
@@ -823,10 +702,7 @@ void main() {
                                   child: KonataGlassCapsule(
                                     key: detailCapsuleKey,
                                     radius: 24,
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: 24,
-                                      vertical: 14,
-                                    ),
+                                    padding: EdgeInsets.symmetric(horizontal: 24, vertical: 14),
                                     child: Text('正片 12'),
                                   ),
                                 ),
@@ -837,13 +713,10 @@ void main() {
                                     builder: (context) => KonataGlassPanel(
                                       key: glassPanelKey,
                                       corners: BorderRadius.circular(18),
-                                      surfaceColor:
-                                          context.palette.glassOverlay,
+                                      surfaceColor: context.palette.glassOverlay,
                                       width: 240,
                                       height: 84,
-                                      child: const Center(
-                                        child: Text('统一液态玻璃面板'),
-                                      ),
+                                      child: const Center(child: Text('统一液态玻璃面板')),
                                     ),
                                   ),
                                 ),
@@ -889,14 +762,10 @@ void main() {
         if (kDebugMode && mode != 'on') {
           expect(hasShaderCount(0), isTrue, reason: '关闭折射时不能残留着色器');
         }
-        final boundary =
-            captureKey.currentContext!.findRenderObject()!
-                as RenderRepaintBoundary;
+        final boundary = captureKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
         final image = await boundary.toImage(pixelRatio: dpr);
         try {
-          final data = await image.toByteData(
-            format: ui.ImageByteFormat.rawRgba,
-          );
+          final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
           expect(data, isNotNull);
           return _Pixels(data!, image.width, image.height, dpr);
         } finally {
@@ -913,7 +782,9 @@ void main() {
       ];
 
       final pendingChecks =
-          <({String reason, double offVariance, double signedShift, double improvement, double loss, double blurLoss})>[];
+          <
+            ({String reason, double offVariance, double signedShift, double improvement, double loss, double blurLoss})
+          >[];
       for (final isDark in [true, false]) {
         update(() => dark = isDark);
         await settle(optical: true);
@@ -946,12 +817,7 @@ void main() {
           (report['surfaces'] as List<Object>).add(surfaceRow);
           for (final probe in probes) {
             final b = _fit(probe, plain, blur), r = _fit(probe, plain, on);
-            probeRows.add({
-              'name': probe.name,
-              'sign': probe.sign,
-              'blur': b.toJson(),
-              'refraction': r.toJson(),
-            });
+            probeRows.add({'name': probe.name, 'sign': probe.sign, 'blur': b.toJson(), 'refraction': r.toJson()});
             pendingChecks.add((
               reason: '${target.$1}(dark=$isDark):${probe.name}',
               offVariance: r.offVariance,
@@ -1024,11 +890,7 @@ void main() {
       );
       for (final check in pendingChecks) {
         expect(check.offVariance, greaterThan(150), reason: check.reason);
-        expect(
-          check.signedShift,
-          inInclusiveRange(.5, 3.05),
-          reason: check.reason,
-        );
+        expect(check.signedShift, inInclusiveRange(.5, 3.05), reason: check.reason);
         expect(check.improvement, greaterThan(.16), reason: check.reason);
         expect(check.loss, lessThan(.48), reason: check.reason);
         expect(check.loss + .08, lessThan(check.blurLoss), reason: check.reason);
@@ -1039,9 +901,8 @@ void main() {
       report['error'] = e.toString();
       rethrow;
     } finally {
-      final merged = Map<String, dynamic>.from(
-        binding.reportData ?? const <String, dynamic>{},
-      )..['tabletOpticsHardware'] = report;
+      final merged = Map<String, dynamic>.from(binding.reportData ?? const <String, dynamic>{})
+        ..['tabletOpticsHardware'] = report;
       binding.reportData = merged;
       debugPrintSynchronously('TABLET_OPTICS_HARDWARE=${jsonEncode(report)}');
       await tester.pumpWidget(const SizedBox.shrink());
@@ -1058,16 +919,11 @@ void main() {
     final probeShader = program.fragmentShader();
     final shaderType = ui.ImageFilter.shader(probeShader).runtimeType;
     probeShader.dispose();
-    int shaderCount() => tester.layers
-        .whereType<BackdropFilterLayer>()
-        .where((layer) => layer.filter?.runtimeType == shaderType)
-        .length;
+    int shaderCount() =>
+        tester.layers.whereType<BackdropFilterLayer>().where((layer) => layer.filter?.runtimeType == shaderType).length;
 
-    final domainFinder = find.byWidgetPredicate(
-      (w) => w.runtimeType.toString() == '_NavigationOpticsDomain',
-    );
-    RenderClipRect findDomainBox() =>
-        tester.renderObject<RenderClipRect>(domainFinder);
+    final domainFinder = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_NavigationOpticsDomain');
+    RenderClipRect findDomainBox() => tester.renderObject<RenderClipRect>(domainFinder);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -1091,17 +947,11 @@ void main() {
                     child: KonataGlassCapsule(
                       key: const ValueKey('overlay_probe_capsule'),
                       radius: 28,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 12,
-                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                       child: GestureDetector(
                         onTap: () => showKonataGlassDialog<void>(
                           context: pageCtx,
-                          builder: (_) => const KonataGlassDialog(
-                            title: '歌词与音频菜单',
-                            child: Text('测试弹窗内容'),
-                          ),
+                          builder: (_) => const KonataGlassDialog(title: '歌词与音频菜单', child: Text('测试弹窗内容')),
                         ),
                         child: const Text('音频胶囊'),
                       ),
@@ -1117,11 +967,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(findDomainBox().clipBehavior, Clip.antiAliasWithSaveLayer);
     if (kDebugMode) {
-      expect(
-        shaderCount(),
-        1,
-        reason: '整屏 RepaintBoundary 内的音频胶囊应继续命中根级折射域着色器',
-      );
+      expect(shaderCount(), 1, reason: '整屏 RepaintBoundary 内的音频胶囊应继续命中根级折射域着色器');
     }
 
     await tester.tap(find.text('音频胶囊'));
@@ -1131,11 +977,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('歌词与音频菜单'), findsOneWidget);
     if (kDebugMode) {
-      expect(
-        shaderCount(),
-        greaterThanOrEqualTo(2),
-        reason: 'rootNavigator 弹出的 KonataGlassDialog 也必须接入液态玻璃着色器',
-      );
+      expect(shaderCount(), greaterThanOrEqualTo(2), reason: 'rootNavigator 弹出的 KonataGlassDialog 也必须接入液态玻璃着色器');
     }
 
     await tester.tap(find.byTooltip('关闭'));
@@ -1148,27 +990,15 @@ void main() {
   });
 }
 
-Map<String, Object> _summarizeTimings(
-  List<ui.FrameTiming> timings,
-  int rssBefore,
-  int rssAfter,
-) {
-  final totals = timings.map((t) => t.totalSpan.inMicroseconds / 1000.0).toList()
-    ..sort();
-  final builds =
-      timings.map((t) => t.buildDuration.inMicroseconds / 1000.0).toList()
-        ..sort();
-  final rasters =
-      timings.map((t) => t.rasterDuration.inMicroseconds / 1000.0).toList()
-        ..sort();
+Map<String, Object> _summarizeTimings(List<ui.FrameTiming> timings, int rssBefore, int rssAfter) {
+  final totals = timings.map((t) => t.totalSpan.inMicroseconds / 1000.0).toList()..sort();
+  final builds = timings.map((t) => t.buildDuration.inMicroseconds / 1000.0).toList()..sort();
+  final rasters = timings.map((t) => t.rasterDuration.inMicroseconds / 1000.0).toList()..sort();
   return {
     'pureMotionFrameCount': totals.length,
-    'pureMotionP95TotalMs':
-        totals[(totals.length * 0.95).floor().clamp(0, totals.length - 1)],
-    'pureMotionP95BuildMs':
-        builds[(builds.length * 0.95).floor().clamp(0, builds.length - 1)],
-    'pureMotionP95RasterMs':
-        rasters[(rasters.length * 0.95).floor().clamp(0, rasters.length - 1)],
+    'pureMotionP95TotalMs': totals[(totals.length * 0.95).floor().clamp(0, totals.length - 1)],
+    'pureMotionP95BuildMs': builds[(builds.length * 0.95).floor().clamp(0, builds.length - 1)],
+    'pureMotionP95RasterMs': rasters[(rasters.length * 0.95).floor().clamp(0, rasters.length - 1)],
     'rssDeltaMb': (rssAfter - rssBefore) / (1024 * 1024),
   };
 }
@@ -1191,8 +1021,7 @@ class _StripePainter extends CustomPainter {
           x,
           x + const Offset(8.8, 0),
           [
-            for (final r in [43, 222, 51, 177, 86, 215, 43])
-              Color.fromARGB(255, r, 0, 21),
+            for (final r in [43, 222, 51, 177, 86, 215, 43]) Color.fromARGB(255, r, 0, 21),
           ],
           stops,
           TileMode.repeated,
@@ -1206,8 +1035,7 @@ class _StripePainter extends CustomPainter {
           y,
           y + const Offset(0, 10.4),
           [
-            for (final g in [58, 212, 82, 197, 45, 143, 58])
-              Color.fromARGB(255, 0, g, 0),
+            for (final g in [58, 212, 82, 197, 45, 143, 58]) Color.fromARGB(255, 0, g, 0),
           ],
           stops,
           TileMode.repeated,
@@ -1216,8 +1044,7 @@ class _StripePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _StripePainter oldDelegate) =>
-      phase != oldDelegate.phase;
+  bool shouldRepaint(covariant _StripePainter oldDelegate) => phase != oldDelegate.phase;
 }
 
 class _Pixels {
@@ -1236,10 +1063,8 @@ class _Pixels {
     final d = math.min(b + 1, height - 1);
     final dx = x - a;
     final dy = y - b;
-    double value(int px, int py) =>
-        bytes.getUint8((py * width + px) * 4 + channel).toDouble();
-    return (value(a, b) * (1 - dx) + value(c, b) * dx) * (1 - dy) +
-        (value(a, d) * (1 - dx) + value(c, d) * dx) * dy;
+    double value(int px, int py) => bytes.getUint8((py * width + px) * 4 + channel).toDouble();
+    return (value(a, b) * (1 - dx) + value(c, b) * dx) * (1 - dy) + (value(a, d) * (1 - dx) + value(c, d) * dx) * dy;
   }
 }
 
@@ -1250,24 +1075,16 @@ class _Probe {
   final int channel;
   final int sign;
 
-  Offset _position(double normal, double along) =>
-      at + (channel == 0 ? Offset(normal, along) : Offset(along, normal));
+  Offset _position(double normal, double along) => at + (channel == 0 ? Offset(normal, along) : Offset(along, normal));
 
   List<double> values(_Pixels source, [double shift = 0]) => [
     for (final normal in [-1.5, -1.0, -.5, 0.0, .5, 1.0, 1.5])
-      for (final along in [-2.0, 0.0, 2.0])
-        source.sample(_position(normal + shift, along), channel),
+      for (final along in [-2.0, 0.0, 2.0]) source.sample(_position(normal + shift, along), channel),
   ];
 }
 
 class _Fit {
-  const _Fit(
-    this.shift,
-    this.loss,
-    this.zeroLoss,
-    this.offVariance,
-    this.contrastRatio,
-  );
+  const _Fit(this.shift, this.loss, this.zeroLoss, this.offVariance, this.contrastRatio);
   final double shift;
   final double loss;
   final double zeroLoss;
@@ -1286,8 +1103,7 @@ class _Fit {
   };
 }
 
-double _mean(List<double> values) =>
-    values.fold(0.0, (a, b) => a + b) / values.length;
+double _mean(List<double> values) => values.fold(0.0, (a, b) => a + b) / values.length;
 
 List<double> _centered(List<double> values) {
   final mean = _mean(values);
@@ -1299,10 +1115,7 @@ double _energy(List<double> values) => values.fold(0.0, (a, b) => a + b * b);
 _Fit _fit(_Probe probe, List<_Pixels> off, List<_Pixels> actual) {
   final y = [for (final frame in actual) _centered(probe.values(frame))];
   final yEnergy = y.fold(0.0, (sum, values) => sum + _energy(values));
-  final xEnergy = off.fold(
-    0.0,
-    (sum, frame) => sum + _energy(_centered(probe.values(frame))),
-  );
+  final xEnergy = off.fold(0.0, (sum, frame) => sum + _energy(_centered(probe.values(frame))));
   // 每相位消去均值并允许有限增益误差，单纯提亮不算位移。
   double error(double offset) {
     var loss = 0.0;
@@ -1332,11 +1145,5 @@ _Fit _fit(_Probe probe, List<_Pixels> off, List<_Pixels> actual) {
       shift = candidate;
     }
   }
-  return _Fit(
-    shift,
-    best,
-    zero,
-    xEnergy / (y.length * y.first.length),
-    math.sqrt(yEnergy / math.max(xEnergy, 1.0)),
-  );
+  return _Fit(shift, best, zero, xEnergy / (y.length * y.first.length), math.sqrt(yEnergy / math.max(xEnergy, 1.0)));
 }

@@ -47,10 +47,7 @@ Future<Uint8List?> readHistoryCdArtwork({
     }
     final source = databases.library.mediaSources.findById(variant.sourceId);
     if (source == null) return null;
-    return CdArtworkCacheKeys.track(
-      source: source.toReadView(),
-      variant: variant,
-    );
+    return CdArtworkCacheKeys.track(source: source.toReadView(), variant: variant);
   }
 
   final key = currentKey();
@@ -66,9 +63,7 @@ Future<Uint8List?> readHistoryCdArtwork({
 /// 仅专用验收车道允许注入公开 Bangumi 应用编号，正式构建不启用本机密钥配置。
 String? resolveBangumiOAuthDevelopmentClientId({
   String lane = const String.fromEnvironment('KONATA_LANE'),
-  String clientId = const String.fromEnvironment(
-    'KONATA_BANGUMI_OAUTH_DEV_CLIENT_ID',
-  ),
+  String clientId = const String.fromEnvironment('KONATA_BANGUMI_OAUTH_DEV_CLIENT_ID'),
 }) {
   if (lane != 'bangumi_oauth_host') return null;
   final id = clientId.trim();
@@ -136,15 +131,13 @@ final class FeatureRuntimeWiring {
   final KonataPlatform platform;
 
   /// 本机已授权云盘的无凭据根地址入口。
-  final Future<List<({String location, String? maskedPhone})>> Function()?
-  listCloudAccountLocations;
+  final Future<List<({String location, String? maskedPhone})>> Function()? listCloudAccountLocations;
 
   /// 清除指定账号的本机授权，不删除媒体源及索引。
   final Future<void> Function(String location)? removeCloudAccountLocation;
 
   /// 可选已配置客户端的用户主动授权事务。
-  final CloudAccountSignInPort Function(String? expectedLocation)?
-  createCloudSignIn;
+  final CloudAccountSignInPort Function(String? expectedLocation)? createCloudSignIn;
 
   /// 三库物理分治数据库总管。
   final KonataDatabaseBundle databases;
@@ -264,8 +257,7 @@ final class FeatureRuntimeWiring {
   final ValueChanged<KonataWindowMaterial>? onWindowMaterialChanged;
 
   /// 歌词点选跳转回传至音频播放控制器的桥接回调。
-  final void Function(double targetSeconds, {bool resumePlayback})?
-  onAudioSeekRequested;
+  final void Function(double targetSeconds, {bool resumePlayback})? onAudioSeekRequested;
 }
 
 /// 启动阶段预加载已保存的 TMDB / Fanart 密钥、代理模式与备用镜像至全局网络客户端。
@@ -277,10 +269,7 @@ Future<KonataNetworkConfig> preloadFeatureRuntimeSettings({
   required KonataHttpClientPort httpClient,
   DiagnosticLogPort? diagnosticLog,
 }) async {
-  final repo = SettingsNetworkRepository(
-    scopedPrefs: scopedPrefs,
-    secureStorage: secureStorage,
-  );
+  final repo = SettingsNetworkRepository(scopedPrefs: scopedPrefs, secureStorage: secureStorage);
   try {
     final config = await repo.load(
       onCredentialReadFailure: (key, error, stack) {
@@ -308,8 +297,7 @@ Future<KonataNetworkConfig> preloadFeatureRuntimeSettings({
       error: error,
       stackTrace: stackTrace,
       severity: DiagnosticSeverity.warn,
-      source:
-          'apps/konata/lib/bootstrap/feature_registry.dart:preloadFeatureRuntimeSettings',
+      source: 'apps/konata/lib/bootstrap/feature_registry.dart:preloadFeatureRuntimeSettings',
     );
     return httpClient.config;
   }
@@ -341,8 +329,7 @@ final class HostAppearanceState {
   }) {
     return HostAppearanceState(
       themeMode: themeMode ?? this.themeMode,
-      ambientBackdropEnabled:
-          ambientBackdropEnabled ?? this.ambientBackdropEnabled,
+      ambientBackdropEnabled: ambientBackdropEnabled ?? this.ambientBackdropEnabled,
       windowMaterial: windowMaterial ?? this.windowMaterial,
     );
   }
@@ -359,10 +346,7 @@ HostAppearanceState readInitialAppearancePrefs(ScopedPrefsStore scopedPrefs) {
 }
 
 /// 统一经由 `feature_settings` 完整外观切片持久化外观与桌面材质偏好，避免主题切换覆盖其他字段。
-void saveAppearancePrefs(
-  ScopedPrefsStore scopedPrefs,
-  HostAppearanceState state,
-) {
+void saveAppearancePrefs(ScopedPrefsStore scopedPrefs, HostAppearanceState state) {
   SettingsAppearanceRepository(scopedPrefs).save(
     SettingsAppearancePrefs(
       themeMode: state.themeMode,
@@ -376,24 +360,13 @@ void saveAppearancePrefs(
 List<Override> buildFeatureProviderOverrides(FeatureRuntimeWiring wiring) {
   final registry = wiring.featureRegistry;
   final platform = wiring.platform;
-  final artworkLoader = createArtworkByteLoader(
-    httpClient: wiring.httpClient,
-    artworkCache: wiring.artworkCache,
-  );
+  final artworkLoader = createArtworkByteLoader(httpClient: wiring.httpClient, artworkCache: wiring.artworkCache);
   final detailTabs = registry.detailTabsFor(platform);
   final detailActions = registry.detailActionsFor(platform);
   final settingsSections = registry.settingsSectionsFor(platform);
-  final videoSidePanels = registry.playerSidePanelsFor(
-    platform,
-    PlayerMediaMode.video,
-  );
-  final audioSidePanels = registry.playerSidePanelsFor(
-    platform,
-    PlayerMediaMode.audio,
-  );
-  final builtInSyncSliceIds = <String>{
-    for (final slice in featureSyncManifest.syncSlices) slice.sliceId,
-  };
+  final videoSidePanels = registry.playerSidePanelsFor(platform, PlayerMediaMode.video);
+  final audioSidePanels = registry.playerSidePanelsFor(platform, PlayerMediaMode.audio);
+  final builtInSyncSliceIds = <String>{for (final slice in featureSyncManifest.syncSlices) slice.sliceId};
   final externalSyncSlices = <SyncSliceContributor<Object?>>[
     for (final slice in registry.syncSlicesFor(platform))
       if (!builtInSyncSliceIds.contains(slice.sliceId)) slice,
@@ -407,12 +380,7 @@ List<Override> buildFeatureProviderOverrides(FeatureRuntimeWiring wiring) {
     shaderPicker = () async {
       final picked = await hostPicker();
       return <ShaderImportSource>[
-        for (final file in picked)
-          ShaderImportSource(
-            name: file.name,
-            sourcePath: file.path,
-            bytes: file.bytes,
-          ),
+        for (final file in picked) ShaderImportSource(name: file.name, sourcePath: file.path, bytes: file.bytes),
       ];
     };
   }
@@ -473,17 +441,9 @@ List<Override> buildFeatureProviderOverrides(FeatureRuntimeWiring wiring) {
               RemoteArtworkRef(:final uri) => uri,
               _ => null,
             };
-            for (final path in [
-              primary,
-              work.posterFallback,
-              work.bangumiPosterPath,
-            ]) {
+            for (final path in [primary, work.posterFallback, work.bangumiPosterPath]) {
               if (path == null || path.trim().isEmpty) continue;
-              final bytes = await artworkLoader(
-                path,
-                ownerWorkId: id.value,
-                subfolder: PhotoSubfolder.posters,
-              );
+              final bytes = await artworkLoader(path, ownerWorkId: id.value, subfolder: PhotoSubfolder.posters);
               if (bytes != null && bytes.isNotEmpty) return bytes;
             }
             return null;
@@ -501,20 +461,12 @@ List<Override> buildFeatureProviderOverrides(FeatureRuntimeWiring wiring) {
             }
             final still = entry.stillPath;
             if (still == null || still.trim().isEmpty) return null;
-            return artworkLoader(
-              still,
-              targetWidth: 320,
-              ownerWorkId: owner,
-              subfolder: PhotoSubfolder.thumbnails,
-            );
+            return artworkLoader(still, targetWidth: 320, ownerWorkId: owner, subfolder: PhotoSubfolder.thumbnails);
           },
         );
       }),
-    if (registry.containsFeature('feature_library') &&
-        registry.containsFeature('feature_detail'))
-      workManageDialogPortProvider.overrideWithValue(
-        const HostWorkManageDialogs(),
-      ),
+    if (registry.containsFeature('feature_library') && registry.containsFeature('feature_detail'))
+      workManageDialogPortProvider.overrideWithValue(const HostWorkManageDialogs()),
     if (registry.containsFeature('feature_library'))
       featureLibraryDependenciesProvider.overrideWithValue(
         FeatureLibraryDependencies(
@@ -539,13 +491,7 @@ List<Override> buildFeatureProviderOverrides(FeatureRuntimeWiring wiring) {
             (hasAudio
                 ? (double targetSeconds, {bool resumePlayback = false}) {
                     final audioCtrl = ref.read(audioPlaybackControllerProvider);
-                    unawaited(
-                      audioCtrl.seekToTrackPosition(
-                        Duration(
-                          milliseconds: (targetSeconds * 1000.0).round(),
-                        ),
-                      ),
-                    );
+                    unawaited(audioCtrl.seekToTrackPosition(Duration(milliseconds: (targetSeconds * 1000.0).round())));
                     if (resumePlayback && !audioCtrl.playingListenable.value) {
                       unawaited(audioCtrl.setPlaying(true));
                     }
@@ -563,12 +509,8 @@ List<Override> buildFeatureProviderOverrides(FeatureRuntimeWiring wiring) {
       }),
     if (registry.containsFeature('feature_player_audio'))
       featurePlayerAudioDependenciesProvider.overrideWith((ref) {
-        final lyricPort = hasLyrics
-            ? ref.watch(lyricDisplayPortProvider)
-            : null;
-        final lyricController = hasLyrics
-            ? ref.watch(lyricDisplayControllerProvider)
-            : null;
+        final lyricPort = hasLyrics ? ref.watch(lyricDisplayPortProvider) : null;
+        final lyricController = hasLyrics ? ref.watch(lyricDisplayControllerProvider) : null;
         return FeaturePlayerAudioDependencies(
           engine: wiring.playbackEngine,
           safetyCoordinator: wiring.audiophileCoordinator,
@@ -592,12 +534,8 @@ List<Override> buildFeatureProviderOverrides(FeatureRuntimeWiring wiring) {
           database: wiring.databases,
           photosStorage: wiring.photosStorage,
           artworkCacheStore: wiring.artworkCache,
-          posterLoader: (path, workId) => artworkLoader(
-            path,
-            targetWidth: 512,
-            ownerWorkId: workId,
-            subfolder: PhotoSubfolder.posters,
-          ),
+          posterLoader: (path, workId) =>
+              artworkLoader(path, targetWidth: 512, ownerWorkId: workId, subfolder: PhotoSubfolder.posters),
           storageRoot: wiring.storageRoot,
           domainEventBus: wiring.domainEventBus,
           desktopRelayGateway: wiring.desktopRelayGateway,
@@ -630,13 +568,8 @@ List<Override> buildFeatureProviderOverrides(FeatureRuntimeWiring wiring) {
           externalPlayerStore: wiring.externalPlayerStore,
           readAudioRelayPreferences: hasAudio
               ? () {
-                  final prefs = AudioPlaybackPreferences(
-                    store: wiring.scopedPrefs,
-                  ).read();
-                  return (
-                    port: prefs.foobarBeefwebPort,
-                    skipGuide: prefs.skipFoobarBeefwebPrompt,
-                  );
+                  final prefs = AudioPlaybackPreferences(store: wiring.scopedPrefs).read();
+                  return (port: prefs.foobarBeefwebPort, skipGuide: prefs.skipFoobarBeefwebPrompt);
                 }
               : null,
           writeAudioRelayPreferences: hasAudio
@@ -644,12 +577,7 @@ List<Override> buildFeatureProviderOverrides(FeatureRuntimeWiring wiring) {
                   AudioPlaybackPreferences(
                     store: wiring.scopedPrefs,
                     eventBus: wiring.domainEventBus,
-                  ).update(
-                    (p) => p.copyWith(
-                      foobarBeefwebPort: port,
-                      skipFoobarBeefwebPrompt: skipGuide,
-                    ),
-                  );
+                  ).update((p) => p.copyWith(foobarBeefwebPort: port, skipFoobarBeefwebPrompt: skipGuide));
                 }
               : null,
           desktopSurfaceBridge: wiring.desktopSurfaceBridge,
@@ -673,8 +601,7 @@ List<Override> buildFeatureProviderOverrides(FeatureRuntimeWiring wiring) {
           gatewayFactory: wiring.gatewayFactory,
           photosStorage: wiring.photosStorage,
           platform: platform,
-          customStreamOpener:
-              wiring.customScanStreamOpener is ScanSourceStreamOpener
+          customStreamOpener: wiring.customScanStreamOpener is ScanSourceStreamOpener
               ? wiring.customScanStreamOpener! as ScanSourceStreamOpener
               : null,
           urlOpener: wiring.urlOpener,
@@ -733,12 +660,10 @@ List<Override> buildFeatureProviderOverrides(FeatureRuntimeWiring wiring) {
           extraSlices: externalSyncSlices,
           legacyPreferenceMigrations: [
             for (final manifest in registry.manifests)
-              if (manifest.isSupportedOn(platform))
-                ...manifest.legacyPreferenceMigrations,
+              if (manifest.isSupportedOn(platform)) ...manifest.legacyPreferenceMigrations,
           ],
           connectionPool: wiring.webDavPool,
-          readLegacyCue: (id) =>
-              readIndexedLegacyCue(wiring.databases, wiring.gatewayFactory, id),
+          readLegacyCue: (id) => readIndexedLegacyCue(wiring.databases, wiring.gatewayFactory, id),
         ),
       ),
     if (registry.containsFeature('feature_tracker_sync'))

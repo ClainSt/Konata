@@ -25,11 +25,7 @@ final class _RecordingBackupFilePort implements BackupFilePort {
   }
 
   @override
-  Future<String?> saveFile({
-    required String fileName,
-    required Uint8List bytes,
-    String? dialogTitle,
-  }) async {
+  Future<String?> saveFile({required String fileName, required Uint8List bytes, String? dialogTitle}) async {
     lastSavedFileName = fileName;
     lastSavedBytes = bytes;
     return pathToSave;
@@ -44,9 +40,7 @@ Widget _wrapForTest({
 }) {
   final themeData = isDark ? KonataTheme.darkTheme() : KonataTheme.lightTheme();
   return ProviderScope(
-    overrides: [
-      featureSyncDependenciesProvider.overrideWithValue(dependencies),
-    ],
+    overrides: [featureSyncDependenciesProvider.overrideWithValue(dependencies)],
     child: KonataToastScope(
       controller: toastController,
       child: KonataBottomClearanceScope(
@@ -86,11 +80,9 @@ void main() {
           databases: db,
           scopedPrefs: ScopedPrefsStore(db.userState),
           secureStorage: InMemorySecureStorage(),
-          backupFilePort: _RecordingBackupFilePort()
-            ..pathToPick = '/virtual/legacy.konata',
+          backupFilePort: _RecordingBackupFilePort()..pathToPick = '/virtual/legacy.konata',
           readFileBytes: (_) async => bytes,
-          legacyPreferenceMigrations:
-              featureSettingsManifest.legacyPreferenceMigrations,
+          legacyPreferenceMigrations: featureSettingsManifest.legacyPreferenceMigrations,
         ),
         child: const SettingsBackupSyncPanel(),
       ),
@@ -103,11 +95,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('须一次性智能合并全部项目'), findsOneWidget);
       expect(find.byKey(const Key('restore_mode_segmented')), findsNothing);
-      for (final id in [
-        'library_catalog_slice',
-        'playback_history_slice',
-        'prefs_slice',
-      ]) {
+      for (final id in ['library_catalog_slice', 'playback_history_slice', 'prefs_slice']) {
         final toggle = find.byKey(Key('preview_slice_$id'));
         expect(tester.widget<KonataSwitch>(toggle).value, isTrue);
         expect(tester.widget<KonataSwitch>(toggle).onChanged, isNull);
@@ -122,13 +110,7 @@ void main() {
     await tester.tap(find.byKey(const Key('restore_preview_confirm_button')));
     await tester.pumpAndSettle();
     expect(db.library.works.listVisible().single.id.value, 'old-work');
-    expect(
-      db.userState.playbackRecords
-          .listAllWithTombstones()
-          .single
-          .positionSeconds,
-      42,
-    );
+    expect(db.userState.playbackRecords.listAllWithTombstones().single.positionSeconds, 42);
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 5));
   });

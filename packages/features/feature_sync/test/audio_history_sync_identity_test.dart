@@ -13,21 +13,10 @@ void main() {
       final sourceId = SourceId.trusted('$host-source');
       final workId = WorkId.trusted('$host-work');
       db.library.mediaSources.upsert(
-        MediaSourceRecord(
-          id: sourceId,
-          kind: MediaSourceKind.local,
-          label: host,
-          location: 'D:/isolated/$host',
-        ),
+        MediaSourceRecord(id: sourceId, kind: MediaSourceKind.local, label: host, location: 'D:/isolated/$host'),
       );
       db.library.works.upsert(
-        WorkRecord(
-          id: workId,
-          title: '隔离作品',
-          tmdbId: 90001,
-          tmdbMediaType: TmdbMediaType.tv,
-          matchedSeason: 1,
-        ),
+        WorkRecord(id: workId, title: '隔离作品', tmdbId: 90001, tmdbMediaType: TmdbMediaType.tv, matchedSeason: 1),
       );
       db.library.mediaVariants.upsert(
         MediaVariantRecord(
@@ -77,28 +66,16 @@ void main() {
     final saved = dao.listAllWithTombstones();
     expect(saved, hasLength(2));
     expect(
-      {
-        for (final record in saved)
-          record.episodeId.value: record.positionSeconds,
-      },
+      {for (final record in saved) record.episodeId.value: record.positionSeconds},
       {'cd::target-flac#cue:2': 20, 'cd::target-flac#cue:3': 30},
     );
-    expect(
-      saved.map((record) => record.variantId.value),
-      everyElement('target-flac'),
-    );
+    expect(saved.map((record) => record.variantId.value), everyElement('target-flac'));
     expect(
       saved.map((record) => record.id),
-      unorderedEquals([
-        'cd::target-work::target-flac#cue:2',
-        'cd::target-work::target-flac#cue:3',
-      ]),
+      unorderedEquals(['cd::target-work::target-flac#cue:2', 'cd::target-work::target-flac#cue:3']),
     );
 
-    origin.userState.playbackRecords.softDelete(
-      'cd::origin-work::origin-flac#cue:2',
-      deletedAtMs: 2500,
-    );
+    origin.userState.playbackRecords.softDelete('cd::origin-work::origin-flac#cue:2', deletedAtMs: 2500);
     final deleted = await from.exportArchiveBytes(sliceIds: slices);
     await to.restoreFromArchiveBytes(deleted);
     await to.restoreFromArchiveBytes(archive);

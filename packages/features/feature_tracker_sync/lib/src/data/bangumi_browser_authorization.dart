@@ -49,10 +49,7 @@ final class BangumiBrowserAuthorization implements BangumiAuthorizationFlow {
       final redirect = _client.redirectUri;
       final request = _client.begin();
       try {
-        _server = await HttpServer.bind(
-          InternetAddress.loopbackIPv4,
-          redirect.port,
-        );
+        _server = await HttpServer.bind(InternetAddress.loopbackIPv4, redirect.port);
       } on SocketException {
         throw const BangumiOAuthException('本机授权回调端口不可用，请稍后重试');
       }
@@ -72,11 +69,7 @@ final class BangumiBrowserAuthorization implements BangumiAuthorizationFlow {
               !callback.isCompleted &&
               !_cancelled;
           final response = incoming.response;
-          response.headers.contentType = ContentType(
-            'text',
-            'plain',
-            charset: 'utf-8',
-          );
+          response.headers.contentType = ContentType('text', 'plain', charset: 'utf-8');
           response.headers.set('Cache-Control', 'no-store');
           response.headers.set('Referrer-Policy', 'no-referrer');
           response.statusCode = valid ? HttpStatus.ok : HttpStatus.badRequest;
@@ -99,20 +92,14 @@ final class BangumiBrowserAuthorization implements BangumiAuthorizationFlow {
         _timeout,
         onTimeout: () => throw const BangumiOAuthException('Bangumi 网页授权已超时'),
       );
-      unawaited(
-        received.then<void>((_) {}, onError: (Object _, StackTrace _) {}),
-      );
+      unawaited(received.then<void>((_) {}, onError: (Object _, StackTrace _) {}));
       if (!await _urlOpener.openExternalUrl(request.uri)) {
         throw const BangumiOAuthException('无法打开系统浏览器');
       }
       _checkCancelled();
       final uri = await received;
       _checkCancelled();
-      final tokens = await _client.exchange(
-        request: request,
-        callback: uri,
-        clientSecret: secret,
-      );
+      final tokens = await _client.exchange(request: request, callback: uri, clientSecret: secret);
       _checkCancelled();
       return tokens;
     } on BangumiOAuthException {

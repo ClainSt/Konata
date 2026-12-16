@@ -6,11 +6,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 
 /// 仅在真实播放且可见时驱动的三柱律动，队列与小窗共享。
 class AudioPlayingBars extends StatefulWidget {
-  const AudioPlayingBars({
-    super.key,
-    required this.playing,
-    required this.color,
-  });
+  const AudioPlayingBars({super.key, required this.playing, required this.color});
 
   final ValueListenable<bool> playing;
   final Color color;
@@ -19,18 +15,14 @@ class AudioPlayingBars extends StatefulWidget {
   State<AudioPlayingBars> createState() => _AudioPlayingBarsState();
 }
 
-class _AudioPlayingBarsState extends State<AudioPlayingBars>
-    with SingleTickerProviderStateMixin {
+class _AudioPlayingBarsState extends State<AudioPlayingBars> with SingleTickerProviderStateMixin {
   late final AnimationController _phase;
   bool _visible = true;
 
   @override
   void initState() {
     super.initState();
-    _phase = AnimationController(
-      vsync: this,
-      duration: KonataPlaybackTokens.equalizerCycleDuration,
-    );
+    _phase = AnimationController(vsync: this, duration: KonataPlaybackTokens.equalizerCycleDuration);
     widget.playing.addListener(_sync);
   }
 
@@ -87,17 +79,12 @@ class _BarsPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = color;
     for (var i = 0; i < 3; i++) {
-      final height =
-          4 + 7 * (0.5 + 0.5 * math.sin(phase.value * math.pi * 2 + i * 1.4));
+      final height = 4 + 7 * (0.5 + 0.5 * math.sin(phase.value * math.pi * 2 + i * 1.4));
       final rect = Rect.fromLTWH(i * 4.0, size.height - height, 2.5, height);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, const Radius.circular(1)),
-        paint,
-      );
+      canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(1)), paint);
     }
   }
 
   @override
-  bool shouldRepaint(covariant _BarsPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.phase != phase;
+  bool shouldRepaint(covariant _BarsPainter oldDelegate) => oldDelegate.color != color || oldDelegate.phase != phase;
 }

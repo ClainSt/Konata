@@ -141,10 +141,7 @@ INSERT INTO ${ScrapeCandidatesSchema.table} (
     });
   }
 
-  List<ScrapeCandidateRecord> _queryByWork(
-    ResultSet Function(String, [List<Object?>]) selectFn,
-    WorkId workId,
-  ) {
+  List<ScrapeCandidateRecord> _queryByWork(ResultSet Function(String, [List<Object?>]) selectFn, WorkId workId) {
     final rs = selectFn(
       'SELECT * FROM ${ScrapeCandidatesSchema.table} '
       'WHERE ${ScrapeCandidatesSchema.colWorkId} = ? '
@@ -169,9 +166,7 @@ INSERT INTO ${ScrapeCandidatesSchema.table} (
       year: row[ScrapeCandidatesSchema.colYear] as int?,
       posterPath: row[ScrapeCandidatesSchema.colPosterPath] as String?,
       score: (row[ScrapeCandidatesSchema.colScore] as num?)?.toDouble() ?? 0.0,
-      reasons: SqliteRowCodec.decodeStringList(
-        row[ScrapeCandidatesSchema.colReasonsJson],
-      ),
+      reasons: SqliteRowCodec.decodeStringList(row[ScrapeCandidatesSchema.colReasonsJson]),
       episodeCount: row[ScrapeCandidatesSchema.colEpisodeCount] as int?,
       cachedAtMs: row[ScrapeCandidatesSchema.colCachedAtMs] as int? ?? 0,
     );

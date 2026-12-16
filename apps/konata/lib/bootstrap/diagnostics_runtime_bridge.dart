@@ -40,8 +40,7 @@ final class HostDiagnosticsRuntimeBridge {
         source: 'HostDiagnosticsRuntimeBridge.FlutterError',
         context: <String, Object?>{
           if (details.library != null) 'library': details.library,
-          if (details.context != null)
-            'widgetContext': details.context!.toDescription(),
+          if (details.context != null) 'widgetContext': details.context!.toDescription(),
         },
       );
       prevFlutter?.call(details);
@@ -71,25 +70,11 @@ final class HostDiagnosticsRuntimeBridge {
     _disposers.add(
       _diagnosticLog.registerSnapshotContributor(
         'app_ui',
-        () => DiagnosticSnapshotSection(
-          id: 'app_ui',
-          title: '应用界面与窗口壳层状态',
-          entries: _uiSnapshotProvider(),
-        ),
+        () => DiagnosticSnapshotSection(id: 'app_ui', title: '应用界面与窗口壳层状态', entries: _uiSnapshotProvider()),
       ),
     );
-    _disposers.add(
-      _diagnosticLog.registerSnapshotContributor(
-        'library_db',
-        _collectLibrarySnapshot,
-      ),
-    );
-    _disposers.add(
-      _diagnosticLog.registerSnapshotContributor(
-        'network',
-        _collectNetworkSnapshot,
-      ),
-    );
+    _disposers.add(_diagnosticLog.registerSnapshotContributor('library_db', _collectLibrarySnapshot));
+    _disposers.add(_diagnosticLog.registerSnapshotContributor('network', _collectNetworkSnapshot));
   }
 
   Future<DiagnosticSnapshotSection> _collectLibrarySnapshot() async {
@@ -114,14 +99,8 @@ final class HostDiagnosticsRuntimeBridge {
       entries: <String, String>{
         'proxyMode': config.proxyMode.name,
         'hasProxyUrl': config.proxyUrl.trim().isNotEmpty.toString(),
-        'tmdbCredentialConfigured': config.credential
-            .trim()
-            .isNotEmpty
-            .toString(),
-        'fanartClientKeyConfigured': config.fanartClientKey
-            .trim()
-            .isNotEmpty
-            .toString(),
+        'tmdbCredentialConfigured': config.credential.trim().isNotEmpty.toString(),
+        'fanartClientKeyConfigured': config.fanartClientKey.trim().isNotEmpty.toString(),
       },
     );
   }
@@ -160,9 +139,7 @@ final class KonataDiagnosticRouteObserver extends NavigatorObserver {
     _diagnosticLog.recordBreadcrumb(
       category: 'route',
       label: '进入页面 ${_describeRoute(route)}',
-      detail: previousRoute == null
-          ? null
-          : 'from=${_describeRoute(previousRoute)}',
+      detail: previousRoute == null ? null : 'from=${_describeRoute(previousRoute)}',
       source: 'KonataDiagnosticRouteObserver.didPush',
     );
   }

@@ -113,8 +113,7 @@ final class ScanThumbnailScheduler {
   final Set<_QueuedScanJob> _smbActive = <_QueuedScanJob>{};
 
   // 远程单通道串行 LIFO 栈（后进入可视区的卡片优先拉取）。
-  final ListQueue<_QueuedScanJob> _webdavPendingLifo =
-      ListQueue<_QueuedScanJob>();
+  final ListQueue<_QueuedScanJob> _webdavPendingLifo = ListQueue<_QueuedScanJob>();
   _QueuedScanJob? _webdavActive;
 
   // 远程通道引用计数暂停锁（用于灯箱浏览原图期间避让背景微缩图）。
@@ -149,19 +148,13 @@ final class ScanThumbnailScheduler {
   int get activeRemoteCount => activeWebDavCount + activeSmbCount;
 
   /// 当前正在排队等待的全部远程任务总数。
-  int get pendingRemoteCount =>
-      _webdavPendingLifo.length + _smbPendingLifo.length;
+  int get pendingRemoteCount => _webdavPendingLifo.length + _smbPendingLifo.length;
 
   /// 查询指定扫图变体已缓存的自然宽高比（未知时返回 `null`）。
-  double? cachedAspectRatio(String variantId, {ScanImageIdentity? image}) =>
-      _ratios.lookup(variantId, image);
+  double? cachedAspectRatio(String variantId, {ScanImageIdentity? image}) => _ratios.lookup(variantId, image);
 
   /// 写入单张扫图测得的自然宽高比，数值发生实质变化时推进修订号。
-  void recordAspectRatio(
-    String variantId,
-    double ratio, {
-    ScanImageIdentity? image,
-  }) {
+  void recordAspectRatio(String variantId, double ratio, {ScanImageIdentity? image}) {
     if (!_disposed && _ratios.store(variantId, image, ratio)) {
       aspectRatioRevision.value++;
     }
@@ -186,10 +179,7 @@ final class ScanThumbnailScheduler {
     }
   }
 
-  void _preemptAndRequeue(
-    _QueuedScanJob job,
-    ListQueue<_QueuedScanJob> pendingQueue,
-  ) {
+  void _preemptAndRequeue(_QueuedScanJob job, ListQueue<_QueuedScanJob> pendingQueue) {
     if (job.cancelled || _disposed) return;
     job.preempted = true;
     job.runEpoch++;
@@ -226,11 +216,7 @@ final class ScanThumbnailScheduler {
       source: source,
     );
     if (_disposed || cached == null) return null;
-    recordAspectRatio(
-      variant.id,
-      cached.ratio,
-      image: scanImageIdentity(variant, source),
-    );
+    recordAspectRatio(variant.id, cached.ratio, image: scanImageIdentity(variant, source));
     return cached.bytes;
   }
 
@@ -238,11 +224,7 @@ final class ScanThumbnailScheduler {
   final _damagedThumbnails = <ScanImageIdentity, int>{};
 
   /// 标记通过文件头校验但无法解码的缩略图，不删除同路径后来写入的有效缓存。
-  void rejectThumbnail({
-    required MediaVariant variant,
-    required MediaSourceView? source,
-    required Uint8List bytes,
-  }) {
+  void rejectThumbnail({required MediaVariant variant, required MediaSourceView? source, required Uint8List bytes}) {
     if (_disposed || bytes.isEmpty) return;
     final image = scanImageIdentity(variant, source);
     _damagedThumbnails.remove(image);
@@ -284,24 +266,14 @@ final class ScanThumbnailScheduler {
           cached.length >= 16 &&
           String.fromCharCodes(cached.sublist(0, 4)) == 'RIFF' &&
           String.fromCharCodes(cached.sublist(8, 12)) == 'WEBP' &&
-          ByteData.sublistView(cached).getUint32(4, Endian.little) ==
-              cached.length - 8;
+          ByteData.sublistView(cached).getUint32(4, Endian.little) == cached.length - 8;
       if (!validContainer || ratio == null) {
-        _logWarn(
-          code: 'SCAN_THUMB_CACHE_INVALID',
-          message: '扫图微缩图缓存无效，将重新生成',
-          error: StateError('微缩图缓存容器或尺寸无效'),
-        );
+        _logWarn(code: 'SCAN_THUMB_CACHE_INVALID', message: '扫图微缩图缓存无效，将重新生成', error: StateError('微缩图缓存容器或尺寸无效'));
         return null;
       }
       return (bytes: cached, ratio: ratio);
     } catch (error, stackTrace) {
-      _logWarn(
-        code: 'SCAN_THUMB_CACHE_READ_FAIL',
-        message: '读取扫图微缩图缓存出现可恢复异常',
-        error: error,
-        stackTrace: stackTrace,
-      );
+      _logWarn(code: 'SCAN_THUMB_CACHE_READ_FAIL', message: '读取扫图微缩图缓存出现可恢复异常', error: error, stackTrace: stackTrace);
       return null;
     }
   }
@@ -344,17 +316,10 @@ final class ScanThumbnailScheduler {
         );
         // 分批限制长画册的后台读取量。切页时不再安排下一批。
         const batchSize = 512;
-        for (
-          var start = 0;
-          start < targets.length && current();
-          start += batchSize
-        ) {
+        for (var start = 0; start < targets.length && current(); start += batchSize) {
           final batch = targets.length <= batchSize
               ? targets
-              : targets.sublist(
-                  start,
-                  math.min(start + batchSize, targets.length),
-                );
+              : targets.sublist(start, math.min(start + batchSize, targets.length));
           final ratios = await probeScanHeaders(directory.path, batch);
           if (!current()) break;
           var updated = false;
@@ -368,12 +333,7 @@ final class ScanThumbnailScheduler {
           if (updated) aspectRatioRevision.value++;
         }
       } catch (error, trace) {
-        _logWarn(
-          code: 'SCAN_LOCAL_HEADER_PROBE_FAIL',
-          message: '批量预热扫图宽高比失败',
-          error: error,
-          stackTrace: trace,
-        );
+        _logWarn(code: 'SCAN_LOCAL_HEADER_PROBE_FAIL', message: '批量预热扫图宽高比失败', error: error, stackTrace: trace);
       } finally {
         for (final target in targets) {
           if (_probing[target.image] == group) {
@@ -439,11 +399,7 @@ final class ScanThumbnailScheduler {
       return;
     }
     if (cached != null) {
-      recordAspectRatio(
-        job.variant.id,
-        cached.ratio,
-        image: scanImageIdentity(job.variant, job.source),
-      );
+      recordAspectRatio(job.variant.id, cached.ratio, image: scanImageIdentity(job.variant, job.source));
       if (!job.completer.isCompleted) job.completer.complete(cached.bytes);
       return;
     }
@@ -463,9 +419,7 @@ final class ScanThumbnailScheduler {
   }
 
   void _pumpLocal() {
-    while (!_disposed &&
-        _localActive.length < localMaxConcurrency &&
-        _localPending.isNotEmpty) {
+    while (!_disposed && _localActive.length < localMaxConcurrency && _localPending.isNotEmpty) {
       final next = _localPending.removeLast();
       if (next.cancelled) {
         if (!next.completer.isCompleted) {
@@ -487,10 +441,7 @@ final class ScanThumbnailScheduler {
   }
 
   void _pumpSmb() {
-    while (!_disposed &&
-        !isRemotePaused &&
-        _smbActive.length < smbMaxConcurrency &&
-        _smbPendingLifo.isNotEmpty) {
+    while (!_disposed && !isRemotePaused && _smbActive.length < smbMaxConcurrency && _smbPendingLifo.isNotEmpty) {
       final next = _smbPendingLifo.removeLast();
       if (next.cancelled) {
         if (!next.completer.isCompleted) {
@@ -513,10 +464,7 @@ final class ScanThumbnailScheduler {
   }
 
   void _pumpWebDav() {
-    while (!_disposed &&
-        !isRemotePaused &&
-        _webdavActive == null &&
-        _webdavPendingLifo.isNotEmpty) {
+    while (!_disposed && !isRemotePaused && _webdavActive == null && _webdavPendingLifo.isNotEmpty) {
       final next = _webdavPendingLifo.removeLast();
       if (next.cancelled) {
         if (!next.completer.isCompleted) {
@@ -538,17 +486,10 @@ final class ScanThumbnailScheduler {
     }
   }
 
-  static bool _isJobStale(_QueuedScanJob job, int epoch) =>
-      job.preempted || epoch != job.runEpoch;
+  static bool _isJobStale(_QueuedScanJob job, int epoch) => job.preempted || epoch != job.runEpoch;
 
-  static Future<Uint8List> _encodeWebpInIsolate(
-    Uint8List rgba,
-    int width,
-    int height,
-  ) => Isolate.run(
-    () =>
-        CompactWebpEncoder.encodeRgba(rgba: rgba, width: width, height: height),
-  );
+  static Future<Uint8List> _encodeWebpInIsolate(Uint8List rgba, int width, int height) =>
+      Isolate.run(() => CompactWebpEncoder.encodeRgba(rgba: rgba, width: width, height: height));
 
   /// 从灯箱已取得的原图生成小尺寸内存预览，不调度媒体流、不写磁盘。
   static Future<Uint8List?> createFilmstripPreview(Uint8List rawBytes) async {
@@ -556,11 +497,7 @@ final class ScanThumbnailScheduler {
     try {
       final decoded = await _decodeDownsampledRgba(rawBytes, 160);
       if (decoded == null) return null;
-      final bytes = await _encodeWebpInIsolate(
-        decoded.rgba,
-        decoded.width,
-        decoded.height,
-      );
+      final bytes = await _encodeWebpInIsolate(decoded.rgba, decoded.width, decoded.height);
       return bytes.isEmpty ? null : bytes;
     } catch (_) {
       return null;
@@ -588,11 +525,7 @@ final class ScanThumbnailScheduler {
         return;
       }
       if (secondCheck != null) {
-        recordAspectRatio(
-          job.variant.id,
-          secondCheck.ratio,
-          image: scanImageIdentity(job.variant, job.source),
-        );
+        recordAspectRatio(job.variant.id, secondCheck.ratio, image: scanImageIdentity(job.variant, job.source));
         if (!job.completer.isCompleted) {
           job.completer.complete(secondCheck.bytes);
         }
@@ -605,12 +538,8 @@ final class ScanThumbnailScheduler {
         variant: job.variant,
         maxBytes: maxSourceBytes,
         opener: _customStreamOpener,
-        onCleanupError: (error, trace) => _logWarn(
-          code: 'SCAN_THUMB_CLOSE_FAIL',
-          message: '关闭扫图微缩图流失败',
-          error: error,
-          stackTrace: trace,
-        ),
+        onCleanupError: (error, trace) =>
+            _logWarn(code: 'SCAN_THUMB_CLOSE_FAIL', message: '关闭扫图微缩图流失败', error: error, stackTrace: trace),
       );
       job.activeRead = reader;
       final rawBytes = await reader.future;
@@ -638,11 +567,7 @@ final class ScanThumbnailScheduler {
       }
 
       // 后台隔离线程压缩为紧凑微缩图（静态方法隔离，防止捕获不可序列化闭包）。
-      final webpBytes = await _encodeWebpInIsolate(
-        decoded.rgba,
-        decoded.width,
-        decoded.height,
-      );
+      final webpBytes = await _encodeWebpInIsolate(decoded.rgba, decoded.width, decoded.height);
 
       if (_isJobStale(job, epoch)) return;
       if (job.cancelled || _disposed) {
@@ -663,23 +588,13 @@ final class ScanThumbnailScheduler {
           webpBytes: webpBytes,
         );
       } catch (error, stackTrace) {
-        _logWarn(
-          code: 'SCAN_THUMB_CACHE_WRITE_FAIL',
-          message: '微缩图已生成，缓存写入失败',
-          error: error,
-          stackTrace: stackTrace,
-        );
+        _logWarn(code: 'SCAN_THUMB_CACHE_WRITE_FAIL', message: '微缩图已生成，缓存写入失败', error: error, stackTrace: stackTrace);
       }
       if (!_isJobStale(job, epoch) && !job.completer.isCompleted) {
         job.completer.complete(webpBytes);
       }
     } catch (error, stackTrace) {
-      _logWarn(
-        code: 'SCAN_THUMB_BUILD_FAIL',
-        message: '生成扫图微缩图任务失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
+      _logWarn(code: 'SCAN_THUMB_BUILD_FAIL', message: '生成扫图微缩图任务失败', error: error, stackTrace: stackTrace);
       if (!_isJobStale(job, epoch) && !job.completer.isCompleted) {
         job.completer.complete(Uint8List(0));
       }
@@ -688,10 +603,10 @@ final class ScanThumbnailScheduler {
     }
   }
 
-  static Future<
-    ({Uint8List rgba, int width, int height, int srcWidth, int srcHeight})?
-  >
-  _decodeDownsampledRgba(Uint8List rawBytes, int maxSide) async {
+  static Future<({Uint8List rgba, int width, int height, int srcWidth, int srcHeight})?> _decodeDownsampledRgba(
+    Uint8List rawBytes,
+    int maxSide,
+  ) async {
     ui.ImmutableBuffer? buffer;
     ui.ImageDescriptor? descriptor;
     ui.Codec? codec;
@@ -713,22 +628,14 @@ final class ScanThumbnailScheduler {
         }
       }
 
-      codec = await descriptor.instantiateCodec(
-        targetWidth: targetWidth,
-        targetHeight: targetHeight,
-      );
+      codec = await descriptor.instantiateCodec(targetWidth: targetWidth, targetHeight: targetHeight);
       frame = await codec.getNextFrame();
-      final byteData = await frame.image.toByteData(
-        format: ui.ImageByteFormat.rawRgba,
-      );
+      final byteData = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
       if (byteData == null) return null;
       final outW = frame.image.width;
       final outH = frame.image.height;
       return (
-        rgba: byteData.buffer.asUint8List(
-          byteData.offsetInBytes,
-          byteData.lengthInBytes,
-        ),
+        rgba: byteData.buffer.asUint8List(byteData.offsetInBytes, byteData.lengthInBytes),
         width: outW,
         height: outH,
         srcWidth: srcW,
@@ -804,12 +711,7 @@ final class ScanThumbnailScheduler {
     aspectRatioRevision.dispose();
   }
 
-  void _logWarn({
-    required String code,
-    required String message,
-    required Object error,
-    StackTrace? stackTrace,
-  }) {
+  void _logWarn({required String code, required String message, required Object error, StackTrace? stackTrace}) {
     final log = _diagnosticLog;
     if (log != null) {
       log.logError(
@@ -823,11 +725,6 @@ final class ScanThumbnailScheduler {
       );
       return;
     }
-    developer.log(
-      message,
-      name: 'konata.scan_thumbnail_scheduler',
-      error: error,
-      stackTrace: stackTrace,
-    );
+    developer.log(message, name: 'konata.scan_thumbnail_scheduler', error: error, stackTrace: stackTrace);
   }
 }

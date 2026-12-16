@@ -94,13 +94,12 @@ class DirectoryScanProfile {
   );
 
   /// 按已知媒体源种类选择档案，支持包装后的网关。
-  static DirectoryScanProfile forSourceKind(MediaSourceKind kind) =>
-      switch (kind) {
-        MediaSourceKind.local => local,
-        MediaSourceKind.smb => smb,
-        MediaSourceKind.cloudDrive => cloudDrive,
-        MediaSourceKind.webdav => webdav,
-      };
+  static DirectoryScanProfile forSourceKind(MediaSourceKind kind) => switch (kind) {
+    MediaSourceKind.local => local,
+    MediaSourceKind.smb => smb,
+    MediaSourceKind.cloudDrive => cloudDrive,
+    MediaSourceKind.webdav => webdav,
+  };
 
   /// 根据网关实际类型自动选择扫描档案。
   static DirectoryScanProfile forGateway(MediaSourceGateway gateway) {
@@ -156,10 +155,7 @@ class AdaptiveScanController {
   /// 创建自适应扫描控制器。
   AdaptiveScanController(this.profile, {DateTime Function()? nowProvider})
     : _now = nowProvider ?? DateTime.now,
-      _currentConcurrency = profile.initialConcurrency.clamp(
-        profile.minConcurrency,
-        profile.maxConcurrency,
-      ),
+      _currentConcurrency = profile.initialConcurrency.clamp(profile.minConcurrency, profile.maxConcurrency),
       _currentPacing = profile.warmPacing;
 
   /// 当前生效的协议扫描档案。
@@ -187,10 +183,7 @@ class AdaptiveScanController {
   int get rateLimitHits => _rateLimitHits;
 
   // 只有可取消的长等待才分段，短间隔和无人监听的等待仍只创建一个计时器。
-  static Future<void> _wait(
-    Duration delay,
-    bool Function()? isCancelled,
-  ) async {
+  static Future<void> _wait(Duration delay, bool Function()? isCancelled) async {
     const interval = Duration(milliseconds: 100);
     if (isCancelled == null || delay <= interval) {
       return Future<void>.delayed(delay);
@@ -224,12 +217,8 @@ class AdaptiveScanController {
         3 => 1.14,
         _ => 1.00,
       };
-      final step = Duration(
-        milliseconds: (basePacingMs * jitterFactor).round().clamp(1, 30000),
-      );
-      final scheduled = (_nextSlotAt != null && _nextSlotAt!.isAfter(now))
-          ? _nextSlotAt!
-          : now;
+      final step = Duration(milliseconds: (basePacingMs * jitterFactor).round().clamp(1, 30000));
+      final scheduled = (_nextSlotAt != null && _nextSlotAt!.isAfter(now)) ? _nextSlotAt! : now;
       _nextSlotAt = scheduled.add(step);
       if (scheduled.isAfter(now)) {
         final previousHits = _rateLimitHits;
@@ -260,22 +249,16 @@ class AdaptiveScanController {
         if (_currentPacing < profile.coldPacing) {
           _currentPacing = profile.coldPacing;
         }
-      } else if (_emaRttMs! <= warmMs &&
-          (_rateLimitHits == 0 ||
-              _warmSuccesses >= profile.aimdIncreaseThreshold)) {
+      } else if (_emaRttMs! <= warmMs && (_rateLimitHits == 0 || _warmSuccesses >= profile.aimdIncreaseThreshold)) {
         final nextMs = (_currentPacing.inMilliseconds * 0.8).round();
         final floorMs = profile.warmPacing.inMilliseconds;
-        _currentPacing = Duration(
-          milliseconds: nextMs < floorMs ? floorMs : nextMs,
-        );
+        _currentPacing = Duration(milliseconds: nextMs < floorMs ? floorMs : nextMs);
       } else if (_currentPacing > profile.coldPacing) {
         final decayedMs = (_currentPacing.inMilliseconds * 0.9).round();
         final targetFloor = _emaRttMs! <= warmMs
             ? profile.warmPacing.inMilliseconds
             : profile.coldPacing.inMilliseconds;
-        _currentPacing = Duration(
-          milliseconds: decayedMs < targetFloor ? targetFloor : decayedMs,
-        );
+        _currentPacing = Duration(milliseconds: decayedMs < targetFloor ? targetFloor : decayedMs);
       }
     }
 
@@ -299,22 +282,16 @@ class AdaptiveScanController {
     _stableSuccessStreak = 0;
 
     final halved = _currentConcurrency ~/ 2;
-    _currentConcurrency = halved < profile.minConcurrency
-        ? profile.minConcurrency
-        : halved;
+    _currentConcurrency = halved < profile.minConcurrency ? profile.minConcurrency : halved;
 
     final baseMs = _currentPacing.inMilliseconds > 0
         ? _currentPacing.inMilliseconds
-        : (profile.coldPacing.inMilliseconds > 0
-              ? profile.coldPacing.inMilliseconds
-              : 100);
+        : (profile.coldPacing.inMilliseconds > 0 ? profile.coldPacing.inMilliseconds : 100);
     final doubledMs = (baseMs * 2).clamp(0, profile.maxPacing.inMilliseconds);
     _currentPacing = Duration(milliseconds: doubledMs);
 
     final expFallback = Duration(
-      milliseconds:
-          profile.minRateLimitCooldown.inMilliseconds *
-          (1 << (_rateLimitHits - 1).clamp(0, 4)),
+      milliseconds: profile.minRateLimitCooldown.inMilliseconds * (1 << (_rateLimitHits - 1).clamp(0, 4)),
     );
     var cooldown = retryAfter ?? expFallback;
     if (cooldown < profile.minRateLimitCooldown) {

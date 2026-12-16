@@ -30,10 +30,7 @@ class MoraCharacterSegment {
 /// 歌词行的音拍权重分布（用于整行 LRC 按音拍而非像素匀速推进扫白）。
 class MoraLineProfile {
   /// 创建行音拍分布。
-  const MoraLineProfile({
-    required this.totalMora,
-    required this.segments,
-  });
+  const MoraLineProfile({required this.totalMora, required this.segments});
 
   /// 整行有效音拍总数（已结合罗马音音节校准或按字符规则累加）。
   final double totalMora;
@@ -99,22 +96,13 @@ abstract final class MoraPaceEstimator {
 
   static final RegExp _kanaRegex = RegExp(r'[\u3040-\u309F\u30A0-\u30FF]');
   static final RegExp _latinWordRegex = RegExp(r"[A-Za-zÀ-ÖØ-öø-ÿ']+");
-  static final RegExp _vowelGroupRegex = RegExp(
-    r'[aeiouyāīūēōâîûêôáíúéóàìùèòäïüëö]+',
-    caseSensitive: false,
-  );
+  static final RegExp _vowelGroupRegex = RegExp(r'[aeiouyāīūēōâîûêôáíúéóàìùèòäïüëö]+', caseSensitive: false);
   static final RegExp _romajiMoraTokenRegex = RegExp(
     r'(?:aa|ii|uu|ee|oo|ou|ei|[aeiouāīūēōâîûêô])',
     caseSensitive: false,
   );
-  static final RegExp _romajiMoraicNRegex = RegExp(
-    r'n(?![aeiouyāīūēōâîûêô])',
-    caseSensitive: false,
-  );
-  static final RegExp _romajiGeminateRegex = RegExp(
-    r'(?:kk|tt|pp|ss|cc|gg|dd|bb|zz)',
-    caseSensitive: false,
-  );
+  static final RegExp _romajiMoraicNRegex = RegExp(r'n(?![aeiouyāīūēōâîûêô])', caseSensitive: false);
+  static final RegExp _romajiGeminateRegex = RegExp(r'(?:kk|tt|pp|ss|cc|gg|dd|bb|zz)', caseSensitive: false);
 
   /// 判断整首歌词集合是否属于日文语境（任意有效行含假名即视为日文歌曲，避免纯汉字行按中文 1.0 估算）。
   static bool detectJapaneseSong(Iterable<String> lines) {
@@ -125,25 +113,13 @@ abstract final class MoraPaceEstimator {
   }
 
   /// 估算单行歌词的总音拍数；若携带有效罗马音，则以罗马音音节数在合理范围内校准。
-  static double estimateLineMora(
-    String text, {
-    String romajiText = '',
-    bool? isJapaneseSong,
-  }) {
-    final profile = buildLineProfile(
-      text,
-      romajiText: romajiText,
-      isJapaneseSong: isJapaneseSong,
-    );
+  static double estimateLineMora(String text, {String romajiText = '', bool? isJapaneseSong}) {
+    final profile = buildLineProfile(text, romajiText: romajiText, isJapaneseSong: isJapaneseSong);
     return profile.totalMora;
   }
 
   /// 构建歌词行的逐字符音拍权重分布（确保进度从 `0.0` 单调连续推进至 `1.0`）。
-  static MoraLineProfile buildLineProfile(
-    String text, {
-    String romajiText = '',
-    bool? isJapaneseSong,
-  }) {
+  static MoraLineProfile buildLineProfile(String text, {String romajiText = '', bool? isJapaneseSong}) {
     if (text.isEmpty) {
       return const MoraLineProfile(totalMora: 0.0, segments: []);
     }
@@ -160,11 +136,7 @@ abstract final class MoraPaceEstimator {
         if (match != null) {
           final word = match.group(0)!;
           final syllables = _countLatinWordSyllables(word);
-          rawUnits.add((
-            start: match.start,
-            end: match.end,
-            weight: syllables.toDouble(),
-          ));
+          rawUnits.add((start: match.start, end: match.end, weight: syllables.toDouble()));
           i = match.end;
           continue;
         }
@@ -178,10 +150,7 @@ abstract final class MoraPaceEstimator {
           i + 1 < len &&
           text.codeUnitAt(i + 1) >= 0xDC00 &&
           text.codeUnitAt(i + 1) <= 0xDFFF) {
-        rune =
-            0x10000 +
-            ((codeUnit - 0xD800) << 10) +
-            (text.codeUnitAt(i + 1) - 0xDC00);
+        rune = 0x10000 + ((codeUnit - 0xD800) << 10) + (text.codeUnitAt(i + 1) - 0xDC00);
         nextIdx = i + 2;
       } else {
         rune = codeUnit;
@@ -237,9 +206,7 @@ abstract final class MoraPaceEstimator {
     var calibratedTotal = heuristicTotal;
     if (romajiText.trim().isNotEmpty) {
       final romajiMora = countRomajiMora(romajiText);
-      if (romajiMora >= 2.0 &&
-          romajiMora >= heuristicTotal * 0.5 &&
-          romajiMora <= heuristicTotal * 2.2) {
+      if (romajiMora >= 2.0 && romajiMora >= heuristicTotal * 0.5 && romajiMora <= heuristicTotal * 2.2) {
         calibratedTotal = romajiMora;
       }
     }
@@ -263,10 +230,7 @@ abstract final class MoraPaceEstimator {
       );
     }
 
-    return MoraLineProfile(
-      totalMora: calibratedTotal,
-      segments: List<MoraCharacterSegment>.unmodifiable(segments),
-    );
+    return MoraLineProfile(totalMora: calibratedTotal, segments: List<MoraCharacterSegment>.unmodifiable(segments));
   }
 
   /// 统计罗马音行对应的精确音拍数（计入长元音双拍、拨音 `n` 与促音双辅音）。
@@ -289,19 +253,14 @@ abstract final class MoraPaceEstimator {
     bool? isJapaneseSong,
   }) {
     if (lines.length < 2) return defaultSecondsPerMora;
-    final isJa =
-        isJapaneseSong ?? detectJapaneseSong(lines.map((l) => l.primaryText));
+    final isJa = isJapaneseSong ?? detectJapaneseSong(lines.map((l) => l.primaryText));
     final samples = <double>[];
     for (var i = 0; i + 1 < lines.length; i++) {
       final cur = lines[i];
       final next = lines[i + 1];
       final gap = next.startSeconds - cur.startSeconds;
       if (gap < 0.8 || gap > 8.0) continue;
-      final mora = estimateLineMora(
-        cur.primaryText,
-        romajiText: cur.romajiText,
-        isJapaneseSong: isJa,
-      );
+      final mora = estimateLineMora(cur.primaryText, romajiText: cur.romajiText, isJapaneseSong: isJa);
       if (mora < 3.0) continue;
       final singingSpan = math.max(0.35, gap - breathMarginSeconds);
       final pace = singingSpan / mora;
@@ -312,9 +271,7 @@ abstract final class MoraPaceEstimator {
     if (samples.length < 2) return defaultSecondsPerMora;
     samples.sort();
     final mid = samples.length >> 1;
-    final median = samples.length.isOdd
-        ? samples[mid]
-        : (samples[mid - 1] + samples[mid]) * 0.5;
+    final median = samples.length.isOdd ? samples[mid] : (samples[mid - 1] + samples[mid]) * 0.5;
     return median.clamp(0.10, 0.36);
   }
 
@@ -328,18 +285,13 @@ abstract final class MoraPaceEstimator {
     required double secondsPerMora,
     bool? isJapaneseSong,
   }) {
-    final mora = estimateLineMora(
-      text,
-      romajiText: romajiText,
-      isJapaneseSong: isJapaneseSong,
-    );
+    final mora = estimateLineMora(text, romajiText: romajiText, isJapaneseSong: isJapaneseSong);
     final safeMora = math.max(1.0, mora);
     final estVocal = (safeMora * secondsPerMora * vocalStretchFactor).clamp(
       minVocalDurationSeconds,
       maxVocalDurationSeconds,
     );
-    if (nextLineStartSeconds == null ||
-        nextLineStartSeconds <= lineStartSeconds) {
+    if (nextLineStartSeconds == null || nextLineStartSeconds <= lineStartSeconds) {
       return estVocal;
     }
     final gap = nextLineStartSeconds - lineStartSeconds;
@@ -359,8 +311,7 @@ abstract final class MoraPaceEstimator {
       return 1.0;
     }
     // 平假名与片假名主体各占 1 拍。
-    if ((rune >= 0x3040 && rune <= 0x309F) ||
-        (rune >= 0x30A0 && rune <= 0x30FF)) {
+    if ((rune >= 0x3040 && rune <= 0x309F) || (rune >= 0x30A0 && rune <= 0x30FF)) {
       return 1.0;
     }
     // 汉字：日文行按平均读音 1.7 拍，中文行按单音节 1.0 拍。
@@ -385,16 +336,12 @@ abstract final class MoraPaceEstimator {
   }
 
   static bool _isAsciiLetter(int codeUnit) =>
-      (codeUnit >= 0x41 && codeUnit <= 0x5A) ||
-      (codeUnit >= 0x61 && codeUnit <= 0x7A);
+      (codeUnit >= 0x41 && codeUnit <= 0x5A) || (codeUnit >= 0x61 && codeUnit <= 0x7A);
 
   static int _countLatinWordSyllables(String word) {
     var groups = _vowelGroupRegex.allMatches(word).length;
     // 英文末尾不发音的哑音 e 折减一拍（仅对长度 >= 4 且多于 1 组元音的词生效）。
-    if (groups > 1 &&
-        word.length >= 4 &&
-        word.toLowerCase().endsWith('e') &&
-        !word.toLowerCase().endsWith('le')) {
+    if (groups > 1 && word.length >= 4 && word.toLowerCase().endsWith('e') && !word.toLowerCase().endsWith('le')) {
       groups--;
     }
     return math.max(1, groups);

@@ -2,8 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:engine_playback/engine_playback.dart'
-    show LegacyCodePageTables, OpenCcDictionaries;
+import 'package:engine_playback/engine_playback.dart' show LegacyCodePageTables, OpenCcDictionaries;
 import 'package:engine_scraping/engine_scraping.dart' show ReleaseGroups;
 import 'package:feature_detail/feature_detail.dart';
 import 'package:feature_history/feature_history.dart';
@@ -12,10 +11,8 @@ import 'package:feature_player_audio/feature_player_audio.dart';
 import 'package:feature_scan_viewer/feature_scan_viewer.dart';
 import 'package:feature_settings/feature_settings.dart';
 import 'package:feature_sources/feature_sources.dart';
-import 'package:feature_sync/feature_sync.dart'
-    show syncBackupControllerProvider;
-import 'package:flutter/foundation.dart'
-    show debugDefaultTargetPlatformOverride;
+import 'package:feature_sync/feature_sync.dart' show syncBackupControllerProvider;
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart' show MethodCall, StandardMethodCodec;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -38,24 +35,18 @@ void main() {
   ]) {
     testWidgets('四个一级页面同视口标题与空态锚点一致 $platform $viewport', (tester) async {
       final android = platform != KonataPlatform.windows;
-      debugDefaultTargetPlatformOverride = android
-          ? TargetPlatform.android
-          : TargetPlatform.windows;
+      debugDefaultTargetPlatformOverride = android ? TargetPlatform.android : TargetPlatform.windows;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       tester.view.physicalSize = viewport;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final directory = Directory.systemTemp.createTempSync(
-        'konata_page_geometry_',
-      );
+      final directory = Directory.systemTemp.createTempSync('konata_page_geometry_');
       addTearDown(() => directory.deleteSync(recursive: true));
       final bootstrap = (await tester.runAsync(
         () => KonataBootstrapContext.initialize(
           platform: platform,
-          storageRoot: PortableStorageRootService(
-            overrideRootPath: directory.path,
-          ),
+          storageRoot: PortableStorageRootService(overrideRootPath: directory.path),
           secureStorage: InMemorySecureStorage(),
           useInMemoryDatabases: true,
           autoStartDetailWarmupAndBackfill: false,
@@ -65,10 +56,7 @@ void main() {
       addTearDown(() => tester.runAsync(bootstrap.dispose));
       await _mountWithSettledSync(
         tester,
-        KonataBootstrapApp(
-          bootstrap: bootstrap,
-          platformLabel: android ? 'Android' : 'Windows',
-        ),
+        KonataBootstrapApp(bootstrap: bootstrap, platformLabel: android ? 'Android' : 'Windows'),
       );
       await _pumpFrames(tester, count: 8);
       final titleRects = <Rect>[];
@@ -79,21 +67,14 @@ void main() {
         ('history', PlaybackHistoryPage, '播放记录', '暂无播放记录'),
         ('settings', SettingsPage, '设置', null),
       ]) {
-        await tester.tap(
-          find.byKey(
-            ValueKey('${android ? 'capsule' : 'desktop'}_nav_${entry.$1}'),
-          ),
-        );
+        await tester.tap(find.byKey(ValueKey('${android ? 'capsule' : 'desktop'}_nav_${entry.$1}')));
         await _pumpFrames(tester, count: 8);
         final page = find.byType(entry.$2);
         final title = find.descendant(of: page, matching: find.text(entry.$3));
         expect(title, findsOneWidget);
         titleRects.add(tester.getRect(title));
         if (entry.$4 != null) {
-          final empty = find.descendant(
-            of: page,
-            matching: find.text(entry.$4!),
-          );
+          final empty = find.descendant(of: page, matching: find.text(entry.$4!));
           expect(empty, findsOneWidget);
           emptyAnchors.add(tester.getTopLeft(empty).dy);
         }
@@ -103,11 +84,7 @@ void main() {
       for (final rect in titleRects.skip(1)) {
         expect(rect.left, closeTo(titleRects.first.left, 0.5), reason: '标题左边缘');
         expect(rect.top, closeTo(titleRects.first.top, 0.5), reason: '标题垂直位置');
-        expect(
-          rect.height,
-          closeTo(titleRects.first.height, 0.5),
-          reason: '标题字号与行高',
-        );
+        expect(rect.height, closeTo(titleRects.first.height, 0.5), reason: '标题字号与行高');
       }
       for (final y in emptyAnchors.skip(1)) {
         expect(y, closeTo(emptyAnchors.first, 0.5), reason: '空态提示锚点');
@@ -123,16 +100,12 @@ void main() {
     final directory = Directory.systemTemp.createTempSync('konata_no_library_');
     addTearDown(() => directory.deleteSync(recursive: true));
     final registry = FeatureRegistry(
-      registeredFeatureManifests
-          .where((manifest) => manifest.id != 'feature_library')
-          .toList(),
+      registeredFeatureManifests.where((manifest) => manifest.id != 'feature_library').toList(),
     );
     final bootstrap = (await tester.runAsync(
       () => KonataBootstrapContext.initialize(
         platform: KonataPlatform.windows,
-        storageRoot: PortableStorageRootService(
-          overrideRootPath: directory.path,
-        ),
+        storageRoot: PortableStorageRootService(overrideRootPath: directory.path),
         secureStorage: InMemorySecureStorage(),
         useInMemoryDatabases: true,
         featureRegistry: registry,
@@ -152,42 +125,22 @@ void main() {
         posterRef: ArtworkRef.localCustom(localPath: poster.path, locked: true),
       ),
     );
-    await _mountWithSettledSync(
-      tester,
-      KonataBootstrapApp(bootstrap: bootstrap, platformLabel: 'Windows'),
-    );
+    await _mountWithSettledSync(tester, KonataBootstrapApp(bootstrap: bootstrap, platformLabel: 'Windows'));
     await _pumpFrames(tester);
     final gateFinder = find.byType(KonataModalOverlayGate);
     expect(gateFinder, findsOneWidget);
     final gateElement = tester.element(gateFinder);
     final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
-    expect(
-      app.navigatorObservers,
-      contains(
-        tester.widget<KonataModalOverlayGate>(gateFinder).registry.observer,
-      ),
-    );
+    expect(app.navigatorObservers, contains(tester.widget<KonataModalOverlayGate>(gateFinder).registry.observer));
     final navigator = app.navigatorKey!.currentState!;
     unawaited(
-      navigator.push<void>(
-        RawDialogRoute<void>(
-          pageBuilder: (_, _, _) => const Center(child: Text('模态回归验证')),
-        ),
-      ),
+      navigator.push<void>(RawDialogRoute<void>(pageBuilder: (_, _, _) => const Center(child: Text('模态回归验证')))),
     );
     await _pumpFrames(tester);
     expect(find.text('模态回归验证'), findsOneWidget);
     expect(
       tester
-          .widget<Offstage>(
-            find
-                .descendant(
-                  of: gateFinder,
-                  matching: find.byType(Offstage),
-                  skipOffstage: false,
-                )
-                .first,
-          )
+          .widget<Offstage>(find.descendant(of: gateFinder, matching: find.byType(Offstage), skipOffstage: false).first)
           .offstage,
       isTrue,
     );
@@ -195,13 +148,7 @@ void main() {
     await _pumpFrames(tester);
     expect(tester.element(gateFinder), same(gateElement));
     expect(
-      tester
-          .widget<Offstage>(
-            find
-                .descendant(of: gateFinder, matching: find.byType(Offstage))
-                .first,
-          )
-          .offstage,
+      tester.widget<Offstage>(find.descendant(of: gateFinder, matching: find.byType(Offstage)).first).offstage,
       isFalse,
     );
     expect(find.byType(LibraryPage), findsNothing);
@@ -209,13 +156,9 @@ void main() {
     await tester.tap(find.text('播放记录').first);
     await _pumpFrames(tester);
     expect(find.byType(PlaybackHistoryPage), findsOneWidget);
-    final shell = tester.widget<KonataAdaptiveShell>(
-      find.byType(KonataAdaptiveShell),
-    );
+    final shell = tester.widget<KonataAdaptiveShell>(find.byType(KonataAdaptiveShell));
     expect(shell.onSearchChanged, isNull);
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(PlaybackHistoryPage)),
-    );
+    final container = ProviderScope.containerOf(tester.element(find.byType(PlaybackHistoryPage)));
     await tester.runAsync(() async {
       final history = container.read(featureHistoryDependenciesProvider);
       final audio = container.read(featurePlayerAudioDependenciesProvider);
@@ -227,17 +170,13 @@ void main() {
   });
 
   testWidgets('关闭详情预热时仍由媒体源模块调度启动和前台巡检', (tester) async {
-    final directory = Directory.systemTemp.createTempSync(
-      'konata_sources_runtime_',
-    );
+    final directory = Directory.systemTemp.createTempSync('konata_sources_runtime_');
     addTearDown(() => directory.deleteSync(recursive: true));
     final registry = FeatureRegistry([featureSourcesManifest]);
     final bootstrap = (await tester.runAsync(
       () => KonataBootstrapContext.initialize(
         platform: KonataPlatform.windows,
-        storageRoot: PortableStorageRootService(
-          overrideRootPath: directory.path,
-        ),
+        storageRoot: PortableStorageRootService(overrideRootPath: directory.path),
         secureStorage: InMemorySecureStorage(),
         useInMemoryDatabases: true,
         featureRegistry: registry,
@@ -250,17 +189,11 @@ void main() {
       ProviderScope(
         overrides: [
           ...bootstrap.toProviderOverrides(
-            navigator: HostAppNavigator(
-              navigatorKey: GlobalKey<NavigatorState>(),
-              onSwitchNavSection: (_) {},
-            ),
+            navigator: HostAppNavigator(navigatorKey: GlobalKey<NavigatorState>(), onSwitchNavSection: (_) {}),
           ),
           sourceScrapeControllerProvider.overrideWithValue(scraper),
         ],
-        child: registry.wrapRuntime(
-          KonataPlatform.windows,
-          const SizedBox.shrink(),
-        ),
+        child: registry.wrapRuntime(KonataPlatform.windows, const SizedBox.shrink()),
       ),
     );
     expect(scraper.calls, 0);
@@ -276,21 +209,12 @@ void main() {
     final resizing = ValueNotifier(false);
     addTearDown(resizing.dispose);
     var minimized = 0;
-    final unbind = WindowsWindowHost().bindLiveResizeChannel(
-      resizing,
-      onMinimized: () => minimized++,
-    );
+    final unbind = WindowsWindowHost().bindLiveResizeChannel(resizing, onMinimized: () => minimized++);
     addTearDown(unbind);
 
     Future<void> send(String method, [Object? arguments]) async {
-      final message = const StandardMethodCodec().encodeMethodCall(
-        MethodCall(method, arguments),
-      );
-      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        konataWindowResizeChannelName,
-        message,
-        null,
-      );
+      final message = const StandardMethodCodec().encodeMethodCall(MethodCall(method, arguments));
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(konataWindowResizeChannelName, message, null);
     }
 
     await send('resizeStateChanged', true);
@@ -305,9 +229,7 @@ void main() {
   }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
 
   group('apps/konata 双端极薄组装壳与全量 11 业务包端到端闭环', () {
-    testWidgets('挂载全部 11 大扩展模块、保持 cache.db 惰性，并打通四主分区、详情扫图与跨包设置聚合全链路', (
-      tester,
-    ) async {
+    testWidgets('挂载全部 11 大扩展模块、保持 cache.db 惰性，并打通四主分区、详情扫图与跨包设置聚合全链路', (tester) async {
       tester.view.physicalSize = const Size(1440, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -324,9 +246,7 @@ void main() {
       await tester.runAsync(() async {
         bootstrap = await KonataBootstrapContext.initialize(
           platform: KonataPlatform.windows,
-          storageRoot: PortableStorageRootService(
-            overrideRootPath: tempRoot.path,
-          ),
+          storageRoot: PortableStorageRootService(overrideRootPath: tempRoot.path),
           secureStorage: InMemorySecureStorage(),
           filePicker: const NoopFilePickerPort(),
           backupFilePort: const NoopBackupFilePort(),
@@ -336,11 +256,7 @@ void main() {
           autoStartOngoingWorksSync: false,
           customScanStreamOpener: (source, variant, maxBytes) async {
             final sampleRgba = Uint8List(4 * 4 * 4)..fillRange(0, 64, 0xFF);
-            final webp = CompactWebpEncoder.encodeRgba(
-              rgba: sampleRgba,
-              width: 4,
-              height: 4,
-            );
+            final webp = CompactWebpEncoder.encodeRgba(rgba: sampleRgba, width: 4, height: 4);
             return (stream: Stream<List<int>>.value(webp), close: () async {});
           },
         );
@@ -387,10 +303,7 @@ void main() {
       expect(phoneSectionIds, contains('backup_sync'));
 
       // 验证跨模块同步切片聚合包含内置三切片与歌词覆盖切片。
-      final sliceIds = bootstrap.featureRegistry
-          .syncSlicesFor(KonataPlatform.windows)
-          .map((s) => s.sliceId)
-          .toSet();
+      final sliceIds = bootstrap.featureRegistry.syncSlicesFor(KonataPlatform.windows).map((s) => s.sliceId).toSet();
       expect(
         sliceIds,
         containsAll(<String>[
@@ -501,18 +414,12 @@ void main() {
         ),
       );
 
-      await _mountWithSettledSync(
-        tester,
-        KonataBootstrapApp(bootstrap: bootstrap, platformLabel: 'Windows'),
-      );
+      await _mountWithSettledSync(tester, KonataBootstrapApp(bootstrap: bootstrap, platformLabel: 'Windows'));
       await _pumpFrames(tester);
 
       final imageKey = Object();
       final imageCache = PaintingBinding.instance.imageCache;
-      imageCache.putIfAbsent(
-        imageKey,
-        () => OneFrameImageStreamCompleter(Completer<ImageInfo>().future),
-      );
+      imageCache.putIfAbsent(imageKey, () => OneFrameImageStreamCompleter(Completer<ImageInfo>().future));
       konataSharedThumbnailByteLru.put(imageKey, Uint8List.fromList([42]));
       expect(imageCache.containsKey(imageKey), isTrue);
       final artworkBytes = Uint8List.fromList([0x89, 0x50, 0x4e, 0x47, 42]);
@@ -521,12 +428,7 @@ void main() {
       const artworkOwner = 'memory-pressure-work';
       await tester.runAsync(() async {
         await artwork.write('preview-pressure', artworkBytes);
-        await artwork.write(
-          artworkKey,
-          artworkBytes,
-          owner: artworkOwner,
-          subfolder: PhotoSubfolder.posters,
-        );
+        await artwork.write(artworkKey, artworkBytes, owner: artworkOwner, subfolder: PhotoSubfolder.posters);
       });
       expect(artwork.memoryEntryCount, greaterThanOrEqualTo(2));
       expect(artwork.currentMemoryBytes, greaterThanOrEqualTo(10));
@@ -541,35 +443,18 @@ void main() {
       await tester.runAsync(() async {
         expect(await artwork.read('preview-pressure'), isNull);
         // 清理仅作用于内存，作品海报仍能从磁盘恢复。
-        expect(
-          await artwork.read(
-            artworkKey,
-            owner: artworkOwner,
-            subfolder: PhotoSubfolder.posters,
-          ),
-          artworkBytes,
-        );
+        expect(await artwork.read(artworkKey, owner: artworkOwner, subfolder: PhotoSubfolder.posters), artworkBytes);
       });
       expect(artwork.memoryEntryCount, 1);
       konataSharedThumbnailByteLru.put(imageKey, artworkBytes);
-      imageCache.putIfAbsent(
-        imageKey,
-        () => OneFrameImageStreamCompleter(Completer<ImageInfo>().future),
-      );
+      imageCache.putIfAbsent(imageKey, () => OneFrameImageStreamCompleter(Completer<ImageInfo>().future));
       tester.binding.handleMemoryPressure();
       expect(artwork.currentMemoryBytes, 0);
       expect(artwork.memoryEntryCount, 0);
       expect(konataSharedThumbnailByteLru.get(imageKey), isNull);
       expect(imageCache.containsKey(imageKey), isFalse);
       await tester.runAsync(() async {
-        expect(
-          await artwork.read(
-            artworkKey,
-            owner: artworkOwner,
-            subfolder: PhotoSubfolder.posters,
-          ),
-          artworkBytes,
-        );
+        expect(await artwork.read(artworkKey, owner: artworkOwner, subfolder: PhotoSubfolder.posters), artworkBytes);
       });
 
       // 1. 海报墙默认挂载真实 LibraryPage。
@@ -660,18 +545,13 @@ void main() {
       expect(find.byType(SettingsPage), findsOneWidget);
       final detailPrefs = DetailDisplayPreferencesStore(bootstrap.scopedPrefs);
       detailPrefs.write(
-        const DetailDisplayPreferences(
-          showMainHeroBackdrop: false,
-          extraFields: {'futureDisplayOption': '保留'},
-        ),
+        const DetailDisplayPreferences(showMainHeroBackdrop: false, extraFields: {'futureDisplayOption': '保留'}),
       );
       await tester.tap(find.text('显示与存储'));
       await _pumpFrames(tester);
       expect(find.text('本地图片存储'), findsOneWidget);
       expect(find.text('详情页标题'), findsOneWidget);
-      await tester.tap(
-        find.byKey(const ValueKey('settings_display_cd_tab_switch')),
-      );
+      await tester.tap(find.byKey(const ValueKey('settings_display_cd_tab_switch')));
       await _pumpFrames(tester);
       final updatedDetailPrefs = detailPrefs.read();
       expect(updatedDetailPrefs.showCdTab, isFalse);
@@ -688,16 +568,8 @@ void main() {
       await _pumpFrames(tester, count: 8);
 
       expect(find.byType(WorkDetailPage), findsOneWidget);
-      final scanTabFinder = find.byKey(
-        const ValueKey<String>('detail_tab_scan_viewer'),
-      );
-      expect(
-        find.descendant(
-          of: scanTabFinder,
-          matching: find.textContaining('Scan'),
-        ),
-        findsOneWidget,
-      );
+      final scanTabFinder = find.byKey(const ValueKey<String>('detail_tab_scan_viewer'));
+      expect(find.descendant(of: scanTabFinder, matching: find.textContaining('Scan')), findsOneWidget);
       expect(scanTabFinder, findsWidgets);
       await tester.tap(scanTabFinder.first);
       await _pumpFrames(tester, count: 6);
@@ -734,9 +606,7 @@ void main() {
               title: '仅桌面设置',
               iconKey: 'desktop',
               order: 20,
-              supportedPlatforms: const <KonataPlatform>{
-                KonataPlatform.windows,
-              },
+              supportedPlatforms: const <KonataPlatform>{KonataPlatform.windows},
               viewBuilder: (_) => 'win',
             ),
             SettingsSectionContribution(
@@ -751,14 +621,9 @@ void main() {
       ]);
 
       final winSections = registry.settingsSectionsFor(KonataPlatform.windows);
-      expect(
-        winSections.map((s) => s.id),
-        equals(<String>['common', 'win_only']),
-      );
+      expect(winSections.map((s) => s.id), equals(<String>['common', 'win_only']));
 
-      final phoneSections = registry.settingsSectionsFor(
-        KonataPlatform.androidPhone,
-      );
+      final phoneSections = registry.settingsSectionsFor(KonataPlatform.androidPhone);
       expect(phoneSections.map((s) => s.id), equals(<String>['common']));
     });
 
@@ -771,20 +636,12 @@ void main() {
       });
 
       final secureStorage = InMemorySecureStorage();
-      await secureStorage.write(
-        SettingsNetworkRepository.tmdbCredentialKey,
-        'tmdb-startup-key-test',
-      );
-      await secureStorage.write(
-        SettingsNetworkRepository.fanartClientKeyStorageKey,
-        'fanart-startup-key-test',
-      );
+      await secureStorage.write(SettingsNetworkRepository.tmdbCredentialKey, 'tmdb-startup-key-test');
+      await secureStorage.write(SettingsNetworkRepository.fanartClientKeyStorageKey, 'fanart-startup-key-test');
 
       final bootstrap = await KonataBootstrapContext.initialize(
         platform: KonataPlatform.windows,
-        storageRoot: PortableStorageRootService(
-          overrideRootPath: tempRoot.path,
-        ),
+        storageRoot: PortableStorageRootService(overrideRootPath: tempRoot.path),
         secureStorage: secureStorage,
         filePicker: const NoopFilePickerPort(),
         backupFilePort: const NoopBackupFilePort(),
@@ -797,10 +654,7 @@ void main() {
 
       // 1. 启动即预加载 TMDB / Fanart 凭据至全局网络客户端。
       expect(bootstrap.httpClient.config.credential, 'tmdb-startup-key-test');
-      expect(
-        bootstrap.httpClient.config.fanartClientKey,
-        'fanart-startup-key-test',
-      );
+      expect(bootstrap.httpClient.config.fanartClientKey, 'fanart-startup-key-test');
 
       // 2. 完整外观切片保存与读取保留核心字段，旧云母枚举兼容归并至透明亚克力。
       saveAppearancePrefs(
@@ -821,24 +675,17 @@ void main() {
 
 /// 首次真实挂载产生的文件锁读取必须在同一真实异步域完成。
 /// 每个独立测试结束前清空自己的仓储操作，避免静态串行队列跨用例等待。
-Future<void> _mountWithSettledSync(
-  WidgetTester tester,
-  KonataBootstrapApp app,
-) async {
+Future<void> _mountWithSettledSync(WidgetTester tester, KonataBootstrapApp app) async {
   final mounted = await tester.runAsync(() async {
     await tester.pumpWidget(app);
-    final scope = ProviderScope.containerOf(
-      tester.element(find.byType(KonataAdaptiveShell)),
-      listen: false,
-    );
+    final scope = ProviderScope.containerOf(tester.element(find.byType(KonataAdaptiveShell)), listen: false);
     expect(scope.read(syncBackupControllerProvider.exists), isTrue);
     final controller = scope.read(syncBackupControllerProvider);
     final terminal = Completer<void>();
 
     void observeConfig() {
       final state = controller.state;
-      if (!terminal.isCompleted &&
-          (state.webDavConfigAvailable || state.webDavConfigError != null)) {
+      if (!terminal.isCompleted && (state.webDavConfigAvailable || state.webDavConfigError != null)) {
         terminal.complete();
       }
     }
@@ -862,10 +709,7 @@ Future<void> _mountWithSettledSync(
   });
   expect(mounted, isNotNull);
   final firstMount = mounted!;
-  final scope = ProviderScope.containerOf(
-    tester.element(find.byType(KonataAdaptiveShell)),
-    listen: false,
-  );
+  final scope = ProviderScope.containerOf(tester.element(find.byType(KonataAdaptiveShell)), listen: false);
   expect(scope, same(firstMount.scope));
   expect(scope.read(syncBackupControllerProvider.exists), isTrue);
   expect(scope.read(syncBackupControllerProvider), same(firstMount.controller));
@@ -877,8 +721,7 @@ Future<void> _pumpFrames(WidgetTester tester, {int count = 5}) async {
   }
 }
 
-final class _CountingSourceScrapeController extends Fake
-    implements SourceScrapeController {
+final class _CountingSourceScrapeController extends Fake implements SourceScrapeController {
   int calls = 0;
 
   @override

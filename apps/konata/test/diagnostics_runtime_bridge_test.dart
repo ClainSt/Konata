@@ -26,12 +26,7 @@ void main() {
         return sections.singleWhere((s) => s.id == 'library_db').entries;
       }
 
-      const none = {
-        'sourcesCount': '0',
-        'worksTotal': '0',
-        'worksMatched': '0',
-        'worksNeedsReview': '0',
-      };
+      const none = {'sourcesCount': '0', 'worksTotal': '0', 'worksMatched': '0', 'worksNeedsReview': '0'};
       expect(await counts(), none);
       for (final gone in [false, true]) {
         db.library.mediaSources.upsert(
@@ -43,11 +38,7 @@ void main() {
             deletedAtMs: gone ? 12 : null,
           ),
         );
-        for (final status in [
-          ScrapeStatus.matched,
-          ScrapeStatus.needsReview,
-          ScrapeStatus.unmatched,
-        ]) {
+        for (final status in [ScrapeStatus.matched, ScrapeStatus.needsReview, ScrapeStatus.unmatched]) {
           db.library.works.upsert(
             WorkRecord(
               id: WorkId.trusted('w-$status-$gone'),
@@ -58,12 +49,7 @@ void main() {
           );
         }
       }
-      const original = {
-        'sourcesCount': '1',
-        'worksTotal': '3',
-        'worksMatched': '1',
-        'worksNeedsReview': '1',
-      };
+      const original = {'sourcesCount': '1', 'worksTotal': '3', 'worksMatched': '1', 'worksNeedsReview': '1'};
       expect(await counts(), original);
       final repo = StorageScrapeRepository(db);
       final entered = Completer<void>();
@@ -74,9 +60,7 @@ void main() {
         await finish.future;
         if (rollback) throw StateError('撤回');
       });
-      final completed = rollback
-          ? expectLater(writing, throwsStateError)
-          : writing;
+      final completed = rollback ? expectLater(writing, throwsStateError) : writing;
       await entered.future;
       bool ready = false;
       final during = counts().whenComplete(() => ready = true);

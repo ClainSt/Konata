@@ -83,9 +83,7 @@ enum _GroupRole { release, subtitle, neither }
 class BdripParser {
   const BdripParser._();
 
-  static final RegExp _bracketOrParen = RegExp(
-    r'\[([^\[\]]+)\]|【([^【】]+)】|\(([^()]+)\)|（([^（）]+)）',
-  );
+  static final RegExp _bracketOrParen = RegExp(r'\[([^\[\]]+)\]|【([^【】]+)】|\(([^()]+)\)|（([^（）]+)）');
   static final RegExp _yearBlock = RegExp(r'^(19\d\d|20[0-3]\d)$');
   static final RegExp _pureEpBlock = RegExp(
     r'^(?:S\d{1,2})?E?\d{1,4}(?:v\d+)?(?:\s*[-~&]\s*E?\d{1,4})?(?:\s*(?:END|FIN))?$',
@@ -93,13 +91,8 @@ class BdripParser {
   );
   static final RegExp _groupJoinSplit = RegExp(r'[&+]');
   static final RegExp _tailSubTag = RegExp(r'(?:简体|繁体|简日|繁日|简繁|双语|内嵌|内封|外挂)$');
-  static final RegExp _spacedGroupPattern = RegExp(
-    r'^[A-Za-z][A-Za-z0-9 ._\-&!+]{1,27}$',
-  );
-  static final RegExp _nonGroupWordPattern = RegExp(
-    r'\b(?:Season|Part|Vol|Movie|Ep)\b',
-    caseSensitive: false,
-  );
+  static final RegExp _spacedGroupPattern = RegExp(r'^[A-Za-z][A-Za-z0-9 ._\-&!+]{1,27}$');
+  static final RegExp _nonGroupWordPattern = RegExp(r'\b(?:Season|Part|Vol|Movie|Ep)\b', caseSensitive: false);
   static final RegExp _pureExtraBlockPattern = RegExp(
     r'^(?:nc\s*(?:op|ed)\d*|creditless\s*(?:op|ed|opening|ending)\d*|'
     r'menu\s*(?:ex)?\d*|character\s*pv\s*\d*|bd\s*pv\s*\d*|cm\s*spot\s*\d*|'
@@ -114,34 +107,30 @@ class BdripParser {
     r'(?<=^|[\s._\-+&,])(?:CR|NF|AMZN|BAHA|BILIBILI|ABEMA|CATCHPLAY|AT-?X|BS11|MX|TX|MP4|MKV|SUP|PGS|CHI|CHS|CHT|SC|TC|JPN|JP|ENG|EN|CN|TW|HK|KR|JPSC|JPTC|ASS(?:x\d)?|SSA|SRT|2D|3D|P\d+(?:\.\d+)?|v\d+|Renew|ESub|Sub)(?=$|[\s._\-+&,])|(?:简繁日内封|简繁内封|简体内封|繁体内封|简繁外挂|内封字幕|日语字幕|日本語字幕|双语字幕|中文字幕|字幕)',
     caseSensitive: false,
   );
-  static final RegExp _animeTagPattern = RegExp(
-    r'(?:^|[\s._\-+&,])アニメ(?=$|[\s._\-+&,])',
-  );
+  static final RegExp _animeTagPattern = RegExp(r'(?:^|[\s._\-+&,])アニメ(?=$|[\s._\-+&,])');
   static final RegExp _techDelimiterChars = RegExp(r'[\s._\-+&,/／]+');
   static final RegExp _spaceDelimChars = RegExp(r'[\s._\-]+');
   static final RegExp _emptyBracketsPattern = RegExp(
     r'\[\s*[\s._\-/／]*\]|\(\s*[\s._\-/／]*\)|【\s*[\s._\-/／]*】|（\s*[\s._\-/／]*）',
   );
   static final RegExp _strayDashesPattern = RegExp(r'(?:\s+-){2,}\s*|\s+-\s+$');
-  static final RegExp _edgePunctPattern = RegExp(
-    r'^[\s._\-/\\]+|[\s._\-/\\]+$',
-  );
+  static final RegExp _edgePunctPattern = RegExp(r'^[\s._\-/\\]+|[\s._\-/\\]+$');
   static final RegExp _multiSpacePattern = RegExp(r'\s{2,}');
   static final RegExp _slashPattern = RegExp(r'[/\\]');
 
   /// 从文件夹名称提取显式 TMDB 标记、年份、季号与纯净标题。
-  static FolderTmdbHint parseFolderName(String folderName) =>
-      BdripFolderCleaner.parseFolderName(folderName);
+  static FolderTmdbHint parseFolderName(String folderName) => BdripFolderCleaner.parseFolderName(folderName);
 
   /// 海报墙只显示压制组，沿用完整解析的分组优先级，省去技术规格和季集解析。
   static String? extractReleaseGroup(String fileName) {
     final base = _stripExtension(fileName);
-    return _readGroupBlocks(base, releaseOnly: true).releaseGroup ??
-        MediaTechParser.extractTrailingSceneGroup(base);
+    return _readGroupBlocks(base, releaseOnly: true).releaseGroup ?? MediaTechParser.extractTrailingSceneGroup(base);
   }
 
-  static ({String? releaseGroup, String? subtitleGroup, int? year})
-  _readGroupBlocks(String base, {bool releaseOnly = false}) {
+  static ({String? releaseGroup, String? subtitleGroup, int? year}) _readGroupBlocks(
+    String base, {
+    bool releaseOnly = false,
+  }) {
     String? releaseGroup;
     String? subtitleGroup;
     int? year;
@@ -157,17 +146,12 @@ class BdripParser {
         year ??= int.tryParse(yearMatch.group(1)!);
         continue;
       }
-      if (_pureEpBlock.hasMatch(inner) ||
-          CloudMediaClassifier.extractBundledOvaEpisode(raw) != null) {
+      if (_pureEpBlock.hasMatch(inner) || CloudMediaClassifier.extractBundledOvaEpisode(raw) != null) {
         continue;
       }
       final assigned = _assignGroupFromBlock(
         inner,
-        isLeadingBlock:
-            idx == 0 &&
-            match.start <= 48 &&
-            releaseGroup == null &&
-            subtitleGroup == null,
+        isLeadingBlock: idx == 0 && match.start <= 48 && releaseGroup == null && subtitleGroup == null,
         isAtVeryStart: idx == 0 && match.start == 0,
         isNonLeadingBlock: idx > 0,
         releaseGroup: releaseGroup,
@@ -179,11 +163,7 @@ class BdripParser {
         subtitleGroup ??= assigned.subtitleGroup;
       }
     }
-    return (
-      releaseGroup: releaseGroup,
-      subtitleGroup: subtitleGroup,
-      year: year,
-    );
+    return (releaseGroup: releaseGroup, subtitleGroup: subtitleGroup, year: year);
   }
 
   /// 解析单个媒体文件名，提取压制组、字幕组、技术规格、季集与特典信息。
@@ -214,8 +194,7 @@ class BdripParser {
       // 1. 识别括号块中的年份、压制组/字幕组与纯技术参数块，并构建待提取集号的净化文本。
       afterBlocks = base.replaceAllMapped(_bracketOrParen, (match) {
         final raw = match.group(0)!;
-        final inner = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? '')
-            .trim();
+        final inner = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? '').trim();
         final idx = blockIndex++;
         if (inner.isEmpty) return ' ';
 
@@ -235,11 +214,7 @@ class BdripParser {
 
         final assigned = _assignGroupFromBlock(
           inner,
-          isLeadingBlock:
-              idx == 0 &&
-              match.start <= 48 &&
-              releaseGroup == null &&
-              subtitleGroup == null,
+          isLeadingBlock: idx == 0 && match.start <= 48 && releaseGroup == null && subtitleGroup == null,
           isAtVeryStart: idx == 0 && match.start == 0,
           isNonLeadingBlock: idx > 0,
           releaseGroup: releaseGroup,
@@ -252,11 +227,7 @@ class BdripParser {
         }
 
         final innerTech = MediaTechParser.stripTechTokens(inner);
-        if (_isPureTechContent(
-          innerTech.hasSpec,
-          innerTech.strippedText,
-          inner,
-        )) {
+        if (_isPureTechContent(innerTech.hasSpec, innerTech.strippedText, inner)) {
           return ' ';
         }
 
@@ -296,11 +267,7 @@ class BdripParser {
           folderTitle != null &&
           resolvedEp != null &&
           !epExtracted.isExplicitSeasonEpisode &&
-          _looksLikeFolderTitleIntrinsicNumber(
-            strippedForEp,
-            folderTitle,
-            resolvedEp,
-          )) {
+          _looksLikeFolderTitleIntrinsicNumber(strippedForEp, folderTitle, resolvedEp)) {
         resolvedEp = null;
         titleWorkText = strippedForEp;
       }
@@ -310,60 +277,41 @@ class BdripParser {
     ExtraKind? extraType;
     var isWeakExtra = false;
     if (resolveExtraClassification) {
-      final extraClassification =
-          CloudMediaClassifier.classifyExtraWithStrength(
-            fileName: fileName,
-            relativePath: relativePath,
-            hasFractionalEpisode: fractionalEpisode != null,
-          );
+      final extraClassification = CloudMediaClassifier.classifyExtraWithStrength(
+        fileName: fileName,
+        relativePath: relativePath,
+        hasFractionalEpisode: fractionalEpisode != null,
+      );
       extraType = extraClassification.kind;
       if (extraType != null && resolvedEp == null) {
-        resolvedEp = CloudMediaClassifier.extractExplicitExtraNumberFromClean(
-          extraClassification.cleanedBase,
-        );
+        resolvedEp = CloudMediaClassifier.extractExplicitExtraNumberFromClean(extraClassification.cleanedBase);
       }
       isWeakExtra = extraType != null && !extraClassification.isStrong;
     }
-    final category = extraType != null
-        ? EpisodeCategory.extra
-        : EpisodeCategory.main;
+    final category = extraType != null ? EpisodeCategory.extra : EpisodeCategory.main;
 
     // 4. 清理标题文本并分离尾部季号后缀（按需执行）。
-    var season = category == EpisodeCategory.extra
-        ? 0
-        : (folderSeasonHint ?? 1);
+    var season = category == EpisodeCategory.extra ? 0 : (folderSeasonHint ?? 1);
     var finalTitle = '';
     if (resolveTitleAndSeason) {
       final normalizedTitleRaw = _cleanExtractedTitle(titleWorkText);
-      final seasonSplit = SeasonNumberParser.splitSeasonSuffix(
-        normalizedTitleRaw,
-      );
-      final pathSeason = relativePath != null
-          ? SeasonNumberParser.extractSeasonFromPath(relativePath)
-          : null;
+      final seasonSplit = SeasonNumberParser.splitSeasonSuffix(normalizedTitleRaw);
+      final pathSeason = relativePath != null ? SeasonNumberParser.extractSeasonFromPath(relativePath) : null;
 
       if (category == EpisodeCategory.extra) {
         season = 0;
       } else {
-        season =
-            extractedSeasonNumber ??
-            pathSeason ??
-            seasonSplit.seasonNumber ??
-            folderSeasonHint ??
-            1;
+        season = extractedSeasonNumber ?? pathSeason ?? seasonSplit.seasonNumber ?? folderSeasonHint ?? 1;
       }
 
       final trimmedSeasonTitle = seasonSplit.title.trim();
       if (trimmedSeasonTitle.isNotEmpty) {
         finalTitle = trimmedSeasonTitle;
       } else {
-        final cleanFolderFallback =
-            folderTitle != null && folderTitle.trim().isNotEmpty
+        final cleanFolderFallback = folderTitle != null && folderTitle.trim().isNotEmpty
             ? BdripFolderCleaner.parseFolderName(folderTitle).cleanTitle
             : '';
-        finalTitle = cleanFolderFallback.isNotEmpty
-            ? cleanFolderFallback
-            : normalizedTitleRaw;
+        finalTitle = cleanFolderFallback.isNotEmpty ? cleanFolderFallback : normalizedTitleRaw;
       }
     }
 
@@ -387,8 +335,7 @@ class BdripParser {
     );
   }
 
-  static ({bool consumed, String? releaseGroup, String? subtitleGroup})
-  _assignGroupFromBlock(
+  static ({bool consumed, String? releaseGroup, String? subtitleGroup}) _assignGroupFromBlock(
     String inner, {
     required bool isLeadingBlock,
     bool isAtVeryStart = false,
@@ -397,11 +344,7 @@ class BdripParser {
     String? subtitleGroup,
   }) {
     if (inner.contains('&') || inner.contains('+')) {
-      final parts = inner
-          .split(_groupJoinSplit)
-          .map((e) => e.trim())
-          .where((e) => e.isNotEmpty)
-          .toList();
+      final parts = inner.split(_groupJoinSplit).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
       if (parts.length >= 2) {
         String? foundRelease;
         String? foundSub;
@@ -419,11 +362,7 @@ class BdripParser {
           }
         }
         if (foundRelease != null || foundSub != null) {
-          return (
-            consumed: true,
-            releaseGroup: foundRelease ?? releaseGroup,
-            subtitleGroup: foundSub ?? subtitleGroup,
-          );
+          return (consumed: true, releaseGroup: foundRelease ?? releaseGroup, subtitleGroup: foundSub ?? subtitleGroup);
         }
       }
     }
@@ -435,24 +374,12 @@ class BdripParser {
       allowTailSubTag: isNonLeadingBlock,
     );
     if (role == _GroupRole.release) {
-      return (
-        consumed: true,
-        releaseGroup: releaseGroup ?? inner,
-        subtitleGroup: subtitleGroup,
-      );
+      return (consumed: true, releaseGroup: releaseGroup ?? inner, subtitleGroup: subtitleGroup);
     }
     if (role == _GroupRole.subtitle) {
-      return (
-        consumed: true,
-        releaseGroup: releaseGroup,
-        subtitleGroup: subtitleGroup ?? inner,
-      );
+      return (consumed: true, releaseGroup: releaseGroup, subtitleGroup: subtitleGroup ?? inner);
     }
-    return (
-      consumed: false,
-      releaseGroup: releaseGroup,
-      subtitleGroup: subtitleGroup,
-    );
+    return (consumed: false, releaseGroup: releaseGroup, subtitleGroup: subtitleGroup);
   }
 
   static _GroupRole _classifyGroupToken(
@@ -482,9 +409,7 @@ class BdripParser {
     }
     if (!allowHeuristic) return _GroupRole.neither;
     if (!block.contains(' ') && block.length <= 24) return _GroupRole.release;
-    if (allowSpacedGroup &&
-        _spacedGroupPattern.hasMatch(block) &&
-        !_nonGroupWordPattern.hasMatch(block)) {
+    if (allowSpacedGroup && _spacedGroupPattern.hasMatch(block) && !_nonGroupWordPattern.hasMatch(block)) {
       return _GroupRole.release;
     }
     return _GroupRole.neither;
@@ -496,11 +421,7 @@ class BdripParser {
     return _pureExtraBlockPattern.hasMatch(cleaned);
   }
 
-  static bool _isPureTechContent(
-    bool hasSpec,
-    String strippedText,
-    String rawInner,
-  ) {
+  static bool _isPureTechContent(bool hasSpec, String strippedText, String rawInner) {
     var rem = strippedText.replaceAll(_pureTechResidualTokens, '');
     if (hasSpec) {
       rem = rem.replaceAll(_animeTagPattern, '');
@@ -512,24 +433,12 @@ class BdripParser {
     return rem.isEmpty && rawInner.trim().isNotEmpty;
   }
 
-  static String _stripTechAndTrailingGroup(String input) =>
-      MediaTechParser.stripTechTokens(input).strippedText;
+  static String _stripTechAndTrailingGroup(String input) => MediaTechParser.stripTechTokens(input).strippedText;
 
-  static bool _looksLikeFolderTitleIntrinsicNumber(
-    String fileText,
-    String folderTitle,
-    int candidateEp,
-  ) {
-    final normFile = fileText
-        .toLowerCase()
-        .replaceAll(_spaceDelimChars, ' ')
-        .trim();
-    final normFolder = folderTitle
-        .toLowerCase()
-        .replaceAll(_spaceDelimChars, ' ')
-        .trim();
-    return normFile == normFolder &&
-        RegExp('\\b$candidateEp\\b').hasMatch(normFolder);
+  static bool _looksLikeFolderTitleIntrinsicNumber(String fileText, String folderTitle, int candidateEp) {
+    final normFile = fileText.toLowerCase().replaceAll(_spaceDelimChars, ' ').trim();
+    final normFolder = folderTitle.toLowerCase().replaceAll(_spaceDelimChars, ' ').trim();
+    return normFile == normFolder && RegExp('\\b$candidateEp\\b').hasMatch(normFolder);
   }
 
   static String _cleanExtractedTitle(String input) {
@@ -545,12 +454,8 @@ class BdripParser {
     text = text.replaceAll(_strayDashesPattern, ' ');
     // 清理残余括号标记与孤立连字符，保留 "86 -Eighty Six" 内部连字符。
     text = text.replaceAll(_edgePunctPattern, '').trim();
-    if ((text.startsWith('[') &&
-            text.endsWith(']') &&
-            !text.substring(1, text.length - 1).contains('[')) ||
-        (text.startsWith('【') &&
-            text.endsWith('】') &&
-            !text.substring(1, text.length - 1).contains('【'))) {
+    if ((text.startsWith('[') && text.endsWith(']') && !text.substring(1, text.length - 1).contains('[')) ||
+        (text.startsWith('【') && text.endsWith('】') && !text.substring(1, text.length - 1).contains('【'))) {
       text = text.substring(1, text.length - 1).trim();
     }
     text = text.replaceAll(_multiSpacePattern, ' ');

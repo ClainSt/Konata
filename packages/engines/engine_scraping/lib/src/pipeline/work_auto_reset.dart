@@ -33,11 +33,7 @@ enum WorkResetField {
   mappings;
 
   /// 已删除、已重绑或同一位置已被其他操作修改时，拒绝覆盖。
-  static void verifyArtwork(
-    Work before,
-    Work? now,
-    Set<WorkResetField> fields,
-  ) {
+  static void verifyArtwork(Work before, Work? now, Set<WorkResetField> fields) {
     if (now == null ||
         before.id != now.id ||
         before.tmdbId != now.tmdbId ||
@@ -45,17 +41,14 @@ enum WorkResetField {
         before.bangumiId != now.bangumiId ||
         before.matchedSeason != now.matchedSeason ||
         (fields.contains(WorkResetField.poster) &&
-            (before.posterPath != now.posterPath ||
-                before.posterLocked != now.posterLocked)) ||
+            (before.posterPath != now.posterPath || before.posterLocked != now.posterLocked)) ||
         (fields.contains(WorkResetField.backdrop) &&
-            (before.backdropPath != now.backdropPath ||
-                before.backdropLocked != now.backdropLocked)) ||
+            (before.backdropPath != now.backdropPath || before.backdropLocked != now.backdropLocked)) ||
         (fields.contains(WorkResetField.portraitBackdrop) &&
             (before.portraitBackdropPath != now.portraitBackdropPath ||
                 before.portraitBackdropLocked != now.portraitBackdropLocked)) ||
         (fields.contains(WorkResetField.logo) &&
-            (before.logoPath != now.logoPath ||
-                before.logoLocked != now.logoLocked))) {
+            (before.logoPath != now.logoPath || before.logoLocked != now.logoLocked))) {
       throw ScrapeWorkConflict(before.id);
     }
   }
@@ -97,8 +90,7 @@ final class WorkAutoReset {
   }) async {
     final old = binding.original;
     final art = _poster || _backdrop || _portrait || _logo;
-    final remote =
-        detail != null || old.bangumiId != null || old.tvdbId != null;
+    final remote = detail != null || old.bangumiId != null || old.tvdbId != null;
     var next = old.copyWith(
       metadataLocked: !metadata && old.metadataLocked,
       posterLocked: !_poster && old.posterLocked,
@@ -121,11 +113,7 @@ final class WorkAutoReset {
     if (detail != null) {
       final candidate = subject == null
           ? null
-          : ScoredBangumiCandidate(
-              subject: subject,
-              score: 100,
-              reasons: const ['existing_bangumi_refresh'],
-            );
+          : ScoredBangumiCandidate(subject: subject, score: 100, reasons: const ['existing_bangumi_refresh']);
       final images = art
           ? await enricher.enrichTmdbDetail(
               detail: detail,
@@ -158,17 +146,8 @@ final class WorkAutoReset {
       throw StateError('无法获取已绑定的 Bangumi 条目，已保留手动设置');
     }
     final tvdbId =
-        old.tvdbId ??
-        ScrapeArtworkEnricher.lookupOfflineTvdbId(
-          mappingIndex: mappingIndex,
-          bangumiId: old.bangumiId,
-        );
-    final fanart =
-        tvdbId != null &&
-            (_backdrop ||
-                _portrait ||
-                _logo ||
-                (_poster && subject?.posterUrl == null))
+        old.tvdbId ?? ScrapeArtworkEnricher.lookupOfflineTvdbId(mappingIndex: mappingIndex, bangumiId: old.bangumiId);
+    final fanart = tvdbId != null && (_backdrop || _portrait || _logo || (_poster && subject?.posterUrl == null))
         ? await enricher.fetchFanartBundleIfAvailable(
             mediaType: TmdbMediaType.tv,
             tvdbId: tvdbId,
@@ -191,17 +170,12 @@ final class WorkAutoReset {
         originalTitle: subject?.name,
         overview: subject?.summary,
         year: subject?.year,
-        posterPath:
-            subject?.posterUrl ??
-            fanart?.bestPosterUrlForSeason(old.matchedSeason),
+        posterPath: subject?.posterUrl ?? fanart?.bestPosterUrlForSeason(old.matchedSeason),
         bangumiPosterPath: subject?.posterUrl,
         backdropPath: fanart?.bestBackgroundUrl,
         portraitBackdropPath: fanart == null
             ? null
-            : ArtworkRanker.selectFanartTextlessPortraitBackdrop(
-                fanart,
-                matchedSeason: old.matchedSeason,
-              ),
+            : ArtworkRanker.selectFanartTextlessPortraitBackdrop(fanart, matchedSeason: old.matchedSeason),
         logoPath: logos.firstOrNull?.filePath,
       ),
     );

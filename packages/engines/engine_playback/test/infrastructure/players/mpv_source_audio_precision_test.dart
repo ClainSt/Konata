@@ -2,12 +2,7 @@ import 'package:engine_playback/src/infrastructure/players/libmpv_ffi.dart';
 import 'package:engine_playback/src/infrastructure/players/mpv_source_audio_precision.dart';
 import 'package:test/test.dart';
 
-List<SourceAudioWireField> _wire({
-  required int bits,
-  int entry = 11,
-  int track = 1,
-  int generation = 1,
-}) => [
+List<SourceAudioWireField> _wire({required int bits, int entry = 11, int track = 1, int generation = 1}) => [
   (key: 'schema', format: 4, value: 1),
   (key: 'sourceBits', format: 4, value: bits),
   (key: 'provenance', format: 1, value: 'flac-streaminfo'),
@@ -16,29 +11,14 @@ List<SourceAudioWireField> _wire({
   (key: 'loadGeneration', format: 4, value: generation),
 ];
 
-SourceAudioPrecisionOwner _fresh() =>
-    SourceAudioPrecisionOwner(freshAndObserved: true);
+SourceAudioPrecisionOwner _fresh() => SourceAudioPrecisionOwner(freshAndObserved: true);
 
 int _replace(SourceAudioPrecisionOwner owner, int epoch, int entry) =>
     owner.replace(epoch, () => (status: 0, entryId: entry));
 
-void _loaded(
-  SourceAudioPrecisionOwner owner, {
-  required int bits,
-  int entry = 11,
-  int track = 1,
-  int generation = 1,
-}) {
+void _loaded(SourceAudioPrecisionOwner owner, {required int bits, int entry = 11, int track = 1, int generation = 1}) {
   owner.onLoaded(
-    () => (
-      selectedTrackId: track,
-      fields: _wire(
-        bits: bits,
-        entry: entry,
-        track: track,
-        generation: generation,
-      ),
-    ),
+    () => (selectedTrackId: track, fields: _wire(bits: bits, entry: entry, track: track, generation: generation)),
   );
 }
 
@@ -51,32 +31,26 @@ void main() {
       _loaded(owner, bits: 16);
       expect(owner.current, isNull);
       owner.onQueueEmpty();
-      expect(
-        owner.current,
-        (
-          physicalEpoch: 17,
-          playlistEntryId: 11,
-          selectedTrackId: 1,
-          loadGeneration: 1,
-          sourceBits: 16,
-        ),
-      );
+      expect(owner.current, (
+        physicalEpoch: 17,
+        playlistEntryId: 11,
+        selectedTrackId: 1,
+        loadGeneration: 1,
+        sourceBits: 16,
+      ));
       expect(_replace(owner, 18, 12), 0);
       expect(owner.current, isNull);
       owner.onEnd(11);
       owner.onStart(12);
       _loaded(owner, bits: 24, entry: 12, track: 3, generation: 2);
       owner.onQueueEmpty();
-      expect(
-        owner.current,
-        (
-          physicalEpoch: 18,
-          playlistEntryId: 12,
-          selectedTrackId: 3,
-          loadGeneration: 2,
-          sourceBits: 24,
-        ),
-      );
+      expect(owner.current, (
+        physicalEpoch: 18,
+        playlistEntryId: 12,
+        selectedTrackId: 3,
+        loadGeneration: 2,
+        sourceBits: 24,
+      ));
       owner.onEnd(12);
       expect(owner.current, isNull);
     });
@@ -148,9 +122,7 @@ void main() {
       final owner = _fresh();
       _replace(owner, 1, 11);
       owner.onStart(11);
-      owner.onLoaded(
-        () => (selectedTrackId: 9, fields: _wire(bits: 16)),
-      );
+      owner.onLoaded(() => (selectedTrackId: 9, fields: _wire(bits: 16)));
       owner.onQueueEmpty();
       expect(owner.current, isNull);
     });
@@ -226,10 +198,7 @@ void main() {
     test('常量对齐原生 libmpv ABI 与私有属性名', () {
       expect(MpvEventId.commandReply, 5);
       expect(MpvEventId.queueOverflow, 24);
-      expect(
-        FfiLibMpvClient.konataSourceAudioSpecProperty,
-        'konata-source-audio-spec-v1',
-      );
+      expect(FfiLibMpvClient.konataSourceAudioSpecProperty, 'konata-source-audio-spec-v1');
       expect(const MpvQueueOverflowEvent(), isA<MpvClientEvent>());
     });
 

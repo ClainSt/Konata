@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:engine_playback/engine_playback.dart';
 import 'package:feature_player_video/feature_player_video.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_acrylic/flutter_acrylic.dart' as acrylic;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -14,7 +13,8 @@ import 'package:konata/bootstrap/windows_window_host.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 import 'package:konata_storage/konata_storage.dart';
-import 'package:window_manager/window_manager.dart' as wm;
+
+import 'support/windows_test_host.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -28,82 +28,23 @@ void main() {
     final root = await parent.createTemp('konata-playback-audit-');
     final bridge = WindowsD3d11VideoBridge();
     final host = WindowsPlaybackWindowAdapter();
-    await acrylic.Window.initialize();
-    final win =
-        wm.WindowManager.instance.getCurrent() ??
-        (throw StateError('原生测试窗口未就绪'));
-    win.isFullScreen = false;
-    if (win.isMaximized) win.unmaximize();
-    win.titleBarStyle = wm.TitleBarStyle.hidden;
-    win.isWindowControlButtonsVisible = false;
-    win.minimumSize = wm.SizeToNative(
-      KonataPlaybackTokens.desktopNormalWindowMinSize,
-    ).toNative();
-    win.setSize(wm.SizeToNative(const Size(1280, 800)).toNative(), false);
-    win.center();
-    win.show();
-    final bootstrap = await KonataBootstrapContext.initialize(
-      platform: KonataPlatform.windows,
-      storageRoot: PortableStorageRootService(overrideRootPath: root.path),
-      secureStorage: InMemorySecureStorage(),
-      filePicker: const NoopFilePickerPort(),
-      backupFilePort: const NoopBackupFilePort(),
-      urlOpener: const NoopUrlOpenerPort(),
-      hostWindow: host,
-      desktopSurfaceBridge: bridge,
-      desktopProfileDelegate: createWindowsMpvProfileDelegate(),
-      legacyCodePageDecoder: windowsLegacyCodePageDecoder,
-      useInMemoryDatabases: true,
-      autoStartDetailWarmupAndBackfill: false,
-      autoStartOngoingWorksSync: false,
-    );
-    Future<void> until(
-      bool Function() condition,
-      String reason, {
-      int seconds = 20,
-    }) async {
-      final timer = Stopwatch()..start();
-      while (!condition() && timer.elapsed.inSeconds < seconds) {
-        await tester.pump(const Duration(milliseconds: 100));
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      }
-      expect(condition(), isTrue, reason: reason);
-    }
+    await showTestWindow();
+    final bootstrap = await startWindowsTestHost(root, host: host, bridge: bridge);
+    final probe = PlaybackWindowProbe(tester, requireCapture: true);
+    final until = probe.until;
 
     const workId = WorkId.trusted('audit-work');
     const epId = EpisodeId.trusted('audit-episode');
     const sourceId = SourceId.trusted('audit-source');
     const vidId = VariantId.trusted('audit-video');
-    final evidence = <String, Object?>{};
-    const captureScript = String.fromEnvironment(
-      'KONATA_PLAYBACK_CAPTURE_SCRIPT',
-    );
-    Future<void> capture(String stage) async {
-      expect(captureScript, isNotEmpty);
-      await tester.pump(const Duration(milliseconds: 450));
-      final result = await Process.run('powershell.exe', [
-        '-NoProfile',
-        '-File',
-        captureScript,
-        '-AppPid',
-        '$pid',
-        '-Stage',
-        stage,
-      ]);
-      expect(result.exitCode, 0, reason: result.stderr.toString());
-      if (result.exitCode != 0) {
-        debugPrint('截图未取得：$stage，${result.stderr}');
-        return;
-      }
-      evidence['capture_$stage'] = result.stdout.toString().trim();
-    }
+    final evidence = probe.evidence;
+    final capture = probe.capture;
 
     ActiveVideoSessionManager? manager;
     try {
       final original = File('$fixture/01.mkv');
       final videoFile = await original.copy('${root.path}/01.mkv');
-      final ass = await File('${root.path}/01.sc.ass').writeAsString(
-        r'''[Script Info]
+      final ass = await File('${root.path}/01.sc.ass').writeAsString(r'''[Script Info]
 ScriptType: v4.00+
 PlayResX: 640
 PlayResY: 360
@@ -119,17 +60,11 @@ Dialogue: 1,0:00:05.00,0:00:25.00,Fx,,0,0,0,,{\an7\move(30,18,140,18,0,20000)\c&
 Dialogue: 1,0:00:00.00,0:00:59.00,Fx,,0,0,0,,{\an7\pos(20,75)\clip(20,75,134,110)\c&H00FFFF&}CLIPPED TEXT
 Dialogue: 1,0:00:00.00,0:00:59.00,Fx,,0,0,0,,{\an7\pos(410,18)\p1\c&HFF0000&}m 0 0 l 65 0 65 32 0 32{\p0}
 Dialogue: 1,0:00:05.00,0:00:25.00,Fx,,0,0,0,,{\an7\pos(350,75)\c&HFF00FF&\2c&HFFFF00&\k1000}KARA{\k1000}OKE
-''',
-      );
+''');
       final originalAss = await ass.readAsBytes();
       final db = bootstrap.databases.library;
       db.mediaSources.upsert(
-        MediaSourceRecord(
-          id: sourceId,
-          kind: MediaSourceKind.local,
-          label: '隔离字幕验收',
-          location: root.path,
-        ),
+        MediaSourceRecord(id: sourceId, kind: MediaSourceKind.local, label: '隔离字幕验收', location: root.path),
       );
       db.works.upsert(
         const WorkRecord(
@@ -139,15 +74,7 @@ Dialogue: 1,0:00:05.00,0:00:25.00,Fx,,0,0,0,,{\an7\pos(350,75)\c&HFF00FF&\2c&HFF
           scrapeStatus: ScrapeStatus.matched,
         ),
       );
-      db.episodes.upsert(
-        const EpisodeRecord(
-          id: epId,
-          workId: workId,
-          seasonNumber: 1,
-          episodeNumber: 1,
-          title: '实播',
-        ),
-      );
+      db.episodes.upsert(const EpisodeRecord(id: epId, workId: workId, seasonNumber: 1, episodeNumber: 1, title: '实播'));
       db.mediaVariants.upsert(
         MediaVariantRecord(
           id: vidId,
@@ -162,19 +89,10 @@ Dialogue: 1,0:00:05.00,0:00:25.00,Fx,,0,0,0,,{\an7\pos(350,75)\c&HFF00FF&\2c&HFF
         ),
       );
       await tester.pumpWidget(
-        KonataBootstrapApp(
-          bootstrap: bootstrap,
-          platformLabel: 'Windows',
-          windowHost: WindowsWindowHost(),
-        ),
+        KonataBootstrapApp(bootstrap: bootstrap, platformLabel: 'Windows', windowHost: WindowsWindowHost()),
       );
-      await until(
-        () => find.byType(KonataAdaptiveShell).evaluate().isNotEmpty,
-        '主界面未挂载',
-      );
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(KonataAdaptiveShell)),
-      );
+      await until(() => find.byType(KonataAdaptiveShell).evaluate().isNotEmpty, '主界面未挂载');
+      final container = ProviderScope.containerOf(tester.element(find.byType(KonataAdaptiveShell)));
       final prefs = container.read(videoPlaybackPreferencesStoreProvider);
       prefs.updateQualityConfig(
         (q) => q.copyWith(
@@ -184,23 +102,13 @@ Dialogue: 1,0:00:05.00,0:00:25.00,Fx,,0,0,0,,{\an7\pos(350,75)\c&HFF00FF&\2c&HFF
       );
       manager = container.read(activeVideoSessionManagerProvider);
       unawaited(
-        container
-            .read(appNavigatorProvider)
-            .openVideoPlayer(workId: workId, episodeId: epId, variantId: vidId),
+        container.read(appNavigatorProvider).openVideoPlayer(workId: workId, episodeId: epId, variantId: vidId),
       );
-      await until(
-        () => manager?.controller?.state.hasFirstFrame == true,
-        '视频未取得首帧',
-      );
+      await until(() => manager?.controller?.state.hasFirstFrame == true, '视频未取得首帧');
       final video = manager!.controller!;
       await video.setPlaying(false);
-      await until(
-        () => video.state.subtitles.any((s) => s.isExternal),
-        '未发现合成 ASS',
-      );
-      await video.selectSubtitleChoice(
-        video.state.subtitles.firstWhere((s) => s.isExternal),
-      );
+      await until(() => video.state.subtitles.any((s) => s.isExternal), '未发现合成 ASS');
+      await video.selectSubtitleChoice(video.state.subtitles.firstWhere((s) => s.isExternal));
       await video.setSubtitleOpenCcMode(SubtitleOpenCcMode.none);
       final client = bootstrap.playbackEngine.activeNativeClient!;
       final sid = client.getPropertyString('sid');
@@ -209,15 +117,11 @@ Dialogue: 1,0:00:05.00,0:00:25.00,Fx,,0,0,0,,{\an7\pos(350,75)\c&HFF00FF&\2c&HFF
       await until(
         () =>
             ((client.getPropertyDouble('time-pos') ?? 0) - 10).abs() < 0.2 &&
-            (client.getPropertyString('sub-text') ?? '').contains(
-              'NORMAL DIALOGUE',
-            ),
+            (client.getPropertyString('sub-text') ?? '').contains('NORMAL DIALOGUE'),
         '未定位复杂 ASS',
       );
       final surface = find.byKey(const ValueKey('video_touch_gesture_surface'));
-      final capsule = find.byKey(
-        const ValueKey('embedded_video_bottom_capsule'),
-      );
+      final capsule = find.byKey(const ValueKey('embedded_video_bottom_capsule'));
       double pos() => client.getPropertyDouble('sub-pos') ?? -1;
       String mode() => client.getPropertyString('sub-ass-override') ?? '';
       Future<void> tapCanvas() async {
@@ -228,12 +132,8 @@ Dialogue: 1,0:00:05.00,0:00:25.00,Fx,,0,0,0,,{\an7\pos(350,75)\c&HFF00FF&\2c&HFF
       Future<void> waitMode(bool visible) async {
         await until(
           () => visible
-              ? mode() == 'scale' &&
-                    pos() < 99 &&
-                    capsule.hitTestable().evaluate().isNotEmpty
-              : mode() == 'no' &&
-                    (pos() - 100).abs() < .1 &&
-                    capsule.hitTestable().evaluate().isEmpty,
+              ? mode() == 'scale' && pos() < 99 && capsule.hitTestable().evaluate().isNotEmpty
+              : mode() == 'no' && (pos() - 100).abs() < .1 && capsule.hitTestable().evaluate().isEmpty,
           '实际 HUD 与原生字幕状态未同步',
         );
         expect(bootstrap.playbackEngine.activeNativeClient, same(client));
@@ -241,12 +141,7 @@ Dialogue: 1,0:00:05.00,0:00:25.00,Fx,,0,0,0,,{\an7\pos(350,75)\c&HFF00FF&\2c&HFF
         expect(video.state.isPlaying, isFalse);
         await until(() {
           final text = client.getPropertyString('sub-text') ?? '';
-          return [
-            'NORMAL DIALOGUE',
-            'MOVING',
-            'CLIPPED TEXT',
-            'KARAOKE',
-          ].every(text.contains);
+          return ['NORMAL DIALOGUE', 'MOVING', 'CLIPPED TEXT', 'KARAOKE'].every(text.contains);
         }, '覆写切换后已生效的 ASS 事件丢失');
       }
 
@@ -256,16 +151,9 @@ Dialogue: 1,0:00:05.00,0:00:25.00,Fx,,0,0,0,,{\an7\pos(350,75)\c&HFF00FF&\2c&HFF
         await tester.pump(const Duration(milliseconds: 400));
         final dest = '$evidenceDir/$name-native.png';
         expect(client.command(['screenshot-to-file', dest, 'subtitles']), 0);
-        await until(
-          () => File(dest).existsSync() && File(dest).lengthSync() > 1000,
-          '原生字幕截图未保存',
-        );
+        await until(() => File(dest).existsSync() && File(dest).lengthSync() > 1000, '原生字幕截图未保存');
         await capture(name);
-        evidence[name] = {
-          'position': pos(),
-          'mode': mode(),
-          'time': client.getPropertyDouble('time-pos'),
-        };
+        evidence[name] = {'position': pos(), 'mode': mode(), 'time': client.getPropertyDouble('time-pos')};
         debugPrint('ASS_HUD_SAMPLE $name: ${evidence[name]}');
       }
 

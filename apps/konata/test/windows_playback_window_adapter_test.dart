@@ -12,12 +12,7 @@ final class _TestWindow extends Fake implements wm.Window {
   Object? writeError;
   bool rejectNormalBounds = false;
 
-  static const normalBounds = native.Rectangle(
-    x: 50,
-    y: 60,
-    width: 1300,
-    height: 800,
-  );
+  static const normalBounds = native.Rectangle(x: 50, y: 60, width: 1300, height: 800);
   static const normalMinimum = native.Size(width: 720, height: 440);
   native.Rectangle _bounds = normalBounds;
   native.Size _minimum = normalMinimum;
@@ -44,22 +39,12 @@ final class _TestWindow extends Fake implements wm.Window {
 
   @override
   void setSize(native.Size size, bool animate) {
-    _bounds = native.Rectangle(
-      x: _bounds.x,
-      y: _bounds.y,
-      width: size.width,
-      height: size.height,
-    );
+    _bounds = native.Rectangle(x: _bounds.x, y: _bounds.y, width: size.width, height: size.height);
   }
 
   @override
   set position(native.Point value) {
-    _bounds = native.Rectangle(
-      x: value.x,
-      y: value.y,
-      width: _bounds.width,
-      height: _bounds.height,
-    );
+    _bounds = native.Rectangle(x: value.x, y: value.y, width: _bounds.width, height: _bounds.height);
   }
 
   @override
@@ -88,8 +73,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const dock = MethodChannel('konata/desktop_mini');
-  final messenger =
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   tearDown(() => messenger.setMockMethodCallHandler(dock, null));
 
   test('视频纹理重复释放可忽略已移除状态，其他平台异常必须上报', () async {
@@ -101,16 +85,12 @@ void main() {
     messenger.setMockMethodCallHandler(channel, (call) async {
       expect(call.method, 'disposeSession');
       expect(call.arguments, {'sessionId': 7});
-      throw PlatformException(
-        code: ++failures == 1 ? 'SESSION_NOT_FOUND' : 'RELEASE_FAILED',
-      );
+      throw PlatformException(code: ++failures == 1 ? 'SESSION_NOT_FOUND' : 'RELEASE_FAILED');
     });
     await bridge.disposeSession(7);
     await expectLater(
       bridge.disposeSession(7),
-      throwsA(
-        isA<PlatformException>().having((e) => e.code, '错误码', 'RELEASE_FAILED'),
-      ),
+      throwsA(isA<PlatformException>().having((e) => e.code, '错误码', 'RELEASE_FAILED')),
     );
   });
 
@@ -139,9 +119,7 @@ void main() {
     });
     await expectLater(
       adapter.enterDesktopMiniWindow(width: 360, height: 203),
-      throwsA(
-        isA<PlatformException>().having((e) => e.code, '错误码', 'enter_failed'),
-      ),
+      throwsA(isA<PlatformException>().having((e) => e.code, '错误码', 'enter_failed')),
     );
     expect(window.bounds, _TestWindow.normalBounds);
     expect(window.minimumSize, _TestWindow.normalMinimum);
@@ -160,10 +138,7 @@ void main() {
       }
       return null;
     });
-    await expectLater(
-      adapter.enterDesktopMiniWindow(width: 360, height: 203),
-      throwsA(isA<PlatformException>()),
-    );
+    await expectLater(adapter.enterDesktopMiniWindow(width: 360, height: 203), throwsA(isA<PlatformException>()));
     expect(window.bounds, isNot(_TestWindow.normalBounds));
     window.rejectNormalBounds = false;
     failEnter = false;
@@ -183,9 +158,7 @@ void main() {
 
   test('窗口解析异常与原生读写异常保持原始错误', () async {
     final failure = StateError('窗口原生调用失败');
-    final unavailable = WindowsPlaybackWindowAdapter(
-      windowLookup: () => throw failure,
-    );
+    final unavailable = WindowsPlaybackWindowAdapter(windowLookup: () => throw failure);
     await expectLater(unavailable.isFullScreen(), throwsA(same(failure)));
     final window = _TestWindow()..readError = failure;
     final adapter = WindowsPlaybackWindowAdapter(windowLookup: () => window);

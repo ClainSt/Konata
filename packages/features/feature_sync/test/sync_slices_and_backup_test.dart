@@ -8,13 +8,11 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 /// 模拟外部业务模块动态挂载的“歌词人工修正”同步切片。
-final class _FakeLyricOverridesSlice
-    implements SyncSliceContributor<List<Map<String, Object?>>> {
+final class _FakeLyricOverridesSlice implements SyncSliceContributor<List<Map<String, Object?>>> {
   _FakeLyricOverridesSlice({this.throwOnApply = false});
 
   final bool throwOnApply;
-  final Map<String, Map<String, Object?>> records =
-      <String, Map<String, Object?>>{};
+  final Map<String, Map<String, Object?>> records = <String, Map<String, Object?>>{};
 
   @override
   String get sliceId => 'lyric_overrides_slice';
@@ -28,9 +26,7 @@ final class _FakeLyricOverridesSlice
   @override
   Future<SyncSlicePayload> exportSlice({required String localDeviceId}) async {
     final items = records.values.toList(growable: false)
-      ..sort(
-        (a, b) => a['trackKey'].toString().compareTo(b['trackKey'].toString()),
-      );
+      ..sort((a, b) => a['trackKey'].toString().compareTo(b['trackKey'].toString()));
     return SyncSlicePayload(
       sliceId: sliceId,
       schemaVersion: schemaVersion,
@@ -47,9 +43,7 @@ final class _FakeLyricOverridesSlice
   }) {
     final localItems = _coerceItems(local.data['items']);
     final remoteItems = _coerceItems(remote.data['items']);
-    final localByKey = <String, Map<String, Object?>>{
-      for (final item in localItems) item['trackKey'].toString(): item,
-    };
+    final localByKey = <String, Map<String, Object?>>{for (final item in localItems) item['trackKey'].toString(): item};
     final toApply = <Map<String, Object?>>[];
     var inserts = 0;
     var updates = 0;
@@ -85,19 +79,12 @@ final class _FakeLyricOverridesSlice
   }
 
   @override
-  SyncApplyCompletion applyMergePlan(
-    SyncTransactionContext tx,
-    SyncMergePlan<List<Map<String, Object?>>> plan,
-  ) {
+  SyncApplyCompletion applyMergePlan(SyncTransactionContext tx, SyncMergePlan<List<Map<String, Object?>>> plan) {
     if (throwOnApply) {
       final handle = tx.rawHandleFor('user_state')! as SqliteTransaction;
-      handle.execute(
-        "INSERT INTO lyric_user_overrides(override_key) VALUES ('audit-first')",
-      );
+      handle.execute("INSERT INTO lyric_user_overrides(override_key) VALUES ('audit-first')");
       // 模拟扩展切片已写入一条后第二条违反唯一约束。
-      handle.execute(
-        "INSERT INTO lyric_user_overrides(override_key) VALUES ('audit-first')",
-      );
+      handle.execute("INSERT INTO lyric_user_overrides(override_key) VALUES ('audit-first')");
     }
     for (final item in plan.planData) {
       records[item['trackKey'].toString()] = Map<String, Object?>.of(item);
@@ -123,11 +110,7 @@ void main() {
     setUp(() {
       db = KonataDatabaseBundle.openInMemory();
       prefs = ScopedPrefsStore(db.userState);
-      slice = PrefsSyncSlice(
-        userStateDb: db.userState,
-        scopedPrefs: prefs,
-        nowMs: () => 5000,
-      );
+      slice = PrefsSyncSlice(userStateDb: db.userState, scopedPrefs: prefs, nowMs: () => 5000);
     });
 
     tearDown(() async {
@@ -175,9 +158,7 @@ void main() {
         'password': 'top-secret-password',
       }, sourceDeviceId: 'dev-a');
 
-      prefs.write(blockedSecretsSlice, <String, Object?>{
-        'token': 'should-never-export',
-      }, sourceDeviceId: 'dev-a');
+      prefs.write(blockedSecretsSlice, <String, Object?>{'token': 'should-never-export'}, sourceDeviceId: 'dev-a');
 
       final exported = await slice.exportSlice(localDeviceId: 'dev-a');
       final encoded = jsonEncode(exported.toJson());
@@ -233,10 +214,7 @@ void main() {
             <String, Object?>{
               'namespace': 'appearance',
               'schemaVersion': 1,
-              'payload': <String, Object?>{
-                'themeMode': 'dark',
-                'password': 'leaked',
-              },
+              'payload': <String, Object?>{'themeMode': 'dark', 'password': 'leaked'},
               'updatedAtMs': 9999999999999,
               'sourceDeviceId': 'dev-remote',
             },
@@ -247,11 +225,7 @@ void main() {
       final plan = slice.planMerge(local: localPayload, remote: remotePayload);
       db.userState.engine.runTransaction((tx) {
         slice.applyMergePlan(
-          DatabaseBundleSyncTransactionContext(
-            localDeviceId: 'dev-local',
-            appliedAtMs: 6000,
-            userStateTx: tx,
-          ),
+          DatabaseBundleSyncTransactionContext(localDeviceId: 'dev-local', appliedAtMs: 6000, userStateTx: tx),
           plan,
         );
       });
@@ -275,10 +249,7 @@ void main() {
       encode: _identityEncode,
       decode: _identityDecode,
     );
-    prefs.write(detail, {
-      'showCdTab': false,
-      'showScanTab': false,
-    }, updatedAtMs: 100);
+    prefs.write(detail, {'showCdTab': false, 'showScanTab': false}, updatedAtMs: 100);
     final service = KonataBackupService(
       databases: db,
       scopedPrefs: prefs,
@@ -313,25 +284,12 @@ void main() {
       ],
     );
     final bytes = Uint8List.fromList(utf8.encode(jsonEncode(archive.toJson())));
-    await service.restoreFromArchiveBytes(
-      bytes,
-      mode: KonataRestoreMode.smartMerge,
-    );
-    expect(prefs.read(detail), {
-      'showCdTab': false,
-      'showScanTab': false,
-      'showOverview': false,
-    });
-    await service.restoreFromArchiveBytes(
-      bytes,
-      mode: KonataRestoreMode.overwrite,
-    );
+    await service.restoreFromArchiveBytes(bytes, mode: KonataRestoreMode.smartMerge);
+    expect(prefs.read(detail), {'showCdTab': false, 'showScanTab': false, 'showOverview': false});
+    await service.restoreFromArchiveBytes(bytes, mode: KonataRestoreMode.overwrite);
     expect(prefs.read(detail), {'showCdTab': true, 'showOverview': false});
     final current = await slice.exportSlice(localDeviceId: 'device-a');
-    expect(
-      slice.planMerge(local: current, remote: previous).hasChanges,
-      isFalse,
-    );
+    expect(slice.planMerge(local: current, remote: previous).hasChanges, isFalse);
   });
 
   test('偏好合并规划后发生的本机编辑在事务中保留', () async {
@@ -341,14 +299,8 @@ void main() {
     addTearDown(peer.close);
     final prefs = ScopedPrefsStore(db.userState);
     final peerPrefs = ScopedPrefsStore(peer.userState);
-    final localSlice = PrefsSyncSlice(
-      userStateDb: db.userState,
-      scopedPrefs: prefs,
-    );
-    final peerSlice = PrefsSyncSlice(
-      userStateDb: peer.userState,
-      scopedPrefs: peerPrefs,
-    );
+    final localSlice = PrefsSyncSlice(userStateDb: db.userState, scopedPrefs: prefs);
+    final peerSlice = PrefsSyncSlice(userStateDb: peer.userState, scopedPrefs: peerPrefs);
     const detail = TypedPrefsSlice<Map<String, Object?>>(
       namespace: 'feature_detail.display',
       schemaVersion: 1,
@@ -367,11 +319,7 @@ void main() {
     prefs.write(detail, {'showCdTab': false}, updatedAtMs: 300);
     db.userState.engine.runTransaction((tx) {
       localSlice.applyMergePlan(
-        DatabaseBundleSyncTransactionContext(
-          localDeviceId: 'device-a',
-          appliedAtMs: 400,
-          userStateTx: tx,
-        ),
+        DatabaseBundleSyncTransactionContext(localDeviceId: 'device-a', appliedAtMs: 400, userStateTx: tx),
         plan,
       );
     });
@@ -406,12 +354,7 @@ void main() {
       final varA2 = VariantId('var-a-2');
 
       dbA.library.mediaSources.upsert(
-        MediaSourceRecord(
-          id: srcA,
-          kind: MediaSourceKind.local,
-          label: '本地 A',
-          location: r'D:\AnimeA',
-        ),
+        MediaSourceRecord(id: srcA, kind: MediaSourceKind.local, label: '本地 A', location: r'D:\AnimeA'),
       );
       dbA.library.works.upsert(
         WorkRecord(
@@ -425,22 +368,10 @@ void main() {
         ),
       );
       dbA.library.episodes.upsert(
-        EpisodeRecord(
-          id: epA1,
-          workId: workA,
-          seasonNumber: 1,
-          episodeNumber: 1,
-          title: '冒险的终结',
-        ),
+        EpisodeRecord(id: epA1, workId: workA, seasonNumber: 1, episodeNumber: 1, title: '冒险的终结'),
       );
       dbA.library.episodes.upsert(
-        EpisodeRecord(
-          id: epA2,
-          workId: workA,
-          seasonNumber: 1,
-          episodeNumber: 2,
-          title: '倒也不必是魔法',
-        ),
+        EpisodeRecord(id: epA2, workId: workA, seasonNumber: 1, episodeNumber: 2, title: '倒也不必是魔法'),
       );
       dbA.userState.playbackRecords.upsert(
         PlaybackRecordEntity(
@@ -493,31 +424,12 @@ void main() {
       final varB1 = VariantId('var-b-1');
       final varB2 = VariantId('var-b-2');
 
-      dbB.library.works.upsert(
-        WorkRecord(
-          id: workB,
-          bangumiId: 425998,
-          title: '葬送のフリーレン',
-          updatedAtMs: 2000,
-        ),
+      dbB.library.works.upsert(WorkRecord(id: workB, bangumiId: 425998, title: '葬送のフリーレン', updatedAtMs: 2000));
+      dbB.library.episodes.upsert(
+        EpisodeRecord(id: epB1, workId: workB, seasonNumber: 1, episodeNumber: 1, title: '冒险的终结'),
       );
       dbB.library.episodes.upsert(
-        EpisodeRecord(
-          id: epB1,
-          workId: workB,
-          seasonNumber: 1,
-          episodeNumber: 1,
-          title: '冒险的终结',
-        ),
-      );
-      dbB.library.episodes.upsert(
-        EpisodeRecord(
-          id: epB2,
-          workId: workB,
-          seasonNumber: 1,
-          episodeNumber: 2,
-          title: '倒也不必是魔法',
-        ),
+        EpisodeRecord(id: epB2, workId: workB, seasonNumber: 1, episodeNumber: 2, title: '倒也不必是魔法'),
       );
       dbB.userState.playbackRecords.upsert(
         PlaybackRecordEntity(
@@ -564,29 +476,19 @@ void main() {
 
       dbB.userState.engine.runTransaction((tx) {
         sliceB.applyMergePlan(
-          DatabaseBundleSyncTransactionContext(
-            localDeviceId: 'dev-b',
-            appliedAtMs: 5000,
-            userStateTx: tx,
-          ),
+          DatabaseBundleSyncTransactionContext(localDeviceId: 'dev-b', appliedAtMs: 5000, userStateTx: tx),
           plan,
         );
       });
 
-      final activeB = dbB.userState.playbackRecords
-          .listAllWithTombstones()
-          .where((r) => !r.isDeleted)
-          .toList();
+      final activeB = dbB.userState.playbackRecords.listAllWithTombstones().where((r) => !r.isDeleted).toList();
       expect(activeB, hasLength(1));
       expect(activeB.single.episodeId, epB1);
       expect(activeB.single.isCompleted, isTrue);
       expect(activeB.single.positionSeconds, 1380);
 
-      final allWithTombstonesB = dbB.userState.playbackRecords
-          .listAllWithTombstones();
-      final deletedEp2 = allWithTombstonesB.firstWhere(
-        (r) => r.episodeId == epB2,
-      );
+      final allWithTombstonesB = dbB.userState.playbackRecords.listAllWithTombstones();
+      final deletedEp2 = allWithTombstonesB.firstWhere((r) => r.episodeId == epB2);
       expect(deletedEp2.deletedAtMs, 3000);
     });
   });
@@ -616,14 +518,8 @@ void main() {
     setUp(() {
       dbA = KonataDatabaseBundle.openInMemory();
       dbB = KonataDatabaseBundle.openInMemory();
-      sliceA = LibraryCatalogSyncSlice(
-        libraryDb: dbA.library,
-        nowMs: () => 5000,
-      );
-      sliceB = LibraryCatalogSyncSlice(
-        libraryDb: dbB.library,
-        nowMs: () => 5000,
-      );
+      sliceA = LibraryCatalogSyncSlice(libraryDb: dbA.library, nowMs: () => 5000);
+      sliceB = LibraryCatalogSyncSlice(libraryDb: dbB.library, nowMs: () => 5000);
     });
 
     tearDown(() async {
@@ -636,34 +532,19 @@ void main() {
       const source = SourceId.trusted('source');
       for (final db in [dbA.library, dbB.library]) {
         db.mediaSources.upsert(
-          const MediaSourceRecord(
-            id: source,
-            kind: MediaSourceKind.local,
-            label: '本地',
-            location: 'D:/fixture',
-          ),
+          const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '本地', location: 'D:/fixture'),
         );
         db.works.upsert(const WorkRecord(id: work, title: '作品'));
       }
       void episode(LibraryDatabase db, String id, int number) {
         db.episodes.upsert(
-          EpisodeRecord(
-            id: EpisodeId.trusted(id),
-            workId: work,
-            seasonNumber: 1,
-            episodeNumber: number,
-          ),
+          EpisodeRecord(id: EpisodeId.trusted(id), workId: work, seasonNumber: 1, episodeNumber: number),
         );
       }
 
       episode(dbB.library, 'a', 1);
       episode(dbB.library, 'b-local', 2);
-      for (final (id, number) in [
-        ('a', 1),
-        ('b-remote', 2),
-        ('c', 3),
-        ('d', 3),
-      ]) {
+      for (final (id, number) in [('a', 1), ('b-remote', 2), ('c', 3), ('d', 3)]) {
         episode(dbA.library, id, number);
         dbA.library.mediaVariants.upsert(
           MediaVariantRecord(
@@ -682,32 +563,17 @@ void main() {
       final plan = sliceB.planMerge(local: local, remote: remote);
       expect(plan.planData.episodesToUpsert.map((e) => e.id), ['c']);
       expect(
-        {
-          for (final v in plan.planData.variantsToUpsert)
-            v.relativePath: v.episodeId,
-        },
-        {
-          '正片/a.mkv': 'a',
-          '正片/b-remote.mkv': 'b-local',
-          '正片/c.mkv': 'c',
-          '正片/d.mkv': 'c',
-        },
+        {for (final v in plan.planData.variantsToUpsert) v.relativePath: v.episodeId},
+        {'正片/a.mkv': 'a', '正片/b-remote.mkv': 'b-local', '正片/c.mkv': 'c', '正片/d.mkv': 'c'},
       );
       dbB.library.engine.runTransaction((tx) {
         sliceB.applyMergePlan(
-          DatabaseBundleSyncTransactionContext(
-            localDeviceId: 'b',
-            appliedAtMs: 5000,
-            libraryTx: tx,
-          ),
+          DatabaseBundleSyncTransactionContext(localDeviceId: 'b', appliedAtMs: 5000, libraryTx: tx),
           plan,
         );
       });
       final applied = await sliceB.exportSlice(localDeviceId: 'b');
-      expect(
-        sliceB.planMerge(local: applied, remote: remote).hasChanges,
-        isFalse,
-      );
+      expect(sliceB.planMerge(local: applied, remote: remote).hasChanges, isFalse);
     });
 
     for (final oldWorkLocked in [false, true]) {
@@ -726,19 +592,10 @@ void main() {
           const variant = VariantId.trusted('same-file');
           for (final db in [dbA.library, dbB.library]) {
             db.mediaSources.upsert(
-              const MediaSourceRecord(
-                id: source,
-                kind: MediaSourceKind.local,
-                label: '隔离来源',
-                location: 'D:/readonly',
-              ),
+              const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '隔离来源', location: 'D:/readonly'),
             );
-            db.works.upsert(
-              const WorkRecord(id: oldWork, title: '旧作品', updatedAtMs: 1000),
-            );
-            db.works.upsert(
-              const WorkRecord(id: newWork, title: '新作品', updatedAtMs: 1000),
-            );
+            db.works.upsert(const WorkRecord(id: oldWork, title: '旧作品', updatedAtMs: 1000));
+            db.works.upsert(const WorkRecord(id: newWork, title: '新作品', updatedAtMs: 1000));
             db.episodes.upsert(
               const EpisodeRecord(
                 id: oldEpisode,
@@ -794,21 +651,13 @@ void main() {
           final planB = sliceB.planMerge(local: b, remote: a);
           dbA.library.engine.runTransaction((tx) {
             sliceA.applyMergePlan(
-              DatabaseBundleSyncTransactionContext(
-                localDeviceId: 'dev-a',
-                appliedAtMs: 5000,
-                libraryTx: tx,
-              ),
+              DatabaseBundleSyncTransactionContext(localDeviceId: 'dev-a', appliedAtMs: 5000, libraryTx: tx),
               planA,
             );
           });
           dbB.library.engine.runTransaction((tx) {
             sliceB.applyMergePlan(
-              DatabaseBundleSyncTransactionContext(
-                localDeviceId: 'dev-b',
-                appliedAtMs: 5000,
-                libraryTx: tx,
-              ),
+              DatabaseBundleSyncTransactionContext(localDeviceId: 'dev-b', appliedAtMs: 5000, libraryTx: tx),
               planB,
             );
           });
@@ -821,30 +670,15 @@ void main() {
             expect(merged.updatedAtMs, scenario.time);
             expect(merged.sourceDeviceId, 'dev-b');
             if (merged.episodeId != null) {
-              expect(
-                db.episodes.findById(merged.episodeId!)?.workId,
-                merged.workId,
-              );
+              expect(db.episodes.findById(merged.episodeId!)?.workId, merged.workId);
             }
           }
           final afterA = await sliceA.exportSlice(localDeviceId: 'dev-a');
           final afterB = await sliceB.exportSlice(localDeviceId: 'dev-b');
-          expect(
-            sliceA.planMerge(local: afterA, remote: afterB).hasChanges,
-            isFalse,
-          );
-          expect(
-            sliceB.planMerge(local: afterB, remote: afterA).hasChanges,
-            isFalse,
-          );
-          expect(
-            sliceA.planMerge(local: afterA, remote: a).hasChanges,
-            isFalse,
-          );
-          expect(
-            sliceB.planMerge(local: afterB, remote: a).hasChanges,
-            isFalse,
-          );
+          expect(sliceA.planMerge(local: afterA, remote: afterB).hasChanges, isFalse);
+          expect(sliceB.planMerge(local: afterB, remote: afterA).hasChanges, isFalse);
+          expect(sliceA.planMerge(local: afterA, remote: a).hasChanges, isFalse);
+          expect(sliceB.planMerge(local: afterB, remote: a).hasChanges, isFalse);
         });
       }
     }
@@ -947,16 +781,9 @@ void main() {
         const variant = VariantId.trusted('same-file');
         for (final db in [dbA.library, dbB.library]) {
           db.mediaSources.upsert(
-            const MediaSourceRecord(
-              id: source,
-              kind: MediaSourceKind.local,
-              label: '隔离来源',
-              location: 'D:/readonly',
-            ),
+            const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '隔离来源', location: 'D:/readonly'),
           );
-          db.works.upsert(
-            const WorkRecord(id: work, title: '作品', updatedAtMs: 1000),
-          );
+          db.works.upsert(const WorkRecord(id: work, title: '作品', updatedAtMs: 1000));
           for (final (id, number) in [('ep-one', 1), ('ep-two', 2)]) {
             db.episodes.upsert(
               EpisodeRecord(
@@ -971,13 +798,7 @@ void main() {
         }
         for (final (db, ep, locked, time, device) in [
           (dbA.library, scenario.aEp, scenario.aLocked, 2000, 'dev-a'),
-          (
-            dbB.library,
-            scenario.bEp,
-            scenario.bLocked,
-            scenario.bTime,
-            scenario.bDevice,
-          ),
+          (dbB.library, scenario.bEp, scenario.bLocked, scenario.bTime, scenario.bDevice),
         ]) {
           db.mediaVariants.upsert(
             MediaVariantRecord(
@@ -1001,21 +822,13 @@ void main() {
         final planB = sliceB.planMerge(local: b, remote: a);
         dbA.library.engine.runTransaction((tx) {
           sliceA.applyMergePlan(
-            DatabaseBundleSyncTransactionContext(
-              localDeviceId: 'dev-a',
-              appliedAtMs: 5000,
-              libraryTx: tx,
-            ),
+            DatabaseBundleSyncTransactionContext(localDeviceId: 'dev-a', appliedAtMs: 5000, libraryTx: tx),
             planA,
           );
         });
         dbB.library.engine.runTransaction((tx) {
           sliceB.applyMergePlan(
-            DatabaseBundleSyncTransactionContext(
-              localDeviceId: 'dev-b',
-              appliedAtMs: 5000,
-              libraryTx: tx,
-            ),
+            DatabaseBundleSyncTransactionContext(localDeviceId: 'dev-b', appliedAtMs: 5000, libraryTx: tx),
             planB,
           );
         });
@@ -1025,36 +838,18 @@ void main() {
           expect(merged.workId, work);
           expect(merged.episodeId?.value, expectedEpisode);
           expect(merged.workLocked, isTrue);
-          expect(
-            merged.mappingLocked,
-            scenario.winnerB ? scenario.bLocked : scenario.aLocked,
-          );
+          expect(merged.mappingLocked, scenario.winnerB ? scenario.bLocked : scenario.aLocked);
           expect(merged.updatedAtMs, scenario.winnerB ? scenario.bTime : 2000);
-          expect(
-            merged.sourceDeviceId,
-            scenario.winnerB ? scenario.bDevice : 'dev-a',
-          );
+          expect(merged.sourceDeviceId, scenario.winnerB ? scenario.bDevice : 'dev-a');
           expect(merged.relativePath, 'A/01.mkv');
         }
         final afterA = await sliceA.exportSlice(localDeviceId: 'dev-a');
         final afterB = await sliceB.exportSlice(localDeviceId: 'dev-b');
-        expect(
-          sliceA.planMerge(local: afterA, remote: afterB).hasChanges,
-          isFalse,
-        );
-        expect(
-          sliceB.planMerge(local: afterB, remote: afterA).hasChanges,
-          isFalse,
-        );
+        expect(sliceA.planMerge(local: afterA, remote: afterB).hasChanges, isFalse);
+        expect(sliceB.planMerge(local: afterB, remote: afterA).hasChanges, isFalse);
         for (final stale in [a, b]) {
-          expect(
-            sliceA.planMerge(local: afterA, remote: stale).hasChanges,
-            isFalse,
-          );
-          expect(
-            sliceB.planMerge(local: afterB, remote: stale).hasChanges,
-            isFalse,
-          );
+          expect(sliceA.planMerge(local: afterA, remote: stale).hasChanges, isFalse);
+          expect(sliceB.planMerge(local: afterB, remote: stale).hasChanges, isFalse);
         }
       });
     }
@@ -1133,62 +928,23 @@ void main() {
         const variant = VariantId.trusted('same-file');
         for (final db in [dbA.library, dbB.library]) {
           db.mediaSources.upsert(
-            const MediaSourceRecord(
-              id: source,
-              kind: MediaSourceKind.local,
-              label: '隔离来源',
-              location: 'D:/readonly',
-            ),
+            const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '隔离来源', location: 'D:/readonly'),
           );
-          db.works.upsert(
-            const WorkRecord(id: oldWork, title: '旧作品', updatedAtMs: 1000),
-          );
-          db.works.upsert(
-            const WorkRecord(id: newWork, title: '新作品', updatedAtMs: 1000),
+          db.works.upsert(const WorkRecord(id: oldWork, title: '旧作品', updatedAtMs: 1000));
+          db.works.upsert(const WorkRecord(id: newWork, title: '新作品', updatedAtMs: 1000));
+          db.episodes.upsert(
+            const EpisodeRecord(id: oldEpisode, workId: oldWork, seasonNumber: 1, episodeNumber: 1, updatedAtMs: 1000),
           );
           db.episodes.upsert(
-            const EpisodeRecord(
-              id: oldEpisode,
-              workId: oldWork,
-              seasonNumber: 1,
-              episodeNumber: 1,
-              updatedAtMs: 1000,
-            ),
-          );
-          db.episodes.upsert(
-            const EpisodeRecord(
-              id: newEpisode,
-              workId: newWork,
-              seasonNumber: 1,
-              episodeNumber: 2,
-              updatedAtMs: 1000,
-            ),
+            const EpisodeRecord(id: newEpisode, workId: newWork, seasonNumber: 1, episodeNumber: 2, updatedAtMs: 1000),
           );
         }
         if (scenario.parentDeleted) {
-          dbA.library.works.softDelete(
-            oldWork,
-            deletedAtMs: 3000,
-            sourceDeviceId: 'dev-a',
-          );
+          dbA.library.works.softDelete(oldWork, deletedAtMs: 3000, sourceDeviceId: 'dev-a');
         }
         for (final (db, work, episode, deleted, time, device) in [
-          (
-            dbA.library,
-            oldWork,
-            oldEpisode,
-            scenario.aDeleted,
-            scenario.aTime,
-            'dev-a',
-          ),
-          (
-            dbB.library,
-            newWork,
-            newEpisode,
-            scenario.bDeleted,
-            scenario.bTime,
-            'dev-b',
-          ),
+          (dbA.library, oldWork, oldEpisode, scenario.aDeleted, scenario.aTime, 'dev-a'),
+          (dbB.library, newWork, newEpisode, scenario.bDeleted, scenario.bTime, 'dev-b'),
         ]) {
           db.mediaVariants.upsert(
             MediaVariantRecord(
@@ -1214,33 +970,20 @@ void main() {
         final planB = sliceB.planMerge(local: b, remote: a);
         dbA.library.engine.runTransaction((tx) {
           sliceA.applyMergePlan(
-            DatabaseBundleSyncTransactionContext(
-              localDeviceId: 'dev-a',
-              appliedAtMs: 5000,
-              libraryTx: tx,
-            ),
+            DatabaseBundleSyncTransactionContext(localDeviceId: 'dev-a', appliedAtMs: 5000, libraryTx: tx),
             planA,
           );
         });
         dbB.library.engine.runTransaction((tx) {
           sliceB.applyMergePlan(
-            DatabaseBundleSyncTransactionContext(
-              localDeviceId: 'dev-b',
-              appliedAtMs: 5000,
-              libraryTx: tx,
-            ),
+            DatabaseBundleSyncTransactionContext(localDeviceId: 'dev-b', appliedAtMs: 5000, libraryTx: tx),
             planB,
           );
         });
-        final winnerDeleted = scenario.winnerB
-            ? scenario.bDeleted
-            : scenario.aDeleted;
+        final winnerDeleted = scenario.winnerB ? scenario.bDeleted : scenario.aDeleted;
         final winnerTime = scenario.winnerB ? scenario.bTime : scenario.aTime;
         for (final db in [dbA.library, dbB.library]) {
-          final merged = db.mediaVariants.findById(
-            variant,
-            includeDeleted: true,
-          )!;
+          final merged = db.mediaVariants.findById(variant, includeDeleted: true)!;
           expect(merged.workId, scenario.winnerB ? newWork : oldWork);
           expect(merged.episodeId, scenario.winnerB ? newEpisode : oldEpisode);
           expect(merged.mappingLocked, scenario.winnerB);
@@ -1253,10 +996,7 @@ void main() {
           expect(merged.relativePath, 'A/01.mkv');
           if (!winnerDeleted) {
             expect(db.works.findById(merged.workId), isNotNull);
-            expect(
-              db.episodes.findById(merged.episodeId!)?.workId,
-              merged.workId,
-            );
+            expect(db.episodes.findById(merged.episodeId!)?.workId, merged.workId);
           }
           if (scenario.parentDeleted) {
             expect(db.works.findById(oldWork), isNull);
@@ -1265,23 +1005,11 @@ void main() {
         }
         final afterA = await sliceA.exportSlice(localDeviceId: 'dev-a');
         final afterB = await sliceB.exportSlice(localDeviceId: 'dev-b');
-        expect(
-          sliceA.planMerge(local: afterA, remote: afterB).hasChanges,
-          isFalse,
-        );
-        expect(
-          sliceB.planMerge(local: afterB, remote: afterA).hasChanges,
-          isFalse,
-        );
+        expect(sliceA.planMerge(local: afterA, remote: afterB).hasChanges, isFalse);
+        expect(sliceB.planMerge(local: afterB, remote: afterA).hasChanges, isFalse);
         for (final stale in [a, b]) {
-          expect(
-            sliceA.planMerge(local: afterA, remote: stale).hasChanges,
-            isFalse,
-          );
-          expect(
-            sliceB.planMerge(local: afterB, remote: stale).hasChanges,
-            isFalse,
-          );
+          expect(sliceA.planMerge(local: afterA, remote: stale).hasChanges, isFalse);
+          expect(sliceB.planMerge(local: afterB, remote: stale).hasChanges, isFalse);
         }
       });
     }
@@ -1296,31 +1024,16 @@ void main() {
           const source = SourceId.trusted('source');
           const variant = VariantId.trusted('variant');
           dbA.library.mediaSources.upsert(
-            const MediaSourceRecord(
-              id: source,
-              kind: MediaSourceKind.local,
-              label: '隔离来源',
-              location: 'D:/readonly',
-            ),
+            const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '隔离来源', location: 'D:/readonly'),
           );
           for (final id in [work, otherWork]) {
             dbA.library.works.upsert(WorkRecord(id: id, title: id.value));
           }
           dbA.library.episodes.upsert(
-            const EpisodeRecord(
-              id: episode,
-              workId: work,
-              seasonNumber: 1,
-              episodeNumber: 1,
-            ),
+            const EpisodeRecord(id: episode, workId: work, seasonNumber: 1, episodeNumber: 1),
           );
           dbA.library.episodes.upsert(
-            const EpisodeRecord(
-              id: otherEpisode,
-              workId: otherWork,
-              seasonNumber: 1,
-              episodeNumber: 1,
-            ),
+            const EpisodeRecord(id: otherEpisode, workId: otherWork, seasonNumber: 1, episodeNumber: 1),
           );
           dbA.library.mediaVariants.upsert(
             const MediaVariantRecord(
@@ -1334,9 +1047,7 @@ void main() {
               updatedAtMs: 2000,
             ),
           );
-          dbB.library.works.upsert(
-            const WorkRecord(id: WorkId.trusted('local-kept'), title: '本机作品'),
-          );
+          dbB.library.works.upsert(const WorkRecord(id: WorkId.trusted('local-kept'), title: '本机作品'));
           final remote = await sliceA.exportSlice(localDeviceId: 'dev-a');
           final local = await sliceB.exportSlice(localDeviceId: 'dev-b');
           final bad = SyncSlicePayload(
@@ -1362,8 +1073,7 @@ void main() {
                   for (final raw in remote.data['episodes'] as List)
                     {
                       ...SyncSanitizer.coerceStringKeyMap(raw),
-                      if (SyncSanitizer.coerceStringKeyMap(raw)['id'] ==
-                          'episode-a') ...{
+                      if (SyncSanitizer.coerceStringKeyMap(raw)['id'] == 'episode-a') ...{
                         'updatedAtMs': 3000,
                         'deletedAtMs': 3000,
                       },
@@ -1377,10 +1087,7 @@ void main() {
                 : sliceB.planMerge(local: local, remote: bad),
             throwsFormatException,
           );
-          expect(
-            (await sliceB.exportSlice(localDeviceId: 'dev-b')).data,
-            local.data,
-          );
+          expect((await sliceB.exportSlice(localDeviceId: 'dev-b')).data, local.data);
         });
       }
     }
@@ -1391,22 +1098,11 @@ void main() {
       const source = SourceId.trusted('source');
       for (final db in [dbA.library, dbB.library]) {
         db.mediaSources.upsert(
-          const MediaSourceRecord(
-            id: source,
-            kind: MediaSourceKind.local,
-            label: '隔离来源',
-            location: 'D:/readonly',
-          ),
+          const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '隔离来源', location: 'D:/readonly'),
         );
         db.works.upsert(const WorkRecord(id: work, title: '作品'));
         db.episodes.upsert(
-          const EpisodeRecord(
-            id: episode,
-            workId: work,
-            seasonNumber: 1,
-            episodeNumber: 1,
-            updatedAtMs: 1000,
-          ),
+          const EpisodeRecord(id: episode, workId: work, seasonNumber: 1, episodeNumber: 1, updatedAtMs: 1000),
         );
       }
       dbB.library.mediaVariants.upsert(
@@ -1421,21 +1117,11 @@ void main() {
           updatedAtMs: 2000,
         ),
       );
-      dbA.library.episodes.softDelete(
-        episode,
-        deletedAtMs: 3000,
-        sourceDeviceId: 'dev-a',
-      );
+      dbA.library.episodes.softDelete(episode, deletedAtMs: 3000, sourceDeviceId: 'dev-a');
       final remote = await sliceA.exportSlice(localDeviceId: 'dev-a');
       final local = await sliceB.exportSlice(localDeviceId: 'dev-b');
-      expect(
-        () => sliceB.planMerge(local: local, remote: remote),
-        throwsFormatException,
-      );
-      expect(
-        (await sliceB.exportSlice(localDeviceId: 'dev-b')).data,
-        local.data,
-      );
+      expect(() => sliceB.planMerge(local: local, remote: remote), throwsFormatException);
+      expect((await sliceB.exportSlice(localDeviceId: 'dev-b')).data, local.data);
     });
 
     for (final overwrite in [false, true]) {
@@ -1446,12 +1132,7 @@ void main() {
           const work = WorkId.trusted('work');
           const variant = VariantId.trusted('variant');
           dbA.library.mediaSources.upsert(
-            const MediaSourceRecord(
-              id: source,
-              kind: MediaSourceKind.local,
-              label: '远端来源',
-              location: 'D:/readonly',
-            ),
+            const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '远端来源', location: 'D:/readonly'),
           );
           dbA.library.works.upsert(const WorkRecord(id: work, title: '作品'));
           dbA.library.mediaVariants.upsert(
@@ -1472,17 +1153,11 @@ void main() {
               location: 'D:/readonly',
             ),
           );
-          dbB.library.works.upsert(
-            const WorkRecord(id: WorkId.trusted('kept'), title: '本机作品'),
-          );
+          dbB.library.works.upsert(const WorkRecord(id: WorkId.trusted('kept'), title: '本机作品'));
           final remote = await sliceA.exportSlice(localDeviceId: 'dev-a');
           final local = await sliceB.exportSlice(localDeviceId: 'dev-b');
-          final sourceRow = SyncSanitizer.coerceStringKeyMap(
-            (remote.data['mediaSources'] as List).single,
-          );
-          final variantRow = SyncSanitizer.coerceStringKeyMap(
-            (remote.data['variants'] as List).single,
-          );
+          final sourceRow = SyncSanitizer.coerceStringKeyMap((remote.data['mediaSources'] as List).single);
+          final variantRow = SyncSanitizer.coerceStringKeyMap((remote.data['variants'] as List).single);
           final bad = SyncSlicePayload(
             sliceId: remote.sliceId,
             schemaVersion: remote.schemaVersion,
@@ -1491,21 +1166,15 @@ void main() {
             data: {
               ...remote.data,
               if (invalid == '重复作品标识')
-                'works': [
-                  ...(remote.data['works'] as List),
-                  (remote.data['works'] as List).single,
-                ],
+                'works': [...(remote.data['works'] as List), (remote.data['works'] as List).single],
               if (invalid != '重复作品标识')
                 'variants': [
                   variantRow,
                   {
                     ...variantRow,
                     'id': invalid == '重复变体标识' ? 'variant' : 'variant-two',
-                    'relativePath': invalid == '重复变体标识'
-                        ? 'B/02.mkv'
-                        : 'a/01.mkv',
-                    if (invalid == '同址源重映射后路径冲突')
-                      'sourceId': 'remote-source-two',
+                    'relativePath': invalid == '重复变体标识' ? 'B/02.mkv' : 'a/01.mkv',
+                    if (invalid == '同址源重映射后路径冲突') 'sourceId': 'remote-source-two',
                   },
                 ],
               if (invalid == '同址源重映射后路径冲突')
@@ -1521,10 +1190,7 @@ void main() {
                 : sliceB.planMerge(local: local, remote: bad),
             throwsFormatException,
           );
-          expect(
-            (await sliceB.exportSlice(localDeviceId: 'dev-b')).data,
-            local.data,
-          );
+          expect((await sliceB.exportSlice(localDeviceId: 'dev-b')).data, local.data);
         });
       }
     }
@@ -1539,12 +1205,7 @@ void main() {
         const historicalId = VariantId.trusted('z-historical');
         for (final db in [dbA.library, dbB.library]) {
           db.mediaSources.upsert(
-            const MediaSourceRecord(
-              id: source,
-              kind: MediaSourceKind.local,
-              label: '隔离来源',
-              location: 'D:/readonly',
-            ),
+            const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '隔离来源', location: 'D:/readonly'),
           );
           db.mediaSources.upsert(
             const MediaSourceRecord(
@@ -1584,9 +1245,7 @@ void main() {
         }
         dbB.library.mediaVariants.upsert(
           MediaVariantRecord(
-            id: scenario == '派生标识碰撞'
-                ? const VariantId.trusted('source::incoming')
-                : activeId,
+            id: scenario == '派生标识碰撞' ? const VariantId.trusted('source::incoming') : activeId,
             workId: work,
             sourceId: source,
             relativePath: scenario == '派生标识碰撞' ? 'C/03.mkv' : 'A/01.mkv',
@@ -1612,38 +1271,20 @@ void main() {
         final remote = await sliceA.exportSlice(localDeviceId: 'dev-a');
         final local = await sliceB.exportSlice(localDeviceId: 'dev-b');
         if (scenario != '历史墓碑遮蔽') {
-          expect(
-            () => sliceB.planMerge(local: local, remote: remote),
-            throwsFormatException,
-          );
-          expect(
-            (await sliceB.exportSlice(localDeviceId: 'dev-b')).data,
-            local.data,
-          );
+          expect(() => sliceB.planMerge(local: local, remote: remote), throwsFormatException);
+          expect((await sliceB.exportSlice(localDeviceId: 'dev-b')).data, local.data);
           return;
         }
         final plan = sliceB.planMerge(local: local, remote: remote);
         dbB.library.engine.runTransaction((tx) {
           sliceB.applyMergePlan(
-            DatabaseBundleSyncTransactionContext(
-              localDeviceId: 'dev-b',
-              appliedAtMs: 5000,
-              libraryTx: tx,
-            ),
+            DatabaseBundleSyncTransactionContext(localDeviceId: 'dev-b', appliedAtMs: 5000, libraryTx: tx),
             plan,
           );
         });
-        expect(
-          dbB.library.mediaVariants.listBySource(source).map((v) => v.id),
-          [activeId],
-        );
+        expect(dbB.library.mediaVariants.listBySource(source).map((v) => v.id), [activeId]);
         expect(dbB.library.mediaVariants.findById(activeId)?.updatedAtMs, 4000);
-        expect(
-          dbB.library.mediaVariants
-              .findById(historicalId, includeDeleted: true)
-              ?.deletedAtMs,
-          2000,
-        );
+        expect(dbB.library.mediaVariants.findById(historicalId, includeDeleted: true)?.deletedAtMs, 2000);
       });
     }
 
@@ -1657,41 +1298,14 @@ void main() {
       const moved = VariantId.trusted('moved-variant');
       for (final db in [dbA.library, dbB.library]) {
         db.mediaSources.upsert(
-          const MediaSourceRecord(
-            id: source,
-            kind: MediaSourceKind.local,
-            label: '测试',
-            location: 'D:/readonly',
-          ),
+          const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '测试', location: 'D:/readonly'),
         );
-        db.seriesGroups.upsert(
-          const SeriesGroupRecord(id: series, title: '系列'),
-        );
-        db.works.upsert(
-          const WorkRecord(
-            id: work,
-            title: '移除',
-            seriesId: series,
-            updatedAtMs: 1000,
-          ),
-        );
-        db.works.upsert(
-          const WorkRecord(
-            id: sibling,
-            title: '保留',
-            seriesId: series,
-            updatedAtMs: 1000,
-          ),
-        );
+        db.seriesGroups.upsert(const SeriesGroupRecord(id: series, title: '系列'));
+        db.works.upsert(const WorkRecord(id: work, title: '移除', seriesId: series, updatedAtMs: 1000));
+        db.works.upsert(const WorkRecord(id: sibling, title: '保留', seriesId: series, updatedAtMs: 1000));
       }
       dbB.library.episodes.upsert(
-        const EpisodeRecord(
-          id: ep,
-          workId: work,
-          seasonNumber: 1,
-          episodeNumber: 1,
-          updatedAtMs: 1100,
-        ),
+        const EpisodeRecord(id: ep, workId: work, seasonNumber: 1, episodeNumber: 1, updatedAtMs: 1100),
       );
       dbB.library.mediaVariants.upsert(
         const MediaVariantRecord(
@@ -1716,22 +1330,14 @@ void main() {
           updatedAtMs: 1500,
         ),
       );
-      dbA.library.works.softDelete(
-        work,
-        deletedAtMs: 2000,
-        sourceDeviceId: 'dev-a',
-      );
+      dbA.library.works.softDelete(work, deletedAtMs: 2000, sourceDeviceId: 'dev-a');
       final remote = await sliceA.exportSlice(localDeviceId: 'dev-a');
       final local = await sliceB.exportSlice(localDeviceId: 'dev-b');
       final plan = sliceB.planMerge(local: local, remote: remote);
       expect(plan.deleteCount, 3);
       dbB.library.engine.runTransaction((tx) {
         sliceB.applyMergePlan(
-          DatabaseBundleSyncTransactionContext(
-            localDeviceId: 'dev-b',
-            appliedAtMs: 5000,
-            libraryTx: tx,
-          ),
+          DatabaseBundleSyncTransactionContext(localDeviceId: 'dev-b', appliedAtMs: 5000, libraryTx: tx),
           plan,
         );
       });
@@ -1740,12 +1346,7 @@ void main() {
       expect(dbB.library.mediaVariants.listByWork(work), isEmpty);
       expect(dbB.library.mediaVariants.listBySource(source).single.id, moved);
       expect(dbB.library.works.listBySeries(series).single.id, sibling);
-      expect(
-        dbB.library.mediaVariants
-            .findById(variant, includeDeleted: true)
-            ?.deletedAtMs,
-        2000,
-      );
+      expect(dbB.library.mediaVariants.findById(variant, includeDeleted: true)?.deletedAtMs, 2000);
       // 远端后来补发旧归属的文件墓碑，本机已转移的文件仍必须保留。
       dbA.library.mediaVariants.upsert(
         const MediaVariantRecord(
@@ -1765,19 +1366,12 @@ void main() {
       final latePlan = sliceB.planMerge(local: after, remote: late);
       dbB.library.engine.runTransaction((tx) {
         sliceB.applyMergePlan(
-          DatabaseBundleSyncTransactionContext(
-            localDeviceId: 'dev-b',
-            appliedAtMs: 5000,
-            libraryTx: tx,
-          ),
+          DatabaseBundleSyncTransactionContext(localDeviceId: 'dev-b', appliedAtMs: 5000, libraryTx: tx),
           latePlan,
         );
       });
       expect(dbB.library.mediaVariants.findById(moved)?.workId, sibling);
-      expect(
-        sliceB.planMerge(local: after, remote: remote).hasChanges,
-        isFalse,
-      );
+      expect(sliceB.planMerge(local: after, remote: remote).hasChanges, isFalse);
     });
     test('旧版目录切片隐藏标记不再参与合并或重新导出', () async {
       dbA.library.works.upsert(
@@ -1789,9 +1383,7 @@ void main() {
         ),
       );
       final exported = await sliceA.exportSlice(localDeviceId: 'dev-a');
-      final oldWork = SyncSanitizer.coerceStringKeyMap(
-        (exported.data['works'] as List).single,
-      );
+      final oldWork = SyncSanitizer.coerceStringKeyMap((exported.data['works'] as List).single);
       final legacy = SyncSlicePayload(
         sliceId: exported.sliceId,
         schemaVersion: exported.schemaVersion,
@@ -1808,19 +1400,13 @@ void main() {
       final plan = sliceB.planMerge(local: local, remote: legacy);
       dbB.library.engine.runTransaction((tx) {
         sliceB.applyMergePlan(
-          DatabaseBundleSyncTransactionContext(
-            localDeviceId: 'dev-b',
-            appliedAtMs: 5000,
-            libraryTx: tx,
-          ),
+          DatabaseBundleSyncTransactionContext(localDeviceId: 'dev-b', appliedAtMs: 5000, libraryTx: tx),
           plan,
         );
       });
       expect(dbB.library.works.listVisible().single.id.value, 'legacy-work');
       final reexported = await sliceB.exportSlice(localDeviceId: 'dev-b');
-      final item = SyncSanitizer.coerceStringKeyMap(
-        (reexported.data['works'] as List).single,
-      );
+      final item = SyncSanitizer.coerceStringKeyMap((reexported.data['works'] as List).single);
       expect(item.containsKey('isHidden'), isFalse);
       expect(item.containsKey('keepHidden'), isFalse);
     });
@@ -1836,8 +1422,7 @@ void main() {
           id: srcId,
           kind: MediaSourceKind.webdav,
           label: '主力 NAS',
-          location:
-              'https://user:secret-inline-pass@nas.example.com/anime?sig=fixture-signature#fixture-fragment',
+          location: 'https://user:secret-inline-pass@nas.example.com/anime?sig=fixture-signature#fixture-fragment',
           username: 'alice',
           updatedAtMs: 1000,
           sourceDeviceId: 'dev-a',
@@ -1862,10 +1447,7 @@ void main() {
           matchedSeason: 1,
           title: '化物语',
           year: 2009,
-          posterRef: const ArtworkRef.localCustom(
-            localPath: 'photos/custom_poster_secret.jpg',
-            locked: true,
-          ),
+          posterRef: const ArtworkRef.localCustom(localPath: 'photos/custom_poster_secret.jpg', locked: true),
           backdropRef: const ArtworkRef.localCustom(
             localPath: r'C:\Users\alice\Pictures\local_backdrop.png',
             locked: true,
@@ -1953,11 +1535,7 @@ void main() {
 
       dbB.library.engine.runTransaction((libTx) {
         sliceB.applyMergePlan(
-          DatabaseBundleSyncTransactionContext(
-            localDeviceId: 'dev-b',
-            appliedAtMs: 5000,
-            libraryTx: libTx,
-          ),
+          DatabaseBundleSyncTransactionContext(localDeviceId: 'dev-b', appliedAtMs: 5000, libraryTx: libTx),
           plan,
         );
       });
@@ -2031,11 +1609,7 @@ void main() {
       final plan = sliceB.planMerge(local: localB, remote: exported);
       dbB.library.engine.runTransaction((libTx) {
         sliceB.applyMergePlan(
-          DatabaseBundleSyncTransactionContext(
-            localDeviceId: 'dev-b',
-            appliedAtMs: 5000,
-            libraryTx: libTx,
-          ),
+          DatabaseBundleSyncTransactionContext(localDeviceId: 'dev-b', appliedAtMs: 5000, libraryTx: libTx),
           plan,
         );
       });
@@ -2075,26 +1649,15 @@ void main() {
           'variants': <Object?>[],
         },
       );
-      final localBeforeLegacy = await sliceB.exportSlice(
-        localDeviceId: 'dev-b',
-      );
-      final legacyPlan = sliceB.planMerge(
-        local: localBeforeLegacy,
-        remote: legacyPayload,
-      );
+      final localBeforeLegacy = await sliceB.exportSlice(localDeviceId: 'dev-b');
+      final legacyPlan = sliceB.planMerge(local: localBeforeLegacy, remote: legacyPayload);
       dbB.library.engine.runTransaction((libTx) {
         sliceB.applyMergePlan(
-          DatabaseBundleSyncTransactionContext(
-            localDeviceId: 'dev-b',
-            appliedAtMs: 7000,
-            libraryTx: libTx,
-          ),
+          DatabaseBundleSyncTransactionContext(localDeviceId: 'dev-b', appliedAtMs: 7000, libraryTx: libTx),
           legacyPlan,
         );
       });
-      final legacyWork = dbB.library.works.findById(
-        WorkId('work-legacy-no-portrait'),
-      );
+      final legacyWork = dbB.library.works.findById(WorkId('work-legacy-no-portrait'));
       expect(legacyWork, isNotNull);
       expect(legacyWork!.portraitBackdropRef, isNull);
     });
@@ -2140,40 +1703,22 @@ void main() {
       }
       await expectLater(
         KonataBackupService.readArchiveFile(oversized.path),
-        throwsA(
-          isA<FormatException>().having(
-            (e) => e.message,
-            'message',
-            contains('32 MiB'),
-          ),
-        ),
+        throwsA(isA<FormatException>().having((e) => e.message, 'message', contains('32 MiB'))),
       );
       await expectLater(
-        service.decodeAndVerifyArchiveBytes(
-          Uint8List(KonataBackupService.maxArchiveBytes + 1),
-        ),
+        service.decodeAndVerifyArchiveBytes(Uint8List(KonataBackupService.maxArchiveBytes + 1)),
         throwsFormatException,
       );
       final encoded = _TestByteSink();
       final compressor = gzip.encoder.startChunkedConversion(encoded);
       final block = Uint8List(1024 * 1024);
-      for (
-        var i = 0;
-        i <= KonataBackupService.maxDecodedArchiveBytes ~/ block.length;
-        i++
-      ) {
+      for (var i = 0; i <= KonataBackupService.maxDecodedArchiveBytes ~/ block.length; i++) {
         compressor.add(block);
       }
       compressor.close();
       await expectLater(
         service.decodeAndVerifyArchiveBytes(encoded.bytes.takeBytes()),
-        throwsA(
-          isA<FormatException>().having(
-            (e) => e.message,
-            'message',
-            contains('128 MiB'),
-          ),
-        ),
+        throwsA(isA<FormatException>().having((e) => e.message, 'message', contains('128 MiB'))),
       );
       final futureArchive = KonataBackupArchive.create(
         exportedAtMs: 1000,
@@ -2191,18 +1736,10 @@ void main() {
           ),
         ],
       );
-      final futureBytes = Uint8List.fromList(
-        utf8.encode(jsonEncode(futureArchive.toJson())),
-      );
+      final futureBytes = Uint8List.fromList(utf8.encode(jsonEncode(futureArchive.toJson())));
       for (final mode in KonataRestoreMode.values) {
-        await expectLater(
-          service.previewRestore(futureBytes, mode: mode),
-          throwsFormatException,
-        );
-        await expectLater(
-          service.restoreFromArchiveBytes(futureBytes, mode: mode),
-          throwsFormatException,
-        );
+        await expectLater(service.previewRestore(futureBytes, mode: mode), throwsFormatException);
+        await expectLater(service.restoreFromArchiveBytes(futureBytes, mode: mode), throwsFormatException);
       }
       expect(dbB.library.works.listVisible().single.id, work);
       expect(dbB.library.works.listVisible().single.title, '原有收藏');
@@ -2215,29 +1752,16 @@ void main() {
         deviceStore: SyncDeviceStore(dbA.userState.syncMeta),
       );
       final bytes = await source.exportArchiveBytes(compressGzip: false);
-      final original = SyncSanitizer.coerceStringKeyMap(
-        jsonDecode(utf8.decode(bytes)) as Map,
-      );
+      final original = SyncSanitizer.coerceStringKeyMap(jsonDecode(utf8.decode(bytes)) as Map);
       final slices = SyncSanitizer.coerceStringKeyMap(original['slices']);
-      final item = SyncSanitizer.coerceStringKeyMap(
-        slices['library_catalog_slice'],
-      );
+      final item = SyncSanitizer.coerceStringKeyMap(slices['library_catalog_slice']);
       item['sliceId'] = 'playback_history_slice';
       slices['library_catalog_slice'] = item;
-      final mismatched = {
-        ...original,
-        'slices': slices,
-        'payloadSha256': SyncSanitizer.computeMapSha256(slices),
-      };
-      expect(
-        () => KonataBackupArchive.parseAndVerify(jsonEncode(mismatched)),
-        throwsFormatException,
-      );
+      final mismatched = {...original, 'slices': slices, 'payloadSha256': SyncSanitizer.computeMapSha256(slices)};
+      expect(() => KonataBackupArchive.parseAndVerify(jsonEncode(mismatched)), throwsFormatException);
       for (final invalid in [3.5, '3', 0, -1]) {
         expect(
-          () => KonataBackupArchive.parseAndVerify(
-            jsonEncode({...original, 'schemaVersion': invalid}),
-          ),
+          () => KonataBackupArchive.parseAndVerify(jsonEncode({...original, 'schemaVersion': invalid})),
           throwsFormatException,
         );
       }
@@ -2261,13 +1785,7 @@ void main() {
         decode: _identityDecode,
       );
       prefsA.write(appearanceSlice, <String, Object?>{'themeMode': 'dark'});
-      dbA.library.works.upsert(
-        WorkRecord(
-          id: WorkId('w-clannad'),
-          title: 'CLANNAD',
-          updatedAtMs: 4000,
-        ),
-      );
+      dbA.library.works.upsert(WorkRecord(id: WorkId('w-clannad'), title: 'CLANNAD', updatedAtMs: 4000));
 
       final serviceA = KonataBackupService(
         databases: dbA,
@@ -2293,40 +1811,23 @@ void main() {
 
       final decodedJson = utf8.decode(gzip.decode(gzipBytes));
       final archive = KonataBackupArchive.parseAndVerify(decodedJson);
-      expect(
-        archive.sliceIds,
-        equals(<String>['prefs_slice', 'lyric_overrides_slice']),
-      );
+      expect(archive.sliceIds, equals(<String>['prefs_slice', 'lyric_overrides_slice']));
       expect(archive.slices.containsKey('library_catalog_slice'), isFalse);
 
       // 篡改归档内容应立即触发 SHA-256 完整性校验失败。
       final tamperedMap = archive.toJson();
-      final tamperedSlices = SyncSanitizer.coerceStringKeyMap(
-        tamperedMap['slices'],
-      );
-      final tamperedLyric = SyncSanitizer.coerceStringKeyMap(
-        tamperedSlices['lyric_overrides_slice'],
-      );
+      final tamperedSlices = SyncSanitizer.coerceStringKeyMap(tamperedMap['slices']);
+      final tamperedLyric = SyncSanitizer.coerceStringKeyMap(tamperedSlices['lyric_overrides_slice']);
       tamperedLyric['schemaVersion'] = 99;
       tamperedSlices['lyric_overrides_slice'] = tamperedLyric;
       tamperedMap['slices'] = tamperedSlices;
-      final tamperedBytes = Uint8List.fromList(
-        gzip.encode(utf8.encode(jsonEncode(tamperedMap))),
-      );
-      await expectLater(
-        () => serviceB.previewRestore(tamperedBytes),
-        throwsA(isA<FormatException>()),
-      );
+      final tamperedBytes = Uint8List.fromList(gzip.encode(utf8.encode(jsonEncode(tamperedMap))));
+      await expectLater(() => serviceB.previewRestore(tamperedBytes), throwsA(isA<FormatException>()));
 
       // 干跑预览阶段应准确返回各切片变更数且绝不修改目标数据库与外部切片内存。
       final preview = await serviceB.previewRestore(gzipBytes);
       expect(preview.totalInserts, 2);
-      expect(
-        preview.slicePreviews
-            .firstWhere((s) => s.sliceId == 'library_catalog_slice')
-            .remoteAvailable,
-        isFalse,
-      );
+      expect(preview.slicePreviews.firstWhere((s) => s.sliceId == 'library_catalog_slice').remoteAvailable, isFalse);
       expect(prefsB.read(appearanceSlice), isEmpty);
       expect(extraB.records, isEmpty);
 
@@ -2337,18 +1838,12 @@ void main() {
 
       final outcome = await serviceB.restoreFromArchiveBytes(
         gzipBytes,
-        selectedSliceIds: const <String>{
-          'prefs_slice',
-          'lyric_overrides_slice',
-        },
+        selectedSliceIds: const <String>{'prefs_slice', 'lyric_overrides_slice'},
       );
       await Future<void>.delayed(Duration.zero);
 
       expect(outcome.channel, SyncChannelIds.localBackup);
-      expect(
-        outcome.updatedSliceIds,
-        equals(<String>{'prefs_slice', 'lyric_overrides_slice'}),
-      );
+      expect(outcome.updatedSliceIds, equals(<String>{'prefs_slice', 'lyric_overrides_slice'}));
       expect(prefsB.read(appearanceSlice)['themeMode'], 'dark');
       expect(extraB.records['track::clannad::op']?['offsetMs'], -250);
       expect(dbB.library.works.listVisible(), isEmpty);
@@ -2356,10 +1851,7 @@ void main() {
       final syncEvents = events.whereType<SyncCompletedEvent>().toList();
       expect(syncEvents, hasLength(1));
       expect(syncEvents.single.channel, SyncChannelIds.localBackup);
-      expect(
-        syncEvents.single.updatedSliceIds,
-        equals(<String>{'prefs_slice', 'lyric_overrides_slice'}),
-      );
+      expect(syncEvents.single.updatedSliceIds, equals(<String>{'prefs_slice', 'lyric_overrides_slice'}));
     });
 
     test('统一写事务内若外部切片抛出异常，内置表改动必须同步回滚保持原子性', () async {
@@ -2397,17 +1889,10 @@ void main() {
 
       await expectLater(
         () => serviceB.restoreFromArchiveBytes(archiveBytes),
-        throwsA(
-          predicate<Object>(
-            (e) => e.toString().contains('UNIQUE constraint failed'),
-          ),
-        ),
+        throwsA(predicate<Object>((e) => e.toString().contains('UNIQUE constraint failed'))),
       );
       expect(prefsB.read(appearanceSlice), isEmpty);
-      expect(
-        dbB.userState.lyricUserOverrides.listAll(includeDeleted: true),
-        isEmpty,
-      );
+      expect(dbB.userState.lyricUserOverrides.listAll(includeDeleted: true), isEmpty);
     });
 
     test('备份恢复首次提交失败时用户库和成功标记必须回滚', () async {
@@ -2420,9 +1905,7 @@ void main() {
         decode: _identityDecode,
       );
       prefsA.write(appearanceSlice, <String, Object?>{'themeMode': 'dark'});
-      dbA.library.works.upsert(
-        const WorkRecord(id: WorkId.trusted('commit-fixture'), title: '隔离作品'),
-      );
+      dbA.library.works.upsert(const WorkRecord(id: WorkId.trusted('commit-fixture'), title: '隔离作品'));
       final source = KonataBackupService(
         databases: dbA,
         scopedPrefs: prefsA,
@@ -2447,34 +1930,20 @@ void main() {
       );
       await expectLater(
         target.restoreFromArchiveBytes(archive),
-        throwsA(
-          predicate<Object>(
-            (error) =>
-                error.toString().contains('FOREIGN KEY constraint failed'),
-          ),
-        ),
+        throwsA(predicate<Object>((error) => error.toString().contains('FOREIGN KEY constraint failed'))),
       );
       await Future<void>.delayed(Duration.zero);
       expect(dbB.library.works.listVisible(), isEmpty);
       expect(prefsB.read(appearanceSlice), isEmpty);
-      expect(
-        targetStore.readMeta(SyncDeviceStore.metaKeyLocalBackupLastAtMs),
-        isNull,
-      );
-      expect(
-        targetStore.readMeta(SyncDeviceStore.metaKeyLocalBackupLastSummary),
-        isNull,
-      );
+      expect(targetStore.readMeta(SyncDeviceStore.metaKeyLocalBackupLastAtMs), isNull);
+      expect(targetStore.readMeta(SyncDeviceStore.metaKeyLocalBackupLastSummary), isNull);
       expect(events.whereType<SyncCompletedEvent>(), isEmpty);
       dbB.library.engine.execute('DROP TRIGGER commit_fixture_trigger;');
       await target.restoreFromArchiveBytes(archive);
       await Future<void>.delayed(Duration.zero);
       expect(dbB.library.works.listVisible().single.title, '隔离作品');
       expect(prefsB.read(appearanceSlice)['themeMode'], 'dark');
-      expect(
-        targetStore.readMeta(SyncDeviceStore.metaKeyLocalBackupLastAtMs),
-        isNotNull,
-      );
+      expect(targetStore.readMeta(SyncDeviceStore.metaKeyLocalBackupLastAtMs), isNotNull);
       expect(events.whereType<SyncCompletedEvent>(), hasLength(1));
     });
 
@@ -2488,9 +1957,7 @@ void main() {
         decode: _identityDecode,
       );
       prefsA.write(appearanceSlice, <String, Object?>{'themeMode': 'dark'});
-      dbA.library.works.upsert(
-        const WorkRecord(id: WorkId.trusted('rollback-work'), title: '隔离作品'),
-      );
+      dbA.library.works.upsert(const WorkRecord(id: WorkId.trusted('rollback-work'), title: '隔离作品'));
       final extraA = _FakeLyricOverridesSlice();
       extraA.records['track::rollback'] = <String, Object?>{
         'trackKey': 'track::rollback',
@@ -2516,22 +1983,12 @@ void main() {
 
       await expectLater(
         () => serviceB.restoreFromArchiveBytes(archiveBytes),
-        throwsA(
-          predicate<Object>(
-            (e) => e.toString().contains('UNIQUE constraint failed'),
-          ),
-        ),
+        throwsA(predicate<Object>((e) => e.toString().contains('UNIQUE constraint failed'))),
       );
       expect(prefsB.read(appearanceSlice), isEmpty);
-      expect(
-        dbB.userState.lyricUserOverrides.listAll(includeDeleted: true),
-        isEmpty,
-      );
+      expect(dbB.userState.lyricUserOverrides.listAll(includeDeleted: true), isEmpty);
       expect(dbB.library.works.listVisible(), isEmpty);
-      expect(
-        dbB.userState.syncMeta.get(SyncDeviceStore.metaKeyLocalBackupLastAtMs),
-        isNull,
-      );
+      expect(dbB.userState.syncMeta.get(SyncDeviceStore.metaKeyLocalBackupLastAtMs), isNull);
     });
 
     test('覆盖还原模式会重建所选切片数据，但保留同址媒体源 ID 且不动本机 deviceLocal 配置', () async {
@@ -2543,20 +2000,10 @@ void main() {
         encode: _identityEncode,
         decode: _identityDecode,
       );
-      prefsB.write(webDavSlice, <String, Object?>{
-        'baseUrl': 'https://keep.me',
-      });
-      dbB.library.works.upsert(
-        WorkRecord(
-          id: WorkId('w-old-local'),
-          title: '旧本地作品',
-          updatedAtMs: 9000,
-        ),
-      );
+      prefsB.write(webDavSlice, <String, Object?>{'baseUrl': 'https://keep.me'});
+      dbB.library.works.upsert(WorkRecord(id: WorkId('w-old-local'), title: '旧本地作品', updatedAtMs: 9000));
 
-      dbA.library.works.upsert(
-        WorkRecord(id: WorkId('w-snap'), title: '快照作品', updatedAtMs: 1000),
-      );
+      dbA.library.works.upsert(WorkRecord(id: WorkId('w-snap'), title: '快照作品', updatedAtMs: 1000));
       final serviceA = KonataBackupService(
         databases: dbA,
         scopedPrefs: prefsA,
@@ -2571,10 +2018,7 @@ void main() {
       final snapBytes = await serviceA.exportArchiveBytes(
         sliceIds: const <String>{'library_catalog_slice', 'prefs_slice'},
       );
-      await serviceB.restoreFromArchiveBytes(
-        snapBytes,
-        mode: KonataRestoreMode.overwrite,
-      );
+      await serviceB.restoreFromArchiveBytes(snapBytes, mode: KonataRestoreMode.overwrite);
 
       final visibleB = dbB.library.works.listVisible();
       expect(visibleB.map((w) => w.title), equals(<String>['快照作品']));
@@ -2584,10 +2028,7 @@ void main() {
 }
 
 Map<String, Object?> _identityEncode(Map<String, Object?> value) => value;
-Map<String, Object?> _identityDecode(
-  Map<String, Object?> json,
-  int schemaVersion,
-) => json;
+Map<String, Object?> _identityDecode(Map<String, Object?> json, int schemaVersion) => json;
 
 final class _TestByteSink implements Sink<List<int>> {
   final BytesBuilder bytes = BytesBuilder(copy: false);

@@ -23,10 +23,7 @@ void main() {
     for (var unit = 0xff01; unit <= 0xff5e; unit++) {
       final raw = String.fromCharCode(unit);
       final expected = String.fromCharCode(unit - 0xfee0).toLowerCase();
-      expect(
-        LibrarySearchMatcher.normalizeForSearch('汉$raw😺'),
-        '汉$expected😺',
-      );
+      expect(LibrarySearchMatcher.normalizeForSearch('汉$raw😺'), '汉$expected😺');
     }
   });
 
@@ -143,13 +140,8 @@ void main() {
     ).map((item) => item.work.id).toList();
     final expected = [for (final query in queries) reference(query)];
     final cold = Stopwatch()..start();
-    final index = LibrarySearchIndex(
-      items: items,
-      workOf: (item) => item.work,
-      releaseGroupsOf: (item) => item.groups,
-    );
-    List<String> run(String query) =>
-        index.search(query).map((item) => item.work.id).toList();
+    final index = LibrarySearchIndex(items: items, workOf: (item) => item.work, releaseGroupsOf: (item) => item.groups);
+    List<String> run(String query) => index.search(query).map((item) => item.work.id).toList();
     final first = [for (final query in queries) run(query)];
     cold.stop();
     expect(first, expected);

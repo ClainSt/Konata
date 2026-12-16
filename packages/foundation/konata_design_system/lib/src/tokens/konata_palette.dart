@@ -6,11 +6,7 @@ import 'package:material_ui/material_ui.dart';
 @immutable
 class KonataBadgeColors {
   /// 创建一组语义徽章颜色。
-  const KonataBadgeColors({
-    required this.bg,
-    required this.fg,
-    required this.border,
-  });
+  const KonataBadgeColors({required this.bg, required this.fg, required this.border});
 
   /// 徽章胶囊填充底色。
   final Color bg;
@@ -22,11 +18,7 @@ class KonataBadgeColors {
   final Color border;
 
   /// 线性插值两组徽章配色。
-  static KonataBadgeColors lerp(
-    KonataBadgeColors a,
-    KonataBadgeColors b,
-    double t,
-  ) {
+  static KonataBadgeColors lerp(KonataBadgeColors a, KonataBadgeColors b, double t) {
     return KonataBadgeColors(
       bg: Color.lerp(a.bg, b.bg, t)!,
       fg: Color.lerp(a.fg, b.fg, t)!,
@@ -71,9 +63,7 @@ class KonataPalette extends ThemeExtension<KonataPalette> {
     required this.accentBadge,
     required this.warningBadge,
     required this.dangerBadge,
-  }) : desktopShellCanvas =
-           desktopShellCanvas ??
-           (isDark ? const Color(0xD60B0C10) : const Color(0xB8F4F5F8));
+  }) : desktopShellCanvas = desktopShellCanvas ?? (isDark ? const Color(0xD60B0C10) : const Color(0xB8F4F5F8));
 
   /// 当前是否为深色模式。
   final bool isDark;
@@ -182,26 +172,10 @@ class KonataPalette extends ThemeExtension<KonataPalette> {
     warning: Color(0xFFE5A93B),
     success: Color(0xFF3FB950),
     danger: Color(0xFFE5534B),
-    successBadge: KonataBadgeColors(
-      bg: Color(0xC7082E1E),
-      fg: Color(0xFF86EFAC),
-      border: Color(0x4D86EFAC),
-    ),
-    accentBadge: KonataBadgeColors(
-      bg: Color(0xC70C2545),
-      fg: Color(0xFF93C5FD),
-      border: Color(0x4D93C5FD),
-    ),
-    warningBadge: KonataBadgeColors(
-      bg: Color(0xC7382307),
-      fg: Color(0xFFFDE68A),
-      border: Color(0x4DFDE68A),
-    ),
-    dangerBadge: KonataBadgeColors(
-      bg: Color(0xC73B0D14),
-      fg: Color(0xFFFCA5A5),
-      border: Color(0x4DFCA5A5),
-    ),
+    successBadge: KonataBadgeColors(bg: Color(0xC7082E1E), fg: Color(0xFF86EFAC), border: Color(0x4D86EFAC)),
+    accentBadge: KonataBadgeColors(bg: Color(0xC70C2545), fg: Color(0xFF93C5FD), border: Color(0x4D93C5FD)),
+    warningBadge: KonataBadgeColors(bg: Color(0xC7382307), fg: Color(0xFFFDE68A), border: Color(0x4DFDE68A)),
+    dangerBadge: KonataBadgeColors(bg: Color(0xC73B0D14), fg: Color(0xFFFCA5A5), border: Color(0x4DFCA5A5)),
   );
 
   /// 亮色模式光学调色盘（透明穿透底 + 陶瓷磨砂白玻璃 + 高对比深石板墨色）。
@@ -230,26 +204,10 @@ class KonataPalette extends ThemeExtension<KonataPalette> {
     warning: Color(0xFFC5841B),
     success: Color(0xFF238636),
     danger: Color(0xFFCF222E),
-    successBadge: KonataBadgeColors(
-      bg: Color(0x1F15803D),
-      fg: Color(0xFF166534),
-      border: Color(0x4215803D),
-    ),
-    accentBadge: KonataBadgeColors(
-      bg: Color(0x1F1D4ED8),
-      fg: Color(0xFF1E40AF),
-      border: Color(0x421D4ED8),
-    ),
-    warningBadge: KonataBadgeColors(
-      bg: Color(0x24B45309),
-      fg: Color(0xFF92400E),
-      border: Color(0x47B45309),
-    ),
-    dangerBadge: KonataBadgeColors(
-      bg: Color(0x1FB91C1C),
-      fg: Color(0xFF991B1B),
-      border: Color(0x42B91C1C),
-    ),
+    successBadge: KonataBadgeColors(bg: Color(0x1F15803D), fg: Color(0xFF166534), border: Color(0x4215803D)),
+    accentBadge: KonataBadgeColors(bg: Color(0x1F1D4ED8), fg: Color(0xFF1E40AF), border: Color(0x421D4ED8)),
+    warningBadge: KonataBadgeColors(bg: Color(0x24B45309), fg: Color(0xFF92400E), border: Color(0x47B45309)),
+    dangerBadge: KonataBadgeColors(bg: Color(0x1FB91C1C), fg: Color(0xFF991B1B), border: Color(0x42B91C1C)),
   );
 
   @override
@@ -302,8 +260,7 @@ class KonataPalette extends ThemeExtension<KonataPalette> {
       primaryButtonFg: primaryButtonFg ?? this.primaryButtonFg,
       primaryButtonHoverBg: primaryButtonHoverBg ?? this.primaryButtonHoverBg,
       secondaryButtonBg: secondaryButtonBg ?? this.secondaryButtonBg,
-      secondaryButtonHoverBg:
-          secondaryButtonHoverBg ?? this.secondaryButtonHoverBg,
+      secondaryButtonHoverBg: secondaryButtonHoverBg ?? this.secondaryButtonHoverBg,
       glassOverlay: glassOverlay ?? this.glassOverlay,
       accent: accent ?? this.accent,
       progressFill: progressFill ?? this.progressFill,
@@ -324,11 +281,7 @@ class KonataPalette extends ThemeExtension<KonataPalette> {
     return KonataPalette(
       isDark: t < 0.5 ? isDark : other.isDark,
       canvas: Color.lerp(canvas, other.canvas, t)!,
-      desktopShellCanvas: Color.lerp(
-        desktopShellCanvas,
-        other.desktopShellCanvas,
-        t,
-      )!,
+      desktopShellCanvas: Color.lerp(desktopShellCanvas, other.desktopShellCanvas, t)!,
       surface: Color.lerp(surface, other.surface, t)!,
       surfaceHover: Color.lerp(surfaceHover, other.surfaceHover, t)!,
       elevatedSurface: Color.lerp(elevatedSurface, other.elevatedSurface, t)!,
@@ -341,21 +294,9 @@ class KonataPalette extends ThemeExtension<KonataPalette> {
       textMuted: Color.lerp(textMuted, other.textMuted, t)!,
       primaryButtonBg: Color.lerp(primaryButtonBg, other.primaryButtonBg, t)!,
       primaryButtonFg: Color.lerp(primaryButtonFg, other.primaryButtonFg, t)!,
-      primaryButtonHoverBg: Color.lerp(
-        primaryButtonHoverBg,
-        other.primaryButtonHoverBg,
-        t,
-      )!,
-      secondaryButtonBg: Color.lerp(
-        secondaryButtonBg,
-        other.secondaryButtonBg,
-        t,
-      )!,
-      secondaryButtonHoverBg: Color.lerp(
-        secondaryButtonHoverBg,
-        other.secondaryButtonHoverBg,
-        t,
-      )!,
+      primaryButtonHoverBg: Color.lerp(primaryButtonHoverBg, other.primaryButtonHoverBg, t)!,
+      secondaryButtonBg: Color.lerp(secondaryButtonBg, other.secondaryButtonBg, t)!,
+      secondaryButtonHoverBg: Color.lerp(secondaryButtonHoverBg, other.secondaryButtonHoverBg, t)!,
       glassOverlay: Color.lerp(glassOverlay, other.glassOverlay, t)!,
       accent: Color.lerp(accent, other.accent, t)!,
       progressFill: Color.lerp(progressFill, other.progressFill, t)!,
@@ -374,6 +315,5 @@ class KonataPalette extends ThemeExtension<KonataPalette> {
 /// 便捷读取当前上下文中的语义调色盘。
 extension KonataPaletteContext on BuildContext {
   /// 获取当前主题激活的 [KonataPalette]。
-  KonataPalette get palette =>
-      Theme.of(this).extension<KonataPalette>() ?? KonataPalette.dark;
+  KonataPalette get palette => Theme.of(this).extension<KonataPalette>() ?? KonataPalette.dark;
 }

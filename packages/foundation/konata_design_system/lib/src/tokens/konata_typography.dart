@@ -21,9 +21,7 @@ final class KonataTypography {
     final safe = MediaQuery.viewPaddingOf(context);
     final width = math.max(0.0, size.width - safe.horizontal);
     final height = math.max(0.0, size.height - safe.vertical);
-    return KonataTypography.forSpace(
-      Size(math.min(width, availableWidth ?? width), height),
-    );
+    return KonataTypography.forSpace(Size(math.min(width, availableWidth ?? width), height));
   }
 
   final double _room;
@@ -46,6 +44,5 @@ final class KonataTypography {
   double get caption => KonataTheme.fontSizeCaption + _room;
 
   /// 控件文字只适度增长，留出图标与触控区域。
-  double control({required bool compact}) =>
-      (compact ? KonataTheme.fontSizeBodyXs : KonataTheme.fontSizeBody) + _room;
+  double control({required bool compact}) => (compact ? KonataTheme.fontSizeBodyXs : KonataTheme.fontSizeBody) + _room;
 }

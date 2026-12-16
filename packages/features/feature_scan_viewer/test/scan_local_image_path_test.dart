@@ -14,34 +14,26 @@ void main() {
   setUp(() async {
     root = await Directory.systemTemp.createTemp('scan_local_image_');
     for (final name in ['album', 'album/child']) {
-      final folder = await Directory(
-        p.join(root.path, name),
-      ).create(recursive: true);
+      final folder = await Directory(p.join(root.path, name)).create(recursive: true);
       await File(p.join(folder.path, 'page 01.jpg')).writeAsString(name);
     }
-    local = MediaSourceView(
-      id: SourceId('src'),
-      kind: MediaSourceKind.local,
-      label: '扫图测试',
-      location: root.path,
-    );
+    local = MediaSourceView(id: SourceId('src'), kind: MediaSourceKind.local, label: '扫图测试', location: root.path);
     loader = ScanLightboxLoader(gatewayFactory: MediaSourceGatewayFactory());
   });
   tearDown(() async => root.delete(recursive: true));
 
-  Future<String?> resolve(String relative, {String sourceId = 'src'}) =>
-      loader.resolveExistingLocalPath(
-        variant: MediaVariant(
-          id: 'image',
-          workId: 'work',
-          sourceId: sourceId,
-          relativePath: relative,
-          fileName: 'page 01.jpg',
-          assetKind: AssetKind.scanGallery,
-          fileSize: 5,
-        ),
-        source: local,
-      );
+  Future<String?> resolve(String relative, {String sourceId = 'src'}) => loader.resolveExistingLocalPath(
+    variant: MediaVariant(
+      id: 'image',
+      workId: 'work',
+      sourceId: sourceId,
+      relativePath: relative,
+      fileName: 'page 01.jpg',
+      assetKind: AssetKind.scanGallery,
+      fileSize: 5,
+    ),
+    source: local,
+  );
 
   test('系统查看器与扫图预读保留同名文件各自的子目录', () async {
     for (final path in ['album//page 01.jpg', r'album\.\page 01.jpg']) {
@@ -78,18 +70,10 @@ void main() {
       fileName: 'page 01.jpg',
       assetKind: AssetKind.scanGallery,
     );
-    await expectLater(
-      loader.startLoad(variant: page, source: local).future,
-      throwsStateError,
-    );
+    await expectLater(loader.startLoad(variant: page, source: local).future, throwsStateError);
   });
   test('本地空来源不能退回应用工作目录', () {
-    expect(
-      () => LocalSourceGateway(
-        rootPath: '',
-      ).resolveAbsolutePath('album/page 01.jpg'),
-      throwsArgumentError,
-    );
+    expect(() => LocalSourceGateway(rootPath: '').resolveAbsolutePath('album/page 01.jpg'), throwsArgumentError);
   });
   test('本地源网关拒绝非法文件路径，空路径仍然可以枚举根目录', () async {
     final gateway = LocalSourceGateway(rootPath: root.path);
@@ -102,11 +86,7 @@ void main() {
       r'album\D:\page 01.jpg',
       'album/\u0000page 01.jpg',
     ]) {
-      expect(
-        () => gateway.resolveAbsolutePath(path),
-        throwsArgumentError,
-        reason: path,
-      );
+      expect(() => gateway.resolveAbsolutePath(path), throwsArgumentError, reason: path);
     }
   });
 }

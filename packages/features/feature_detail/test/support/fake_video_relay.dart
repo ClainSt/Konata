@@ -16,20 +16,8 @@ final class FakeVideoRelay implements DesktopRelayGateway {
   @override
   Future<List<RelayTargetDescriptor>> listVideoTargets() async => configured
       ? [
-          const RelayTargetDescriptor(
-            id: 'other',
-            name: '其他',
-            kindKey: 'mpv',
-            isDefault: false,
-            configured: true,
-          ),
-          const RelayTargetDescriptor(
-            id: 'default',
-            name: '默认',
-            kindKey: 'mpv',
-            isDefault: true,
-            configured: true,
-          ),
+          const RelayTargetDescriptor(id: 'other', name: '其他', kindKey: 'mpv', isDefault: false, configured: true),
+          const RelayTargetDescriptor(id: 'default', name: '默认', kindKey: 'mpv', isDefault: true, configured: true),
         ]
       : [];
 
@@ -51,10 +39,7 @@ final class FakeVideoRelay implements DesktopRelayGateway {
     this.variant = variant.id;
     progress = onProgressUpdate;
     await beforeResult?.call();
-    return LaunchPlaybackResult(
-      launched: succeeds,
-      message: succeeds ? '已启动外部播放器' : '播放器启动失败',
-    );
+    return LaunchPlaybackResult(launched: succeeds, message: succeeds ? '已启动外部播放器' : '播放器启动失败');
   }
 
   @override
@@ -76,11 +61,9 @@ final class FakeVideoRelay implements DesktopRelayGateway {
   }) async => throw StateError('不应调用外部音频专辑');
 
   @override
-  Future<FoobarComponentStatusSnapshot> probeAudioPlayerStatus({
-    int beefwebPort = 8880,
-  }) async => throw StateError('不应探测音频组件');
+  Future<FoobarComponentStatusSnapshot> probeAudioPlayerStatus({int beefwebPort = 8880}) async =>
+      throw StateError('不应探测音频组件');
 
   @override
-  Future<void> stopActiveExternalAudioSession({int beefwebPort = 8880}) async =>
-      throw StateError('不应直接停止外部音频');
+  Future<void> stopActiveExternalAudioSession({int beefwebPort = 8880}) async => throw StateError('不应直接停止外部音频');
 }

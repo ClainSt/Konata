@@ -24,9 +24,7 @@ abstract final class DetailBundleLoader {
     final work = await repository.findWorkById(workId.value);
     if (isCancelled() || work == null) return null;
 
-    final previous = unchangedCatalog?.work.id == work.id
-        ? unchangedCatalog
-        : null;
+    final previous = unchangedCatalog?.work.id == work.id ? unchangedCatalog : null;
     final hasSeries = work.seriesId != null && work.seriesId!.isNotEmpty;
     // 作品及系列成员还包含独立缓存库的图片状态，不能随分集和媒体源一同复用。
     final coreResults = await Future.wait<Object?>([
@@ -45,15 +43,8 @@ abstract final class DetailBundleLoader {
     final allPlaybacks = coreResults[0]! as List<PlaybackRecord>;
     final cached = coreResults[1]! as List<ScrapeCandidateSummary>;
     // 进程中断可能留下另一条目的推荐，已绑定作品仅保留相同类型与编号的候选。
-    final candidates =
-        work.scrapeStatus == ScrapeStatus.matched && (work.tmdbId ?? 0) > 0
-        ? cached
-              .where(
-                (c) =>
-                    c.tmdbId == work.tmdbId &&
-                    c.mediaType == work.tmdbMediaType,
-              )
-              .toList(growable: false)
+    final candidates = work.scrapeStatus == ScrapeStatus.matched && (work.tmdbId ?? 0) > 0
+        ? cached.where((c) => c.tmdbId == work.tmdbId && c.mediaType == work.tmdbMediaType).toList(growable: false)
         : cached;
     final seriesGroup = hasSeries ? coreResults[2] as SeriesGroup? : null;
     final seriesMembers = hasSeries
@@ -94,13 +85,10 @@ abstract final class DetailBundleLoader {
     // 共享卡片按逻辑分集归属读取历史；其他季度的正片、独享资源与 CD 不参与当前续播。
     final sharedEpisodeOwners = <String, String>{
       for (final ep in catalog.episodes)
-        if (ep.workId != work.id && ep.category == EpisodeCategory.extra)
-          ep.id: ep.workId,
+        if (ep.workId != work.id && ep.category == EpisodeCategory.extra) ep.id: ep.workId,
     };
     if (sharedEpisodeOwners.isNotEmpty) {
-      final histories = await repository.getSharedVideoPlaybacks(
-        sharedEpisodeOwners,
-      );
+      final histories = await repository.getSharedVideoPlaybacks(sharedEpisodeOwners);
       if (isCancelled()) return null;
       // 旧错误归属记录不能遮蔽资源所属作品的实际进度。
       for (final id in sharedEpisodeOwners.keys) {
@@ -109,11 +97,7 @@ abstract final class DetailBundleLoader {
       playbackByEpisodeId.addAll(histories);
     }
 
-    final resolvedTabs = await resolveVisibleTabs(
-      workId: workId,
-      platform: platform,
-      detailTabs: detailTabs,
-    );
+    final resolvedTabs = await resolveVisibleTabs(workId: workId, platform: platform, detailTabs: detailTabs);
     if (isCancelled()) return null;
     final resolvedActions = await resolveAvailableActions(
       workId: workId,
@@ -123,17 +107,11 @@ abstract final class DetailBundleLoader {
     if (isCancelled()) return null;
 
     final resumePlan = PlaybackResumeResolver.resolve(
-      episodes: [
-        for (final ep in catalog.episodes)
-          DetailSupplementaryHelper.toEpisodeSummaryView(ep),
-      ],
-      latestPlayback: latestPlayback == null
-          ? null
-          : DetailSupplementaryHelper.toPlaybackResumeView(latestPlayback),
+      episodes: [for (final ep in catalog.episodes) DetailSupplementaryHelper.toEpisodeSummaryView(ep)],
+      latestPlayback: latestPlayback == null ? null : DetailSupplementaryHelper.toPlaybackResumeView(latestPlayback),
       playbackByEpisodeId: <EpisodeId, PlaybackResumeView>{
         for (final entry in playbackByEpisodeId.entries)
-          EpisodeId.trusted(entry.key):
-              DetailSupplementaryHelper.toPlaybackResumeView(entry.value),
+          EpisodeId.trusted(entry.key): DetailSupplementaryHelper.toPlaybackResumeView(entry.value),
       },
       workTitle: work.title,
       workMediaType: work.tmdbMediaType,
@@ -173,20 +151,14 @@ abstract final class DetailBundleLoader {
     final mergedEpisodes = List<Episode>.of(episodes);
     late final mergedEpisodeIds = mergedEpisodes.map((e) => e.id).toSet();
     final mergedVariants = List<MediaVariant>.of(variants);
-    late final keys = MediaSourcePathKeys(
-      sources.map((s) => (s.id, s.kind, s.location)),
-    );
-    late final seenVariantPaths = {
-      for (final v in variants) keys.key(v.sourceId, v.relativePath),
-    };
+    late final keys = MediaSourcePathKeys(sources.map((s) => (s.id, s.kind, s.location)));
+    late final seenVariantPaths = {for (final v in variants) keys.key(v.sourceId, v.relativePath)};
     final cdList = <MediaVariant>[
       for (final v in variants)
         if (v.assetKind == AssetKind.cdAlbum) v,
     ];
 
-    final disambiguationMembers = seriesMembers.isNotEmpty
-        ? seriesMembers
-        : <Work>[work];
+    final disambiguationMembers = seriesMembers.isNotEmpty ? seriesMembers : <Work>[work];
     final selfIdx = disambiguationMembers.indexWhere((m) => m.id == work.id);
     final selfLabel = SeriesSeasonFormatter.formatMemberLabel(
       work,
@@ -242,12 +214,7 @@ abstract final class DetailBundleLoader {
           final mv = item.variant;
           final ep = item.episode;
           editableItems.add(
-            SupplementaryEditableItem(
-              variant: mv,
-              episode: ep,
-              ownerWorkId: member.id,
-              ownerWorkTitle: mLabel,
-            ),
+            SupplementaryEditableItem(variant: mv, episode: ep, ownerWorkId: member.id, ownerWorkTitle: mLabel),
           );
           if (mv.assetScope != SupplementaryAssetScope.seriesShared) {
             continue;
@@ -273,9 +240,7 @@ abstract final class DetailBundleLoader {
       final aOwn = a.workId == work.id;
       final bOwn = b.workId == work.id;
       if (aOwn != bOwn) return aOwn ? -1 : 1;
-      return a.relativePath.toLowerCase().compareTo(
-        b.relativePath.toLowerCase(),
-      );
+      return a.relativePath.toLowerCase().compareTo(b.relativePath.toLowerCase());
     });
 
     mergedEpisodes.sort(Episode.compareMainFirst);
@@ -287,26 +252,18 @@ abstract final class DetailBundleLoader {
       }
     }
 
-    final folderPath = variants.isEmpty
-        ? null
-        : DetailWorkActionsService.deriveFolderPath(
-            variants.first.relativePath,
-          );
+    final folderPath = variants.isEmpty ? null : DetailWorkActionsService.deriveFolderPath(variants.first.relativePath);
 
     // 发布后可能被后续断点刷新复用，内层的分集版本列表同样禁止原地修改。
     variantsByEpisodeId.updateAll((_, items) => UnmodifiableListView(items));
     return (
       episodes: UnmodifiableListView(mergedEpisodes),
       variants: UnmodifiableListView(mergedVariants),
-      sourcesById: Map<String, MediaSource>.unmodifiable({
-        for (final s in sources) s.id: s,
-      }),
+      sourcesById: Map<String, MediaSource>.unmodifiable({for (final s in sources) s.id: s}),
       cdVariants: UnmodifiableListView(cdList),
       editableItems: UnmodifiableListView(editableItems),
       variantsByEpisodeId: UnmodifiableMapView(variantsByEpisodeId),
-      folderPath: folderPath != null && folderPath.isNotEmpty
-          ? folderPath
-          : null,
+      folderPath: folderPath != null && folderPath.isNotEmpty ? folderPath : null,
     );
   }
 
@@ -325,11 +282,7 @@ abstract final class DetailBundleLoader {
         try {
           show = await checker(workId);
         } catch (error) {
-          developer.log(
-            '评估详情页扩展标签可见性失败: ${tab.id}',
-            name: 'konata.detail_bundle_loader',
-            error: error,
-          );
+          developer.log('评估详情页扩展标签可见性失败: ${tab.id}', name: 'konata.detail_bundle_loader', error: error);
           show = false;
         }
       }
@@ -340,12 +293,7 @@ abstract final class DetailBundleLoader {
   }
 
   /// 过滤并返回当前作品及运行平台可用的外部扩展动作列表。
-  static Future<
-    ({
-      List<DetailActionContribution> primaryBar,
-      List<DetailActionContribution> gearMenu,
-    })
-  >
+  static Future<({List<DetailActionContribution> primaryBar, List<DetailActionContribution> gearMenu})>
   resolveAvailableActions({
     required WorkId workId,
     required KonataPlatform platform,
@@ -361,11 +309,7 @@ abstract final class DetailBundleLoader {
         try {
           enabled = await checker(workId);
         } catch (error) {
-          developer.log(
-            '评估详情页扩展动作可用性失败: ${action.id}',
-            name: 'konata.detail_bundle_loader',
-            error: error,
-          );
+          developer.log('评估详情页扩展动作可用性失败: ${action.id}', name: 'konata.detail_bundle_loader', error: error);
           enabled = false;
         }
       }

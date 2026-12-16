@@ -28,70 +28,26 @@ class VideoFrameSample {
   final int height;
 
   /// 面向界面的时间点角标文案（如 `04:19` 或 `1:05:12`）。
-  String get formattedTimestamp =>
-      VideoFrameSamplePlan.formatTimestamp(timestampSeconds);
+  String get formattedTimestamp => VideoFrameSamplePlan.formatTimestamp(timestampSeconds);
 }
 
 /// 正片视频抽帧采样时间点规划器（避开片头片尾黑场与演职员表，支持多批次错峰抽帧）。
 abstract final class VideoFrameSamplePlan {
-  static const List<double> _autoRatios = <double>[
-    0.14,
-    0.28,
-    0.44,
-    0.60,
-    0.74,
-  ];
+  static const List<double> _autoRatios = <double>[0.14, 0.28, 0.44, 0.60, 0.74];
 
   /// 后台自动择优抽帧的高命中优先采样比例序列（优先直击正片 A/B 段核心剧情区，便于首帧/次帧即高置信度早停）。
-  static const List<double> _autoPriorityRatios = <double>[
-    0.34,
-    0.58,
-    0.22,
-    0.72,
-    0.46,
-  ];
-  static const List<double> _galleryRatios = <double>[
-    0.08,
-    0.18,
-    0.29,
-    0.40,
-    0.51,
-    0.62,
-    0.73,
-    0.84,
-  ];
-  static const List<double> _fallbackSeconds = <double>[
-    90.0,
-    180.0,
-    300.0,
-    420.0,
-    560.0,
-    720.0,
-    900.0,
-    1140.0,
-  ];
-  static const List<double> _autoPriorityFallbackSeconds = <double>[
-    480.0,
-    820.0,
-    300.0,
-    1020.0,
-    640.0,
-  ];
+  static const List<double> _autoPriorityRatios = <double>[0.34, 0.58, 0.22, 0.72, 0.46];
+  static const List<double> _galleryRatios = <double>[0.08, 0.18, 0.29, 0.40, 0.51, 0.62, 0.73, 0.84];
+  static const List<double> _fallbackSeconds = <double>[90.0, 180.0, 300.0, 420.0, 560.0, 720.0, 900.0, 1140.0];
+  static const List<double> _autoPriorityFallbackSeconds = <double>[480.0, 820.0, 300.0, 1020.0, 640.0];
 
   /// 弹窗「换一批」使用的归一化相位偏移表（保证每次切换落在不同的正片时间段）。
-  static const List<double> galleryPhaseOffsets = <double>[
-    0.0,
-    0.045,
-    -0.035,
-    0.025,
-    -0.02,
-  ];
+  static const List<double> galleryPhaseOffsets = <double>[0.0, 0.045, -0.035, 0.025, -0.02];
 
   /// 判断路径是否属于旧版自动随机抽取的全屏背景图缓存（`video_frame_auto.png`）。
   static bool isLegacyAutoBackdropPath(String? path) {
     final norm = (path ?? '').replaceAll('\\', '/').toLowerCase();
-    return norm.endsWith('/video_frame_auto.png') ||
-        norm == 'video_frame_auto.png';
+    return norm.endsWith('/video_frame_auto.png') || norm == 'video_frame_auto.png';
   }
 
   /// 判断路径是否属于旧版低清自动抽帧单集剧照（需升级为新版智能中心构图或官方剧照）。
@@ -99,8 +55,7 @@ abstract final class VideoFrameSamplePlan {
     final norm = (path ?? '').replaceAll('\\', '/').toLowerCase();
     final idx = norm.lastIndexOf('/');
     final fileName = idx >= 0 ? norm.substring(idx + 1) : norm;
-    return fileName.startsWith('video_still_') &&
-        !fileName.startsWith('video_still_v2_');
+    return fileName.startsWith('video_still_') && !fileName.startsWith('video_still_v2_');
   }
 
   /// 判断路径是否属于任意版本的本地自动视频抽帧剧照（`video_still_*.png`，含 `v2`）。
@@ -116,19 +71,12 @@ abstract final class VideoFrameSamplePlan {
   /// - [count] `<= 5` 用于后台自动择优补图，覆盖正文多个高密度段落；
   /// - [count] `> 5` 用于「编辑背景图」弹窗多帧挑选，覆盖全片主要段落；
   /// - [phaseOffset] 用于弹窗点击「换一批」时整体错开采样点。
-  static List<double> buildTimestamps(
-    double? durationSeconds, {
-    int count = 5,
-    double phaseOffset = 0.0,
-  }) {
+  static List<double> buildTimestamps(double? durationSeconds, {int count = 5, double phaseOffset = 0.0}) {
     final targetCount = count.clamp(1, 8);
     final duration = durationSeconds;
     if (duration == null || !duration.isFinite || duration <= 12.0) {
       final secShift = phaseOffset * 600.0;
-      return _fallbackSeconds
-          .take(targetCount)
-          .map((s) => math.max(15.0, s + secShift))
-          .toList(growable: false);
+      return _fallbackSeconds.take(targetCount).map((s) => math.max(15.0, s + secShift)).toList(growable: false);
     }
 
     final baseRatios = targetCount <= _autoRatios.length
@@ -155,16 +103,11 @@ abstract final class VideoFrameSamplePlan {
   }
 
   /// 生成面向后台自动单帧择优的高命中优先时间点序列（先探核心剧情段落，命中清晰主体后即可早停跳过剩余远程跳跃）。
-  static List<double> buildAutoPriorityTimestamps(
-    double? durationSeconds, {
-    int count = 5,
-  }) {
+  static List<double> buildAutoPriorityTimestamps(double? durationSeconds, {int count = 5}) {
     final targetCount = count.clamp(1, _autoPriorityRatios.length);
     final duration = durationSeconds;
     if (duration == null || !duration.isFinite || duration <= 12.0) {
-      return _autoPriorityFallbackSeconds
-          .take(targetCount)
-          .toList(growable: false);
+      return _autoPriorityFallbackSeconds.take(targetCount).toList(growable: false);
     }
 
     final minSec = math.min(8.0, duration * 0.04);
@@ -362,23 +305,13 @@ abstract final class VideoFrameQualityScorer {
         final bBin = (bs[idx] * 6).floor().clamp(0, 5);
         colorHistogram[rBin * 36 + gBin * 6 + bBin]++;
 
-        final bx = (((gx - cLeft) * blockCols) ~/ cWidth).clamp(
-          0,
-          blockCols - 1,
-        );
-        final by = (((gy - cTop) * blockRows) ~/ cHeight).clamp(
-          0,
-          blockRows - 1,
-        );
+        final bx = (((gx - cLeft) * blockCols) ~/ cWidth).clamp(0, blockCols - 1);
+        final by = (((gy - cTop) * blockRows) ~/ cHeight).clamp(0, blockRows - 1);
         final bIdx = by * blockCols + bx;
 
         if (gx + 1 < cRight) {
           final nIdx = idx + 1;
-          final grad =
-              ((rs[idx] - rs[nIdx]).abs() +
-                  (gs[idx] - gs[nIdx]).abs() +
-                  (bs[idx] - bs[nIdx]).abs()) /
-              3.0;
+          final grad = ((rs[idx] - rs[nIdx]).abs() + (gs[idx] - gs[nIdx]).abs() + (bs[idx] - bs[nIdx]).abs()) / 3.0;
           centerColorGradSum += grad;
           centerColorGradPairs++;
           blockDetailSum[bIdx] += grad;
@@ -386,11 +319,7 @@ abstract final class VideoFrameQualityScorer {
         }
         if (gy + 1 < cBottom) {
           final nIdx = idx + cols;
-          final grad =
-              ((rs[idx] - rs[nIdx]).abs() +
-                  (gs[idx] - gs[nIdx]).abs() +
-                  (bs[idx] - bs[nIdx]).abs()) /
-              3.0;
+          final grad = ((rs[idx] - rs[nIdx]).abs() + (gs[idx] - gs[nIdx]).abs() + (bs[idx] - bs[nIdx]).abs()) / 3.0;
           centerColorGradSum += grad;
           centerColorGradPairs++;
           blockDetailSum[bIdx] += grad;
@@ -400,9 +329,7 @@ abstract final class VideoFrameQualityScorer {
     }
 
     final lumStd = math.sqrt(varSum / total);
-    final centerEdgeEnergy = centerColorGradPairs > 0
-        ? centerColorGradSum / centerColorGradPairs
-        : 0.0;
+    final centerEdgeEnergy = centerColorGradPairs > 0 ? centerColorGradSum / centerColorGradPairs : 0.0;
 
     // 统计中心 12 个分块中真正具有有效细节（非平坦色块）的比例。
     var activeBlocks = 0;
@@ -415,9 +342,7 @@ abstract final class VideoFrameQualityScorer {
         activeBlocks++;
       }
     }
-    final activeCenterRatio = validBlocks > 0
-        ? activeBlocks / validBlocks
-        : 0.0;
+    final activeCenterRatio = validBlocks > 0 ? activeBlocks / validBlocks : 0.0;
 
     // 统计中心区域显著占据的色彩箱数量（空黑板/纯天空仅占 2~5 格，人物构图通常占 14~40 格）。
     final minBinPixels = math.max(3, (centerPixels * 0.005).round());

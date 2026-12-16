@@ -9,9 +9,7 @@ import 'package:test/test.dart';
 
 void main() {
   test('内存清理阻止旧磁盘读写任务回填且保留持久化图片', () async {
-    final root = await Directory.systemTemp.createTemp(
-      'konata_cache_generation_',
-    );
+    final root = await Directory.systemTemp.createTemp('konata_cache_generation_');
     addTearDown(() => root.delete(recursive: true));
     final entered = Completer<void>();
     final resume = Completer<void>();
@@ -26,12 +24,7 @@ void main() {
     final bytes = Uint8List.fromList([0x89, 0x50, 0x4e, 0x47, 42]);
     const owner = 'generation-owner';
     const folder = PhotoSubfolder.posters;
-    final pending = cache.write(
-      'poster',
-      bytes,
-      owner: owner,
-      subfolder: folder,
-    );
+    final pending = cache.write('poster', bytes, owner: owner, subfolder: folder);
     try {
       await entered.future.timeout(const Duration(seconds: 5));
       cache.clearMemoryCache();
@@ -67,8 +60,7 @@ void main() {
       bytes: Uint8List.fromList([1, 2, 3]),
     );
     final dir = custom.parent;
-    File make(String name) =>
-        File(p.join(dir.path, name))..writeAsBytesSync([4, 5]);
+    File make(String name) => File(p.join(dir.path, name))..writeAsBytesSync([4, 5]);
     final legacy = make('custom_1517373931191.png');
     final temporary = make('a.jpg.part.777');
     final backup = make('b.png.bak.121');
@@ -95,8 +87,7 @@ void main() {
   test('清理期间同名缓存被替换，不能删除刚发布的新内容', () async {
     final root = await Directory.systemTemp.createTemp('konata_photo_replace_');
     addTearDown(() => root.delete(recursive: true));
-    final file = File('${root.path}/作品 [work]/scans/01.webp')
-      ..createSync(recursive: true);
+    final file = File('${root.path}/作品 [work]/scans/01.webp')..createSync(recursive: true);
     file.writeAsBytesSync([1]);
     final storage = PhotosStorage(
       overrideRoot: root,
@@ -118,10 +109,7 @@ void main() {
     });
 
     final evicted = <String>[];
-    final storage = PhotosStorage(
-      overrideRoot: tempDir,
-      onEvictImageFile: (file) async => evicted.add(file.path),
-    );
+    final storage = PhotosStorage(overrideRoot: tempDir, onEvictImageFile: (file) async => evicted.add(file.path));
     storage.cacheWorkTitle('work::86', '86 -不存在的战区-');
 
     // 纯只读未命中时绝不建空目录。
@@ -167,9 +155,7 @@ void main() {
     expect(stats.workFolderCount, 1);
     expect(stats.regenerableFiles, 1);
 
-    final cleared = await storage.clearCategories(const <PhotoStorageCategory>{
-      PhotoStorageCategory.scans,
-    });
+    final cleared = await storage.clearCategories(const <PhotoStorageCategory>{PhotoStorageCategory.scans});
     expect(cleared, 1);
     expect(evicted, hasLength(1));
   });
@@ -180,24 +166,17 @@ void main() {
     final store = PhotosStorage(overrideRoot: root);
     const workId = 'Work_ABC';
     const oldTag = 'workabc-7886ecf74a';
-    final dir = Directory('${root.path}/旧标题 [$oldTag]/thumbnails')
-      ..createSync(recursive: true);
+    final dir = Directory('${root.path}/旧标题 [$oldTag]/thumbnails')..createSync(recursive: true);
     final file = File('${dir.path}/still.png')..writeAsBytesSync([1, 2, 3]);
     expect(PhotosStorage.matchesWorkDirectoryTag(oldTag, workId), isTrue);
-    expect(
-      await store.readLocalWorkFile(
-        workId: workId,
-        subfolder: PhotoSubfolder.thumbnails,
-        fileName: 'still.png',
-      ),
-      [1, 2, 3],
-    );
+    expect(await store.readLocalWorkFile(workId: workId, subfolder: PhotoSubfolder.thumbnails, fileName: 'still.png'), [
+      1,
+      2,
+      3,
+    ]);
     await store.renameWorkFolderIfNeeded(workId, '新标题');
     expect(file.existsSync(), isFalse);
-    final current = await store.resolveSubfolderDirectory(
-      workId,
-      PhotoSubfolder.thumbnails,
-    );
+    final current = await store.resolveSubfolderDirectory(workId, PhotoSubfolder.thumbnails);
     expect(File('${current.path}/still.png').readAsBytesSync(), [1, 2, 3]);
   });
   test('兼容标签扫描保留新旧作品目录并合并全部图片', () async {
@@ -206,21 +185,14 @@ void main() {
     final store = PhotosStorage(overrideRoot: root);
     const workId = 'Work_ABC';
     const legacyTag = 'workabc-7886ecf74a';
-    final modern = Directory('${root.path}/当前 [$workId]/posters')
-      ..createSync(recursive: true);
-    final old = Directory('${root.path}/旧版 [$legacyTag]/posters')
-      ..createSync(recursive: true);
-    final unrelated = Directory('${root.path}/其他 [Work_ABCD]/posters')
-      ..createSync(recursive: true);
+    final modern = Directory('${root.path}/当前 [$workId]/posters')..createSync(recursive: true);
+    final old = Directory('${root.path}/旧版 [$legacyTag]/posters')..createSync(recursive: true);
+    final unrelated = Directory('${root.path}/其他 [Work_ABCD]/posters')..createSync(recursive: true);
     File('${modern.path}/one.png').writeAsBytesSync([1]);
     File('${old.path}/two.png').writeAsBytesSync([2]);
-    final protected = File('${unrelated.path}/three.png')
-      ..writeAsBytesSync([3]);
+    final protected = File('${unrelated.path}/three.png')..writeAsBytesSync([3]);
     await store.renameWorkFolderIfNeeded(workId, '合并后');
-    final resolved = await store.resolveSubfolderDirectory(
-      workId,
-      PhotoSubfolder.posters,
-    );
+    final resolved = await store.resolveSubfolderDirectory(workId, PhotoSubfolder.posters);
     expect(File('${resolved.path}/one.png').readAsBytesSync(), [1]);
     expect(File('${resolved.path}/two.png').readAsBytesSync(), [2]);
     expect(protected.readAsBytesSync(), [3]);
@@ -228,13 +200,10 @@ void main() {
     expect(old.existsSync(), isFalse);
   });
   test('分类统计清理与新图片写入拒绝受管目录内的链接重定向', () async {
-    final temp = await Directory.systemTemp.createTemp(
-      'konata_photo_link_guard_',
-    );
+    final temp = await Directory.systemTemp.createTemp('konata_photo_link_guard_');
     final root = Directory('${temp.path}/photos')..createSync();
     final external = Directory('${temp.path}/external')..createSync();
-    final protected = File('${external.path}/original.png')
-      ..writeAsStringSync('外部文件');
+    final protected = File('${external.path}/original.png')..writeAsStringSync('外部文件');
     final storage = PhotosStorage(overrideRoot: root);
     final work = await storage.resolveWorkDirectory('w_link', title: '测试');
     work.createSync(recursive: true);
@@ -260,9 +229,7 @@ void main() {
         isEmpty,
       );
       expect((await storage.computeStats()).totalFiles, 0);
-      final removed = await storage.clearSelectedCategories({
-        PhotoStorageCategory.thumbnails,
-      });
+      final removed = await storage.clearSelectedCategories({PhotoStorageCategory.thumbnails});
       expect(removed.removedFiles, 0);
       expect(removed.freedBytes, 0);
       await expectLater(
@@ -277,11 +244,7 @@ void main() {
       expect(external.listSync(), hasLength(1));
     } finally {
       if (Platform.isWindows) {
-        await Process.run('cmd.exe', [
-          '/c',
-          'rmdir',
-          link.path.replaceAll('/', r'\'),
-        ]);
+        await Process.run('cmd.exe', ['/c', 'rmdir', link.path.replaceAll('/', r'\')]);
       } else {
         await link.delete();
       }
@@ -293,44 +256,23 @@ void main() {
     addTearDown(() => temp.delete(recursive: true));
     final root = Directory('${temp.path}/photos')..createSync();
     final storage = PhotosStorage(overrideRoot: root);
-    final own = await storage.resolveSubfolderDirectory(
-      'w1',
-      PhotoSubfolder.thumbnails,
-      title: '作品甲',
-    );
-    final other = await storage.resolveSubfolderDirectory(
-      'w2',
-      PhotoSubfolder.thumbnails,
-      title: '作品乙',
-    );
-    final wrongSlot = await storage.resolveSubfolderDirectory(
-      'w1',
-      PhotoSubfolder.backdrops,
-    );
+    final own = await storage.resolveSubfolderDirectory('w1', PhotoSubfolder.thumbnails, title: '作品甲');
+    final other = await storage.resolveSubfolderDirectory('w2', PhotoSubfolder.thumbnails, title: '作品乙');
+    final wrongSlot = await storage.resolveSubfolderDirectory('w1', PhotoSubfolder.backdrops);
     for (final dir in [own, other, wrongSlot]) {
       dir.createSync(recursive: true);
     }
-    final external = File('${temp.path}/video_still_legacy.png')
-      ..writeAsStringSync('原始图片');
-    final sibling = File('${other.path}/video_still_legacy.png')
-      ..writeAsStringSync('其他作品');
-    final backdrop = File('${wrongSlot.path}/video_still_legacy.png')
-      ..writeAsStringSync('其他槽位');
-    final owned = File('${own.path}/video_still_legacy.png')
-      ..writeAsStringSync('可清理缓存');
-    Future<bool> remove(String path) => storage.deleteManagedArtworkFile(
-      workId: 'w1',
-      subfolder: PhotoSubfolder.thumbnails,
-      path: path,
-    );
+    final external = File('${temp.path}/video_still_legacy.png')..writeAsStringSync('原始图片');
+    final sibling = File('${other.path}/video_still_legacy.png')..writeAsStringSync('其他作品');
+    final backdrop = File('${wrongSlot.path}/video_still_legacy.png')..writeAsStringSync('其他槽位');
+    final owned = File('${own.path}/video_still_legacy.png')..writeAsStringSync('可清理缓存');
+    Future<bool> remove(String path) =>
+        storage.deleteManagedArtworkFile(workId: 'w1', subfolder: PhotoSubfolder.thumbnails, path: path);
     expect(await remove(external.path), isFalse);
     expect(await remove(sibling.path), isFalse);
     expect(await remove(backdrop.path), isFalse);
     expect(await remove('video_still_legacy.png'), isFalse);
-    expect(
-      await remove('${own.path}/../../../video_still_legacy.png'),
-      isFalse,
-    );
+    expect(await remove('${own.path}/../../../video_still_legacy.png'), isFalse);
     expect(await remove(owned.path), isTrue);
     expect(await remove(owned.path), isFalse);
     expect(external.readAsStringSync(), '原始图片');
@@ -348,38 +290,14 @@ void main() {
 
     final storage = PhotosStorage(overrideRoot: tempDir);
     final cache = ArtworkDiskCache(photosStorage: storage);
-    final pngHeader = Uint8List.fromList(<int>[
-      0x89,
-      0x50,
-      0x4E,
-      0x47,
-      0x0D,
-      0x0A,
-      0x1A,
-      0x0A,
-      0x01,
-      0x02,
-    ]);
+    final pngHeader = Uint8List.fromList(<int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02]);
 
     await cache.write('preview_1', pngHeader, quality: 1);
     expect(tempDir.listSync(), isEmpty);
     expect(await cache.read('preview_1'), pngHeader);
 
-    await cache.write(
-      'w500_/poster.png',
-      pngHeader,
-      owner: 'work_1',
-      subfolder: PhotoSubfolder.posters,
-      quality: 2,
-    );
+    await cache.write('w500_/poster.png', pngHeader, owner: 'work_1', subfolder: PhotoSubfolder.posters, quality: 2);
     cache.clearMemoryCache();
-    expect(
-      await cache.read(
-        'w500_/poster.png',
-        owner: 'work_1',
-        subfolder: PhotoSubfolder.posters,
-      ),
-      pngHeader,
-    );
+    expect(await cache.read('w500_/poster.png', owner: 'work_1', subfolder: PhotoSubfolder.posters), pngHeader);
   });
 }

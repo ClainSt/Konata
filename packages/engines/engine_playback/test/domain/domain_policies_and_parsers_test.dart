@@ -25,11 +25,7 @@ void main() {
       ('mediacodec', ''),
       ('', ''),
     ]) {
-      expect(
-        PlaybackFormatters.formatVideoBitDepthLabel(format),
-        expected,
-        reason: format,
-      );
+      expect(PlaybackFormatters.formatVideoBitDepthLabel(format), expected, reason: format);
     }
   });
   group('HwdecSafetyPolicy Hi10P 与 HEVC Rext 拦截策略', () {
@@ -89,19 +85,10 @@ void main() {
   group('AudiophileSafetyPolicy 发烧音频安全链策略', () {
     test('未实证外设锁定 -12 dBFS（25.0%）、支持 S 型微淡入与 HDMI DSP 互斥', () {
       expect(AudiophileSafetyPolicy.sCurveFadeGain(elapsedMs: 0), equals(0.0));
-      expect(
-        AudiophileSafetyPolicy.sCurveFadeGain(elapsedMs: 75, durationMs: 150),
-        closeTo(0.5, 1e-6),
-      );
-      expect(
-        AudiophileSafetyPolicy.sCurveFadeGain(elapsedMs: 150, durationMs: 150),
-        equals(1.0),
-      );
+      expect(AudiophileSafetyPolicy.sCurveFadeGain(elapsedMs: 75, durationMs: 150), closeTo(0.5, 1e-6));
+      expect(AudiophileSafetyPolicy.sCurveFadeGain(elapsedMs: 150, durationMs: 150), equals(1.0));
 
-      const unverified = AudioDeviceSafetyState(
-        deviceFingerprint: 'usb_dac_1',
-        isBackendMeterVerified: false,
-      );
+      const unverified = AudioDeviceSafetyState(deviceFingerprint: 'usb_dac_1', isBackendMeterVerified: false);
       final attemptedUnlock = unverified.confirmSessionFullScaleUnlock();
       expect(attemptedUnlock.allowFullScaleBypass, isFalse);
 
@@ -114,34 +101,19 @@ void main() {
       expect(AudiophileSafetyPolicy.safetyCeilingDbfs, equals(-12.0));
       expect(AudiophileSafetyPolicy.safetyCeilingLinear, equals(0.251));
       expect(sharedPlan.safetyLimiterEngaged, isTrue);
-      expect(
-        sharedPlan.audioFilterString,
-        endsWith(AudiophileSafetyPolicy.postDspSafetyLimiterFilter),
-      );
-      expect(
-        sharedPlan.audioFilterString,
-        startsWith('equalizer=f=60:width_type=q:w=1:g=6,'),
-      );
+      expect(sharedPlan.audioFilterString, endsWith(AudiophileSafetyPolicy.postDspSafetyLimiterFilter));
+      expect(sharedPlan.audioFilterString, startsWith('equalizer=f=60:width_type=q:w=1:g=6,'));
       expect(sharedPlan.fullScaleLockNotice, isNotNull);
 
-      const verified = AudioDeviceSafetyState(
-        deviceFingerprint: 'dac_a',
-        isBackendMeterVerified: true,
-      );
+      const verified = AudioDeviceSafetyState(deviceFingerprint: 'dac_a', isBackendMeterVerified: true);
       final unlocked = verified.confirmSessionFullScaleUnlock();
       expect(unlocked.allowFullScaleBypass, isTrue);
       final swapped = unlocked.onDeviceChanged('dac_b_new');
       expect(swapped.allowFullScaleBypass, isFalse);
       expect(swapped.isBackendMeterVerified, isFalse);
-      expect(
-        swapped.confirmSessionFullScaleUnlock().allowFullScaleBypass,
-        isFalse,
-      );
+      expect(swapped.confirmSessionFullScaleUnlock().allowFullScaleBypass, isFalse);
       expect(unlocked.onDeviceChanged('dac_a'), same(unlocked));
-      final newlyVerified = unlocked.onDeviceChanged(
-        'dac_b_new',
-        nextBackendMeterVerified: true,
-      );
+      final newlyVerified = unlocked.onDeviceChanged('dac_b_new', nextBackendMeterVerified: true);
       expect(newlyVerified.isBackendMeterVerified, isTrue);
       expect(newlyVerified.allowFullScaleBypass, isFalse);
 
@@ -173,29 +145,18 @@ FILE "Disc1.flac" WAVE
     TITLE "Zoltraak"
     INDEX 01 06:00:00
 ''';
-      final bytes = Uint8List.fromList([
-        0xEF,
-        0xBB,
-        0xBF,
-        ...utf8.encode(cueContent),
-      ]);
+      final bytes = Uint8List.fromList([0xEF, 0xBB, 0xBF, ...utf8.encode(cueContent)]);
       final sheet = CueParser.parseBytes(bytes, totalDurationSeconds: 540.0);
 
       expect(sheet.title, equals('Frieren Original Soundtrack Disc 1'));
       expect(sheet.tracks, hasLength(3));
-      expect(
-        sheet.tracks[1].startSectorFrames,
-        equals((3 * 60 + 12) * 75 + 37),
-      );
+      expect(sheet.tracks[1].startSectorFrames, equals((3 * 60 + 12) * 75 + 37));
       expect(sheet.tracks[1].startSeconds, closeTo(192.493, 0.01));
       expect(sheet.tracks[2].endSeconds, closeTo(540.0, 0.001));
 
       expect(CueTrack.isSafeRelativeFileReference('../secret.flac'), isFalse);
       expect(CueTrack.isSafeRelativeFileReference(r'C:\audio.flac'), isFalse);
-      expect(
-        CueTrack.isSafeRelativeFileReference(r'\\server\share\a.flac'),
-        isFalse,
-      );
+      expect(CueTrack.isSafeRelativeFileReference(r'\\server\share\a.flac'), isFalse);
       expect(CueTrack.isSafeRelativeFileReference('Disc1.flac'), isTrue);
     });
 
@@ -252,11 +213,7 @@ FILE "Disc1.flac" WAVE
       expect(
         CueVariantResolver.resolve(
           cueVariant: cue,
-          cueTrack: const CueTrack(
-            trackNumber: 1,
-            title: 'Track 1',
-            fileName: r'subfolder\\ドラマ CD.flac',
-          ),
+          cueTrack: const CueTrack(trackNumber: 1, title: 'Track 1', fileName: r'subfolder\\ドラマ CD.flac'),
           audioVariantsInDir: const [flac],
           fallbackInitial: cue,
         )?.id,
@@ -266,11 +223,7 @@ FILE "Disc1.flac" WAVE
       expect(
         CueVariantResolver.resolve(
           cueVariant: cue,
-          cueTrack: const CueTrack(
-            trackNumber: 1,
-            title: 'Missing',
-            fileName: 'missing.flac',
-          ),
+          cueTrack: const CueTrack(trackNumber: 1, title: 'Missing', fileName: 'missing.flac'),
           audioVariantsInDir: const [flac, extra],
           fallbackInitial: cue,
         ),
@@ -285,36 +238,11 @@ FILE "Disc1.flac" WAVE
         totalDurationSeconds: 1420.0,
         hasNextEpisode: true,
         rawChapters: const [
-          PlaybackChapter(
-            index: 0,
-            title: 'Avant',
-            startSeconds: 0,
-            endSeconds: 70,
-          ),
-          PlaybackChapter(
-            index: 1,
-            title: 'OP',
-            startSeconds: 70,
-            endSeconds: 160,
-          ),
-          PlaybackChapter(
-            index: 2,
-            title: 'Part A',
-            startSeconds: 160,
-            endSeconds: 700,
-          ),
-          PlaybackChapter(
-            index: 3,
-            title: 'Ending',
-            startSeconds: 1290,
-            endSeconds: 1380,
-          ),
-          PlaybackChapter(
-            index: 4,
-            title: 'Next Preview',
-            startSeconds: 1380,
-            endSeconds: 1420,
-          ),
+          PlaybackChapter(index: 0, title: 'Avant', startSeconds: 0, endSeconds: 70),
+          PlaybackChapter(index: 1, title: 'OP', startSeconds: 70, endSeconds: 160),
+          PlaybackChapter(index: 2, title: 'Part A', startSeconds: 160, endSeconds: 700),
+          PlaybackChapter(index: 3, title: 'Ending', startSeconds: 1290, endSeconds: 1380),
+          PlaybackChapter(index: 4, title: 'Next Preview', startSeconds: 1380, endSeconds: 1420),
         ],
       );
       expect(planWithCPart.opening?.kind, equals(SkipActionKind.skipOp));
@@ -341,16 +269,9 @@ FILE "Disc1.flac" WAVE
 
     test('WatchedTracker 区间合并与 PlaybackRecordHelper 完播阈值校验', () {
       var nowMs = 0;
-      final tracker = WatchedTracker(
-        monotonicClockMs: () => nowMs,
-        completionThreshold: 0.90,
-      );
+      final tracker = WatchedTracker(monotonicClockMs: () => nowMs, completionThreshold: 0.90);
       for (var t = 0.0; t <= 10.0; t += 1.0) {
-        tracker.sample(
-          positionSeconds: t,
-          durationSeconds: 20.0,
-          isPlaying: true,
-        );
+        tracker.sample(positionSeconds: t, durationSeconds: 20.0, isPlaying: true);
         nowMs += 1000;
       }
       expect(tracker.timeline.totalWatchedSeconds, closeTo(10.0, 0.1));
@@ -359,30 +280,13 @@ FILE "Disc1.flac" WAVE
       // 跳过一段（拖拽不计入有效观看时长），随后连续播满达标
       tracker.notifySeek();
       for (var t = 11.0; t <= 19.5; t += 1.0) {
-        tracker.sample(
-          positionSeconds: t,
-          durationSeconds: 20.0,
-          isPlaying: true,
-        );
+        tracker.sample(positionSeconds: t, durationSeconds: 20.0, isPlaying: true);
         nowMs += 1000;
       }
       expect(tracker.isCompleted(20.0), isTrue);
 
-      expect(
-        PlaybackRecordHelper.computeCompleted(
-          positionSeconds: 1296,
-          durationSeconds: 1440,
-        ),
-        isTrue,
-      );
-      expect(
-        PlaybackRecordHelper.computeCompleted(
-          positionSeconds: 100,
-          durationSeconds: 180,
-          isAudio: true,
-        ),
-        isFalse,
-      );
+      expect(PlaybackRecordHelper.computeCompleted(positionSeconds: 1296, durationSeconds: 1440), isTrue);
+      expect(PlaybackRecordHelper.computeCompleted(positionSeconds: 100, durationSeconds: 180, isAudio: true), isFalse);
     });
 
     test('PlaybackHistoryTimelineBuilder 与 PlaybackResumeResolver 契约验证', () {
@@ -408,23 +312,9 @@ FILE "Disc1.flac" WAVE
       }
 
       final sections = PlaybackHistoryTimelineBuilder.build([
-        makeRecord(
-          id: 'r1',
-          workId: 'w1',
-          playedAt: DateTime(2026, 7, 8, 21, 10),
-        ),
-        makeRecord(
-          id: 'r2',
-          workId: 'w1',
-          episodeNumber: 2,
-          playedAt: DateTime(2026, 7, 8, 21, 45),
-        ),
-        makeRecord(
-          id: 'r3',
-          workId: 'w2',
-          episodeNumber: 12,
-          playedAt: DateTime(2026, 7, 10, 17, 52),
-        ),
+        makeRecord(id: 'r1', workId: 'w1', playedAt: DateTime(2026, 7, 8, 21, 10)),
+        makeRecord(id: 'r2', workId: 'w1', episodeNumber: 2, playedAt: DateTime(2026, 7, 8, 21, 45)),
+        makeRecord(id: 'r3', workId: 'w2', episodeNumber: 12, playedAt: DateTime(2026, 7, 10, 17, 52)),
       ]);
       expect(sections, hasLength(2));
       expect(sections.first.dateLabel, equals('2026.07.10'));
@@ -462,60 +352,51 @@ FILE "Disc1.flac" WAVE
       expect(plan?.buttonLabel, equals('继续播放'));
     });
 
-    test(
-      'TrackPreferences、CrossEpisodeTrackMemory 与 SubtitleAndAudioChoices 语义去重',
-      () {
-        const prefs = TrackPreferences();
-        const tracks = [
+    test('TrackPreferences、CrossEpisodeTrackMemory 与 SubtitleAndAudioChoices 语义去重', () {
+      const prefs = TrackPreferences();
+      const tracks = [
+        MpvTrackInfo(
+          id: 1,
+          type: MpvTrackType.subtitle,
+          lang: 'eng',
+          title: 'Signs & Songs',
+          codec: 'ass',
+          isDefault: true,
+        ),
+        MpvTrackInfo(id: 2, type: MpvTrackType.subtitle, lang: 'cht', title: 'SweetSub 繁日雙語', codec: 'ass'),
+        MpvTrackInfo(
+          id: 3,
+          type: MpvTrackType.subtitle,
+          lang: 'chs',
+          title: 'SweetSub 简日双语',
+          codec: 'ass',
+          isExternal: true,
+        ),
+      ];
+      expect(prefs.pickBestSubtitleTrack(tracks)?.id, equals(3));
+
+      const memory = CrossEpisodeTrackMemory();
+      final nextMem = memory.rememberSubtitle(tracks[1]);
+      expect(nextMem.resolveSubtitleTrack(tracks)?.id, equals(2));
+
+      final merged = SubtitleAndAudioChoices.mergeSubtitles(
+        mpvTracks: const [
           MpvTrackInfo(
             id: 1,
             type: MpvTrackType.subtitle,
-            lang: 'eng',
-            title: 'Signs & Songs',
-            codec: 'ass',
-            isDefault: true,
-          ),
-          MpvTrackInfo(
-            id: 2,
-            type: MpvTrackType.subtitle,
-            lang: 'cht',
-            title: 'SweetSub 繁日雙語',
-            codec: 'ass',
-          ),
-          MpvTrackInfo(
-            id: 3,
-            type: MpvTrackType.subtitle,
             lang: 'chs',
-            title: 'SweetSub 简日双语',
+            title: '[SweetSub] 简日双语',
             codec: 'ass',
-            isExternal: true,
+            selected: true,
           ),
-        ];
-        expect(prefs.pickBestSubtitleTrack(tracks)?.id, equals(3));
-
-        const memory = CrossEpisodeTrackMemory();
-        final nextMem = memory.rememberSubtitle(tracks[1]);
-        expect(nextMem.resolveSubtitleTrack(tracks)?.id, equals(2));
-
-        final merged = SubtitleAndAudioChoices.mergeSubtitles(
-          mpvTracks: const [
-            MpvTrackInfo(
-              id: 1,
-              type: MpvTrackType.subtitle,
-              lang: 'chs',
-              title: '[SweetSub] 简日双语',
-              codec: 'ass',
-              selected: true,
-            ),
-          ],
-          discoveredExternalPaths: const [
-            'D:/Anime/[SweetSub] Frieren [01].jpsc.ass',
-            'D:/Anime/[KTXP] Frieren [01].tc.srt',
-          ],
-        );
-        expect(merged.first.sourceFormatBadge, equals('内封 ASS'));
-        expect(merged.last.sourceFormatBadge, equals('外挂 SRT'));
-      },
-    );
+        ],
+        discoveredExternalPaths: const [
+          'D:/Anime/[SweetSub] Frieren [01].jpsc.ass',
+          'D:/Anime/[KTXP] Frieren [01].tc.srt',
+        ],
+      );
+      expect(merged.first.sourceFormatBadge, equals('内封 ASS'));
+      expect(merged.last.sourceFormatBadge, equals('外挂 SRT'));
+    });
   });
 }

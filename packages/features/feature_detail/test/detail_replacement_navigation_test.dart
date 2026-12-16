@@ -17,21 +17,14 @@ Future<DetailTestHarness> _prepare() async {
         );
       }
       if (uri.path == '/3/tv/999/season/1') {
-        return KonataHttpResponse.text(
-          '{"season_number":1,"episodes":[{"episode_number":1,"name":"第一集"}]}',
-        );
+        return KonataHttpResponse.text('{"season_number":1,"episodes":[{"episode_number":1,"name":"第一集"}]}');
       }
       return KonataHttpResponse.text('{}', statusCode: 404);
     },
   );
   final repo = h.repository;
   await repo.upsertMediaSource(
-    MediaSource(
-      id: 's',
-      kind: MediaSourceKind.local,
-      label: '测试盘',
-      location: h.tempRoot.path,
-    ),
+    MediaSource(id: 's', kind: MediaSourceKind.local, label: '测试盘', location: h.tempRoot.path),
   );
   for (final id in ['old', 'dest']) {
     await repo.upsertWork(
@@ -45,15 +38,7 @@ Future<DetailTestHarness> _prepare() async {
         scrapeStatus: ScrapeStatus.matched,
       ),
     );
-    await repo.upsertEpisode(
-      Episode(
-        id: 'ep_$id',
-        workId: id,
-        seasonNumber: 1,
-        episodeNumber: 1,
-        title: '第一集',
-      ),
-    );
+    await repo.upsertEpisode(Episode(id: 'ep_$id', workId: id, seasonNumber: 1, episodeNumber: 1, title: '第一集'));
     await repo.upsertMediaVariant(
       MediaVariant(
         id: 'vid_$id',
@@ -80,13 +65,7 @@ void main() {
           final h = await _prepare();
           if (partial) {
             await h.repository.upsertEpisode(
-              const Episode(
-                id: 'ep2',
-                workId: 'old',
-                seasonNumber: 1,
-                episodeNumber: 2,
-                title: '第二集',
-              ),
+              const Episode(id: 'ep2', workId: 'old', seasonNumber: 1, episodeNumber: 2, title: '第二集'),
             );
             await h.repository.upsertMediaVariant(
               const MediaVariant(
@@ -138,12 +117,7 @@ void main() {
         }
         await tap(split ? '拆为独立作品' : '移至已有作品');
         if (split) {
-          final field = find
-              .descendant(
-                of: find.byType(ManualMatchDialog),
-                matching: find.byType(EditableText),
-              )
-              .last;
+          final field = find.descendant(of: find.byType(ManualMatchDialog), matching: find.byType(EditableText)).last;
           await tester.enterText(field, '999');
           await tester.pumpAndSettle();
           await tester.tap(find.text('直绑 ID'));
@@ -152,9 +126,7 @@ void main() {
           await tester.tap(find.text('确认并入目标作品'));
         }
         for (var n = 0; n < 24; n++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 12)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 12)));
           await tester.pump(const Duration(milliseconds: 80));
         }
         expect(tester.takeException(), isNull);
@@ -167,19 +139,11 @@ void main() {
           expect(find.text('原作品'), findsWidgets);
         } else {
           expect(await h.repository.findWorkById('old'), isNull);
-          expect(
-            find.text((await h.repository.findWorkById(moved.workId))!.title),
-            findsWidgets,
-          );
+          expect(find.text((await h.repository.findWorkById(moved.workId))!.title), findsWidgets);
         }
-        expect(h.navigator.workDetailCalls.map((e) => e.workId.value), [
-          if (partial && split) moved.workId,
-        ]);
+        expect(h.navigator.workDetailCalls.map((e) => e.workId.value), [if (partial && split) moved.workId]);
         expect(h.navigator.popCount, 0);
-        expect(
-          find.byKey(const Key('detail_primary_play_button')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const Key('detail_primary_play_button')), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
       });
@@ -190,9 +154,7 @@ void main() {
     final ctrl = h.createController(const WorkId.trusted('old'));
     await ctrl.load();
     final ids = <String>{};
-    final sub = h.domainEventBus.on<LibraryWorkChangedEvent>().listen(
-      (event) => ids.add(event.workId.value),
-    );
+    final sub = h.domainEventBus.on<LibraryWorkChangedEvent>().listen((event) => ids.add(event.workId.value));
     addTearDown(sub.cancel);
     final result = await ctrl.rescrapeMetadata();
     expect(result, isA<WorkRescrapeSucceeded>());
@@ -214,10 +176,7 @@ void main() {
         addTearDown(tester.view.reset);
         final (h, ctrl) = (await tester.runAsync(() async {
           final h = await _prepare();
-          final ctrl = h.createController(
-            const WorkId.trusted('old'),
-            platform: platform,
-          );
+          final ctrl = h.createController(const WorkId.trusted('old'), platform: platform);
           await ctrl.load();
           return (h, ctrl);
         }))!;
@@ -249,9 +208,7 @@ void main() {
           await tester.tap(find.text('确认并入目标作品'));
         }
         for (var i = 0; i < 24; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 12)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 12)));
           await tester.pump(const Duration(milliseconds: 80));
         }
         expect(tester.takeException(), isNull);
@@ -260,10 +217,7 @@ void main() {
         expect(h.navigator.workDetailCalls, isEmpty);
         expect(h.navigator.popCount, 0);
         expect(find.text('保留作品'), findsWidgets);
-        expect(
-          find.byKey(const Key('detail_primary_play_button')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const Key('detail_primary_play_button')), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
       });

@@ -5,10 +5,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 /// 明确的未找到由调用方单独处理，其余错误在成功缓存之前报告。
 T readMetadataJson<T>(KonataHttpResponse response, String operation) {
   if (response.statusCode != 200) {
-    throw MetadataResponseError(
-      '$operation失败，HTTP ${response.statusCode}',
-      statusCode: response.statusCode,
-    );
+    throw MetadataResponseError('$operation失败，HTTP ${response.statusCode}', statusCode: response.statusCode);
   }
   try {
     final data = jsonDecode(utf8.decode(response.bodyBytes));
@@ -20,10 +17,7 @@ T readMetadataJson<T>(KonataHttpResponse response, String operation) {
 }
 
 /// 校验接口列表的条目类型，防止损坏的一页被截短并永久记作完整结果。
-Iterable<Map<String, Object?>> metadataRows(
-  Object? value,
-  String operation,
-) sync* {
+Iterable<Map<String, Object?>> metadataRows(Object? value, String operation) sync* {
   if (value is! List) throw MetadataResponseError('$operation缺少列表');
   for (final item in value) {
     if (item is! Map<String, Object?>) {

@@ -69,8 +69,7 @@ class KonataCapsuleIconButton extends StatefulWidget {
   final double? fixedSize;
 
   @override
-  State<KonataCapsuleIconButton> createState() =>
-      _KonataCapsuleIconButtonState();
+  State<KonataCapsuleIconButton> createState() => _KonataCapsuleIconButtonState();
 }
 
 class _KonataCapsuleIconButtonState extends State<KonataCapsuleIconButton> {
@@ -80,21 +79,15 @@ class _KonataCapsuleIconButtonState extends State<KonataCapsuleIconButton> {
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onTap != null;
-    final baseColor = widget.highlighted
-        ? (widget.highlightColor ?? widget.color)
-        : widget.color;
+    final baseColor = widget.highlighted ? (widget.highlightColor ?? widget.color) : widget.color;
     final effectiveColor = !enabled
         ? baseColor.withValues(alpha: 0.34)
-        : (_hovered || widget.highlighted
-              ? baseColor
-              : baseColor.withValues(alpha: 0.88));
+        : (_hovered || widget.highlighted ? baseColor : baseColor.withValues(alpha: 0.88));
 
     return KonataTooltip(
       message: widget.tooltip,
       waitDuration: KonataTheme.tooltipSlowWaitDuration,
-      triggerMode: widget.onLongPress != null
-          ? TooltipTriggerMode.manual
-          : null,
+      triggerMode: widget.onLongPress != null ? TooltipTriggerMode.manual : null,
       child: MouseRegion(
         cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
         onEnter: (_) => setState(() => _hovered = true),
@@ -111,16 +104,10 @@ class _KonataCapsuleIconButtonState extends State<KonataCapsuleIconButton> {
           onLongPress: widget.onLongPress,
           child: AnimatedScale(
             scale: _pressed && !KonataTheme.reduceMotion(context) ? 0.96 : 1.0,
-            duration: KonataTheme.motionDuration(
-              context,
-              KonataTheme.capsuleSlideDuration,
-            ),
+            duration: KonataTheme.motionDuration(context, KonataTheme.capsuleSlideDuration),
             curve: KonataTheme.interactionCurve,
             child: AnimatedContainer(
-              duration: KonataTheme.motionDuration(
-                context,
-                KonataTheme.motionFast,
-              ),
+              duration: KonataTheme.motionDuration(context, KonataTheme.motionFast),
               curve: KonataTheme.interactionCurve,
               width: widget.fixedSize,
               height: widget.fixedSize,
@@ -128,26 +115,16 @@ class _KonataCapsuleIconButtonState extends State<KonataCapsuleIconButton> {
               alignment: widget.fixedSize != null ? Alignment.center : null,
               decoration: BoxDecoration(
                 color: widget.highlighted
-                    ? (widget.highlightBgColor ??
-                          baseColor.withValues(
-                            alpha: _hovered && enabled ? 0.28 : 0.22,
-                          ))
+                    ? (widget.highlightBgColor ?? baseColor.withValues(alpha: _hovered && enabled ? 0.28 : 0.22))
                     : ((_hovered && enabled && widget.showHoverBackground)
                           ? baseColor.withValues(alpha: 0.12)
                           : Colors.transparent),
                 border: (widget.highlighted && widget.showHighlightBorder)
-                    ? Border.all(
-                        color: baseColor.withValues(alpha: 0.42),
-                        width: 1,
-                      )
+                    ? Border.all(color: baseColor.withValues(alpha: 0.42), width: 1)
                     : null,
                 borderRadius: BorderRadius.circular(widget.borderRadius),
               ),
-              child: Icon(
-                widget.icon,
-                size: widget.size,
-                color: effectiveColor,
-              ),
+              child: Icon(widget.icon, size: widget.size, color: effectiveColor),
             ),
           ),
         ),
@@ -182,9 +159,7 @@ class KonataAudioLoopButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final btnSize = KonataAdaptiveTokens.isAndroid
-        ? KonataAdaptiveTokens.touchTarget
-        : 32.0;
+    final btnSize = KonataAdaptiveTokens.isAndroid ? KonataAdaptiveTokens.touchTarget : 32.0;
     return KonataCapsuleIconButton(
       icon: icon,
       tooltip: tooltip,

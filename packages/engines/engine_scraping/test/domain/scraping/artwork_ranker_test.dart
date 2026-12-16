@@ -27,9 +27,7 @@ void main() {
         const TmdbArtworkImage(filePath: '/0'),
       ];
       for (final input in [candidates, candidates.reversed]) {
-        final sorted = portrait
-            ? ArtworkRanker.rankTmdbPosters(input)
-            : ArtworkRanker.rankTmdbBackdrops(input);
+        final sorted = portrait ? ArtworkRanker.rankTmdbPosters(input) : ArtworkRanker.rankTmdbBackdrops(input);
         expect(sorted.first.filePath, '/a');
       }
     }
@@ -37,22 +35,9 @@ void main() {
 
   test('背景缺少高度、语言字段或标清共识票数时不作为高可信原画', () {
     for (final image in const [
-      TmdbArtworkImage(
-        filePath: '/missing-height',
-        isoLanguage: null,
-        width: 3840,
-      ),
-      TmdbArtworkImage(
-        filePath: '/missing-language',
-        width: 3840,
-        height: 2160,
-      ),
-      TmdbArtworkImage(
-        filePath: '/missing-votes',
-        isoLanguage: null,
-        width: 1920,
-        height: 1080,
-      ),
+      TmdbArtworkImage(filePath: '/missing-height', isoLanguage: null, width: 3840),
+      TmdbArtworkImage(filePath: '/missing-language', width: 3840, height: 2160),
+      TmdbArtworkImage(filePath: '/missing-votes', isoLanguage: null, width: 1920, height: 1080),
     ]) {
       expect(ArtworkRanker.isHighConfidenceCleanTmdbBackdrop(image), isFalse);
     }
@@ -61,28 +46,12 @@ void main() {
   test('Fanart 同季无语言封面优先，缺字段与点赞平票不依赖响应顺序', () {
     final entries = [
       for (final id in ['b', 'a'])
-        {
-          'url': 'https://assets.fanart.tv/$id.jpg',
-          'lang': '00',
-          'season': '2',
-          'likes': '1',
-        },
-      {
-        'url': 'https://assets.fanart.tv/zh.jpg',
-        'lang': 'zh',
-        'season': '2',
-        'likes': '99',
-      },
-      {
-        'url': 'https://assets.fanart.tv/unknown.jpg',
-        'season': '2',
-        'likes': '99',
-      },
+        {'url': 'https://assets.fanart.tv/$id.jpg', 'lang': '00', 'season': '2', 'likes': '1'},
+      {'url': 'https://assets.fanart.tv/zh.jpg', 'lang': 'zh', 'season': '2', 'likes': '99'},
+      {'url': 'https://assets.fanart.tv/unknown.jpg', 'season': '2', 'likes': '99'},
     ];
     for (final ordered in [entries, entries.reversed.toList()]) {
-      final posters = FanartService.parseAndSortPosters({
-        'seasonposter': ordered,
-      }, mediaType: TmdbMediaType.tv);
+      final posters = FanartService.parseAndSortPosters({'seasonposter': ordered}, mediaType: TmdbMediaType.tv);
       final bundle = FanartArtworkResult(posters: posters);
       expect(bundle.bestPosterUrlForSeason(2), endsWith('/a.jpg'));
       expect(posters.last.url, endsWith('/unknown.jpg'));
@@ -91,32 +60,11 @@ void main() {
 
   test('仅有其他季的无字封面时保留当前季的回退选择', () {
     const bundle = FanartArtworkResult(
-      posters: [
-        FanartPosterCandidate(
-          id: 'p',
-          url: '/s1',
-          season: 1,
-          lang: '00',
-          likes: 1,
-        ),
-      ],
+      posters: [FanartPosterCandidate(id: 'p', url: '/s1', season: 1, lang: '00', likes: 1)],
     );
     expect(bundle.bestPosterUrlForSeason(2), isNull);
-    expect(
-      ArtworkRanker.selectFanartTextlessPortraitBackdrop(
-        bundle,
-        matchedSeason: 2,
-      ),
-      isNull,
-    );
-    expect(
-      ArtworkRanker.selectFanartPosterForUpgrade(
-        bundle,
-        matchedSeason: 2,
-        allowAnyLanguage: true,
-      ),
-      isNull,
-    );
+    expect(ArtworkRanker.selectFanartTextlessPortraitBackdrop(bundle, matchedSeason: 2), isNull);
+    expect(ArtworkRanker.selectFanartPosterForUpgrade(bundle, matchedSeason: 2, allowAnyLanguage: true), isNull);
   });
 
   test('同季普通扫描沿用已选图，主动重刮或改季重新选择', () {
@@ -128,10 +76,7 @@ void main() {
       posterPath: '/old',
       backdropPath: '/old-bg',
     );
-    final candidate = existing.copyWith(
-      posterPath: '/new',
-      backdropPath: '/new-bg',
-    );
+    final candidate = existing.copyWith(posterPath: '/new', backdropPath: '/new-bg');
     final scanned = ScrapeWorkPersister.mergeWorkWithLocks(
       existing: existing,
       candidate: candidate,
@@ -139,13 +84,7 @@ void main() {
     );
     expect(scanned.posterPath, '/old');
     expect(scanned.backdropPath, '/old-bg');
-    expect(
-      ScrapeWorkPersister.mergeWorkWithLocks(
-        existing: existing,
-        candidate: candidate,
-      ).posterPath,
-      '/new',
-    );
+    expect(ScrapeWorkPersister.mergeWorkWithLocks(existing: existing, candidate: candidate).posterPath, '/new');
     expect(
       ScrapeWorkPersister.mergeWorkWithLocks(
         existing: existing,
@@ -191,25 +130,21 @@ void main() {
         voteCount: 5,
       );
 
-      final ranked = ArtworkRanker.rankTmdbBackdrops(
-        const [screenshot1080p, oddNonStandard, visual4kA, visual4kB],
-        primaryDefaultPath: screenshot1080p.filePath,
-      );
+      final ranked = ArtworkRanker.rankTmdbBackdrops(const [
+        screenshot1080p,
+        oddNonStandard,
+        visual4kA,
+        visual4kB,
+      ], primaryDefaultPath: screenshot1080p.filePath);
 
+      expect(ranked.map((e) => e.filePath).toList(), const [
+        '/maken_4k_key_visual_b.jpg',
+        '/maken_4k_key_visual_a.jpg',
+        '/7dE2I1Z22kndVgUliYQL7AhaLHs.jpg',
+        '/maken_2024x1138.jpg',
+      ]);
       expect(
-        ranked.map((e) => e.filePath).toList(),
-        const [
-          '/maken_4k_key_visual_b.jpg',
-          '/maken_4k_key_visual_a.jpg',
-          '/7dE2I1Z22kndVgUliYQL7AhaLHs.jpg',
-          '/maken_2024x1138.jpg',
-        ],
-      );
-      expect(
-        ArtworkRanker.selectBestTmdbBackdrop(
-          ranked,
-          primaryDefaultPath: screenshot1080p.filePath,
-        ),
+        ArtworkRanker.selectBestTmdbBackdrop(ranked, primaryDefaultPath: screenshot1080p.filePath),
         '/maken_4k_key_visual_b.jpg',
       );
     });
@@ -254,15 +189,12 @@ void main() {
         oneVoteFluke,
         multiVoteVisual,
       ]);
-      expect(
-        ranked.map((e) => e.filePath).toList(),
-        const [
-          '/multi_vote.jpg',
-          '/one_vote.jpg',
-          '/texted_zh.jpg',
-          '/square_4k.jpg',
-        ],
-      );
+      expect(ranked.map((e) => e.filePath).toList(), const [
+        '/multi_vote.jpg',
+        '/one_vote.jpg',
+        '/texted_zh.jpg',
+        '/square_4k.jpg',
+      ]);
     });
 
     test('方案 A 背景欠佳判定：识别 2008×1129 非标拉大糊图与低票 1080p 截帧，放行 4K 与高共识 1080p', () {
@@ -386,43 +318,25 @@ void main() {
         voteCount: 25,
       );
 
-      final ranked = ArtworkRanker.rankTmdbPosters(const [
-        blurryZh,
-        squareZh,
-        crispEn,
-        crispJaFullHd,
-        crispZhTw,
-      ]);
+      final ranked = ArtworkRanker.rankTmdbPosters(const [blurryZh, squareZh, crispEn, crispJaFullHd, crispZhTw]);
 
+      expect(ranked.map((e) => e.filePath).toList(), const [
+        '/crisp_zh_tw.jpg',
+        '/crisp_ja_2k.jpg',
+        '/crisp_en.jpg',
+        '/blurry_zh.jpg',
+        '/square_zh.jpg',
+      ]);
       expect(
-        ranked.map((e) => e.filePath).toList(),
-        const [
-          '/crisp_zh_tw.jpg',
-          '/crisp_ja_2k.jpg',
-          '/crisp_en.jpg',
-          '/blurry_zh.jpg',
-          '/square_zh.jpg',
-        ],
-      );
-      expect(
-        ArtworkRanker.isTmdbPosterSuboptimal(
-          selectedPosterPath: '/crisp_zh_tw.jpg',
-          candidatePosters: ranked,
-        ),
+        ArtworkRanker.isTmdbPosterSuboptimal(selectedPosterPath: '/crisp_zh_tw.jpg', candidatePosters: ranked),
         isFalse,
       );
       expect(
-        ArtworkRanker.isTmdbPosterSuboptimal(
-          selectedPosterPath: '/crisp_en.jpg',
-          candidatePosters: ranked,
-        ),
+        ArtworkRanker.isTmdbPosterSuboptimal(selectedPosterPath: '/crisp_en.jpg', candidatePosters: ranked),
         isTrue,
       );
       expect(
-        ArtworkRanker.isTmdbPosterSuboptimal(
-          selectedPosterPath: '/blurry_zh.jpg',
-          candidatePosters: ranked,
-        ),
+        ArtworkRanker.isTmdbPosterSuboptimal(selectedPosterPath: '/blurry_zh.jpg', candidatePosters: ranked),
         isTrue,
       );
     });
@@ -448,20 +362,11 @@ void main() {
         name: '第 1 季',
         posterPath: '/season_en_blur.jpg',
         candidatePosters: [
-          TmdbArtworkImage(
-            filePath: '/season_en_blur.jpg',
-            isoLanguage: 'en',
-            width: 500,
-            height: 750,
-          ),
+          TmdbArtworkImage(filePath: '/season_en_blur.jpg', isoLanguage: 'en', width: 500, height: 750),
         ],
       );
 
-      final s1 = ArtworkRanker.resolveEffectiveTmdbPoster(
-        detail: detail,
-        seasonDetail: badSeason,
-        matchedSeason: 1,
-      );
+      final s1 = ArtworkRanker.resolveEffectiveTmdbPoster(detail: detail, seasonDetail: badSeason, matchedSeason: 1);
       expect(s1.posterPath, '/series_zh_2k.jpg');
       expect(s1.fallbackPosterPath, '/season_en_blur.jpg');
       expect(s1.isSuboptimal, isFalse);
@@ -472,14 +377,7 @@ void main() {
           seasonNumber: 2,
           name: '第 2 季',
           posterPath: '/s2_en.jpg',
-          candidatePosters: [
-            TmdbArtworkImage(
-              filePath: '/s2_en.jpg',
-              isoLanguage: 'en',
-              width: 1000,
-              height: 1500,
-            ),
-          ],
+          candidatePosters: [TmdbArtworkImage(filePath: '/s2_en.jpg', isoLanguage: 'en', width: 1000, height: 1500)],
         ),
         matchedSeason: 2,
       );
@@ -516,27 +414,15 @@ void main() {
       );
 
       // 清晰英文 TMDB + Fanart 仅英文 -> 不做无意义替换
-      expect(
-        ArtworkRanker.selectFanartPosterForUpgrade(
-          fanartOnlyEn,
-          allowAnyLanguage: false,
-        ),
-        isNull,
-      );
+      expect(ArtworkRanker.selectFanartPosterForUpgrade(fanartOnlyEn, allowAnyLanguage: false), isNull);
       // 模糊 TMDB + Fanart 仅英文 1000×1426 -> 允许清晰度升级
       expect(
-        ArtworkRanker.selectFanartPosterForUpgrade(
-          fanartOnlyEn,
-          allowAnyLanguage: true,
-        ),
+        ArtworkRanker.selectFanartPosterForUpgrade(fanartOnlyEn, allowAnyLanguage: true),
         'https://assets.fanart.tv/fanart/tv/1/tvposter/en.jpg',
       );
       // 清晰英文 TMDB + Fanart 有日文原版 -> 升级为日文
       expect(
-        ArtworkRanker.selectFanartPosterForUpgrade(
-          fanartWithJa,
-          allowAnyLanguage: false,
-        ),
+        ArtworkRanker.selectFanartPosterForUpgrade(fanartWithJa, allowAnyLanguage: false),
         'https://assets.fanart.tv/fanart/tv/1/tvposter/ja.jpg',
       );
     });
@@ -556,12 +442,7 @@ void main() {
                 'images': {
                   'posters': [
                     {'file_path': '/unknown.jpg', 'width': 2000, 'height': 3000},
-                    {
-                      'file_path': '/clean.jpg',
-                      'iso_639_1': null,
-                      'width': 1000,
-                      'height': 1500,
-                    },
+                    {'file_path': '/clean.jpg', 'iso_639_1': null, 'width': 1000, 'height': 1500},
                     {
                       'iso_639_1': 'en',
                       'file_path': '/raw_en_poster.jpg',
@@ -667,16 +548,14 @@ void main() {
     test('快盗天使场景：2008×1129 非标 TMDB 背景自动触发 Fanart 升级为清晰 1920×1080', () async {
       var fanartHitCount = 0;
       final mockClient = MockClient((request) async {
-        if (request.url.host == 'relay.konata.example' &&
-            request.url.path == '/fanart/v3/tv/250001') {
+        if (request.url.host == 'relay.konata.example' && request.url.path == '/fanart/v3/tv/250001') {
           fanartHitCount++;
           return http.Response(
             jsonEncode({
               'showbackground': [
                 {
                   'id': 'bg1',
-                  'url':
-                      'https://assets.fanart.tv/fanart/tv/250001/showbackground/twin_clean.jpg',
+                  'url': 'https://assets.fanart.tv/fanart/tv/250001/showbackground/twin_clean.jpg',
                   'lang': '',
                   'likes': '6',
                 },
@@ -688,10 +567,7 @@ void main() {
         return http.Response('{}', 404);
       });
 
-      const config = TmdbNetworkConfig(
-        credential: 'test_key',
-        fanartBackupApiBase: 'https://relay.konata.example',
-      );
+      const config = TmdbNetworkConfig(credential: 'test_key', fanartBackupApiBase: 'https://relay.konata.example');
       final httpClient = TmdbHttpClient(
         config: config,
         scheduler: PriorityHttpScheduler(maxRetries: 0),
@@ -699,9 +575,7 @@ void main() {
       );
       addTearDown(httpClient.close);
 
-      final enricher = ScrapeArtworkEnricher(
-        fanartService: FanartService(httpClient: httpClient),
-      );
+      final enricher = ScrapeArtworkEnricher(fanartService: FanartService(httpClient: httpClient));
       final outcome = await enricher.enrichTmdbDetail(
         detail: const TmdbWorkDetail(
           tmdbId: 65432,
@@ -710,14 +584,7 @@ void main() {
           title: '快盗天使双胞胎',
           posterPath: '/twin_ja.jpg',
           backdropPath: '/zuMRUdvISkEMY4NsFIImHrKNSjs.jpg',
-          candidatePosters: [
-            TmdbArtworkImage(
-              filePath: '/twin_ja.jpg',
-              isoLanguage: 'ja',
-              width: 1000,
-              height: 1500,
-            ),
-          ],
+          candidatePosters: [TmdbArtworkImage(filePath: '/twin_ja.jpg', isoLanguage: 'ja', width: 1000, height: 1500)],
           candidateBackdrops: [
             TmdbArtworkImage(
               filePath: '/zuMRUdvISkEMY4NsFIImHrKNSjs.jpg',
@@ -738,23 +605,18 @@ void main() {
       expect(fanartHitCount, 1);
       expect(outcome.backdropSuboptimal, isTrue);
       expect(outcome.backdropUpgradedByFanart, isTrue);
-      expect(
-        outcome.backdropOverride,
-        'https://assets.fanart.tv/fanart/tv/250001/showbackground/twin_clean.jpg',
-      );
+      expect(outcome.backdropOverride, 'https://assets.fanart.tv/fanart/tv/250001/showbackground/twin_clean.jpg');
     });
 
     test('无 Bangumi 封面且 TMDB 仅有英文封面时，Fanart 日文高清海报自动接管并保留原 TMDB 兜底', () async {
       final mockClient = MockClient((request) async {
-        if (request.url.host == 'relay.konata.example' &&
-            request.url.path == '/fanart/v3/tv/350001') {
+        if (request.url.host == 'relay.konata.example' && request.url.path == '/fanart/v3/tv/350001') {
           return http.Response(
             jsonEncode({
               'tvposter': [
                 {
                   'id': 'p1',
-                  'url':
-                      'https://assets.fanart.tv/fanart/tv/350001/tvposter/ja_hd.jpg',
+                  'url': 'https://assets.fanart.tv/fanart/tv/350001/tvposter/ja_hd.jpg',
                   'lang': 'ja',
                   'likes': '8',
                 },
@@ -766,10 +628,7 @@ void main() {
         return http.Response('{}', 404);
       });
 
-      const config = TmdbNetworkConfig(
-        credential: 'test_key',
-        fanartBackupApiBase: 'https://relay.konata.example',
-      );
+      const config = TmdbNetworkConfig(credential: 'test_key', fanartBackupApiBase: 'https://relay.konata.example');
       final httpClient = TmdbHttpClient(
         config: config,
         scheduler: PriorityHttpScheduler(maxRetries: 0),
@@ -784,27 +643,11 @@ void main() {
         title: '测试动画',
         posterPath: '/en_only.jpg',
         backdropPath: '/good_4k.jpg',
-        candidatePosters: [
-          TmdbArtworkImage(
-            filePath: '/en_only.jpg',
-            isoLanguage: 'en',
-            width: 1000,
-            height: 1500,
-          ),
-        ],
-        candidateBackdrops: [
-          TmdbArtworkImage(
-            filePath: '/good_4k.jpg',
-            isoLanguage: null,
-            width: 3840,
-            height: 2160,
-          ),
-        ],
+        candidatePosters: [TmdbArtworkImage(filePath: '/en_only.jpg', isoLanguage: 'en', width: 1000, height: 1500)],
+        candidateBackdrops: [TmdbArtworkImage(filePath: '/good_4k.jpg', isoLanguage: null, width: 3840, height: 2160)],
       );
 
-      final enricher = ScrapeArtworkEnricher(
-        fanartService: FanartService(httpClient: httpClient),
-      );
+      final enricher = ScrapeArtworkEnricher(fanartService: FanartService(httpClient: httpClient));
       final enrich = await enricher.enrichTmdbDetail(
         detail: detail,
         seasonDetail: null,
@@ -815,10 +658,7 @@ void main() {
 
       expect(enrich.posterSuboptimal, isTrue);
       expect(enrich.fanartQueried, isTrue);
-      expect(
-        enrich.posterOverride,
-        'https://assets.fanart.tv/fanart/tv/350001/tvposter/ja_hd.jpg',
-      );
+      expect(enrich.posterOverride, 'https://assets.fanart.tv/fanart/tv/350001/tvposter/ja_hd.jpg');
 
       final work = ScrapeWorkPersister.buildMatchedWork(
         id: 'w_fanart_poster',
@@ -828,10 +668,7 @@ void main() {
         fanartPosterFallback: enrich.posterFallback,
         isManualLocked: false,
       );
-      expect(
-        work.posterPath,
-        'https://assets.fanart.tv/fanart/tv/350001/tvposter/ja_hd.jpg',
-      );
+      expect(work.posterPath, 'https://assets.fanart.tv/fanart/tv/350001/tvposter/ja_hd.jpg');
       expect(work.posterFallback, '/en_only.jpg');
     });
 
@@ -841,10 +678,7 @@ void main() {
         fanartCalls++;
         return http.Response('{}', 404);
       });
-      const config = TmdbNetworkConfig(
-        credential: 'test_key',
-        fanartBackupApiBase: 'https://relay.konata.example',
-      );
+      const config = TmdbNetworkConfig(credential: 'test_key', fanartBackupApiBase: 'https://relay.konata.example');
       final httpClient = TmdbHttpClient(
         config: config,
         scheduler: PriorityHttpScheduler(maxRetries: 0),
@@ -859,22 +693,8 @@ void main() {
         title: '测试动画',
         posterPath: '/en_only.jpg',
         backdropPath: '/good_4k.jpg',
-        candidatePosters: [
-          TmdbArtworkImage(
-            filePath: '/en_only.jpg',
-            isoLanguage: 'en',
-            width: 1000,
-            height: 1500,
-          ),
-        ],
-        candidateBackdrops: [
-          TmdbArtworkImage(
-            filePath: '/good_4k.jpg',
-            isoLanguage: null,
-            width: 3840,
-            height: 2160,
-          ),
-        ],
+        candidatePosters: [TmdbArtworkImage(filePath: '/en_only.jpg', isoLanguage: 'en', width: 1000, height: 1500)],
+        candidateBackdrops: [TmdbArtworkImage(filePath: '/good_4k.jpg', isoLanguage: null, width: 3840, height: 2160)],
       );
       const bgmCand = ScoredBangumiCandidate(
         subject: BangumiSubjectCandidate(
@@ -893,9 +713,7 @@ void main() {
         variants: [],
       );
 
-      final enricher = ScrapeArtworkEnricher(
-        fanartService: FanartService(httpClient: httpClient),
-      );
+      final enricher = ScrapeArtworkEnricher(fanartService: FanartService(httpClient: httpClient));
       final enrich = await enricher.enrichTmdbDetail(
         detail: detail,
         seasonDetail: null,
@@ -928,10 +746,7 @@ void main() {
         }
         return http.Response('{}', 404);
       });
-      const config = TmdbNetworkConfig(
-        credential: 'test_key',
-        fanartBackupApiBase: 'https://relay.konata.example',
-      );
+      const config = TmdbNetworkConfig(credential: 'test_key', fanartBackupApiBase: 'https://relay.konata.example');
       final httpClient = TmdbHttpClient(
         config: config,
         scheduler: PriorityHttpScheduler(maxRetries: 0),
@@ -1020,16 +835,9 @@ void main() {
         voteCount: 6,
       );
 
+      expect(ArtworkRanker.selectBestTextlessPortraitBackdrop(const [textedZh]), isNull);
       expect(
-        ArtworkRanker.selectBestTextlessPortraitBackdrop(const [textedZh]),
-        isNull,
-      );
-      expect(
-        ArtworkRanker.selectBestTextlessPortraitBackdrop(const [
-          textedZh,
-          textlessLowRes,
-          textless2k,
-        ]),
+        ArtworkRanker.selectBestTextlessPortraitBackdrop(const [textedZh, textlessLowRes, textless2k]),
         '/textless_2k.jpg',
       );
     });
@@ -1037,12 +845,7 @@ void main() {
     test('Fanart 整包优先挑选当前季 00 无字竖图，次选系列主无字竖图', () {
       const bundle = FanartArtworkResult(
         posters: [
-          FanartPosterCandidate(
-            id: 'p_ja',
-            url: 'https://assets.fanart.tv/ja.jpg',
-            lang: 'ja',
-            likes: 20,
-          ),
+          FanartPosterCandidate(id: 'p_ja', url: 'https://assets.fanart.tv/ja.jpg', lang: 'ja', likes: 20),
           FanartPosterCandidate(
             id: 'p_series_00',
             url: 'https://assets.fanart.tv/series_00.jpg',
@@ -1060,17 +863,11 @@ void main() {
       );
 
       expect(
-        ArtworkRanker.selectFanartTextlessPortraitBackdrop(
-          bundle,
-          matchedSeason: 2,
-        ),
+        ArtworkRanker.selectFanartTextlessPortraitBackdrop(bundle, matchedSeason: 2),
         'https://assets.fanart.tv/s2_00.jpg',
       );
       expect(
-        ArtworkRanker.selectFanartTextlessPortraitBackdrop(
-          bundle,
-          matchedSeason: 1,
-        ),
+        ArtworkRanker.selectFanartTextlessPortraitBackdrop(bundle, matchedSeason: 1),
         'https://assets.fanart.tv/series_00.jpg',
       );
     });
@@ -1091,10 +888,7 @@ void main() {
         scrapeStatus: ScrapeStatus.matched,
       );
 
-      final merged = ScrapeWorkPersister.mergeWorkWithLocks(
-        existing: existing,
-        candidate: candidate,
-      );
+      final merged = ScrapeWorkPersister.mergeWorkWithLocks(existing: existing, candidate: candidate);
       expect(merged.portraitBackdropPath, 'photos/custom_portrait.jpg');
       expect(merged.portraitBackdropLocked, isTrue);
 

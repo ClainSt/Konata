@@ -70,10 +70,7 @@ final class HostAppNavigator implements AppNavigator {
         settings: RouteSettings(name: 'work_detail/${workId.value}'),
         builder: (_) => Material(
           type: MaterialType.transparency,
-          child: buildWorkDetailRoutePage(
-            workId: workId,
-            initialTabId: initialTabId,
-          ),
+          child: buildWorkDetailRoutePage(workId: workId, initialTabId: initialTabId),
         ),
       ),
     );
@@ -155,11 +152,7 @@ final class HostAppNavigator implements AppNavigator {
     try {
       await nav.push<void>(
         CupertinoPageRoute<void>(
-          settings: RouteSettings(
-            name: workId == null
-                ? 'audio_player/active'
-                : 'audio_player/${workId.value}',
-          ),
+          settings: RouteSettings(name: workId == null ? 'audio_player/active' : 'audio_player/${workId.value}'),
           builder: (_) => Material(
             type: MaterialType.transparency,
             child: buildAudioPlayerRoutePage(

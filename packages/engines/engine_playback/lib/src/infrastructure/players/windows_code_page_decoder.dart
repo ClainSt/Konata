@@ -35,10 +35,9 @@ class WindowsCodePageDecoder {
   static _MultiByteToWideCharDart? _loadMultiByteToWideChar() {
     if (!Platform.isWindows) return null;
     try {
-      return DynamicLibrary.open('kernel32.dll')
-          .lookupFunction<_MultiByteToWideCharNative, _MultiByteToWideCharDart>(
-            'MultiByteToWideChar',
-          );
+      return DynamicLibrary.open(
+        'kernel32.dll',
+      ).lookupFunction<_MultiByteToWideCharNative, _MultiByteToWideCharDart>('MultiByteToWideChar');
     } catch (_) {
       return null;
     }
@@ -66,11 +65,7 @@ class WindowsCodePageDecoder {
     }
   }
 
-  static String? _decodeWithCodePage(
-    _MultiByteToWideCharDart fn,
-    List<int> bytes,
-    int codePage,
-  ) {
+  static String? _decodeWithCodePage(_MultiByteToWideCharDart fn, List<int> bytes, int codePage) {
     final src = calloc<Uint8>(bytes.length);
     try {
       src.asTypedList(bytes.length).setAll(0, bytes);

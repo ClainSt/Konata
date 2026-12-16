@@ -34,19 +34,11 @@ void main() {
                   anchorContext: context,
                   items: [
                     for (var i = 0; i < labels.length; i++)
-                      KonataGlassMenuItem(
-                        value: i,
-                        label: labels[i],
-                        icon: Icons.edit,
-                      ),
+                      KonataGlassMenuItem(value: i, label: labels[i], icon: Icons.edit),
                   ],
                 );
               },
-              child: const SizedBox(
-                width: 48,
-                height: 48,
-                child: Icon(Icons.more_horiz),
-              ),
+              child: const SizedBox(width: 48, height: 48, child: Icon(Icons.more_horiz)),
             ),
           ),
         ),
@@ -89,9 +81,7 @@ void main() {
           MaterialApp(
             theme: KonataTheme.darkTheme(),
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(scale)),
+              data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
               child: child!,
             ),
             home: Align(
@@ -103,19 +93,11 @@ void main() {
                       anchorContext: context,
                       items: [
                         for (var i = 0; i < labels.length; i++)
-                          KonataGlassMenuItem(
-                            value: i,
-                            label: labels[i],
-                            icon: Icons.edit,
-                          ),
+                          KonataGlassMenuItem(value: i, label: labels[i], icon: Icons.edit),
                       ],
                     );
                   },
-                  child: const SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: Icon(Icons.more_horiz),
-                  ),
+                  child: const SizedBox(width: 48, height: 48, child: Icon(Icons.more_horiz)),
                 ),
               ),
             ),
@@ -130,12 +112,7 @@ void main() {
           final paragraph = tester.renderObject<RenderParagraph>(finder);
           expect(paragraph.didExceedMaxLines, isFalse, reason: label);
           expect(
-            paragraph.getBoxesForSelection(
-              TextSelection(
-                baseOffset: label.length - 1,
-                extentOffset: label.length,
-              ),
-            ),
+            paragraph.getBoxesForSelection(TextSelection(baseOffset: label.length - 1, extentOffset: label.length)),
             isNotEmpty,
             reason: label,
           );

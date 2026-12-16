@@ -67,13 +67,7 @@ class WorkReviewBanner extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(
-                isReview
-                    ? Icons.fact_check_outlined
-                    : Icons.help_outline_rounded,
-                size: 18,
-                color: accentColor,
-              ),
+              Icon(isReview ? Icons.fact_check_outlined : Icons.help_outline_rounded, size: 18, color: accentColor),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -92,19 +86,14 @@ class WorkReviewBanner extends StatelessWidget {
               ),
             ],
           ),
-          if ((work.reviewReason?.trim().isNotEmpty ?? false) ||
-              (folderPath?.trim().isNotEmpty ?? false)) ...[
+          if ((work.reviewReason?.trim().isNotEmpty ?? false) || (folderPath?.trim().isNotEmpty ?? false)) ...[
             const SizedBox(height: 6),
             Text(
               [
-                if (work.reviewReason?.trim().isNotEmpty ?? false)
-                  work.reviewReason!.trim(),
+                if (work.reviewReason?.trim().isNotEmpty ?? false) work.reviewReason!.trim(),
                 if (folderPath?.trim().isNotEmpty ?? false) '来源目录：$folderPath',
               ].join(' · '),
-              style: TextStyle(
-                color: p.textSecondary,
-                fontSize: KonataTheme.fontSizeCaption,
-              ),
+              style: TextStyle(color: p.textSecondary, fontSize: KonataTheme.fontSizeCaption),
             ),
           ],
           if (candidates.isNotEmpty) ...[
@@ -116,14 +105,10 @@ class WorkReviewBanner extends StatelessWidget {
                 for (final cand in candidates.take(4))
                   KonataPillButton.secondary(
                     key: ValueKey((cand.workId, cand.mediaType, cand.tmdbId)),
-                    label: cand.year != null
-                        ? '${cand.title} (${cand.year})'
-                        : cand.title,
+                    label: cand.year != null ? '${cand.title} (${cand.year})' : cand.title,
                     icon: Icons.check_circle_outline_rounded,
                     compact: true,
-                    onPressed: busy || rematching
-                        ? null
-                        : () => onSelectCandidate(cand),
+                    onPressed: busy || rematching ? null : () => onSelectCandidate(cand),
                   ),
               ],
             ),

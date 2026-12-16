@@ -27,51 +27,40 @@ void main() {
     exchanges = 0;
   });
 
-  BangumiBrowserAuthorization flow(
-    UrlOpenerPort browser, {
-    Duration timeout = const Duration(seconds: 2),
-  }) => BangumiBrowserAuthorization(
-    client: BangumiOAuthClient(
-      clientId: 'test-client',
-      redirectUri: redirect,
-      httpClient: MockClient((request) async {
-        exchanges++;
-        expect(request.bodyFields['code'], 'test-code');
-        return http.Response(
-          jsonEncode({
-            'access_token': 'test-access',
-            'refresh_token': 'test-refresh',
-            'expires_in': 3600,
-            'token_type': 'Bearer',
+  BangumiBrowserAuthorization flow(UrlOpenerPort browser, {Duration timeout = const Duration(seconds: 2)}) =>
+      BangumiBrowserAuthorization(
+        client: BangumiOAuthClient(
+          clientId: 'test-client',
+          redirectUri: redirect,
+          httpClient: MockClient((request) async {
+            exchanges++;
+            expect(request.bodyFields['code'], 'test-code');
+            return http.Response(
+              jsonEncode({
+                'access_token': 'test-access',
+                'refresh_token': 'test-refresh',
+                'expires_in': 3600,
+                'token_type': 'Bearer',
+              }),
+              200,
+            );
           }),
-          200,
-        );
-      }),
-    ),
-    urlOpener: browser,
-    loadClientSecret: () async => 'test-secret',
-    timeout: timeout,
-  );
+        ),
+        urlOpener: browser,
+        loadClientSecret: () async => 'test-secret',
+        timeout: timeout,
+      );
 
   test('真实回环拒绝错误状态，仅交换有效回调一次', () async {
     final client = http.Client();
     addTearDown(client.close);
     final auth = flow(
       _Browser((uri) async {
-        final bad = await client.get(
-          redirect.replace(
-            queryParameters: {'code': 'test-code', 'state': 'wrong'},
-          ),
-        );
+        final bad = await client.get(redirect.replace(queryParameters: {'code': 'test-code', 'state': 'wrong'}));
         expect(bad.statusCode, 400);
         expect(exchanges, 0);
         final good = await client.get(
-          redirect.replace(
-            queryParameters: {
-              'code': 'test-code',
-              'state': uri.queryParameters['state']!,
-            },
-          ),
+          redirect.replace(queryParameters: {'code': 'test-code', 'state': uri.queryParameters['state']!}),
         );
         expect(good.statusCode, 200);
         expect(good.headers['cache-control'], 'no-store');
@@ -82,10 +71,7 @@ void main() {
     expect(tokens.accessToken, 'test-access');
     expect(exchanges, 1);
     expect(auth.isRunning, isFalse);
-    final reusable = await HttpServer.bind(
-      InternetAddress.loopbackIPv4,
-      redirect.port,
-    );
+    final reusable = await HttpServer.bind(InternetAddress.loopbackIPv4, redirect.port);
     await reusable.close();
   });
 
@@ -104,23 +90,14 @@ void main() {
     await checked;
     expect(auth.isRunning, isFalse);
     expect(exchanges, 0);
-    final reusable = await HttpServer.bind(
-      InternetAddress.loopbackIPv4,
-      redirect.port,
-    );
+    final reusable = await HttpServer.bind(InternetAddress.loopbackIPv4, redirect.port);
     await reusable.close();
   });
 
   test('浏览器打开失败和授权超时不交换令牌', () async {
     final failed = flow(_Browser((_) async => false));
-    await expectLater(
-      failed.authorize(),
-      throwsA(isA<BangumiOAuthException>()),
-    );
-    final timed = flow(
-      _Browser((_) async => true),
-      timeout: const Duration(milliseconds: 60),
-    );
+    await expectLater(failed.authorize(), throwsA(isA<BangumiOAuthException>()));
+    final timed = flow(_Browser((_) async => true), timeout: const Duration(milliseconds: 60));
     await expectLater(timed.authorize(), throwsA(isA<BangumiOAuthException>()));
     expect(exchanges, 0);
     expect(timed.isRunning, isFalse);

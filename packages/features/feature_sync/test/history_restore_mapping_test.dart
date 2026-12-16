@@ -16,47 +16,22 @@ KonataBackupService _service(KonataDatabaseBundle db) => KonataBackupService(
   nowMs: () => 3000,
 );
 
-void _seed(
-  KonataDatabaseBundle db, {
-  required bool backup,
-  required int total,
-  required bool audio,
-}) {
+void _seed(KonataDatabaseBundle db, {required bool backup, required int total, required bool audio}) {
   final device = backup ? 'remote' : 'local';
   final src = SourceId(device);
   final work = WorkId(device);
   db.library.mediaSources.upsert(
-    MediaSourceRecord(
-      id: src,
-      kind: MediaSourceKind.local,
-      label: device,
-      location: 'D:/测试/$device',
-    ),
+    MediaSourceRecord(id: src, kind: MediaSourceKind.local, label: device, location: 'D:/测试/$device'),
   );
   db.library.works.upsert(
-    WorkRecord(
-      id: work,
-      title: '系列',
-      tmdbId: 71,
-      tmdbMediaType: TmdbMediaType.tv,
-      matchedSeason: 1,
-    ),
+    WorkRecord(id: work, title: '系列', tmdbId: 71, tmdbMediaType: TmdbMediaType.tv, matchedSeason: 1),
   );
   db.library.engine.runTransaction((tx) {
     for (var i = total; i > 0; i--) {
-      final file =
-          'Track-${i.toString().padLeft(4, '0')}.${audio ? 'flac' : 'mkv'}';
+      final file = 'Track-${i.toString().padLeft(4, '0')}.${audio ? 'flac' : 'mkv'}';
       final ep = EpisodeId('$device-e$i');
       if (!audio) {
-        db.library.episodes.upsertInTx(
-          tx,
-          EpisodeRecord(
-            id: ep,
-            workId: work,
-            seasonNumber: 1,
-            episodeNumber: i,
-          ),
-        );
+        db.library.episodes.upsertInTx(tx, EpisodeRecord(id: ep, workId: work, seasonNumber: 1, episodeNumber: i));
       }
       db.library.mediaVariants.upsertInTx(
         tx,
@@ -130,18 +105,11 @@ void main() {
         final second = await _service(target).exportArchiveBytes();
         await _service(third).restoreFromArchiveBytes(second, mode: nextMode);
         for (final db in [target, third]) {
-          final records = db.userState.playbackRecords
-              .listAllWithTombstones()
-              .where((r) => r.deletedAtMs == null);
+          final records = db.userState.playbackRecords.listAllWithTombstones().where((r) => r.deletedAtMs == null);
           expect(records, hasLength(1));
           expect(db.library.works.listVisible(), hasLength(1));
-          expect(
-            records.single.workId,
-            db.library.works.listVisible().single.id,
-          );
-          final file = db.library.mediaVariants
-              .listByWork(records.single.workId)
-              .single;
+          expect(records.single.workId, db.library.works.listVisible().single.id);
+          final file = db.library.mediaVariants.listByWork(records.single.workId).single;
           expect(records.single.variantId, file.id);
           expect(file.relativePath, endsWith(audio ? '.flac' : '.mkv'));
           expect(records.single.positionSeconds, 1);
@@ -163,10 +131,7 @@ void main() {
           .where((r) => r.deletedAtMs == null)
           .single;
       expect(record.workId, active.id);
-      expect(
-        record.variantId,
-        target.library.mediaVariants.listByWork(active.id).single.id,
-      );
+      expect(record.variantId, target.library.mediaVariants.listByWork(active.id).single.id);
       expect(record.positionSeconds, 1);
     });
   }
@@ -176,36 +141,22 @@ void main() {
     addTearDown(target.close);
     addTearDown(empty.close);
     _seed(target, backup: true, total: 2, audio: false);
-    final bytes = await _service(empty).exportArchiveBytes(
-      sliceIds: {LibraryCatalogSyncSlice.id, PlaybackHistorySyncSlice.id},
-    );
+    final bytes = await _service(
+      empty,
+    ).exportArchiveBytes(sliceIds: {LibraryCatalogSyncSlice.id, PlaybackHistorySyncSlice.id});
     final service = _service(target);
     final merged = await service.previewRestore(bytes);
     expect(merged.totalDeletes, 0);
     final preview = await service.previewRestore(bytes, mode: overwrite);
-    final applied = await service.restoreFromArchiveBytes(
-      bytes,
-      mode: overwrite,
-    );
+    final applied = await service.restoreFromArchiveBytes(bytes, mode: overwrite);
     expect(target.library.works.listVisible(), isEmpty);
-    expect(
-      target.userState.playbackRecords.listAllWithTombstones().where(
-        (r) => r.deletedAtMs == null,
-      ),
-      isEmpty,
-    );
+    expect(target.userState.playbackRecords.listAllWithTombstones().where((r) => r.deletedAtMs == null), isEmpty);
     final counts = {
       for (final entry in preview.slicePreviews)
         if (entry.remoteAvailable) entry.sliceId: entry.deleteCount,
     };
-    expect(counts, {
-      LibraryCatalogSyncSlice.id: 6,
-      PlaybackHistorySyncSlice.id: 2,
-    });
-    expect({
-      for (final entry in applied.sliceOutcomes)
-        entry.sliceId: entry.deleteCount,
-    }, counts);
+    expect(counts, {LibraryCatalogSyncSlice.id: 6, PlaybackHistorySyncSlice.id: 2});
+    expect({for (final entry in applied.sliceOutcomes) entry.sliceId: entry.deleteCount}, counts);
   });
 
   for (final (slice, data) in <(String, Map<String, Object?>)>[
@@ -240,53 +191,26 @@ void main() {
         platform: 'windows',
         appVersion: '1',
         slicePayloads: [
-          SyncSlicePayload(
-            sliceId: slice,
-            schemaVersion: 1,
-            sourceDeviceId: 'x',
-            exportedAtMs: 1,
-            data: data,
-          ),
+          SyncSlicePayload(sliceId: slice, schemaVersion: 1, sourceDeviceId: 'x', exportedAtMs: 1, data: data),
         ],
       );
-      final bytes = Uint8List.fromList(
-        utf8.encode(jsonEncode(archive.toJson())),
-      );
+      final bytes = Uint8List.fromList(utf8.encode(jsonEncode(archive.toJson())));
       final service = _service(db);
-      await expectLater(
-        service.previewRestore(bytes, mode: overwrite),
-        throwsFormatException,
-      );
-      await expectLater(
-        service.restoreFromArchiveBytes(bytes, mode: overwrite),
-        throwsFormatException,
-      );
+      await expectLater(service.previewRestore(bytes, mode: overwrite), throwsFormatException);
+      await expectLater(service.restoreFromArchiveBytes(bytes, mode: overwrite), throwsFormatException);
       expect(db.library.works.listVisible(), hasLength(1));
-      expect(
-        db.userState.playbackRecords.listAllWithTombstones().single.deletedAtMs,
-        isNull,
-      );
+      expect(db.userState.playbackRecords.listAllWithTombstones().single.deletedAtMs, isNull);
     });
   }
 
   test('分批恢复按完整组合键选旧墓碑，第二批的主键命中不能改写第一批归属', () async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
-    final work = WorkRecord(
-      id: WorkId('local'),
-      title: '系列',
-      tmdbId: 71,
-      tmdbMediaType: TmdbMediaType.tv,
-    );
+    final work = WorkRecord(id: WorkId('local'), title: '系列', tmdbId: 71, tmdbMediaType: TmdbMediaType.tv);
     db.library.works.upsert(work);
     final key = SyncSanitizer.primaryWorkKeyFor(work);
     final records = db.userState.playbackRecords;
-    PlaybackRecordEntity previous(
-      String id,
-      String owner,
-      String episode,
-      int time,
-    ) => PlaybackRecordEntity(
+    PlaybackRecordEntity previous(String id, String owner, String episode, int time) => PlaybackRecordEntity(
       id: id,
       workId: WorkId(owner),
       episodeId: EpisodeId(episode),
@@ -305,25 +229,24 @@ void main() {
       ]);
     });
 
-    SyncPlaybackHistoryItem incoming(String id, String episode, int position) =>
-        SyncPlaybackHistoryItem(
-          id: id,
-          playbackKey: 'remote::$episode',
-          canonicalWorkKey: key,
-          workId: 'other',
-          episodeId: episode,
-          variantId: 'remote-v',
-          seasonNumber: 1,
-          episodeNumber: position,
-          isAudio: false,
-          episodeTitle: episode,
-          sourceKind: MediaSourceKind.local,
-          playedAtMs: 500,
-          updatedAtMs: 500,
-          positionSeconds: position,
-          durationSeconds: 1000,
-          isCompleted: false,
-        );
+    SyncPlaybackHistoryItem incoming(String id, String episode, int position) => SyncPlaybackHistoryItem(
+      id: id,
+      playbackKey: 'remote::$episode',
+      canonicalWorkKey: key,
+      workId: 'other',
+      episodeId: episode,
+      variantId: 'remote-v',
+      seasonNumber: 1,
+      episodeNumber: position,
+      isAudio: false,
+      episodeTitle: episode,
+      sourceKind: MediaSourceKind.local,
+      playedAtMs: 500,
+      updatedAtMs: 500,
+      positionSeconds: position,
+      durationSeconds: 1000,
+      isCompleted: false,
+    );
     final items = [
       incoming('from', 'part::1', 10),
       incoming('moved', 'after', 11),
@@ -333,11 +256,7 @@ void main() {
     ];
     db.userState.engine.runTransaction((tx) {
       PlaybackHistorySyncSlice(databases: db).applyMergePlan(
-        DatabaseBundleSyncTransactionContext(
-          localDeviceId: 'local',
-          appliedAtMs: 1000,
-          userStateTx: tx,
-        ),
+        DatabaseBundleSyncTransactionContext(localDeviceId: 'local', appliedAtMs: 1000, userStateTx: tx),
         SyncMergePlan(
           sliceId: PlaybackHistorySyncSlice.id,
           insertCount: 0,
@@ -348,9 +267,7 @@ void main() {
         ),
       );
     });
-    final rows = {
-      for (final row in records.listAllWithTombstones()) row.id: row,
-    };
+    final rows = {for (final row in records.listAllWithTombstones()) row.id: row};
     expect(rows, hasLength(4503));
     expect(rows['tomb']!.episodeId.value, 'part::1');
     expect(rows['tomb']!.workId, work.id);
@@ -370,10 +287,7 @@ void main() {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
     final records = db.userState.playbackRecords;
-    final works = [
-      for (var i = 0; i < 12; i++)
-        WorkRecord(id: WorkId('w$i'), title: '同名', bangumiId: 100 + i),
-    ];
+    final works = [for (var i = 0; i < 12; i++) WorkRecord(id: WorkId('w$i'), title: '同名', bangumiId: 100 + i)];
     for (final work in works) {
       db.library.works.upsert(work);
     }
@@ -409,14 +323,9 @@ void main() {
       isCompleted: false,
     );
     db.userState.engine.runTransaction((tx) {
-      final before =
-          tx.select('SELECT total_changes()').first.columnAt(0) as int;
+      final before = tx.select('SELECT total_changes()').first.columnAt(0) as int;
       PlaybackHistorySyncSlice(databases: db).applyMergePlan(
-        DatabaseBundleSyncTransactionContext(
-          localDeviceId: 'local',
-          appliedAtMs: 500,
-          userStateTx: tx,
-        ),
+        DatabaseBundleSyncTransactionContext(localDeviceId: 'local', appliedAtMs: 500, userStateTx: tx),
         const SyncMergePlan(
           sliceId: PlaybackHistorySyncSlice.id,
           insertCount: 0,
@@ -426,10 +335,7 @@ void main() {
           planData: PlaybackHistoryMergePlan(recordsToUpsert: [item]),
         ),
       );
-      expect(
-        tx.select('SELECT total_changes()').first.columnAt(0),
-        before + works.length,
-      );
+      expect(tx.select('SELECT total_changes()').first.columnAt(0), before + works.length);
     });
     final rows = records.listAllWithTombstones();
     expect(rows, hasLength(32));
@@ -529,14 +435,7 @@ void main() {
       }
     }
     expect(samples, hasLength(5));
-    expect(
-      records
-          .listAllWithTombstones()
-          .where((r) => r.deletedAtMs != null)
-          .single
-          .id,
-      'old-2',
-    );
+    expect(records.listAllWithTombstones().where((r) => r.deletedAtMs != null).single.id, 'old-2');
     stdout.writeln('两万条历史合并一条断点耗时（微秒）$samples');
   });
 
@@ -613,11 +512,7 @@ void main() {
     ];
     db.userState.engine.runTransaction((tx) {
       PlaybackHistorySyncSlice(databases: db).applyMergePlan(
-        DatabaseBundleSyncTransactionContext(
-          localDeviceId: 'local',
-          appliedAtMs: 3000,
-          userStateTx: tx,
-        ),
+        DatabaseBundleSyncTransactionContext(localDeviceId: 'local', appliedAtMs: 3000, userStateTx: tx),
         SyncMergePlan(
           sliceId: PlaybackHistorySyncSlice.id,
           insertCount: items.length,
@@ -631,10 +526,7 @@ void main() {
     final records = db.userState.playbackRecords.listAllWithTombstones();
     expect(records, hasLength(7));
     expect(
-      {
-        for (final r in records)
-          r.episodeId.value: (r.variantId.value, r.positionSeconds),
-      },
+      {for (final r in records) r.episodeId.value: (r.variantId.value, r.positionSeconds)},
       {
         'cd::sheet::track_2': ('sheet', 1),
         'cd::disc#cue:4': ('disc', 2),
@@ -662,23 +554,13 @@ void main() {
           _seed(db, backup: false, total: total, audio: audio);
           final service = _service(db);
           final watch = Stopwatch()..start();
-          await service.restoreFromArchiveBytes(
-            bytes,
-            selectedSliceIds: _history,
-            mode: KonataRestoreMode.overwrite,
-          );
+          await service.restoreFromArchiveBytes(bytes, selectedSliceIds: _history, mode: KonataRestoreMode.overwrite);
           watch.stop();
           if (round > 0) samples.add(watch.elapsedMicroseconds);
           final records = db.userState.playbackRecords.listAllWithTombstones();
           expect(records, hasLength(total));
           final actual = {
-            for (final r in records)
-              r.id: (
-                r.workId.value,
-                r.episodeId.value,
-                r.variantId.value,
-                r.positionSeconds,
-              ),
+            for (final r in records) r.id: (r.workId.value, r.episodeId.value, r.variantId.value, r.positionSeconds),
           };
           expect(actual, {
             for (var i = 1; i <= total; i++)

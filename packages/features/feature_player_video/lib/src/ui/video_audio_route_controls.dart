@@ -25,8 +25,7 @@ class VideoAudioRouteControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final windows = platform == KonataPlatform.windows;
-    final routeWidth =
-        63 + 117 * MediaQuery.textScalerOf(context).scale(13) / 13;
+    final routeWidth = 63 + 117 * MediaQuery.textScalerOf(context).scale(13) / 13;
     final mode = windows
         ? preferences.bitstreamPassthrough
               ? AudioOutputRouteMode.bitstreamPassthrough
@@ -37,8 +36,7 @@ class VideoAudioRouteControls extends StatelessWidget {
         ? AudioOutputRouteMode.androidBitPerfectUsb
         : AudioOutputRouteMode.sharedResampled;
     final direct =
-        mode == AudioOutputRouteMode.exclusiveAudioOutput ||
-        mode == AudioOutputRouteMode.androidBitPerfectUsb;
+        mode == AudioOutputRouteMode.exclusiveAudioOutput || mode == AudioOutputRouteMode.androidBitPerfectUsb;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -50,39 +48,20 @@ class VideoAudioRouteControls extends StatelessWidget {
             value: mode,
             menuWidth: routeWidth,
             options: [
-              const KonataDropdownOption(
-                value: AudioOutputRouteMode.sharedResampled,
-                label: '系统共享输出',
-              ),
+              const KonataDropdownOption(value: AudioOutputRouteMode.sharedResampled, label: '系统共享输出'),
               if (windows) ...[
-                const KonataDropdownOption(
-                  value: AudioOutputRouteMode.exclusiveAudioOutput,
-                  label: 'WASAPI 独占',
-                ),
-                const KonataDropdownOption(
-                  value: AudioOutputRouteMode.bitstreamPassthrough,
-                  label: 'HDMI / S/PDIF 透传',
-                ),
+                const KonataDropdownOption(value: AudioOutputRouteMode.exclusiveAudioOutput, label: 'WASAPI 独占'),
+                const KonataDropdownOption(value: AudioOutputRouteMode.bitstreamPassthrough, label: 'HDMI / S/PDIF 透传'),
               ] else
-                const KonataDropdownOption(
-                  value: AudioOutputRouteMode.androidBitPerfectUsb,
-                  label: 'USB DAC 逐位直通',
-                ),
+                const KonataDropdownOption(value: AudioOutputRouteMode.androidBitPerfectUsb, label: 'USB DAC 逐位直通'),
             ],
-            onChanged: (mode) =>
-                store.setAudioOutputRoute(mode, platform: platform),
+            onChanged: (mode) => store.setAudioOutputRoute(mode, platform: platform),
           ),
         ),
         if (mode == AudioOutputRouteMode.bitstreamPassthrough)
-          Text(
-            '请求压缩码流透传，与软件 DSP 互斥；需兼容功放及音轨。',
-            style: KonataTheme.captionStyle(context.palette),
-          ),
+          Text('请求压缩码流透传，与软件 DSP 互斥；需兼容功放及音轨。', style: KonataTheme.captionStyle(context.palette)),
         if (direct) ...[
-          Text(
-            '请求独占或逐位输出；未核验并解锁前保留安全限幅。',
-            style: KonataTheme.captionStyle(context.palette),
-          ),
+          Text('请求独占或逐位输出；未核验并解锁前保留安全限幅。', style: KonataTheme.captionStyle(context.palette)),
           if (coordinator case final safety?)
             Align(
               alignment: Alignment.centerLeft,
@@ -91,9 +70,7 @@ class VideoAudioRouteControls extends StatelessWidget {
                 compact: true,
                 label: '核验与解锁',
                 icon: Icons.shield_outlined,
-                onPressed: () => unawaited(
-                  showVideoAudioUnlockDialog(context, store, safety),
-                ),
+                onPressed: () => unawaited(showVideoAudioUnlockDialog(context, store, safety)),
               ),
             ),
         ],
@@ -104,12 +81,7 @@ class VideoAudioRouteControls extends StatelessWidget {
 
 /// 短标题与下拉框保持同排，窄列限制控件宽度以给标题留出空间。
 class SingleLineVideoSetting extends StatelessWidget {
-  const SingleLineVideoSetting({
-    super.key,
-    required this.title,
-    required this.controlWidth,
-    required this.control,
-  });
+  const SingleLineVideoSetting({super.key, required this.title, required this.controlWidth, required this.control});
 
   final String title;
   final double controlWidth;
@@ -132,9 +104,7 @@ class SingleLineVideoSetting extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: constraints.maxWidth * 0.57,
-              ),
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.57),
               child: SizedBox(width: controlWidth, child: control),
             ),
           ],
@@ -153,14 +123,12 @@ Future<void> showVideoAudioUnlockDialog(
   final routeMode = coordinator.resolveRouteMode(prefs.audiophilePreferences);
   bool routeUnchanged() {
     final latest = store.read();
-    return coordinator.resolveRouteMode(latest.audiophilePreferences) ==
-            routeMode &&
+    return coordinator.resolveRouteMode(latest.audiophilePreferences) == routeMode &&
         latest.qualityConfig.audioDevice == prefs.qualityConfig.audioDevice;
   }
 
   final canProbe =
-      routeMode == AudioOutputRouteMode.exclusiveAudioOutput ||
-      routeMode == AudioOutputRouteMode.androidBitPerfectUsb;
+      routeMode == AudioOutputRouteMode.exclusiveAudioOutput || routeMode == AudioOutputRouteMode.androidBitPerfectUsb;
 
   final confirmed = await showKonataGlassDialog<bool>(
     context: context,
@@ -175,10 +143,7 @@ Future<void> showVideoAudioUnlockDialog(
             title: '当次会话满幅输出安全确认',
             width: 460,
             actions: [
-              KonataPillButton.ghost(
-                label: '保持安全限幅',
-                onPressed: () => Navigator.of(dialogCtx).pop(false),
-              ),
+              KonataPillButton.ghost(label: '保持安全限幅', onPressed: () => Navigator.of(dialogCtx).pop(false)),
               if (!verified && canProbe)
                 KonataPillButton.ghost(
                   label: probing ? '检测中…' : '检测直通链路',
@@ -195,10 +160,7 @@ Future<void> showVideoAudioUnlockDialog(
                           }
                           String detail;
                           try {
-                            final res = await coordinator
-                                .verifyActiveHardwareRoute(
-                                  prefs.audiophilePreferences,
-                                );
+                            final res = await coordinator.verifyActiveHardwareRoute(prefs.audiophilePreferences);
                             detail = res.detail;
                           } catch (error) {
                             detail = '直通链路检测失败（${error.runtimeType}），请重试。';
@@ -213,9 +175,7 @@ Future<void> showVideoAudioUnlockDialog(
                 ),
               KonataPillButton.primary(
                 label: verified ? '确认解锁本次满幅' : '验证门锁状态',
-                onPressed: probing || !verified
-                    ? null
-                    : () => Navigator.of(dialogCtx).pop(true),
+                onPressed: probing || !verified ? null : () => Navigator.of(dialogCtx).pop(true),
               ),
             ],
             child: Column(
@@ -230,10 +190,7 @@ Future<void> showVideoAudioUnlockDialog(
                 ),
                 if (probeNotice != null) ...[
                   const SizedBox(height: 8),
-                  Text(
-                    probeNotice!,
-                    style: TextStyle(color: p.accent, fontSize: 12),
-                  ),
+                  Text(probeNotice!, style: TextStyle(color: p.accent, fontSize: 12)),
                 ],
               ],
             ),
@@ -250,9 +207,7 @@ Future<void> showVideoAudioUnlockDialog(
     }
     bool unlocked;
     try {
-      unlocked = await coordinator.confirmSessionFullScaleUnlock(
-        prefs.audiophilePreferences,
-      );
+      unlocked = await coordinator.confirmSessionFullScaleUnlock(prefs.audiophilePreferences);
     } catch (_) {
       if (context.mounted) {
         showKonataToast(context, '解锁失败，请重新核验', isError: true);
@@ -262,9 +217,7 @@ Future<void> showVideoAudioUnlockDialog(
     if (!context.mounted) return;
     showKonataToast(
       context,
-      unlocked
-          ? '已核验硬件直通链路并解锁本次会话满幅输出'
-          : AudiophileSafetyPolicy.unverifiedFullScaleLockReason,
+      unlocked ? '已核验硬件直通链路并解锁本次会话满幅输出' : AudiophileSafetyPolicy.unverifiedFullScaleLockReason,
       isError: !unlocked,
     );
   }

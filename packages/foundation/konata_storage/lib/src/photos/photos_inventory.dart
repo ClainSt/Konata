@@ -1,10 +1,7 @@
 part of 'photos_storage.dart';
 
 /// 可清理的作品图片和用于展示的海报路径，容量与实际删除共用分类规则。
-typedef WorkPhotoCacheStat = ({
-  Map<PhotoStorageCategory, PhotoCategoryStat> byCategory,
-  String? posterPath,
-});
+typedef WorkPhotoCacheStat = ({Map<PhotoStorageCategory, PhotoCategoryStat> byCategory, String? posterPath});
 
 enum _PhotoRole { cache, custom, other }
 
@@ -31,8 +28,7 @@ _PhotoRole _photoRole(String path) {
     return _PhotoRole.other;
   }
   if (name.startsWith('custom_')) return _PhotoRole.custom;
-  if (_imageExtensions.contains(p.extension(name)) ||
-      _binaryCacheName.hasMatch(name)) {
+  if (_imageExtensions.contains(p.extension(name)) || _binaryCacheName.hasMatch(name)) {
     return _PhotoRole.cache;
   }
   return _PhotoRole.other;
@@ -47,9 +43,7 @@ PhotosStorageStats _photoInventory(String path) {
   var works = 0;
   var regenerableBytes = 0;
   var regenerableFiles = 0;
-  final folders = root.existsSync()
-      ? root.listSync(followLinks: false)
-      : const <FileSystemEntity>[];
+  final folders = root.existsSync() ? root.listSync(followLinks: false) : const <FileSystemEntity>[];
   for (final dir in folders.whereType<Directory>()) {
     final name = p.basename(dir.path);
     works++;
@@ -58,8 +52,7 @@ PhotosStorageStats _photoInventory(String path) {
     for (final category in PhotoStorageCategory.values) {
       final sub = category.toSubfolder();
       final folder = Directory(p.join(dir.path, sub.dirName));
-      if (!folder.existsSync() ||
-          !PhotosStorage._isManagedDirectory(root, folder)) {
+      if (!folder.existsSync() || !PhotosStorage._isManagedDirectory(root, folder)) {
         continue;
       }
       var totalBytes = 0;
@@ -67,8 +60,7 @@ PhotosStorageStats _photoInventory(String path) {
       var removableBytes = 0;
       var removableFiles = 0;
       try {
-        for (final entry
-            in folder.listSync(followLinks: false).whereType<File>()) {
+        for (final entry in folder.listSync(followLinks: false).whereType<File>()) {
           final role = _photoRole(entry.path);
           if (role == _PhotoRole.other) continue;
           final stat = entry.statSync();
@@ -85,15 +77,9 @@ PhotosStorageStats _photoInventory(String path) {
         if (folder.existsSync()) rethrow;
       }
       final previous = counts[sub]!;
-      counts[sub] = PhotoCategoryStat(
-        bytes: previous.bytes + totalBytes,
-        files: previous.files + totalFiles,
-      );
+      counts[sub] = PhotoCategoryStat(bytes: previous.bytes + totalBytes, files: previous.files + totalFiles);
       if (removableFiles == 0) continue;
-      cache[category] = PhotoCategoryStat(
-        bytes: removableBytes,
-        files: removableFiles,
-      );
+      cache[category] = PhotoCategoryStat(bytes: removableBytes, files: removableFiles);
       if (category.isRegenerable) {
         regenerableBytes += removableBytes;
         regenerableFiles += removableFiles;
@@ -101,9 +87,7 @@ PhotosStorageStats _photoInventory(String path) {
     }
     if (cache.isNotEmpty) {
       caches[name] = (
-        byCategory: Map<PhotoStorageCategory, PhotoCategoryStat>.unmodifiable(
-          cache,
-        ),
+        byCategory: Map<PhotoStorageCategory, PhotoCategoryStat>.unmodifiable(cache),
         posterPath: posterPath,
       );
     }
@@ -115,18 +99,14 @@ PhotosStorageStats _photoInventory(String path) {
     workFolderCount: works,
     byCategory: Map<PhotoSubfolder, PhotoCategoryStat>.unmodifiable(counts),
     workCaches: Map<String, WorkPhotoCacheStat>.unmodifiable(caches),
-    regenerable: PhotoCategoryStat(
-      bytes: regenerableBytes,
-      files: regenerableFiles,
-    ),
+    regenerable: PhotoCategoryStat(bytes: regenerableBytes, files: regenerableFiles),
   );
 }
 
 const _publishedExtensions = {'.bin', ..._imageExtensions};
 
 String _checkedExtension(String extension) {
-  final ext = (extension.startsWith('.') ? extension : '.$extension')
-      .toLowerCase();
+  final ext = (extension.startsWith('.') ? extension : '.$extension').toLowerCase();
   if (!_publishedExtensions.contains(ext)) {
     throw ArgumentError('不支持的图片扩展名');
   }
@@ -139,8 +119,7 @@ File? _publishedArtwork(Directory dir, String digest) {
   DateTime? modified;
   for (final ext in _publishedExtensions) {
     final file = File(p.join(dir.path, '$digest$ext'));
-    if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
-        FileSystemEntityType.file) {
+    if (FileSystemEntity.typeSync(file.path, followLinks: false) != FileSystemEntityType.file) {
       continue;
     }
     final stat = file.statSync();
@@ -154,8 +133,7 @@ File? _publishedArtwork(Directory dir, String digest) {
 
 Future<Uint8List?> _readRegularFile(File file) async {
   try {
-    if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
-        FileSystemEntityType.file) {
+    if (FileSystemEntity.typeSync(file.path, followLinks: false) != FileSystemEntityType.file) {
       return null;
     }
     final bytes = await file.readAsBytes();
@@ -183,8 +161,7 @@ final class _ArtworkCleanups {
     if (since == generation) return false;
     if (since < _oldest || (_at[(null, subfolder)] ?? 0) > since) return true;
     for (final tag in PhotosStorage.workDirectoryTags(owner)) {
-      if ((_at[(tag, null)] ?? 0) > since ||
-          (_at[(tag, subfolder)] ?? 0) > since) {
+      if ((_at[(tag, null)] ?? 0) > since || (_at[(tag, subfolder)] ?? 0) > since) {
         return true;
       }
     }

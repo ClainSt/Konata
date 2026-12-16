@@ -52,10 +52,7 @@ class HardRescueOutcome {
 /// 4. 严格动画类型、有效评分数与原片名锚定验证门禁，杜绝同人/无条目资源错绑无关动画。
 class HardWorkRescueEngine {
   /// 创建困难目录专属救援引擎。
-  const HardWorkRescueEngine({
-    required this._fetcher,
-    this._mappingIndex,
-  });
+  const HardWorkRescueEngine({required this._fetcher, this._mappingIndex});
 
   final ScrapeCandidateFetcher _fetcher;
   final BangumiTmdbIndex? _mappingIndex;
@@ -71,10 +68,7 @@ class HardWorkRescueEngine {
     caseSensitive: false,
   );
 
-  static final RegExp _tvAnimePrefixMarker = RegExp(
-    r'(?:^|\s)(?:テレビアニメ|TVアニメ|电视动画)\s*',
-    caseSensitive: false,
-  );
+  static final RegExp _tvAnimePrefixMarker = RegExp(r'(?:^|\s)(?:テレビアニメ|TVアニメ|电视动画)\s*', caseSensitive: false);
 
   static final RegExp _organizerSuffixMarker = RegExp(
     r'(?:\s*(?:系列|作品集|合集|全集|特典集?)\s*$)|'
@@ -98,24 +92,17 @@ class HardWorkRescueEngine {
   );
 
   /// 纯函数构造第二套规则用的深度净化虚拟目录（便于单元测试直接验证）。
-  static ({
-    GroupedWorkFolder folder,
-    bool changed,
-    List<String> anchorSeeds,
-  })
-  buildRescuedFolder(GroupedWorkFolder original) {
+  static ({GroupedWorkFolder folder, bool changed, List<String> anchorSeeds}) buildRescuedFolder(
+    GroupedWorkFolder original,
+  ) {
     final inv = original.inventory;
     final rawTitle = original.cleanTitle.trim();
     final hasTvAnimeTag = _tvAnimePrefixMarker.hasMatch(rawTitle);
-    final hasSpecialTag =
-        _pass2SpecialMarker.hasMatch(rawTitle) ||
-        _pass2SpecialMarker.hasMatch(original.folderName);
+    final hasSpecialTag = _pass2SpecialMarker.hasMatch(rawTitle) || _pass2SpecialMarker.hasMatch(original.folderName);
     final hasOrganizerTag = _organizerSuffixMarker.hasMatch(rawTitle);
 
     final strippedTitle = _deepStripNoise(rawTitle);
-    final effectiveFolderTitle = _isMeaningfulCore(strippedTitle)
-        ? strippedTitle
-        : rawTitle;
+    final effectiveFolderTitle = _isMeaningfulCore(strippedTitle) ? strippedTitle : rawTitle;
 
     final cleanedFiles = <String>[];
     final seenFileKeys = <String>{};
@@ -139,28 +126,20 @@ class HardWorkRescueEngine {
 
     final primaryFile = cleanedFiles.isEmpty ? null : cleanedFiles.first;
     final folderNorm = DirectoryAnalyzer.normalize(effectiveFolderTitle);
-    final fileNorm = primaryFile == null
-        ? ''
-        : DirectoryAnalyzer.normalize(primaryFile);
+    final fileNorm = primaryFile == null ? '' : DirectoryAnalyzer.normalize(primaryFile);
     final folderHasCjk = _cjkPattern.hasMatch(effectiveFolderTitle);
     final fileHasCjk = primaryFile != null && _cjkPattern.hasMatch(primaryFile);
     final sameScriptLongerFile =
-        folderHasCjk == fileHasCjk &&
-        fileNorm.length >= folderNorm.length + 2 &&
-        !folderNorm.contains(fileNorm);
+        folderHasCjk == fileHasCjk && fileNorm.length >= folderNorm.length + 2 && !folderNorm.contains(fileNorm);
     final fileIsMoreSpecific =
         primaryFile != null &&
         fileNorm.isNotEmpty &&
         fileNorm != folderNorm &&
         (hasOrganizerTag ||
-            DirectoryAnalyzer.isGenericOrIrregularFolderName(
-              original.folderName,
-            ) ||
+            DirectoryAnalyzer.isGenericOrIrregularFolderName(original.folderName) ||
             sameScriptLongerFile);
 
-    final primaryTitle = fileIsMoreSpecific
-        ? primaryFile
-        : effectiveFolderTitle;
+    final primaryTitle = fileIsMoreSpecific ? primaryFile : effectiveFolderTitle;
     final newTitleHints = <String>[];
     final seenHints = <String>{};
     void addHint(String value) {
@@ -181,10 +160,7 @@ class HardWorkRescueEngine {
       if (_isMeaningfulCore(sh)) addHint(sh);
     }
 
-    final resolvedYear =
-        (fileIsMoreSpecific && inv?.fileYear != null)
-        ? inv!.fileYear
-        : original.year;
+    final resolvedYear = (fileIsMoreSpecific && inv?.fileYear != null) ? inv!.fileYear : original.year;
     final dropFalseMovieHint =
         original.isMovieHint &&
         !(inv?.folderMovieMarker ?? false) &&
@@ -193,13 +169,10 @@ class HardWorkRescueEngine {
     final resolvedMovieHint = dropFalseMovieHint ? false : original.isMovieHint;
     final resolvedSeason =
         original.seasonHint ??
-        ((hasSpecialTag && !resolvedMovieHint && original.mainEpisodeNumbers.length <= 4)
-            ? 0
-            : null);
+        ((hasSpecialTag && !resolvedMovieHint && original.mainEpisodeNumbers.length <= 4) ? 0 : null);
 
     final changed =
-        DirectoryAnalyzer.normalize(primaryTitle) !=
-            DirectoryAnalyzer.normalize(rawTitle) ||
+        DirectoryAnalyzer.normalize(primaryTitle) != DirectoryAnalyzer.normalize(rawTitle) ||
         resolvedMovieHint != original.isMovieHint ||
         resolvedSeason != original.seasonHint ||
         resolvedYear != original.year ||
@@ -216,9 +189,7 @@ class HardWorkRescueEngine {
             tmdbType: inv.tmdbType,
             bangumiId: inv.bangumiId,
             season: resolvedSeason,
-            folderMovieMarker: dropFalseMovieHint
-                ? false
-                : inv.folderMovieMarker,
+            folderMovieMarker: dropFalseMovieHint ? false : inv.folderMovieMarker,
             fileMovieMarker: dropFalseMovieHint ? false : inv.fileMovieMarker,
             main: inv.main,
             extras: inv.extras,
@@ -243,9 +214,7 @@ class HardWorkRescueEngine {
       physicalRootFolder: original.physicalRootFolder,
       isSplitCluster: original.isSplitCluster,
       titleHints: List.unmodifiable(newTitleHints),
-      fileHints: List.unmodifiable(
-        cleanedFiles.isNotEmpty ? cleanedFiles : original.fileHints,
-      ),
+      fileHints: List.unmodifiable(cleanedFiles.isNotEmpty ? cleanedFiles : original.fileHints),
       extraSearchQueries: original.extraSearchQueries,
       parentTmdbId: original.parentTmdbId,
       parentTmdbType: original.parentTmdbType,
@@ -256,10 +225,7 @@ class HardWorkRescueEngine {
       matchDifficulty: MatchDifficulty.hard,
     );
 
-    final anchorSeeds = <String>[
-      ...newTitleHints,
-      ...cleanedFiles,
-    ];
+    final anchorSeeds = <String>[...newTitleHints, ...cleanedFiles];
     return (folder: rescuedFolder, changed: changed, anchorSeeds: anchorSeeds);
   }
 
@@ -273,8 +239,7 @@ class HardWorkRescueEngine {
     required ScrapeComputeWorker computeWorker,
     void Function(Object error)? onNetworkError,
   }) async {
-    if (pass1Decision.level == MatchLevel.autoBind ||
-        originalFolder.inventory?.shape == WorkShape.anthology) {
+    if (pass1Decision.level == MatchLevel.autoBind || originalFolder.inventory?.shape == WorkShape.anthology) {
       return HardRescueOutcome(
         adopted: false,
         rescuedToAutoBind: false,
@@ -341,10 +306,7 @@ class HardWorkRescueEngine {
 
     // 跨源映射补拉：若深度净化后的 Bangumi 候选达到可信度并指向尚未入池的 TMDB 条目，直接按 ID 补拉。
     if (netErr == null && mergedBgm.isNotEmpty && _mappingIndex != null) {
-      final bgmEval = await computeWorker.evaluateBangumiMatch(
-        rescuedFolder,
-        mergedBgm,
-      );
+      final bgmEval = await computeWorker.evaluateBangumiMatch(rescuedFolder, mergedBgm);
       final bgmBest = bgmEval.best;
       final bgmTitleScore = bgmBest == null
           ? 0.0
@@ -354,20 +316,12 @@ class HardWorkRescueEngine {
                 .fold<double>(0.0, (m, v) => v > m ? v : m);
       final trustworthyBgm =
           bgmBest != null &&
-          (bgmEval.tier == MatchTier.high ||
-              (bgmEval.tier == MatchTier.medium &&
-                  bgmTitleScore >= 34.0));
+          (bgmEval.tier == MatchTier.high || (bgmEval.tier == MatchTier.medium && bgmTitleScore >= 34.0));
       if (trustworthyBgm) {
-        final mapped = BangumiTmdbIndex.resolveTargets(
-          bgmBest.subject.id,
-          index: _mappingIndex,
-        );
+        final mapped = BangumiTmdbIndex.resolveTargets(bgmBest.subject.id, index: _mappingIndex);
         final missing = <({TmdbMediaType type, int id})>[
           for (final t in mapped.take(2))
-            if (!mergedTmdb.any(
-              (c) => c.mediaType == t.type && c.tmdbId == t.id,
-            ))
-              (type: t.type, id: t.id),
+            if (!mergedTmdb.any((c) => c.mediaType == t.type && c.tmdbId == t.id)) (type: t.type, id: t.id),
         ];
         if (missing.isNotEmpty) {
           final extra = await _fetcher.fetchDetailsByIds(
@@ -442,9 +396,7 @@ class HardWorkRescueEngine {
     required bool onlyCleanedCore,
   }) {
     if (onlyCleanedCore) return const [];
-    final seen = <String>{
-      for (final q in pass1Queries) DirectoryAnalyzer.normalize(q),
-    }..remove('');
+    final seen = <String>{for (final q in pass1Queries) DirectoryAnalyzer.normalize(q)}..remove('');
     final out = <String>[];
     void tryAdd(String raw) {
       final clean = raw.replaceAll(_wsPattern, ' ').trim();
@@ -461,21 +413,12 @@ class HardWorkRescueEngine {
     if (!allowSpeculativeSplit) {
       return out;
     }
-    for (final seed in [
-      rescuedFolder.cleanTitle,
-      ...rescuedFolder.fileHints.take(2),
-    ]) {
-      final parts = seed
-          .split(_subClausePattern)
-          .map((s) => s.trim())
-          .where((s) => s.isNotEmpty);
+    for (final seed in [rescuedFolder.cleanTitle, ...rescuedFolder.fileHints.take(2)]) {
+      final parts = seed.split(_subClausePattern).map((s) => s.trim()).where((s) => s.isNotEmpty);
       for (final part in parts) {
         tryAdd(part);
       }
-      final tokens = seed
-          .split(_wsPattern)
-          .where((t) => t.isNotEmpty)
-          .toList(growable: false);
+      final tokens = seed.split(_wsPattern).where((t) => t.isNotEmpty).toList(growable: false);
       if (tokens.length >= 3 && !_cjkPattern.hasMatch(seed)) {
         tryAdd(tokens.skip(1).join(' '));
         tryAdd(tokens.take(tokens.length - 1).join(' '));
@@ -502,8 +445,7 @@ class HardWorkRescueEngine {
     // 原标题显式标注电视动画（`テレビアニメ`/`TVアニメ`）或特别篇（`SP\d+`/`OVA`/`OAD`/`Extra`）且无剧场版标记时，
     // 禁止二轮救援将其误绑到同名剧场版条目。
     final inv = originalFolder.inventory;
-    final noMovieMarker =
-        !(inv?.folderMovieMarker ?? false) && !(inv?.fileMovieMarker ?? false);
+    final noMovieMarker = !(inv?.folderMovieMarker ?? false) && !(inv?.fileMovieMarker ?? false);
     if (detail.mediaType == TmdbMediaType.movie &&
         noMovieMarker &&
         (_tvAnimePrefixMarker.hasMatch(originalFolder.cleanTitle) ||
@@ -523,17 +465,10 @@ class HardWorkRescueEngine {
     // 若存在已验证的 Bangumi 离线映射精准指向该 TMDB 条目，亦视作安全跨源锚定。
     final bgm = rescuedDecision.bestBangumi;
     if (bgm != null && _mappingIndex != null) {
-      final mapped = BangumiTmdbIndex.resolveTargets(
-        bgm.subject.id,
-        index: _mappingIndex,
-      );
+      final mapped = BangumiTmdbIndex.resolveTargets(bgm.subject.id, index: _mappingIndex);
       final targetKey = '${detail.mediaType.name}:${detail.tmdbId}';
       if (mapped.any((t) => t.key == targetKey)) {
-        final bgmNames = [
-          bgm.subject.name,
-          bgm.subject.nameCn,
-          ...bgm.subject.aliases,
-        ];
+        final bgmNames = [bgm.subject.name, bgm.subject.nameCn, ...bgm.subject.aliases];
         if (_matchesAnyName(bgmNames, anchorSeeds)) {
           return true;
         }
@@ -542,10 +477,7 @@ class HardWorkRescueEngine {
     return false;
   }
 
-  static bool _passesAnchorGuard(
-    TmdbWorkDetail detail,
-    List<String> anchorSeeds,
-  ) {
+  static bool _passesAnchorGuard(TmdbWorkDetail detail, List<String> anchorSeeds) {
     final candNames = <String>[
       detail.title,
       if (detail.originalTitle != null) detail.originalTitle!,
@@ -559,8 +491,7 @@ class HardWorkRescueEngine {
   static bool _matchesAnyName(List<String> candNames, List<String> seeds) {
     final candNorms = [
       for (final n in candNames)
-        if (DirectoryAnalyzer.normalize(n).length >= 2)
-          DirectoryAnalyzer.normalize(n),
+        if (DirectoryAnalyzer.normalize(n).length >= 2) DirectoryAnalyzer.normalize(n),
     ];
     for (final rawSeed in seeds) {
       if (!_isMeaningfulCore(rawSeed) || _isGenericCarrierOnly(rawSeed)) {
@@ -590,10 +521,7 @@ class HardWorkRescueEngine {
         .replaceAll(_pass2StripNoise, ' ')
         .replaceAll(_wsPattern, ' ')
         .trim();
-    out = out
-        .replaceFirst(_leadingSepPattern, '')
-        .replaceFirst(_trailingSepPattern, '')
-        .trim();
+    out = out.replaceFirst(_leadingSepPattern, '').replaceFirst(_trailingSepPattern, '').trim();
     return out;
   }
 
@@ -605,6 +533,5 @@ class HardWorkRescueEngine {
     return norm.length >= 4;
   }
 
-  static bool _isGenericCarrierOnly(String raw) =>
-      _genericCarrierOnly.hasMatch(raw.trim());
+  static bool _isGenericCarrierOnly(String raw) => _genericCarrierOnly.hasMatch(raw.trim());
 }

@@ -27,9 +27,7 @@ import '../scraping/cloud_media_file_classifier.dart';
     return null;
   }
   final previous = {for (final ep in episodes) ep.id: ep};
-  final byPath = {
-    for (final file in variants) (file.sourceId, file.relativePath): file,
-  };
+  final byPath = {for (final file in variants) (file.sourceId, file.relativePath): file};
   final slots = <String, ({int seasonNumber, int episodeNumber})>{};
   final titled = <int>{};
   final offsets = <int, int>{};
@@ -45,9 +43,7 @@ import '../scraping/cloud_media_file_classifier.dart';
       continue;
     }
     final known = byPath[(file.sourceId, file.relativePath)];
-    if (known == null ||
-        known.mappingLocked ||
-        !known.hasSamePhysicalFile(file)) {
+    if (known == null || known.mappingLocked || !known.hasSamePhysicalFile(file)) {
       continue;
     }
     final ep = previous[known.episodeId];
@@ -63,35 +59,23 @@ import '../scraping/cloud_media_file_classifier.dart';
       continue;
     }
     final width = (slot.episodeEnd ?? raw) - raw;
-    if (width < 0 ||
-        width >= CloudMediaFileClassifier.maxEpisodeRangeSpan ||
-        width != ep.lastEpisodeNumber! - number) {
+    if (width < 0 || width >= CloudMediaFileClassifier.maxEpisodeRangeSpan || width != ep.lastEpisodeNumber! - number) {
       continue;
     }
     // 编号偏移不一致时重新读取季表，防止将手动选择或穿插的特别篇扩展到整季。
     final offset = offsets.putIfAbsent(ep.seasonNumber, () => raw - number);
     if (offset != raw - number) return null;
     final complete =
-        (ep.title?.trim().isNotEmpty ?? false) &&
-        !EpisodeTitleFormatter.isGenericEpisodePlaceholder(ep.title!);
+        (ep.title?.trim().isNotEmpty ?? false) && !EpisodeTitleFormatter.isGenericEpisodePlaceholder(ep.title!);
     for (var delta = 0; delta <= width; delta++) {
       final key = '$season:${raw + delta}';
-      final expected = (
-        seasonNumber: ep.seasonNumber,
-        episodeNumber: number + delta,
-      );
+      final expected = (seasonNumber: ep.seasonNumber, episodeNumber: number + delta);
       if (slots.putIfAbsent(key, () => expected) != expected) return null;
       if (complete) titled.add(raw + delta);
     }
   }
   if (slots.isEmpty) return null;
-  return (
-    plan: EpisodeRemapPlan(
-      remappedSlots: slots,
-      referencedSeasons: {season, ...offsets.keys},
-    ),
-    titled: titled,
-  );
+  return (plan: EpisodeRemapPlan(remappedSlots: slots, referencedSeasons: {season, ...offsets.keys}), titled: titled);
 }
 
 /// 只有从第一季到目标季都能确认集数时，才以新算出的累计偏移量覆盖已经对齐的文件。
@@ -117,14 +101,9 @@ EpisodeRemapPlan? reconcileSeasonMapping(
   if (keep.isEmpty) return fresh;
   return EpisodeRemapPlan(
     remappedSlots: {...fresh.remappedSlots, ...keep},
-    referencedSeasons: {
-      ...fresh.referencedSeasons,
-      ...retained.referencedSeasons,
-    },
-    specialSlots: {...fresh.specialSlots}
-      ..removeWhere((key, _) => keep.containsKey(key)),
-    metadataOverrides: {...fresh.metadataOverrides}
-      ..removeWhere((key, _) => keep.containsKey(key)),
+    referencedSeasons: {...fresh.referencedSeasons, ...retained.referencedSeasons},
+    specialSlots: {...fresh.specialSlots}..removeWhere((key, _) => keep.containsKey(key)),
+    metadataOverrides: {...fresh.metadataOverrides}..removeWhere((key, _) => keep.containsKey(key)),
     hasInterspersedSpecialCandidate: fresh.hasInterspersedSpecialCandidate,
   );
 }

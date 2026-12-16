@@ -47,8 +47,7 @@ class KonataGlassPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveRefraction =
-        navigationRefraction ?? KonataNavigationRefractionScope.isOptedIn(context);
+    final effectiveRefraction = navigationRefraction ?? KonataNavigationRefractionScope.isOptedIn(context);
     final decoration = KonataOverlayStyle.panel(
       context.palette,
       corners: corners,

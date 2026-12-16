@@ -8,8 +8,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'guangya_protocol.dart';
 
 /// 协议与文件访问解耦；上游更换不改变媒体源接口。
-final class GuangYaGateway
-    implements CloudDriveGateway, PlaybackConnectionWarmupGateway {
+final class GuangYaGateway implements CloudDriveGateway, PlaybackConnectionWarmupGateway {
   GuangYaGateway({
     required this.protocol,
     required this.rootId,
@@ -32,13 +31,11 @@ final class GuangYaGateway
   bool _closed = false;
   final Duration _directoryCacheTtl;
   final Stopwatch _directoryClock = Stopwatch()..start();
-  final _directories =
-      <String, ({List<GuangYaFile> files, int expiresAtMs, bool listed})>{};
+  final _directories = <String, ({List<GuangYaFile> files, int expiresAtMs, bool listed})>{};
   final _pending = <String, Future<List<GuangYaFile>>>{};
   final _links = <String, _FileUpstream>{};
   // 单网关遍历期间保留已列出的直接子目录标识；不用于文件播放或跨会话缓存。
-  final _listedChildren =
-      <String, ({Map<String, String> ids, int expiresAtMs})>{};
+  final _listedChildren = <String, ({Map<String, String> ids, int expiresAtMs})>{};
   final Duration _listingHintTtl;
   static const _listingHintParents = 256;
   static const _listingHintChildren = 4096;
@@ -48,10 +45,7 @@ final class GuangYaGateway
     final file = await _resolve(relativePath);
     final size = file.size;
     if (file.directory || size == null || size <= 0) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.path,
-        '云盘文件长度未知',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.path, '云盘文件长度未知');
     }
     return _upstream(file.id, size);
   }
@@ -83,22 +77,14 @@ final class GuangYaGateway
 
   void _check() {
     if (_closed) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.network,
-        '云盘网关已关闭',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.network, '云盘网关已关闭');
     }
   }
 
   List<String> _parts(String path) {
     final parts = path.isEmpty ? <String>[] : path.split('/');
-    if (parts.any(
-      (p) => p.isEmpty || p == '.' || p == '..' || p.contains('\\'),
-    )) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.path,
-        '云盘相对路径不合法',
-      );
+    if (parts.any((p) => p.isEmpty || p == '.' || p == '..' || p.contains('\\'))) {
+      throw const SourceAccessException(SourceAccessProblemKind.path, '云盘相对路径不合法');
     }
     return parts;
   }
@@ -129,9 +115,7 @@ final class GuangYaGateway
       _directories[id] = (
         files: List<GuangYaFile>.unmodifiable(files),
         listed: listing || existing?.listed == true,
-        expiresAtMs:
-            _directoryClock.elapsedMilliseconds +
-            _directoryCacheTtl.inMilliseconds,
+        expiresAtMs: _directoryClock.elapsedMilliseconds + _directoryCacheTtl.inMilliseconds,
       );
       if (_directories.length > 64) {
         _directories.remove(_directories.keys.first);
@@ -147,19 +131,11 @@ final class GuangYaGateway
     GuangYaFile entry = (id: rootId, name: '', directory: true, size: 0);
     for (final name in parts) {
       if (!entry.directory) {
-        throw const SourceAccessException(
-          SourceAccessProblemKind.path,
-          '云盘上级不是目录',
-        );
+        throw const SourceAccessException(SourceAccessProblemKind.path, '云盘上级不是目录');
       }
-      final matches = (await _children(
-        entry.id,
-      )).where((e) => e.name == name).toList();
+      final matches = (await _children(entry.id)).where((e) => e.name == name).toList();
       if (matches.length != 1) {
-        throw const SourceAccessException(
-          SourceAccessProblemKind.path,
-          '云盘路径不存在或存在重名项',
-        );
+        throw const SourceAccessException(SourceAccessProblemKind.path, '云盘路径不存在或存在重名项');
       }
       entry = matches.single;
     }
@@ -182,9 +158,7 @@ final class GuangYaGateway
 
   void _rememberChildren(String path, List<GuangYaFile> files) {
     // 重新列举父目录后使旧子树提示失效，防止移动或重命名沿用旧路径。
-    _listedChildren.removeWhere(
-      (key, _) => key == path || path.isEmpty || key.startsWith('$path/'),
-    );
+    _listedChildren.removeWhere((key, _) => key == path || path.isEmpty || key.startsWith('$path/'));
     if (_listingHintTtl == Duration.zero) return;
     final ids = <String, String>{};
     final seen = <String>{};
@@ -199,8 +173,7 @@ final class GuangYaGateway
     if (ids.isEmpty) return;
     _listedChildren[path] = (
       ids: ids,
-      expiresAtMs:
-          _directoryClock.elapsedMilliseconds + _listingHintTtl.inMilliseconds,
+      expiresAtMs: _directoryClock.elapsedMilliseconds + _listingHintTtl.inMilliseconds,
     );
     if (_listedChildren.length > _listingHintParents) {
       _listedChildren.remove(_listedChildren.keys.first);
@@ -214,10 +187,7 @@ final class GuangYaGateway
     if (id == null) {
       final folder = await _resolve(relativePath);
       if (!folder.directory) {
-        throw const SourceAccessException(
-          SourceAccessProblemKind.path,
-          '云盘目标不是目录',
-        );
+        throw const SourceAccessException(SourceAccessProblemKind.path, '云盘目标不是目录');
       }
       id = folder.id;
     }
@@ -227,9 +197,7 @@ final class GuangYaGateway
       for (final file in files)
         RemoteEntry(
           name: file.name,
-          relativePath: relativePath.isEmpty
-              ? file.name
-              : '$relativePath/${file.name}',
+          relativePath: relativePath.isEmpty ? file.name : '$relativePath/${file.name}',
           isDirectory: file.directory,
           size: file.size ?? 0,
           remoteFileId: file.id,
@@ -244,9 +212,8 @@ final class GuangYaGateway
   }
 
   @override
-  Future<({int? length, String? validator})> probeFileMetadata(
-    String relativePath,
-  ) async => (length: await probeFileLength(relativePath), validator: null);
+  Future<({int? length, String? validator})> probeFileMetadata(String relativePath) async =>
+      (length: await probeFileLength(relativePath), validator: null);
 
   @override
   Future<ValidatedByteRangeStream> openValidatedByteRange(
@@ -257,15 +224,8 @@ final class GuangYaGateway
   }) async {
     final file = await _resolve(relativePath);
     final size = file.size;
-    if (file.directory ||
-        size == null ||
-        size <= 0 ||
-        start < 0 ||
-        start >= size) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.path,
-        '云盘文件长度或读取范围无效',
-      );
+    if (file.directory || size == null || size <= 0 || start < 0 || start >= size) {
+      throw const SourceAccessException(SourceAccessProblemKind.path, '云盘文件长度或读取范围无效');
     }
     final end = endInclusive ?? size - 1;
     if (end < start || end >= size) {
@@ -275,32 +235,21 @@ final class GuangYaGateway
     var link = await upstream.current();
     for (var attempt = 0; attempt < 2; attempt++) {
       _check();
-      if (link.uri.scheme != 'https' ||
-          link.uri.userInfo.isNotEmpty ||
-          link.uri.host.isEmpty ||
-          link.uri.hasFragment) {
-        throw const SourceAccessException(
-          SourceAccessProblemKind.permission,
-          '不安全的云盘直链',
-        );
+      if (link.uri.scheme != 'https' || link.uri.userInfo.isNotEmpty || link.uri.host.isEmpty || link.uri.hasFragment) {
+        throw const SourceAccessException(SourceAccessProblemKind.permission, '不安全的云盘直链');
       }
       final http = _http ??= _createHttpClient()
         ..autoUncompress = false
         ..connectionTimeout = const Duration(seconds: 15);
       for (final header in link.headers.entries) {
         if (!{'user-agent', 'referer'}.contains(header.key.toLowerCase())) {
-          throw const SourceAccessException(
-            SourceAccessProblemKind.permission,
-            '云盘直链请求头未获许可',
-          );
+          throw const SourceAccessException(SourceAccessProblemKind.permission, '云盘直链请求头未获许可');
         }
       }
       HttpClientResponse response;
       HttpClientRequest? pendingRequest;
       try {
-        final request = await http
-            .getUrl(link.uri)
-            .timeout(const Duration(seconds: 15));
+        final request = await http.getUrl(link.uri).timeout(const Duration(seconds: 15));
         pendingRequest = request;
         _check();
         request.followRedirects = false;
@@ -315,10 +264,7 @@ final class GuangYaGateway
         rethrow;
       } catch (_) {
         pendingRequest?.abort();
-        throw const SourceAccessException(
-          SourceAccessProblemKind.network,
-          '云盘直链请求失败',
-        );
+        throw const SourceAccessException(SourceAccessProblemKind.network, '云盘直链请求失败');
       }
       if (_closed) {
         await response.listen(null).cancel();
@@ -330,32 +276,20 @@ final class GuangYaGateway
           link = await upstream.renewIfCurrent(link);
           continue;
         }
-        throw TerminalSourceAuthException(
-          '云盘直链续期后仍被拒绝',
-          statusCode: response.statusCode,
-        );
+        throw TerminalSourceAuthException('云盘直链续期后仍被拒绝', statusCode: response.statusCode);
       }
       final range = response.headers.value(HttpHeaders.contentRangeHeader);
       final rawTag = response.headers.value(HttpHeaders.etagHeader);
-      final strong =
-          rawTag != null && rawTag.startsWith('"') && rawTag.endsWith('"')
-          ? rawTag
-          : null;
-      final encoding = response.headers.value(
-        HttpHeaders.contentEncodingHeader,
-      );
+      final strong = rawTag != null && rawTag.startsWith('"') && rawTag.endsWith('"') ? rawTag : null;
+      final encoding = response.headers.value(HttpHeaders.contentEncodingHeader);
       if (response.statusCode != 206) {
         await response.listen(null).cancel();
-        throw UpstreamRangeMismatchException(
-          '云盘字节范围请求未返回 206（HTTP ${response.statusCode}）',
-        );
+        throw UpstreamRangeMismatchException('云盘字节范围请求未返回 206（HTTP ${response.statusCode}）');
       }
       if (range != 'bytes $start-$end/$size' ||
           (encoding != null && encoding != 'identity') ||
-          (expectedStrongValidator != null &&
-              expectedStrongValidator != strong) ||
-          (upstream.strongValidator != null &&
-              upstream.strongValidator != strong)) {
+          (expectedStrongValidator != null && expectedStrongValidator != strong) ||
+          (upstream.strongValidator != null && upstream.strongValidator != strong)) {
         await response.listen(null).cancel();
         throw const UpstreamRangeMismatchException('云盘范围、长度或文件版本不一致');
       }
@@ -368,10 +302,7 @@ final class GuangYaGateway
         strongValidator: strong,
       );
     }
-    throw const SourceAccessException(
-      SourceAccessProblemKind.authentication,
-      '云盘直链续期失败',
-    );
+    throw const SourceAccessException(SourceAccessProblemKind.authentication, '云盘直链续期失败');
   }
 
   /// 不缓存完整媒体；消费方取消时由异步迭代取消底层订阅。
@@ -388,44 +319,24 @@ final class GuangYaGateway
     } on UpstreamRangeMismatchException {
       rethrow;
     } catch (_) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.network,
-        '云盘字节流中断',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.network, '云盘字节流中断');
     }
     if (sent != expected) {
-      throw const SourceAccessException(
-        SourceAccessProblemKind.network,
-        '云盘字节流提前结束',
-      );
+      throw const SourceAccessException(SourceAccessProblemKind.network, '云盘字节流提前结束');
     }
   }
 
   @override
-  Future<Stream<List<int>>> openByteRange(
-    String relativePath, {
-    required int start,
-    int? endInclusive,
-  }) async => (await openValidatedByteRange(
-    relativePath,
-    start: start,
-    endInclusive: endInclusive,
-  )).stream;
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async =>
+      (await openValidatedByteRange(relativePath, start: start, endInclusive: endInclusive)).stream;
 
   @override
-  Future<String?> readTextFile(
-    String relativePath, {
-    int maxBytes = 256 * 1024,
-  }) async {
+  Future<String?> readTextFile(String relativePath, {int maxBytes = 256 * 1024}) async {
     final length = await probeFileLength(relativePath);
     if (length == null || length > maxBytes || length < 0) return null;
     if (length == 0) return '';
     final bytes = BytesBuilder(copy: false);
-    await for (final chunk in await openByteRange(
-      relativePath,
-      start: 0,
-      endInclusive: length - 1,
-    )) {
+    await for (final chunk in await openByteRange(relativePath, start: 0, endInclusive: length - 1)) {
       bytes.add(chunk);
     }
     return utf8.decode(bytes.takeBytes(), allowMalformed: true);

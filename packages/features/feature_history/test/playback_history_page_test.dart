@@ -211,6 +211,8 @@ void main() {
     expect(find.text('加载更早的记录'), findsNothing);
   });
 
+  // 播放记录按本地自然日分组，从固定的当地正午回推，确保同一作品只生成一张卡片。
+  final noonMs = DateTime(2025, 1, 15, 12).millisecondsSinceEpoch;
   for (final (label, size, scale, platform, target, compact) in [
     ('手机竖屏', const Size(375.4, 834.5), 1.0, KonataPlatform.androidPhone, TargetPlatform.android, true),
     ('手机大字体压力', const Size(375.4, 834.5), 2.0, KonataPlatform.androidPhone, TargetPlatform.android, true),
@@ -234,7 +236,6 @@ void main() {
       const title = '测试作品超长名称完整阅读与播放记录响应式文字层级验证第一季特别篇剧场版收藏纪念合集';
       const workId = WorkId.trusted('history-responsive-work');
       db.library.works.upsert(const WorkRecord(id: workId, title: title));
-      final now = DateTime.now().millisecondsSinceEpoch;
       for (var i = 1; i <= 2; i++) {
         db.userState.playbackRecords.upsert(
           PlaybackRecordEntity(
@@ -244,7 +245,7 @@ void main() {
             variantId: VariantId.trusted('variant-$i'),
             episodeNumber: i,
             episodeTitle: '第$i话完整的长标题测试',
-            playedAtMs: now - i * 60000,
+            playedAtMs: noonMs - i * 60000,
             positionSeconds: 180,
             durationSeconds: 1440,
           ),
@@ -306,7 +307,6 @@ void main() {
     const title = '加速世界';
     const workId = WorkId.trusted('history-responsive-work');
     db.library.works.upsert(const WorkRecord(id: workId, title: title));
-    final now = DateTime.now().millisecondsSinceEpoch;
     for (var i = 1; i <= 12; i++) {
       db.userState.playbackRecords.upsert(
         PlaybackRecordEntity(
@@ -316,7 +316,7 @@ void main() {
           variantId: VariantId.trusted('variant-$i'),
           episodeNumber: i,
           episodeTitle: '第$i话完整的长标题测试',
-          playedAtMs: now - i * 60000,
+          playedAtMs: noonMs - i * 60000,
           positionSeconds: 180,
           durationSeconds: 1440,
         ),
@@ -332,7 +332,7 @@ void main() {
           episodeId: EpisodeId.trusted('other-ep-$i'),
           variantId: VariantId.trusted('other-var-$i'),
           episodeNumber: 1,
-          playedAtMs: now - (60 + i) * 60000,
+          playedAtMs: noonMs - (60 + i) * 60000,
           positionSeconds: 10,
           durationSeconds: 1440,
         ),

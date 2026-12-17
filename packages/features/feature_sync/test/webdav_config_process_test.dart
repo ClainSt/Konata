@@ -26,22 +26,34 @@ String _dartExecutable() {
 void main() {
   const limit = Duration(seconds: 60);
   late Directory root;
-  late String dart;
+  late Directory suite;
+  late String worker;
 
-  setUp(() async {
-    dart = _dartExecutable();
+  setUpAll(() async {
     final parent = Directory('.dart_tool/konata-webdav-process-proof').absolute;
     await parent.create(recursive: true);
-    root = await parent.createTemp('case-');
+    suite = await parent.createTemp('suite-');
+    // 只编译一次并带上 SQLite 原生库。每次握手仍启动独立进程，避免冷启动编译占用锁竞争的时限。
+    final build = await Process.run(_dartExecutable(), [
+      'build',
+      'cli',
+      '--target=test/webdav_config_process_worker.dart',
+      '--output=${suite.path}',
+    ]);
+    expect(build.exitCode, 0, reason: '${build.stdout}\n${build.stderr}');
+    final suffix = Platform.isWindows ? '.exe' : '';
+    worker = '${suite.path}/bundle/bin/webdav_config_process_worker$suffix';
+    expect(File(worker).existsSync(), isTrue);
+  });
+
+  tearDownAll(() => suite.delete(recursive: true));
+
+  setUp(() async {
+    root = await suite.createTemp('case-');
     addTearDown(() => root.delete(recursive: true));
   });
 
-  Future<Process> start(String mode) => Process.start(dart, [
-    'run',
-    'test/webdav_config_process_worker.dart',
-    root.path,
-    mode,
-  ], workingDirectory: Directory.current.path);
+  Future<Process> start(String mode) => Process.start(worker, [root.path, mode]);
 
   Future<({int code, String output, String errors})> run(String mode) async {
     final child = await start(mode);

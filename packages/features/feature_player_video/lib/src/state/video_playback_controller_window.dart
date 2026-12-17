@@ -50,11 +50,10 @@ extension VideoPlaybackControllerWindowAndPersistence on VideoPlaybackController
 
   Future<void> _persistProgressSnapshot({required double positionSeconds, _WatchCompletion? closingCompletion}) async {
     final work = _state.currentWork;
-    if (work == null || !_state.hasPlayableMedia) return;
+    if (_externalClock || work == null || !_state.hasPlayableMedia) return;
 
     final episode = _state.currentEpisode;
     final variant = _state.currentVariant;
-    final source = _state.currentBundle?.sourcesById[variant.sourceId];
 
     final posInt = positionSeconds.round();
     final computedCompleted = _hasCompletedCurrentEpisode;
@@ -72,34 +71,16 @@ extension VideoPlaybackControllerWindowAndPersistence on VideoPlaybackController
     final now = (env.nowMs ?? () => DateTime.now().millisecondsSinceEpoch)();
     final bundle = _state.currentBundle;
     if (bundle == null || !_validTarget(bundle, episode, variant)) return;
-    final dao = env.databases.userState.playbackRecords;
-    final existing = dao.findLatestByEpisode(episode.id, workId: work.id);
-    final entity = PlaybackRecordEntity(
-      id:
-          existing?.id ??
-          dao.availableRecordId('${work.id.value}::${episode.id.value}', workId: work.id, episodeId: episode.id),
-      canonicalKey: existing?.canonicalKey ?? episode.canonicalKey,
-      workId: work.id,
-      episodeId: episode.id,
-      variantId: variant.id,
-      seasonNumber: episode.seasonNumber,
-      episodeNumber: episode.episodeNumber,
-      episodeTitle: EpisodeTitleFormatter.formatCardTitle(
-        episode: episode.toSummaryView(),
-        workTitle: work.title,
-        workMediaType: work.tmdbMediaType,
-        mainEpisodeCount: _state.currentBundle?.mainEpisodes.length,
-      ),
-      sourceKind: source?.kind ?? MediaSourceKind.local,
-      playedAtMs: now,
-      positionSeconds: posInt < 0 ? 0 : posInt,
-      durationSeconds: durInt < 0 ? 0 : durInt,
-      isCompleted: computedCompleted,
-      updatedAtMs: now,
+    final entity = _saveVideoProgress(
+      binding: _videoBinding!,
+      database: env.databases.userState,
+      mainEpisodeCount: bundle.mainEpisodes.length,
       sourceDeviceId: env.sourceDeviceId,
+      now: now,
+      posInt: posInt,
+      durInt: durInt,
+      completed: computedCompleted,
     );
-
-    env.databases.userState.playbackRecords.upsert(entity);
     _lastSavedPosSeconds = posInt.toDouble();
 
     if (computedCompleted && _emittedCompletedEpisodes.add(episode.id.value)) {
@@ -123,6 +104,10 @@ extension VideoPlaybackControllerWindowAndPersistence on VideoPlaybackController
     final isCurrent = episodeId == _state.currentEpisode.id;
     final targetEp = isCurrent ? _state.currentEpisode : bundle.episodes.where((ep) => ep.id == episodeId).firstOrNull;
     if (targetEp == null) return;
+    if (_ExternalVideoRelay.isActive(env, targetEp)) {
+      showTransientNotice(_externalPlaybackMessage);
+      return;
+    }
     final dao = env.databases.userState.playbackRecords;
     final existing = dao.findLatestByEpisode(episodeId, workId: work.id);
     final now = (env.nowMs ?? () => DateTime.now().millisecondsSinceEpoch)();
@@ -563,56 +548,6 @@ extension VideoPlaybackControllerWindowAndPersistence on VideoPlaybackController
     await _session?.rebindCurrentAndroidSurface();
   }
 
-  /// 通过外部桌面播放器网关接力播放当前视频分集并回写观看进度。
-  Future<LaunchPlaybackResult> launchExternalVideoPlayer({String? targetId, String? preferredKindKey}) async {
-    final relay = env.desktopRelayGateway;
-    final work = _state.currentWork;
-    if (_disposed || _closing || relay == null || work == null || !_state.hasPlayableMedia) {
-      return const LaunchPlaybackResult(launched: false, message: '当前平台未配置桌面外部播放器接力服务');
-    }
-    final epoch = ++_relayEpoch;
-    bool stillCurrent() => !_disposed && !_closing && epoch == _relayEpoch;
-    final posSec = _positionForPersistence().round();
-    await setPlaying(false);
-    if (!stillCurrent()) {
-      return const LaunchPlaybackResult(launched: false, message: '播放目标已变更');
-    }
-    final variant = _state.currentVariant;
-    final episode = _state.currentEpisode;
-    final bundle = _state.currentBundle;
-    if (bundle == null || !_validTarget(bundle, episode, variant)) {
-      return const LaunchPlaybackResult(launched: false, message: '播放目标已变更，请刷新后重试');
-    }
-    final source = bundle.sourcesById[variant.sourceId];
-    final progress = VideoRelayProgress((positionSeconds, durationSeconds, {required isFinal}) async {
-      if (!stillCurrent() || !_validTarget(bundle, episode, variant)) return;
-      // 接力期间原生播放器停在交接点，不能用旧时间覆盖外部播放器回报。
-      _hiddenSampleSeconds = null;
-      _relayPosition = positionSeconds.toDouble();
-      handleDurationUpdate(durationSeconds.toDouble());
-      positionNotifier.value = Duration(seconds: positionSeconds);
-      if (isFinal) {
-        await persistProgressNow(positionSeconds: _relayPosition);
-      }
-    });
-    final result = await relay.launchVideo(
-      work: work,
-      episode: episode.toSummaryView(),
-      variant: variant,
-      source: source?.toReadView(),
-      targetId: targetId,
-      preferredKindKey: preferredKindKey,
-      startSeconds: posSec,
-      mainEpisodeCount: bundle.mainEpisodes.length,
-      onProgressUpdate: progress.receive,
-    );
-    await progress.confirm(result.launched && stillCurrent());
-    if (stillCurrent()) {
-      showTransientNotice(result.message, isError: !result.launched);
-    }
-    return result;
-  }
-
   /// 安全停止全部定时器、释放渲染表面与原生播放器会话（退出页面时调用）。
   Future<void> closeSession() {
     final pending = _windowCloseRequest;
@@ -648,6 +583,7 @@ extension VideoPlaybackControllerWindowAndPersistence on VideoPlaybackController
     final closingPosition = _positionForPersistence();
     final closingCompletion = _verifiedWatchCompletion();
     _closing = true;
+    _detachRelay();
     ++_initEpoch;
     env.cloudSubsetCoordinator?.cancelAllCloudSubsetTasks();
     _cancelAllTimers();

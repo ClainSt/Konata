@@ -211,7 +211,7 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
                       color: Colors.black.withValues(alpha: (1.0 - state.windowBrightness.clamp(0.15, 1.0)) * 0.65),
                     ),
                   ),
-                if (!compactSystemSurface)
+                if (!compactSystemSurface && !state.isExternalRelayActive)
                   Positioned.fill(
                     child: VideoTouchGestureLayer(
                       isPlaying: state.isPlaying,
@@ -255,7 +255,7 @@ class _EmbeddedVideoPageState extends ConsumerState<EmbeddedVideoPage> {
                           () => unawaited(controller.enterMiniPlayer(desktopAlwaysOnTop: false)),
                     ),
                   ),
-                if (!compactSystemSurface && state.errorMessage != null && state.errorMessage!.isNotEmpty)
+                if (!compactSystemSurface && !state.isExternalRelayActive && state.errorMessage?.isNotEmpty == true)
                   Center(
                     child: _FatalStageCard(
                       message: state.errorMessage!,

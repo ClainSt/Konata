@@ -56,7 +56,19 @@ Future<IsolatedPlaybackSnapshot?> queryPotPlayerInBackgroundIsolate(int processI
   return Isolate.run(() => Future<IsolatedPlaybackSnapshot?>.value(_queryPotPlayerOnce(processId)));
 }
 
-/// 在后台 Isolate 检查系统中是否仍有存活的 PotPlayer 主窗口（用于单实例转发模式存活接管）。
+/// 只在启动进程已正常快速退出后查询单实例接收方，多个候选窗口时不猜测。
+Future<int?> singlePotPlayerProcessInBackground() {
+  return Isolate.run(() {
+    final bindings = Win32FfiBindings.instance;
+    if (bindings == null) return null;
+    final window = bindings.findPotPlayerWindows(targetPid: 0).singleOrNull;
+    if (window == null || bindings.isWindow(window) == 0) return null;
+    final pid = bindings.getWindowProcessId(window);
+    return pid > 0 ? pid : null;
+  });
+}
+
+/// 在后台检查系统中是否仍有存活的 PotPlayer 主窗口。
 Future<bool> hasAnyPotPlayerWindowInBackgroundIsolate() {
   return Isolate.run(() {
     final bindings = Win32FfiBindings.instance;
@@ -88,11 +100,12 @@ Future<PlayerTrackingIsolateHandle> startPotPlayerPollingIsolate({
   required Duration pollInterval,
   required void Function(IsolatedPlaybackSnapshot snapshot) onSnapshot,
   int startSeconds = 0,
+  bool existingWindow = false,
   void Function()? onWindowClosed,
 }) async {
   return _spawnTrackingIsolate(
     entryPoint: _potPlayerIsolateMain,
-    bootPayload: <Object>[processId, pollInterval.inMilliseconds, startSeconds],
+    bootPayload: <Object>[processId, pollInterval.inMilliseconds, startSeconds, existingWindow],
     onSnapshot: onSnapshot,
     onWindowClosed: onWindowClosed,
   );
@@ -185,7 +198,8 @@ Future<void> _potPlayerIsolateMain(List<Object> args) async {
 
   var stopped = false;
   var enforcedInitialSeek = startSeconds <= 5;
-  var hadWindowOnce = false;
+  // 已确认的转发窗口若在轮询开始前关闭，也须结束接力。
+  var hadWindowOnce = args[4] as bool;
   var missingWindowStreak = 0;
 
   final sub = controlPort.listen((msg) {

@@ -45,7 +45,12 @@ final class VideoRelayProgress {
 /// 外部程序拉起请求执行结果。
 class LaunchPlaybackResult {
   /// 创建拉起结果。
-  const LaunchPlaybackResult({required this.launched, required this.message, this.requiresBeefwebPrompt = false});
+  const LaunchPlaybackResult({
+    required this.launched,
+    required this.message,
+    this.requiresBeefwebPrompt = false,
+    this.videoTrackingDone,
+  });
 
   /// 是否已实际拉起目标进程或成功移交播放会话。
   final bool launched;
@@ -55,6 +60,9 @@ class LaunchPlaybackResult {
 
   /// 是否因 `foobar2000` 未安装 `foo_beefweb` 组件而需向用户展示组件下载引导弹窗。
   final bool requiresBeefwebPrompt;
+
+  /// 视频进程或单实例接力窗口结束，包含没有有效进度和末次进度与上次相同的情况。
+  final Future<void>? videoTrackingDone;
 }
 
 /// 跨平台桌面接力服务抽象接口（Android 端不注入任何实现，保持零桌面依赖树摇）。

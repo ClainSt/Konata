@@ -4,6 +4,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 
 import 'mpv_ipc_tracker.dart';
 import 'player_tracking_isolates.dart';
+import 'potplayer_session.dart';
 
 /// PotPlayer Win32 窗口控制消息探针抽象（可注入测试桩）。
 abstract interface class PotPlayerWindowProbe {
@@ -59,32 +60,47 @@ class PotPlayerWin32Tracker {
     );
 
     if (probe is Win32PotPlayerWindowProbe) {
-      final startedAt = DateTime.now();
-      final windowClosedCompleter = Completer<void>();
+      final lifetime = Stopwatch()..start();
+      var owner = PotPlayerSession(processId);
+      var sampled = false;
+      final closed = Completer<void>();
       PlayerTrackingIsolateHandle? handle;
-      try {
-        handle = await startPotPlayerPollingIsolate(
-          processId: processId,
+      Future<PlayerTrackingIsolateHandle> start(PotPlayerSession current, {bool forwarded = false}) {
+        return startPotPlayerPollingIsolate(
+          processId: current.pid,
           pollInterval: pollInterval,
-          startSeconds: startSeconds,
+          // 转发时命令行已携带进度，不向可能正切换文件的旧窗口强行发送定位消息。
+          startSeconds: forwarded ? 0 : startSeconds,
+          existingWindow: forwarded,
           onSnapshot: (snap) {
+            if (!current.active) return;
+            sampled = true;
             unawaited(stabilizer.accept(snap.positionSeconds, snap.durationSeconds));
           },
           onWindowClosed: () {
-            if (!windowClosedCompleter.isCompleted) {
-              windowClosedCompleter.complete();
-            }
+            if (forwarded && !closed.isCompleted) closed.complete();
           },
         );
-        await exitCodeFuture;
-        // 若启动子进程在 4 秒内迅速退出，说明 PotPlayer 处于单实例转发模式，继续追踪已存在的真实窗口直至其关闭
-        if (DateTime.now().difference(startedAt) < const Duration(seconds: 4) && !windowClosedCompleter.isCompleted) {
-          final alive = await hasAnyPotPlayerWindowInBackgroundIsolate();
-          if (alive && !windowClosedCompleter.isCompleted) {
-            await windowClosedCompleter.future;
+      }
+
+      try {
+        handle = await start(owner);
+        final exit = await Future.any<int?>([exitCodeFuture, owner.replaced.then<int?>((_) => null)]);
+        lifetime.stop();
+        await handle.stop();
+        if (exit != null &&
+            owner.active &&
+            PotPlayerSession.mayHaveForwarded(exitCode: exit, lifetime: lifetime.elapsed, sampled: sampled)) {
+          final recipient = await singlePotPlayerProcessInBackground();
+          if (recipient != null && recipient != processId && owner.active) {
+            owner.release();
+            owner = PotPlayerSession(recipient);
+            handle = await start(owner, forwarded: true);
+            await Future.any([closed.future, owner.replaced]);
           }
         }
       } finally {
+        owner.release();
         await handle?.stop();
       }
       return stabilizer.flushFinal();

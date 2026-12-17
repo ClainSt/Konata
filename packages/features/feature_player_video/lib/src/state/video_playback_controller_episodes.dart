@@ -42,6 +42,10 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
   Future<void> switchEpisode(EpisodeRecord episode, {MediaVariantRecord? preferredVariant}) async {
     final bundle = _state.currentBundle;
     if (_disposed || _closing || bundle == null) return;
+    if (_ExternalVideoRelay.isActive(env, episode)) {
+      showTransientNotice(_externalPlaybackMessage);
+      return;
+    }
 
     await persistProgressNow(positionSeconds: _positionForPersistence());
     if (_disposed || _closing) return;
@@ -96,6 +100,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
             ? VideoBundleLoader.refreshHistory(bundle, env.databases.userState.playbackRecords)
             : bundle,
         currentEpisode: episode,
+        isExternalRelayActive: false,
         currentVariant: variant,
         clearError: true,
         isBuffering: env.libMpvClientFactory != null,
@@ -134,7 +139,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
   /// 原地切换同一分集下的不同压制组或清晰度物理版本，尽量接续当前进度。
   Future<void> switchVariant(MediaVariantRecord variant) async {
     final bundle = _state.currentBundle;
-    if (_disposed || _closing || bundle == null) return;
+    if (_disposed || _closing || _state.isExternalRelayActive || bundle == null) return;
     if (variant.id == _state.currentVariant.id ||
         !bundle.variantsForEpisode(_state.currentEpisode.id).any((v) => v.id == variant.id)) {
       return;
@@ -208,7 +213,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
   /// 执行当前激活的跳过片头或片尾章节动作。
   Future<void> triggerActiveSkipWindow() async {
     final window = _state.activeSkipWindow;
-    if (window == null) return;
+    if (window == null || _state.isExternalRelayActive) return;
     switch (window.kind) {
       case SkipActionKind.skipOp:
         _autoSkippedOpeningForEpisode = true;
@@ -279,30 +284,40 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
 
   /// 显式设定播放进行状态。
   Future<void> setPlaying(bool playing) async {
-    if (_disposed || _closing) return;
+    if (_disposed || _closing || _state.isExternalRelayActive) return;
     if (_state.errorMessage != null) {
       if (playing) await retryPlayback();
       return;
     }
-    if (playing) {
-      final relayPosition = _relayPosition;
-      if (relayPosition != null && _session?.seekAbsolute(relayPosition) == false) return;
-      _invalidateRelay();
-    }
+    if (playing && !_resumeAfterRelay()) return;
     _session?.setPlaying(playing);
     _handlePlayingChanged(playing);
   }
 
+  bool _resumeAfterRelay() {
+    final position = _relayPosition;
+    if (position == null) return true;
+    if (_session?.seekAbsolute(position) == false) return false;
+    _watchedTracker?.notifySeek();
+    _pendingRelaySeek = position;
+    _relayPosition = null;
+    return true;
+  }
+
   /// 跳转至指定绝对时间点（秒）。
   Future<bool> seekToSeconds(double targetSeconds) async {
-    if (_disposed || _closing || !targetSeconds.isFinite || _session?.canSeek == false) {
+    if (_disposed ||
+        _closing ||
+        _state.isExternalRelayActive ||
+        !targetSeconds.isFinite ||
+        _session?.canSeek == false) {
       return false;
     }
     final dur = _state.durationSeconds;
     final clamped = dur > 0 ? targetSeconds.clamp(0.0, dur).toDouble() : (targetSeconds < 0 ? 0.0 : targetSeconds);
     if (_session?.seekAbsolute(clamped) == false) return false;
     _cancelAutoNext();
-    _invalidateRelay();
+    _relayPosition = null;
     _watchedTracker?.notifySeek();
     handlePositionUpdate(clamped);
     await persistProgressNow(positionSeconds: clamped);
@@ -311,7 +326,7 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
 
   /// 按相对偏移秒数快进或快退。
   Future<void> seekRelativeSeconds(double deltaSeconds) async {
-    if (_disposed || _closing || !deltaSeconds.isFinite || _session?.canSeek == false) {
+    if (_disposed || _closing || _state.isExternalRelayActive || !deltaSeconds.isFinite || _session?.canSeek == false) {
       return;
     }
     if (_relayPosition != null) {
@@ -321,7 +336,6 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     final currentSec = _positionForPersistence();
     if (_session?.seekRelative(deltaSeconds) == false) return;
     _cancelAutoNext();
-    _invalidateRelay();
     _watchedTracker?.notifySeek();
     final dur = _state.durationSeconds;
     final nextSec = dur > 0
@@ -333,7 +347,8 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
 
   /// 步进至下一帧或上一帧（自动暂停以便逐帧查看）。
   void stepFrame({required bool forward}) {
-    if (_disposed || _closing) return;
+    if (_disposed || _closing || _state.isExternalRelayActive) return;
+    if (!_resumeAfterRelay()) return;
     if (forward) {
       _session?.stepFrameForward();
     } else {

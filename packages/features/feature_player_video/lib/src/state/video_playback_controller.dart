@@ -16,6 +16,7 @@ import 'video_playback_state.dart';
 import 'video_watch_clock.dart';
 
 part 'video_playback_controller_episodes.dart';
+part 'video_playback_controller_relay.dart';
 part 'video_playback_controller_subtitles.dart';
 part 'video_playback_controller_window.dart';
 
@@ -182,8 +183,10 @@ class VideoPlaybackController extends ChangeNotifier {
   int _initEpoch = 0;
   VideoLaunchRequest? _retryRequest;
   VideoPlaybackBinding? _videoBinding;
-  int _relayEpoch = 0;
+  _ExternalVideoRelay? _relay;
   double? _relayPosition;
+  double? _pendingRelaySeek;
+  bool get _externalClock => _state.isExternalRelayActive || _relayPosition != null;
   double? _hiddenSampleSeconds;
   ChapterSkipPlan? _skipPlan;
   bool _autoSkippedOpeningForEpisode = false;
@@ -341,6 +344,14 @@ class VideoPlaybackController extends ChangeNotifier {
     final resolved = VideoSeriesHelper.resolveInitialTarget(bundle, request);
     final episode = resolved.episode;
     final variant = resolved.variant;
+    if (_ExternalVideoRelay.isActive(env, episode)) {
+      if (canKeepCurrentMedia || _state.isExternalRelayActive) {
+        showTransientNotice(_externalPlaybackMessage);
+      } else {
+        _setState(_state.copyWith(isInitializing: false, isBuffering: false, errorMessage: _externalPlaybackMessage));
+      }
+      return;
+    }
     if (!request.matchesTarget(episode.workId, episode.id, variant.id) || !_validTarget(bundle, episode, variant)) {
       const message = '指定视频文件已不存在或与分集不符，请重新选择';
       if (canKeepCurrentMedia) {
@@ -637,9 +648,11 @@ class VideoPlaybackController extends ChangeNotifier {
     );
   }
 
-  void _invalidateRelay() {
-    ++_relayEpoch;
+  void _detachRelay() {
+    _relay?.detach();
+    _relay = null;
     _relayPosition = null;
+    _pendingRelaySeek = null;
   }
 
   void _resetWatchMedia() {
@@ -647,7 +660,7 @@ class VideoPlaybackController extends ChangeNotifier {
     _pendingLocalOpenCc = null;
     _subsetEndpoints.clear();
     _hiddenSampleSeconds = null;
-    _invalidateRelay();
+    _detachRelay();
     _resetWatchTimeline();
     _watchMedia = null;
     _watchStartedPlaylistEntryId = null;
@@ -841,6 +854,7 @@ class VideoPlaybackController extends ChangeNotifier {
       _setState(_state.copyWith(isBuffering: true, hasFirstFrame: false));
     };
     session.onPlaylistEntryStarted = (entryId) {
+      if (_state.isExternalRelayActive) return;
       env.playbackEngine.bindPlaylistEntryId(entryId);
       final media = _watchMedia;
       if (media == null || !identical(media.session, session) || !_matchesWatchMedia(media)) {
@@ -885,7 +899,17 @@ class VideoPlaybackController extends ChangeNotifier {
     };
     session.onPositionChanged = handlePositionUpdate;
     session.onSeekPositionRecovered = (position) {
-      if (_disposed || _closing || !identical(session, _session)) return;
+      if (_disposed || _closing || _externalClock || !identical(session, _session)) return;
+      // 交回内置时定位命令虽已入队，仍可能异步失败。原生旧位置不能取代外部断点。
+      final target = _pendingRelaySeek;
+      if (target != null && (target - position).abs() > 1) {
+        _pendingRelaySeek = null;
+        _relayPosition = target;
+        session.setPlaying(false);
+        _setState(_state.copyWith(isPlaying: false));
+        _syncTimersForActivity();
+        return;
+      }
       handlePositionUpdate(position);
       unawaited(persistProgressNow(positionSeconds: position));
     };
@@ -931,10 +955,11 @@ class VideoPlaybackController extends ChangeNotifier {
 
   /// 处理高频播放位置推进事件（仅更新叶子监听器，避免刷新整棵视图树）。
   void handlePositionUpdate(double posSeconds) {
-    if (_disposed || _closing || !posSeconds.isFinite || posSeconds < 0) {
+    if (_disposed || _closing || _externalClock || !posSeconds.isFinite || posSeconds < 0) {
       return;
     }
     // 跳转可能正好落在隐藏前的旧界面时间，即便通知器值相同也以本次选择为准。
+    if (_pendingRelaySeek != null) _pendingRelaySeek = null;
     if (_hiddenSampleSeconds != null) _hiddenSampleSeconds = null;
     final nextDuration = Duration(milliseconds: (posSeconds * 1000).round());
     if (positionNotifier.value != nextDuration) {
@@ -946,7 +971,7 @@ class VideoPlaybackController extends ChangeNotifier {
 
   /// 更新当前视频总时长并广播至叶子总时长监听器与章节缩略图预热队列。
   void handleDurationUpdate(double durSeconds) {
-    if (_disposed || _closing || !durSeconds.isFinite || durSeconds < 0) {
+    if (_disposed || _closing || _externalClock || !durSeconds.isFinite || durSeconds < 0) {
       return;
     }
     final next = Duration(milliseconds: (durSeconds * 1000).round());
@@ -973,6 +998,10 @@ class VideoPlaybackController extends ChangeNotifier {
 
   void _handlePlayingChanged(bool playing) {
     if (_disposed || _closing) return;
+    if (_externalClock) {
+      if (playing) _session?.setPlaying(false);
+      return;
+    }
     final pausedPosition = playing ? null : _positionForPersistence();
     if (pausedPosition != null && _state.isPlaying && _session?.isPositionObservationEnabled == false) {
       // 暂停会同步唤醒控制栏，先对齐时钟，不触发播放中的自动跳过。
@@ -1130,7 +1159,7 @@ class VideoPlaybackController extends ChangeNotifier {
   }
 
   void _onEndOfFile(int reason, int errorCode) {
-    if (_disposed || _closing) return;
+    if (_disposed || _closing || _externalClock) return;
     if (reason == MpvEndFileReason.error) {
       env.playbackEngine.recordPhysicalMediaFailure();
       _failPlayback('媒体播放异常中断（错误码 $errorCode）');
@@ -1217,6 +1246,7 @@ class VideoPlaybackController extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     _closing = true;
+    _detachRelay();
     _cancelCloudSubtitleRequest();
     _subtitleMemoryEngine?.dispose();
     if (_needsMobileScreenOn(_state)) {

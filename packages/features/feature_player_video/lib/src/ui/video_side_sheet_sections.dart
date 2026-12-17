@@ -11,6 +11,7 @@ class _EpisodesSection extends StatelessWidget {
       identical(state.currentWork, next.currentWork) &&
       state.currentEpisode.id == next.currentEpisode.id &&
       state.currentVariant.id == next.currentVariant.id &&
+      state.isExternalRelayActive == next.isExternalRelayActive &&
       state.isCompletedCurrentEpisode == next.isCompletedCurrentEpisode;
 
   @override
@@ -50,13 +51,15 @@ class _EpisodesSection extends StatelessWidget {
                   fallbackOrder: i + 1,
                 ),
                 borderColor: members[i].id == state.currentWork?.id ? p.accent : null,
-                onPressed: () => unawaited(controller.switchSeriesWork(members[i].id)),
+                onPressed: state.isExternalRelayActive && members[i].id == state.currentWork?.id
+                    ? null
+                    : () => unawaited(controller.switchSeriesWork(members[i].id)),
               ),
           ],
         ),
         const SizedBox(height: 12),
       ],
-      if (sameEpVariants.length > 1) ...[
+      if (!state.isExternalRelayActive && sameEpVariants.length > 1) ...[
         Text(
           '当前分集版本切换',
           style: TextStyle(color: p.textSecondary, fontSize: 12, fontWeight: FontWeight.w600),
@@ -106,7 +109,7 @@ class _EpisodesSection extends StatelessWidget {
                     unawaited(controller.markEpisodeCompleted(ep.id, completed: !completed));
                   },
                 ),
-                onTap: () => unawaited(controller.switchEpisode(ep)),
+                onTap: selected && state.isExternalRelayActive ? null : () => unawaited(controller.switchEpisode(ep)),
               ),
             );
           },
@@ -417,7 +420,7 @@ class _SelectableOptionRow extends StatelessWidget {
 
   final String title;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final String? subtitle;
   final Widget? trailing;
 

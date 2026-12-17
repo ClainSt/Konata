@@ -24,6 +24,12 @@ class _AudioFile implements File {
 }
 
 class _LocalPlayer implements Process {
+  final exited = Completer<int>();
+  @override
+  int get pid => 42;
+  @override
+  Future<int> get exitCode => exited.future;
+
   @override
   Stream<List<int>> get stdout => const Stream.empty();
   @override
@@ -491,6 +497,66 @@ void main() {
     expect(await AudioAssetExtractor.readBoundedRange(gateway, 'cover.webp', start: 5, maxBytes: 1024), isNull);
   });
   group('MPV IPC / PotPlayer Win32 参数构造与防抖追踪', () {
+    test('PotPlayer 在首次采样前关闭，进程结束通知独立于有效进度', () async {
+      final process = _LocalPlayer();
+      final launcher = RealExternalPlayerLauncher(
+        streamBridge: FakeLocalStreamBridge(),
+        gatewayFactory: _FakeGatewayFactory(_InMemoryWebDavGateway({})),
+        verifyExecutableExists: false,
+        potProbe: _FakePotWindowProbe([null]),
+        processStarter: (_, _) async => process,
+      );
+      const work = WorkRecord(id: WorkId.trusted('video'), title: '视频');
+      final episode = EpisodeSummaryView(
+        workId: work.id,
+        id: const EpisodeId.trusted('first'),
+        seasonNumber: 1,
+        category: EpisodeCategory.main,
+      );
+      final source = MediaSourceView(
+        id: SourceId('local'),
+        kind: MediaSourceKind.local,
+        label: '测试视频',
+        location: Directory.current.path,
+      );
+      var samples = 0;
+      final result = await IOOverrides.runZoned(
+        () => launcher.launch(
+          player: const ExternalPlayerConfig(
+            id: 'pot',
+            name: 'PotPlayer',
+            kind: ExternalPlayerKind.potplayer,
+            executablePath: 'PotPlayerMini64.exe',
+          ),
+          work: work,
+          episode: episode,
+          source: source,
+          variant: MediaVariantRecord(
+            id: VariantId('v1'),
+            workId: work.id,
+            episodeId: episode.id,
+            sourceId: source.id,
+            relativePath: 'video.mkv',
+            fileName: 'video.mkv',
+            fileSize: 2048,
+            assetKind: AssetKind.video,
+          ),
+          onProgressUpdate: (_, _, {required isFinal}) async {
+            samples++;
+          },
+        ),
+        createFile: (_) => _AudioFile(true),
+      );
+      expect(result.launched, isTrue);
+      var done = false;
+      final tracking = result.videoTrackingDone!.then((_) => done = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(done, isFalse);
+      process.exited.complete(0);
+      await tracking;
+      expect(samples, 0);
+    });
+
     test('MPV 启动参数前置选项剥离冗余引号，并过滤瞬态归零', () async {
       final args = MpvIpcTracker.buildLaunchArguments(
         targetUrlOrPath: 'http://127.0.0.1:49152/stream/1/ep01.mkv',

@@ -561,7 +561,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
       return LaunchPlaybackResult(launched: false, message: '无法启动播放器 ${_displayName(effectivePlayer)}：$error');
     }
 
-    _attachProgressTracker(
+    final tracking = _attachProgressTracker(
       player: effectivePlayer,
       protocolKind: protocolKind,
       process: process,
@@ -574,7 +574,11 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
 
     final resumeHint = startSeconds > 0 ? ' · 从 ${PlaybackRecordHelper.formatClock(startSeconds)} 续播' : '';
     final subHint = localSubtitlePaths.isNotEmpty ? '（已挂载 ${localSubtitlePaths.length} 个外挂字幕）' : '';
-    return LaunchPlaybackResult(launched: true, message: '已启动 ${_displayName(effectivePlayer)}$resumeHint$subHint');
+    return LaunchPlaybackResult(
+      launched: true,
+      message: '已启动 ${_displayName(effectivePlayer)}$resumeHint$subHint',
+      videoTrackingDone: tracking,
+    );
   }
 
   Future<Process> _startAndDrainProcess(String executablePath, List<String> arguments) async {
@@ -677,7 +681,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
     );
   }
 
-  void _attachProgressTracker({
+  Future<void> _attachProgressTracker({
     required ExternalPlayerConfig player,
     required ExternalPlayerKind protocolKind,
     required Process process,
@@ -693,7 +697,7 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
       }
     }
 
-    unawaited(() async {
+    return () async {
       var unregisterImmediately = true;
       try {
         if (protocolKind == ExternalPlayerKind.mpv) {
@@ -729,7 +733,9 @@ class RealExternalPlayerLauncher implements ExternalPlayerLauncher {
           await streamBridge.unregisterSession(sessionToken);
         }
       }
-    }());
+    }().catchError((Object error, StackTrace stack) {
+      developer.log('外部播放器进度跟踪结束异常', name: 'konata.playback', error: error, stackTrace: stack);
+    });
   }
 
   Future<List<String>> _resolveLocalSubtitles(String rootPath, List<String> relativeSubtitles) async {

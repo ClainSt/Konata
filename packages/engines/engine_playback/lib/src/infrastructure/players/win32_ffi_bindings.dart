@@ -234,7 +234,7 @@ class Win32FfiBindings {
     }
   }
 
-  /// 枚举指定 PID（或回退全局）下全部真实的 `PotPlayer64` / `PotPlayer` 顶层主窗口句柄。
+  /// 仅枚举指定进程的主窗口。只有显式传 0 才允许枚举其他实例。
   List<int> findPotPlayerWindows({required int targetPid}) {
     const maxHandles = 64;
     final handlesBuf = calloc<IntPtr>(maxHandles);
@@ -243,16 +243,7 @@ class Win32FfiBindings {
       ctx.ref.capacity = maxHandles;
       ctx.ref.handles = handlesBuf;
 
-      if (targetPid > 0) {
-        ctx.ref.targetPid = targetPid;
-        ctx.ref.count = 0;
-        enumWindows(_enumPtr, ctx.address);
-        if (ctx.ref.count > 0) {
-          return List<int>.generate(ctx.ref.count, (i) => handlesBuf[i], growable: false);
-        }
-      }
-
-      ctx.ref.targetPid = 0;
+      ctx.ref.targetPid = targetPid;
       ctx.ref.count = 0;
       enumWindows(_enumPtr, ctx.address);
       return List<int>.generate(ctx.ref.count, (i) => handlesBuf[i], growable: false);
@@ -262,7 +253,7 @@ class Win32FfiBindings {
     }
   }
 
-  /// 定位指定 PID（或回退匹配 PotPlayer 主窗口类）对应的首个 PotPlayer 主窗口句柄。
+  /// 定位指定进程的首个 PotPlayer 主窗口句柄。
   int findPotPlayerWindow({required int targetPid}) {
     final windows = findPotPlayerWindows(targetPid: targetPid);
     return windows.isNotEmpty ? windows.first : 0;

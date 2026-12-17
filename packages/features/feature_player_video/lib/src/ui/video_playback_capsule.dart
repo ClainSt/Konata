@@ -39,6 +39,7 @@ class VideoPlaybackCapsule extends StatefulWidget {
     required this.onOpenAudioSheet,
     required this.onOpenVideoSheet,
     required this.onToggleFullscreen,
+    this.isExternalRelayActive = false,
     this.progressSource,
     this.onOpenScreenshotMenu,
     this.thumbnailService,
@@ -79,6 +80,9 @@ class VideoPlaybackCapsule extends StatefulWidget {
 
   /// 当前是否正在播放。
   final bool isPlaying;
+
+  /// 接力期间仅展示外部进度与仍由本窗口处理的操作。
+  final bool isExternalRelayActive;
 
   /// 是否存在上一话可切分集。
   final bool hasPreviousEpisode;
@@ -193,7 +197,8 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
       oldWidget.durationListenable.removeListener(_onDurationChanged);
       widget.durationListenable.addListener(_onDurationChanged);
     }
-    if (widget.progressSource != oldWidget.progressSource ||
+    if (widget.isExternalRelayActive != oldWidget.isExternalRelayActive ||
+        widget.progressSource != oldWidget.progressSource ||
         widget.positionListenable != oldWidget.positionListenable ||
         widget.durationListenable != oldWidget.durationListenable) {
       _resetProgress(oldWidget.thumbnailService);
@@ -276,7 +281,7 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
                   valueListenable: widget.durationListenable,
                   builder: (context, dur, _) {
                     final totalSec = dur.inMilliseconds / 1000.0;
-                    final hasProgressRail = totalSec > 0;
+                    final hasProgressRail = !widget.isExternalRelayActive && totalSec > 0;
                     final generation = _railGeneration;
 
                     return Stack(
@@ -444,6 +449,60 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
       ),
     );
 
+    final episodesButton = KonataCapsuleIconButton(
+      key: const ValueKey('video_episodes_sheet_button'),
+      icon: Icons.view_list_rounded,
+      tooltip: widget.isExternalRelayActive ? '选集' : '选集与章节',
+      color: fg,
+      size: 19,
+      fixedSize: actionButtonSize,
+      padding: EdgeInsets.zero,
+      onTap: () {
+        widget.onUserInteraction?.call();
+        widget.onOpenEpisodesSheet();
+      },
+    );
+    final fullscreenButton = KonataCapsuleIconButton(
+      key: const ValueKey('video_fullscreen_button'),
+      icon: widget.isFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+      tooltip: widget.isFullscreen ? '退出全屏' : (widget.isExternalRelayActive ? '窗口全屏' : '全屏播放'),
+      color: fg,
+      size: 20,
+      fixedSize: actionButtonSize,
+      padding: EdgeInsets.zero,
+      onTap: () {
+        widget.onUserInteraction?.call();
+        widget.onToggleFullscreen();
+      },
+    );
+    if (widget.isExternalRelayActive) {
+      // 窄窗优先保留接力提示和选集，宽度充足再显示外部回传的只读时间。
+      return Row(
+        children: [
+          if (capsuleWidth >= 340) ...[Icon(Icons.open_in_new_rounded, color: fg, size: 17), const SizedBox(width: 6)],
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    '外部播放器接力中',
+                    style: TextStyle(color: fg, fontSize: 14, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (capsuleWidth >= 480) ...[timeLeaf, const SizedBox(width: 12)],
+          if (capsuleWidth >= 280) ...[prevButton, nextButton],
+          episodesButton,
+          if (widget.showDesktopControls) fullscreenButton,
+        ],
+      );
+    }
+
     final rightControls = FittedBox(
       fit: BoxFit.scaleDown,
       alignment: Alignment.centerRight,
@@ -478,19 +537,7 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
                 ),
               ),
             ),
-          KonataCapsuleIconButton(
-            key: const ValueKey('video_episodes_sheet_button'),
-            icon: Icons.view_list_rounded,
-            tooltip: '选集与章节',
-            color: fg,
-            size: 19,
-            fixedSize: actionButtonSize,
-            padding: EdgeInsets.zero,
-            onTap: () {
-              widget.onUserInteraction?.call();
-              widget.onOpenEpisodesSheet();
-            },
-          ),
+          episodesButton,
           KonataCapsuleIconButton(
             key: const ValueKey('video_subtitles_sheet_button'),
             icon: Icons.subtitles_outlined,
@@ -548,19 +595,7 @@ class _VideoPlaybackCapsuleState extends State<VideoPlaybackCapsule> {
               onPopupPointer: widget.onVolumePopupPointer,
               externalRevealPulse: widget.volumeRevealPulse,
             ),
-            KonataCapsuleIconButton(
-              key: const ValueKey('video_fullscreen_button'),
-              icon: widget.isFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
-              tooltip: widget.isFullscreen ? '退出全屏' : '全屏播放',
-              color: fg,
-              size: 20,
-              fixedSize: actionButtonSize,
-              padding: EdgeInsets.zero,
-              onTap: () {
-                widget.onUserInteraction?.call();
-                widget.onToggleFullscreen();
-              },
-            ),
+            fullscreenButton,
           ],
         ],
       ),

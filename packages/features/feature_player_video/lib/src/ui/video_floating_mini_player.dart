@@ -429,12 +429,13 @@ class _MiniPlayerFrame extends StatelessWidget {
                                       ? () => unawaited(controller.playPreviousEpisode())
                                       : null,
                                 ),
-                                control(
-                                  'mini_player_play_pause_button',
-                                  state.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                                  state.isPlaying ? '暂停' : '播放',
-                                  () => unawaited(controller.togglePlayPause()),
-                                ),
+                                if (!state.isExternalRelayActive)
+                                  control(
+                                    'mini_player_play_pause_button',
+                                    state.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                                    state.isPlaying ? '暂停' : '播放',
+                                    () => unawaited(controller.togglePlayPause()),
+                                  ),
                                 control(
                                   'mini_player_next_button',
                                   Icons.skip_next_rounded,
@@ -449,7 +450,7 @@ class _MiniPlayerFrame extends StatelessWidget {
                     },
                   ),
                 ),
-              if (state.transientNotice case final notice?)
+              if (state.transientNotice != null || state.isExternalRelayActive)
                 Center(
                   child: IgnorePointer(
                     child: DecoratedBox(
@@ -460,7 +461,7 @@ class _MiniPlayerFrame extends StatelessWidget {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         child: Text(
-                          notice.message,
+                          state.transientNotice?.message ?? '外部播放器接力中',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,

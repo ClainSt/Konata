@@ -133,15 +133,20 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
         return KonataGlassSideSheet(
           key: const ValueKey('video_side_sheet'),
           prioritizeBodyOnKeyboard: prioritizeTracks,
-          header: KonataSegmentedCapsule<String>(
-            expand: true,
-            compact: true,
-            selected: _selectedKey,
-            options: [
-              for (final tab in VideoSideSheetTab.values) KonataSegmentOption(value: tab.name, label: tab.label),
-            ],
-            onChanged: (key) => setState(() => _selectedKey = key),
-          ),
+          header: state.isExternalRelayActive
+              ? Text(
+                  VideoSideSheetTab.episodes.label,
+                  style: TextStyle(color: p.textPrimary, fontWeight: FontWeight.w600),
+                )
+              : KonataSegmentedCapsule<String>(
+                  expand: true,
+                  compact: true,
+                  selected: _selectedKey,
+                  options: [
+                    for (final tab in VideoSideSheetTab.values) KonataSegmentOption(value: tab.name, label: tab.label),
+                  ],
+                  onChanged: (key) => setState(() => _selectedKey = key),
+                ),
           width: KonataPlaybackTokens.videoSideSheetWidth,
           fillSafeHeight:
               widget.controller.env.platform == KonataPlatform.androidPhone && mq.orientation == Orientation.landscape,
@@ -155,7 +160,7 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (panels.isNotEmpty && !compactTracks)
+                  if (!state.isExternalRelayActive && panels.isNotEmpty && !compactTracks)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                       child: SingleChildScrollView(
@@ -211,11 +216,12 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
     VideoPlaybackPreferences prefs,
     List<PlayerSidePanelContribution> panels,
   ) {
-    if (_selectedKey != VideoSideSheetTab.episodes.name) {
+    final selectedKey = state.isExternalRelayActive ? VideoSideSheetTab.episodes.name : _selectedKey;
+    if (selectedKey != VideoSideSheetTab.episodes.name) {
       _episodesSection = null;
     }
-    if (_selectedKey.startsWith(_contribPrefix)) {
-      final targetId = _selectedKey.substring(_contribPrefix.length);
+    if (selectedKey.startsWith(_contribPrefix)) {
+      final targetId = selectedKey.substring(_contribPrefix.length);
       for (final panel in panels) {
         if (panel.id == targetId) {
           final built = panel.viewBuilder(
@@ -235,7 +241,7 @@ class _VideoSideSheetState extends State<VideoSideSheet> {
       }
     }
 
-    switch (_selectedKey) {
+    switch (selectedKey) {
       case 'episodes':
         // 播放进度与短暂提示不改变分集行，保留当前列表和滚动位置。
         final current = _episodesSection;

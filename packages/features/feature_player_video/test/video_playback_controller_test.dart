@@ -641,6 +641,95 @@ void main() {
     expect(harness.desktopRelay.lastStartSeconds, 82);
   });
 
+  test('外部接力独占播放与历史，返回后内置播放器从实际断点继续', () async {
+    final (:harness, :seeded) = await seedVideoTest();
+    final controller = harness.createController(libMpvClientFactory: FakeLibMpvClient.new);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    await _readyWatchFixture(controller, client, 200);
+    client.properties['time-pos'] = 46.0;
+    final launch = Completer<LaunchPlaybackResult>();
+    harness.desktopRelay.launchHandler = () => launch.future;
+    final pending = controller.launchExternalVideoPlayer();
+    final progress = harness.desktopRelay.lastProgressCallback!;
+    final records = harness.databases.userState.playbackRecords;
+    Future<void> verifyLocked(int position) async {
+      expect(controller.state.isExternalRelayActive, isTrue);
+      expect((await controller.launchExternalVideoPlayer()).launched, isFalse);
+      expect(harness.desktopRelay.launchCount, 1);
+      await controller.togglePlayPause();
+      await controller.setPlaying(true);
+      await controller.seekRelativeSeconds(-5);
+      expect(await controller.seekToSeconds(1), isFalse);
+      controller.stepFrame(forward: true);
+      await controller.switchEpisode(seeded.ep1);
+      await controller.markEpisodeCompleted(seeded.ep1.id);
+      controller.handlePositionUpdate(13);
+      controller.handleDurationUpdate(19);
+      client.properties['pause'] = false;
+      client.emitEvent(
+        const MpvPropertyChangeEvent(name: 'pause', replyUserdata: 203, format: MpvFormat.flag, boolValue: false),
+      );
+      await Future<void>.delayed(Duration.zero);
+      await controller.persistProgressNow(positionSeconds: 14);
+      expect(client.properties['pause'], isTrue);
+      expect(client.commands.where((cmd) => cmd.first == 'seek' || cmd.first.startsWith('frame-')), isEmpty);
+      expect(controller.state.isPlaying, isFalse);
+      expect(controller.positionNotifier.value.inSeconds, position);
+      expect(controller.durationNotifier.value.inSeconds, 200);
+      expect(records.findLatestByEpisode(seeded.ep1.id)?.positionSeconds, position);
+      expect(records.findLatestByEpisode(seeded.ep1.id)?.isCompleted, isFalse);
+    }
+
+    await progress(97, 200, isFinal: false);
+    await verifyLocked(46);
+    launch.complete(const LaunchPlaybackResult(launched: true, message: '已启动 PotPlayer'));
+    await pending;
+    await verifyLocked(97);
+    await progress(158, 200, isFinal: true);
+    expect(controller.state.isExternalRelayActive, isFalse);
+    expect(controller.state.isPlaying, isFalse);
+    controller.handlePositionUpdate(46);
+    await controller.persistProgressNow(positionSeconds: 46);
+    expect(records.findLatestByEpisode(seeded.ep1.id)?.positionSeconds, 158);
+    expect(controller.positionNotifier.value.inSeconds, 158);
+    await controller.togglePlayPause();
+    expect(controller.state.isPlaying, isTrue);
+    expect(client.properties['pause'], isFalse);
+    expect(client.commands.where((cmd) => cmd.first == 'seek').last[1], '158.000');
+    expect(await controller.seekToSeconds(46), isTrue);
+    await progress(189, 200, isFinal: true);
+    expect(records.findLatestByEpisode(seeded.ep1.id)?.positionSeconds, 46);
+  });
+
+  test('接力结束后内置定位被拒绝或刚接受即关闭，不得把原生旧位置写回', () async {
+    final (:harness, :seeded) = await seedVideoTest();
+    final controller = harness.createController(libMpvClientFactory: FakeLibMpvClient.new);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id));
+    final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    await _readyWatchFixture(controller, client, 300);
+    client.properties['time-pos'] = 35.0;
+    await controller.launchExternalVideoPlayer();
+    await harness.desktopRelay.lastProgressCallback!(154, 300, isFinal: true);
+    client.seekResult = -1;
+    await controller.togglePlayPause();
+    expect(controller.state.isPlaying, isFalse);
+    client.seekResult = 0;
+    await controller.togglePlayPause();
+    expect(controller.state.isPlaying, isTrue);
+    client.emitEvent(MpvCommandFailedEvent(client.lastSeekId));
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.state.isPlaying, isFalse);
+    expect(client.properties['pause'], isTrue);
+    expect(controller.positionNotifier.value.inSeconds, 154);
+    expect(harness.databases.userState.playbackRecords.findLatestByEpisode(seeded.ep1.id)?.positionSeconds, 154);
+    await controller.togglePlayPause();
+    expect(controller.state.isPlaying, isTrue);
+    expect(client.commands.where((cmd) => cmd.first == 'seek').last[1], '154.000');
+    await controller.closeSession();
+    expect(harness.databases.userState.playbackRecords.findLatestByEpisode(seeded.ep1.id)?.positionSeconds, 154);
+  });
+
   test('首集开始事件迟于第二集装载命令时，不得占用第二集的进度和错误处理', () async {
     final (:harness, :seeded) = await seedVideoTest();
     final controller = harness.createController(libMpvClientFactory: FakeLibMpvClient.new, enablePeriodicTimers: false);

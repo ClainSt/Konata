@@ -396,6 +396,7 @@ final class FakeDesktopRelayGateway implements DesktopRelayGateway {
     port: 8880,
   );
   PlaybackProgressCallback? lastProgressCallback;
+  Future<LaunchPlaybackResult> Function()? launchHandler;
 
   @override
   Future<List<RelayTargetDescriptor>> listVideoTargets() async => const <RelayTargetDescriptor>[];
@@ -415,6 +416,7 @@ final class FakeDesktopRelayGateway implements DesktopRelayGateway {
     launchCount++;
     lastStartSeconds = startSeconds;
     lastProgressCallback = onProgressUpdate;
+    if (launchHandler != null) return launchHandler!();
     return const LaunchPlaybackResult(launched: true, message: '已调起外部播放器接力播放');
   }
 

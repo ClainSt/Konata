@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:engine_playback/engine_playback.dart';
 import 'package:feature_player_video/feature_player_video.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_contracts/konata_contracts.dart';
@@ -92,6 +95,101 @@ void main() {
     await update(31, 500, isFinal: false);
     await controller.persistProgressNow();
     expect(records.findLatestByEpisode(ep.id)?.positionSeconds, 321);
+  });
+  for (final playing in [true, false]) {
+    test('接力启动失败时忽略预报并恢复原播放状态 · 播放中=$playing', () async {
+      await controller.initialize(request);
+      await controller.seekToSeconds(26);
+      await controller.setPlaying(playing);
+      h.desktopRelay.launchHandler = () async {
+        await h.desktopRelay.lastProgressCallback!(126, 500, isFinal: true);
+        if (playing) throw StateError('进程拒绝启动');
+        return const LaunchPlaybackResult(launched: false, message: '没有配置播放器');
+      };
+      expect((await controller.launchExternalVideoPlayer()).launched, isFalse);
+      expect(controller.state.isExternalRelayActive, isFalse);
+      expect(controller.state.isPlaying, playing);
+      expect(controller.positionNotifier.value.inSeconds, 26);
+      await h.desktopRelay.lastProgressCallback!(234, 500, isFinal: true);
+      expect(records.findLatestByEpisode(ep.id)?.positionSeconds, 26);
+      expect(await controller.seekToSeconds(72), isTrue);
+    });
+  }
+  for (final sample in [null, 88]) {
+    test('外部进程退出未发送最终进度也解除接力 · 最后采样=$sample', () async {
+      await controller.initialize(request);
+      await controller.seekToSeconds(42);
+      final exit = Completer<void>();
+      h.desktopRelay.launchHandler = () async =>
+          LaunchPlaybackResult(launched: true, message: '成功', videoTrackingDone: exit.future);
+      await controller.launchExternalVideoPlayer();
+      final update = h.desktopRelay.lastProgressCallback!;
+      if (sample != null) await update(sample, 500, isFinal: false);
+      expect(controller.state.isExternalRelayActive, isTrue);
+      exit.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.state.isExternalRelayActive, isFalse);
+      expect(controller.state.isPlaying, isFalse);
+      expect(controller.positionNotifier.value.inSeconds, sample ?? 42);
+      expect(await controller.seekToSeconds(132), isTrue);
+      await update(81, 500, isFinal: true);
+      expect(records.findLatestByEpisode(ep.id)?.positionSeconds, 132);
+    });
+  }
+  test('关闭内置页面后接力仍只写原分集，未结束前不能另开同集', () async {
+    await controller.initialize(request);
+    await controller.launchExternalVideoPlayer();
+    final progress = h.desktopRelay.lastProgressCallback!;
+    await progress(113, 500, isFinal: false);
+    await controller.closeSession();
+    controller.dispose();
+    final other = h.createController(enablePeriodicTimers: false);
+    await other.initialize(request);
+    expect(other.state.errorMessage, contains('接力'));
+    expect(other.state.hasPlayableMedia, isFalse);
+    await progress(244, 500, isFinal: true);
+    expect(records.findLatestByEpisode(ep.id)?.positionSeconds, 244);
+    await other.retryPlayback();
+    expect(other.state.errorMessage, isNull);
+    expect(other.positionNotifier.value.inSeconds, 244);
+    await other.seekToSeconds(99);
+    await progress(300, 500, isFinal: true);
+    expect(records.findLatestByEpisode(ep.id)?.positionSeconds, 99);
+  });
+  test('跟踪器异常结束释放接力，迟到的最终回报不能覆盖手动续看', () async {
+    await controller.initialize(request);
+    final exit = Completer<void>();
+    h.desktopRelay.launchHandler = () async =>
+        LaunchPlaybackResult(launched: true, message: '成功', videoTrackingDone: exit.future);
+    await controller.launchExternalVideoPlayer();
+    final update = h.desktopRelay.lastProgressCallback!;
+    await update(120, 500, isFinal: false);
+    exit.completeError(StateError('外部跟踪器已退出'));
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.state.isExternalRelayActive, isFalse);
+    await controller.seekRelativeSeconds(-5);
+    await update(300, 500, isFinal: true);
+    expect(records.findLatestByEpisode(ep.id)?.positionSeconds, 115);
+  });
+  test('接力启动中切集，迟到的成功与回报不能暂停或覆盖新集', () async {
+    await controller.initialize(request);
+    final launch = Completer<LaunchPlaybackResult>();
+    h.desktopRelay.launchHandler = () => launch.future;
+    final pending = controller.launchExternalVideoPlayer();
+    final update = h.desktopRelay.lastProgressCallback!;
+    final second = controller.orderedEpisodes.last;
+    await controller.switchEpisode(second);
+    await controller.seekToSeconds(50);
+    await controller.setPlaying(true);
+    launch.complete(const LaunchPlaybackResult(launched: true, message: '外部接力成功'));
+    await pending;
+    await update(209, 500, isFinal: true);
+    expect(controller.state.isExternalRelayActive, isFalse);
+    expect(controller.state.isPlaying, isTrue);
+    expect(controller.state.currentEpisode.id, second.id);
+    expect(controller.positionNotifier.value.inSeconds, 50);
+    expect(records.findLatestByEpisode(second.id)?.positionSeconds, 50);
+    expect(records.findLatestByEpisode(ep.id)?.positionSeconds, 209);
   });
   for (final mode in ['重号', '主键碰撞', '记录更晚', '同一文件迁移']) {
     test('播放器隔离另一作品历史，保留可确认的迁移前断点 · $mode', () async {

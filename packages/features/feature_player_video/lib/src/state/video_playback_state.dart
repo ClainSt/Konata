@@ -153,6 +153,7 @@ class VideoPlaybackState {
     this.isBuffering = true,
     this.hasFirstFrame = false,
     this.isPlaying = false,
+    this.isExternalRelayActive = false,
     this.isClosing = false,
     this.miniMode = VideoMiniMode.stage,
     this.desktopMiniLayoutPending = false,
@@ -218,6 +219,9 @@ class VideoPlaybackState {
   final bool isBuffering;
   final bool hasFirstFrame;
   final bool isPlaying;
+
+  /// 从请求交接开始直到外部播放器停止跟踪，内置播放器均保持暂停。
+  final bool isExternalRelayActive;
   final bool isClosing;
 
   /// 宿主确认完成后的会话形态，不因预布局提前改变。
@@ -294,6 +298,7 @@ class VideoPlaybackState {
     bool? isBuffering,
     bool? hasFirstFrame,
     bool? isPlaying,
+    bool? isExternalRelayActive,
     bool? isClosing,
     VideoMiniMode? miniMode,
     bool? desktopMiniLayoutPending,
@@ -345,6 +350,7 @@ class VideoPlaybackState {
       isBuffering: isBuffering ?? this.isBuffering,
       hasFirstFrame: hasFirstFrame ?? this.hasFirstFrame,
       isPlaying: isPlaying ?? this.isPlaying,
+      isExternalRelayActive: isExternalRelayActive ?? this.isExternalRelayActive,
       isClosing: isClosing ?? this.isClosing,
       miniMode: miniMode ?? this.miniMode,
       desktopMiniLayoutPending: desktopMiniLayoutPending ?? this.desktopMiniLayoutPending,

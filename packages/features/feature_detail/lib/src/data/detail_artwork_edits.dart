@@ -7,6 +7,15 @@ import 'package:konata_storage/konata_storage.dart';
 /// 选图、裁切与抽帧都可能跨越多次详情刷新。保存时只核对绑定和目标图，
 /// 其他图片、评分和作品信息均从事务中的最新版本保留。
 abstract final class DetailArtworkEdits {
+  // 本机文件不会随备份传到其他设备。只有备用槽空缺时才补上原在线封面。
+  static String? _retainedPoster(Work current, String? replacement) {
+    if (current.posterFallback?.trim().isNotEmpty == true ||
+        ArtworkRefCodec.fromPath(replacement) is! LocalCustomArtworkRef) {
+      return null;
+    }
+    return ArtworkRefCodec.portablePosterPath(current.posterPath);
+  }
+
   /// 磁盘处理结束后再开启写事务。单集作品的抽帧背景和默认剧照必须一起提交。
   static Future<void> commit({
     required LibraryRepository repository,
@@ -31,6 +40,7 @@ abstract final class DetailArtworkEdits {
       await repository.upsertWork(
         current.copyWith(
           posterPath: poster,
+          posterFallback: _retainedPoster(current, poster),
           backdropPath: backdrop,
           portraitBackdropPath: portrait,
           logoPath: logo,

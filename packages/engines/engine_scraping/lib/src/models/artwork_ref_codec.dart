@@ -82,6 +82,19 @@ abstract final class ArtworkRefCodec {
   static final _imageExtension = RegExp(r'\.(?:jpe?g|png|webp)$', caseSensitive: false);
   static final _bangumiCover = RegExp(r'^/(?:r/\d+(?:x\d+)?/)?pic/cover/');
 
+  static final _unsafePoster = RegExp(r'[\x00-\x1f\x7f?#@]');
+
+  /// 异机自动补图仅接受已知图源的公开路径。忽略损坏的旧地址和带签名的临时链接。
+  static String? portablePosterPath(String? raw) {
+    final path = raw?.trim();
+    if (path == null || _unsafePoster.hasMatch(path)) return null;
+    try {
+      return isKnownRemotePath(path) ? path : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
   /// 允许自动替换前，仅认图片服务已知路径。旧库读取时的宽松来源推断不能用作覆盖依据。
   static bool isKnownRemotePath(String? path) {
     final raw = path?.trim() ?? '';

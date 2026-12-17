@@ -47,6 +47,7 @@ final class _InMemoryWebDavServer {
   String? redirectManifestTo;
   String? redirectMethod;
   String? redirectResourceTo;
+  ({int status, String location})? Function(http.BaseRequest request)? redirectRequest;
   final List<Uri> requestUris = [];
 
   String etag(Uint8List bytes) => '"${base64Encode(bytes)}"';
@@ -58,6 +59,10 @@ final class _InMemoryWebDavServer {
     final method = request.method.toUpperCase();
     requestLog.add('$method $path');
     requestUris.add(request.url);
+    final target = redirectRequest?.call(request);
+    if (target != null) {
+      return http.StreamedResponse(const Stream.empty(), target.status, headers: {'location': target.location});
+    }
     if (redirectMethod == method &&
         redirectResourceTo != null &&
         (method == 'MKCOL' || path.contains('konata-probe-') || path.endsWith('/manifest.json'))) {
@@ -87,7 +92,8 @@ final class _InMemoryWebDavServer {
     }
     if (method == 'PROPFIND') {
       if (request.headers['depth'] == '1' && createdDirs.contains(path)) {
-        final listed = files.keys.where((key) => key.startsWith(path) && !key.substring(path.length).contains('/'));
+        final prefix = path.endsWith('/') ? path : '$path/';
+        final listed = files.keys.where((key) => key.startsWith(prefix) && !key.substring(prefix.length).contains('/'));
         final xml =
             '<D:multistatus xmlns:D="DAV:">'
             '<D:response><D:href>$path</D:href></D:response>'
@@ -2091,6 +2097,148 @@ void main() {
       );
       expect(manifest.slices.length, 3);
       expect(manifest.slices.values.every((wm) => wm.deviceId == 'device_a'), isTrue);
+    });
+
+    test('HTTP 目录要求 HTTPS 时，测试和同步在发送认证前给出改址提示', () async {
+      final plain = webDavConfig.copyWith(baseUrl: 'http://dav.example.com/dav');
+      final sentAuth = <bool>[];
+      server.redirectRequest = (request) {
+        sentAuth.add(request.headers.containsKey('authorization'));
+        return (status: 308, location: request.url.replace(scheme: 'https').toString());
+      };
+      for (final run in [() => coordinatorA.testConnection(plain), () => coordinatorA.syncNow(plain)]) {
+        await expectLater(
+          run(),
+          throwsA(
+            isA<WebDavSyncException>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains('308'), contains('https://')),
+            ),
+          ),
+        );
+      }
+      expect(sentAuth, [false, false]);
+      expect(server.countRequests('PROPFIND'), 2);
+      expect(server.countRequests('MKCOL'), 0);
+      expect(server.countRequests('PUT'), 0);
+    });
+
+    test('已复用 HTTP 目录的同步也会重新匿名检查 HTTPS 跳转', () async {
+      final plain = webDavConfig.copyWith(baseUrl: 'http://dav.example.com/dav');
+      await coordinatorA.syncNow(plain);
+      final sentAuth = <bool>[];
+      server.redirectRequest = (request) {
+        sentAuth.add(request.headers.containsKey('authorization'));
+        return (status: 301, location: request.url.replace(scheme: 'https').toString());
+      };
+      await expectLater(coordinatorA.syncNow(plain), throwsA(isA<WebDavSyncException>()));
+      expect(sentAuth, [false]);
+    });
+
+    test('目录 301 去掉尾斜杠后保留 MKCOL 与两种 PROPFIND 深度，并按实际地址签名', () async {
+      final config = webDavConfig.copyWith(remoteDir: '备份 同步');
+      final root = WebDavSyncTransport.resolveRelativeUri(config, 'manifest.json').path;
+      final directory = root.substring(0, root.lastIndexOf('/'));
+      server.createdDirs.add(directory);
+      server.includeEtags = false;
+      final followed = <String>{};
+      final wrongDigest = <String>[];
+      server.redirectRequest = (request) {
+        final method = request.method;
+        final path = request.url.path;
+        final auth = request.headers['authorization'] ?? '';
+        final digest = auth.startsWith('Digest ');
+        if (digest && !auth.contains('uri="$path"')) wrongDigest.add('$method $path');
+        if (method != 'MKCOL' && method != 'PROPFIND') return null;
+        if (path.endsWith('/')) return (status: 301, location: path.substring(0, path.length - 1));
+        if (digest && path == directory) followed.add('$method ${request.headers['depth'] ?? ''}'.trim());
+        return null;
+      };
+      await coordinatorA.testConnection(config);
+      expect(followed, {'MKCOL', 'PROPFIND 0', 'PROPFIND 1'});
+      expect(wrongDigest, isEmpty);
+      expect(server.createdDirs, contains('$directory/slices'));
+      expect(server.files, isEmpty);
+    });
+
+    for (final (status, existing) in [(302, false), (307, true)]) {
+      test('HEAD 遇 $status 不跟随下载地址，${existing ? '原清单拒绝覆盖' : '空目录可追加'}', () async {
+        if (existing) await coordinatorA.syncNow(webDavConfig);
+        final previous = Map.of(server.files);
+        server.includeEtags = false;
+        server.requestLog.clear();
+        server.requestUris.clear();
+        server.redirectRequest = (request) => request.method == 'HEAD'
+            ? (status: status, location: 'https://download.example.com/content?token=temporary')
+            : null;
+        prefsA.write(appearanceSlice, {'themeMode': 'dark'}, sourceDeviceId: 'device_a');
+        if (existing) {
+          await expectLater(
+            coordinatorA.syncNow(webDavConfig),
+            throwsA(isA<WebDavSyncException>().having((e) => e.message, 'message', contains('ETag'))),
+          );
+          expect(server.countRequests('PUT'), 0);
+          expect(server.files, previous);
+        } else {
+          await coordinatorA.testConnection(webDavConfig);
+          await coordinatorA.syncNow(webDavConfig);
+          final root = jsonDecode(utf8.decode(server.files['$manifestRoot.json']!)) as Map<String, Object?>;
+          expect(root['schemaVersion'], 3);
+          expectAppendOnly();
+        }
+        expect(server.countRequests('HEAD'), greaterThan(0));
+        expect(server.requestUris.every((uri) => uri.host == 'dav.example.com' && !uri.hasQuery), isTrue);
+      });
+    }
+
+    test('目录去尾斜杠不得放宽其他路径、来源或文件重定向', () async {
+      for (final (method, target) in [
+        ('MKCOL', '/dav/konata-sync//'),
+        ('MKCOL', '/dav//konata-sync'),
+        ('MKCOL', '/dav/./konata-sync'),
+        ('MKCOL', '/dav/other/%2e%2e/konata-sync'),
+        ('MKCOL', 'https://other.example.com/dav/konata-sync'),
+        ('MKCOL', '/dav/konata-sync?token=temporary'),
+        ('MKCOL', '/dav/konata-sync#fragment'),
+        for (final method in ['GET', 'PUT', 'DELETE']) (method, ''),
+      ]) {
+        server.redirectRequest = (request) =>
+            request.method == method ? (status: 307, location: target.isEmpty ? '${request.url.path}/' : target) : null;
+        server.requestLog.clear();
+        await expectLater(
+          coordinatorA.testConnection(webDavConfig),
+          throwsA(isA<WebDavSyncException>().having((e) => e.message, 'message', contains('重定向'))),
+          reason: '$method $target',
+        );
+        expect(server.countRequests(method), 1, reason: '$method $target');
+        server.files.removeWhere((path, _) => path.contains('konata-probe-'));
+        expect(server.files, isEmpty);
+      }
+    });
+
+    test('重定向提示包含请求类型和状态码，不回显凭据、跳转参数或路径', () async {
+      server.redirectRequest = (request) => request.method == 'PROPFIND'
+          ? (status: 302, location: 'https://private.example.org/sign-in?token=temporary')
+          : null;
+      await expectLater(
+        coordinatorA.testConnection(webDavConfig),
+        throwsA(
+          isA<WebDavSyncException>().having(
+            (error) => error.message,
+            '脱敏提示',
+            allOf(
+              contains('PROPFIND'),
+              contains('302'),
+              contains('服务器或端口'),
+              isNot(contains('private')),
+              isNot(contains('sign-in')),
+              isNot(contains('temporary')),
+            ),
+          ),
+        ),
+      );
+      expect(server.requestUris.every((uri) => uri.host == 'dav.example.com'), isTrue);
     });
 
     test('同源重定向不得将清单和探测写入或删除移至其他资源', () async {

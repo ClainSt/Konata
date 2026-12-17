@@ -1511,6 +1511,7 @@ void main() {
             uri: 'https://assets.fanart.tv/bakemonogatari_logo.png',
             locked: true,
           ),
+          posterFallback: '/season-poster.jpg',
           bangumiPosterPath: 'https://lain.bgm.tv/pic/cover/l/12/34/1671.jpg',
           folderTmdbHint: 46195,
           isManualLocked: true,
@@ -1567,6 +1568,8 @@ void main() {
       final worksList = exported.data['works']! as List<Object?>;
       final exportedWork = SyncSanitizer.coerceStringKeyMap(worksList.single);
       expect(exportedWork['posterRef'], isNull);
+      expect(exportedWork['posterFallback'], '/season-poster.jpg');
+      expect(exportedWork['bangumiPosterPath'], 'https://lain.bgm.tv/pic/cover/l/12/34/1671.jpg');
       expect(exportedWork['backdropRef'], isNull);
       expect(exportedWork['logoRef'], isA<Map<Object?, Object?>>());
 
@@ -1599,6 +1602,8 @@ void main() {
       final wB = mergedWorks.single;
       expect(wB.title, '化物语');
       expect(wB.posterRef, isNull);
+      expect(wB.posterFallback, '/season-poster.jpg');
+      expect(wB.bangumiPosterPath, 'https://lain.bgm.tv/pic/cover/l/12/34/1671.jpg');
       expect(wB.backdropRef, isNull);
       expect((wB.logoRef! as RemoteArtworkRef).locked, isTrue);
       expect(wB.isManualLocked, isTrue);

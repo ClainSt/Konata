@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:feature_detail/feature_detail.dart';
+import 'package:feature_detail/src/data/detail_artwork_edits.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
@@ -93,6 +94,79 @@ void main() {
       });
     }
   }
+  test('本机自定义封面保留原在线主图，同时保留保存期间更新的其他字段', () async {
+    final h = await DetailTestHarness.create();
+    final repo = h.repository;
+    const remote = 'https://lain.bgm.tv/pic/cover/l/aa/bb/123_cover.jpg';
+    await repo.upsertWork(_work.copyWith(posterPath: remote, posterLocked: true));
+    final before = (await repo.findWorkById(_work.id))!;
+    final path = await DetailArtworkEdits.saveLocal(
+      repository: repo,
+      photos: h.photosStorage,
+      expected: before,
+      field: WorkResetField.poster,
+      save: () async {
+        await repo.upsertWork(before.copyWith(logoPath: '/new.png', logoLocked: true, bangumiScore: 7.8));
+        return h.photosStorage.saveCustomArtwork(workId: before.id, subfolder: PhotoSubfolder.posters, bytes: _png);
+      },
+    );
+    final now = (await repo.findWorkById(before.id))!;
+    expect(now.posterPath, path);
+    expect(now.posterRef, isA<LocalCustomArtworkRef>());
+    expect(now.posterFallback, remote);
+    expect(now.posterLocked && now.isManualLocked, isTrue);
+    expect(now.logoPath, '/new.png');
+    expect(now.logoLocked, isTrue);
+    expect(now.bangumiScore, 7.8);
+  });
+
+  test('自定义封面只补空备用图，不能带入本机路径、凭据、参数或未知图源', () async {
+    final h = await DetailTestHarness.create();
+    final service = _actions(h, h.photosStorage);
+    const local = '/storage/emulated/0/photos/custom.png';
+    const tmdb = 'https://image.tmdb.org/t/p/original/poster.jpg';
+    const fanart = 'https://assets.fanart.tv/fanart/movies/42/movieposter/cover.jpg';
+    for (final (previous, fallback, expected) in [
+      ('/poster.jpg', '   ', '/poster.jpg'),
+      (tmdb, null, tmdb),
+      (fanart, null, fanart),
+      (tmdb, '/keep.jpg', '/keep.jpg'),
+      (r'D:\photos\old.png', null, null),
+      ('https://fixture.invalid/poster.jpg', null, null),
+      ('https://image.tmdb.org/t/p/original/%FF.jpg', null, null),
+      ('https://user:secret@image.tmdb.org/t/p/original/poster.jpg', null, null),
+      ('$tmdb?token=temporary', null, null),
+      ('$tmdb#private', null, null),
+    ]) {
+      await h.repository.upsertWork(_work.copyWith(posterPath: previous, posterFallback: fallback));
+      await service.updateWorkArtwork(workId: _work.id, posterPath: local);
+      final now = (await h.repository.findWorkById(_work.id))!;
+      expect(now.posterFallback, expected, reason: previous);
+      expect(now.posterPath, local);
+      expect(now.posterLocked, isTrue);
+    }
+  });
+
+  test('替换在线主图或本地其他槽位不填备用海报，过期编辑不能覆盖新增的备用', () async {
+    final h = await DetailTestHarness.create();
+    final service = _actions(h, h.photosStorage);
+    const local = '/storage/emulated/0/photos/custom.png';
+    await h.repository.upsertWork(_work.copyWith(posterPath: '/old.jpg'));
+    await service.updateWorkArtwork(workId: _work.id, posterPath: '/new.jpg');
+    await service.updateWorkArtwork(workId: _work.id, portraitBackdropPath: local);
+    final before = (await h.repository.findWorkById(_work.id))!;
+    expect(before.posterFallback, isNull);
+    expect(before.portraitBackdropPath, local);
+    await h.repository.upsertWork(before.copyWith(posterFallback: '/keep.jpg'));
+    await expectLater(
+      service.updateWorkArtwork(workId: _work.id, expected: before, posterPath: local),
+      throwsA(isA<ScrapeWorkConflict>()),
+    );
+    final now = (await h.repository.findWorkById(_work.id))!;
+    expect(now.posterPath, '/new.jpg');
+    expect(now.posterFallback, '/keep.jpg');
+  });
+
   test('选海报期间其他位置的锁和评分应保留', () async {
     final h = await DetailTestHarness.create();
     final repo = h.repository;

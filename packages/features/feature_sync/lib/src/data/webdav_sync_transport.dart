@@ -141,8 +141,26 @@ final class WebDavSyncTransport {
     return baseUri.replace(pathSegments: segments, queryParameters: null);
   }
 
+  /// 先匿名探测明文目录，避免在服务器要求升级到 HTTPS 时随首个请求发出凭据。
+  Future<void> checkHttpEndpoint(WebDavSyncConfig config) async {
+    if (_requireBaseUri(config).scheme != 'http' || (config.username.trim().isEmpty && config.password.isEmpty)) {
+      return;
+    }
+    final response = await _sendWithAuth(
+      config: config.copyWith(username: '', password: ''),
+      method: 'PROPFIND',
+      uri: resolveRelativeUri(config, manifestFileName).resolve('./'),
+      headers: const {'Depth': '0'},
+    );
+    // 未授权和目录尚未创建都很常见，交给后续正常认证和目录准备处理。
+    if (_isRedirect(response.statusCode)) {
+      throw WebDavSyncException('WebDAV 重定向缺少目标地址（PROPFIND · HTTP ${response.statusCode}）');
+    }
+  }
+
   /// 校验服务器配置并确保同步目录结构（`<remoteDir>` 与 `<remoteDir>/slices`）存在。
   Future<void> testConnection(WebDavSyncConfig config) async {
+    await checkHttpEndpoint(config);
     await ensureSyncDirectories(config);
     final manifest = await fetchManifest(config);
     await verifyWriteCapabilities(config, expected: manifest);
@@ -609,55 +627,49 @@ final class WebDavSyncTransport {
         : pool.acquireClient(rootUri: rootUri, username: username, password: password);
 
     try {
-      String? authHeader;
-      if (username.isNotEmpty || password.isNotEmpty) {
-        final cachedDigest = pool.readDigestChallenge(rootUri: rootUri, username: username, password: password);
-        if (cachedDigest != null) {
-          authHeader = WebDavDigestAuth.buildAuthorizationHeader(
-            wwwAuthenticateHeader: cachedDigest,
-            method: method,
-            uri: uri,
-            username: username,
-            password: password,
-          );
-        }
-        authHeader ??= _buildBasicAuthHeader(username, password);
-      }
+      final authenticated = username.isNotEmpty || password.isNotEmpty;
+      var challenge = authenticated
+          ? pool.readDigestChallenge(rootUri: rootUri, username: username, password: password)
+          : null;
+      var current = uri;
+      for (var hop = 0; ; hop++) {
+        // 目录规范化会改变请求路径，必须按本跳实际地址生成 Digest。
+        String? digest(String? value) => WebDavDigestAuth.buildAuthorizationHeader(
+          wwwAuthenticateHeader: value,
+          method: method,
+          uri: current,
+          username: username,
+          password: password,
+        );
+        Future<http.Response> send(String? auth) => _executeSingleRequest(
+          client: client,
+          method: method,
+          uri: current,
+          headers: headers,
+          authHeader: auth,
+          body: body,
+        );
 
-      var response = await _executeSingleRequest(
-        client: client,
-        method: method,
-        uri: uri,
-        headers: headers,
-        authHeader: authHeader,
-        body: body,
-      );
-
-      if (response.statusCode == 401 && (username.isNotEmpty || password.isNotEmpty)) {
-        final challenge = _readCaseInsensitiveHeader(response.headers, 'www-authenticate');
-        if (challenge != null && challenge.toLowerCase().contains('digest')) {
-          pool.rememberDigestChallenge(rootUri: rootUri, username: username, password: password, challenge: challenge);
-          final digestHeader = WebDavDigestAuth.buildAuthorizationHeader(
-            wwwAuthenticateHeader: challenge,
-            method: method,
-            uri: uri,
-            username: username,
-            password: password,
-          );
-          if (digestHeader != null) {
-            response = await _executeSingleRequest(
-              client: client,
-              method: method,
-              uri: uri,
-              headers: headers,
-              authHeader: digestHeader,
-              body: body,
-            );
+        var response = await send(
+          authenticated ? digest(challenge) ?? _buildBasicAuthHeader(username, password) : null,
+        );
+        if (response.statusCode == 401 && authenticated) {
+          final incoming = _readCaseInsensitiveHeader(response.headers, 'www-authenticate');
+          final retry = digest(incoming);
+          if (incoming != null && retry != null) {
+            challenge = incoming;
+            pool.rememberDigestChallenge(rootUri: rootUri, username: username, password: password, challenge: incoming);
+            response = await send(retry);
           }
         }
-      }
 
-      return response;
+        // HEAD 只补查原文件的强标记，任何跳转都不能给原正文提供版本凭证。
+        if (method == 'HEAD' || !_isRedirect(response.statusCode)) return response;
+        final location = _readCaseInsensitiveHeader(response.headers, 'location')?.trim();
+        if (location == null || location.isEmpty) return response;
+        if (hop >= WebDavGatewayConfig.maxRedirects) throw WebDavSyncException('WebDAV 重定向次数过多（$method）');
+        current = _resolveRedirect(current, method, location, response.statusCode);
+      }
     } on WebDavSyncException {
       rethrow;
     } catch (error) {
@@ -677,49 +689,61 @@ final class WebDavSyncTransport {
     required String? authHeader,
     required List<int>? body,
   }) async {
-    var currentUri = uri;
-    for (var hop = 0; hop <= WebDavGatewayConfig.maxRedirects; hop++) {
-      final req = http.Request(method, currentUri)
-        ..followRedirects = false
-        ..headers[HttpHeaders.acceptEncodingHeader] = 'identity'
-        ..headers[HttpHeaders.cacheControlHeader] = 'no-cache, no-transform'
-        ..headers[HttpHeaders.userAgentHeader] = WebDavGatewayConfig.defaultUserAgent;
-      req.headers.addAll(headers);
-      if (authHeader != null && authHeader.isNotEmpty) {
-        req.headers[HttpHeaders.authorizationHeader] = authHeader;
-      }
-      if (body != null) {
-        req.bodyBytes = body;
-      }
-
-      final streamed = await client.send(req).timeout(_requestTimeout);
-      final isShard = method == 'GET' && uri.path.endsWith('.json.gz');
-      final response = await _readBoundedResponse(
-        streamed,
-        isShard ? maxShardBytes : maxManifestBytes,
-        isShard ? '同步分片超过 32 MiB 安全上限' : '同步响应超过 4 MiB 安全上限',
-      );
-      if (_isRedirect(response.statusCode)) {
-        final location = _readCaseInsensitiveHeader(response.headers, 'location');
-        if (location != null && location.trim().isNotEmpty && hop < WebDavGatewayConfig.maxRedirects) {
-          final nextUri = currentUri.resolve(location.trim());
-          if (nextUri.scheme != uri.scheme ||
-              nextUri.host != uri.host ||
-              nextUri.port != uri.port ||
-              nextUri.authority.contains('@') ||
-              nextUri.hasQuery ||
-              nextUri.hasFragment ||
-              nextUri.path != uri.path ||
-              !nextUri.pathSegments.every(WebDavSyncConfig.isSafePathSegment)) {
-            throw const WebDavSyncException('拒绝改变同步资源身份的 WebDAV 重定向');
-          }
-          currentUri = nextUri;
-          continue;
-        }
-      }
-      return response;
+    final req = http.Request(method, uri)
+      ..followRedirects = false
+      ..headers[HttpHeaders.acceptEncodingHeader] = 'identity'
+      ..headers[HttpHeaders.cacheControlHeader] = 'no-cache, no-transform'
+      ..headers[HttpHeaders.userAgentHeader] = WebDavGatewayConfig.defaultUserAgent;
+    req.headers.addAll(headers);
+    if (authHeader != null && authHeader.isNotEmpty) {
+      req.headers[HttpHeaders.authorizationHeader] = authHeader;
     }
-    throw const WebDavSyncException('WebDAV 重定向次数过多');
+    if (body != null) {
+      req.bodyBytes = body;
+    }
+
+    final streamed = await client.send(req).timeout(_requestTimeout);
+    final isShard = method == 'GET' && uri.path.endsWith('.json.gz');
+    return _readBoundedResponse(
+      streamed,
+      isShard ? maxShardBytes : maxManifestBytes,
+      isShard ? '同步分片超过 32 MiB 安全上限' : '同步响应超过 4 MiB 安全上限',
+    );
+  }
+
+  /// 只允许同源目录规范化末尾的一个斜杠。文件请求不得换路径，错误提示不回显跳转地址。
+  static Uri _resolveRedirect(Uri current, String method, String location, int status) {
+    Never reject(String reason) => throw WebDavSyncException('已拒绝 WebDAV 重定向（$method · HTTP $status）：$reason');
+    if (RegExp(r'[\x00-\x1f\x7f\\]|(?:^|/)(?:\.|%2e){1,2}(?:/|$)', caseSensitive: false).hasMatch(location)) {
+      reject('目标路径不规范');
+    }
+    try {
+      final next = current.resolve(location);
+      if (next.scheme != current.scheme) {
+        reject(
+          next.scheme == 'https' && next.host == current.host
+              ? '服务器要求 HTTPS，请将服务器地址开头的 http:// 改为 https:// 再测试'
+              : '连接协议或服务器已改变，请核对服务地址',
+        );
+      }
+      if (next.host != current.host || next.port != current.port) reject('服务器或端口已改变，请核对服务地址');
+      if (next.authority.contains('@') ||
+          next.hasQuery ||
+          next.hasFragment ||
+          !next.pathSegments.every(WebDavSyncConfig.isSafePathSegment)) {
+        reject('目标包含额外参数或无效路径');
+      }
+      if (next.path != current.path) {
+        final directory = method == 'MKCOL' || method == 'PROPFIND';
+        final alternate = current.path.endsWith('/')
+            ? current.path.substring(0, current.path.length - 1)
+            : '${current.path}/';
+        if (!directory || status == 303 || next.path != alternate) reject('目标路径已改变，请核对 WebDAV 根目录');
+      }
+      return next;
+    } on FormatException {
+      reject('无法解析服务器返回的地址');
+    }
   }
 
   /// 限制声明长度、实际累计长度和整个正文接收时间。

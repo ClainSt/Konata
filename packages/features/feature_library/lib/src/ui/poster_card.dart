@@ -104,6 +104,36 @@ class _PosterCardState extends State<PosterCard> {
     super.dispose();
   }
 
+  /// 备用图在主图缺失或解码失败时才解析。每张图单独缓存，避免把备用图当作主图。
+  Widget _buildPoster(Work work) {
+    final primary = work.posterPath?.trim() ?? '';
+    final placeholder = _FallbackPosterPlaceholder(title: work.title);
+    if (primary.isEmpty && work.posterLocked) return placeholder;
+
+    Widget image(String path, Widget onError) => ManagedImage(
+      key: ValueKey((work.id, path)),
+      path: path,
+      ownerWorkId: work.id,
+      subfolder: PhotoSubfolder.posters,
+      targetWidth: 360,
+      fit: BoxFit.cover,
+      imageLoaderOverride: widget.imageLoaderOverride,
+      errorWidget: onError,
+    );
+
+    Widget alternatives(BuildContext context) {
+      final seen = {ArtworkRefCodec.imageKey(ArtworkRefCodec.portablePosterPath(primary))};
+      final paths = [work.posterFallback, work.bangumiPosterPath]
+          .map(ArtworkRefCodec.portablePosterPath)
+          .whereType<String>()
+          .where((path) => seen.add(ArtworkRefCodec.imageKey(path)))
+          .toList();
+      return paths.reversed.fold<Widget>(placeholder, (next, path) => image(path, next));
+    }
+
+    return primary.isEmpty ? alternatives(context) : image(primary, Builder(builder: alternatives));
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
@@ -113,8 +143,6 @@ class _PosterCardState extends State<PosterCard> {
     final subtitleText = _buildSubtitleText(work);
     final hasSourceBadge = widget.item.crossSourceBadgeLabel != null && widget.item.crossSourceBadgeLabel!.isNotEmpty;
     final hasMultiVersion = widget.item.maxEpisodeVariantCount > 1;
-    final posterPath = work.posterPath?.trim();
-    final hasPoster = posterPath != null && posterPath.isNotEmpty;
 
     final posterFrame = DecoratedBox(
       decoration: BoxDecoration(
@@ -135,18 +163,7 @@ class _PosterCardState extends State<PosterCard> {
         child: Stack(
           fit: StackFit.expand,
           children: <Widget>[
-            if (hasPoster)
-              ManagedImage(
-                path: posterPath,
-                ownerWorkId: work.id,
-                subfolder: PhotoSubfolder.posters,
-                targetWidth: 360,
-                fit: BoxFit.cover,
-                imageLoaderOverride: widget.imageLoaderOverride,
-                errorWidget: _FallbackPosterPlaceholder(title: work.title),
-              )
-            else
-              _FallbackPosterPlaceholder(title: work.title),
+            _buildPoster(work),
             if (hasSourceBadge || hasMultiVersion)
               Positioned(
                 top: 8,

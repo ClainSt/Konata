@@ -111,6 +111,7 @@ final class WebDavSyncCoordinator {
         .toString();
     bool directoriesReady() =>
         _directoriesKey == key && _directoriesAt != null && _directoriesAt!.elapsed < const Duration(minutes: 2);
+    await _transport.checkHttpEndpoint(config);
     if (!directoriesReady()) {
       _directoriesAt = null;
       await _transport.ensureSyncDirectories(config);

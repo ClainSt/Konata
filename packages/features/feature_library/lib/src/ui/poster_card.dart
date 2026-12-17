@@ -19,6 +19,7 @@ class PosterCard extends StatefulWidget {
     this.imageLoaderOverride,
     this.suppressHoverCheck,
     this.scrollingListenable,
+    this.queuePoster,
     this.compactText = false,
     this.badgeFontSize = KonataTheme.fontSizeBadge,
     this.titleFontSize = KonataTheme.fontSizeBody,
@@ -46,6 +47,9 @@ class PosterCard extends StatefulWidget {
   /// 滚动冷却由页面持有，仅指针所在的卡片订阅其变化。
   final ValueListenable<bool>? scrollingListenable;
 
+  /// 只在滚动中挂载新卡片时使用，返回取消尚未开始的加载的回调。
+  final VoidCallback Function(VoidCallback start)? queuePoster;
+
   /// 是否启用手机窄屏紧凑排布尺寸。
   final bool compactText;
 
@@ -62,9 +66,21 @@ class PosterCard extends StatefulWidget {
   State<PosterCard> createState() => _PosterCardState();
 }
 
-class _PosterCardState extends State<PosterCard> {
+class _PosterCardState extends State<PosterCard> with SingleTickerProviderStateMixin {
   bool _pointerInside = false;
   bool _hovered = false;
+  AnimationController? _hoverMotion;
+  Animation<double>? _opacity;
+  Animation<double>? _scale;
+  VoidCallback? _cancelLoad;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.scrollingListenable?.value ?? false) {
+      _cancelLoad = widget.queuePoster?.call(() => setState(() => _cancelLoad = null));
+    }
+  }
 
   bool get _resolvedHover =>
       _pointerInside && !(widget.scrollingListenable?.value ?? false) && !(widget.suppressHoverCheck?.call() ?? false);
@@ -72,7 +88,20 @@ class _PosterCardState extends State<PosterCard> {
   void _syncHover() {
     final next = _resolvedHover;
     if (mounted && _hovered != next) {
-      setState(() => _hovered = next);
+      setState(() => _setHover(next));
+    }
+  }
+
+  // 未悬停的海报无需创建评分、渐变和动效。第一次悬停后，评分和缩放共用一个进度。
+  void _setHover(bool hovered) {
+    _hovered = hovered;
+    if (hovered) {
+      final motion = _hoverMotion ??= AnimationController(vsync: this, duration: KonataTheme.motionFast);
+      _opacity ??= motion.drive(CurveTween(curve: Curves.easeOutCubic));
+      _scale ??= _opacity!.drive(Tween<double>(begin: 1, end: 1.025));
+      motion.forward();
+    } else {
+      _hoverMotion?.reverse();
     }
   }
 
@@ -95,12 +124,15 @@ class _PosterCardState extends State<PosterCard> {
       oldWidget.scrollingListenable?.removeListener(_syncHover);
       widget.scrollingListenable?.addListener(_syncHover);
     }
-    _hovered = _resolvedHover;
+    final next = _resolvedHover;
+    if (next != _hovered) _setHover(next);
   }
 
   @override
   void dispose() {
+    _cancelLoad?.call();
     if (_pointerInside) widget.scrollingListenable?.removeListener(_syncHover);
+    _hoverMotion?.dispose();
     super.dispose();
   }
 
@@ -163,7 +195,7 @@ class _PosterCardState extends State<PosterCard> {
         child: Stack(
           fit: StackFit.expand,
           children: <Widget>[
-            _buildPoster(work),
+            if (_cancelLoad == null) _buildPoster(work),
             if (hasSourceBadge || hasMultiVersion)
               Positioned(
                 top: 8,
@@ -191,17 +223,15 @@ class _PosterCardState extends State<PosterCard> {
                   ),
                 ),
               ),
-            if (score != null && score > 0)
+            if (_opacity != null && score != null && score > 0)
               Positioned(
                 left: 0,
                 right: 0,
                 bottom: 0,
                 height: 64,
                 child: IgnorePointer(
-                  child: AnimatedOpacity(
-                    opacity: effectiveHover ? 1.0 : 0.0,
-                    duration: KonataTheme.motionFast,
-                    curve: Curves.easeOutCubic,
+                  child: FadeTransition(
+                    opacity: _opacity!,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
@@ -285,7 +315,7 @@ class _PosterCardState extends State<PosterCard> {
         onLongPress: widget.onOpenMenu == null ? null : () => widget.onOpenMenu!(context),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final scaled = _LazyHoverScale(hovered: effectiveHover, child: posterFrame);
+            final scaled = _scale == null ? posterFrame : ScaleTransition(scale: _scale!, child: posterFrame);
             if (constraints.hasBoundedHeight) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -321,68 +351,6 @@ class _PosterCardState extends State<PosterCard> {
     if (work.year != null) return '${work.year}';
     if (ep > 0) return '$ep 话';
     return '待完善元数据';
-  }
-}
-
-/// 惰性分配动画控制器的微缩悬停容器，防止长列表静止状态产生多余的合成层开销。
-class _LazyHoverScale extends StatefulWidget {
-  const _LazyHoverScale({required this.hovered, required this.child});
-
-  final bool hovered;
-  final Widget child;
-
-  @override
-  State<_LazyHoverScale> createState() => _LazyHoverScaleState();
-}
-
-class _LazyHoverScaleState extends State<_LazyHoverScale> with SingleTickerProviderStateMixin {
-  AnimationController? _controller;
-  Animation<double>? _scale;
-
-  void _ensureController({required bool initiallyExpanded}) {
-    if (_controller != null) return;
-    _controller = AnimationController(
-      vsync: this,
-      duration: KonataTheme.motionFast,
-      value: initiallyExpanded ? 1.0 : 0.0,
-    );
-    _scale = Tween<double>(
-      begin: 1.0,
-      end: 1.025,
-    ).animate(CurvedAnimation(parent: _controller!, curve: Curves.easeOutCubic));
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.hovered) {
-      _ensureController(initiallyExpanded: true);
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _LazyHoverScale oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.hovered == oldWidget.hovered) return;
-    if (widget.hovered) {
-      _ensureController(initiallyExpanded: false);
-      _controller!.forward();
-    } else if (_controller != null) {
-      _controller!.reverse();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scale = _scale;
-    if (scale == null) return widget.child;
-    return ScaleTransition(scale: scale, child: widget.child);
   }
 }
 

@@ -39,6 +39,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   bool _syncingSearchText = false;
   Timer? _scrollSettleTimer;
   final ValueNotifier<bool> _isFastScrolling = ValueNotifier(false);
+  final _posterLoads = <VoidCallback>{};
+  int? _posterFrame;
   bool _searchExpanded = false;
   bool _filtersExpanded = false;
   List<WorkLibraryItem>? _indexedItems;
@@ -89,6 +91,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
   @override
   void dispose() {
+    if (_posterFrame != null) WidgetsBinding.instance.cancelFrameCallbackWithId(_posterFrame!);
+    _posterLoads.clear();
     _searchDebounce?.cancel();
     _searchController.removeListener(_handleSearchEdit);
     _scrollSettleTimer?.cancel();
@@ -167,6 +171,24 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     ref.read(libraryControllerProvider).setSearchQuery('');
     _searchFocusNode.unfocus();
     setState(() => _searchExpanded = false);
+  }
+
+  // 保留网格的预读距离，但滚动时分帧接入新海报，避免整行同时读盘和解码。
+  VoidCallback _queuePoster(VoidCallback start) {
+    _posterLoads.add(start);
+    _posterFrame ??= WidgetsBinding.instance.scheduleFrameCallback(_startPosters);
+    return () => _posterLoads.remove(start);
+  }
+
+  void _startPosters(Duration _) {
+    _posterFrame = null;
+    while (_posterLoads.isNotEmpty) {
+      final start = _posterLoads.first;
+      _posterLoads.remove(start);
+      start();
+      if (_isFastScrolling.value) break;
+    }
+    if (_posterLoads.isNotEmpty) _posterFrame = WidgetsBinding.instance.scheduleFrameCallback(_startPosters);
   }
 
   bool _onScrollNotification(ScrollNotification notification) {
@@ -482,6 +504,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               titleFontSize: isCompactCard ? type.bodySmall : type.body,
               subtitleFontSize: type.caption,
               scrollingListenable: _isFastScrolling,
+              queuePoster: _queuePoster,
               suppressHoverCheck: () => controller.videoPlaybackActive,
               imageLoaderOverride: widget.imageLoaderOverride,
               onTap: () => deps.navigator.openWorkDetail(WorkId.trusted(item.work.id)),

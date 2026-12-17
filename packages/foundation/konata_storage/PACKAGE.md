@@ -7,6 +7,8 @@
 ## 唯一公开出口
 - `package:konata_storage/konata_storage.dart`
 
+文件库的 `KonataDatabaseBundle.runInBackground` 使用独立连接执行低频任务。传入的函数不能捕获宿主连接，只返回必要的结果。只读任务不占用宿主写入标记。写入任务在持久提交后转发变更表，出现需要恢复的中断时同时停用宿主两库。关闭数据库会等待运行中的任务结束。
+
 ## 核心导出符号
 - **响应式 SQLite 引擎**：`KonataSqliteEngine`、`SqliteTransaction`、`SqliteMigration`、`TableChangeBus`、`KonataDatabaseBundle`。
 - `readSnapshotToken` 用于核对同一连接两次读取之间的数据与结构变更。仅读取前后均为相同的非空值时方可复用该库的只读结果，事务中或后台写入中禁止复用。此值不覆盖其他数据库或业务扩展的状态。

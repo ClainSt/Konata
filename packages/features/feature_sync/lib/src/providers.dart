@@ -28,6 +28,7 @@ final class FeatureSyncDependencies {
     this.eventBus,
     this.diagnosticLog,
     this.extraSlices = const <SyncSliceContributor<Object?>>[],
+    this.backgroundSlices,
     this.legacyPreferenceMigrations = const [],
     this.appVersion = KonataAppVersion.release,
     this.connectionPool,
@@ -61,6 +62,7 @@ final class FeatureSyncDependencies {
 
   /// 外部业务模块动态挂载的自定义同步切片（如歌词人工修正切片等）。
   final List<SyncSliceContributor<Object?>> extraSlices;
+  final BackgroundSyncSlices? backgroundSlices;
 
   /// 各业务模块声明的旧偏好迁移贡献。
   final List<LegacyPreferenceMigrationContribution> legacyPreferenceMigrations;
@@ -122,6 +124,7 @@ final Provider<KonataBackupService> konataBackupServiceProvider = Provider<Konat
     scopedPrefs: deps.scopedPrefs,
     deviceStore: deviceStore,
     extraSlices: deps.extraSlices,
+    backgroundSlices: deps.backgroundSlices,
     appVersion: deps.appVersion,
     nowMs: deps.nowMs,
     eventBus: deps.eventBus,

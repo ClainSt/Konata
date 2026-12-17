@@ -658,6 +658,7 @@ List<Override> buildFeatureProviderOverrides(FeatureRuntimeWiring wiring) {
           eventBus: wiring.domainEventBus,
           diagnosticLog: wiring.diagnosticLog,
           extraSlices: externalSyncSlices,
+          backgroundSlices: hasLyrics ? _restoreLyricsSlices : null,
           legacyPreferenceMigrations: [
             for (final manifest in registry.manifests)
               if (manifest.isSupportedOn(platform)) ...manifest.legacyPreferenceMigrations,
@@ -682,3 +683,8 @@ List<Override> buildFeatureProviderOverrides(FeatureRuntimeWiring wiring) {
       ),
   ];
 }
+
+/// 后台恢复独立绑定用户库，避免将宿主数据库句柄传入隔离区。
+List<SyncSliceContributor<Object?>> _restoreLyricsSlices(KonataDatabaseBundle db) => [
+  LyricOverridesSyncSlice(userStateDb: db.userState),
+];

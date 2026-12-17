@@ -289,14 +289,25 @@ final class LibraryCatalogSyncSlice implements SyncSliceContributor<LibraryCatal
 
     // 4. 逻辑剧集与特典对齐合并。
     final localEpById = <String, SyncLibraryEpisodeItem>{for (final e in localCatalog.episodes) e.id: e};
+    // 同名同号特典的跨端键也可能相同，只有文件身份一致才允许对齐不同编号。
+    late final localExtraPaths = _extraPaths(localCatalog, variantPaths, const {});
+    late final remoteExtraPaths = _extraPaths(remoteCatalog, variantPaths, sourceRemap);
+    (String, (String, String)?)? aliasKey(SyncLibraryEpisodeItem row, {required bool remote}) {
+      final workId = remote ? workRemap[row.workId]! : row.workId;
+      final slot = _episodeSlotKey(workId, row);
+      if (row.category != EpisodeCategory.extra) return (slot, null);
+      final path = (remote ? remoteExtraPaths : localExtraPaths)[row.id];
+      return path == null ? null : (slot, path);
+    }
+
     // 分集标识与作品归属都命中时，无需构造整库的分集槽位键。
     late final episodeAliases = catalogAliases(
       local: localCatalog.episodes,
       remote: remoteCatalog.episodes,
       id: (row) => row.id,
       deleted: (row) => row.isDeleted,
-      key: (row) => _episodeSlotKey(row.workId, row),
-      remoteKey: (row) => _episodeSlotKey(workRemap[row.workId] ?? row.workId, row),
+      key: (row) => aliasKey(row, remote: false),
+      remoteKey: (row) => aliasKey(row, remote: true),
     );
     // 同一集的多个有效文件仍共用逻辑分集，已明确移除的编号不参与槽位复用。
     late final retiringEpisodeIds = {
@@ -305,7 +316,8 @@ final class LibraryCatalogSyncSlice implements SyncSliceContributor<LibraryCatal
     };
     late final activeSlots = {
       for (final row in localCatalog.episodes)
-        if (!row.isDeleted && !retiringEpisodeIds.contains(row.id)) _episodeSlotKey(row.workId, row): row.id,
+        if (row.category != EpisodeCategory.extra && !row.isDeleted && !retiringEpisodeIds.contains(row.id))
+          _episodeSlotKey(row.workId, row): row.id,
     };
     final episodeRemap = <String, String>{};
     final episodesToUpsert = <SyncLibraryEpisodeItem>[];
@@ -317,7 +329,8 @@ final class LibraryCatalogSyncSlice implements SyncSliceContributor<LibraryCatal
       final existingById = localEpById[incoming.id];
       final matched = (existingById != null && existingById.workId == targetWorkId)
           ? existingById
-          : (ep.isDeleted ? null : localEpById[activeSlots[slotKey]]) ?? episodeAliases[ep.id];
+          : (ep.isDeleted || ep.category == EpisodeCategory.extra ? null : localEpById[activeSlots[slotKey]]) ??
+                episodeAliases[ep.id];
 
       if (matched == null) {
         final safeId = localEpById.containsKey(incoming.id) ? '$targetWorkId::${incoming.id}' : incoming.id;
@@ -327,7 +340,7 @@ final class LibraryCatalogSyncSlice implements SyncSliceContributor<LibraryCatal
         final created = incoming.copyWith(id: safeId);
         episodeRemap[ep.id] = safeId;
         localEpById[safeId] = created;
-        if (!created.isDeleted) activeSlots[slotKey] = safeId;
+        if (!created.isDeleted && created.category != EpisodeCategory.extra) activeSlots[slotKey] = safeId;
         if (!created.isDeleted && !droppedRemoteWorkIds.contains(ep.workId)) {
           insertCount++;
         } else {
@@ -372,6 +385,14 @@ final class LibraryCatalogSyncSlice implements SyncSliceContributor<LibraryCatal
       localVarIdsByPath.putIfAbsent(variantPaths.key(variant), () => []).add(variant.id);
     }
     final variantsToUpsert = <SyncLibraryVariantItem>[];
+    late final activeLocalEpisodes = <String>{
+      for (final ep in localCatalog.episodes)
+        if (!ep.isDeleted) ep.id,
+    };
+    late final activeRemoteEpisodes = <String>{
+      for (final ep in remoteCatalog.episodes)
+        if (!ep.isDeleted) episodeRemap[ep.id]!,
+    };
 
     for (final v in remoteCatalog.variants) {
       final targetWorkId = workRemap[v.workId]!;
@@ -432,6 +453,24 @@ final class LibraryCatalogSyncSlice implements SyncSliceContributor<LibraryCatal
         } else if (remoteParent?.isDeleted == true && localParent?.isDeleted == false && !matched.isDeleted) {
           preferRemoteRelation = false;
         }
+      } else if (matched.episodeId != incoming.episodeId &&
+          !matched.isDeleted &&
+          !incoming.isDeleted &&
+          !matched.mappingLocked &&
+          !incoming.mappingLocked &&
+          _compareVariantRelationVersion(matched, incoming) == 0) {
+        // 同一文件的同版本映射有分歧时，优先保留能区分两条同名特典的一端。
+        final left = localEpById[matched.episodeId];
+        final right = localEpById[incoming.episodeId];
+        if (left != null &&
+            right != null &&
+            left.category == EpisodeCategory.extra &&
+            right.category == EpisodeCategory.extra &&
+            _episodeSlotKey(left.workId, left) == _episodeSlotKey(right.workId, right)) {
+          final localHasBoth = activeLocalEpisodes.contains(right.id);
+          final remoteHasBoth = activeRemoteEpisodes.contains(left.id);
+          if (localHasBoth != remoteHasBoth) preferRemoteRelation = remoteHasBoth;
+        }
       }
       final merged = _mergeVariant(matched, incoming, localEpById, preferRemoteRelation: preferRemoteRelation);
       if (_variantChanged(matched, merged)) {
@@ -489,10 +528,6 @@ final class LibraryCatalogSyncSlice implements SyncSliceContributor<LibraryCatal
     // 用合并后的最终归属计算父墓碑级联；预览与实际写入采用同一批作品。
     final reconcileWorkIds = <String>{};
     // 只有遇到已删除作品下的活跃子项，才需要核对原始状态并修正计数。
-    late final activeLocalEpisodes = <String>{
-      for (final ep in localCatalog.episodes)
-        if (!ep.isDeleted) ep.id,
-    };
     late final activeLocalVariants = <String>{
       for (final v in localCatalog.variants)
         if (!v.isDeleted) v.id,
@@ -809,6 +844,29 @@ final class LibraryCatalogSyncSlice implements SyncSliceContributor<LibraryCatal
     return seen;
   }
 
+  // 多版本特典按源和路径取稳定的首个有效文件，不依赖两端的文件编号或遍历顺序。
+  static Map<String, (String, String)> _extraPaths(
+    _ParsedCatalog catalog,
+    CatalogVariantPaths paths,
+    Map<String, String> sourceRemap,
+  ) {
+    final extras = {
+      for (final ep in catalog.episodes)
+        if (ep.category == EpisodeCategory.extra && !ep.isDeleted) ep.id,
+    };
+    final result = <String, (String, String)>{};
+    for (final file in catalog.variants) {
+      final id = file.episodeId;
+      if (id == null || file.isDeleted || !extras.contains(id)) continue;
+      final key = paths.key(file, sourceRemap[file.sourceId]);
+      final old = result[id];
+      if (old == null || key.$1.compareTo(old.$1) < 0 || key.$1 == old.$1 && key.$2.compareTo(old.$2) < 0) {
+        result[id] = key;
+      }
+    }
+    return result;
+  }
+
   static _ParsedCatalog _parseCatalog(Map<String, Object?> data, {bool strict = false}) {
     List<T> parseList<T>(String key, T? Function(Map<String, Object?> item) parser, String Function(T item) idOf) {
       final raw = data[key];
@@ -1108,7 +1166,8 @@ final class LibraryCatalogSyncSlice implements SyncSliceContributor<LibraryCatal
     Map<String, SyncLibraryEpisodeItem> episodes, {
     bool? preferRemoteRelation,
   }) {
-    if (local.isDeleted || remote.isDeleted || preferRemoteRelation != null) {
+    final differentOwners = local.workId != remote.workId;
+    if (local.isDeleted || remote.isDeleted || differentOwners && preferRemoteRelation != null) {
       final useRemote = preferRemoteRelation ?? (_compareVariantDeletionVersion(remote, local, episodes) > 0);
       if (useRemote) {
         return SyncLibraryVariantItem(
@@ -1140,12 +1199,11 @@ final class LibraryCatalogSyncSlice implements SyncSliceContributor<LibraryCatal
       }
       return local;
     }
-    final differentOwners = local.workId != remote.workId;
     final useRemoteRelation = differentOwners
         ? (local.workLocked != remote.workLocked
               ? remote.workLocked
               : _compareVariantRelationVersion(remote, local) > 0)
-        : _compareSameWorkMapping(remote, local, episodes) > 0;
+        : preferRemoteRelation ?? _compareSameWorkMapping(remote, local, episodes) > 0;
     final relation = useRemoteRelation ? remote : local;
     final useRemoteScope = remote.scopeLocked && !local.scopeLocked;
     // 归属、分集与映射锁来自同一关系胜方，人工空绑定不能被旧映射补回。

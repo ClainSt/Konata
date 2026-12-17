@@ -14,6 +14,7 @@ import '../paths/portable_storage_root_service.dart';
 
 part 'photos_directory_changes.dart';
 part 'photos_inventory.dart';
+part 'photos_work_index.dart';
 
 /// 图片文件失效时的外部内存驱逐回调（由宿主注入，底层保持零界面框架依赖）。
 typedef PhotoEvictCallback = Future<void> Function(File file);
@@ -128,6 +129,7 @@ final class PhotosStorage {
 
   final Map<String, String> _knownTitleByWorkId = <String, String>{};
   final Map<String, String> _workDirPathByTag = <String, String>{};
+  final _workIndex = _PhotoWorkIndex();
   final _cleanups = _ArtworkCleanups();
 
   /// 读取或下载图片前捕获清理代次，按归属复核异步结果。
@@ -285,20 +287,25 @@ final class PhotosStorage {
   /// 定位作品目录（默认懒解析，不主动建空目录）。
   Future<Directory> resolveWorkDirectory(String workId, {String? title}) async {
     final root = await resolveRootDirectory();
-    return _workDirectoryIn(root, workId, title, verifyCached: true);
+    return _workDirectoryIn(root, workId, title);
   }
 
-  Directory _workDirectoryIn(Directory root, String workId, String? title, {required bool verifyCached}) {
+  Future<Directory> _workDirectoryIn(Directory root, String workId, String? title, {PhotoSubfolder? subfolder}) async {
     final cleanId = workId.trim();
     if (title != null && title.trim().isNotEmpty) {
       _knownTitleByWorkId[cleanId] = title.trim();
     }
     final tag = encodeWorkIdTag(cleanId);
     final cachedPath = _workDirPathByTag[tag];
-    if (cachedPath != null && Directory(cachedPath).existsSync()) {
+    if (cachedPath != null) {
       final dir = Directory(cachedPath);
-      if (!verifyCached || _isManagedDirectory(root, dir)) return dir;
+      if (dir.existsSync() &&
+          p.equals(root.path, dir.parent.path) &&
+          (subfolder != null || _isManagedDirectory(root, dir))) {
+        return dir;
+      }
       _workDirPathByTag.remove(tag);
+      _workIndex.invalidate();
     }
     final knownTitle = _knownTitleByWorkId[cleanId];
     if (knownTitle != null) {
@@ -308,10 +315,13 @@ final class PhotosStorage {
         return candidate;
       }
     }
-    final existing = _findAllWorkDirsForId(root, cleanId);
-    if (existing.isNotEmpty) {
-      _workDirPathByTag[tag] = existing.first.path;
-      return existing.first;
+    // 海报墙跨作品批量查找才需要异步索引。扫图按单个作品调度，不能让首个下载等待目录流。
+    final existing = subfolder == PhotoSubfolder.posters
+        ? await _workIndex.find(root, cleanId)
+        : _findAllWorkDirsForId(root, cleanId).firstOrNull;
+    if (existing != null) {
+      _workDirPathByTag[tag] = existing.path;
+      return existing;
     }
     return Directory(p.join(root.path, formatWorkFolderName(workId: cleanId, title: knownTitle ?? cleanId)));
   }
@@ -320,7 +330,7 @@ final class PhotosStorage {
   Future<Directory> resolveSubfolderDirectory(String workId, PhotoSubfolder subfolder, {String? title}) async {
     final root = await resolveRootDirectory();
     // 子目录校验会逐段复核作品目录，避免在同一次读取中重复解析两遍真实路径。
-    final workDir = _workDirectoryIn(root, workId, title, verifyCached: false);
+    final workDir = await _workDirectoryIn(root, workId, title, subfolder: subfolder);
     final dir = Directory(p.join(workDir.path, subfolder.dirName));
     if (!_isManagedDirectory(root, dir, allowMissing: true)) {
       throw FileSystemException('图片目录链接或路径越界', dir.path);
@@ -740,7 +750,7 @@ final class PhotosStorage {
         FileSystemEntity.typeSync(target.path, followLinks: false) == FileSystemEntityType.link) {
       throw FileSystemException('图片写入路径越界', target.path);
     }
-    target.parent.createSync(recursive: true);
+    _workIndex.ensureParent(root, target.parent);
     final part = File('${target.path}.part.${_nextFileTag()}');
     try {
       await part.writeAsBytes(bytes, flush: true);
@@ -756,7 +766,7 @@ final class PhotosStorage {
     }
   }
 
-  List<Directory> _findAllWorkDirsForId(Directory root, String workId) {
+  static List<Directory> _findAllWorkDirsForId(Directory root, String workId) {
     if (!root.existsSync() || workId.isEmpty) return const <Directory>[];
     final clean = workId.trim();
     if (clean.isEmpty) return const <Directory>[];

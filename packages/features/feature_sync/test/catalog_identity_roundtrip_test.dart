@@ -98,6 +98,54 @@ Future<void> _apply(KonataDatabaseBundle from, KonataDatabaseBundle to, {bool ov
   });
 }
 
+void _addExtra(
+  KonataDatabaseBundle db,
+  String id,
+  String file, {
+  String source = 'source',
+  String work = 'work',
+  String? variant,
+  String key = 'extra:pv',
+  bool locked = false,
+  bool workLocked = false,
+  int time = 1000,
+}) {
+  db.library.episodes.upsert(
+    EpisodeRecord(
+      id: EpisodeId(id),
+      workId: WorkId(work),
+      canonicalKey: key,
+      seasonNumber: 1,
+      episodeNumber: 1,
+      category: EpisodeCategory.extra,
+      extraType: ExtraKind.pv,
+      title: '预告',
+      updatedAtMs: 1000,
+      sourceDeviceId: 'origin',
+    ),
+  );
+  db.library.mediaVariants.upsert(
+    MediaVariantRecord(
+      id: VariantId(variant ?? file),
+      workId: WorkId(work),
+      sourceId: SourceId(source),
+      episodeId: EpisodeId(id),
+      relativePath: 'Show/$file.mkv',
+      fileName: '$file.mkv',
+      fileSize: 100,
+      mappingLocked: locked,
+      workLocked: workLocked,
+      updatedAtMs: time,
+      sourceDeviceId: 'origin',
+    ),
+  );
+}
+
+Map<String, String?> _extraFiles(KonataDatabaseBundle db) => {
+  for (final file in db.library.mediaVariants.listAll())
+    if (file.relativePath != _path) file.fileName: file.episodeId?.value,
+};
+
 void _checkActive(KonataDatabaseBundle db) {
   final lib = db.library;
   expect(lib.mediaSources.listAll(), hasLength(1));
@@ -147,6 +195,81 @@ void main() {
   tearDown(() async {
     await source.close();
     await target.close();
+  });
+
+  test('空库恢复与重复导入保留同名同编号、跨端键相同或不同的独立特典', () async {
+    _add(source);
+    _addExtra(source, 'a', 'pv1');
+    _addExtra(source, 'b', 'pv2');
+    _addExtra(source, 'c', 'pv3', key: 'extra:pv:3');
+    for (var i = 0; i < 2; i++) {
+      await _apply(source, target);
+      expect(target.library.episodes.listAll(), hasLength(4));
+      expect(_extraFiles(target), {'pv1.mkv': 'a', 'pv2.mkv': 'b', 'pv3.mkv': 'c'});
+    }
+    final local = LibraryCatalogSyncSlice(libraryDb: target.library);
+    final remote = LibraryCatalogSyncSlice(libraryDb: source.library);
+    final plan = local.planMerge(
+      local: await local.exportSlice(localDeviceId: 'target'),
+      remote: await remote.exportSlice(localDeviceId: 'source'),
+    );
+    expect(plan.hasChanges, isFalse);
+  });
+
+  test('同址源与作品重映射后，跨端编号不同的特典仅按相同文件对齐', () async {
+    _add(target);
+    _addExtra(target, 'localA', 'pv1');
+    _addExtra(target, 'localB', 'pv2');
+    _add(source, source: 'remote', work: 'other', episode: 'main');
+    for (final file in ['pv1', 'pv3']) {
+      _addExtra(source, 'other$file', file, source: 'remote', work: 'other', variant: 'v$file');
+    }
+    await _apply(source, target);
+    await _apply(source, target);
+    expect(target.library.episodes.listAll(), hasLength(4));
+    expect(_extraFiles(target), {'pv1.mkv': 'localA', 'pv2.mkv': 'localB', 'pv3.mkv': 'otherpv3'});
+    await _apply(target, source);
+    expect(source.library.episodes.listAll(), hasLength(4));
+    expect(_extraFiles(source), {'pv1.mkv': 'otherpv1', 'pv2.mkv': 'localB', 'pv3.mkv': 'otherpv3'});
+  });
+
+  for (final first in ['a', 'z']) {
+    test('重新导入完整目录修复先前合并到 $first 的特典，反向同步不会误绑', () async {
+      _add(source);
+      _add(target);
+      _addExtra(source, first, 'pv1');
+      _addExtra(source, 'b', 'pv2');
+      _addExtra(target, first, 'pv1');
+      _addExtra(target, first, 'pv2', workLocked: true);
+      final expected = {'pv1.mkv': first, 'pv2.mkv': 'b'};
+      final full = LibraryCatalogSyncSlice(libraryDb: source.library);
+      final reverse = full.planMerge(
+        local: await full.exportSlice(localDeviceId: 'source'),
+        remote: await LibraryCatalogSyncSlice(libraryDb: target.library).exportSlice(localDeviceId: 'target'),
+      );
+      final file = reverse.planData.variantsToUpsert.singleWhere((v) => v.id == 'pv2');
+      expect(file.episodeId, 'b');
+      expect(file.workLocked, isTrue);
+      await _apply(source, target);
+      await _apply(source, target);
+      expect(target.library.episodes.listAll(), hasLength(3));
+      expect(_extraFiles(target), expected);
+      expect(target.library.mediaVariants.listAll().singleWhere((v) => v.id.value == 'pv2').workLocked, isTrue);
+    });
+  }
+
+  test('补回同名特典时仍尊重本机手动映射和更新的关系', () async {
+    _add(source);
+    _add(target);
+    _addExtra(source, 'a', 'pv1');
+    _addExtra(source, 'b', 'pv2');
+    _addExtra(source, 'c', 'pv3');
+    _addExtra(target, 'a', 'pv1');
+    _addExtra(target, 'a', 'pv2', locked: true);
+    _addExtra(target, 'a', 'pv3', time: 2000);
+    await _apply(source, target);
+    expect(target.library.episodes.listAll(), hasLength(4));
+    expect(_extraFiles(target), {'pv1.mkv': 'a', 'pv2.mkv': 'a', 'pv3.mkv': 'a'});
   });
 
   for (final kind in _Kind.values) {

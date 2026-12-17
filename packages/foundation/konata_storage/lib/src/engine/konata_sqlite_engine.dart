@@ -174,6 +174,35 @@ final class KonataSqliteEngine {
   /// 当前数据库是否已关闭。
   bool get isClosed => _closed;
 
+  /// 后台双库任务出现持久提交中断时，原连接也必须停止提供旧快照。
+  bool get recoveryRequired => _recoveryRequired;
+
+  /// 保持原连接存活，阻止其他双库提交与后台任务交错。
+  static Future<T> withBackgroundPair<T>(
+    KonataSqliteEngine library,
+    KonataSqliteEngine user,
+    Future<T> Function() run,
+  ) async {
+    for (final engine in [library, user]) {
+      engine._ensureOpen();
+      if (!engine._db.autocommit || engine._pendingBackgroundWrites != 0) {
+        throw StateError('数据库有活动写入，暂不能启动后台双库任务');
+      }
+    }
+    library._pendingBackgroundWrites++;
+    user._pendingBackgroundWrites++;
+    try {
+      return await run();
+    } on BackgroundRecoveryRequired {
+      library._recoveryRequired = true;
+      user._recoveryRequired = true;
+      rethrow;
+    } finally {
+      library._pendingBackgroundWrites--;
+      user._pendingBackgroundWrites--;
+    }
+  }
+
   /// 底层 `TableChangeBus` 实例（仅承载低频表级提交通知）。
   TableChangeBus get changeBus => _changeBus;
 
@@ -585,4 +614,9 @@ final class KonataSqliteEngine {
       db.execute(stmt);
     }
   }
+}
+
+/// 后台持久提交未完成，禁止宿主继续使用原连接。
+final class BackgroundRecoveryRequired extends StateError {
+  BackgroundRecoveryRequired() : super('双库提交状态需恢复，请重新启动应用');
 }

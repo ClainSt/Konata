@@ -121,7 +121,7 @@ void main() {
     late StorageScrapeRepository repository;
     late ProviderContainer container;
 
-    void prepare(KonataPlatform platform) {
+    void prepare(KonataPlatform platform, {LibraryArtworkLoader? artworkLoader}) {
       db = KonataDatabaseBundle.openInMemory();
       addTearDown(db.close);
       repository = StorageScrapeRepository(db);
@@ -145,6 +145,7 @@ void main() {
               photosStorage: photos,
               artworkCache: ArtworkDiskCache(photosStorage: photos),
               platform: platform,
+              artworkLoader: artworkLoader,
             ),
           ),
         ],
@@ -331,6 +332,74 @@ void main() {
 
       expect(hitGap, closeTo(2, 0.01));
       expect(paintGap, closeTo(2 + top.bottom - topPaint.bottom + bottomPaint.top - bottom.top, 0.01));
+    });
+
+    testWidgets('三列海报墙首屏完整预读，滚动中分帧加载，移出预读范围取消排队，回滚复用缓存', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 420 / 160;
+      addTearDown(tester.view.reset);
+      final requests = <String>[];
+      prepare(
+        KonataPlatform.androidPhone,
+        artworkLoader:
+            (
+              path, {
+              int targetWidth = 384,
+              TmdbImageSize imageSize = TmdbImageSize.w500,
+              String? ownerWorkId,
+              PhotoSubfolder? subfolder,
+            }) async {
+              requests.add(ownerWorkId!);
+              return _samplePng;
+            },
+      );
+      for (var i = 0; i < 72; i++) {
+        await repository.upsertWork(
+          Work(
+            id: 'poster-$i',
+            title: '作品 $i',
+            posterPath: '/poster-$i.jpg',
+            bangumiScore: 8.5,
+            scrapeStatus: ScrapeStatus.matched,
+          ),
+        );
+      }
+      await openLibrary(tester);
+      final grid = find.byType(GridView);
+      final view = tester.widget<GridView>(grid);
+      final delegate = view.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
+      expect(delegate.crossAxisCount, 3);
+      void checkRequests() {
+        final bounds = tester.getRect(grid);
+        final cards = tester.widgetList<PosterCard>(find.byType(PosterCard, skipOffstage: false));
+        final visible = <String>{
+          for (final card in cards)
+            if (tester.getRect(find.byKey(card.key!, skipOffstage: false)).overlaps(bounds)) card.item.work.id,
+        };
+        expect(visible, isNotEmpty);
+        expect(requests, containsAll(visible));
+        expect(requests, unorderedEquals(cards.map((card) => card.item.work.id)));
+        expect(requests.length, greaterThan(visible.length));
+        expect(find.byType(BangumiScoreWordmarkBadge, skipOffstage: false), findsNothing);
+        requests.clear();
+      }
+
+      checkRequests();
+      final stride = delegate.mainAxisExtent! + delegate.mainAxisSpacing;
+      view.controller!.jumpTo(stride * 8 + 24);
+      await tester.pump();
+      expect(requests, isEmpty);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(requests, hasLength(1));
+      requests.clear();
+      view.controller!.jumpTo(stride * 17 + 24);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pumpAndSettle();
+      checkRequests();
+      view.controller!.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(requests, isEmpty);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('刷新查询失败保留海报、搜索、筛选和滚动位置', (tester) async {
@@ -1026,7 +1095,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(BangumiScoreWordmarkBadge), findsOneWidget);
+    expect(find.byType(BangumiScoreWordmarkBadge), findsNothing);
     expect(find.byType(BackdropFilter), findsNothing);
 
     final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -1034,11 +1103,15 @@ void main() {
     addTearDown(gesture.removePointer);
     await gesture.moveTo(tester.getCenter(find.byType(PosterCard)));
     await tester.pump(const Duration(milliseconds: 40));
+    expect(find.byType(BangumiScoreWordmarkBadge), findsNothing);
     expect(find.byType(BackdropFilter), findsNothing);
 
     suppressHover = false;
     await gesture.moveTo(tester.getCenter(find.byType(PosterCard)) + const Offset(3, 0));
     await tester.pumpAndSettle();
+    final badge = find.byType(BangumiScoreWordmarkBadge);
+    expect(badge, findsOneWidget);
+    expect(tester.widget<BangumiScoreWordmarkBadge>(badge).score, 7.4);
     expect(find.byType(BackdropFilter), findsOneWidget);
     // 鼠标静止时滚动开始/结束必须直接驱动当前叶子，不能依赖整页刷新。
     scrolling.value = true;

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:konata_contracts/konata_contracts.dart';
@@ -12,6 +13,8 @@ import 'sync_device_store.dart';
 import 'sync_json_decoder.dart';
 import 'sync_json_encoder.dart';
 import 'sync_models.dart';
+
+part 'backup_restore_worker.dart';
 
 /// 本地 `.konata` 选择性备份导出、恢复预览与切片恢复服务。
 final class KonataBackupService {
@@ -44,6 +47,7 @@ final class KonataBackupService {
     required ScopedPrefsStore scopedPrefs,
     required this._deviceStore,
     List<SyncSliceContributor<Object?>> extraSlices = const <SyncSliceContributor<Object?>>[],
+    this.backgroundSlices,
     this._appVersion = KonataAppVersion.release,
     int Function()? nowMs,
     this._eventBus,
@@ -51,6 +55,7 @@ final class KonataBackupService {
     this.readLegacyCue,
     this.legacyPreferenceMigrations = const [],
   }) : _databases = databases,
+       _canRebuildSlices = extraSlices.isEmpty || backgroundSlices != null,
        _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch),
        _slices = _buildOrderedSlices(
          databases: databases,
@@ -68,6 +73,10 @@ final class KonataBackupService {
   final LegacyCueReader? readLegacyCue;
   final List<LegacyPreferenceMigrationContribution> legacyPreferenceMigrations;
   final List<SyncSliceContributor<Object?>> _slices;
+  final BackgroundSyncSlices? backgroundSlices;
+
+  final bool _canRebuildSlices;
+  bool get _useWorker => _canRebuildSlices && _databases.supportsBackgroundPair;
 
   /// 已注册的全部同步切片列表（内置切片在前，外部热插拔切片按注入顺序紧随其后）。
   List<SyncSliceContributor<Object?>> get registeredSlices => _slices;
@@ -188,7 +197,14 @@ final class KonataBackupService {
     Uint8List rawBytes, {
     KonataRestoreMode mode = KonataRestoreMode.smartMerge,
     Set<String>? sliceIds,
-  }) async {
+  }) {
+    if (_useWorker) {
+      return _runRestoreTask(this, rawBytes, mode, sliceIds, _RestoreTask.preview, preview: true);
+    }
+    return _preview(rawBytes, mode, sliceIds);
+  }
+
+  Future<KonataBackupPreviewReport> _preview(Uint8List rawBytes, KonataRestoreMode mode, Set<String>? sliceIds) async {
     final (archive, legacyVersion) = await _decodeForRestore(rawBytes, mode);
     final deviceId = _deviceStore.getOrCreateDeviceId();
     final previews = <KonataSlicePreview>[];
@@ -259,13 +275,33 @@ final class KonataBackupService {
     Set<String>? selectedSliceIds,
     KonataRestoreMode mode = KonataRestoreMode.smartMerge,
   }) async {
+    final (result, now) = _useWorker
+        ? await _runRestoreTask(this, rawBytes, mode, selectedSliceIds, _RestoreTask.restore)
+        : await _restore(rawBytes, mode, selectedSliceIds);
+    _publishRestore(result, now, mode);
+    return result;
+  }
+
+  Future<(KonataSyncOutcome, int)> _restore(
+    Uint8List rawBytes,
+    KonataRestoreMode mode,
+    Set<String>? selectedSliceIds,
+  ) async {
+    // 旧版迁移在规划前已经读取本机目录和偏好，等待分轨清单期间也须防止快照过期。
+    final library = _databases.library.engine;
+    final user = _databases.userState.engine;
+    final libraryToken = library.readSnapshotToken;
+    final beforeDecode = user.readSnapshotToken;
     final (archive, legacyVersion) = await _decodeForRestore(rawBytes, mode);
     if (legacyVersion == 2 && selectedSliceIds != null && !selectedSliceIds.containsAll(archive.sliceIds)) {
       throw const FormatException('旧版完整目录必须与备份中其余切片一次性恢复，避免部分导入后无法继续迁移');
     }
+    if (beforeDecode == null || beforeDecode != user.readSnapshotToken) {
+      throw StateError('恢复期间本机数据已更新，请重新预览并恢复');
+    }
     final deviceId = _deviceStore.getOrCreateDeviceId();
     final now = _nowMs();
-
+    final userToken = user.readSnapshotToken;
     final plannedRuns = <_PlannedSliceApply>[];
     final outcomes = <KonataSlicePreview>[];
     final updatedSliceIds = <String>{};
@@ -313,6 +349,13 @@ final class KonataBackupService {
     );
 
     _databases.runRecoverableWrite((libTx, userTx) {
+      // 后台规划期间宿主仍可响应操作。拿到双库写锁后再核对，禁止用过期计划覆盖新写入。
+      if (libraryToken == null ||
+          userToken == null ||
+          !library.matchesSnapshotBeforeWrite(libraryToken) ||
+          !user.matchesSnapshotBeforeWrite(userToken)) {
+        throw StateError('恢复期间本机数据已更新，请重新预览并恢复');
+      }
       final txCtx = DatabaseBundleSyncTransactionContext(
         localDeviceId: deviceId,
         appliedAtMs: now,
@@ -331,6 +374,10 @@ final class KonataBackupService {
       );
     });
 
+    return (result, now);
+  }
+
+  void _publishRestore(KonataSyncOutcome result, int now, KonataRestoreMode mode) {
     _diagnosticLog?.logEvent(
       subsystem: DiagnosticSubsystem.sync,
       severity: DiagnosticSeverity.info,
@@ -338,8 +385,8 @@ final class KonataBackupService {
       message: '完成本地备份恢复：${result.toSummaryMessage()}',
       context: <String, Object?>{
         'mode': mode.name,
-        'sliceCount': outcomes.length,
-        'updatedSlices': updatedSliceIds.toList()..sort(),
+        'sliceCount': result.sliceOutcomes.length,
+        'updatedSlices': result.updatedSliceIds.toList()..sort(),
       },
     );
 
@@ -350,8 +397,6 @@ final class KonataBackupService {
         occurredAtMs: now,
       ),
     );
-
-    return result;
   }
 
   SyncMergePlan<Object?> _planForContributor({

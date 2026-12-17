@@ -7,7 +7,62 @@ import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+class _MeasuredRoot implements Directory {
+  _MeasuredRoot(this.root);
+  final Directory root;
+  int enumerations = 0;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
+  @override
+  String get path => root.path;
+  @override
+  Directory get absolute => root.absolute;
+  @override
+  bool existsSync() => root.existsSync();
+  @override
+  FileStat statSync() => root.statSync();
+  @override
+  String resolveSymbolicLinksSync() => root.resolveSymbolicLinksSync();
+
+  @override
+  Stream<FileSystemEntity> list({bool recursive = false, bool followLinks = true}) {
+    enumerations++;
+    return root.list(recursive: recursive, followLinks: followLinks);
+  }
+
+  @override
+  List<FileSystemEntity> listSync({bool recursive = false, bool followLinks = true}) {
+    enumerations++;
+    return root.listSync(recursive: recursive, followLinks: followLinks);
+  }
+}
+
 void main() {
+  test('整批海报首次读取与陆续落盘共用一次目录枚举，外部更名后仍能定位原图', () async {
+    final root = await Directory.systemTemp.createTemp('konata_photo_index_');
+    addTearDown(() => root.delete(recursive: true));
+    final measured = _MeasuredRoot(root);
+    final store = PhotosStorage(overrideRoot: measured);
+    const folder = PhotoSubfolder.posters;
+    const key = 'cover';
+    final ids = [for (var i = 0; i < 24; i++) 'work_$i'];
+    Future<Uint8List?> read(String id) => store.readArtwork(workId: id, subfolder: folder, cacheKey: key);
+    expect(await Future.wait(ids.take(8).map(read)), everyElement(isNull));
+    expect(root.listSync(), isEmpty);
+    for (final (i, id) in ids.indexed) {
+      expect(await read(id), isNull);
+      await store.writeArtwork(workId: id, subfolder: folder, cacheKey: key, bytes: Uint8List.fromList([i]));
+    }
+    expect(measured.enumerations, 1);
+    final old = await store.resolveWorkDirectory(ids.first);
+    final moved = old.renameSync(p.join(root.path, '外部更新 [${ids.first}]'));
+    expect(await read(ids.first), [0]);
+    expect((await store.resolveWorkDirectory(ids.first)).path, moved.path);
+    expect(await read(ids.last), [23]);
+  });
+
   test('内存清理阻止旧磁盘读写任务回填且保留持久化图片', () async {
     final root = await Directory.systemTemp.createTemp('konata_cache_generation_');
     addTearDown(() => root.delete(recursive: true));

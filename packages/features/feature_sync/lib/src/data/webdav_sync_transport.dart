@@ -11,6 +11,7 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'sync_json_decoder.dart';
 import 'sync_json_encoder.dart';
 import 'sync_models.dart';
+import 'webdav_manifest_log.dart';
 
 /// WebDAV 同步传输异常（错误文本已自动经过凭据脱敏清洗）。
 final class WebDavSyncException implements Exception {
@@ -31,7 +32,23 @@ final class WebDavSyncException implements Exception {
 /// 清单及其 HTTP 写入前置条件；不存在时只能使用 If-None-Match 创建。
 final class WebDavManifestSnapshot {
   /// 保留读取时的强 ETag，避免覆盖其他设备随后发布的清单。
-  const WebDavManifestSnapshot(this.manifest, {required this.exists, this.etag});
+  const WebDavManifestSnapshot(this.manifest, {required this.exists, this.etag})
+    : _appendOnly = false,
+      _revision = null;
+
+  WebDavManifestSnapshot._append(WebDavManifestRevision? revision)
+    : _revision = revision,
+      manifest = revision?.manifest ?? const WebDavSyncManifest(),
+      exists = revision != null,
+      etag = null,
+      _appendOnly = true;
+
+  final bool _appendOnly;
+  final WebDavManifestRevision? _revision;
+
+  /// 同步过程中切换目录代或发布协议时，不能复用先前上传的分片。
+  bool canRetryWith(WebDavManifestSnapshot next) =>
+      !exists || (next.exists && next._revision?.rootId == _revision?.rootId);
 
   /// 当前清单内容。
   final WebDavSyncManifest manifest;
@@ -44,17 +61,17 @@ final class WebDavManifestSnapshot {
 
   /// 不允许降级为无条件写入。
   void requireWritable() {
-    final tag = etag;
-    if (exists) _requireStrongEtag(tag);
+    if (exists && !_appendOnly) _requireStrongEtag(etag);
   }
 }
 
-/// 条件覆盖只接受强实体标记，连接探测与正式清单共用此规则。
+bool _isStrongEtag(String? tag) =>
+    tag != null && RegExp(r'^"[\x21\x23-\x7E\x80-\xFF]*"$').firstMatch(tag)?.end == tag.length;
+
+/// 条件覆盖只接受强实体标记，绝不把弱标记剥掉前缀后使用。
 String _requireStrongEtag(String? tag) {
-  if (tag == null || RegExp(r'^"[\x21\x23-\x7E\x80-\xFF]*"$').firstMatch(tag)?.end != tag.length) {
-    throw const WebDavSyncException('服务器未提供强 ETag，无法安全更新同步清单');
-  }
-  return tag;
+  if (!_isStrongEtag(tag)) throw const WebDavSyncException('未取得强 ETag，无法安全修改已有文件');
+  return tag!;
 }
 
 /// 远端分片下载与校验返回包。
@@ -71,8 +88,9 @@ final class DownloadedSliceShard {
 
 /// WebDAV 多设备分片同步底层 HTTP 传输层（基于 `engine_sources` 复用连接池与认证逻辑，同时支持注入 `http.Client` 便于离线单测）。
 ///
-/// 远端目录结构严格固定为：
+/// 远端同步目录结构：
 /// - `<remoteDir>/manifest.json`
+/// - `<remoteDir>/manifest-<目录标识>-<序号>.json`（仅限追加模式）
 /// - `<remoteDir>/slices/<sliceId>_<deviceId>_<sha256>.json.gz`
 final class WebDavSyncTransport {
   /// 创建 WebDAV 同步传输器。
@@ -100,6 +118,8 @@ final class WebDavSyncTransport {
   final WebDavConnectionPool _effectivePool;
   final http.Client Function(WebDavSyncConfig config)? _clientFactory;
   final Duration _requestTimeout;
+  // 只记住最近一个目录的位置，复用时仍向服务器核实，切换账号不会复用清单正文。
+  ({String rootId, int sequence, String digest})? _lastRead;
 
   /// 新分片采用内容版本路径；已发布的旧分片不能被新数据覆盖。
   static String buildShardRelativePath({required String sliceId, required String deviceId, required String sha256}) {
@@ -129,28 +149,39 @@ final class WebDavSyncTransport {
   }
 
   /// 正式发布与连接测试共用独立文件探测，不触碰清单或业务分片。
-  Future<void> verifyWriteCapabilities(
+  Future<WebDavManifestSnapshot> verifyWriteCapabilities(
     WebDavSyncConfig config, {
     required WebDavManifestSnapshot expected,
     bool parallel = false,
   }) async {
-    expected.requireWritable();
+    if (expected.exists && !expected._appendOnly && !_isStrongEtag(expected.etag)) {
+      throw const WebDavSyncException('已有同步清单缺少强 ETag，已保留原数据。请恢复服务器的强 ETag 或在各设备改用同一个新目录');
+    }
+    Future<bool> probeManifest() => _verifyWriteAccess(config, isShard: false, appendOnly: expected._appendOnly);
+    final bool needsAppend;
     if (parallel) {
       // 两个目录各用独立随机文件。即使一方失败，也等待另一方完成清理。
-      await Future.wait([_verifyWriteAccess(config, isShard: false), _verifyWriteAccess(config, isShard: true)]);
-      return;
+      final results = await Future.wait([probeManifest(), _verifyWriteAccess(config, isShard: true)]);
+      needsAppend = results.first;
+    } else {
+      needsAppend = await probeManifest();
+      await _verifyWriteAccess(config, isShard: true);
     }
-    await _verifyWriteAccess(config, isShard: false);
-    await _verifyWriteAccess(config, isShard: true);
+    // 即使服务恢复强标记，旧目录若遗失根文件也不能重新初始化为 v2。
+    if (!expected.exists) await _listedSequence(config, optional: !needsAppend);
+    if (!needsAppend || expected._appendOnly) return expected;
+    if (expected.exists) throw const WebDavSyncException('测试文件缺少强 ETag，已停止更新原同步清单');
+    return WebDavManifestSnapshot._append(null);
   }
 
-  /// 按实际清单和分片的目录及内容类型探测写入能力，不触碰正式数据。
-  Future<void> _verifyWriteAccess(WebDavSyncConfig config, {required bool isShard}) async {
+  static String _randomToken() {
     final random = Random.secure();
-    final token = List.generate(
-      16,
-      (_) => random.nextInt(256),
-    ).map((value) => value.toRadixString(16).padLeft(2, '0')).join();
+    return List.generate(16, (_) => random.nextInt(256)).map((value) => value.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  /// 严格检查条件创建和原字节。返回 true 表示清单只能追加，不能有条件地覆盖。
+  Future<bool> _verifyWriteAccess(WebDavSyncConfig config, {required bool isShard, bool appendOnly = false}) async {
+    final token = _randomToken();
     final uri = resolveRelativeUri(
       config,
       isShard ? '$slicesDirectoryName/konata-probe-$token.json.gz' : 'konata-probe-$token.json',
@@ -202,9 +233,11 @@ final class WebDavSyncTransport {
         throw _buildHttpException('无法读取同步测试文件', downloaded.statusCode);
       }
       _verifyProbeBody(downloaded, bytes);
-      if (isShard) return;
+      if (isShard) return false;
+      if (appendOnly) return true;
 
-      final etag = _requireStrongEtag(_readCaseInsensitiveHeader(downloaded.headers, 'etag'));
+      final etag = await _verifiedEtag(config, uri, downloaded);
+      if (etag == null) return true;
       Future<http.Response> putRevision(List<int> body) => _sendWithAuth(
         config: config,
         method: 'PUT',
@@ -228,6 +261,7 @@ final class WebDavSyncTransport {
         throw _buildHttpException('无法读取更新后的同步测试文件', verified.statusCode);
       }
       _verifyProbeBody(verified, updatedBytes);
+      return false;
     } on WebDavSyncException catch (error) {
       probeFailure = error;
       rethrow;
@@ -264,10 +298,16 @@ final class WebDavSyncTransport {
   static WebDavSyncException _probeCleanupFailure(WebDavSyncException primary, WebDavSyncException cleanup) =>
       WebDavSyncException('${primary.message}；清理测试文件也失败：${cleanup.message}', statusCode: primary.statusCode);
 
+  static bool _sameBytes(List<int> actual, List<int> expected) {
+    if (actual.length != expected.length) return false;
+    for (var i = 0; i < actual.length; i++) {
+      if (actual[i] != expected[i]) return false;
+    }
+    return true;
+  }
+
   static void _verifyProbeBody(http.Response response, List<int> expected) {
-    final actual = response.bodyBytes;
-    if (actual.length != expected.length ||
-        !List.generate(expected.length, (i) => i).every((i) => actual[i] == expected[i])) {
+    if (!_sameBytes(response.bodyBytes, expected)) {
       throw const WebDavSyncException('同步测试文件内容与上传内容不一致');
     }
   }
@@ -303,6 +343,37 @@ final class WebDavSyncTransport {
     }
   }
 
+  /// 部分代理只在 HEAD 上保留强标记。用它重新条件读取同一资源，避免把新版本标记配给旧正文。
+  Future<String?> _verifiedEtag(WebDavSyncConfig config, Uri uri, http.Response original) async {
+    final direct = _readCaseInsensitiveHeader(original.headers, 'etag');
+    if (_isStrongEtag(direct)) return direct;
+    final head = await _sendWithAuth(config: config, method: 'HEAD', uri: uri);
+    final candidate = _readCaseInsensitiveHeader(head.headers, 'etag');
+    if (head.statusCode != 200 || !_isStrongEtag(candidate)) return null;
+    final checked = await _sendWithAuth(config: config, method: 'GET', uri: uri, headers: {'If-Match': candidate!});
+    final checkedTag = _readCaseInsensitiveHeader(checked.headers, 'etag');
+    if (checked.statusCode != 200 ||
+        (_isStrongEtag(checkedTag) && checkedTag != candidate) ||
+        !_sameBytes(checked.bodyBytes, original.bodyBytes)) {
+      throw const WebDavSyncException('核对同步文件时版本已变化，请重新同步', statusCode: 412);
+    }
+    return candidate;
+  }
+
+  /// 只列同步根目录的名称，确认清单没有缺号。已有强标记服务仍可不支持目录枚举。
+  Future<int> _listedSequence(WebDavSyncConfig config, {String? rootId, bool optional = false}) async {
+    final result = await _sendWithAuth(
+      config: config,
+      method: 'PROPFIND',
+      uri: resolveRelativeUri(config, manifestFileName).resolve('./'),
+      headers: const {'Depth': '1', HttpHeaders.contentTypeHeader: 'application/xml; charset=utf-8'},
+      body: utf8.encode('<D:propfind xmlns:D="DAV:"><D:prop/></D:propfind>'),
+    );
+    if (optional && (result.statusCode == 405 || result.statusCode == 501)) return 0;
+    if (result.statusCode != 207) throw _buildHttpException('无法列出同步目录中的清单', result.statusCode);
+    return WebDavManifestRevision.listedSequence(result.bodyBytes, rootId: rootId);
+  }
+
   /// 读取远端 `manifest.json`；若首次同步尚不存在则返回空清单。
   Future<WebDavManifestSnapshot> fetchManifest(WebDavSyncConfig config) async {
     final uri = resolveRelativeUri(config, manifestFileName);
@@ -310,10 +381,33 @@ final class WebDavSyncTransport {
     if (res.statusCode == 404) {
       return const WebDavManifestSnapshot(WebDavSyncManifest(), exists: false);
     }
-    if (res.statusCode < 200 || res.statusCode >= 300) {
+    if (res.statusCode != 200) {
       throw _buildHttpException('读取同步清单失败', res.statusCode);
     }
 
+    final json = _decodeManifest(res);
+    if (json['schemaVersion'] == WebDavManifestRevision.schemaVersion) {
+      final root = WebDavManifestRevision.parse(json, 0);
+      final last = _lastRead?.rootId == root.rootId ? _lastRead : null;
+      final latest = await root.latest(
+        (seq) async {
+          final target = resolveRelativeUri(config, root.filename(seq));
+          final part = await _sendWithAuth(config: config, method: 'GET', uri: target);
+          if (part.statusCode != 200) throw _buildHttpException('读取分版同步清单失败', part.statusCode);
+          return WebDavManifestRevision.parse(_decodeManifest(part), seq, expectedRoot: root.rootId);
+        },
+        highest: await _listedSequence(config, rootId: root.rootId),
+        lastSeen: last?.sequence ?? 0,
+        lastDigest: last?.digest,
+      );
+      _lastRead = (rootId: root.rootId, sequence: latest.sequence, digest: latest.digest);
+      return WebDavManifestSnapshot._append(latest);
+    }
+    final manifest = WebDavSyncManifest.fromJson(json);
+    return WebDavManifestSnapshot(manifest, exists: true, etag: await _verifiedEtag(config, uri, res));
+  }
+
+  static Map<String, Object?> _decodeManifest(http.Response res) {
     final decoded = decodeSyncJson(
       res.bodyBytes,
       invalidEncoding: const WebDavSyncException('远端 manifest.json 编码无效'),
@@ -323,11 +417,7 @@ final class WebDavSyncTransport {
     if (decoded is! Map) {
       throw const WebDavSyncException('远端 manifest.json 结构无效');
     }
-    return WebDavManifestSnapshot(
-      WebDavSyncManifest.fromJson(SyncSanitizer.coerceStringKeyMap(decoded)),
-      exists: true,
-      etag: _readCaseInsensitiveHeader(res.headers, 'etag'),
-    );
+    return SyncSanitizer.coerceStringKeyMap(decoded);
   }
 
   /// 条件发布远端清单；HTTP 412 表示快照失效，调用方必须重读合并。
@@ -337,10 +427,17 @@ final class WebDavSyncTransport {
     required WebDavManifestSnapshot expected,
   }) async {
     expected.requireWritable();
-    final uri = resolveRelativeUri(config, manifestFileName);
+    final previous = expected._revision;
+    final uri = resolveRelativeUri(
+      config,
+      previous == null ? manifestFileName : previous.filename(previous.sequence + 1),
+    );
     const exceeded = WebDavSyncException('同步清单超过 4 MiB 安全上限');
+    final content = expected._appendOnly
+        ? WebDavManifestRevision.encode(manifest, previous, previous?.rootId ?? _randomToken())
+        : manifest.toJson();
     final body = encodeSyncJson(
-      manifest.toJson(),
+      content,
       compress: false,
       maxDecodedBytes: maxManifestBytes,
       decodedTooLarge: exceeded,
@@ -353,12 +450,33 @@ final class WebDavSyncTransport {
       uri: uri,
       headers: <String, String>{
         HttpHeaders.contentTypeHeader: 'application/json; charset=utf-8',
-        if (expected.exists) 'If-Match': expected.etag! else 'If-None-Match': '*',
+        if (expected.exists && !expected._appendOnly) 'If-Match': expected.etag! else 'If-None-Match': '*',
       },
       body: body,
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw _buildHttpException('更新远端 manifest.json 失败', res.statusCode);
+    }
+    if (expected._appendOnly) {
+      // 未确认服务器保存了本次完整快照前，不前进本机同步水位。
+      final saved = await _sendWithAuth(config: config, method: 'GET', uri: uri);
+      if (saved.statusCode != 200 || !_sameBytes(saved.bodyBytes, body)) {
+        throw const WebDavSyncException('服务器未能回读本次分版清单，已停止同步');
+      }
+      if (previous != null) {
+        final root = await _sendWithAuth(
+          config: config,
+          method: 'GET',
+          uri: resolveRelativeUri(config, manifestFileName),
+        );
+        if (root.statusCode != 200) throw const WebDavSyncException('同步目录已被移除，已停止同步');
+        WebDavManifestRevision.parse(_decodeManifest(root), 0, expectedRoot: previous.rootId);
+      }
+      _lastRead = (
+        rootId: content['rootId'] as String,
+        sequence: content['sequence'] as int,
+        digest: content['sha256'] as String,
+      );
     }
   }
 
@@ -563,6 +681,8 @@ final class WebDavSyncTransport {
     for (var hop = 0; hop <= WebDavGatewayConfig.maxRedirects; hop++) {
       final req = http.Request(method, currentUri)
         ..followRedirects = false
+        ..headers[HttpHeaders.acceptEncodingHeader] = 'identity'
+        ..headers[HttpHeaders.cacheControlHeader] = 'no-cache, no-transform'
         ..headers[HttpHeaders.userAgentHeader] = WebDavGatewayConfig.defaultUserAgent;
       req.headers.addAll(headers);
       if (authHeader != null && authHeader.isNotEmpty) {

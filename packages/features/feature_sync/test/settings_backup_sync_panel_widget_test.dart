@@ -258,6 +258,71 @@ final class _WebDavPanelFixture {
 
 void main() {
   group('featureSyncManifest 与 SettingsBackupSyncPanel 组件测试', () {
+    const appearanceSlice = TypedPrefsSlice<Map<String, Object?>>(
+      namespace: 'appearance',
+      schemaVersion: 1,
+      syncPolicy: SyncPolicy.portable,
+      defaultValue: <String, Object?>{},
+      encode: _identityEncode,
+      decode: _identityDecode,
+    );
+
+    for (final compressed in [true, false]) {
+      test('恢复选择器按内容验证无扩展名副本，错误文件不改偏好，压缩 $compressed', () async {
+        final dir = await Directory.systemTemp.createTemp('konata_picker_');
+        addTearDown(() => dir.delete(recursive: true));
+        final panel = _WebDavPanelFixture();
+        final device = SyncDeviceStore(panel.db.userState.syncMeta);
+        final service = KonataBackupService(databases: panel.db, scopedPrefs: panel.prefs, deviceStore: device);
+        final picker = _RecordingBackupFilePort();
+        final controller = SyncBackupController(
+          backupService: service,
+          deviceStore: device,
+          backupFilePort: picker,
+          configRepository: panel.repo,
+          webDavCoordinator: WebDavSyncCoordinator(
+            databases: panel.db,
+            scopedPrefs: panel.prefs,
+            deviceStore: device,
+            transport: WebDavSyncTransport(clientFactory: (_) => panel.server.createClient()),
+          ),
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize();
+        const ids = {PrefsSyncSlice.id};
+        panel.prefs.write(appearanceSlice, {'themeMode': 'dark'});
+        final bytes = await service.exportArchiveBytes(sliceIds: ids, compressGzip: compressed);
+        panel.prefs.write(appearanceSlice, {'themeMode': 'light'});
+        expect(await controller.pickAndPreviewBackup(), isNull);
+        final wrong = File('${dir.path}/误选.konata');
+        picker.pathToPick = wrong.path;
+        for (final invalid in [
+          <int>[],
+          [0x89, 0x50, 0x4e, 0x47],
+          utf8.encode('{"themeMode":"dark"}'),
+          [0x1f, 0x8b, 0xff],
+        ]) {
+          await wrong.writeAsBytes(invalid);
+          await expectLater(controller.pickAndPreviewBackup(), throwsFormatException);
+          expect(controller.state.isBusy, isFalse);
+          expect(controller.state.lastErrorMessage, isNotEmpty);
+          expect(panel.prefs.read(appearanceSlice)['themeMode'], 'light');
+        }
+        final copy = File('${dir.path}/QQ传输副本');
+        await copy.writeAsBytes(bytes);
+        picker.pathToPick = copy.path;
+        final archive = (await controller.pickAndPreviewBackup(mode: KonataRestoreMode.overwrite))!;
+        expect(archive.fileName, 'QQ传输副本');
+        expect(archive.report.archiveSliceIds, [PrefsSyncSlice.id]);
+        expect(controller.state.lastErrorMessage, isNull);
+        expect(panel.prefs.read(appearanceSlice)['themeMode'], 'light');
+        // 预览后副本可被系统清理，确认恢复仍应使用刚校验过的内容。
+        await copy.delete();
+        await controller.restoreBackupBytes(archive.bytes, selectedSliceIds: ids, mode: archive.mode);
+        expect(panel.prefs.read(appearanceSlice)['themeMode'], 'dark');
+      });
+    }
+
     test('featureSyncManifest 正确声明设置入口与三个内置同步切片', () {
       expect(featureSyncManifest.id, 'feature_sync');
       expect(featureSyncManifest.settingsSections, hasLength(1));
@@ -678,14 +743,6 @@ void main() {
       final sourceDb = KonataDatabaseBundle.openInMemory();
       addTearDown(sourceDb.close);
       final sourcePrefs = ScopedPrefsStore(sourceDb.userState);
-      const appearanceSlice = TypedPrefsSlice<Map<String, Object?>>(
-        namespace: 'appearance',
-        schemaVersion: 1,
-        syncPolicy: SyncPolicy.portable,
-        defaultValue: <String, Object?>{},
-        encode: _identityEncode,
-        decode: _identityDecode,
-      );
       sourcePrefs.write(appearanceSlice, <String, Object?>{'themeMode': 'dark'});
       sourceDb.library.works.upsert(WorkRecord(id: WorkId('w-import'), title: '白箱', updatedAtMs: 5000));
       final sourceExtra = _FakeWidgetExtraSlice();

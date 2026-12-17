@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:android_file_picker/android_file_picker.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart' hide WindowsOptions;
 import 'package:konata_contracts/konata_contracts.dart';
@@ -113,10 +114,14 @@ final class HostFilePickerAdapter implements FilePickerPort, BackupFilePort {
     String? dialogTitle,
     List<String> allowedExtensions = const <String>['konata', 'json'],
   }) async {
+    // Android 把后缀转换成 MIME 类型时会丢弃 .konata，只剩 JSON。
+    // 允许选择任意单个文档，由恢复预览校验备份内容。
+    final android = defaultTargetPlatform == TargetPlatform.android;
     final picked = await FilePicker.pickFile(
       dialogTitle: dialogTitle,
-      type: FileType.custom,
-      allowedExtensions: allowedExtensions,
+      type: android ? FileType.any : FileType.custom,
+      allowedExtensions: android ? null : allowedExtensions,
+      androidOptions: const FilePickerAndroidOptions(safOptions: AndroidSAFOptions(copyToCache: true)),
       windowsOptions: _windowsPickerOptions,
     );
     return picked?.path;

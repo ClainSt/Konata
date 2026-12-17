@@ -227,7 +227,7 @@ final class WebDavSyncCoordinator {
       }
 
       if (pendingWatermarks.isEmpty) {
-        await _transport.verifyWriteCapabilities(
+        initialSnapshot = await _transport.verifyWriteCapabilities(
           config,
           expected: initialSnapshot,
           parallel: reused && initialSnapshot.exists,
@@ -277,7 +277,10 @@ final class WebDavSyncCoordinator {
           _directoriesAt = null;
           if (error.statusCode != 412 || attempt >= 3) rethrow;
           // 仅合并本轮变更，保留其他设备已经发布的水位。
-          snapshot = await _transport.fetchManifest(config);
+          final refreshed = await _transport.fetchManifest(config);
+          if (!snapshot.canRetryWith(refreshed)) throw const WebDavSyncException('冲突后同步目录已变化，已停止同步');
+          // 首次创建若遇暂时冲突且仍读不到根文件，保留本轮已验证的创建方式。
+          if (refreshed.exists) snapshot = refreshed;
           _requireCompatibleVersions(snapshot.manifest, activeSlices);
         }
       }

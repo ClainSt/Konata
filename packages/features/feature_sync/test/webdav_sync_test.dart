@@ -23,6 +23,12 @@ final class _InMemoryWebDavServer {
   final Map<String, Uint8List> files = <String, Uint8List>{};
   final List<String> requestLog = <String>[];
   bool includeEtags = true;
+  bool weakEtags = false;
+  bool corruptManifestOnSave = false;
+  void Function()? beforeManifestPut;
+  String Function(String path, Uint8List bytes)? headTag;
+  final conditionalReads = <String, String>{};
+  final manifestWrites = <({String path, String? ifMatch, String? ifNoneMatch})>[];
   bool denyWrites = false;
   bool denyDirectoryCreation = false;
   bool rejectConditionalOverwrite = false;
@@ -80,19 +86,41 @@ final class _InMemoryWebDavServer {
       return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), created ? 201 : 405);
     }
     if (method == 'PROPFIND') {
+      if (request.headers['depth'] == '1' && createdDirs.contains(path)) {
+        final listed = files.keys.where((key) => key.startsWith(path) && !key.substring(path.length).contains('/'));
+        final xml =
+            '<D:multistatus xmlns:D="DAV:">'
+            '<D:response><D:href>$path</D:href></D:response>'
+            '${listed.map((key) => '<D:response><D:href>$key</D:href></D:response>').join()}'
+            '</D:multistatus>';
+        return http.StreamedResponse(Stream.value(utf8.encode(xml)), 207);
+      }
       return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), createdDirs.contains(path) ? 207 : 404);
     }
 
+    if (method == 'HEAD' && headTag != null) {
+      final data = files[path];
+      return http.StreamedResponse(
+        const Stream.empty(),
+        data == null ? 404 : 200,
+        headers: {if (data != null) 'ETag': headTag!(path, data)},
+      );
+    }
     if (method == 'GET') {
       final data = files[path];
       if (data == null) {
         return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 404);
       }
+      final ifMatch = request.headers['if-match'];
+      if (ifMatch != null) {
+        conditionalReads[path] = ifMatch;
+        if (ifMatch != etag(data)) return http.StreamedResponse(const Stream.empty(), 412);
+      }
       return http.StreamedResponse(
         Stream<List<int>>.value(data),
         200,
         contentLength: data.length,
-        headers: {if (includeEtags) 'etag': etag(data)},
+        headers: {if (includeEtags) 'etag': weakEtags ? 'W/${etag(data)}' : etag(data)},
       );
     }
 
@@ -113,13 +141,22 @@ final class _InMemoryWebDavServer {
         return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 405);
       }
       final bytes = await request.finalize().toBytes();
-      if (path.endsWith('/manifest.json') && forcedManifestConflicts > 0) {
+      final manifest = RegExp(r'/manifest(?:-[0-9a-f]{32}-\d+)?\.json$').hasMatch(path);
+      if (manifest) {
+        beforeManifestPut?.call();
+        manifestWrites.add((
+          path: path,
+          ifMatch: request.headers['if-match'],
+          ifNoneMatch: request.headers['if-none-match'],
+        ));
+      }
+      if (manifest && forcedManifestConflicts > 0) {
         forcedManifestConflicts--;
         conflicts++;
         return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 412);
       }
       final barrier = manifestBarrier;
-      if (path.endsWith('/manifest.json') && barrier != null && waitingManifestPuts < 2) {
+      if (manifest && barrier != null && waitingManifestPuts < 2) {
         waitingManifestPuts++;
         if (waitingManifestPuts == 2) barrier.complete();
         await barrier.future.timeout(const Duration(seconds: 5));
@@ -160,10 +197,10 @@ final class _InMemoryWebDavServer {
               !ignoreConditionalCreate &&
               !(ignoreShardConditionalCreate && path.endsWith('.json.gz')))) {
         // 仅统计正式清单的并发冲突；探测的预期拒绝不是发布冲突。
-        if (path.endsWith('/manifest.json')) conflicts++;
+        if (manifest) conflicts++;
         return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 412);
       }
-      files[path] = Uint8List.fromList(bytes);
+      files[path] = Uint8List.fromList(manifest && corruptManifestOnSave ? bytes.sublist(0, bytes.length - 1) : bytes);
       return http.StreamedResponse(Stream<List<int>>.value(const <int>[]), 201);
     }
 
@@ -1234,6 +1271,8 @@ void main() {
       expect(result.uploadedShards, 1);
       expect(server.requestLog.length, 14);
       expect(server.countRequests('PUT', pathContains: 'manifest.json'), 1);
+      expect(server.manifestWrites.last.ifMatch, isNotNull);
+      expect(server.manifestWrites.last.ifNoneMatch, isNull);
       expect(server.requestLog.where((r) => r.contains('konata-probe-')).length, 11);
       expect(server.countRequests('MKCOL'), 0);
     });
@@ -1317,7 +1356,8 @@ void main() {
       expect(directories, hasLength(2));
       await coordinatorA.testConnection(webDavConfig);
       expect(server.createdDirs, directories);
-      expect(server.countRequests('PROPFIND'), 2);
+      // 两次初始化前各核对一次根目录，第二次另有两次已存在目录的可访问性检查。
+      expect(server.countRequests('PROPFIND'), 4);
       expect(server.files, isEmpty);
 
       server.createdDirs.clear();
@@ -1507,6 +1547,7 @@ void main() {
         '{}',
         '{"schemaVersion":1,"devices":{"old":{"deviceId":"old"}}}',
         '{"schemaVersion":3,"slices":{}}',
+        '{"schemaVersion":4,"slices":{}}',
         '{"schemaVersion":2,"slices":{"bad":null}}',
         '{"schemaVersion":2,"slices":{"bad":{"sliceId":"prefs_slice","deviceId":"old","schemaVersion":1,"updatedAtMs":1,"shardPath":"slices/old.json.gz","sha256":""}}}',
       ]) {
@@ -1752,8 +1793,221 @@ void main() {
       expect(upgraded.findEntry(PrefsSyncSlice.id, 'legacy')?.schemaVersion, 1);
     });
 
+    const manifestRoot = '/dav/konata-sync/manifest';
+    String versionPath(int index) {
+      final root = jsonDecode(utf8.decode(server.files['$manifestRoot.json']!)) as Map<String, Object?>;
+      return '$manifestRoot-${root['rootId']}-$index.json';
+    }
+
+    WebDavSyncCoordinator reopenDeviceB() => WebDavSyncCoordinator(
+      databases: dbB,
+      scopedPrefs: prefsB,
+      deviceStore: storeB,
+      transport: WebDavSyncTransport(clientFactory: (_) => server.createClient()),
+      nowMs: () => 8000,
+    );
+
+    for (final mode in ['版本稳定', '读取标记前变更', '读取标记后变更']) {
+      test('仅 HEAD 有强 ETag 时用条件 GET 核实同一份清单 · $mode', () async {
+        const path = '$manifestRoot.json';
+        server.includeEtags = false;
+        server.headTag = (_, bytes) => server.etag(bytes);
+        await coordinatorA.syncNow(webDavConfig);
+        final original = server.files[path]!;
+        expect((jsonDecode(utf8.decode(original)) as Map<String, Object?>)['schemaVersion'], 2);
+        final changed = Uint8List.fromList([...original, 32]);
+        final expectedTag = server.etag(mode == '读取标记前变更' ? changed : original);
+        server.headTag = (resource, bytes) {
+          if (resource != path) return server.etag(bytes);
+          // 变更在取标记前发生，核验请求会成功但正文不同。发生在之后，则服务端返回 412。
+          if (mode != '版本稳定') server.files[path] = changed;
+          return expectedTag;
+        };
+        server.requestLog.clear();
+        prefsA.write(appearanceSlice, {'themeMode': 'dark'}, sourceDeviceId: 'device_a');
+        if (mode == '版本稳定') {
+          await coordinatorA.syncNow(webDavConfig);
+          expect(server.manifestWrites.last.ifMatch, expectedTag);
+          expect(server.manifestWrites.last.path, path);
+        } else {
+          await expectLater(coordinatorA.syncNow(webDavConfig), throwsA(isA<WebDavSyncException>()));
+          expect(server.countRequests('PUT'), 0);
+          expect(server.files[path], orderedEquals(changed));
+        }
+        expect(server.conditionalReads[path], expectedTag);
+      });
+    }
+
+    void expectAppendOnly() {
+      expect(server.manifestWrites, isNotEmpty);
+      for (final write in server.manifestWrites) {
+        expect(write.ifNoneMatch, '*', reason: write.path);
+        expect(write.ifMatch, isNull, reason: write.path);
+      }
+      expect(server.files.keys.where((p) => p.contains('konata-probe-')), isEmpty);
+    }
+
+    for (final weak in [false, true]) {
+      test('追加清单支持${weak ? '弱' : '无'} ETag，重开后即使获得强标记也只追加，两设备可互相同步', () async {
+        server.includeEtags = weak;
+        server.weakEtags = weak;
+        await coordinatorA.testConnection(webDavConfig);
+        expect(server.files, isEmpty);
+        prefsA.write(appearanceSlice, {'themeMode': 'dark'}, updatedAtMs: 1000, sourceDeviceId: 'device_a');
+        await coordinatorA.syncNow(webDavConfig);
+        final root = Uint8List.fromList(server.files['$manifestRoot.json']!);
+        expect((jsonDecode(utf8.decode(root)) as Map<String, Object?>)['schemaVersion'], 3);
+        expect(server.files.containsKey(versionPath(1)), isFalse);
+        await coordinatorB.syncNow(webDavConfig);
+        expect(prefsB.read(appearanceSlice)['themeMode'], 'dark');
+        final first = Uint8List.fromList(server.files[versionPath(1)]!);
+
+        server.includeEtags = true;
+        server.weakEtags = false;
+        final reopened = reopenDeviceB();
+        prefsB.write(appearanceSlice, {'themeMode': 'light'}, updatedAtMs: 7000, sourceDeviceId: 'device_b');
+        await reopened.syncNow(webDavConfig);
+        expect(server.files.containsKey(versionPath(2)), isTrue);
+        await coordinatorA.syncNow(webDavConfig);
+        expect(prefsA.read(appearanceSlice)['themeMode'], 'light');
+        expect(server.files['$manifestRoot.json'], orderedEquals(root));
+        expect(server.files[versionPath(1)], orderedEquals(first));
+        expectAppendOnly();
+      });
+    }
+
+    test('追加清单两设备抢占同一序号，412 后重读并保留双方最新水位', () async {
+      server.includeEtags = false;
+      await coordinatorA.syncNow(webDavConfig);
+      final root = Uint8List.fromList(server.files['$manifestRoot.json']!);
+      prefsA.write(appearanceSlice, {'themeMode': 'dark'}, sourceDeviceId: 'device_a');
+      prefsB.write(appearanceSlice, {'themeMode': 'light'}, sourceDeviceId: 'device_b');
+      server.manifestBarrier = Completer<void>();
+      await Future.wait([coordinatorA.syncNow(webDavConfig), coordinatorB.syncNow(webDavConfig)]);
+      expect(server.conflicts, 1);
+      expect(server.files['$manifestRoot.json'], orderedEquals(root));
+      expect(server.files.keys, containsAll([versionPath(1), versionPath(2)]));
+      final fresh = WebDavSyncTransport(clientFactory: (_) => server.createClient());
+      final latest = (await fresh.fetchManifest(webDavConfig)).manifest;
+      for (final (id, store) in [('device_a', storeA), ('device_b', storeB)]) {
+        final entry = latest.findEntry(PrefsSyncSlice.id, id)!;
+        expect(entry.sha256, store.readLocalSliceSha256(PrefsSyncSlice.id));
+        expect(server.files.containsKey('/dav/konata-sync/${entry.shardPath}'), isTrue);
+      }
+      expectAppendOnly();
+    });
+
+    test('追加清单写入成功但回读损坏时不记录本机水位或发布同步完成事件', () async {
+      server.includeEtags = false;
+      await coordinatorA.syncNow(webDavConfig);
+      final events = <DomainEvent>[];
+      final sub = eventBusB.stream.listen(events.add);
+      addTearDown(sub.cancel);
+      server.corruptManifestOnSave = true;
+      await expectLater(coordinatorB.syncNow(webDavConfig), throwsA(isA<WebDavSyncException>()));
+      expect(server.files.containsKey(versionPath(1)), isTrue);
+      expect(storeB.readLocalSliceSha256(PrefsSyncSlice.id), isNull);
+      expect(storeB.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNull);
+      await Future<void>.delayed(Duration.zero);
+      expect(events.whereType<SyncCompletedEvent>(), isEmpty);
+    });
+
+    test('追加清单损坏时拒绝退回根清单继续上传', () async {
+      server.includeEtags = false;
+      await coordinatorA.syncNow(webDavConfig);
+      await coordinatorB.syncNow(webDavConfig);
+      final path = versionPath(1);
+      expect(server.files.containsKey(path), isTrue);
+      server.files[path] = utf8.encode('{"schemaVersion":');
+      server.requestLog.clear();
+      prefsA.write(appearanceSlice, {'themeMode': 'light'}, sourceDeviceId: 'device_a');
+      await expectLater(
+        coordinatorA.syncNow(webDavConfig),
+        throwsA(anyOf(isA<FormatException>(), isA<WebDavSyncException>())),
+      );
+      expect(server.countRequests('PUT'), 0);
+      expect(server.files[path], orderedEquals(utf8.encode('{"schemaVersion":')));
+    });
+
+    test('追加清单中间序号缺失，首次访问的设备不能在缺口重新发布', () async {
+      server.includeEtags = false;
+      await coordinatorA.syncNow(webDavConfig);
+      for (final theme in ['dark', 'light']) {
+        prefsA.write(appearanceSlice, {'themeMode': theme}, sourceDeviceId: 'device_a');
+        await coordinatorA.syncNow(webDavConfig);
+      }
+      expect(server.files.remove(versionPath(1)), isNotNull);
+      final second = Uint8List.fromList(server.files[versionPath(2)]!);
+      server.manifestWrites.clear();
+      await expectLater(
+        reopenDeviceB().syncNow(webDavConfig),
+        throwsA(anyOf(isA<FormatException>(), isA<WebDavSyncException>())),
+      );
+      expect(server.manifestWrites, isEmpty);
+      expect(server.files.containsKey(versionPath(1)), isFalse);
+      expect(server.files[versionPath(2)], orderedEquals(second));
+      expect(storeB.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNull);
+    });
+
+    test('连续缺失两版和遗失根文件均不得重建清单', () async {
+      server.includeEtags = false;
+      await coordinatorA.syncNow(webDavConfig);
+      for (final theme in ['dark', 'light', 'dark']) {
+        prefsA.write(appearanceSlice, {'themeMode': theme}, sourceDeviceId: 'device_a');
+        await coordinatorA.syncNow(webDavConfig);
+      }
+      expect(server.files.remove(versionPath(1)), isNotNull);
+      expect(server.files.remove(versionPath(2)), isNotNull);
+      expect(server.files[versionPath(3)], isNotNull);
+      server.manifestWrites.clear();
+      await expectLater(reopenDeviceB().syncNow(webDavConfig), throwsFormatException);
+      server.files.remove('$manifestRoot.json');
+      server.includeEtags = true;
+      await expectLater(reopenDeviceB().syncNow(webDavConfig), throwsFormatException);
+      expect(server.manifestWrites, isEmpty);
+    });
+
+    test('发布期间目录重建，迟到的清单不得污染新目录或记录成功', () async {
+      server.includeEtags = false;
+      await coordinatorA.syncNow(webDavConfig);
+      final old = Map.of(server.files);
+      server.files.clear();
+      await coordinatorA.syncNow(webDavConfig);
+      final replacement = Map.of(server.files);
+      server.files
+        ..clear()
+        ..addAll(old);
+      server.beforeManifestPut = () {
+        server.beforeManifestPut = null;
+        server.files
+          ..clear()
+          ..addAll(replacement);
+      };
+      await expectLater(coordinatorB.syncNow(webDavConfig), throwsFormatException);
+      expect(storeB.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNull);
+      expect(server.files[versionPath(1)], isNull);
+      await reopenDeviceB().syncNow(webDavConfig);
+      expect(server.files[versionPath(1)], isNotNull);
+    });
+
+    test('追加清单仍拒绝忽略条件创建或冲突后篡改正文的服务端', () async {
+      server.includeEtags = false;
+      for (final mode in ['root', 'shard', 'mutate']) {
+        server.ignoreConditionalCreate = mode == 'root';
+        server.ignoreShardConditionalCreate = mode == 'shard';
+        server.mutateOnConditionalCreateConflict = mode == 'mutate';
+        await expectLater(coordinatorA.testConnection(webDavConfig), throwsA(isA<WebDavSyncException>()));
+        await expectLater(coordinatorA.syncNow(webDavConfig), throwsA(isA<WebDavSyncException>()));
+        expect(server.manifestWrites, isEmpty);
+        expect(server.files, isEmpty);
+        expect(storeA.readMeta(SyncDeviceStore.metaKeyWebDavLastSyncMs), isNull);
+      }
+    });
+
     test('无强 ETag 的现有清单拒绝发布且不上传分片', () async {
       await coordinatorA.syncNow(webDavConfig);
+      final original = jsonDecode(utf8.decode(server.files['$manifestRoot.json']!)) as Map<String, Object?>;
+      expect(original['schemaVersion'], 2);
       server.includeEtags = false;
       server.requestLog.clear();
       final previous = Map<String, Uint8List>.of(server.files);
@@ -2104,8 +2358,10 @@ void main() {
       var truncate = false;
       var failures = 0;
       final errors = <Object>[];
+      final encodings = <String?>{};
       final subscription = listener.listen((incoming) async {
         try {
+          encodings.add(incoming.headers.value(HttpHeaders.acceptEncodingHeader));
           final request = http.Request(incoming.method, incoming.requestedUri);
           incoming.headers.forEach((name, values) {
             request.headers[name] = values.join(', ');
@@ -2283,6 +2539,34 @@ void main() {
       expect(steady.uploadedShards, 0);
       expect(backend.countRequests('GET', pathContains: '/slices/'), 0);
       expect(backend.countRequests('PUT'), 0);
+
+      // 真实 HTTP 连接切换到不提供标记的新目录，冷启动也应找到最新水位。
+      backend.includeEtags = false;
+      final append = config.copyWith(remoteDir: 'append', selectedSliceIds: {PrefsSyncSlice.id});
+      await a.testConnection(append);
+      await a.syncNow(append);
+      final first = Uint8List.fromList(backend.files['/dav/append/manifest.json']!);
+      for (var i = 0; i < 9; i++) {
+        prefsB.write(
+          appearanceSlice,
+          {'themeMode': i.isEven ? 'dark' : 'light'},
+          updatedAtMs: 7000 + i,
+          sourceDeviceId: 'device_b',
+        );
+        await b.syncNow(append);
+      }
+      final cold = WebDavSyncTransport(connectionPool: poolA);
+      final last = await cold.fetchManifest(append);
+      expect(
+        last.manifest.findEntry(PrefsSyncSlice.id, 'device_b')!.sha256,
+        storeB.readLocalSliceSha256(PrefsSyncSlice.id),
+      );
+      expect(backend.files['/dav/append/manifest.json'], orderedEquals(first));
+      expect(
+        backend.files.keys.any((key) => key.startsWith('/dav/append/manifest-') && key.endsWith('-9.json')),
+        isTrue,
+      );
+      expect(encodings, {'identity'});
       expect(errors, isEmpty);
     });
 

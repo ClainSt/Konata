@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:feature_settings/feature_settings.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:konata_design_system/konata_design_system.dart';
@@ -34,6 +35,66 @@ PhotosCleanupSnapshot _snapshot() => PhotosCleanupSnapshot(
 );
 
 void main() {
+  testWidgets('图片清理窄屏大字号仍能区分残留目录并勾选', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 700);
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    const bytes = 123 * 1024 * 1024;
+    const snapshot = PhotosCleanupSnapshot(
+      globalStats: PhotosStorageStats(
+        rootPath: 'fixture',
+        totalBytes: bytes,
+        totalFiles: 1234,
+        workFolderCount: 1,
+        byCategory: {},
+      ),
+      workEntries: [
+        WorkPhotoStorageEntry(
+          workId: 'orphan',
+          displayTitle: '过往作品',
+          folderPath: 'fixture/orphan',
+          isOrphan: true,
+          totalBytes: bytes,
+          totalFiles: 1234,
+          byCategory: {PhotoStorageCategory.thumbnails: PhotoCategoryStat(bytes: bytes, files: 1234)},
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KonataTheme.darkTheme(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => GestureDetector(
+              onTap: () => showPhotoCustomCleanupDialog(context, snapshot: snapshot),
+              child: const Text('打开清理'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开清理'));
+    await tester.pumpAndSettle();
+    final scrollable = find.descendant(of: find.byType(CustomScrollView), matching: find.byType(Scrollable)).first;
+    final title = find.text('过往作品');
+    await tester.scrollUntilVisible(title, 150, scrollable: scrollable);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.renderObject<RenderParagraph>(title).didExceedMaxLines, isFalse);
+    expect(find.text('残留目录').hitTestable(), findsOneWidget);
+    expect(find.byIcon(Icons.folder_delete_outlined).hitTestable(), findsOneWidget);
+    expect(find.text('123.0 MB').hitTestable(), findsOneWidget);
+    expect(find.text('1234 张').hitTestable(), findsOneWidget);
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('共 0 张图片'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('清理期间打开其他页面，迟到的完成回调只关闭原清理弹窗', (tester) async {
     final nav = GlobalKey<NavigatorState>();
     final done = Completer<void>();

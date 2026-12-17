@@ -22,6 +22,46 @@ const _work = Work(
   scrapeStatus: ScrapeStatus.matched,
 );
 
+class _FrameExtractor extends Fake implements MainEpisodeFrameExtractor {
+  @override
+  Future<List<VideoFrameSample>> extractCandidateFrames({
+    required MediaVariant variant,
+    MediaSource? source,
+    int sampleCount = 8,
+    double phaseOffset = 0,
+    bool encodeBestOnly = false,
+    int? targetWidth,
+    int? targetHeight,
+    bool Function()? isCancelled,
+  }) async => [
+    for (var i = 0; i < sampleCount; i++)
+      VideoFrameSample(
+        timestampSeconds: 3912 + phaseOffset * 100 + i,
+        imageBytes: kMinimalValidPngBytes,
+        score: 1,
+        width: 960,
+        height: 720,
+      ),
+  ];
+}
+
+Future<void> _loadCaptureFonts(WidgetTester tester) async {
+  if (Platform.environment['KONATA_ARTWORK_CAPTURE'] != null) {
+    await tester.runAsync(() async {
+      final font = FontLoader('KonataNotoCJK')
+        ..addFont(
+          File('../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf').readAsBytes().then(ByteData.sublistView),
+        );
+      await font.load();
+      final iconPath = Platform.environment['KONATA_DETAIL_CAPTURE_ICONS'];
+      if (iconPath != null) {
+        final icons = FontLoader('MaterialIcons')..addFont(File(iconPath).readAsBytes().then(ByteData.sublistView));
+        await icons.load();
+      }
+    });
+  }
+}
+
 Future<void> _capture(WidgetTester tester, String name) async {
   final root = Platform.environment['KONATA_ARTWORK_CAPTURE'];
   if (root == null) return;
@@ -191,20 +231,45 @@ void main() {
     }
   });
 
-  for (final (size, scale) in const [(Size(390, 844), 1.0), (Size(320, 640), 2.0)]) {
-    testWidgets('K427-16 手机候选可查看原海报四边与角色 $size $scale', (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+  for (final (platform, size, scale) in const [
+    (KonataPlatform.androidPhone, Size(390, 844), 1.0),
+    (KonataPlatform.androidPhone, Size(320, 640), 2.0),
+    (KonataPlatform.windows, Size(1000, 700), 1.0),
+  ]) {
+    testWidgets('K427-16 候选可查看原海报四边与角色 $platform $size $scale', (tester) async {
+      final desktop = platform == KonataPlatform.windows;
+      debugDefaultTargetPlatformOverride = desktop ? TargetPlatform.windows : TargetPlatform.android;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = size;
-      tester.view.padding = const FakeViewPadding(top: 24, bottom: 32);
+      tester.view.devicePixelRatio = desktop ? 2 : 1;
+      tester.view.physicalSize = size * tester.view.devicePixelRatio;
+      if (!desktop) tester.view.padding = const FakeViewPadding(top: 24, bottom: 32);
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(tester.view.reset);
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      const platform = KonataPlatform.androidPhone;
+      await _loadCaptureFonts(tester);
+      const sizes = [Size(120, 240), Size(200, 120), Size(120, 180)];
+      Size posterSize(int index) => index == 0 ? sizes.first : (!desktop || index == 1 ? sizes[1] : sizes.last);
       final (harness, controller, imgs) = (await tester.runAsync(() async {
         final harness = await DetailTestHarness.create(
           httpHandler: (method, uri) {
+            if (desktop && uri.host.endsWith('fanart.tv')) {
+              return KonataHttpResponse.text(
+                jsonEncode({
+                  'seasonposter': [
+                    {
+                      'id': 'sp1',
+                      'url': 'https://assets.fanart.tv/fanart/tv/999/seasonposter/s1.jpg',
+                      'lang': 'ja',
+                      'season': '1',
+                    },
+                  ],
+                  'tvposter': [
+                    for (var i = 0; i < 33; i++)
+                      {'url': 'https://assets.fanart.tv/fanart/tv/999/tvposter/$i.jpg', 'lang': 'ja'},
+                  ],
+                }),
+              );
+            }
             if (uri.host != 'api.themoviedb.org' || uri.path != '/3/tv/999') {
               return KonataHttpResponse.text('{}', statusCode: 404);
             }
@@ -212,14 +277,17 @@ void main() {
               jsonEncode({
                 'id': 999,
                 'name': _work.title,
+                'seasons': [
+                  {'season_number': 1, 'poster_path': '/whole-poster-1.png'},
+                ],
                 'images': {
                   'posters': [
-                    for (var i = 0; i < 8; i++)
+                    for (var i = 0; i < (desktop ? 24 : 8); i++)
                       {
                         'file_path': '/whole-poster-$i.png',
-                        'width': i == 0 ? 120 : 200,
-                        'height': i == 0 ? 240 : 120,
-                        'aspect_ratio': i == 0 ? .5 : 5 / 3,
+                        'width': posterSize(i).width.toInt(),
+                        'height': posterSize(i).height.toInt(),
+                        'aspect_ratio': posterSize(i).aspectRatio,
                         'iso_639_1': 'ja',
                         'vote_count': 30 - i,
                         'vote_average': 8.0,
@@ -230,14 +298,22 @@ void main() {
             );
           },
         );
-        await harness.repository.upsertWork(_work);
+        if (desktop) {
+          harness.httpClient.updateConfig(harness.httpClient.config.copyWith(fanartApiKeyOverride: 'fixture'));
+        }
+        await harness.repository.upsertWork(
+          desktop
+              ? _work.copyWith(
+                  matchedSeason: 1,
+                  tvdbId: 999,
+                  bangumiPosterPath: '/whole-poster-0.png',
+                  posterPath: '/whole-poster-4.png',
+                )
+              : _work,
+        );
         final controller = harness.createController(const WorkId.trusted('artwork-adaptive'), platform: platform);
         await controller.load();
-        return (
-          harness,
-          controller,
-          [await _paintPickerFixture(const Size(120, 240)), await _paintPickerFixture(const Size(200, 120))],
-        );
+        return (harness, controller, await Future.wait(sizes.map(_paintPickerFixture)));
       }))!;
       addTearDown(controller.dispose);
       await tester.pumpWidget(
@@ -251,8 +327,9 @@ void main() {
               child: WorkDetailPage(
                 workId: const WorkId.trusted('artwork-adaptive'),
                 controllerOverride: controller,
-                imageLoaderOverride: (path, {targetWidth, imageSize}) async =>
-                    path.contains('whole-poster-0') ? imgs.first : imgs.last,
+                imageLoaderOverride: (path, {targetWidth, imageSize}) async => path.contains('whole-poster-0.')
+                    ? imgs.first
+                    : (path.contains('whole-poster-1.') ? imgs[1] : imgs.last),
               ),
             ),
           ),
@@ -276,9 +353,34 @@ void main() {
       final firstSize = tester.getSize(first);
       expect(listSize.height, greaterThanOrEqualTo(48));
       expect(firstSize.aspectRatio, closeTo(2 / 3, .03));
-      expect(find.descendant(of: first, matching: find.byType(Image)), findsOneWidget);
+      final thumbnail = find.descendant(of: first, matching: find.byType(Image));
+      expect(thumbnail, findsOneWidget);
+      final firstBounds = tester.getRect(first);
+      if (desktop) {
+        final raw = find.descendant(of: thumbnail, matching: find.byType(RawImage));
+        await _waitPickerFrame(tester, () => raw.evaluate().isNotEmpty && tester.widget<RawImage>(raw).image != null);
+        await tester.pumpAndSettle();
+        await _capture(tester, 'poster-grid-windows');
+        expect(find.textContaining('候选图片 (58)'), findsOneWidget);
+        expect(find.text('Fanart.tv·S1'), findsOneWidget);
+        expect(firstBounds.bottom, lessThanOrEqualTo(tester.getRect(stream).bottom));
+        final fourth = find.byKey(const ValueKey('/whole-poster-2.png'));
+        expect(tester.getTopLeft(fourth).dy, closeTo(firstBounds.top, 1));
+      }
+      expect(tester.widget<Image>(thumbnail).fit, BoxFit.contain);
       await tester.tap(first);
       await tester.pumpAndSettle();
+      if (desktop) {
+        expect(tester.getRect(first), firstBounds);
+        await _capture(tester, 'poster-grid-selected-windows');
+        tester.view.physicalSize = const Size(2000, 1000);
+        await tester.pumpAndSettle();
+        await _capture(tester, 'poster-grid-short-windows');
+        expect(tester.getRect(first).bottom, lessThanOrEqualTo(tester.getRect(stream).bottom));
+        expect(find.descendant(of: first, matching: find.text('已选')), findsOneWidget);
+        tester.view.physicalSize = size * tester.view.devicePixelRatio;
+        await tester.pumpAndSettle();
+      }
       for (final (path, ratio) in const [('/whole-poster-0.png', .5), ('/whole-poster-1.png', 5 / 3)]) {
         final candidate = find.byKey(ValueKey(path));
         if (candidate.evaluate().isEmpty) {
@@ -340,7 +442,7 @@ void main() {
           0xF32ADEFF,
           0xF5F6FCFF,
         ], reason: '整图四边、顶部标记与底部像素必须真实可见');
-        await _capture(tester, 'picker-unclipped-$scale-$ratio');
+        await _capture(tester, 'picker-unclipped-$platform-$scale-$ratio');
         await tester.tap(find.descendant(of: dialog, matching: find.text('关闭预览')));
         await tester.pumpAndSettle();
         expect(picker, findsOneWidget);
@@ -371,6 +473,7 @@ void main() {
     ('poster-780-2x', Size(780, 390), 2.0, KonataPlatform.androidPhone, 5, WorkArtworkKind.poster),
     ('logo-320-2x', Size(320, 700), 2.0, KonataPlatform.androidPhone, 1, WorkArtworkKind.logo),
     ('logo-780-2x', Size(780, 390), 2.0, KonataPlatform.androidPhone, 4, WorkArtworkKind.logo),
+    ('logo-portrait', Size(1000, 700), 2.0, KonataPlatform.windows, 3, WorkArtworkKind.logo),
   ]) {
     testWidgets('图片选择保留可滚动候选区与应用入口 $name', (tester) async {
       debugDefaultTargetPlatformOverride = platform == KonataPlatform.windows
@@ -385,20 +488,9 @@ void main() {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(tester.view.reset);
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      if (Platform.environment['KONATA_ARTWORK_CAPTURE'] != null) {
-        await tester.runAsync(() async {
-          final font = FontLoader('KonataNotoCJK')
-            ..addFont(
-              File('../../../apps/konata/assets/fonts/KonataNotoCJK-VF.ttf').readAsBytes().then(ByteData.sublistView),
-            );
-          await font.load();
-          final iconPath = Platform.environment['KONATA_DETAIL_CAPTURE_ICONS'];
-          if (iconPath != null) {
-            final icons = FontLoader('MaterialIcons')..addFont(File(iconPath).readAsBytes().then(ByteData.sublistView));
-            await icons.load();
-          }
-        });
-      }
+      await _loadCaptureFonts(tester);
+      final portraitLogo = name == 'logo-portrait';
+      final checkFrameScroll = name == '1440-1x';
       final (harness, controller, firstPath, secondPath) = (await tester.runAsync(() async {
         final harness = await DetailTestHarness.create(
           httpHandler: (method, uri) {
@@ -438,9 +530,9 @@ void main() {
                       for (var i = 0; i < 12; i++)
                         {
                           'file_path': '/logo-$i.png',
-                          'width': 1500,
-                          'height': 800,
-                          'aspect_ratio': 15 / 8,
+                          'width': portraitLogo ? 800 : 1500,
+                          'height': portraitLogo ? 1500 : 800,
+                          'aspect_ratio': portraitLogo ? 8 / 15 : 15 / 8,
                           'iso_639_1': 'ja',
                           'vote_average': 8.0,
                           'vote_count': 20,
@@ -454,7 +546,30 @@ void main() {
           },
         );
         await harness.repository.upsertWork(_work);
-        final controller = harness.createController(const WorkId.trusted('artwork-adaptive'), platform: platform);
+        if (checkFrameScroll) {
+          await harness.repository.upsertMediaSource(
+            MediaSource(id: 'src', kind: MediaSourceKind.local, label: '测试', location: harness.tempRoot.path),
+          );
+          await harness.repository.upsertEpisode(
+            Episode(id: 'ep', workId: _work.id, category: EpisodeCategory.main, seasonNumber: 1, episodeNumber: 1),
+          );
+          await harness.repository.upsertMediaVariant(
+            MediaVariant(
+              id: 'v',
+              workId: _work.id,
+              episodeId: 'ep',
+              sourceId: 'src',
+              relativePath: 'a.mkv',
+              fileName: 'a.mkv',
+              fileSize: 256,
+            ),
+          );
+        }
+        final controller = harness.createController(
+          const WorkId.trusted('artwork-adaptive'),
+          platform: platform,
+          extractor: checkFrameScroll ? _FrameExtractor() : null,
+        );
         await controller.load();
         final options = await controller.fetchArtworkOptions(includeLogos: kind == WorkArtworkKind.logo);
         final candidates = switch (kind) {
@@ -518,7 +633,7 @@ void main() {
       final ratio = switch (kind) {
         WorkArtworkKind.poster || WorkArtworkKind.portraitBackdrop => 2 / 3,
         WorkArtworkKind.backdrop => 16 / 9,
-        WorkArtworkKind.logo => 15 / 8,
+        WorkArtworkKind.logo => portraitLogo ? 4 / 5 : 15 / 8,
       };
       expect(first, findsOneWidget);
       await tester.ensureVisible(first);
@@ -530,6 +645,13 @@ void main() {
       final second = find.byKey(ValueKey(secondPath));
       expect(tester.getSize(first).aspectRatio, closeTo(ratio, .03));
       final firstBounds = tester.getRect(first);
+      expect(firstBounds.height, lessThanOrEqualTo(tester.getSize(gallery).height + .01));
+      if (portraitLogo) expect(firstBounds.width, lessThan(210));
+      if (kind == WorkArtworkKind.poster) {
+        expect(firstBounds.bottom, lessThanOrEqualTo(tester.getRect(gallery).bottom + .01));
+      }
+      final image = find.descendant(of: first, matching: find.byType(Image));
+      expect(tester.widget<Image>(image).fit, BoxFit.contain);
       final scrollable = find.descendant(of: gallery, matching: find.byType(Scrollable)).first;
       if (columns == 1) {
         if (second.evaluate().isEmpty) {
@@ -553,7 +675,7 @@ void main() {
           matching: find.text(switch (kind) {
             WorkArtworkKind.poster || WorkArtworkKind.portraitBackdrop => '2000×3000',
             WorkArtworkKind.backdrop => '3840×2160',
-            WorkArtworkKind.logo => '1500×800',
+            WorkArtworkKind.logo => portraitLogo ? '800×1500' : '1500×800',
           }),
         );
         final badgeResolution = tester.getRect(resolution);
@@ -565,6 +687,21 @@ void main() {
         expect(firstBounds.contains(badgeResolution.bottomRight - const Offset(.01, .01)), isTrue);
       }
       await _capture(tester, 'picker-selected-$name');
+      if (checkFrameScroll) {
+        for (final label in ['视频抽帧', '换一批']) {
+          final controller = tester.widget<CustomScrollView>(gallery).controller!;
+          controller.jumpTo(controller.position.maxScrollExtent);
+          await tester.pumpAndSettle();
+          final extract = find.byKey(const ValueKey('artwork_picker_extract_video_frames_btn'));
+          expect(find.descendant(of: extract, matching: find.text(label)), findsOneWidget);
+          await tester.runAsync(() async => tester.tap(extract));
+          final firstFrame = find.byKey(const ValueKey('video_frame_candidate_0'));
+          await _waitPickerFrame(tester, () => firstFrame.hitTestable().evaluate().isNotEmpty);
+          await tester.pumpAndSettle();
+          expect(find.descendant(of: firstFrame, matching: find.text('已选')), findsOneWidget);
+          expect(tester.getRect(firstFrame).top, greaterThanOrEqualTo(tester.getRect(gallery).top));
+        }
+      }
       if (name == '780-2x') {
         tester.view.physicalSize = const Size(390, 844);
         tester.view.padding = const FakeViewPadding(top: 24, bottom: 32);

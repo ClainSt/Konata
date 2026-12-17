@@ -605,42 +605,47 @@ class _WorkPhotoCleanupRowState extends State<_WorkPhotoCleanupRow> {
             borderRadius: KonataTheme.borderRadiusControl,
             border: Border.all(color: checked ? p.hairline : Colors.transparent, width: 1),
           ),
-          child: Row(
-            children: [
-              IgnorePointer(
-                child: Checkbox(
-                  value: checked,
-                  onChanged: widget.onToggle == null ? null : (_) => widget.onToggle!(),
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  visualDensity: VisualDensity.compact,
+          child: AdaptiveResponsiveRow(
+            minLeadingWidth: 210,
+            estimatedTrailingWidth: 96,
+            leading: Row(
+              children: [
+                IgnorePointer(
+                  child: Checkbox(
+                    value: checked,
+                    onChanged: widget.onToggle == null ? null : (_) => widget.onToggle!(),
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              ClipRRect(
-                borderRadius: KonataTheme.borderRadiusChip,
-                child: SizedBox(
-                  width: 34,
-                  height: 51,
-                  child: poster.isNotEmpty
-                      ? Image.file(
-                          File(poster),
-                          fit: BoxFit.cover,
-                          cacheWidth: 96,
-                          errorBuilder: (_, _, _) => _buildPosterFallback(p, entry),
-                        )
-                      : _buildPosterFallback(p, entry),
+                const SizedBox(width: 8),
+                ClipRRect(
+                  borderRadius: KonataTheme.borderRadiusChip,
+                  child: SizedBox(
+                    width: 34,
+                    height: 51,
+                    child: poster.isNotEmpty
+                        ? Image.file(
+                            File(poster),
+                            fit: BoxFit.cover,
+                            cacheWidth: 96,
+                            errorBuilder: (_, _, _) => _buildPosterFallback(p, entry),
+                          )
+                        : _buildPosterFallback(p, entry),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: EllipsisTextWithTooltip(
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 3,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          EllipsisTextWithTooltip(
                             text: entry.displayTitle,
                             maxLines: 1,
                             style: TextStyle(
@@ -649,63 +654,60 @@ class _WorkPhotoCleanupRowState extends State<_WorkPhotoCleanupRow> {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                        ),
-                        if (entry.isOrphan) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: p.warningBadge.bg,
-                              borderRadius: KonataTheme.borderRadiusPill,
-                              border: Border.all(color: p.warningBadge.border, width: 1),
-                            ),
-                            child: Text(
-                              '残留目录',
-                              style: TextStyle(
-                                color: p.warningBadge.fg,
-                                fontSize: KonataTheme.fontSizeBadge,
-                                fontWeight: FontWeight.w600,
+                          if (entry.isOrphan)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: p.warningBadge.bg,
+                                borderRadius: KonataTheme.borderRadiusPill,
+                                border: Border.all(color: p.warningBadge.border, width: 1),
+                              ),
+                              child: Text(
+                                '残留目录',
+                                style: TextStyle(
+                                  color: p.warningBadge.fg,
+                                  fontSize: KonataTheme.fontSizeBadge,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                          ),
                         ],
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    EllipsisTextWithTooltip(
-                      text: entry.workDirKey,
-                      maxLines: 1,
-                      style: TextStyle(color: p.textMuted, fontSize: KonataTheme.fontSizeCaptionSm),
-                    ),
-                  ],
+                      ),
+                      const SizedBox(height: 2),
+                      EllipsisTextWithTooltip(
+                        text: entry.workDirKey,
+                        maxLines: 1,
+                        style: TextStyle(color: p.textMuted, fontSize: KonataTheme.fontSizeCaptionSm),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    PhotosCleanupScanner.formatBytes(widget.hitStat.bytes),
-                    style: TextStyle(
-                      color: widget.hitStat.files > 0 ? p.textPrimary : p.textMuted,
-                      fontSize: KonataTheme.fontSizeBodyXs,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: KonataPlaybackTokens.tabularNumbers,
-                    ),
+              ],
+            ),
+            trailing: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  PhotosCleanupScanner.formatBytes(widget.hitStat.bytes),
+                  style: TextStyle(
+                    color: widget.hitStat.files > 0 ? p.textPrimary : p.textMuted,
+                    fontSize: KonataTheme.fontSizeBodyXs,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: KonataPlaybackTokens.tabularNumbers,
                   ),
-                  const SizedBox(height: 1),
-                  Text(
-                    '${widget.hitStat.files} 张',
-                    style: TextStyle(
-                      color: p.textSecondary,
-                      fontSize: KonataTheme.fontSizeCaptionXs,
-                      fontFeatures: KonataPlaybackTokens.tabularNumbers,
-                    ),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  '${widget.hitStat.files} 张',
+                  style: TextStyle(
+                    color: p.textSecondary,
+                    fontSize: KonataTheme.fontSizeCaptionXs,
+                    fontFeatures: KonataPlaybackTokens.tabularNumbers,
                   ),
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

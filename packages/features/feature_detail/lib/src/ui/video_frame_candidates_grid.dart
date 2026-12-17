@@ -49,39 +49,81 @@ class _VideoFrameCandidateTileState extends State<VideoFrameCandidateTile> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Image.memory(widget.sample.imageBytes, fit: BoxFit.cover, gaplessPlayback: true),
-                Positioned(
-                  left: 6,
-                  top: 6,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ArtworkOverlayMiniBadge(
-                        text: '视频抽帧',
-                        backgroundColor: KonataTheme.specVideoPurple.withValues(alpha: 0.28),
-                        borderColor: KonataTheme.specVideoPurple.withValues(alpha: 0.62),
-                        fontWeight: FontWeight.w700,
-                      ),
-                      const SizedBox(width: 4),
-                      ArtworkOverlayMiniBadge(
-                        text: widget.sample.formattedTimestamp,
-                        backgroundColor: KonataTheme.scrimBlackDeep,
-                        tabularFigures: true,
-                      ),
-                    ],
-                  ),
+                Image.memory(widget.sample.imageBytes, fit: BoxFit.contain, gaplessPlayback: true),
+                ArtworkCandidateBadges(
+                  labels: [
+                    ArtworkOverlayMiniBadge(
+                      text: '视频抽帧',
+                      backgroundColor: KonataTheme.specVideoPurple.withValues(alpha: 0.28),
+                      borderColor: KonataTheme.specVideoPurple.withValues(alpha: 0.62),
+                      fontWeight: FontWeight.w700,
+                    ),
+                    ArtworkOverlayMiniBadge(
+                      text: widget.sample.formattedTimestamp,
+                      backgroundColor: KonataTheme.scrimBlackDeep,
+                      tabularFigures: true,
+                    ),
+                  ],
+                  status: selected ? const _SelectedBadgeChip() : null,
+                  resolution: widget.sample.width > 0 && widget.sample.height > 0
+                      ? '${widget.sample.width}×${widget.sample.height}'
+                      : null,
                 ),
-                if (selected) const Positioned(top: 6, right: 6, child: _SelectedBadgeChip()),
-                if (widget.sample.width > 0 && widget.sample.height > 0)
-                  Positioned(
-                    right: 6,
-                    bottom: 6,
-                    child: ArtworkOverlayMiniBadge.resolution('${widget.sample.width}×${widget.sample.height}'),
-                  ),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 为选中状态和分辨率预留独立位置，来源、语言或时间码由单张缩略图的可用空间决定是否分行。
+class ArtworkCandidateBadges extends StatelessWidget {
+  const ArtworkCandidateBadges({super.key, required this.labels, this.status, this.resolution});
+
+  final List<Widget> labels;
+  final Widget? status;
+  final String? resolution;
+
+  @override
+  Widget build(BuildContext context) {
+    final badgeHeight = MediaQuery.textScalerOf(context).scale(KonataTheme.fontSizeBadge) * 1.2 + 7;
+    return Padding(
+      padding: const EdgeInsets.all(6),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final wrap = constraints.maxHeight >= badgeHeight * 3 + 8;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 4,
+                  children: [
+                    Expanded(
+                      child: wrap
+                          ? Wrap(
+                              spacing: 4,
+                              runSpacing: 4,
+                              children: [for (final label in labels) FittedBox(fit: BoxFit.scaleDown, child: label)],
+                            )
+                          : FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: labels),
+                            ),
+                    ),
+                    ?status,
+                  ],
+                ),
+              ),
+              if (resolution != null)
+                FittedBox(fit: BoxFit.scaleDown, child: ArtworkOverlayMiniBadge.resolution(resolution!)),
+            ],
+          );
+        },
       ),
     );
   }

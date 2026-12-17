@@ -20,6 +20,40 @@ Widget _host(Widget child, bool reduced) => wrapDetailTestApp(
 );
 
 void main() {
+  testWidgets('双倍字号的长时间码和已选标记在窄抽帧卡片中互不遮挡', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final sample = VideoFrameSample(
+      timestampSeconds: 3912,
+      imageBytes: kMinimalValidPngBytes,
+      score: 1,
+      width: 1440,
+      height: 1080,
+    );
+    await tester.pumpWidget(
+      _host(
+        SizedBox(
+          width: 240,
+          height: 135,
+          child: VideoFrameCandidateTile(sample: sample, selected: true, onTap: () {}),
+        ),
+        false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final bounds = tester.getRect(find.byType(VideoFrameCandidateTile));
+    final labels = ['视频抽帧', sample.formattedTimestamp, '已选', '1440×1080'];
+    final badges = <Rect>[];
+    for (final text in labels) {
+      final rect = tester.getRect(find.text(text));
+      expect(rect.intersect(bounds), rect, reason: '$text 超出卡片');
+      expect(badges.any(rect.overlaps), isFalse, reason: '$text 与其他角标重叠');
+      badges.add(rect);
+    }
+    expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final reduced in [false, true]) {
     testWidgets('抽帧候选选中不改变图片大小（减弱动效：$reduced）', (tester) async {
       var selected = false;

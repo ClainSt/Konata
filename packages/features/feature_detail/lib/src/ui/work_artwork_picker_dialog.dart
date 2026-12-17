@@ -69,6 +69,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
   final TextEditingController _customPathCtrl = TextEditingController();
   final ScrollController _gridCtrl = ScrollController();
   final GlobalKey _formKey = GlobalKey();
+  final GlobalKey _frameGridKey = GlobalKey();
 
   List<WorkArtworkOption> _candidates = const <WorkArtworkOption>[];
   List<VideoFrameSample> _extractedFrames = const <VideoFrameSample>[];
@@ -244,7 +245,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     await _openPickerChild(
       (previewContext) => KonataGlassDialog(
         key: const ValueKey('detail_complete_poster_preview'),
-        title: '完整海报',
+        title: widget.kind == WorkArtworkKind.poster ? '完整海报' : '完整原画',
         width: 680,
         height: 620,
         actions: [
@@ -292,6 +293,12 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
         _selectedPath = null;
         _customPathCtrl.clear();
         _extractingFrames = false;
+      });
+      // 新一批默认选中第一帧。定位到整段抽帧网格，在滚动表单下也能直接看到选中的画面。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _selectedVideoFrameIndex != 0 || !identical(_extractedFrames, frames)) return;
+        final grid = _frameGridKey.currentContext;
+        if (grid != null) unawaited(Scrollable.ensureVisible(grid));
       });
     } catch (error) {
       if (!mounted) return;
@@ -453,18 +460,14 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
       WorkArtworkKind.logo => '编辑作品标题徽标',
     };
 
-    final media = MediaQuery.of(context);
-    final needsPosterPreview =
-        widget.kind == WorkArtworkKind.poster &&
-        (media.size.width - media.padding.horizontal < 500 || media.size.height - media.padding.vertical < 500) &&
-        (_selectedPath?.trim().isNotEmpty ?? false);
+    final needsPosterPreview = isPoster && (_selectedPath?.trim().isNotEmpty ?? false);
     final body = KonataGlassDialog(
       width: 680,
       maxHeight: 620,
       title: dialogTitle,
       headerTrailing: needsPosterPreview
           ? KonataPillButton.ghost(
-              label: '查看完整海报',
+              label: widget.kind == WorkArtworkKind.poster ? '查看完整海报' : '查看完整原画',
               icon: Icons.fullscreen_rounded,
               compact: true,
               onPressed: (_saving || _localPickerBusy) ? null : _showCompletePoster,
@@ -630,69 +633,40 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     );
   }
 
-  double _minimumBadgeTileWidth(BuildContext context, double aspectRatio) {
-    final style = DefaultTextStyle.of(
-      context,
-    ).style.copyWith(fontSize: KonataTheme.fontSizeBadge, fontWeight: FontWeight.w700, height: 1.2);
-    Size badgeSize(String label) {
-      final painter = TextPainter(
-        text: TextSpan(text: label, style: style),
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-        maxLines: 1,
-      )..layout();
-      final size = Size(painter.width + 14, painter.height + 7);
-      painter.dispose();
-      return size;
-    }
-
-    final selected = badgeSize('当前');
-    var requiredWidth = 0.0;
-    for (final item in _candidates) {
-      final source = badgeSize(item.sourceLabel);
-      final language = item.langTag?.trim();
-      final lang = language == null || language.isEmpty ? Size.zero : badgeSize(language);
-      final topWidth = source.width + (lang.width > 0 ? 4 + lang.width : 0) + 4 + selected.width;
-      final resolution = badgeSize(item.resolutionLabel ?? '9999×9999');
-      final topHeight = math.max(selected.height, math.max(source.height, lang.height));
-      // 同时满足上下角标的横向内容宽度和纵向间隔，卡片画幅不变。
-      final width = math.max(topWidth + 14, resolution.width + 14);
-      final height = topHeight + resolution.height + 18;
-      requiredWidth = math.max(requiredWidth, math.max(width, height * aspectRatio));
-    }
-    return requiredWidth;
-  }
-
-  SliverGridDelegate _artworkGridDelegate(
+  (SliverGridDelegate, EdgeInsets) _artworkGridLayout(
     BuildContext context,
-    double usableWidth, {
+    BoxConstraints constraints, {
     required bool isPoster,
     required bool isLogo,
     required _ClearLogoGalleryOrientation logoOrientation,
   }) {
     const spacing = 12.0;
+    const padding = EdgeInsets.fromLTRB(4, 0, 4, 6);
+    final usable = constraints.deflate(padding).biggest;
     final ratio = isPoster ? 2 / 3 : (isLogo ? logoOrientation.tileAspectRatio : 16 / 9);
-    final minBadgeWidth = _minimumBadgeTileWidth(context, ratio);
-    if (!isPoster && !isLogo) {
-      return KonataMinTileWidthGridDelegate(
-        minTileWidth: math.max(240, minBadgeWidth),
+    final badgeSize = MediaQuery.textScalerOf(context).scale(KonataTheme.fontSizeBadge);
+    // 角标在单张卡片内换行，列数只考虑画幅、字号和实际可用空间。
+    final minWidth = ratio < 1 ? math.max(112.0, 6 * badgeSize) : math.max(168.0, 9 * badgeSize);
+    int columnsFor(double width) =>
+        KonataLayoutSpace.columnsFor(usableWidth: usable.width, minTileWidth: width, spacing: spacing);
+    int columnsToFit(double width) => ((usable.width + spacing) / (width + spacing)).ceil();
+    final preferred = isPoster || isLogo
+        ? columnsToFit(isPoster ? 152.0 : logoOrientation.maxCrossAxisExtent)
+        : columnsFor(240);
+
+    // 矮窗口优先多排一列，窄至无法加列时将整行居中，避免卡片底部落到操作栏下方。
+    final widthByHeight = math.max(minWidth, usable.height * ratio);
+    final count = math.max(preferred, columnsToFit(widthByHeight)).clamp(1, columnsFor(minWidth));
+    final rowWidth = count * widthByHeight + (count - 1) * spacing;
+    final inset = math.max(0.0, (usable.width - rowWidth) / 2);
+    return (
+      SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: count,
         mainAxisSpacing: spacing,
         crossAxisSpacing: spacing,
         childAspectRatio: ratio,
-      );
-    }
-    final preferredExtent = isPoster ? 152.0 : logoOrientation.maxCrossAxisExtent;
-    final preferredColumns = math.max(1, (usableWidth / (preferredExtent + spacing)).ceil());
-    final readableColumns = KonataLayoutSpace.columnsFor(
-      usableWidth: usableWidth,
-      minTileWidth: math.max(1, minBadgeWidth),
-      spacing: spacing,
-    );
-    return SliverGridDelegateWithFixedCrossAxisCount(
-      crossAxisCount: math.min(preferredColumns, readableColumns),
-      mainAxisSpacing: spacing,
-      crossAxisSpacing: spacing,
-      childAspectRatio: ratio,
+      ),
+      padding + EdgeInsets.symmetric(horizontal: inset),
     );
   }
 
@@ -747,9 +721,9 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
       controller: _gridCtrl,
       builder: (_, ctrl) => LayoutBuilder(
         builder: (context, constraints) {
-          final gridDelegate = _artworkGridDelegate(
+          final (gridDelegate, gridPadding) = _artworkGridLayout(
             context,
-            math.max(0.0, constraints.maxWidth - 8),
+            constraints,
             isPoster: isPoster,
             isLogo: isLogo,
             logoOrientation: logoOrientation,
@@ -760,14 +734,10 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
               if (scrollHeader != null) SliverToBoxAdapter(child: scrollHeader),
               if (_extractedFrames.isNotEmpty)
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
+                  key: _frameGridKey,
+                  padding: gridPadding.copyWith(top: 4, bottom: 10),
                   sliver: SliverGrid(
-                    gridDelegate: const KonataMinTileWidthGridDelegate(
-                      minTileWidth: 240,
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      childAspectRatio: 16 / 9,
-                    ),
+                    gridDelegate: gridDelegate,
                     delegate: SliverChildBuilderDelegate((_, index) {
                       return VideoFrameCandidateTile(
                         key: ValueKey('video_frame_candidate_$index'),
@@ -798,7 +768,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
                     ),
                   ),
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+                  padding: gridPadding,
                   sliver: SliverGrid(
                     gridDelegate: gridDelegate,
                     delegate: SliverChildBuilderDelegate((_, index) {
@@ -861,7 +831,7 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
                   owner: widget.work.id,
                   artwork: isLogo ? ManagedArtwork.logo : (isPoster ? ManagedArtwork.poster : ManagedArtwork.backdrop),
                   decodeWidth: isLogo ? 1200 : 780,
-                  fit: isLogo ? BoxFit.contain : BoxFit.cover,
+                  fit: BoxFit.contain,
                   compact: false,
                 ),
               ),
@@ -940,6 +910,11 @@ class _ArtworkGridTileState extends State<_ArtworkGridTile> {
     final resolutionText =
         option.resolutionLabel ??
         (_resolvedSize != null ? '${_resolvedSize!.width.round()}×${_resolvedSize!.height.round()}' : null);
+    final badges = [
+      _buildSourceBadge(option),
+      if (option.langTag?.trim().isNotEmpty ?? false)
+        ArtworkOverlayMiniBadge(text: option.langTag!, backgroundColor: KonataTheme.scrimBlackDeep),
+    ];
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -977,65 +952,23 @@ class _ArtworkGridTileState extends State<_ArtworkGridTile> {
                         ? ManagedArtwork.logo
                         : (isPoster ? ManagedArtwork.poster : ManagedArtwork.backdrop),
                     decodeWidth: isLogo ? 720 : 480,
-                    fit: isLogo ? BoxFit.contain : BoxFit.cover,
+                    fit: BoxFit.contain,
                     compact: true,
                     onImageResolved: resolutionText == null ? _observeResolution : null,
                   ),
                 ),
-                Positioned(
-                  left: 6,
-                  right: 6,
-                  top: 6,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _buildSourceBadge(option),
-                                if (option.langTag != null && option.langTag!.trim().isNotEmpty) ...[
-                                  const SizedBox(width: 4),
-                                  ArtworkOverlayMiniBadge(
-                                    text: option.langTag!,
-                                    backgroundColor: KonataTheme.scrimBlackDeep,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (selected || widget.isCurrentSaved) ...[
-                        const SizedBox(width: 4),
-                        ArtworkOverlayMiniBadge(
+                ArtworkCandidateBadges(
+                  labels: badges,
+                  status: selected || widget.isCurrentSaved
+                      ? ArtworkOverlayMiniBadge(
                           text: selected ? '已选' : '当前',
                           backgroundColor: selected ? p.accent : KonataTheme.scrimBlackDeep,
                           borderColor: selected ? KonataTheme.overlayWhiteTextMid : null,
                           fontWeight: FontWeight.w700,
-                        ),
-                      ],
-                    ],
-                  ),
+                        )
+                      : null,
+                  resolution: resolutionText,
                 ),
-                if (resolutionText != null)
-                  Positioned(
-                    left: 6,
-                    right: 6,
-                    bottom: 6,
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerRight,
-                        child: ArtworkOverlayMiniBadge.resolution(resolutionText),
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),

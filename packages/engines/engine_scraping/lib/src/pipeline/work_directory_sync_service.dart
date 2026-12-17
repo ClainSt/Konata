@@ -364,23 +364,21 @@ class WorkDirectorySyncService {
         continue;
       }
 
-      // 同一逻辑根下的路径在分隔符规范化前后都含有根目录名，混合根与源根不预筛。
+      // 每个逻辑根下的文件在分隔符规范化前后都保留根目录名。多根合并预筛，不能只查首个目录。
       final rootsByLeaf = <String, String>{};
       for (final variant in sourceWorkVariants) {
         final leaf = _parentDirOf(_normalizePath(variant.relativePath));
         rootsByLeaf.putIfAbsent(leaf, () => _climbPastSubfolders(leaf));
       }
-      final roots = rootsByLeaf.values.toSet();
-      final segment = roots.length == 1 ? roots.single.split('/').last : '';
-      final pathFilter = segment.isEmpty ? null : segment;
+      final segments = {for (final root in rootsByLeaf.values) root.split('/').last};
+      final pathFilter = segments.contains('') ? const <String>{} : segments;
       final otherWorkPaths = <String>{};
       final otherWorkDirs = <String>{};
-      for (final path in await _repository.getOtherWorkPaths(sourceId, workId, containing: pathFilter)) {
-        final normalized = _normalizePath(path);
-        otherWorkPaths.add(normalized);
-        final dir = _parentDirOf(normalized);
-        if (dir.isNotEmpty) otherWorkDirs.add(dir);
-      }
+      await _collectOccupiedPaths(
+        await _repository.getOtherWorkPaths(sourceId, workId, containingAny: pathFilter),
+        otherWorkPaths,
+        directories: otherWorkDirs,
+      );
       final scopes = _resolveWorkRootScopes(
         workVariants: sourceWorkVariants,
         rootsByLeaf: rootsByLeaf,
@@ -452,6 +450,27 @@ class WorkDirectorySyncService {
     );
   }
 
+  // 源根目录和网关越界补查可能包含整个媒体源。分批规范化，避免数万条路径连续阻塞界面。
+  static Future<void> _collectOccupiedPaths(
+    List<String> paths,
+    Set<String> occupied, {
+    Set<String>? directories,
+  }) async {
+    final budget = Stopwatch()..start();
+    for (var i = 0; i < paths.length; i++) {
+      if (i % 256 == 0 && budget.elapsedMilliseconds >= 4) {
+        await Future<void>.delayed(Duration.zero);
+        budget.reset();
+      }
+      final normalized = _normalizePath(paths[i]);
+      occupied.add(normalized);
+      if (directories != null) {
+        final dir = _parentDirOf(normalized);
+        if (dir.isNotEmpty) directories.add(dir);
+      }
+    }
+  }
+
   Future<({bool changed, int added, int removed, bool errorSkipped})> _syncSourceScopes({
     required Map<String, Episode> initialEpisodes,
     required Work work,
@@ -460,7 +479,7 @@ class WorkDirectorySyncService {
     required IgnoredSourcePaths ignored,
     required List<_WorkRootScope> scopes,
     required Set<String> otherWorkPaths,
-    required String? pathFilter,
+    required Set<String> pathFilter,
     bool Function()? isCancelled,
   }) async {
     final removedVariants = <String, MediaVariant>{};
@@ -487,11 +506,10 @@ class WorkDirectorySyncService {
 
       final liveFiles = scanOutcome.files;
       // 网关返回根目录以外的文件时，先补齐占用路径，再按原有拆簇规则判定归属。
-      final filter = pathFilter;
-      if (filter != null && liveFiles.any((f) => !f.relativePath.contains(filter))) {
+      if (pathFilter.isNotEmpty && liveFiles.any((f) => !pathFilter.any(f.relativePath.contains))) {
         final paths = await _repository.getOtherWorkPaths(source.id, work.id);
-        otherWorkPaths.addAll(paths.map(_normalizePath));
-        pathFilter = null;
+        await _collectOccupiedPaths(paths, otherWorkPaths);
+        pathFilter = const {};
       }
       final liveByNormPath = <String, ScannedFileInput>{for (final f in liveFiles) _normalizePath(f.relativePath): f};
       final existingByNormPath = <String, MediaVariant>{
@@ -596,9 +614,12 @@ class WorkDirectorySyncService {
           final owned = {for (final v in current) _normalizePath(v.relativePath)};
           final incoming = targetPaths.difference(owned);
           if (incoming.isNotEmpty) {
-            final filter = pathFilter;
-            final verifiedFilter = filter != null && incoming.every((path) => path.contains(filter)) ? filter : null;
-            final other = await _repository.getOtherWorkPaths(source.id, work.id, containing: verifiedFilter);
+            final covered = incoming.every((path) => pathFilter.any(path.contains));
+            final other = await _repository.getOtherWorkPaths(
+              source.id,
+              work.id,
+              containingAny: covered ? pathFilter : const {},
+            );
             if (other.any((path) => incoming.contains(_normalizePath(path)))) {
               return;
             }

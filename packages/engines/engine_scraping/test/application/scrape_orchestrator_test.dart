@@ -603,8 +603,8 @@ class _CountingSeriesRepo implements LibraryRepository {
   Future<List<MediaVariant>> getVariantsBySource(String sourceId) => _inner.getVariantsBySource(sourceId);
 
   @override
-  Future<List<String>> getOtherWorkPaths(String sourceId, String workId, {String? containing}) =>
-      _inner.getOtherWorkPaths(sourceId, workId, containing: containing);
+  Future<List<String>> getOtherWorkPaths(String sourceId, String workId, {Set<String> containingAny = const {}}) =>
+      _inner.getOtherWorkPaths(sourceId, workId, containingAny: containingAny);
 
   @override
   Future<List<MediaVariant>> getVariantsByWork(String workId) => _inner.getVariantsByWork(workId);

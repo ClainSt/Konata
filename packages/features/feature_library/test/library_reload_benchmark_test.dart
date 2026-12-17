@@ -137,6 +137,90 @@ void main() {
     expect(controller.readFailure, isNull);
   });
 
+  test('文件库后台读取保持素材顺序、字幕与锁定身份，事务内仍读本连接', () async {
+    final dir = await Directory.systemTemp.createTemp('konata_wall_');
+    addTearDown(() => dir.delete(recursive: true));
+    final db = await KonataDatabaseBundle.openFromStorageRoot(PortableStorageRootService(overrideRootPath: dir.path));
+    addTearDown(db.close);
+    final library = db.library;
+    final repo = StorageScrapeRepository(db);
+    const work = WorkId.trusted('work');
+    const source = SourceId.trusted('local');
+    library.mediaSources.upsert(
+      const MediaSourceRecord(id: source, kind: MediaSourceKind.local, label: '本地', location: 'D:/Fixture'),
+    );
+    library.works.upsert(const WorkRecord(id: work, title: '作品', scrapeStatus: ScrapeStatus.matched));
+    for (final name in ['z.mkv', 'a.png']) {
+      library.mediaVariants.upsert(
+        MediaVariantRecord(
+          id: VariantId.trusted(name),
+          workId: work,
+          sourceId: source,
+          relativePath: name,
+          fileName: name,
+          fileSize: 42,
+          assetKind: name == 'z.mkv' ? AssetKind.video : AssetKind.scanGallery,
+          externalSubtitles: name == 'z.mkv' ? const ['z.ass'] : const [],
+          workLocked: true,
+        ),
+      );
+    }
+    final files = (await repo.getLibraryVariantsByWork())[work.value]!;
+    final expected = await repo.getAllVariants();
+    expect(files.map((v) => v.id), ['z.mkv', 'a.png']);
+    for (final (i, file) in files.indexed) {
+      expect(file.hasSameScanIdentity(expected[i]), isTrue);
+    }
+    library.engine.execute('BEGIN');
+    try {
+      library.engine.execute('UPDATE media_variants SET deleted_at_ms = 5');
+      expect(await repo.getLibraryVariantsByWork(), isEmpty);
+    } finally {
+      library.engine.execute('ROLLBACK');
+    }
+    expect((await repo.getLibraryVariantsByWork())[work.value], hasLength(2));
+  });
+
+  test('文件库首屏加载时能处理其他事件，跨读取提交后只发布一致的作品和正片数', () async {
+    final dir = await Directory.systemTemp.createTemp('konata_wall_snapshot_');
+    addTearDown(() => dir.delete(recursive: true));
+    final db = await KonataDatabaseBundle.openFromStorageRoot(PortableStorageRootService(overrideRootPath: dir.path));
+    addTearDown(db.close);
+    final bus = InMemoryDomainEventBus();
+    addTearDown(bus.dispose);
+    final controller = LibraryController(
+      databases: db,
+      scopedPrefs: ScopedPrefsStore(db.userState),
+      eventBus: bus,
+      autoStart: false,
+    );
+    addTearDown(controller.dispose);
+    const work = WorkId.trusted('work');
+    db.library.works.upsert(const WorkRecord(id: work, title: '原名', scrapeStatus: ScrapeStatus.matched));
+    final published = <(String, int)>[];
+    controller.addListener(() {
+      for (final item in controller.allVisibleItems) {
+        published.add((item.work.title, item.episodeCount));
+      }
+    });
+    final loading = controller.reload();
+    await Future<void>.delayed(Duration.zero);
+    expect(published, isEmpty);
+    db.library.works.upsert(const WorkRecord(id: work, title: '新名', scrapeStatus: ScrapeStatus.matched));
+    db.library.episodes.upsert(
+      const EpisodeRecord(
+        id: EpisodeId.trusted('ep'),
+        workId: work,
+        seasonNumber: 1,
+        episodeNumber: 1,
+        category: EpisodeCategory.main,
+      ),
+    );
+    await loading;
+    expect(controller.readFailure, isNull);
+    expect(published, [('新名', 1)]);
+  });
+
   test('海报墙正片集合与完整分集读取一致，保留零季、未知分类及跨集单条口径', () async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);

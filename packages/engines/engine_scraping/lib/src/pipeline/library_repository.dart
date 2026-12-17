@@ -178,8 +178,8 @@ abstract interface class LibraryRepository {
   /// 一次查出当前来源未关联有效同作分集的自动映射视频，供增量重扫复核。
   Future<Set<String>> getUnmappedVideoIds(String sourceId);
 
-  /// 读取同源其他作品已占用的有效相对路径，可按原样包含的目录名预筛。
-  Future<List<String>> getOtherWorkPaths(String sourceId, String workId, {String? containing});
+  /// 读取同源其他作品已占用的有效相对路径。非空时只取包含任一指定片段的路径。
+  Future<List<String>> getOtherWorkPaths(String sourceId, String workId, {Set<String> containingAny = const {}});
 
   /// 查询库内全部物理文件版本。
   Future<List<MediaVariant>> getAllVariants();

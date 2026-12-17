@@ -260,26 +260,44 @@ final class KonataSqliteEngine {
   }
 
   /// 耗时聚合查询在独立只读连接执行，只返回少量结果行。内存库和当前事务仍由原连接读取。
-  Future<List<Map<String, Object?>>> selectInBackground(String sql, [List<Object?> parameters = const []]) async {
+  Future<List<Map<String, Object?>>> selectInBackground(String sql, [List<Object?> parameters = const []]) =>
+      selectMappedInBackground(sql, parameters, _copyRows);
+
+  static List<Map<String, Object?>> _copyRows(Iterator<Map<String, Object?>> rows) {
+    final result = <Map<String, Object?>>[];
+    while (rows.moveNext()) {
+      result.add(Map<String, Object?>.of(rows.current));
+    }
+    return result;
+  }
+
+  /// 与 [selectInBackground] 共享连接生命周期，先在读取端解码，再跨隔离区移交结果。
+  /// [mapRows] 必须同步消费结果，使用不捕获数据库或界面对象的纯函数。
+  Future<T> selectMappedInBackground<T>(
+    String sql,
+    List<Object?> parameters,
+    T Function(Iterator<Map<String, Object?>> rows) mapRows,
+  ) async {
     _ensureOpen();
     if (!sql.startsWith('SELECT ')) throw ArgumentError('仅允许后台只读查询');
     final path = filePath;
-    if (path == null || !_db.autocommit) return selectRepeated(sql, parameters);
+    if (path == null || !_db.autocommit) return mapRows(selectRepeated(sql, parameters).iterator);
     _pendingBackgroundReads++;
     try {
-      return await _selectReadOnly(path, sql, parameters, cacheSizeKib, busyTimeoutMs);
+      return await _selectReadOnly(path, sql, parameters, cacheSizeKib, busyTimeoutMs, mapRows);
     } finally {
       if (--_pendingBackgroundReads == 0) _readersDrained?.complete();
     }
   }
 
   // 静态入口不捕获原连接、预编译语句或监听器。
-  static Future<List<Map<String, Object?>>> _selectReadOnly(
+  static Future<T> _selectReadOnly<T>(
     String path,
     String sql,
     List<Object?> parameters,
     int cacheKib,
     int timeoutMs,
+    T Function(Iterator<Map<String, Object?>> rows) mapRows,
   ) => Isolate.run(() {
     final reader = sqlite3.open(path, mode: OpenMode.readOnly);
     try {
@@ -290,7 +308,8 @@ final class KonataSqliteEngine {
       final statement = reader.prepare(sql, checkNoTail: true);
       try {
         if (!statement.isReadOnly) throw ArgumentError('仅允许后台只读查询');
-        return [for (final row in statement.select(parameters)) Map<String, Object?>.of(row)];
+        // 游标逐行交给映射器，避免同时保留全量 SQL 行和几万个解码后的领域对象。
+        return mapRows(statement.selectCursor(parameters));
       } finally {
         statement.close();
       }

@@ -94,8 +94,8 @@ final class StorageScrapeRepository
   /// 当前调用是否来自本连接尚未结束的写事务。事务内预览不能发布给外部订阅者。
   bool get inCurrentWriteTransaction => _currentTx != null;
 
-  /// 在最近一次写事务确定结果后执行同步查询，事务内的调用仍能读取自己的修改。
-  Future<T> readCommitted<T>(T Function() read) async {
+  /// 在最近一次写事务确定结果后发起查询，事务内的调用仍能读取自己的修改。
+  Future<T> readCommitted<T>(FutureOr<T> Function() read) async {
     while (_currentTx == null) {
       final writer = _txQueue.writer;
       if (writer == null || !writer.active) break;
@@ -1039,19 +1039,24 @@ WHERE w.${WorksSchema.colDeletedAtMs} IS NULL AND (w.$type IS NULL OR w.$type <>
   });
 
   /// 海报墙只需正片归属和标识，不读取简介、剧照及集名，也不需要按季集排序。
-  Future<Map<String, Set<String>>> getMainEpisodeIdsByWork() => readCommitted(_readMainEpisodeIds);
+  Future<Map<String, Set<String>>> getMainEpisodeIdsByWork() => readCommitted(
+    () => _lib.engine.selectMappedInBackground(_mainEpisodeSql(const []), const [], _groupMainEpisodes),
+  );
 
-  Map<String, Set<String>> _readMainEpisodeIds([List<String> workIds = const []]) {
-    final rows = _lib.engine.selectRepeated(
+  static String _mainEpisodeSql(List<String> workIds) =>
       'SELECT ${EpisodesSchema.colWorkId}, ${EpisodesSchema.colId}, ${EpisodesSchema.colCategory} '
       'FROM ${EpisodesSchema.table} WHERE ${EpisodesSchema.colDeletedAtMs} IS NULL'
-      '${_libraryWorkFilter(EpisodesSchema.colWorkId, workIds)};',
-      workIds,
-    );
+      '${_libraryWorkFilter(EpisodesSchema.colWorkId, workIds)};';
+
+  Map<String, Set<String>> _readMainEpisodeIds(List<String> workIds) =>
+      _groupMainEpisodes(_lib.engine.selectRepeated(_mainEpisodeSql(workIds), workIds).iterator);
+
+  static Map<String, Set<String>> _groupMainEpisodes(Iterator<Map<String, Object?>> rows) {
     final ids = <String, Set<String>>{};
-    for (final row in rows) {
-      if (_parseEpisodeCategory(row.columnAt(2) as String?) == EpisodeCategory.main) {
-        (ids[row.columnAt(0) as String] ??= <String>{}).add(row.columnAt(1) as String);
+    while (rows.moveNext()) {
+      final row = rows.current;
+      if (_parseEpisodeCategory(row[EpisodesSchema.colCategory] as String?) == EpisodeCategory.main) {
+        (ids[row[EpisodesSchema.colWorkId] as String] ??= <String>{}).add(row[EpisodesSchema.colId] as String);
       }
     }
     return ids;
@@ -1388,21 +1393,42 @@ ORDER BY v.$owner, v.rowid;
     return out;
   });
 
-  @override
-  Future<List<String>> getOtherWorkPaths(String sourceId, String workId, {String? containing}) =>
-      readCommitted(() => _otherWorkPaths(sourceId, workId, containing: containing));
-
-  List<String> _otherWorkPaths(String sourceId, String workId, {String? containing}) {
-    final filter = containing == null ? '' : ' AND instr(${MediaVariantsSchema.colRelativePath}, ?) > 0';
-    final rows = _lib.engine.select(
+  static const _occupiedPathsSql =
       'SELECT ${MediaVariantsSchema.colRelativePath} FROM ${MediaVariantsSchema.table} '
       'WHERE ${MediaVariantsSchema.colSourceId} = ? '
       'AND ${MediaVariantsSchema.colWorkId} <> ? '
-      'AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL$filter;',
-      [sourceId, workId, ?containing],
-    );
-    return [for (final row in rows) row[MediaVariantsSchema.colRelativePath] as String];
+      'AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL';
+
+  static List<String> _occupiedPaths(Iterator<Map<String, Object?>> rows) {
+    final paths = <String>[];
+    while (rows.moveNext()) {
+      paths.add(rows.current[MediaVariantsSchema.colRelativePath] as String);
+    }
+    return paths;
   }
+
+  // 移除作品时必须在同一同步事务内核对全部占用路径。
+  List<String> _otherWorkPaths(String sourceId, String workId) =>
+      _occupiedPaths(_lib.engine.select(_occupiedPathsSql, [sourceId, workId]).iterator);
+
+  @override
+  Future<List<String>> getOtherWorkPaths(String sourceId, String workId, {Set<String> containingAny = const {}}) =>
+      readCommitted<List<String>>(() {
+        // 路径子串匹配仍需扫描同源索引。在后台只读连接合并查找，写事务内由原连接复核。
+        const path = MediaVariantsSchema.colRelativePath;
+        const segment = 'instr($path, ?) > 0';
+        // 极多目录改用一个数组参数，避免超过表达式深度，仍覆盖所有目录。
+        final args = <String>[sourceId, workId];
+        var filter = '';
+        if (containingAny.length > 64) {
+          filter = ' AND EXISTS (SELECT 1 FROM json_each(?) WHERE instr($path, value) > 0)';
+          args.add(jsonEncode(containingAny.toList()));
+        } else if (containingAny.isNotEmpty) {
+          filter = ' AND (${List.filled(containingAny.length, segment).join(' OR ')})';
+          args.addAll(containingAny);
+        }
+        return _lib.engine.selectMappedInBackground('$_occupiedPathsSql$filter;', args, _occupiedPaths);
+      });
 
   @override
   Future<List<MediaVariant>> getVariantsBySource(String sourceId) => readCommitted(() {
@@ -1465,16 +1491,41 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL
   @override
   Future<List<MediaVariant>> getAllVariants() => readCommitted(_readLibraryVariants);
 
+  /// 海报墙全量加载只创建一个只读任务，保留删除确认需要的完整文件与字幕身份。
+  Future<Map<String, List<MediaVariant>>> getLibraryVariantsByWork() => readCommitted(
+    () => _lib.engine.selectMappedInBackground(_libraryVariantsSql(const []), [
+      AssetKind.video.name,
+      SupplementaryAssetScope.workExclusive.name,
+    ], _groupLibraryRows),
+  );
+
+  static Map<String, List<MediaVariant>> _groupLibraryRows(Iterator<Map<String, Object?>> rows) {
+    final grouped = <String, List<MediaVariant>>{};
+    while (rows.moveNext()) {
+      final variant = _mapVariantRow(rows.current);
+      (grouped[variant.workId] ??= []).add(variant);
+    }
+    return grouped;
+  }
+
   // 分批时沿作品索引读取，同部文件按入库行序排列，避免主媒体源变化或为全批文件另建排序表。
   static String _libraryWorkFilter(String column, List<String> workIds) => workIds.isEmpty
       ? ' ORDER BY rowid'
       : ' AND $column IN (${List.filled(workIds.length, '?').join(',')}) ORDER BY $column, rowid';
 
   List<MediaVariant> _readLibraryVariants([List<String> workIds = const []]) {
+    final rs = _lib.engine.select(_libraryVariantsSql(workIds), [
+      AssetKind.video.name,
+      SupplementaryAssetScope.workExclusive.name,
+      ...workIds,
+    ]);
+    return <MediaVariant>[for (final row in rs) _mapVariantRow(row)];
+  }
+
+  static String _libraryVariantsSql(List<String> workIds) {
     // 只读取领域对象需要的列。默认值由 _mapVariantRow 还原，避免为每条
     // 普通视频跨 SQLite 边界重复分配枚举名、解析空字幕数组。
-    final rs = _lib.engine.select(
-      '''
+    return '''
 SELECT ${MediaVariantsSchema.colId}, ${MediaVariantsSchema.colWorkId},
        ${MediaVariantsSchema.colEpisodeId}, ${MediaVariantsSchema.colSourceId},
        ${MediaVariantsSchema.colRelativePath}, ${MediaVariantsSchema.colRemoteFileId},
@@ -1489,10 +1540,7 @@ SELECT ${MediaVariantsSchema.colId}, ${MediaVariantsSchema.colWorkId},
        ${MediaVariantsSchema.colScopeLocked}
 FROM ${MediaVariantsSchema.table}
 WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL${_libraryWorkFilter(MediaVariantsSchema.colWorkId, workIds)};
-''',
-      [AssetKind.video.name, SupplementaryAssetScope.workExclusive.name, ...workIds],
-    );
-    return <MediaVariant>[for (final row in rs) _mapVariantRow(row)];
+''';
   }
 
   // 待复核候选与源条目修剪实现。

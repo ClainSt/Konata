@@ -284,7 +284,9 @@ class LibraryController extends ChangeNotifier {
         }
       }
       _loadedSnapshot = null;
-      final orderMetadata = await _repository.readCommitted(databases.library.works.listOrderMetadata);
+      final (catalog, orderMetadata) = await _repository.readCommitted(
+        () => (databases.library.engine.readSnapshotToken, databases.library.works.listOrderMetadata()),
+      );
       final updated = {for (final rec in orderMetadata) rec.id.value: rec.updatedAtMs};
       final sources = await _repository.getMediaSources();
       if (_disposed) return;
@@ -316,7 +318,11 @@ class LibraryController extends ChangeNotifier {
           }
           final slice = await _repository.getLibrarySlice(ids.sublist(i, (i + step).clamp(0, ids.length)));
           if (_disposed) return;
-          await _appendWorks(slice.works, slice.variants, slice.mainIdsByWork, sourcesById, rawWall, review);
+          final byWork = <String, List<MediaVariant>>{};
+          for (final variant in slice.variants) {
+            (byWork[variant.workId] ??= []).add(variant);
+          }
+          await _appendWorks(slice.works, byWork, slice.mainIdsByWork, sourcesById, rawWall, review);
           if (_disposed) return;
         }
         rawWall.sort((a, b) {
@@ -324,13 +330,19 @@ class LibraryController extends ChangeNotifier {
           return time != 0 ? time : a.work.id.compareTo(b.work.id);
         });
       } else {
-        final (works, variants, mainIds) = await (
-          _repository.getAllWorks(),
-          _repository.getAllVariants(),
+        // 先发起两次后台读取，让首帧有机会绘制加载状态，再在本连接取作品与徽标。
+        final (byWork, mainIds, works) = await (
+          _repository.getLibraryVariantsByWork(),
           _repository.getMainEpisodeIdsByWork(),
+          databases.library.engine.filePath == null ? _repository.getAllWorks() : Future(_repository.getAllWorks),
         ).wait;
         if (_disposed) return;
-        await _appendWorks(works, variants, mainIds, sourcesById, rawWall, review);
+        // 文件由独立只读连接读取。若期间主库发生提交，不发布拼接自两次快照的卡片。
+        if (catalog != null && catalog != databases.library.engine.readSnapshotToken) {
+          _reloadRequested = true;
+          return;
+        }
+        await _appendWorks(works, byWork, mainIds, sourcesById, rawWall, review, yieldBetweenBatches: true);
       }
       if (_disposed) return;
       if (!ChinesePinyinCollator.isLoaded &&
@@ -598,22 +610,23 @@ class LibraryController extends ChangeNotifier {
 
   Future<void> _appendWorks(
     List<Work> works,
-    List<MediaVariant> variants,
+    Map<String, List<MediaVariant>> byWork,
     Map<String, Set<String>> mainIds,
     Map<String, MediaSource> sources,
     List<WorkLibraryItem> wall,
-    List<Work> review,
-  ) async {
-    if (!ReleaseGroups.isLoaded && variants.any((v) => v.assetKind == AssetKind.video)) {
-      await ReleaseGroups.prepare();
-      if (_disposed) return;
-    }
-    final byWork = <String, List<MediaVariant>>{};
-    for (final variant in variants) {
-      (byWork[variant.workId] ??= []).add(variant);
-    }
-    for (final work in works) {
+    List<Work> review, {
+    bool yieldBetweenBatches = false,
+  }) async {
+    for (final (index, work) in works.indexed) {
+      if (yieldBetweenBatches && index > 0 && index % 12 == 0) {
+        await Future<void>.delayed(Duration.zero);
+        if (_disposed) return;
+      }
       final files = byWork[work.id] ?? const <MediaVariant>[];
+      if (!ReleaseGroups.isLoaded && files.any((v) => v.assetKind == AssetKind.video)) {
+        await ReleaseGroups.prepare();
+        if (_disposed) return;
+      }
       if (work.scrapeStatus == ScrapeStatus.matched || work.isManualLocked) {
         wall.add(
           _buildLibraryItem(

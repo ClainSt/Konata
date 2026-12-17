@@ -169,7 +169,40 @@ void main() {
       expect(gateway.roots, unorderedEquals(['', if (sub) 'Subs', if (inner) '更多']));
     });
   }
-  for (final mode in ['兄弟季', '范围外', '并发占用', '多根', '源根']) {
+  test('文件库巡检合并多个目录的占用查询，保留字面匹配、事务可见性和超多目录的最后一项', () async {
+    final root = await Directory.systemTemp.createTemp('konata-ongoing-');
+    addTearDown(() => root.delete(recursive: true));
+    final bundle = await KonataDatabaseBundle.openFromStorageRoot(
+      PortableStorageRootService(overrideRootPath: root.path),
+    );
+    addTearDown(bundle.close);
+    final repo = StorageScrapeRepository(bundle);
+    await repo.upsertMediaSource(
+      const MediaSource(id: 's', kind: MediaSourceKind.local, label: '测试', location: 'D:/测试'),
+    );
+    bundle.library.works.upsert(const WorkRecord(id: WorkId.trusted('own'), title: '本作'));
+    bundle.library.works.upsert(const WorkRecord(id: WorkId.trusted('other'), title: '其他'));
+    Future<void> add(String owner, String path) => repo.upsertMediaVariant(
+      MediaVariant(id: path, workId: owner, sourceId: 's', relativePath: path, fileName: '01.mkv', fileSize: 1),
+    );
+    const a = r'库\甲%_\01.mkv';
+    const b = '库/乙/01.mkv';
+    await add('own', '库/乙/02.mkv');
+    await add('other', a);
+    await add('other', '库/甲00/01.mkv');
+    Future<List<String>> matches() => repo.getOtherWorkPaths('s', 'own', containingAny: {'甲%_', '乙'});
+    expect(await matches(), [a]);
+    await repo.runInTransaction(() async {
+      await add('other', b);
+      expect(await matches(), unorderedEquals([a, b]));
+    });
+    expect(await matches(), unorderedEquals([a, b]));
+    final many = {for (var i = 0; i < 1100; i++) '目录$i', '乙'};
+    expect(await repo.getOtherWorkPaths('s', 'own', containingAny: many), [b]);
+    expect(bundle.isCacheOpen, isFalse);
+  });
+
+  for (final mode in ['兄弟季', '范围外', '并发占用', '多根', '多根第二目录', '多根并发占用', '源根']) {
     test('$mode目录只保留本作归属，不接管兄弟作品的文件和锁', () async {
       final (:bundle, :repository) = openTestScrapeDatabase();
       final library = bundle.library;
@@ -207,7 +240,7 @@ void main() {
       }
 
       for (var i = 1; i <= 3; i++) {
-        final dir = mode == '多根' && i == 3 ? '多根目录' : folder;
+        final dir = mode.startsWith('多根') && i == 3 ? '多根目录' : folder;
         final file = path(dir, 'Show - 0$i.mkv');
         save(own, 'v$i', file);
         (gateway.files[dir] ??= []).add(entry(file));
@@ -215,18 +248,19 @@ void main() {
       final other = switch (mode) {
         '兄弟季' => '$parent/Season 2/Other.mkv',
         '范围外' => '无关目录/Other.mkv',
+        '多根第二目录' || '多根并发占用' => '多根目录/Show - 04.mkv',
         _ => path(folder, 'Show - 04.mkv'),
       };
       void occupy() => save(sibling, 'locked', other.replaceAll('/', '\\'));
-      if (mode == '并发占用') {
+      if (mode.endsWith('并发占用')) {
         gateway.onList = occupy;
       } else {
         occupy();
       }
-      if (mode != '兄弟季') gateway.files[folder]!.add(entry(other));
+      if (mode != '兄弟季') gateway.files[other.startsWith('多根目录/') ? '多根目录' : folder]!.add(entry(other));
       final result = await _pipeline(repository, gateway).syncSingleWorkDirectory(own.value);
       expect(result.changed, isFalse);
-      expect(result.skippedDueToError, mode == '并发占用');
+      expect(result.skippedDueToError, mode.endsWith('并发占用'));
       expect(gateway.roots, unorderedEquals(gateway.files.keys));
       expect((await repository.getVariantsByWork(own.value)).map((v) => v.id), unorderedEquals(['v1', 'v2', 'v3']));
       final protected = (await repository.getVariantsByWork(sibling.value)).single;

@@ -14,6 +14,14 @@ function Get-ReleaseHash([string] $Path) {
     (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+function Get-ReleaseNames([string] $Version) {
+    if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw '缺少有效的正式版本号。' }
+    @{
+        Windows = "Konata-v$Version-windows-x64-portable.zip"
+        Android = "Konata-v$Version-android-arm64-v8a.apk"
+    }
+}
+
 function Remove-PreviousPackages($Previous, [string] $Destination) {
     if (!$Previous) { return }
     $folder = Split-Path -Parent $Previous.windowsZip
@@ -24,9 +32,15 @@ function Remove-PreviousPackages($Previous, [string] $Destination) {
         throw '上一版记录无效，保留原文件。'
     }
     $id = $Previous.commit.Substring(0, 7)
-    $prefix = "Konata-$($Previous.version)"
-    $zip = Join-Path $folder "$prefix-windows-x64-$id.zip"
-    $apk = Join-Path $folder "$prefix-$([int]$Previous.androidVersionCode)-android-arm64-$id.apk"
+    $names = Get-ReleaseNames $Previous.version
+    $zip = Join-Path $folder $names.Windows
+    $apk = Join-Path $folder $names.Android
+    # 兼容首个公开版本之前包含提交号和构建号的整对内部包名。
+    if ($zip -ne $Previous.windowsZip) {
+        $prefix = "Konata-$($Previous.version)"
+        $zip = Join-Path $folder "$prefix-windows-x64-$id.zip"
+        $apk = Join-Path $folder "$prefix-$([int]$Previous.androidVersionCode)-android-arm64-$id.apk"
+    }
     if ((Split-Path $folder -Parent) -ne $Destination -or
         (Split-Path $folder -Leaf) -notmatch "^Konata_V3_双端正式版_R\d+_$id$" -or
         $zip -ne $Previous.windowsZip -or $apk -ne $Previous.androidApk) {
@@ -81,12 +95,14 @@ function New-WindowsArchive([string] $Source, [string] $Zip) {
             if ($name -notmatch '^(Konata\.exe|[\w-]+\.dll|data/.+|licenses/.+)$' -or
                 $name -match '\.(pdb|key|jks|p12|db|sqlite|log)$') { throw "非交付文件 $name" }
             Assert-ReleasePath $file.FullName
-            $expected[$name] = Get-ReleaseHash $file.FullName
-            $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($out, $file.FullName, $name)
+            # 只在归档内添加便携目录，解压更新时与现有 Konata 文件夹合并。
+            $entryName = "Konata/$name"
+            $expected[$entryName] = Get-ReleaseHash $file.FullName
+            $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($out, $file.FullName, $entryName)
         }
     } finally { $out.Dispose() }
     foreach ($name in 'Konata.exe','libmpv-2.dll','data/app.so','flutter_windows.dll','cnativeapi.dll','sqlite3.dll','licenses/LICENSE') {
-        if (!$expected.ContainsKey($name)) { throw "缺少 Windows 发布文件 $name" }
+        if (!$expected.ContainsKey("Konata/$name")) { throw "缺少 Windows 发布文件 $name" }
     }
     $archive = [IO.Compression.ZipFile]::OpenRead($Zip)
     try {
@@ -149,8 +165,9 @@ function Invoke-DualRelease {
     $stage = Join-Path $destination ('.staging-' + [guid]::NewGuid())
     $null = New-Item -ItemType Directory -Path "$stage/符号"
     $win = "$build/windows/x64/runner/Release"
-    $zip = "Konata-$version-windows-x64-$id.zip"
-    $apk = "Konata-$version-$code-android-arm64-$id.apk"
+    $names = Get-ReleaseNames $version
+    $zip = $names.Windows
+    $apk = $names.Android
     New-WindowsArchive $win "$stage/$zip"
     Copy-Item -LiteralPath $source -Destination "$stage/$apk"
     $copies = [ordered]@{

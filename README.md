@@ -40,6 +40,11 @@
 
 ## 开始使用
 
+从 [GitHub Releases](https://github.com/ClainSt/Konata/releases/latest) 下载正式版。
+
+- **Android ARM64** 下载 Android 版 APK。更新时直接覆盖安装，保留应用数据。
+- **Windows x64** 解压 Windows 版 ZIP，运行 `Konata` 文件夹里的 `Konata.exe`。更新前完全退出程序，将压缩包解压到原 `Konata` 文件夹的上一级目录，合并文件夹并覆盖同名文件。若旧版放在其他目录，将压缩包内 `Konata` 的内容复制到原 `Konata.exe` 所在目录，保留原有数据文件夹。
+
 1. 在「媒体源」添加本地文件夹、WebDAV 或 SMB 共享（如 `smb://主机/共享名`），在目录树中勾选要扫描的文件夹。
 2. 扫描完成后，到「媒体库」按片名搜索或按年份筛选。遇到同名作品或多季合集，在「待复核」中确认作品和季度。
 3. 打开海报，选择正片、特典、CD 或 Scan。下次可以从「播放记录」接着看。

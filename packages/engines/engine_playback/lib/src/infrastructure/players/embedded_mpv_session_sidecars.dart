@@ -572,8 +572,7 @@ extension EmbeddedMpvSessionSidecars on EmbeddedMpvSession {
       // 通过同步卸载再重绑当前 sid 刷新 libass 字体扫描，严禁对 memory:// 轨道发 sub-reload。
       client.setPropertyString('sid', 'no');
     }
-    if (changedDir) {
-      client.setPropertyString('sub-fonts-dir', trimmed);
+    if (changedDir && client.setPropertyString('sub-fonts-dir', trimmed) >= 0) {
       _activeSubFontsDir = trimmed;
     }
     if (reloadSubtitles && activeSid != null && activeSid > 0) {

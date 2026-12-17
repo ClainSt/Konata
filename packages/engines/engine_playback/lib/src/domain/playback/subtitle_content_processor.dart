@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'ass_chinese_style_pairs.dart';
 import 'opencc_dictionaries.dart';
 
 /// 字幕内嵌/外挂字体子集化三态分类。
@@ -170,6 +171,11 @@ class SubtitleContentProcessor {
   static String _convertAssContent(String content, SubtitleOpenCcMode mode) {
     var inEvents = false;
     var textColIndex = 9;
+    var styleColIndex = 3;
+    // 已嵌入字库的文件只能使用实际附带的字体，不能改用另一套未嵌入的样式。
+    final pairs = hasEmbeddedFonts(content)
+        ? const <String, String>{}
+        : AssChineseStylePairs.read(content, toSimplified: mode == SubtitleOpenCcMode.toSimplified);
     // 仅替换对白所在行，保留混合换行和附件原始字节。
     return content.replaceAllMapped(RegExp(r'[^\r\n]+'), (match) {
       final line = match[0]!;
@@ -181,6 +187,10 @@ class SubtitleContentProcessor {
       if (inEvents && trimmed.toLowerCase().startsWith('format:')) {
         final parsed = _parseEventsTextColumnIndex(trimmed);
         if (parsed != null) textColIndex = parsed;
+        styleColIndex = trimmed
+            .substring(trimmed.indexOf(':') + 1)
+            .split(',')
+            .indexWhere((field) => field.trim().toLowerCase() == 'style');
         return line;
       }
       if (!line.startsWith('Dialogue:')) return line;
@@ -188,28 +198,48 @@ class SubtitleContentProcessor {
       if (splitIdx < 0) return line;
       final prefix = line.substring(0, splitIdx);
       final payload = line.substring(splitIdx);
+      if (inEvents &&
+          pairs.isNotEmpty &&
+          styleColIndex >= 0 &&
+          styleColIndex < textColIndex &&
+          _classifySegmentScript(_stripAssOverrideAndDrawing(payload)) == _SegmentScript.chineseHan) {
+        final start = _findAssTextStartIndex(line, textColIndex: styleColIndex);
+        final end = line.indexOf(',', start);
+        final field = line.substring(start, end);
+        final name = field.trim();
+        final target = pairs[name.toLowerCase()];
+        if (target != null) {
+          final updated = prefix.replaceRange(start, end, field.replaceFirst(name, target));
+          final converted = _convertAssDialoguePayload(
+            payload,
+            mode,
+            pairedTraditional: mode == SubtitleOpenCcMode.toTraditional,
+          );
+          return '$updated$converted';
+        }
+      }
       return '$prefix${_convertAssDialoguePayload(payload, mode)}';
     });
   }
 
-  static String _convertAssDialoguePayload(String payload, SubtitleOpenCcMode mode) {
+  static String _convertAssDialoguePayload(String payload, SubtitleOpenCcMode mode, {bool pairedTraditional = false}) {
     // 1. 按 \N / \n / \h 切分物理双语视觉段，各段独立判断是否为日文假名主段。
     final parts = <String>[];
     var cursor = 0;
     for (final match in _assLineBreakRegex.allMatches(payload)) {
       if (match.start > cursor) {
-        parts.add(_convertSingleAssVisualSegment(payload.substring(cursor, match.start), mode));
+        parts.add(_convertSingleAssVisualSegment(payload.substring(cursor, match.start), mode, pairedTraditional));
       }
       parts.add(match.group(0)!);
       cursor = match.end;
     }
     if (cursor < payload.length) {
-      parts.add(_convertSingleAssVisualSegment(payload.substring(cursor), mode));
+      parts.add(_convertSingleAssVisualSegment(payload.substring(cursor), mode, pairedTraditional));
     }
     return parts.join();
   }
 
-  static String _convertSingleAssVisualSegment(String segment, SubtitleOpenCcMode mode) {
+  static String _convertSingleAssVisualSegment(String segment, SubtitleOpenCcMode mode, bool pairedTraditional) {
     final stripped = _stripAssOverrideAndDrawing(segment);
     if (_classifySegmentScript(stripped) != _SegmentScript.chineseHan) {
       return segment;
@@ -250,7 +280,13 @@ class SubtitleContentProcessor {
     if (convertibleIndices.isEmpty) return segment;
 
     final mergedOriginal = mergedBuffer.toString();
-    final mergedConverted = _applyOpenCcText(mergedOriginal, mode);
+    // 成对的繁体字库多采用大五码字形「為」，不改写标签、字体名或其他轨道的异体字。
+    String convert(String text) {
+      final output = _applyOpenCcText(text, mode);
+      return pairedTraditional ? output.replaceAll('爲', '為') : output;
+    }
+
+    final mergedConverted = convert(mergedOriginal);
     if (mergedConverted.length == mergedOriginal.length) {
       var offset = 0;
       final outTokens = List<String>.generate(tokens.length, (i) => tokens[i].text);
@@ -266,7 +302,7 @@ class SubtitleContentProcessor {
     final fallbackOut = StringBuffer();
     for (final token in tokens) {
       if (token.convertible) {
-        fallbackOut.write(_applyOpenCcText(token.text, mode));
+        fallbackOut.write(convert(token.text));
       } else {
         fallbackOut.write(token.text);
       }

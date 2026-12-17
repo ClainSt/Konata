@@ -24,6 +24,27 @@ String _subset(String text, String coverage) {
       );
 }
 
+/// 只拒绝新轨，仍可重新选择原有字幕。两个写入通道都必须失败才算选轨异常。
+class _SubtitleClient extends FakeLibMpvClient {
+  int? onlyAllowedSid;
+
+  @override
+  int setPropertyInt64(String name, int value) {
+    if (name == 'sid' && onlyAllowedSid != null && value != onlyAllowedSid) return MpvError.propertyUnavailable;
+    final result = super.setPropertyInt64(name, value);
+    if (name == 'sid' && result >= 0) stringProps[name] = '$value';
+    return result;
+  }
+
+  @override
+  int setPropertyString(String name, String value) {
+    if (name == 'sid' && onlyAllowedSid != null && value != 'no' && value != '$onlyAllowedSid') {
+      return MpvError.propertyUnavailable;
+    }
+    return super.setPropertyString(name, value);
+  }
+}
+
 void main() {
   test('字符映射不能借用其他子表、非万国码项或越界字形编号', () {
     final data = PlaybackTestFixtures.generateMinimalDualGlyphTtf();
@@ -67,7 +88,7 @@ void main() {
     expect(AssUueFontDecoder.cmapTableContainsCodePoint(map, code), isFalse);
   });
 
-  late FakeLibMpvClient client;
+  late _SubtitleClient client;
   late SubtitleMemoryEngine engine;
   late Directory folder;
   late File source;
@@ -80,7 +101,7 @@ void main() {
     sent = [];
     ingested = [];
     response = (text) async => _subset(text, '爲了淚涙理由');
-    client = FakeLibMpvClient()..initialize();
+    client = _SubtitleClient()..initialize();
     engine = SubtitleMemoryEngine(
       clientSupplier: () => client,
       cloudSubsetTransform: (input) async {
@@ -121,6 +142,53 @@ void main() {
     expect(mounted, contains(r'爲了淚\N涙の理由{\p1}m 0 0 l 2 5{\p0}'));
     expect(source.readAsStringSync(), _source);
   });
+
+  for (final failFonts in [false, true]) {
+    test('新子集${failFonts ? '字库绑定' : '选轨写入'}失败时恢复旧轨和旧字库，下次切换仍可成功', () async {
+      response = (input) async => _subset(input, '为了泪爲淚涙理由');
+      String? currentDir;
+      var refuseFonts = false;
+      Future<SubtitleMemoryApplyResult> select(SubtitleOpenCcMode mode) => engine.applyIntent(
+        AuthoritativeSubtitleIntent(
+          primary: SubtitleSlotRequest.memory(
+            localFilePath: source.path,
+            fileName: 'ep.ass',
+            displayTitle: 'ep.ass',
+            enableCloudSubset: true,
+            requireCloudSubset: true,
+            openCcMode: mode,
+          ),
+          forceRebindPrimaryDecoder: true,
+          beforeSelectPrimary: (id) {
+            currentDir = id == null ? null : 'dir-$id';
+            if (refuseFonts) {
+              refuseFonts = false;
+              throw StateError('模拟播放器拒绝字库');
+            }
+            if (id != null) engine.registerCloudSubsetFontsDir(id, currentDir!);
+          },
+        ),
+      );
+      final original = (await select(SubtitleOpenCcMode.none)).primaryTrackId!;
+      refuseFonts = failFonts;
+      if (!failFonts) client.onlyAllowedSid = original;
+      final failure = await select(SubtitleOpenCcMode.toTraditional);
+      expect(failure.applied, isFalse);
+      expect(failure.staleAborted, isFalse);
+      expect(client.getPropertyString('sid'), '$original');
+      expect(client.tracks.single.id, original);
+      expect(currentDir, 'dir-$original');
+      expect(engine.lookupCloudSubsetTrackIdForSourcePath(source.path), original);
+      expect(engine.cloudSubsetTrackIdsSnapshot, {original});
+      expect(engine.mountedMemoryTrackCount, 1);
+      client.onlyAllowedSid = null;
+      final retry = await select(SubtitleOpenCcMode.toTraditional);
+      expect(retry.applied, isTrue);
+      expect(client.tracks.single.id, retry.primaryTrackId);
+      expect(client.tracks.single.externalFilename, contains('爲了淚'));
+      expect(engine.cloudSubsetTrackIdsSnapshot, {retry.primaryTrackId});
+    });
+  }
 
   test('旧字体回包漏字时语义校验拒绝写缓存，引擎也不替换有效轨或写入延迟', () async {
     final current = await engine.applyIntent(

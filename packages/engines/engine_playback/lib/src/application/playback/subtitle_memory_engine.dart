@@ -105,7 +105,7 @@ class AuthoritativeSubtitleIntent {
   /// 可选同步写入的瞬时 `sub-delay`（秒）；若本次挂载了离线重映射轨则自动强制归零 `0.0`。
   final double? instantSubDelaySeconds;
 
-  /// 在串行提交临界区内、正式写入主字幕 `sid` 之前同步执行的钩子（如原子切换 `sub-fonts-dir`）。
+  /// 写入主字幕 `sid` 前同步绑定字体。若切换失败，会以旧轨 ID 再次调用以恢复原字库。
   final void Function(int? primaryTrackId)? beforeSelectPrimary;
 
   /// 准备字体期间可能撤销授权，进入原生提交区前再次确认来源仍然有效。
@@ -411,7 +411,8 @@ class SubtitleMemoryEngine {
       }
 
       for (final slot in preparedSlots) {
-        _ensureMountedTrack(client, slot);
+        final id = _ensureMountedTrack(client, slot)?.trackId;
+        if (slot.cloudSubsetApplied && id != null) _commitCloudTrack(client, id);
       }
       if (!isStillCurrent()) {
         completer.complete(_staleResult(stopwatch));
@@ -438,6 +439,7 @@ class SubtitleMemoryEngine {
         if (!cached.isValid()) continue;
         final id = _ensureMountedTrack(client, cached.slot)?.trackId;
         if (id == null) continue;
+        _commitCloudTrack(client, id);
         if (cached.fontsDir case final dir?) registerCloudSubsetFontsDir(id, dir);
         if (cached.selected && !trackMemory.subtitleDisabled) selectedTrackId = id;
       }
@@ -550,40 +552,29 @@ class SubtitleMemoryEngine {
         return;
       }
 
-      final hasRemappedTrack = preparedPrimary?.hasTimelineRemap ?? false;
-      var zeroedDelay = false;
-      if (hasRemappedTrack) {
-        _writeSubDelay(client, 0.0, refreshIfPaused: false);
-        zeroedDelay = true;
-      } else if (intent.instantSubDelaySeconds != null) {
-        _writeSubDelay(client, intent.instantSubDelaySeconds!, refreshIfPaused: false);
-      }
-
       final rawCurrentSid = client.getPropertyString('sid')?.trim();
       final currentSid = rawCurrentSid != null ? int.tryParse(rawCurrentSid) : null;
       final needsSelection =
           intent.forceRebindPrimaryDecoder ||
           (primaryTrackId == null ? rawCurrentSid != 'no' : currentSid != primaryTrackId);
-      if (primaryTrackId == null) {
-        if (needsSelection) client.setPropertyString('sid', 'no');
-        intent.beforeSelectPrimary?.call(null);
-      } else if (needsSelection) {
-        final crossesCloudSubset =
-            (preparedPrimary?.cloudSubsetApplied ?? false) ||
-            (currentSid != primaryTrackId &&
-                (_cloudSubsetTrackIds.contains(primaryTrackId) ||
-                    (currentSid != null && _cloudSubsetTrackIds.contains(currentSid))));
-        // 跨云端子集化轨与原字幕轨切换（或字体目录变更）时，严格在串行临界区内执行
-        // `sid = no -> 切换 sub-fonts-dir -> sid = target` 原子重绑，彻底销毁旧 libass 字体缓存，
-        // 避免必须手动先切「关闭字幕」才能对比原字幕，且杜绝异步 sub-reload 破坏 memory:// 轨道。
-        if ((intent.forceRebindPrimaryDecoder || crossesCloudSubset) && currentSid != null && currentSid > 0) {
-          client.setPropertyString('sid', 'no');
+      final cloudApplied = preparedPrimary?.cloudSubsetApplied ?? false;
+      if (needsSelection && !_selectPrimary(client, intent, currentSid, primaryTrackId)) {
+        if (cloudApplied && primaryTrackId != null && !usedCached) {
+          _discardCloudTrack(client, primaryTrackId);
         }
-        intent.beforeSelectPrimary?.call(primaryTrackId);
-        final rc = client.setPropertyInt64('sid', primaryTrackId);
-        if (rc < 0) {
-          client.setPropertyString('sid', '$primaryTrackId');
-        }
+        onTrackStateChanged?.call();
+        completer.complete(
+          SubtitleMemoryApplyResult(applied: false, staleAborted: false, elapsedMicros: stopwatch.elapsedMicroseconds),
+        );
+        return;
+      }
+      if (cloudApplied && primaryTrackId != null) _commitCloudTrack(client, primaryTrackId);
+
+      final hasRemappedTrack = preparedPrimary?.hasTimelineRemap ?? false;
+      if (hasRemappedTrack) {
+        _writeSubDelay(client, 0.0, refreshIfPaused: false);
+      } else if (intent.instantSubDelaySeconds != null) {
+        _writeSubDelay(client, intent.instantSubDelaySeconds!, refreshIfPaused: false);
       }
 
       if ((needsSelection || hasRemappedTrack || intent.instantSubDelaySeconds != null) &&
@@ -606,7 +597,7 @@ class SubtitleMemoryEngine {
           primarySubsetState: preparedPrimary?.subsetState,
           primaryOpenCcSkipReason: preparedPrimary?.openCcSkipReason,
           usedCachedMemoryTrack: usedCached,
-          zeroedInstantSubDelay: zeroedDelay,
+          zeroedInstantSubDelay: hasRemappedTrack,
           cloudSubsetApplied: preparedPrimary?.cloudSubsetApplied ?? false,
           elapsedMicros: stopwatch.elapsedMicroseconds,
         ),
@@ -906,6 +897,50 @@ class SubtitleMemoryEngine {
     );
   }
 
+  // 保留旧子集，直到新轨的字库和 sid 都切换成功。失败时按同一顺序恢复字库和原轨。
+  bool _selectPrimary(LibMpvClient client, AuthoritativeSubtitleIntent intent, int? current, int? target) {
+    bool writeSid(int? id) => id == null
+        ? client.setPropertyString('sid', 'no') >= 0
+        : client.setPropertyInt64('sid', id) >= 0 || client.setPropertyString('sid', '$id') >= 0;
+
+    final rebind =
+        intent.forceRebindPrimaryDecoder ||
+        _cloudSubsetTrackIds.contains(current) ||
+        _cloudSubsetTrackIds.contains(target);
+    if (current != null && current > 0 && target != null && rebind && !writeSid(null)) return false;
+    try {
+      if (target == null && !writeSid(null)) return false;
+      intent.beforeSelectPrimary?.call(target);
+      if (target == null || writeSid(target)) return true;
+    } on Object catch (error) {
+      developer.log('切换字幕失败，尝试恢复原轨', name: 'konata.subtitle_memory_engine', error: error);
+    }
+    try {
+      intent.beforeSelectPrimary?.call(current);
+    } on Object catch (error) {
+      developer.log('恢复字幕字库失败', name: 'konata.subtitle_memory_engine', error: error);
+    }
+    writeSid(current);
+    return false;
+  }
+
+  void _commitCloudTrack(LibMpvClient client, int id) {
+    final path = _sourcePathByMountedTrackId[id];
+    if (path == null) return;
+    final key = _normalizePathKey(path);
+    final old = _cloudSubsetTrackIdBySourcePath[key];
+    _cloudSubsetTrackIdBySourcePath[key] = id;
+    if (old != null && old != id) _discardCloudTrack(client, old);
+  }
+
+  void _discardCloudTrack(LibMpvClient client, int id) {
+    if (client.command(['sub-remove', '$id']) < 0) return;
+    _cloudSubsetTrackIds.remove(id);
+    _cloudSubsetFontsDirByTrackId.remove(id);
+    _sourcePathByMountedTrackId.remove(id);
+    _mountedMemoryTracksBySha1.removeWhere((_, trackId) => trackId == id);
+  }
+
   ({int trackId, bool reused})? _ensureMountedTrack(LibMpvClient client, _PreparedMemorySlot slot) {
     if (slot.existingTrackId != null) {
       return (trackId: slot.existingTrackId!, reused: true);
@@ -932,7 +967,6 @@ class SubtitleMemoryEngine {
       if (slot.cloudSubsetApplied) {
         _cloudSubsetTrackIds.add(cachedId);
         if (sourceKey.isNotEmpty) {
-          _cloudSubsetTrackIdBySourcePath[sourceKey] = cachedId;
           _sourcePathByMountedTrackId.putIfAbsent(cachedId, () => slot.sourceFilePath!);
         }
       } else if (sourceKey.isNotEmpty) {
@@ -961,14 +995,7 @@ class SubtitleMemoryEngine {
         mountedId = track.id;
       }
     }
-    if (mountedId == null) {
-      for (final track in refreshedTracks.reversed) {
-        if (track.type == MpvTrackType.subtitle && track.title == title) {
-          mountedId = track.id;
-          break;
-        }
-      }
-    }
+    // 原文、繁简和子集共用标题。没有新增轨道时不能用旧轨冒充本次挂载结果。
     if (mountedId == null) return null;
     final resolvedTrackId = mountedId;
     _mountedMemoryTracksBySha1[cacheKey] = resolvedTrackId;
@@ -976,17 +1003,6 @@ class SubtitleMemoryEngine {
       // 云端子集化轨与原字幕轨并存，严禁覆盖原轨映射，也不纳入自动回收集合，支持随时来回切换对比。
       _cloudSubsetTrackIds.add(resolvedTrackId);
       if (sourceKey.isNotEmpty) {
-        final previousSubsetId = _cloudSubsetTrackIdBySourcePath[sourceKey];
-        if (previousSubsetId != null && previousSubsetId != resolvedTrackId) {
-          final rmRc = client.command(['sub-remove', '$previousSubsetId']);
-          if (rmRc >= 0) {
-            _cloudSubsetTrackIds.remove(previousSubsetId);
-            _cloudSubsetFontsDirByTrackId.remove(previousSubsetId);
-            _sourcePathByMountedTrackId.remove(previousSubsetId);
-            _mountedMemoryTracksBySha1.removeWhere((_, id) => id == previousSubsetId);
-          }
-        }
-        _cloudSubsetTrackIdBySourcePath[sourceKey] = resolvedTrackId;
         _sourcePathByMountedTrackId[resolvedTrackId] = slot.sourceFilePath!;
       }
       return (trackId: resolvedTrackId, reused: false);

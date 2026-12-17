@@ -153,7 +153,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     if (cached == null || cached.verification.verifiedEmbeddedFontCount == 0 || !valid()) return null;
     final content = cached.subsettedAssContent;
     final dir = await _extractAssFonts(content);
-    if (!valid()) return null;
+    if (!valid() || dir == null) return null;
     _subsetEndpoints[p.normalize(path)] = uri;
     return (content: content, fontsDir: dir, selected: tracks.selected(path), isValid: valid);
   }
@@ -183,8 +183,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     final engine = _subtitleMemoryEngine;
     final intent = engine?.latestIntentVersion;
     final dir = await _extractAssFonts(assContent);
-    if (dir == null ||
-        media == null ||
+    if (media == null ||
         !_matchesWatchMedia(media) ||
         engine == null ||
         engine != _subtitleMemoryEngine ||
@@ -193,10 +192,26 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
       return;
     }
     if (request != null) {
+      if (dir == null) throw StateError('子集字库未能写入本地字体池');
       request.fontsDir = dir;
-    } else {
+    } else if (dir != null) {
       _session?.applySubFontsDir(dir, isCloudSubsetOverride: false);
     }
+  }
+
+  // 同一回调也负责选轨失败后的回滚，旧轨必须使用自己的字库。
+  void _bindSubtitleFonts(int? trackId, {String? newFontsDir}) {
+    final engine = _subtitleMemoryEngine;
+    final session = _session;
+    if (trackId == null || engine == null || !engine.isCloudSubsetTrackId(trackId)) {
+      session?.restoreBaselineSubFontsDir();
+      return;
+    }
+    final dir = engine.lookupCloudSubsetFontsDirForTrackId(trackId) ?? newFontsDir;
+    if (dir == null || session == null) throw StateError('子集轨缺少对应的字库目录');
+    session.applySubFontsDir(dir, isCloudSubsetOverride: true);
+    if (session.activeSubFontsDir != dir) throw StateError('播放器未能切换子集字库目录');
+    engine.registerCloudSubsetFontsDir(trackId, dir);
   }
 
   Map<int, String> _readMountedSubtitleSourcePaths() =>
@@ -284,19 +299,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
       subExternal: choice.isExternal,
     );
     final res = await engine.applyIntent(
-      AuthoritativeSubtitleIntent(
-        primary: memoryTarget,
-        beforeSelectPrimary: (trackId) {
-          if (trackId != null && engine.isCloudSubsetTrackId(trackId)) {
-            final dir = engine.lookupCloudSubsetFontsDirForTrackId(trackId);
-            if (dir != null) {
-              _session?.applySubFontsDir(dir, isCloudSubsetOverride: true);
-            }
-          } else {
-            _session?.restoreBaselineSubFontsDir();
-          }
-        },
-      ),
+      AuthoritativeSubtitleIntent(primary: memoryTarget, beforeSelectPrimary: _bindSubtitleFonts),
     );
     if (_disposed || _closing || !res.applied || res.staleAborted) return;
     final trackId = res.primaryTrackId;
@@ -349,7 +352,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
           displayTitle: currentPrimary.title,
           openCcMode: mode,
         ),
-        beforeSelectPrimary: (_) => _session?.restoreBaselineSubFontsDir(),
+        beforeSelectPrimary: _bindSubtitleFonts,
       ),
     );
     final res = await pending;
@@ -375,7 +378,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     final message = switch (result.primaryOpenCcSkipReason) {
       SubtitleContentProcessor.missingGlyphs => '子集字库缺少转换所需的字形，已保留当前字幕',
       'opaque_obfuscated_subset_protected' => '字幕字形使用特殊编码，已跳过简繁转换',
-      _ => cloud ? '子集化未完成，已保留当前字幕。请检查服务和授权' : '简繁转换失败，已保留当前字幕',
+      _ => cloud ? '子集化未完成，未切换到新字幕。请检查服务授权和本地字库' : '简繁转换失败，已保留当前字幕',
     };
     showTransientNotice(message, isError: true);
   }
@@ -408,7 +411,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
           openCcMode: mode,
           timelineTransform: transform,
         ),
-        beforeSelectPrimary: (_) => _session?.restoreBaselineSubFontsDir(),
+        beforeSelectPrimary: _bindSubtitleFonts,
       ),
     );
     if (_disposed || _closing || res.staleAborted) return;
@@ -498,17 +501,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
           forceRebindPrimaryDecoder: true,
           canCommit: () =>
               _pendingCloudSubtitle == request && _matchesWatchMedia(media) && _cloudSubtitleAuthorized(endpoint),
-          beforeSelectPrimary: (mountedTrackId) {
-            _subsetEndpoints[p.normalize(path)] = endpoint;
-            _subsetTracks(create: true)?.select(path, mode: mode);
-            final fontsDir = request.fontsDir;
-            if (mountedTrackId != null && fontsDir != null) {
-              engine.registerCloudSubsetFontsDir(mountedTrackId, fontsDir);
-              _session?.applySubFontsDir(fontsDir, isCloudSubsetOverride: true);
-            } else {
-              _session?.restoreBaselineSubFontsDir();
-            }
-          },
+          beforeSelectPrimary: (trackId) => _bindSubtitleFonts(trackId, newFontsDir: request.fontsDir),
         ),
       );
       if (_pendingCloudSubtitle != request || !_matchesWatchMedia(media)) return;
@@ -520,6 +513,9 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
         _showSubtitleFailure(res, cloud: true);
         return;
       }
+      // 只有播放器接受新的字幕和字体，才更新下次重进的恢复记录。
+      _subsetEndpoints[p.normalize(path)] = endpoint;
+      _subsetTracks(create: true)?.select(path, mode: mode);
       _setState(
         _state.copyWith(
           subtitleOpenCcMode: mode,
@@ -557,7 +553,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
           fileName: p.basename(trimmed),
           displayTitle: p.basename(trimmed),
         ),
-        beforeSelectPrimary: (_) => _session?.restoreBaselineSubFontsDir(),
+        beforeSelectPrimary: _bindSubtitleFonts,
       ),
     );
     // 切集或后续选轨会作废在途读取，按路径回退会绕过字幕引擎的取消判定。

@@ -24,7 +24,13 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,本地测试
 
 /// 仅构造测试所需的字体目录和格式 12 字符映射，不依赖宿主字库。
 String _withSubsetFont(String ass, {bool omitTraditional = false}) {
-  final characters = omitTraditional ? '本地测试' : ass.split(',,0,0,0,,').last.trim();
+  final characters = omitTraditional
+      ? '本地测试'
+      : const LineSplitter()
+            .convert(ass)
+            .where((s) => s.startsWith('Dialogue:'))
+            .map((s) => s.split(',,0,0,0,,').last)
+            .join();
   final codes = characters.runes.toSet().toList()..sort();
   const start = 28;
   final cmapLength = 28 + codes.length * 12;
@@ -50,7 +56,12 @@ String _withSubsetFont(String ass, {bool omitTraditional = false}) {
       ..setUint32(offset + 8, i + 1);
   }
   final payload = AssUueFontDecoder.encode(font.buffer.asUint8List());
-  return ass.replaceFirst('[Events]', '[Fonts]\nfontname: TestFont.ttf\n$payload\n\n[Events]');
+  final fonts = [
+    'TestFont',
+    if (ass.contains(',EDCN-CHS,,')) '华康翩翩体W5P',
+    if (ass.contains(',EDCN-CHT,,')) '華康翩翩體W5P',
+  ].map((name) => 'fontname: $name.ttf\n$payload\n').join('\n');
+  return ass.replaceFirst('[Events]', '[Fonts]\n$fonts\n[Events]');
 }
 
 /// 模拟 MPV 增删轨道，选中哪一轨仍由播放器写入 sid。
@@ -103,13 +114,19 @@ void main() {
   late bool failUpload;
   late bool omitTraditional;
   late bool echoOnly;
+  late bool suppressMount;
   Completer<void>? requestStarted;
   Completer<void>? finishResponse;
 
   Future<VideoPlaybackController> openEpisode({required int tracks}) async {
     final controller = harness.createController(
       cloudSubsetCoordinator: coordinator,
-      libMpvClientFactory: () => FakeLibMpvClient(onCommand: _mountMemoryTrack),
+      libMpvClientFactory: () => FakeLibMpvClient(
+        onCommand: (client, args) {
+          if (suppressMount && args.first == 'sub-add') return;
+          _mountMemoryTrack(client, args);
+        },
+      ),
       enablePeriodicTimers: false,
     );
     await controller.initialize(request);
@@ -149,6 +166,7 @@ void main() {
     failUpload = false;
     omitTraditional = false;
     echoOnly = false;
+    suppressMount = false;
     requestStarted = null;
     finishResponse = null;
     server.listen((req) async {
@@ -254,6 +272,98 @@ void main() {
     expect(uploads, [_ass, traditional]);
     await original.closeSession();
   });
+
+  test('暂停时双外挂选中简体子集轨，转繁、转简和还原始终保留日文、字库和两个原轨', () async {
+    const lyric = '脚印与孤独 轉換';
+    const jp = '足跡と孤独';
+    final source = _ass
+        .replaceFirst(
+          'Style: Default,TestFont,40',
+          'Style: EDCN-CHS,华康翩翩体W5P,40\n'
+              'Style: EDCN-CHT,華康翩翩體W5P,40\nStyle: EDJP,TestFont,36',
+        )
+        .replaceFirst(
+          '0:00:01.00,0:00:03.00,Default,,0,0,0,,本地测试',
+          '0:22:17.00,0:22:19.00,EDCN-CHS,,0,0,0,,$lyric\n'
+              'Dialogue: 0,0:22:17.00,0:22:19.00,EDJP,,0,0,0,,$jp',
+        );
+    subtitle.writeAsStringSync(source);
+    final second = File('${harness.tempDir.path}/01.cht.ass')..writeAsStringSync(_ass.replaceFirst('本地测试', '另一条字幕'));
+    final controller = await openEpisode(tracks: 2);
+    final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    client.properties['pause'] = true;
+    final originals = List.of(client.trackList);
+    await controller.selectSubtitleChoice(controller.state.subtitles.singleWhere((s) => s.title == '01.chs.ass'));
+    await controller.applyCloudSubsetToCurrentSubtitle();
+    void check(SubtitleOpenCcMode mode, String text) {
+      final current = controller.state.subtitles.singleWhere((s) => s.selected);
+      expect(current.title, '01.chs.ass');
+      expect(current.isCloudSubset, isTrue);
+      expect(controller.state.subtitleOpenCcMode, mode);
+      expect(client.getPropertyString('sid'), current.mpvTrackId.toString());
+      expect(client.trackList, hasLength(3));
+      expect(client.trackList.take(2), originals);
+      final ass = client.trackList.singleWhere((t) => t.id == current.mpvTrackId).externalFilename!;
+      expect(ass, contains('[Fonts]'));
+      final traditional = mode == SubtitleOpenCcMode.toTraditional;
+      expect(ass, contains('${traditional ? 'EDCN-CHT' : 'EDCN-CHS'},,0,0,0,,$text'));
+      expect(ass, contains(traditional ? '華康翩翩體W5P.ttf' : '华康翩翩体W5P.ttf'));
+      expect(ass, contains('EDJP,,0,0,0,,$jp'));
+      expect(client.getPropertyString('sub-fonts-dir'), isNotEmpty);
+    }
+
+    check(SubtitleOpenCcMode.none, lyric);
+    await controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.toTraditional);
+    check(SubtitleOpenCcMode.toTraditional, '腳印與孤獨 轉換');
+    await controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.toSimplified);
+    check(SubtitleOpenCcMode.toSimplified, '脚印与孤独 转换');
+    await controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.none);
+    check(SubtitleOpenCcMode.none, lyric);
+    expect(uploads, [
+      _ass,
+      source,
+      source.replaceFirst(',EDCN-CHS,,', ',EDCN-CHT,,').replaceFirst(lyric, '腳印與孤獨 轉換'),
+      source.replaceFirst(lyric, '脚印与孤独 转换'),
+    ]);
+    expect(subtitle.readAsStringSync(), source);
+    expect(second.readAsStringSync(), contains('另一条字幕'));
+    await controller.closeSession();
+  });
+
+  for (final noTrack in [true, false]) {
+    test('${noTrack ? '播放器未添加同名新轨' : '本机字库入池失败'}时保留旧子集轨、字库与重进模式', () async {
+      final controller = await openEpisode(tracks: 2);
+      final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+      final previous = client.trackList.last;
+      final dir = client.getPropertyString('sub-fonts-dir');
+      suppressMount = noTrack;
+      final pool = await PlaybackStoragePaths.ensureFontPoolDir(harness.storageRoot);
+      final blocked = File(pool.path);
+      if (!noTrack) {
+        await pool.rename('${pool.path}.saved');
+        await blocked.create();
+      }
+      try {
+        await controller.setSubtitleOpenCcMode(SubtitleOpenCcMode.toTraditional);
+      } finally {
+        suppressMount = false;
+        if (!noTrack) {
+          await blocked.delete();
+          await Directory('${pool.path}.saved').rename(pool.path);
+        }
+      }
+      expectTracks(controller, cached: true, selectedSubset: true);
+      expect(client.trackList.last, previous);
+      expect(client.getPropertyString('sub-fonts-dir'), dir);
+      expect(controller.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+      expect(controller.state.transientNotice?.isError, isTrue);
+      await controller.closeSession();
+      final reopened = await openEpisode(tracks: 2);
+      expectTracks(reopened, cached: true, selectedSubset: true);
+      expect(reopened.state.subtitleOpenCcMode, SubtitleOpenCcMode.none);
+      await reopened.closeSession();
+    });
+  }
 
   test('转换后子集化失败保留原先子集轨和模式，不覆盖下次进入的选择', () async {
     final controller = await openEpisode(tracks: 2);

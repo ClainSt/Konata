@@ -224,7 +224,7 @@ void main() {
           h,
           photos,
           updated: events.add,
-        ).applyExtractedBackdropFrame(work: before, pngBytes: _png);
+        ).applyExtractedBackdropFrame(work: before, imageBytes: _png);
       } catch (e) {
         error = e;
       }

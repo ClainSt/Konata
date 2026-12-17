@@ -35,7 +35,7 @@ class DetailSecondaryFilterBar extends StatelessWidget {
     this.subFilterChips = const <({String id, String label, int count})>[],
     this.activeSubFilterId,
     this.onSelectSubFilter,
-    this.trailingGear,
+    this.trailingAction,
     this.onDarkBackdrop = true,
     this.compact = false,
     this.scanCount,
@@ -77,8 +77,8 @@ class DetailSecondaryFilterBar extends StatelessWidget {
   /// 二级细分筛选切换回调。
   final ValueChanged<String>? onSelectSubFilter;
 
-  /// 可选底栏最右侧独立 `⚙` 管理按钮（仅宽屏与平板横屏底部栏挂载）。
-  final Widget? trailingGear;
+  /// 抽屉的管理按钮或完整列表的补图操作。
+  final Widget? trailingAction;
 
   /// 是否悬浮于深色原画舞台之上（决定浅色主题时胶囊明暗配色）。
   final bool onDarkBackdrop;
@@ -172,7 +172,7 @@ class DetailSecondaryFilterBar extends StatelessWidget {
                 ),
               ),
             ),
-            if (trailingGear != null) ...[const SizedBox(width: 10), trailingGear!],
+            if (trailingAction != null) ...[const SizedBox(width: 10), trailingAction!],
           ],
         ),
         if (expanded && subFilterChips.length > 1 && onSelectSubFilter != null)

@@ -27,7 +27,7 @@ void main() {
         streamBridge: harness.streamBridge,
         gatewayFactory: harness.gatewayFactory,
         logStore: harness.diagnosticLog,
-        pngEncoder: (_) async => kMinimalValidPngBytes,
+        frameEncoder: (_) async => kMinimalValidPngBytes,
         clientFactory: () => FakeSoftwareFrameMpvClient(
           seekDelay: const Duration(milliseconds: 35),
           onEnterSession: () {
@@ -166,7 +166,7 @@ void main() {
         streamBridge: harness.streamBridge,
         gatewayFactory: harness.gatewayFactory,
         logStore: harness.diagnosticLog,
-        pngEncoder: (_) async => kMinimalValidPngBytes,
+        frameEncoder: (_) async => kMinimalValidPngBytes,
         clientFactory: () {
           final client = FakeSoftwareFrameMpvClient(
             seekDelay: const Duration(milliseconds: 5),

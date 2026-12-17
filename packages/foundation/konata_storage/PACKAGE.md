@@ -10,6 +10,7 @@
 文件库的 `KonataDatabaseBundle.runInBackground` 使用独立连接执行低频任务。传入的函数不能捕获宿主连接，只返回必要的结果。只读任务不占用宿主写入标记。写入任务在持久提交后转发变更表，出现需要恢复的中断时同时停用宿主两库。关闭数据库会等待运行中的任务结束。
 
 ## 核心导出符号
+- `CompactWebpEncoder.encodeLossless` 对全彩帧进行可逆预测编码，`encodePreview` 为扫图缩略图提供保留透明度的近色压缩。视频帧按真实格式写入 WebP 或 PNG，扫图预览按全彩版本和来源身份隔离。
 - **响应式 SQLite 引擎**：`KonataSqliteEngine`、`SqliteTransaction`、`SqliteMigration`、`TableChangeBus`、`KonataDatabaseBundle`。
 - `readSnapshotToken` 用于核对同一连接两次读取之间的数据与结构变更。仅读取前后均为相同的非空值时方可复用该库的只读结果，事务中或后台写入中禁止复用。此值不覆盖其他数据库或业务扩展的状态。
 - `selectInBackground` 用独立只读连接执行少量结果的聚合查询。内存库和当前事务仍读原连接，关闭文件库前等待在途只读任务结束。

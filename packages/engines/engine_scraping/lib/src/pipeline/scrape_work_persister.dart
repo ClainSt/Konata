@@ -1423,7 +1423,7 @@ class ScrapeWorkPersister {
     );
   }
 
-  /// 判断路径是否为本地自动视频抽帧生成的剧照缓存（`video_still_*.png`）。
+  /// 判断路径是否为本地自动视频抽帧生成的剧照缓存（`video_still_*`）。
   static bool isAutoExtractedLocalStillPath(String? path) => VideoFrameSamplePlan.isAutoExtractedStillPath(path);
 
   String _buildDefaultEpisodeTitle(_ResolvedEpisodeSlot slot, {String? workTitle, String? fileName}) {

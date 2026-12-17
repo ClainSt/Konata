@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:konata_storage/konata_storage.dart';
@@ -8,7 +9,7 @@ import 'package:path/path.dart' as p;
 
 import 'detail_manual_edits.dart';
 
-/// 抽帧时选中的正片、文件与媒体源。按物理身份复用缓存，改标题或评分不需要重新抽帧。
+/// 抽帧时选中的分集、文件与媒体源。按物理身份复用缓存，改标题或评分不需要重新抽帧。
 final class DetailFrameSource {
   DetailFrameSource._(this.work, this.episode, this.variant, this.source);
 
@@ -52,16 +53,19 @@ final class DetailFrameSource {
       return true;
     }
     final name = p.basename(path);
-    return name.startsWith('video_still_v2_src_') && name != PhotosStorage.videoFrameName(cacheKey, backdrop: false);
+    if (!name.startsWith('video_still_v2_src_')) return false;
+    final expected = PhotosStorage.videoFrameName(cacheKey, backdrop: false, webp: name.endsWith('.webp'));
+    return name != expected && !name.startsWith('${p.basenameWithoutExtension(expected)}_pick_');
   }
 
-  /// 只在存在匹配的正片文件时生成图片。相同大小用稳定的主键裁定。
+  /// 默认只选正片，手动补图显式指定特典。相同大小用稳定的主键裁定。
   static List<DetailFrameSource> select(
     Work work,
     List<Episode> episodes,
     List<MediaVariant> variants,
-    Map<String, MediaSource> sources,
-  ) {
+    Map<String, MediaSource> sources, {
+    EpisodeCategory category = EpisodeCategory.main,
+  }) {
     final chosen = <String, MediaVariant>{};
     for (final v in variants) {
       final id = v.episodeId;
@@ -80,7 +84,7 @@ final class DetailFrameSource {
     }
     return [
       for (final ep in episodes)
-        if (ep.workId == work.id && ep.category == EpisodeCategory.main)
+        if (ep.workId == work.id && ep.category == category)
           if (chosen[ep.id] case final variant?) DetailFrameSource._(work, ep, variant, sources[variant.sourceId]!),
     ];
   }
@@ -91,7 +95,9 @@ final class DetailFrameSource {
     return !work.backdropLocked &&
         inputs.isNotEmpty &&
         name.startsWith('video_frame_auto_v2_src_') &&
-        !inputs.any((item) => PhotosStorage.videoFrameName(item.cacheKey, backdrop: true) == name);
+        !inputs.any(
+          (item) => PhotosStorage.videoFrameName(item.cacheKey, backdrop: true, webp: name.endsWith('.webp')) == name,
+        );
   }
 }
 
@@ -173,9 +179,17 @@ bool isReadableVideoFrame(File file) {
     final handle = file.openSync();
     try {
       final length = handle.lengthSync();
-      if (length < 45 || ImageHeaderParser.parseDimensions(handle.readSync(32)) == null) {
-        return false;
+      final header = handle.readSync(32);
+      if (ImageHeaderParser.parseDimensions(header) == null) return false;
+      if (PhotosStorage.detectImageExtension(header) == '.webp') {
+        final data = ByteData.sublistView(header);
+        final size = data.getUint32(16, Endian.little);
+        return length >= 26 &&
+            data.getUint32(4, Endian.little) == length - 8 &&
+            String.fromCharCodes(header, 12, 16) == 'VP8L' &&
+            size + size % 2 + 20 == length;
       }
+      if (length < 45) return false;
       handle.setPositionSync(length - 8);
       return String.fromCharCodes(handle.readSync(4)) == 'IEND';
     } finally {

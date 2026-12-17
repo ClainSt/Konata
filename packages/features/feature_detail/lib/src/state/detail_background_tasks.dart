@@ -85,6 +85,8 @@ final class DetailBackgroundTasks {
       _guard('补充作品评分', () => _actions.ensureWorkBangumiScore(work.id, isCancelled: () => _scoreTarget != target));
     }
 
+    // 空闲时保留已处理的来源快照，关闭手选窗口不应触发下一批未勾选的正片。
+    if (selectingFrames && !_running && prefs.showEpisodeStillThumbnails) return;
     if (selectingFrames || !prefs.showEpisodeStillThumbnails) {
       _resetFrames();
       return;

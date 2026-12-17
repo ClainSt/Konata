@@ -11,7 +11,7 @@ import 'detail_artwork_edits.dart';
 import 'detail_frame_commit.dart';
 import 'main_episode_frame_extractor.dart';
 
-/// 正片视频抽帧补图编排服务（零 Riverpod，严格仅对 `EpisodeCategory.main` 正片抽帧，绝不碰特典）。
+/// 自动任务仅处理正片，特典只接受用户勾选的补图请求。
 final class MainEpisodeFrameBackfillService {
   /// 创建正片抽帧编排服务。
   MainEpisodeFrameBackfillService({
@@ -39,12 +39,100 @@ final class MainEpisodeFrameBackfillService {
   /// 是否属于旧版低清自动抽帧单集剧照。
   static bool isLegacyAutoEpisodeStillPath(String? path) => VideoFrameSamplePlan.isLegacyAutoEpisodeStillPath(path);
 
-  /// 是否属于任意版本的本地自动视频抽帧剧照（含 `video_still_*.png` 与 `thumbnails/` 落盘缓存）。
+  /// 是否属于任意版本的本地自动视频抽帧剧照（含 `video_still_*` 与 `thumbnails/` 落盘缓存）。
   static bool isAutoExtractedEpisodeStillPath(String? path) {
     if (VideoFrameSamplePlan.isAutoExtractedStillPath(path)) return true;
     final norm = (path ?? '').trim().replaceAll('\\', '/').toLowerCase();
     return norm.contains('/thumbnails/');
   }
+
+  /// 只检查本机受管缩略图。进入勾选时不访问媒体源。
+  Future<List<DetailFrameSource>> missingEpisodeStills(List<DetailFrameSource> inputs) async {
+    final groups = <String, List<DetailFrameSource>>{};
+    final missing = <DetailFrameSource>{};
+    for (final item in inputs) {
+      final path = item.episode.stillPath?.trim() ?? '';
+      if (path.isEmpty) {
+        missing.add(item);
+      } else if (VideoFrameSamplePlan.isAutoExtractedStillPath(path)) {
+        (groups[item.work.id] ??= []).add(item);
+      }
+    }
+    for (final group in groups.values) {
+      final work = group.first.work;
+      final dir = await _photosStorage.resolveSubfolderDirectory(work.id, PhotoSubfolder.thumbnails, title: work.title);
+      final absent = await missingVideoStills(dir.path, {
+        for (final item in group) p.basename(item.episode.stillPath!),
+      });
+      missing.addAll(group.where((item) => absent.contains(p.basename(item.episode.stillPath!))));
+    }
+    return inputs.where(missing.contains).toList(growable: false);
+  }
+
+  /// 分批复用解码器，逐项核对归属并保存。共享特典始终写回原作品的本机图库。
+  Future<void> fillSelectedEpisodeStills(
+    List<DetailFrameSource> selected, {
+    required bool Function() isCancelled,
+    required void Function(String id) onSaved,
+  }) async {
+    final targets = await missingEpisodeStills(selected);
+    for (var start = 0; start < targets.length && !isCancelled(); start += _maxLocalAutoEpisodes) {
+      final batch = {for (final item in targets.skip(start).take(_maxLocalAutoEpisodes)) item.episode.id: item};
+      await _extractor.extractBestMainFramesBatch(
+        tasks: [
+          for (final item in batch.values)
+            MainEpisodeFrameTask(key: item.episode.id, variant: item.variant, source: item.source),
+        ],
+        isCancelled: isCancelled,
+        onExtracted: (id, bytes) async {
+          if (isCancelled() || bytes.isEmpty) return;
+          if (await saveEpisodeStill(batch[id]!, bytes, isCancelled: isCancelled)) onSaved(id);
+        },
+      );
+    }
+  }
+
+  /// 单集手选与批量补图共用归属校验，手选帧独立落盘，避免提交前覆盖原缩略图。
+  Future<bool> saveEpisodeStill(
+    DetailFrameSource item,
+    Uint8List bytes, {
+    required bool Function() isCancelled,
+    bool picked = false,
+  }) async {
+    if (isCancelled() || bytes.isEmpty) return false;
+    final work = item.work;
+    final file = await _photosStorage.saveVideoFrame(
+      workId: work.id,
+      title: work.title,
+      cacheKey: item.cacheKey,
+      bytes: bytes,
+      backdrop: false,
+      picked: picked,
+    );
+    final result = await commitDetailFrames(
+      repository: _repository,
+      work: work,
+      frames: [(input: item, still: file.path, backdrop: null)],
+      cancelled: isCancelled,
+    );
+    if (result.stills.isEmpty) return false;
+    onWorkUpdated?.call(work.id);
+    return true;
+  }
+
+  /// 只从卡片对应的视频取帧，使用单集缩略图的分辨率与无损编码。
+  Future<List<VideoFrameSample>> episodeCandidates(
+    DetailFrameSource item, {
+    required double phaseOffset,
+    required bool Function() isCancelled,
+  }) => _extractor.extractCandidateFrames(
+    variant: item.variant,
+    source: item.source,
+    phaseOffset: phaseOffset,
+    targetWidth: _extractor.stillMaxWidth,
+    targetHeight: _extractor.stillMaxHeight,
+    isCancelled: isCancelled,
+  );
 
   /// 判断 TMDB 已匹配剧集是否存在尚待从 TMDB 官方季接口补拉的正片剧照或占位集名。
   static bool needsTmdbEpisodeStillBackfill({required Work work, required List<Episode> episodes}) {
@@ -228,8 +316,12 @@ final class MainEpisodeFrameBackfillService {
       if (targets.isEmpty) return anyChanged;
       String? cachedPath(Directory? dir, DetailFrameSource item, {required bool backdrop}) {
         if (dir == null) return null;
-        final file = File(p.join(dir.path, PhotosStorage.videoFrameName(item.cacheKey, backdrop: backdrop)));
-        return isReadableVideoFrame(file) ? file.path : null;
+        for (final webp in const [true, false]) {
+          final name = PhotosStorage.videoFrameName(item.cacheKey, backdrop: backdrop, webp: webp);
+          final file = File(p.join(dir.path, name));
+          if (isReadableVideoFrame(file)) return file.path;
+        }
+        return null;
       }
 
       var cachedBackdrop = false;
@@ -349,8 +441,8 @@ final class MainEpisodeFrameBackfillService {
   }
 
   /// 将用户在弹窗中选中的正片抽帧落盘至 `backdrops/` 并持久化为锁定背景图。
-  Future<String> applyExtractedBackdropFrame({required Work work, required Uint8List pngBytes}) async {
-    if (pngBytes.isEmpty) {
+  Future<String> applyExtractedBackdropFrame({required Work work, required Uint8List imageBytes}) async {
+    if (imageBytes.isEmpty) {
       throw StateError('选中的抽帧画面为空');
     }
     final savedPath = await DetailArtworkEdits.saveLocal(
@@ -362,8 +454,8 @@ final class MainEpisodeFrameBackfillService {
       save: () => _photosStorage.saveCustomArtwork(
         workId: work.id,
         subfolder: PhotoSubfolder.backdrops,
-        bytes: pngBytes,
-        extension: '.png',
+        bytes: imageBytes,
+        extension: PhotosStorage.detectImageExtension(imageBytes),
         title: work.title,
       ),
     );

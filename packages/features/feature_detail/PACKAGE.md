@@ -1,6 +1,6 @@
 # feature_detail
 
-Konata v3 番剧详情页、正片 / 特典 / CD 编排、正片单并发流式抽帧补图、实时元数据重刮与裁切精修纵向自治特性包。
+Konata v3 番剧详情页、正片 / 特典 / CD 编排、正片自动补图与正片、特典手动抽帧、实时元数据重刮与裁切精修纵向自治特性包。
 
 ## 职责边界
 
@@ -23,7 +23,7 @@ Konata v3 番剧详情页、正片 / 特典 / CD 编排、正片单并发流式�
   - `DetailTitleTypographyResolver`、`ClearLogoLegibility`、`MediaDisplayFormatter`、`ArtworkCropMath`、`LocalArtworkCropper`；
   - `SeriesMemberLabelResolver` / `SeriesWorkMediaFilter`（同系列形态识别、简洁胶囊摘要、20+ 长系列多形态筛选与搜索）与 `ArtworkDominantColor`（竖版原画底部吸色适配深/浅主题溶底）；
   - `DetailDisplayPreferences` / `DetailDisplayPreferencesStore`（与设置中心共享 `feature_detail.display` 全部 10 个便携键与未知扩展字段透传）；
-  - `MainEpisodeFrameExtractor`（全局单并发串行、`LibMpvClient` + `LocalStreamBridgePort` + `VideoFrameSelector`）与 `MainEpisodeFrameBackfillService`（严格仅对 `EpisodeCategory.main` 正片抽帧，绝不碰特典）；
+  - `MainEpisodeFrameExtractor`（全局单并发串行、全彩图片在后台比较无损 WebP 与 PNG 的体积并择小保存、`LibMpvClient` + `LocalStreamBridgePort` + `VideoFrameSelector`）与 `MainEpisodeFrameBackfillService`（自动任务仅处理正片。正片和特典可在卡片右键或长按菜单中选帧、换批并确认保存。完整列表按当前筛选直接勾选或全选缺图视频，确认后串行抽帧，只写原属作品的缺失缩略图，关闭停止后续任务）；
   - `WorkArtworkOptionsService`、`DetailWorkActionsService`（支持封面/横版背景/`portraitBackdrop` 竖版原画锁定与重置，并同步发布 `LibraryWorkChangedEvent`）。
 - **状态管理（`lib/src/state/`）**：
   - `WorkDetailController`（监听三库变更总线、`DomainEventBus` 与偏好切片；驱动静默预热、正片补图、人工锁定、系列编组与拆合操作）；

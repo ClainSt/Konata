@@ -391,8 +391,10 @@ final class PhotosStorage {
     File legacy() => fromKey('$path#$fileSize#$variantId');
     if (source == null && remote == null) return legacy();
 
+    // 全彩预览与旧调色板缓存分开，按需重新取图，避免把低色深预览当成新结果。
     final scoped = fromKey(
       jsonEncode([
+        'full-color-v1',
         variantId,
         path,
         fileSize,
@@ -595,10 +597,32 @@ final class PhotosStorage {
     return file;
   }
 
+  /// 按文件头识别本机缓存扩展名。
+  static String detectImageExtension(Uint8List bytes) {
+    if (bytes.length >= 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47) {
+      return '.png';
+    }
+    if (bytes.length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) {
+      return '.jpg';
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return '.webp';
+    }
+    return '.bin';
+  }
+
   /// 按画面实际来源命名自动抽帧图片。保留既有剧照前缀，便于官方剧照到达时识别和替换。
-  static String videoFrameName(String cacheKey, {required bool backdrop}) {
+  static String videoFrameName(String cacheKey, {required bool backdrop, bool webp = false}) {
     final prefix = backdrop ? 'video_frame_auto_v2_src_' : 'video_still_v2_src_';
-    return '$prefix${shortDigest(cacheKey)}.png';
+    return '$prefix${shortDigest(cacheKey)}${webp ? '.webp' : '.png'}';
   }
 
   /// 复用图库的受管目录检查与同卷原子写入，避免直接删除正被其他页面读取的旧图。
@@ -607,6 +631,7 @@ final class PhotosStorage {
     required String cacheKey,
     required Uint8List bytes,
     required bool backdrop,
+    bool picked = false,
     String? title,
   }) async {
     final directory = await resolveSubfolderDirectory(
@@ -614,7 +639,17 @@ final class PhotosStorage {
       backdrop ? PhotoSubfolder.backdrops : PhotoSubfolder.thumbnails,
       title: title,
     );
-    final file = File(p.join(directory.path, videoFrameName(cacheKey, backdrop: backdrop)));
+    final webp = detectImageExtension(bytes) == '.webp';
+    final name = videoFrameName(cacheKey, backdrop: backdrop, webp: webp);
+    // 用户手选的帧使用独立内容标识，保留来源摘要以检测视频换绑。
+    final file = File(
+      p.join(
+        directory.path,
+        picked
+            ? '${p.basenameWithoutExtension(name)}_pick_${sha256.convert(bytes).toString().substring(0, 20)}${p.extension(name)}'
+            : name,
+      ),
+    );
     await _writeAtomic(file, bytes);
     _workDirPathByTag[encodeWorkIdTag(workId)] = file.parent.parent.path;
     await onEvictImageFile?.call(file);

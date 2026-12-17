@@ -3,6 +3,7 @@ import 'dart:ui' show AppExitResponse;
 
 import 'package:engine_playback/engine_playback.dart';
 import 'package:engine_sources/engine_sources.dart';
+import 'package:feature_player_video/feature_player_video.dart';
 import 'package:feature_settings/feature_settings.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -186,6 +187,39 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  test('内置字幕服务可直接使用，本机撤权后重启不受偏好同步影响', () async {
+    final root = Directory.systemTemp.createTempSync('konata_subset_default_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final endpoint = Uri.parse(defaultFontSubsetEndpoint);
+    for (final first in [true, false]) {
+      final boot = await KonataBootstrapContext.initialize(
+        platform: KonataPlatform.windows,
+        storageRoot: PortableStorageRootService(overrideRootPath: root.path),
+        secureStorage: InMemorySecureStorage(),
+        autoStartDetailWarmupAndBackfill: false,
+        autoStartOngoingWorksSync: false,
+      );
+      try {
+        final auth = boot.cloudSubsetCoordinator.cloudClient.authorizationStore;
+        await auth.ensureHydrated();
+        final prefs = VideoPlaybackPreferencesStore(boot.scopedPrefs).read();
+        expect(prefs.enableCloudSubset, isTrue);
+        expect(prefs.authorizedCloudSubsetOrigins, [defaultFontSubsetOrigin]);
+        expect(auth.isAuthorized(endpoint), first);
+        expect(auth.isAuthorized(endpoint.replace(scheme: 'http')), isFalse);
+        expect(auth.isAuthorized(endpoint.replace(port: 8443)), isFalse);
+        expect(auth.isAuthorized(endpoint.replace(host: 'custom.example')), isFalse);
+        if (first) {
+          boot.cloudSubsetCoordinator.revokeOriginAndCancel(endpoint);
+          await auth.flushPendingPersistence();
+          expect(auth.isAuthorized(endpoint), isFalse);
+        }
+      } finally {
+        await boot.dispose();
+      }
+    }
+  });
+
   for (final platform in KonataPlatform.values) {
     test('宿主 ${platform.name} 启动回收旧字幕，退出清理本次字幕并释放共享 WebDAV 连接池', () async {
       final root = Directory.systemTemp.createTempSync('konata_host_release_');
@@ -205,6 +239,9 @@ void main() {
       final origin = Uri.parse('https://dav.example.invalid/');
       late final File current;
       try {
+        final auth = boot.cloudSubsetCoordinator.cloudClient.authorizationStore;
+        await auth.ensureHydrated();
+        expect(auth.authorizedOriginKeys, [defaultFontSubsetOrigin]);
         expect(old.existsSync(), isFalse);
         final session = cache.listSync().whereType<Directory>().single;
         current = File('${session.path}/${'c' * 64}.ass')..writeAsStringSync('current');

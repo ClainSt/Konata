@@ -246,6 +246,9 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
         ? _index.tracksForAlbum(activeSubId)
         : cds;
 
+    final visibleExtras = _activeTabId == DetailDrawerTabIds.extras && activeSubId != 'all'
+        ? _index.extrasByKind[activeSubId] ?? const <Episode>[]
+        : extras;
     final canOpenFullList =
         _findExternalTab(_activeTabId) != null ||
         (_activeTabId == DetailDrawerTabIds.episodes && mains.isNotEmpty) ||
@@ -266,7 +269,7 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
           expanded: _isExpanded,
           canOpenFullList: canOpenFullList,
           onOpenFullList: canOpenFullList ? () => widget.onOpenFullList(_activeTabId) : null,
-          trailingGear: widget.showGearButton ? widget.gearButton : null,
+          trailingAction: widget.showGearButton ? widget.gearButton : null,
           onDarkBackdrop: widget.onDarkBackdrop,
           compact: widget.compact,
           onSelectTab: _handleSelectTab,
@@ -315,7 +318,7 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
                       _buildActiveContent(
                         context,
                         mains: mains,
-                        extras: extras,
+                        extras: visibleExtras,
                         cds: visibleCds,
                         multiSeason: multiSeason,
                       ),
@@ -370,8 +373,7 @@ class _DetailBottomDrawerState extends State<DetailBottomDrawer> {
 
     final List<Episode> displayed;
     if (_activeTabId == DetailDrawerTabIds.extras) {
-      final filter = _activeExtraKindFilterId;
-      displayed = (filter == null || filter == 'all') ? extras : _index.extrasByKind[filter] ?? const <Episode>[];
+      displayed = extras;
     } else {
       final filter = _activeSeasonFilterId;
       if (filter == null || filter == 'all' || !multiSeason) {

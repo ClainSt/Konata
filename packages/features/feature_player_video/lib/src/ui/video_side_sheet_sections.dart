@@ -176,6 +176,11 @@ class _SubtitlesSection extends StatelessWidget {
         ),
         if (prefs.enableCloudSubset && prefs.fontInAssEndpoint.trim().isNotEmpty) ...[
           const SizedBox(height: 8),
+          if (hasAss)
+            Text(
+              '子集化会按需将字幕正文发送至 ${Uri.tryParse(prefs.fontInAssEndpoint.trim())?.host ?? '所选服务'}。',
+              style: TextStyle(color: p.textMuted, fontSize: 12),
+            ),
           KonataPillButton.secondary(
             compact: true,
             icon: Icons.cloud_sync_outlined,

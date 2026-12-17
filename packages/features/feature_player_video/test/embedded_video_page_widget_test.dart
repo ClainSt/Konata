@@ -977,8 +977,13 @@ void main() {
     addTearDown(coordinator.cloudClient.disposeSessionCache);
     final endpoint = Uri.parse('http://127.0.0.1:54321/api/subset');
     final origin = CloudSubsetOrigin.fromUri(endpoint).key;
-    h.preferencesStore.updateCloudSubsetSettings(enabled: true, endpointUrl: endpoint.toString());
-    h.preferencesStore.authorizeCloudSubsetOrigin(origin);
+    h.preferencesStore.write(
+      VideoPlaybackPreferences(
+        enableCloudSubset: true,
+        fontInAssEndpoint: endpoint.toString(),
+        authorizedCloudSubsetOrigins: [origin],
+      ),
+    );
     await tester.pumpWidget(
       wrapVideoTestApp(
         dependencies: h.buildDependencies(),

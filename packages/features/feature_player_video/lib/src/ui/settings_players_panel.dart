@@ -325,12 +325,12 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('云端字幕字体子集化（可选按域授权）', style: KonataTheme.cardTitleStyle(p)),
+                  Text('云端字幕字体子集化', style: KonataTheme.cardTitleStyle(p)),
                   const SizedBox(height: 12),
                   AdaptiveSettingTile(
                     title: '启用外挂字幕云端字体子集化',
                     padding: EdgeInsets.zero,
-                    subtitle: '经本机授权后，按需向指定服务发送字幕正文',
+                    subtitle: '内置服务默认已授权。使用子集化时会发送字幕正文，可随时撤销授权。',
                     trailing: KonataSwitch(
                       value: prefs.enableCloudSubset,
                       onChanged: (enabled) {

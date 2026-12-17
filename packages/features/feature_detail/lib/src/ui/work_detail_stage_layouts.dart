@@ -40,6 +40,7 @@ final class DetailStageContent extends DetailMediaListContent {
     required super.onInspectEpisodeInfo,
     super.onMarkEpisodeWatched,
     super.onAdjustEpisodeMapping,
+    super.onPickStill,
     super.onPlayExternalEpisode,
     required this.onOpenFullList,
     required this.reviewBanner,

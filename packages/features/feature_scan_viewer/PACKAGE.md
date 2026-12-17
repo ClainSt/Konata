@@ -11,7 +11,7 @@ Konata v3 独立扫图画廊、按源并发微缩图调度与有界 96 MiB 内�
 - **按源分级并发与原图零落盘红线**：
   - 微缩图生成并发上限严格锁定：`Local 4 / SMB 2 / WebDAV 严格串行 1 + LIFO 抢占取消`（卡片划走立即 `subscription.cancel()` + `close()`）；
   - 宽高比帧头预热仅读取已缓存 `.webp` 前 32 字节或本地磁盘文件前 64 KB（`ImageHeaderParser`），对未缓存远程源零探测请求；
-  - 微缩图经 `CompactWebpEncoder` 压缩后由 `PhotosStorage` 落盘 `photos/<作品>/scans/<hash>.webp`；
+  - 微缩图优先全彩无损 WebP，超过 32 KiB 时额外比较每个颜色通道偏差不超过 2 级的近色编码，保留更小的版本。缩略图按需生成，由 `PhotosStorage` 落盘 `photos/<作品>/scans/<hash>.webp`；
   - 灯箱高清原图严格零落盘，受单帧 64 MiB 安全护栏与有界 96 MiB 内存滑窗（`ScanLightboxMemoryWindow`，按最远距离淘汰）约束，关闭灯箱即同步全量驱逐释放内存。
 
 - 详情标签用一次查询检查当前作品，未命中再检查同系列共享扫图，排除同一季度的重复作品。计数与画廊只读作品标识、标题和系列归属所需字段，不解析艺术图。`ScanWorkDataset.work` 保留标识与标题。

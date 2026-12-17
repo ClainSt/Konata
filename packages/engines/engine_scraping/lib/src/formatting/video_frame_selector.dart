@@ -15,7 +15,7 @@ class VideoFrameSample {
   /// 抽帧对应的视频时间点（秒）。
   final double timestampSeconds;
 
-  /// 编码后的无损位图字节流（PNG）。
+  /// 编码后的无损位图字节流（WebP 或 PNG）。
   final Uint8List imageBytes;
 
   /// 视觉信息量综合评分（越高表示主体画面越丰富且远离黑场、纯白与空背景墙）。
@@ -31,7 +31,7 @@ class VideoFrameSample {
   String get formattedTimestamp => VideoFrameSamplePlan.formatTimestamp(timestampSeconds);
 }
 
-/// 正片视频抽帧采样时间点规划器（避开片头片尾黑场与演职员表，支持多批次错峰抽帧）。
+/// 视频抽帧采样时间点规划器（避开片头片尾黑场与演职员表，支持多批次错峰抽帧）。
 abstract final class VideoFrameSamplePlan {
   static const List<double> _autoRatios = <double>[0.14, 0.28, 0.44, 0.60, 0.74];
 
@@ -58,12 +58,12 @@ abstract final class VideoFrameSamplePlan {
     return fileName.startsWith('video_still_') && !fileName.startsWith('video_still_v2_');
   }
 
-  /// 判断路径是否属于任意版本的本地自动视频抽帧剧照（`video_still_*.png`，含 `v2`）。
+  /// 判断路径是否属于任意版本的本地自动视频抽帧剧照（`video_still_*`，含 `v2`）。
   static bool isAutoExtractedStillPath(String? path) {
     final norm = (path ?? '').replaceAll('\\', '/').toLowerCase();
     final idx = norm.lastIndexOf('/');
     final fileName = idx >= 0 ? norm.substring(idx + 1) : norm;
-    return fileName.startsWith('video_still_') && fileName.endsWith('.png');
+    return fileName.startsWith('video_still_') && (fileName.endsWith('.png') || fileName.endsWith('.webp'));
   }
 
   /// 按视频总时长（秒）生成有序不重复的采样时间点列表。
@@ -74,7 +74,7 @@ abstract final class VideoFrameSamplePlan {
   static List<double> buildTimestamps(double? durationSeconds, {int count = 5, double phaseOffset = 0.0}) {
     final targetCount = count.clamp(1, 8);
     final duration = durationSeconds;
-    if (duration == null || !duration.isFinite || duration <= 12.0) {
+    if (duration == null || !duration.isFinite || duration <= 0) {
       final secShift = phaseOffset * 600.0;
       return _fallbackSeconds.take(targetCount).map((s) => math.max(15.0, s + secShift)).toList(growable: false);
     }
@@ -94,8 +94,9 @@ abstract final class VideoFrameSamplePlan {
     for (final ratio in baseRatios) {
       final shiftedRatio = (ratio + phaseOffset).clamp(0.05, 0.92);
       final ts = (duration * shiftedRatio).clamp(minSec, maxSec);
-      final rounded = (ts * 10).round() / 10.0;
-      if (result.isEmpty || (rounded - result.last).abs() >= 2.0) {
+      // 短特典也按有效时长分布候选，不把时间点推到片尾之外。
+      final rounded = duration < 20 ? ts : (ts * 10).round() / 10.0;
+      if (result.isEmpty || (rounded - result.last).abs() >= math.min(2.0, duration * 0.025)) {
         result.add(rounded);
       }
     }
@@ -106,7 +107,8 @@ abstract final class VideoFrameSamplePlan {
   static List<double> buildAutoPriorityTimestamps(double? durationSeconds, {int count = 5}) {
     final targetCount = count.clamp(1, _autoPriorityRatios.length);
     final duration = durationSeconds;
-    if (duration == null || !duration.isFinite || duration <= 12.0) {
+    // 短特典也有有效时长，只有无法取得时长时才尝试固定时间点。
+    if (duration == null || !duration.isFinite || duration <= 0) {
       return _autoPriorityFallbackSeconds.take(targetCount).toList(growable: false);
     }
 

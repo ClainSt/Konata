@@ -32,13 +32,17 @@ class VideoPlaybackPreferences {
     this.autoSkipChapters = false,
     this.backgroundAudioOnMinimize = true,
     this.autoEnterPip = true,
-    this.enableCloudSubset = false,
+    this.enableCloudSubset = true,
     this.fontInAssEndpoint = FontInAssCloudClient.defaultEndpointUrl,
-    this.authorizedCloudSubsetOrigins = const <String>[],
+    List<String>? authorizedCloudSubsetOrigins,
     this.bitstreamPassthrough = false,
     this.androidBitPerfectUsb = false,
     this.skipFoobarBeefwebGuidePrompt = false,
-  });
+  }) : authorizedCloudSubsetOrigins =
+           authorizedCloudSubsetOrigins ??
+           (fontInAssEndpoint == FontInAssCloudClient.defaultEndpointUrl
+               ? const <String>[defaultFontSubsetOrigin]
+               : const <String>[]);
 
   /// 自治配置存储命名空间标识。
   static const String prefsNamespace = 'playback_video';
@@ -99,7 +103,7 @@ class VideoPlaybackPreferences {
   /// 授权的云端字体子集化服务端地址。
   final String fontInAssEndpoint;
 
-  /// 用户显式授权的云端服务来源列表。
+  /// 播放器允许的云端来源，实际请求还需通过本机授权检查。
   final List<String> authorizedCloudSubsetOrigins;
 
   /// 是否开启硬件压缩音频源码透传。
@@ -223,6 +227,11 @@ class VideoPlaybackPreferences {
     final subLangs = _readStringList(json['preferredSubtitleLangs']);
     final audioLangs = _readStringList(json['preferredAudioLangs']);
     final endpoint = _readString(json['fontInAssEndpoint'], '').trim();
+    // 仅补全尚未配置的内置服务，空地址、关闭和撤权均沿用原选择。
+    final useDefault = !json.containsKey('fontInAssEndpoint') || endpoint == FontInAssCloudClient.defaultEndpointUrl;
+    final enabled = json.containsKey('enableCloudSubset')
+        ? _readBool(json['enableCloudSubset'], false) && (useDefault || endpoint.isNotEmpty)
+        : useDefault;
 
     return VideoPlaybackPreferences(
       preferredEngine: engine,
@@ -237,10 +246,11 @@ class VideoPlaybackPreferences {
       autoSkipChapters: _readBool(json['autoSkipChapters'], false),
       autoEnterPip: _readBool(json['autoEnterPip'], true),
       backgroundAudioOnMinimize: _readBool(json['backgroundAudioOnMinimize'], true),
-      // 空地址的旧配置此前不会上传字幕；补全默认值时不改变这一安全边界。
-      enableCloudSubset: endpoint.isNotEmpty && _readBool(json['enableCloudSubset'], false),
+      enableCloudSubset: enabled,
       fontInAssEndpoint: endpoint.isEmpty ? FontInAssCloudClient.defaultEndpointUrl : endpoint,
-      authorizedCloudSubsetOrigins: _readStringList(json['authorizedCloudSubsetOrigins']),
+      authorizedCloudSubsetOrigins: enabled && useDefault && !json.containsKey('authorizedCloudSubsetOrigins')
+          ? null
+          : _readStringList(json['authorizedCloudSubsetOrigins']),
       bitstreamPassthrough: _readBool(json['bitstreamPassthrough'], false),
       androidBitPerfectUsb: _readBool(json['androidBitPerfectUsb'], false),
       skipFoobarBeefwebGuidePrompt: _readBool(json['skipFoobarBeefwebGuidePrompt'], false),

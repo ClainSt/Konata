@@ -489,7 +489,7 @@ final class ScanThumbnailScheduler {
   static bool _isJobStale(_QueuedScanJob job, int epoch) => job.preempted || epoch != job.runEpoch;
 
   static Future<Uint8List> _encodeWebpInIsolate(Uint8List rgba, int width, int height) =>
-      Isolate.run(() => CompactWebpEncoder.encodeRgba(rgba: rgba, width: width, height: height));
+      Isolate.run(() => CompactWebpEncoder.encodePreview(rgba: rgba, width: width, height: height));
 
   /// 从灯箱已取得的原图生成小尺寸内存预览，不调度媒体流、不写磁盘。
   static Future<Uint8List?> createFilmstripPreview(Uint8List rawBytes) async {
@@ -630,7 +630,7 @@ final class ScanThumbnailScheduler {
 
       codec = await descriptor.instantiateCodec(targetWidth: targetWidth, targetHeight: targetHeight);
       frame = await codec.getNextFrame();
-      final byteData = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final byteData = await frame.image.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
       if (byteData == null) return null;
       final outW = frame.image.width;
       final outH = frame.image.height;

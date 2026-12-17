@@ -165,7 +165,22 @@ void main() {
             for (var i = 0; i < raw.length; i += 64) {
               distinctColors.add((raw[i] << 16) | (raw[i + 1] << 8) | raw[i + 2]);
             }
-            expect(distinctColors.length, greaterThan(3));
+            expect(distinctColors.length, greaterThan(256));
+            final sourceCodec = await ui.instantiateImageCodec(pngBytes, targetHeight: 360);
+            final scaled = (await sourceCodec.getNextFrame()).image;
+            try {
+              final expected = Uint8List.sublistView((await scaled.toByteData())!);
+              expect(raw.length, expected.length);
+              var maxError = 0;
+              for (var i = 0; i < raw.length; i++) {
+                final delta = (raw[i] - expected[i]).abs();
+                if (delta > maxError) maxError = delta;
+              }
+              expect(maxError, lessThanOrEqualTo(2));
+            } finally {
+              scaled.dispose();
+              sourceCodec.dispose();
+            }
           } finally {
             frame.image.dispose();
           }

@@ -10,6 +10,7 @@ import 'package:konata_storage/konata_storage.dart';
 import '../data/artwork_crop_math.dart';
 import '../data/detail_display_preferences.dart';
 import '../data/detail_edit_models.dart';
+import '../data/detail_frame_commit.dart';
 import '../data/detail_work_actions.dart';
 import '../data/local_artwork_cropper.dart';
 import '../data/main_episode_frame_backfill_service.dart';
@@ -483,6 +484,89 @@ final class WorkDetailController extends ChangeNotifier {
   /// 查询 `Fanart.tv` 当前中继熔断健康快照。
   FanartRelayHealthSnapshot get fanartRelayHealth => _artworkOptionsService.fanartRelayHealth;
 
+  /// 仅从当前可见的正片和特典中选取视频，按原归属作品解析共享项。
+  List<DetailFrameSource> _episodeSources(Iterable<String> ids) {
+    final current = _bundle;
+    if (_disposed || current == null || !_displayPreferences.showEpisodeStillThumbnails) return [];
+    final owners = {for (final w in current.seriesMembers) w.id: w, current.work.id: current.work};
+    final episodes = {for (final e in current.episodes) e.id: e};
+    return [
+      for (final id in ids.toSet())
+        if (episodes[id] case final ep?)
+          if (ep.category == EpisodeCategory.extra || ep.workId == current.work.id)
+            if (owners[ep.workId] case final work?)
+              ...DetailFrameSource.select(
+                work,
+                [ep],
+                current.variantsForEpisode(id),
+                current.sourcesById,
+                category: ep.category,
+              ),
+    ];
+  }
+
+  /// 列出筛选范围内缺图的视频，不启动视频解码。
+  Future<List<DetailFrameSource>> missingEpisodeStills(List<Episode> episodes) =>
+      _frameBackfillService.missingEpisodeStills(_episodeSources(episodes.map((ep) => ep.id)));
+
+  /// 整个选帧期间暂停后台补图，避免正在预览的分集被抢先写入。
+  Future<void> pickEpisodeStill(Episode episode, Future<void> Function(DetailFrameSource) showPicker) async {
+    final item = _episodeSources([episode.id]).firstOrNull;
+    if (item == null || item.episode.stillPath != episode.stillPath) throw StateError('视频已变更');
+    _frameSelections++;
+    _refreshBackground();
+    try {
+      await showPicker(item);
+    } finally {
+      _frameSelections--;
+      _refreshBackground();
+    }
+  }
+
+  /// 按当前分集与批次提取候选图。
+  Future<List<VideoFrameSample>> episodeCandidates(DetailFrameSource item, double offset, bool Function() cancelled) =>
+      _frameBackfillService.episodeCandidates(
+        item,
+        phaseOffset: offset,
+        isCancelled: () => _disposed || !_displayPreferences.showEpisodeStillThumbnails || cancelled(),
+      );
+
+  /// 只在确认后提交当前选中的画面。
+  Future<bool> savePickedStill(DetailFrameSource item, VideoFrameSample frame, bool Function() cancelled) async {
+    final saved = await _frameBackfillService.saveEpisodeStill(
+      item,
+      frame.imageBytes,
+      picked: true,
+      isCancelled: () => _disposed || !_displayPreferences.showEpisodeStillThumbnails || cancelled(),
+    );
+    if (saved) await load();
+    return saved;
+  }
+
+  /// 用户开始补图后暂停正片自动任务，跳过选择期间换绑或已补图的条目。
+  Future<void> fillSelectedEpisodeStills(
+    List<DetailFrameSource> selected, {
+    required bool Function() isCancelled,
+    required ValueChanged<String> onSaved,
+  }) async {
+    bool cancelled() => _disposed || !_displayPreferences.showEpisodeStillThumbnails || isCancelled();
+    if (cancelled() || selected.isEmpty) return;
+    final requested = {for (final item in selected) item.episode.id: item.cacheKey};
+    final targets = _episodeSources(
+      requested.keys,
+    ).where((item) => requested[item.episode.id] == item.cacheKey).toList();
+    if (targets.isEmpty) return;
+    _frameSelections++;
+    _refreshBackground();
+    try {
+      await _frameBackfillService.fillSelectedEpisodeStills(targets, isCancelled: cancelled, onSaved: onSaved);
+    } finally {
+      _frameSelections--;
+      await load();
+      _refreshBackground();
+    }
+  }
+
   /// 为「编辑背景图」弹窗从作品首个正片抽取候选画面。
   Future<List<VideoFrameSample>> extractBackdropFrameCandidates({
     int sampleCount = 8,
@@ -512,9 +596,9 @@ final class WorkDetailController extends ChangeNotifier {
   }
 
   /// 将用户在弹窗中选中的正片抽帧保存为作品锁定背景原画。
-  Future<String> applyExtractedBackdropFrame(Uint8List pngBytes, {Work? expected}) async {
+  Future<String> applyExtractedBackdropFrame(Uint8List imageBytes, {Work? expected}) async {
     final work = _artworkTarget(expected);
-    final savedPath = await _frameBackfillService.applyExtractedBackdropFrame(work: work, pngBytes: pngBytes);
+    final savedPath = await _frameBackfillService.applyExtractedBackdropFrame(work: work, imageBytes: imageBytes);
     _domainEventBus.publish(
       LibraryWorkChangedEvent(workId: workId, reason: 'edited', occurredAtMs: DateTime.now().millisecondsSinceEpoch),
     );

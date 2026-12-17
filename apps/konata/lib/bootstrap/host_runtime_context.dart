@@ -99,12 +99,12 @@ final modalLayerRegistryProvider = Provider<KonataModalLayerRegistry>((ref) {
   return registry;
 });
 
-/// 仅保存经本机显式授权的来源；旧授权来源无法确认用户许可，不自动继承。
+/// 仅未配置的设备预授权内置服务，已保存的空名单代表撤权。
 final TypedPrefsSlice<List<String>> _cloudSubsetOriginsSlice = TypedPrefsSlice<List<String>>(
   namespace: 'engine_playback.cloud_subset_origins_v2',
   schemaVersion: 1,
   syncPolicy: SyncPolicy.deviceLocal,
-  defaultValue: const <String>[],
+  defaultValue: const <String>[defaultFontSubsetOrigin],
   decode: (json, _) {
     final raw = json['origins'];
     if (raw is! List) return const <String>[];
@@ -576,7 +576,7 @@ final class KonataBootstrapContext {
             playbackEngine: playbackEngine,
             cloudClient: FontInAssCloudClient(
               authorizationStore: CloudSubsetAuthorizationStore(
-                onLoad: () async => scopedPrefs.read(_cloudSubsetOriginsSlice),
+                onLoad: () async => scopedPrefs.readDeviceLocalSnapshot(_cloudSubsetOriginsSlice).value,
                 onPersist: (originKeys) async {
                   scopedPrefs.write(_cloudSubsetOriginsSlice, originKeys);
                 },

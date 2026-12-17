@@ -1,7 +1,12 @@
 import '../value_objects/ids.dart';
 
+const _fontSubsetHost = 'font.anibt.net';
+
 /// 云端字幕子集化的默认服务地址，业务设置与备份迁移共用。
-const defaultFontSubsetEndpoint = 'https://font.anibt.net/api/subset';
+const defaultFontSubsetEndpoint = 'https://$_fontSubsetHost/api/subset';
+
+/// 内置服务的规范化授权来源，限定协议、主机和端口。
+const defaultFontSubsetOrigin = 'https://$_fontSubsetHost:443';
 
 /// 音频舞台向歌词模块传递的不可变曲目检索描述（严禁跨包传递重型数据库行或 UI 对象）。
 final class LyricTrackQuery {

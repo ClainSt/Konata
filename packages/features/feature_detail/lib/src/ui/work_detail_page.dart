@@ -11,7 +11,6 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
 import '../data/artwork_dominant_color.dart';
-import '../data/detail_display_preferences.dart';
 import '../data/detail_edit_models.dart';
 import '../data/media_display_formatter.dart';
 import '../providers.dart';
@@ -22,6 +21,7 @@ import 'detail_full_list_dialog.dart';
 import 'detail_gear_menu.dart';
 import 'detail_media_list_content.dart';
 import 'episode_media_info_dialog.dart';
+import 'episode_still_picker.dart';
 import 'manual_match_dialog.dart';
 import 'series_manage_dialog.dart';
 import 'source_files_review_dialog.dart';
@@ -324,43 +324,65 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
     );
   }
 
+  Future<void> _pickStill(WorkDetailController controller, Episode ep) async {
+    try {
+      await controller.pickEpisodeStill(ep, (item) async {
+        await showKonataGlassDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => EpisodeStillPicker(controller: controller, item: item),
+        );
+      });
+    } catch (_) {
+      if (mounted) showKonataToast(context, '视频不可用或已变更，请刷新后重试。', isError: true);
+    }
+  }
+
   Future<void> _handleOpenFullList(
     WorkDetailController controller,
-    WorkDetailBundle bundle,
+    WorkDetailBundle initialBundle,
     ManagedImageLoader imageLoader,
-    DetailDisplayPreferences prefs,
     String tabId,
   ) async {
     await showKonataGlassDialog<void>(
       context: context,
-      builder: (dialogCtx) => DetailFullListDialog(
-        initialTabId: tabId,
-        content: DetailMediaListContent(
-          bundle: bundle,
-          cdCoverLoader: widget.controllerOverride == null ? ref.read(detailCdCoverLoaderProvider) : null,
-          imageLoader: imageLoader,
-          displayPreferences: prefs,
-          onTapEpisode: (ep) {
-            if (!dismissCurrentKonataPopup(dialogCtx)) return;
-            unawaited(_handleTapEpisode(controller, bundle, ep));
-          },
-          onTapCdVariant: (variant) {
-            if (!dismissCurrentKonataPopup(dialogCtx)) return;
-            unawaited(_handleTapCdVariant(controller, variant));
-          },
-          onInspectEpisodeInfo: (ep) => _handleInspectEpisodeInfo(bundle, ep),
-          onPlayExternalEpisode: ref.read(detailExternalVideoProvider) == null
-              ? null
-              : (ep) {
-                  if (!dismissCurrentKonataPopup(dialogCtx)) return;
-                  unawaited(_handlePlayExternalEpisode(bundle, ep));
-                },
-          onAdjustEpisodeMapping: (ep) {
-            if (!dismissCurrentKonataPopup(dialogCtx)) return;
-            unawaited(_handleAdjustEpisodeMapping(controller, bundle, imageLoader, ep));
-          },
-          onMarkEpisodeWatched: (ep) => _handleMarkEpisodeWatched(controller, bundle, ep),
-        ),
+      builder: (dialogCtx) => ListenableBuilder(
+        listenable: controller,
+        builder: (_, _) {
+          final bundle = controller.bundle ?? initialBundle;
+          final prefs = controller.displayPreferences;
+          return DetailFullListDialog(
+            stillController: prefs.showEpisodeStillThumbnails ? controller : null,
+            initialTabId: tabId,
+            content: DetailMediaListContent(
+              bundle: bundle,
+              cdCoverLoader: widget.controllerOverride == null ? ref.read(detailCdCoverLoaderProvider) : null,
+              imageLoader: imageLoader,
+              displayPreferences: prefs,
+              onPickStill: prefs.showEpisodeStillThumbnails ? (ep) => unawaited(_pickStill(controller, ep)) : null,
+              onTapEpisode: (ep) {
+                if (!dismissCurrentKonataPopup(dialogCtx)) return;
+                unawaited(_handleTapEpisode(controller, bundle, ep));
+              },
+              onTapCdVariant: (variant) {
+                if (!dismissCurrentKonataPopup(dialogCtx)) return;
+                unawaited(_handleTapCdVariant(controller, variant));
+              },
+              onInspectEpisodeInfo: (ep) => _handleInspectEpisodeInfo(bundle, ep),
+              onPlayExternalEpisode: ref.read(detailExternalVideoProvider) == null
+                  ? null
+                  : (ep) {
+                      if (!dismissCurrentKonataPopup(dialogCtx)) return;
+                      unawaited(_handlePlayExternalEpisode(bundle, ep));
+                    },
+              onAdjustEpisodeMapping: (ep) {
+                if (!dismissCurrentKonataPopup(dialogCtx)) return;
+                unawaited(_handleAdjustEpisodeMapping(controller, bundle, imageLoader, ep));
+              },
+              onMarkEpisodeWatched: (ep) => _handleMarkEpisodeWatched(controller, bundle, ep),
+            ),
+          );
+        },
       ),
     );
   }
@@ -793,8 +815,10 @@ class _WorkDetailContentState extends ConsumerState<_WorkDetailContent> {
                       onAdjustEpisodeMapping: (ep) =>
                           unawaited(_handleAdjustEpisodeMapping(controller, bundle, imageLoader, ep)),
                       onMarkEpisodeWatched: (ep) => _handleMarkEpisodeWatched(controller, bundle, ep),
-                      onOpenFullList: (tabId) =>
-                          unawaited(_handleOpenFullList(controller, bundle, imageLoader, prefs, tabId)),
+                      onPickStill: prefs.showEpisodeStillThumbnails
+                          ? (ep) => unawaited(_pickStill(controller, ep))
+                          : null,
+                      onOpenFullList: (tabId) => unawaited(_handleOpenFullList(controller, bundle, imageLoader, tabId)),
                     );
 
                     if (!wide) {

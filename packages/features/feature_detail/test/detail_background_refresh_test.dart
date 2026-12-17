@@ -75,7 +75,7 @@ void main() {
       streamBridge: h.streamBridge,
       gatewayFactory: h.gatewayFactory,
       logStore: h.diagnosticLog,
-      pngEncoder: (_) async {
+      frameEncoder: (_) async {
         if (onEncode != null) await onEncode();
         return kMinimalValidPngBytes;
       },

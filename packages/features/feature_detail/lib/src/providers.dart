@@ -219,7 +219,7 @@ final detailDisplayPreferencesProvider = StreamProvider.autoDispose<DetailDispla
   return store.watch();
 });
 
-/// 全局正片无头流式抽帧服务 Provider（单并发串行）。
+/// 全局视频无头流式抽帧服务 Provider（单并发串行）。
 final mainEpisodeFrameExtractorProvider = Provider<MainEpisodeFrameExtractor>((ref) {
   final deps = ref.watch(featureDetailDependenciesProvider);
   final isFlutterTest = Platform.environment.containsKey('FLUTTER_TEST');

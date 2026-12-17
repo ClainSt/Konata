@@ -41,6 +41,9 @@ class EpisodeDrawerCard extends StatefulWidget {
     this.onMarkWatched,
     this.onAdjustEpisodeMapping,
     this.onPlayExternal,
+    this.onPickStill,
+    this.stillSelected,
+    this.onSelectStill,
   });
 
   /// 目标逻辑剧集或特典条目。
@@ -112,6 +115,13 @@ class EpisodeDrawerCard extends StatefulWidget {
   /// 打开当前分集的文件映射编辑。
   final VoidCallback? onAdjustEpisodeMapping;
 
+  /// 空值表示普通播放模式，进入补图模式后已有剧照的条目不可选。
+  final bool? stillSelected;
+  final VoidCallback? onSelectStill;
+
+  /// 从当前视频中选取缩略图。
+  final VoidCallback? onPickStill;
+
   /// 直接调用桌面外部视频播放器。
   final VoidCallback? onPlayExternal;
 
@@ -151,6 +161,13 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
               label: '标为已看',
               icon: Icons.check_rounded,
             ),
+          if (widget.onPickStill != null)
+            const KonataGlassMenuItem(
+              key: ValueKey('episode_menu_fill_still'),
+              value: 'still',
+              label: '抽帧补图',
+              icon: Icons.movie_filter_rounded,
+            ),
           if (widget.onAdjustEpisodeMapping != null)
             const KonataGlassMenuItem(
               key: ValueKey('episode_menu_adjust_mapping'),
@@ -180,6 +197,8 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
         await widget.onMarkWatched?.call();
       case 'external':
         widget.onPlayExternal?.call();
+      case 'still':
+        widget.onPickStill?.call();
       case 'mapping':
         widget.onAdjustEpisodeMapping?.call();
     }
@@ -201,19 +220,24 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
     final progress = MediaDisplayFormatter.computeProgressFraction(widget.playback);
     final hasWatched = widget.playback?.isCompleted ?? false;
     final position = widget.playback?.positionSeconds ?? 0;
-    final borderColor = _hovered ? KonataPlaybackTokens.activeGlassBorder(p) : KonataPlaybackTokens.glassBorder(p);
+    final selecting = widget.stillSelected != null;
+    final borderColor = widget.stillSelected == true
+        ? p.accent
+        : _hovered
+        ? KonataPlaybackTokens.activeGlassBorder(p)
+        : KonataPlaybackTokens.glassBorder(p);
 
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.15,
       child: MouseRegion(
-        cursor: SystemMouseCursors.click,
+        cursor: selecting && widget.onSelectStill == null ? SystemMouseCursors.basic : SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          onSecondaryTapUp: KonataAdaptiveTokens.isWindows ? (_) => _showEpisodeMenu(context) : null,
-          onLongPress: KonataAdaptiveTokens.isAndroid ? () => _showEpisodeMenu(context) : null,
+          onTap: selecting ? widget.onSelectStill : widget.onTap,
+          onSecondaryTapUp: !selecting && KonataAdaptiveTokens.isWindows ? (_) => _showEpisodeMenu(context) : null,
+          onLongPress: !selecting && KonataAdaptiveTokens.isAndroid ? () => _showEpisodeMenu(context) : null,
           child: SizedBox(
             width: widget.cardWidth,
             child: Column(
@@ -260,7 +284,37 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
                                     : KonataTheme.specVideoPurple,
                               ),
                             ),
-                          if (hasWatched || position > 0)
+                          if (selecting)
+                            Positioned(
+                              top: 6,
+                              right: 6,
+                              child: Semantics(
+                                checked: widget.stillSelected,
+                                enabled: widget.onSelectStill != null,
+                                label: '选择补图',
+                                child: Container(
+                                  padding: const EdgeInsets.all(3),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: widget.stillSelected! ? p.accent : KonataTheme.scrimBlackDense,
+                                    border: Border.all(color: KonataTheme.overlayWhiteTextMid),
+                                  ),
+                                  child: SizedBox.square(
+                                    dimension: 16,
+                                    child: widget.stillSelected!
+                                        ? const Icon(Icons.check_rounded, size: 16, color: KonataTheme.pureWhite)
+                                        : widget.onSelectStill == null
+                                        ? const Icon(
+                                            Icons.remove_rounded,
+                                            size: 16,
+                                            color: KonataTheme.overlayWhiteTextMid,
+                                          )
+                                        : null,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else if (hasWatched || position > 0)
                             Positioned(
                               top: 6,
                               right: 6,
@@ -292,7 +346,7 @@ class _EpisodeDrawerCardState extends State<EpisodeDrawerCard> {
                                 ),
                               ),
                             ),
-                          if (!KonataAdaptiveTokens.isAndroid && _hovered)
+                          if (!selecting && !KonataAdaptiveTokens.isAndroid && _hovered)
                             Center(
                               child: Container(
                                 width: 38,

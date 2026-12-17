@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -9,20 +10,21 @@ import 'package:engine_playback/engine_playback.dart';
 import 'package:engine_scraping/engine_scraping.dart';
 import 'package:engine_sources/engine_sources.dart';
 import 'package:konata_contracts/konata_contracts.dart';
+import 'package:konata_storage/konata_storage.dart';
 import 'package:path/path.dart' as p;
 
-/// 将 `24-bit` BMP 原始帧转换为紧凑无损 PNG 的编码器回调类型（便于离线单测注入）。
-typedef BmpToPngEncoder = Future<Uint8List?> Function(Uint8List bmpBytes);
+/// 将 `24-bit` BMP 原始帧转换为紧凑无损图片 的编码器回调类型（便于离线单测注入）。
+typedef FrameImageEncoder = Future<Uint8List?> Function(Uint8List bmpBytes);
 
-/// 批量正片自动抽帧任务描述项。
+/// 批量视频自动抽帧任务描述项。
 class MainEpisodeFrameTask {
-  /// 创建单集正片抽帧任务。
+  /// 创建单集视频抽帧任务。
   const MainEpisodeFrameTask({required this.key, required this.variant, this.source});
 
   /// 业务调用方唯一标识（通常为 `Episode.id`）。
   final String key;
 
-  /// 目标正片视频变体。
+  /// 目标视频变体。
   final MediaVariant variant;
 
   /// 所属媒体源（本地源可省略）。
@@ -41,9 +43,9 @@ MediaSourceView projectMediaSourceView(MediaSource source) {
   );
 }
 
-/// 面向「正片视频」的无头流式抽帧服务（严格全局单并发串行，绝不对特典抽帧）。
+/// 正片与手动选中的特典共用的无头流式抽帧服务（全局单并发串行）。
 ///
-/// - 仅处理正片视频（`AssetKind.video` 且由调用方严格限定为正片 `EpisodeCategory.main`）；
+/// - 仅处理视频，自动任务由调用方限定为正片；
 /// - 复用内置 `libmpv` 离屏软件渲染管线与 `LocalStreamBridgePort` Range 按需流读；
 /// - 批量补图在单次会话内复用同一 `libmpv` 实例与按源缓存的远程网关连接，支持单集即时回调；
 /// - 每次抽帧会话结束后立即释放 `libmpv` 实例、网关连接与流租约，零常驻内存与连接泄漏。
@@ -67,20 +69,20 @@ class MainEpisodeFrameExtractor {
   static const String _fastReconnectLavfOptions = 'reconnect=1,reconnect_streamed=1,reconnect_delay_max=1';
   static const Duration _renderReadyFallbackTimeout = Duration(milliseconds: 120);
 
-  /// 创建正片抽帧服务实例。
+  /// 创建视频抽帧服务实例。
   MainEpisodeFrameExtractor({
     required this.streamBridge,
     required this.gatewayFactory,
     this.logStore,
     this.clientFactory,
-    BmpToPngEncoder? pngEncoder,
+    FrameImageEncoder? frameEncoder,
     this.maxWidth = defaultBackdropWidth,
     this.maxHeight = defaultBackdropHeight,
     this.stillMaxWidth = defaultStillWidth,
     this.stillMaxHeight = defaultStillHeight,
     this.loadTimeout = const Duration(seconds: 12),
     this.seekTimeout = const Duration(seconds: 6),
-  }) : _pngEncoder = pngEncoder ?? _encodeBmpToPngWithFlutter;
+  }) : _frameEncoder = frameEncoder ?? _encodeFrame;
 
   /// 流式网桥（用于 `WebDAV` / `SMB` 远程按需 `Range` 跳跃抽帧）。
   final LocalStreamBridgePort streamBridge;
@@ -94,7 +96,7 @@ class MainEpisodeFrameExtractor {
   /// 辅助原生 `libmpv` 客户端工厂。
   final LibMpvClient Function()? clientFactory;
 
-  final BmpToPngEncoder _pngEncoder;
+  final FrameImageEncoder _frameEncoder;
 
   /// 全屏背景图候选抽帧最大宽度。
   final int maxWidth;
@@ -130,7 +132,7 @@ class MainEpisodeFrameExtractor {
     });
   }
 
-  /// 从正片视频多点采样并自动择优返回画面最丰富的一帧（命中高置信主体帧自动早停）。
+  /// 从视频多点采样并自动择优返回画面最丰富的一帧（命中高置信主体帧自动早停）。
   Future<Uint8List?> extractBestMainFrame({
     required MediaVariant variant,
     MediaSource? source,
@@ -152,14 +154,14 @@ class MainEpisodeFrameExtractor {
     return samples.first.imageBytes;
   }
 
-  /// 批量为多集正片自动择优抽帧：单次复用 `libmpv` 实例与同源远程网关，按集即时回调。
+  /// 批量为多集视频自动择优抽帧：单次复用 `libmpv` 实例与同源远程网关，按集即时回调。
   Future<Map<String, Uint8List>> extractBestMainFramesBatch({
     required List<MainEpisodeFrameTask> tasks,
     int sampleCount = 5,
     int? targetWidth,
     int? targetHeight,
     bool Function()? isCancelled,
-    Future<void> Function(String key, Uint8List pngBytes)? onExtracted,
+    Future<void> Function(String key, Uint8List imageBytes)? onExtracted,
   }) async {
     final validTasks = tasks.where((t) => t.variant.assetKind == AssetKind.video).toList(growable: false);
     if (validTasks.isEmpty) return const <String, Uint8List>{};
@@ -198,7 +200,7 @@ class MainEpisodeFrameExtractor {
     );
   }
 
-  /// 从正片视频按全片分布抽取多张候选画面（供背景选择弹窗挑帧）。
+  /// 从视频按全片分布抽取多张候选画面（供背景选择弹窗挑帧）。
   Future<List<VideoFrameSample>> extractCandidateFrames({
     required MediaVariant variant,
     MediaSource? source,
@@ -251,7 +253,7 @@ class MainEpisodeFrameExtractor {
     required int targetWidth,
     required int targetHeight,
     bool Function()? isCancelled,
-    Future<void> Function(String key, Uint8List pngBytes)? onExtracted,
+    Future<void> Function(String key, Uint8List imageBytes)? onExtracted,
   }) async {
     if (isCancelled?.call() ?? false) return const <String, Uint8List>{};
     final factory = clientFactory;
@@ -324,7 +326,7 @@ class MainEpisodeFrameExtractor {
           try {
             await fileLoaded.future.timeout(loadTimeout);
           } catch (error) {
-            developer.log('批量正片抽帧等待文件载入超时，跳过当前集', name: 'konata.main_episode_frame_extractor', error: error);
+            developer.log('批量视频抽帧等待文件载入超时，跳过当前集', name: 'konata.main_episode_frame_extractor', error: error);
             continue;
           } finally {
             activeFileLoadedCompleter = null;
@@ -344,11 +346,11 @@ class MainEpisodeFrameExtractor {
             setRenderCompleter: (c) => activeRenderReadyCompleter = c,
           );
           if (sampled.isEmpty || (isCancelled?.call() ?? false)) continue;
-          final png = sampled.first.imageBytes;
-          results[task.key] = png;
-          await onExtracted?.call(task.key, png);
+          final encoded = sampled.first.imageBytes;
+          results[task.key] = encoded;
+          await onExtracted?.call(task.key, encoded);
         } catch (error) {
-          developer.log('批量正片抽帧单集异常，继续后续剧集', name: 'konata.main_episode_frame_extractor', error: error);
+          developer.log('批量视频抽帧单集异常，继续后续剧集', name: 'konata.main_episode_frame_extractor', error: error);
         } finally {
           activeFileLoadedCompleter = null;
           activeSeekRestartCompleter = null;
@@ -364,7 +366,7 @@ class MainEpisodeFrameExtractor {
       }
       return results;
     } catch (error) {
-      developer.log('批量正片流式抽帧异常，已安全返回已完成结果', name: 'konata.main_episode_frame_extractor', error: error);
+      developer.log('批量视频流式抽帧异常，已安全返回已完成结果', name: 'konata.main_episode_frame_extractor', error: error);
       return results;
     } finally {
       await eventSub?.cancel();
@@ -488,7 +490,7 @@ class MainEpisodeFrameExtractor {
       try {
         await fileLoadedCompleter.future.timeout(loadTimeout);
       } catch (error) {
-        developer.log('正片抽帧等待文件载入超时，中止本次抽帧', name: 'konata.main_episode_frame_extractor', error: error);
+        developer.log('视频抽帧等待文件载入超时，中止本次抽帧', name: 'konata.main_episode_frame_extractor', error: error);
         return const <VideoFrameSample>[];
       }
       if (isCancelled?.call() ?? false) return const <VideoFrameSample>[];
@@ -506,7 +508,7 @@ class MainEpisodeFrameExtractor {
         setRenderCompleter: (c) => renderReadyCompleter = c,
       );
     } catch (error) {
-      developer.log('正片流式抽帧异常，已安全跳过', name: 'konata.main_episode_frame_extractor', error: error);
+      developer.log('视频流式抽帧异常，已安全跳过', name: 'konata.main_episode_frame_extractor', error: error);
       return const <VideoFrameSample>[];
     } finally {
       await eventSub?.cancel();
@@ -608,7 +610,7 @@ class MainEpisodeFrameExtractor {
       try {
         await seekCompleter.future.timeout(seekTimeout);
       } catch (error) {
-        developer.log('正片抽帧关键帧跳转超时', name: 'konata.main_episode_frame_extractor', error: error);
+        developer.log('视频抽帧关键帧跳转超时', name: 'konata.main_episode_frame_extractor', error: error);
         setSeekCompleter(null);
         setRenderCompleter(null);
         continue;
@@ -656,12 +658,12 @@ class MainEpisodeFrameExtractor {
 
     if (encodeBestOnly) {
       final best = bestSoFar ?? rawSamples.first;
-      final png = await _pngEncoder(best.bmp);
-      if (png == null || png.isEmpty) return const <VideoFrameSample>[];
+      final encoded = await _frameEncoder(best.bmp);
+      if (encoded == null || encoded.isEmpty) return const <VideoFrameSample>[];
       return <VideoFrameSample>[
         VideoFrameSample(
           timestampSeconds: best.ts,
-          imageBytes: png,
+          imageBytes: encoded,
           score: best.metrics.score,
           width: best.width,
           height: best.height,
@@ -669,22 +671,22 @@ class MainEpisodeFrameExtractor {
       ];
     }
 
-    final encoded = <VideoFrameSample>[];
+    final samples = <VideoFrameSample>[];
     for (final raw in rawSamples) {
       if (isCancelled?.call() ?? false) break;
-      final png = await _pngEncoder(raw.bmp);
-      if (png == null || png.isEmpty) continue;
-      encoded.add(
+      final encoded = await _frameEncoder(raw.bmp);
+      if (encoded == null || encoded.isEmpty) continue;
+      samples.add(
         VideoFrameSample(
           timestampSeconds: raw.ts,
-          imageBytes: png,
+          imageBytes: encoded,
           score: raw.metrics.score,
           width: raw.width,
           height: raw.height,
         ),
       );
     }
-    return encoded;
+    return samples;
   }
 
   ({int width, int height}) _resolveTargetDimensions(
@@ -708,15 +710,29 @@ class MainEpisodeFrameExtractor {
     );
   }
 
-  static Future<Uint8List?> _encodeBmpToPngWithFlutter(Uint8List bmpBytes) async {
+  static Future<Uint8List> _encodeWebp(Uint8List rgba, int width, int height) =>
+      Isolate.run(() => CompactWebpEncoder.encodeLossless(rgba: rgba, width: width, height: height));
+
+  static Future<Uint8List?> _encodeFrame(Uint8List bmpBytes) async {
     ui.Codec? codec;
     ui.Image? image;
     try {
       codec = await ui.instantiateImageCodec(bmpBytes);
       final frame = await codec.getNextFrame();
       image = frame.image;
-      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      return byteData?.buffer.asUint8List();
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (data == null) return null;
+      final original = Uint8List.sublistView(data);
+      try {
+        final rgba = await image.toByteData();
+        if (rgba != null) {
+          final webp = await _encodeWebp(Uint8List.sublistView(rgba), image.width, image.height);
+          if (webp.length < original.length) return webp;
+        }
+      } catch (error) {
+        developer.log('视频帧无损压缩失败，保留原图', name: 'konata.main_episode_frame_extractor', error: error);
+      }
+      return original;
     } catch (error) {
       developer.log('BMP 帧转无损 PNG 失败', name: 'konata.main_episode_frame_extractor', error: error);
       return null;

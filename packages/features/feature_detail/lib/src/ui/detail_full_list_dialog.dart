@@ -5,16 +5,21 @@ import 'package:flutter/widgets.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
 
+import '../data/detail_frame_commit.dart';
 import '../state/detail_supplementary_view_data.dart';
+import '../state/work_detail_controller.dart';
 import 'detail_media_list_content.dart';
 import 'detail_secondary_filter_bar.dart';
 
 /// 详情页「查看全部」全量选集 / 特典 / CD 网格毛玻璃弹窗。
 class DetailFullListDialog extends StatefulWidget {
   /// 创建完整列表弹窗。
-  const DetailFullListDialog({super.key, required this.content, required this.initialTabId});
+  const DetailFullListDialog({super.key, required this.content, required this.initialTabId, this.stillController});
 
   final DetailMediaListContent content;
+
+  /// 仅在允许显示剧照时启用补图。
+  final WorkDetailController? stillController;
 
   /// 初始选中内置标签页。
   final String initialTabId;
@@ -29,12 +34,14 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
   late String _activeTab = widget.initialTabId;
   String _filter = 'all';
   final _query = ValueNotifier<String>('');
+  _StillBatch? _batch;
   Size? _resizedSize;
   late DetailListIndex _index = DetailListIndex(widget.content.bundle);
 
   @override
   void didUpdateWidget(covariant DetailFullListDialog oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.stillController != widget.stillController) _batch = null;
     if (!identical(oldWidget.content.bundle, widget.content.bundle)) {
       _index = DetailListIndex(widget.content.bundle);
       if (_filter != 'all') {
@@ -62,6 +69,7 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
 
   @override
   void dispose() {
+    _batch = null;
     _query.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -92,6 +100,12 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
     final dialogHeight = compact ? defaultHeight : (_resizedSize?.height ?? defaultHeight).clamp(minHeight, maxHeight);
     final canResize = !compact && !KonataAdaptiveTokens.isAndroid;
 
+    final actions =
+        widget.stillController != null &&
+            (_activeTab == DetailDrawerTabIds.episodes || _activeTab == DetailDrawerTabIds.extras)
+        ? _stillActions()
+        : null;
+    final stackActions = actions != null && dialogWidth < 560 && _batch != null;
     return KonataGlassDialog(
       width: dialogWidth.toDouble(),
       height: dialogHeight.toDouble(),
@@ -102,6 +116,7 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
           key: const ValueKey('detail_full_list_search'),
           onChanged: (value) {
             _resetScroll();
+            if (_batch != null && !_batch!.running) setState(() => _batch = null);
             _query.value = value;
           },
         ),
@@ -118,20 +133,35 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
             scanCount: _index.scanCount,
             onDarkBackdrop: context.palette.isDark,
             compact: screen.width < KonataAdaptiveTokens.compactContentWidth,
+            trailingAction: stackActions ? null : actions,
             subFilterChips: filters,
             activeSubFilterId: _filter,
             onSelectTab: (id) {
+              if (_activeTab == id || _batch?.running == true) return;
               _resetScroll();
               setState(() {
+                _batch = null;
                 _activeTab = id;
                 _filter = 'all';
               });
             },
             onSelectSubFilter: (id) {
+              if (_filter == id || _batch?.running == true) return;
               _resetScroll();
-              setState(() => _filter = id);
+              setState(() {
+                _batch = null;
+                _filter = id;
+              });
             },
           ),
+          if (stackActions)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: FittedBox(fit: BoxFit.scaleDown, child: actions),
+              ),
+            ),
           const SizedBox(height: 12),
           Expanded(
             child: ValueListenableBuilder<String>(
@@ -184,8 +214,134 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
     );
   }
 
+  // 选择范围与当前搜索、季和分类保持一致，旧查询即使迟到也不能重新打开选择模式。
+  Future<void> _beginSelection() async {
+    final batch = _StillBatch();
+    setState(() => _batch = batch);
+    try {
+      final items = await widget.stillController!.missingEpisodeStills(_matchingEpisodes(_query.value));
+      if (!mounted || _batch != batch) return;
+      if (items.isEmpty) {
+        setState(() => _batch = null);
+        showKonataToast(context, '当前列表没有需要补图的视频。');
+        return;
+      }
+      setState(() {
+        for (final item in items) {
+          batch.options[item.episode.id] = item;
+        }
+      });
+    } catch (_) {
+      if (!mounted || _batch != batch) return;
+      setState(() => _batch = null);
+      showKonataToast(context, '无法检查本机缩略图，请重试。', isError: true);
+    }
+  }
+
+  Future<void> _startBatch(_StillBatch batch) async {
+    if (batch.running || batch.selected.isEmpty) return;
+    final route = ModalRoute.of(context);
+    bool cancelled() => _batch != batch || route?.isActive == false;
+    setState(() => batch.running = true);
+    try {
+      await widget.stillController!.fillSelectedEpisodeStills(
+        [for (final id in batch.selected) batch.options[id]!],
+        isCancelled: cancelled,
+        onSaved: (_) {
+          if (!cancelled()) setState(() => batch.saved++);
+        },
+      );
+      if (!mounted || cancelled()) return;
+      final skipped = batch.selected.length - batch.saved;
+      showKonataToast(
+        context,
+        skipped == 0 ? '已生成 ${batch.saved} 张缩略图。' : '已生成 ${batch.saved} 张，另有 $skipped 个视频读取失败或已变更。',
+        isError: skipped > 0,
+      );
+    } catch (_) {
+      if (mounted && !cancelled()) showKonataToast(context, '补图中断，已保存 ${batch.saved} 张。', isError: true);
+    } finally {
+      if (!cancelled()) setState(() => _batch = null);
+    }
+  }
+
+  Widget _stillActions() {
+    final batch = _batch;
+    final all = batch != null && batch.selected.isNotEmpty && batch.selected.length == batch.options.length;
+    return KonataGlassCapsule(
+      radius: 999,
+      groupBackdrop: false,
+      backdropFilter: KonataTheme.blurFilterControl,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (batch == null)
+            KonataPillButton.ghost(
+              key: const Key('detail_fill_stills'),
+              label: '抽帧补图',
+              icon: Icons.movie_filter_rounded,
+              compact: true,
+              onPressed: _beginSelection,
+            )
+          else if (batch.running)
+            KonataPillButton.ghost(
+              label: '停止 (${batch.saved}/${batch.selected.length})',
+              compact: true,
+              onPressed: () => setState(() => _batch = null),
+            )
+          else ...[
+            KonataCapsuleIconButton(
+              key: const Key('detail_cancel_stills'),
+              icon: Icons.close_rounded,
+              tooltip: '退出选择',
+              color: context.palette.textSecondary,
+              size: 16,
+              fixedSize: 32,
+              onTap: () => setState(() => _batch = null),
+            ),
+            KonataPillButton.ghost(
+              compact: true,
+              label: all ? '取消全选' : '全选',
+              onPressed: batch.options.isEmpty
+                  ? null
+                  : () => setState(() {
+                      if (all) {
+                        batch.selected.clear();
+                      } else {
+                        batch.selected.addAll(batch.options.keys);
+                      }
+                    }),
+            ),
+            KonataTooltip(
+              message: '自动选帧并保存到本机，读取远程视频会使用网络流量',
+              child: KonataPillButton.primary(
+                compact: true,
+                label: '抽帧补图 (${batch.selected.length})',
+                onPressed: batch.selected.isEmpty ? null : () => _startBatch(batch),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  List<Episode> _matchingEpisodes(String input) {
+    final query = input.trim().toLowerCase();
+    final episodes = _filteredEpisodes();
+    if (query.isEmpty) return episodes;
+    bool matches(String value) => value.toLowerCase().contains(query);
+    return episodes
+        .where(
+          (e) =>
+              matches(e.title ?? '') ||
+              matches('${e.episodeNumber ?? ''}') ||
+              widget.content.bundle.variantsForEpisode(e.id).any((v) => matches(v.fileName)),
+        )
+        .toList(growable: false);
+  }
+
   Widget _buildGrid(BuildContext context, String input) {
-    final b = widget.content.bundle;
     final query = input.trim().toLowerCase();
     bool matches(String value) => value.toLowerCase().contains(query);
     if (_activeTab == DetailDrawerTabIds.cd) {
@@ -200,18 +356,9 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
             widget.content.cdCard(v, onDarkBackdrop: context.palette.isDark, columnWidth: colWidth, textScaler: scaler),
       );
     }
-    final episodes = _filteredEpisodes();
+    final batch = _batch;
     return _buildRows<Episode>(
-      items: query.isEmpty
-          ? episodes
-          : episodes
-                .where(
-                  (e) =>
-                      matches(e.title ?? '') ||
-                      matches('${e.episodeNumber ?? ''}') ||
-                      b.variantsForEpisode(e.id).any((v) => matches(v.fileName)),
-                )
-                .toList(growable: false),
+      items: _matchingEpisodes(query),
       maxExtent: 256,
       itemBuilder: (ep, colWidth, scaler) => widget.content.episodeCard(
         ep,
@@ -219,6 +366,12 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
         onDarkBackdrop: context.palette.isDark,
         columnWidth: colWidth,
         textScaler: scaler,
+        stillSelected: batch?.selected.contains(ep.id),
+        onSelectStill: batch != null && !batch.running && batch.options.containsKey(ep.id)
+            ? () => setState(() {
+                if (!batch.selected.remove(ep.id)) batch.selected.add(ep.id);
+              })
+            : null,
         updatedPlayback: _updatedPlayback[ep.id],
         onSaved: (record) {
           if (mounted) setState(() => _updatedPlayback[ep.id] = record);
@@ -273,4 +426,12 @@ class _DetailFullListDialogState extends State<DetailFullListDialog> {
       ),
     );
   }
+}
+
+/// 以本次选择对象的身份隔离关闭、切换筛选和重新开始后的异步回调。
+final class _StillBatch {
+  final options = <String, DetailFrameSource>{};
+  final selected = <String>{};
+  bool running = false;
+  int saved = 0;
 }

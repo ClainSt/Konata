@@ -1,15 +1,27 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-/// 纯 Dart 实现的轻量级标准 WebP 无损（`RIFF....WEBPVP8L`, RFC 9649）微缩图编码器。
-///
-/// 专为 Scan 画集缩略图设计：在隔离 `Isolate.run` 中对硬件降采样后的 RGBA 像素
-/// 执行自适应中位切分调色板量化、`COLOR_INDEXING_TRANSFORM`（含 `<=16` 色像素打包）、
-/// 2D 邻域 LZ77 游程压缩与限长（`<=15` bits）Canonical Huffman 编码。
-///
-/// 生成的 `.webp` 文件严格遵循 RFC 9649 标准，可被 Flutter 原生 `ui.instantiateImageCodec`
-/// 与桌面端看图器无损解码还原，且 `<= 360px` 缩略图体积稳定控制在 ~12–30 KB。
+part 'full_color_webp.dart';
+
+/// 纯 Dart 的 WebP 编码器。视频帧使用全彩无损编码，扫图预览另有近色压缩选项。
+/// 限色调色板接口单独保留，用于低色数图片与字节兼容性验证。
 abstract final class CompactWebpEncoder {
+  /// 全彩可逆编码，保留每个通道的原始精度，包括透明度。
+  static Uint8List encodeLossless({required Uint8List rgba, required int width, required int height}) {
+    if (width <= 0 || height <= 0 || width > 16384 || height > 16384 || rgba.length != width * height * 4) {
+      throw ArgumentError('无效的全彩缩略图尺寸或像素长度');
+    }
+    return _encodeFullColor(rgba, width, height);
+  }
+
+  /// 扫图预览优先全彩无损；超出预算时只合并相邻近色，保留透明度和明显边缘。
+  static Uint8List encodePreview({required Uint8List rgba, required int width, required int height}) {
+    final original = encodeLossless(rgba: rgba, width: width, height: height);
+    if (original.length <= _maxTargetBytes) return original;
+    final compact = _encodeFullColor(rgba, width, height, tolerance: 2);
+    return compact.length < original.length ? compact : original;
+  }
+
   static const int _maxTargetBytes = 32 * 1024;
   static const List<int> _codeLengthCodeOrder = <int>[17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 

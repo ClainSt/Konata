@@ -21,6 +21,7 @@ base class DetailMediaListContent {
     required this.onInspectEpisodeInfo,
     this.onMarkEpisodeWatched,
     this.onAdjustEpisodeMapping,
+    this.onPickStill,
     this.onPlayExternalEpisode,
   });
 
@@ -49,6 +50,9 @@ base class DetailMediaListContent {
   /// 编辑当前作品的单集文件映射。
   final ValueChanged<Episode>? onAdjustEpisodeMapping;
 
+  /// 为当前分集手动选择视频画面。
+  final ValueChanged<Episode>? onPickStill;
+
   /// 桌面外部视频播放入口。
   final ValueChanged<Episode>? onPlayExternalEpisode;
 }
@@ -63,6 +67,8 @@ extension DetailMediaCards on DetailMediaListContent {
     bool compact = false,
     double? columnWidth,
     TextScaler? textScaler,
+    bool? stillSelected,
+    VoidCallback? onSelectStill,
     PlaybackRecord? updatedPlayback,
     ValueChanged<PlaybackRecord>? onSaved,
   }) {
@@ -73,6 +79,8 @@ extension DetailMediaCards on DetailMediaListContent {
     return EpisodeDrawerCard(
       key: ValueKey(inGrid ? 'full_list_episode_${ep.id}' : 'episode_card_${ep.id}'),
       episode: ep,
+      stillSelected: stillSelected,
+      onSelectStill: onSelectStill,
       variants: variants,
       playback: updatedPlayback ?? bundle.playbackByEpisodeId[ep.id],
       imageLoader: imageLoader,
@@ -92,6 +100,12 @@ extension DetailMediaCards on DetailMediaListContent {
       textScaler: textScaler,
       deferTooltipToHover: inGrid,
       onTap: () => onTapEpisode(ep),
+      onPickStill:
+          onPickStill != null &&
+              hasVideo &&
+              ((ep.stillPath?.trim().isEmpty ?? true) || VideoFrameSamplePlan.isAutoExtractedStillPath(ep.stillPath))
+          ? () => onPickStill!(ep)
+          : null,
       onShowMediaInfo: () => onInspectEpisodeInfo(ep),
       onPlayExternal: onPlayExternalEpisode != null && hasVideo ? () => onPlayExternalEpisode!(ep) : null,
       onAdjustEpisodeMapping: onAdjustEpisodeMapping != null && ep.workId == bundle.work.id && hasVideo

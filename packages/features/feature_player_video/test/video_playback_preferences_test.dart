@@ -11,10 +11,33 @@ import 'support/video_test_harness.dart';
 
 void main() {
   group('VideoPlaybackPreferencesStore 自治偏好切片', () {
-    test('黄金源默认子集化地址兼容空旧配置且不产生授权', () async {
+    test('字幕子集化缺省开启并只授权内置来源，空地址和撤权保持关闭', () async {
       const endpoint = 'https://font.anibt.net/api/subset';
       expect(FontInAssCloudClient.defaultEndpointUrl, endpoint);
       expect(const VideoPlaybackPreferences().fontInAssEndpoint, endpoint);
+      expect(CloudSubsetOrigin.fromUri(Uri.parse(endpoint)).key, defaultFontSubsetOrigin);
+      for (final prefs in [
+        const VideoPlaybackPreferences(),
+        VideoPlaybackPreferences.fromJson({}, 2),
+        VideoPlaybackPreferences.fromJson({'volume': 0.4}, 2),
+        VideoPlaybackPreferences.fromJson({'fontInAssEndpoint': endpoint}, 2),
+      ]) {
+        expect(prefs.enableCloudSubset, isTrue);
+        expect(prefs.authorizedCloudSubsetOrigins, [defaultFontSubsetOrigin]);
+        expect(VideoPlaybackPreferences.fromJson(prefs.toJson(), 2), prefs);
+      }
+      expect(VideoPlaybackPreferences.fromJson({'enableCloudSubset': false}, 2).enableCloudSubset, isFalse);
+      expect(
+        VideoPlaybackPreferences.fromJson({'authorizedCloudSubsetOrigins': []}, 2).authorizedCloudSubsetOrigins,
+        isEmpty,
+      );
+      expect(
+        VideoPlaybackPreferences.fromJson({
+          'fontInAssEndpoint': 'https://custom.example/api/subset',
+          'enableCloudSubset': true,
+        }, 2).authorizedCloudSubsetOrigins,
+        isEmpty,
+      );
       for (final value in [null, '', '   ']) {
         final prefs = VideoPlaybackPreferences.fromJson({
           'fontInAssEndpoint': value,
@@ -37,6 +60,11 @@ void main() {
       final h = await VideoTestHarness.create();
       addTearDown(h.dispose);
       expect(h.preferencesStore.read().fontInAssEndpoint, endpoint);
+      expect(h.preferencesStore.read().enableCloudSubset, isTrue);
+      expect(h.preferencesStore.read().authorizedCloudSubsetOrigins, [defaultFontSubsetOrigin]);
+      h.preferencesStore.revokeCloudSubsetOrigin(defaultFontSubsetOrigin);
+      expect(h.preferencesStore.read().authorizedCloudSubsetOrigins, isEmpty);
+      h.preferencesStore.updateCloudSubsetSettings(enabled: false);
       expect(h.preferencesStore.read().enableCloudSubset, isFalse);
       h.preferencesStore.updateCloudSubsetSettings(endpointUrl: custom.fontInAssEndpoint);
       expect(h.preferencesStore.read().fontInAssEndpoint, custom.fontInAssEndpoint);

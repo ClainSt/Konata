@@ -209,7 +209,14 @@ abstract final class SeriesSeasonFormatter {
     return (ambiguous ? '' : portrait, fallback);
   }
 
-  /// 同一张自动横图若同时用于不同季，无法确定归属。优先使用本作正片剧照，缺图时由详情页回退海报。
+  /// 第零季作品自己保存的整剧图可作为剧照的后备，不能从其他季推断同名作品的横图。
+  static String? savedSpecialBackdrop(Work work) {
+    if (work.matchedSeason != 0 || work.tmdbMediaType != TmdbMediaType.tv || (work.tmdbId ?? 0) <= 0) return null;
+    final path = work.backdropPath?.trim();
+    return ArtworkRefCodec.isKnownRemotePath(path) ? path : null;
+  }
+
+  /// 自动横图跨季重复时，优先使用本作正片剧照。
   static ({String path, String ownerWorkId, bool isShared})? resolveEffectiveHeroBackdrop({
     required Work work,
     required List<Work> seriesMembers,
@@ -226,9 +233,15 @@ abstract final class SeriesSeasonFormatter {
     // 只使用当前作品已有的正片图。特典和跨作品共享资源不参与，避免向外部来源额外请求元数据。
     Episode? first;
     final season = displaySeason(work);
+    final special = work.matchedSeason == 0 && work.tmdbMediaType == TmdbMediaType.tv;
     for (final ep in episodes) {
-      if (ep.workId != work.id || ep.category != EpisodeCategory.main || ep.seasonNumber <= 0) continue;
-      if (season != null && ep.seasonNumber != season && ep.seasonNumber != work.matchedSeason) continue;
+      if (ep.workId != work.id || ep.category != EpisodeCategory.main) continue;
+      if (special) {
+        if (ep.seasonNumber != 0) continue;
+      } else {
+        if (ep.seasonNumber <= 0) continue;
+        if (season != null && ep.seasonNumber != season && ep.seasonNumber != work.matchedSeason) continue;
+      }
       final path = ep.stillPath?.trim() ?? '';
       if (path.isEmpty || ArtworkRefCodec.inferRemoteSource(path) == null) continue;
       if (ArtworkRefCodec.imageKey(path) == ArtworkRefCodec.imageKey(own)) continue;
@@ -236,8 +249,9 @@ abstract final class SeriesSeasonFormatter {
     }
     if (first != null) return (path: first.stillPath!.trim(), ownerWorkId: work.id, isShared: false);
 
-    // 季零特别篇只可沿用同一母剧第一季的独有横图，正季之间不互借。
-    if (work.matchedSeason == 0 && work.tmdbMediaType == TmdbMediaType.tv && work.tmdbId != null) {
+    // 优先保留自己已有的整剧图。没有存图才允许借同一母剧第一季独有的横图。
+    if (special && work.tmdbId != null) {
+      if (savedSpecialBackdrop(work) != null) return local;
       for (final parent in seriesMembers) {
         if (!sibling(parent) ||
             parent.tmdbMediaType != TmdbMediaType.tv ||

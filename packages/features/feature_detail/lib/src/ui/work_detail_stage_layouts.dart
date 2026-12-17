@@ -165,6 +165,7 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
     final effectiveBackdrop = content.bundle.effectiveHeroBackdrop;
     final hasBackdrop = effectiveBackdrop != null;
     final fallbackPoster = content.bundle.portraitArtwork.$2;
+    final fallbackBackdrop = SeriesSeasonFormatter.savedSpecialBackdrop(work) ?? '';
     final bgPath = hasBackdrop ? effectiveBackdrop.path : fallbackPoster;
     final padLeft = math.max(36.0, safePad.left + 12);
     final padRight = math.max(36.0, safePad.right + 12);
@@ -201,6 +202,7 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
                 backdropOwnerWorkId: hasBackdrop ? effectiveBackdrop.ownerWorkId : work.id,
                 bgPath: bgPath,
                 hasBackdrop: hasBackdrop,
+                fallbackBackdropPath: fallbackBackdrop,
                 fallbackPosterPath: fallbackPoster,
                 showHeroBackdrop: content.displayPreferences.showMainHeroBackdrop,
                 isDrawerExpanded: content.drawerExpanded,
@@ -285,6 +287,7 @@ class DetailWideOverlayStageLayout extends StatelessWidget {
                     workId: work.id,
                     backdropOwnerWorkId: effectiveBackdrop.ownerWorkId,
                     bgPath: bgPath,
+                    fallbackBackdropPath: fallbackBackdrop,
                     fallbackPosterPath: fallbackPoster,
                     imageLoader: content.imageLoader,
                     sceneFrameBuilder: sceneFrameBuilder,

@@ -178,6 +178,7 @@ class DetailWideBackdropStage extends StatelessWidget {
     required this.hasBackdrop,
     required this.imageLoader,
     this.backdropOwnerWorkId,
+    this.fallbackBackdropPath = '',
     this.fallbackPosterPath = '',
     this.showHeroBackdrop = true,
     this.isDrawerExpanded = true,
@@ -207,6 +208,9 @@ class DetailWideBackdropStage extends StatelessWidget {
   /// 受管图片加载器。
   final ManagedImageLoader imageLoader;
 
+  /// 本作剧照加载失败后尝试的存档横图。
+  final String fallbackBackdropPath;
+
   /// 横版原画解码失败时的海报模糊兜底路径。
   final String fallbackPosterPath;
 
@@ -224,11 +228,13 @@ class DetailWideBackdropStage extends StatelessWidget {
     required String workId,
     required String? backdropOwnerWorkId,
     required String bgPath,
+    String fallbackBackdropPath = '',
     required String fallbackPosterPath,
     required ManagedImageLoader imageLoader,
     KonataManagedImageFrameFeed? paintedFrameFeed,
     KonataManagedImageSceneFrameBuilder? sceneFrameBuilder,
   }) {
+    final saved = fallbackBackdropPath.trim();
     final trimmedFallback = fallbackPosterPath.trim();
     final primaryOwner = (backdropOwnerWorkId?.trim().isNotEmpty ?? false) ? backdropOwnerWorkId!.trim() : workId;
     return DetailManagedImage(
@@ -242,15 +248,30 @@ class DetailWideBackdropStage extends StatelessWidget {
       imageSize: TmdbImageSize.original,
       fit: BoxFit.cover,
       alignment: Alignment.center,
-      errorBuilder: (_, _, _) => trimmedFallback.isNotEmpty && trimmedFallback != bgPath
-          ? _BlurredPosterBackdrop(
-              posterPath: trimmedFallback,
-              workId: workId,
-              imageLoader: imageLoader,
-              blurFilter: KonataTheme.blurFilterCapsule,
-              scrimColor: KonataTheme.scrimBlackMedium,
-            )
-          : const ColoredBox(color: KonataTheme.cinemaObsidian),
+      errorBuilder: (_, _, _) {
+        final currentKey = ArtworkRefCodec.imageKey(bgPath);
+        final poster = ArtworkRefCodec.imageKey(trimmedFallback) == currentKey ? '' : trimmedFallback;
+        if (saved.isNotEmpty && ArtworkRefCodec.imageKey(saved) != currentKey) {
+          return originalArtwork(
+            workId: workId,
+            backdropOwnerWorkId: workId,
+            bgPath: saved,
+            fallbackPosterPath: poster,
+            imageLoader: imageLoader,
+            paintedFrameFeed: paintedFrameFeed,
+            sceneFrameBuilder: sceneFrameBuilder,
+          );
+        }
+        return poster.isNotEmpty
+            ? _BlurredPosterBackdrop(
+                posterPath: poster,
+                workId: workId,
+                imageLoader: imageLoader,
+                blurFilter: KonataTheme.blurFilterCapsule,
+                scrimColor: KonataTheme.scrimBlackMedium,
+              )
+            : const ColoredBox(color: KonataTheme.cinemaObsidian);
+      },
     );
   }
 
@@ -271,6 +292,7 @@ class DetailWideBackdropStage extends StatelessWidget {
               workId: workId,
               backdropOwnerWorkId: backdropOwnerWorkId,
               bgPath: bgPath,
+              fallbackBackdropPath: fallbackBackdropPath,
               fallbackPosterPath: fallbackPosterPath,
               imageLoader: imageLoader,
               paintedFrameFeed: paintedFrameFeed,

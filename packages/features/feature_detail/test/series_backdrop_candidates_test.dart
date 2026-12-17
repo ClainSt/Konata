@@ -168,6 +168,40 @@ void main() {
     expect((await h.repository.findWorkById('s2'))!.backdropPath, '$prefix/w780/show.jpg');
   });
 
+  test('第零季特别篇与正季共用整剧横图，正季仍按季号分配，特别篇保留本作剧照', () async {
+    final calls = <String>[];
+    final h = await _series((_, uri) {
+      calls.add(uri.path);
+      return _images();
+    });
+    await h.repository.upsertWork(
+      const Work(
+        id: 'extra',
+        title: '特别篇 Extra Edition',
+        seriesId: 'series',
+        tmdbId: 91,
+        tmdbMediaType: TmdbMediaType.tv,
+        matchedSeason: 0,
+        bangumiId: 110,
+        bangumiScore: 8,
+        scrapeStatus: ScrapeStatus.matched,
+        backdropPath: '/show.jpg',
+      ),
+    );
+    await h.repository.upsertEpisode(
+      const Episode(id: 's00e10', workId: 'extra', seasonNumber: 0, episodeNumber: 10, stillPath: '/special.jpg'),
+    );
+    final extra = _controller(h, 'extra');
+    await extra.load();
+    expect(extra.bundle!.effectiveHeroBackdropPath, '/special.jpg');
+    expect(calls, isEmpty);
+    final second = _controller(h);
+    await second.load();
+    await _expectImage(second, '/second.jpg');
+    expect(calls.single, endsWith('/tv/91'));
+    expect((await h.repository.findWorkById('extra'))!.backdropPath, '/show.jpg');
+  });
+
   test('FLCL 与异名续作共享母剧，双方只用自己的正片剧照，不查询整剧横图', () async {
     final calls = <String>[];
     final h = await DetailTestHarness.create(

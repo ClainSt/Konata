@@ -125,9 +125,11 @@ final class WorkArtworkOptionsService {
     String base(Work item) => SeasonNumberParser.splitSeasonSuffix(item.title).title.trim().toLowerCase();
     final title = base(work);
     final season = SeriesSeasonFormatter.displaySeason(work);
-    if (title.isEmpty || season == null || season <= 0) return null;
+    if (work.matchedSeason == 0 || title.isEmpty || season == null || season <= 0) return null;
     final seasons = <int>{};
     for (final member in repeated) {
+      // 同母剧特别篇单独使用本作剧照，不参与正季标题与序号冲突判断。
+      if (member.tmdbId == id && member.tmdbMediaType == TmdbMediaType.tv && member.matchedSeason == 0) continue;
       if (member.tmdbId != id ||
           member.tmdbMediaType != TmdbMediaType.tv ||
           SeriesSeasonFormatter.classifyMember(member) != SeriesMemberKind.tvSeason ||
@@ -149,7 +151,12 @@ final class WorkArtworkOptionsService {
     }
     var index = 0;
     for (final member in series) {
-      if (member.tmdbId != id || member.tmdbMediaType != TmdbMediaType.tv || member.backdropLocked) continue;
+      if (member.tmdbId != id ||
+          member.tmdbMediaType != TmdbMediaType.tv ||
+          member.backdropLocked ||
+          member.matchedSeason == 0) {
+        continue;
+      }
       final image = ArtworkRefCodec.imageKey(member.backdropPath);
       if ((counts[image] ?? 0) < 2) continue;
       final number = SeriesSeasonFormatter.displaySeason(member);

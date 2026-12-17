@@ -92,6 +92,41 @@ void main() {
       );
     });
 
+    test('第零季独立作品保留本作正片剧照和存档横图，忽略特典、其他作品及正季剧照', () {
+      const special = Work(
+        id: 'extra',
+        title: '刀剑神域 Extra Edition',
+        matchedSeason: 0,
+        seriesId: 'flcl-all',
+        tmdbMediaType: TmdbMediaType.tv,
+        tmdbId: 5895,
+        backdropPath: '/show.jpg',
+      );
+      final members = [first, special, sequel];
+      const main = Episode(id: 'main', workId: 'extra', seasonNumber: 0, episodeNumber: 10, stillPath: '/s00e10.jpg');
+      const unrelated = [
+        Episode(id: 'other', workId: 'flcl', seasonNumber: 0, episodeNumber: 1, stillPath: '/other.jpg'),
+        Episode(id: 'sp', workId: 'extra', seasonNumber: 0, category: EpisodeCategory.extra, stillPath: '/bonus.jpg'),
+        Episode(id: 'wrong', workId: 'extra', seasonNumber: 1, episodeNumber: 1, stillPath: '/s01e01.jpg'),
+      ];
+      WorkDetailBundle resolve(Work work, List<Episode> episodes) => WorkDetailBundle(
+        work: work,
+        seriesMembers: members,
+        episodes: episodes,
+        sourcesById: const {},
+        variants: const [],
+        latestPlayback: null,
+      );
+      final data = resolve(special, [...unrelated, main]);
+      expect(data.effectiveHeroBackdropPath, '/s00e10.jpg');
+      expect(data.effectiveHeroBackdropOwnerId, special.id);
+      expect(resolve(special, unrelated).effectiveHeroBackdropPath, '/show.jpg');
+      expect(resolve(special.copyWith(backdropLocked: true), [main]).effectiveHeroBackdropPath, '/show.jpg');
+      expect(resolve(special.copyWith(backdropPath: '/own.jpg'), [main]).effectiveHeroBackdropPath, '/own.jpg');
+      expect(resolve(special.copyWith(clearBackdropPath: true), unrelated).effectiveHeroBackdrop, isNull);
+      expect(resolve(first, [main]).effectiveHeroBackdrop, isNull);
+    });
+
     test('季零特别篇只用同一母剧第一季横图', () {
       final special = sequel.copyWith(matchedSeason: 0, clearBackdropPath: true);
       expect(bundle(special, sibling: first, episodes: const []).effectiveHeroBackdropOwnerId, first.id);

@@ -3,6 +3,7 @@
 /// 严禁跨包导入本包内部路径；所有调用方统一导入本文件。
 library;
 
+export 'src/network/bangumi_image_probe.dart' show probeBangumiImage;
 export 'src/network/custom_proxy.dart' show configureCustomProxy;
 export 'src/network/domain_cooldown_registry.dart';
 export 'src/network/konata_http_client.dart';

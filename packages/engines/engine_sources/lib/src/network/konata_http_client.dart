@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 
+import 'bangumi_image_probe.dart';
 import 'custom_proxy.dart';
 import 'domain_cooldown_registry.dart';
 import 'metadata_tunnel.dart';
@@ -653,12 +654,19 @@ class KonataHttpClient implements KonataHttpClientPort {
   );
 
   /// 探测 Bangumi 图片服务器（官方优先，受阻自动回退备用图片镜像）。
-  Future<ConnectivityReport> testBangumiImageConnectivity() => _probeSimplePair(
-    primaryBase: KonataNetworkConfig.defaultBangumiImageBase,
-    backupBase: _config.normalizedBangumiBackupImageBase,
-    probePath: '/pic/cover/c/7f/ce/1_3581p.jpg',
-    headers: const <String, String>{'Accept': 'image/*,*/*'},
-  );
+  Future<ConnectivityReport> testBangumiImageConnectivity() async {
+    final scope = _scope;
+    final report = await probeBangumiImage(
+      this,
+      isCurrent: () => scope == _scope,
+      primaryTimeout: primaryTimeout,
+      backupTimeout: backupTimeout,
+    );
+    if (scope == _scope && report.reachable && !report.usedBackup) {
+      _cooldown.clearHost(Uri.parse(KonataNetworkConfig.defaultBangumiImageBase).host);
+    }
+    return report;
+  }
 
   /// 探测 Fanart 透明徽标接口（自定义 `api-key` 时走官方优先加备用回退，否则探测无状态中继）。
   Future<ConnectivityReport> testFanartApiConnectivity() async {

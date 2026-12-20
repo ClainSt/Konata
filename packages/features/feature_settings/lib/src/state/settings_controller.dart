@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:engine_scraping/engine_scraping.dart';
+import 'package:engine_sources/engine_sources.dart' show probeBangumiImage;
 import 'package:flutter/foundation.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_design_system/konata_design_system.dart';
@@ -687,14 +688,15 @@ final class SettingsController extends ChangeNotifier {
   }
 
   Future<ConnectivityReport> _probeWithGenericPort(String targetId) async {
+    if (targetId == NetworkProbeTargets.bangumiImage) {
+      final revision = _networkRevision;
+      return probeBangumiImage(_httpClient, isCurrent: () => !_disposed && revision == _networkRevision);
+    }
     final primaryUri = switch (targetId) {
       NetworkProbeTargets.tmdbImage => Uri.parse(
         '${KonataNetworkConfig.defaultImageBase}/w92/wwemzKWzjKYJFfCeiB57q3r4Bcm.png',
       ),
-      NetworkProbeTargets.bangumiApi => Uri.parse('${KonataNetworkConfig.defaultBangumiApiBase}/v0/subjects/1'),
-      NetworkProbeTargets.bangumiImage => Uri.parse(
-        '${KonataNetworkConfig.defaultBangumiImageBase}/pic/cover/c/7f/ce/1_3581p.jpg',
-      ),
+      NetworkProbeTargets.bangumiApi => Uri.parse('${KonataNetworkConfig.defaultBangumiApiBase}/subjects/1'),
       NetworkProbeTargets.fanartApi => Uri.parse('${KonataNetworkConfig.defaultFanartApiBase}/movies/129'),
       NetworkProbeTargets.fanartImage => Uri.parse(
         '${KonataNetworkConfig.defaultFanartImageBase}/fanart/movies/129/hdmovielogo/spirited-away-5215d8259099b.png',

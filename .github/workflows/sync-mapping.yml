@@ -1,6 +1,13 @@
 name: Sync Bangumi-TMDB Mapping
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/sync-mapping.yml
+      - tool/import_bangumi_tmdb_map.py
+      - tool/test_import_bangumi_tmdb_map.py
+      - apps/konata/assets/data/bangumi_tmdb_map.bin
   schedule:
     # 每日北京时间 07:00（UTC 23:00）紧跟上游 open-ani/bangumi-tmdb 定时发布后增量同步
     - cron: '0 23 * * *'
@@ -27,6 +34,9 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: 验证许可文件与内置映射基线
+        run: python -B tool/test_import_bangumi_tmdb_map.py
+
       - name: 拉取上游并编译紧凑二进制映射表（v1 向后兼容 + v2 含 TVDB ID 四源融合）
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -42,8 +52,8 @@ jobs:
             --out-manifest "$OUT_DIR/manifest.json" \
             --out-bin-v2 "$OUT_DIR/bangumi_tmdb_map_v2.bin" \
             --out-manifest-v2 "$OUT_DIR/manifest_v2.json"
-          cp assets/licenses/open-ani-bangumi-tmdb-cc-by-4.0.txt "$OUT_DIR/LICENSE-OPEN-ANI.txt"
-          cp assets/licenses/wikidata-cc0.txt "$OUT_DIR/LICENSE-WIKIDATA.txt"
+          cp apps/konata/assets/licenses/open-ani-bangumi-tmdb-cc-by-4.0.txt "$OUT_DIR/LICENSE-OPEN-ANI.txt"
+          cp apps/konata/assets/licenses/wikidata-cc0.txt "$OUT_DIR/LICENSE-WIKIDATA.txt"
 
       - name: 校验变更并推送至独立 data/mapping 分支
         run: |
@@ -53,7 +63,7 @@ jobs:
           OLD_SHA=""
           OLD_SHA_V2=""
           if git ls-remote --exit-code --heads origin data/mapping >/dev/null 2>&1; then
-            git fetch origin data/mapping --depth=1
+            git fetch --depth=1 origin +refs/heads/data/mapping:refs/remotes/origin/data/mapping
             OLD_SHA=$(git show origin/data/mapping:manifest.json 2>/dev/null | python -c "import sys,json; print(json.load(sys.stdin).get('binSha256',''))" || true)
             OLD_SHA_V2=$(git show origin/data/mapping:manifest_v2.json 2>/dev/null | python -c "import sys,json; print(json.load(sys.stdin).get('binSha256',''))" || true)
           fi
@@ -62,8 +72,11 @@ jobs:
             exit 0
           fi
 
-          git checkout --orphan publish-mapping
-          git rm -rf . >/dev/null 2>&1 || true
+          if git show-ref --verify --quiet refs/remotes/origin/data/mapping; then
+            git switch --detach origin/data/mapping
+          else
+            git switch --orphan publish-mapping
+          fi
           cp "$OUT_DIR/bangumi_tmdb_map.bin" ./bangumi_tmdb_map.bin
           cp "$OUT_DIR/manifest.json" ./manifest.json
           cp "$OUT_DIR/bangumi_tmdb_map_v2.bin" ./bangumi_tmdb_map_v2.bin
@@ -76,4 +89,4 @@ jobs:
           SNAP_DATE=$(python -c "import json; print(json.load(open('manifest_v2.json'))['snapshotDate'])")
           SNAP_CNT=$(python -c "import json; print(json.load(open('manifest_v2.json'))['uniqueBangumiCount'])")
           git commit -m "data(mapping): sync $SNAP_DATE ($SNAP_CNT subjects, v1+v2)"
-          git push --force origin HEAD:refs/heads/data/mapping
+          git push origin HEAD:refs/heads/data/mapping

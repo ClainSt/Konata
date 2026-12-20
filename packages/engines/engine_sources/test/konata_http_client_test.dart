@@ -8,6 +8,91 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:test/test.dart';
 
 void main() {
+  group('Bangumi 图片连通测试', () {
+    const grid = '/r/100/pic/cover/l/c4/ca/1_d2tF2.jpg';
+    const official = 'https://lain.bgm.tv';
+    const backup = 'https://mirror.example/prefix';
+    http.Response cover() => http.Response.bytes([255, 216, 255, 217], 200, headers: {'content-type': 'image/jpeg'});
+
+    KonataHttpClient createClient(Future<http.Response> Function(http.Request) handler) {
+      final client = KonataHttpClient(
+        config: const KonataNetworkConfig(bangumiBackupImageBase: '$backup/'),
+        httpClient: MockClient(handler),
+      );
+      addTearDown(client.close);
+      return client;
+    }
+
+    test('使用条目一的缩略图，官方成功无需请求备用', () async {
+      final calls = <String>[];
+      final client = createClient((request) async {
+        calls.add(request.url.toString());
+        return request.url.path == grid ? cover() : http.Response('', 404);
+      });
+      final report = await client.testBangumiImageConnectivity();
+      expect(report.reachable, isTrue);
+      expect(report.usedBackup, isFalse);
+      expect(calls, ['$official$grid']);
+    });
+
+    test('封面更换时从条目接口刷新路径并重新测试官方站', () async {
+      const changed = '/r/100/pic/cover/l/c4/ca/1_new.jpg';
+      final calls = <String>[];
+      final client = createClient((request) async {
+        calls.add(request.url.toString());
+        if (request.url.path == '/v0/subjects/1') {
+          return http.Response('{"images":{"grid":"$official$changed"}}', 200);
+        }
+        return request.url.path == changed ? cover() : http.Response('', 404);
+      });
+      final report = await client.testBangumiImageConnectivity();
+      expect(report.reachable, isTrue);
+      expect(calls, ['$official$grid', 'https://api.bgm.tv/v0/subjects/1', '$official$changed']);
+    });
+
+    test('官方缺图时忽略接口中的第三方地址，仍实测配置的备用站', () async {
+      final calls = <String>[];
+      final client = createClient((request) async {
+        calls.add(request.url.toString());
+        if (request.url.path == '/v0/subjects/1') {
+          return http.Response('{"images":{"grid":"https://other.invalid/not-a-cover"}}', 200);
+        }
+        return request.url.toString() == '$backup$grid' ? cover() : http.Response('', 404);
+      });
+      final report = await client.testBangumiImageConnectivity();
+      expect(report.reachable, isTrue);
+      expect(report.usedBackup, isTrue);
+      expect(calls, ['$official$grid', 'https://api.bgm.tv/v0/subjects/1', '$backup$grid']);
+      expect(report.displayText, contains('备用'));
+    });
+
+    test('测试期间切换网络设置后不再访问旧的备用站', () async {
+      final calls = <String>[];
+      late final KonataHttpClient client;
+      client = createClient((request) async {
+        calls.add(request.url.toString());
+        client.updateConfig(const KonataNetworkConfig());
+        return http.Response('', 404);
+      });
+      final report = await client.testBangumiImageConnectivity();
+      expect(report.reachable, isFalse);
+      expect(report.displayText, contains('取消'));
+      expect(calls, ['$official$grid']);
+    });
+
+    test('拦截页面和备用站缺图均不能报成功', () async {
+      final client = createClient(
+        (request) async => request.url.host == 'lain.bgm.tv'
+            ? http.Response('<html>blocked</html>', 200, headers: {'content-type': 'text/html'})
+            : http.Response('', 404),
+      );
+      final report = await client.testBangumiImageConnectivity();
+      expect(report.reachable, isFalse);
+      expect(report.usedBackup, isTrue);
+      expect(report.displayText, contains('404'));
+    });
+  });
+
   for (final method in ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) {
     for (final headersReceived in [false, true]) {
       test('$method 超时主动释放连接，已收到响应头=$headersReceived', () async {

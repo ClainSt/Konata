@@ -1,15 +1,15 @@
 """离线编译 Bangumi ↔ TMDB 映射快照（支持 Wikidata CSV 与 open-ani/bangumi-tmdb 紧凑二进制表）。
 
-本脚本支持两种模式：
-1. 传统 Wikidata CSV 模式（生成 Dart 静态查表 `lib/domain/scraping/bangumi_tmdb_map.dart`）：
+本脚本支持三种模式：
+1. 传统 Wikidata CSV 模式（生成独立 Dart 静态查表）：
    python tool/import_bangumi_tmdb_map.py path/to/bangumi_tmdb.csv
 
 2. 全量紧凑二进制模式（合并 open-ani/bangumi-tmdb + 内置 Wikidata CC0，产出 `bangumi_tmdb_map.bin` 与 `manifest.json`）：
    python tool/import_bangumi_tmdb_map.py --build-binary \
      --open-ani path/to/subjects.json \
      --open-ani-manifest path/to/manifest.json \
-     --out-bin assets/data/bangumi_tmdb_map.bin \
-     --out-manifest assets/data/bangumi_tmdb_manifest.json
+     --out-bin dist/bangumi_tmdb_map.bin \
+     --out-manifest dist/manifest.json
 
 3. 在线拉取最新 open-ani/bangumi-tmdb Release 并编译（供 GitHub Actions `sync-mapping` 使用）：
    python tool/import_bangumi_tmdb_map.py --build-binary --fetch-open-ani \
@@ -20,11 +20,14 @@ import argparse
 import csv
 import datetime
 import hashlib
+import http.client
 import json
 import os
 import re
 import struct
 import sys
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -66,7 +69,7 @@ BANGUMI_DATA_URLS = (
 
 TEMPLATE = '''// 由 tool/import_bangumi_tmdb_map.py 自动生成，请勿手动修改映射表。
 // 数据来源：Wikidata（P5732 Bangumi 条目 ID ↔ P4983 TMDB 剧集 ID / P4947 TMDB 电影 ID）。
-// 许可协议：CC0-1.0（详见 assets/licenses/wikidata-cc0.txt）。
+// 许可协议：CC0-1.0（详见 apps/konata/assets/licenses/wikidata-cc0.txt）。
 // 快照 SHA-256：__SHA__
 // 共 __COUNT__ 个 Bangumi 条目；仅作为跨源打分加权与锚定依据，不直接决定绑定结果。
 import '../models/work.dart';
@@ -122,9 +125,28 @@ def generate_wikidata_dart(source: Path, destination: Path) -> int:
     return len(entries)
 
 
-def load_wikidata_entries(dart_path: Path) -> dict[int, list[tuple[str, int]]]:
-    if not dart_path.is_file():
-        return {}
+def load_bundled_wikidata() -> dict[int, list[tuple[str, int]]]:
+    # 仅提取来源位标记的锚点，不继承其他来源的旧映射、季号和电视库编号。
+    data = DEFAULT_OUT_BIN.read_bytes()
+    header = struct.Struct('<4sHHIIII')
+    magic, version, size, count, _, _, _ = header.unpack_from(data)
+    record = {1: '<IIhH', 2: '<IIhHI'}.get(version)
+    if (magic != BINARY_MAGIC or not record or struct.calcsize(record) != size
+            or len(data) != header.size + size * count):
+        raise ValueError('内置映射表格式异常，停止编译')
+    result: dict[int, list[tuple[str, int]]] = {}
+    for bgm_id, packed, _, flags, *_ in struct.iter_unpack(record, data[header.size:]):
+        if flags & FLAG_WIKIDATA:
+            kind = 'movie' if packed & MOVIE_BIT else 'tv'
+            result.setdefault(bgm_id, []).append((kind, packed & MAX_TMDB_ID))
+    if not result:
+        raise ValueError('内置映射表缺少 Wikidata 基线，停止编译')
+    return result
+
+
+def load_wikidata_entries(dart_path: Path | None) -> dict[int, list[tuple[str, int]]]:
+    if dart_path is None:
+        return load_bundled_wikidata()
     text = dart_path.read_text(encoding='utf-8')
     result: dict[int, list[tuple[str, int]]] = {}
     for match in re.finditer(r"^\s+(\d+):\s+'([^']+)',", text, re.MULTILINE):
@@ -141,6 +163,19 @@ def load_wikidata_entries(dart_path: Path) -> dict[int, list[tuple[str, int]]]:
     return result
 
 
+def download(url: str) -> bytes:
+    """对临时断连和服务端错误有限重试，交给调用方校验文件内容。"""
+    request = urllib.request.Request(url, headers={'User-Agent': 'Konata-Mapping-Builder/1.0'})
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return response.read()
+        except (OSError, http.client.IncompleteRead) as error:
+            if attempt == 2 or (isinstance(error, urllib.error.HTTPError) and error.code < 500):
+                raise
+            time.sleep(2 ** attempt)
+
+
 def fetch_latest_open_ani() -> tuple[bytes, dict]:
     headers = {
         'User-Agent': 'Konata-Mapping-Builder/1.0',
@@ -149,11 +184,6 @@ def fetch_latest_open_ani() -> tuple[bytes, dict]:
     token = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
     if token:
         headers['Authorization'] = f'Bearer {token.strip()}'
-
-    def download(url: str) -> bytes:
-        r = urllib.request.Request(url, headers={'User-Agent': 'Konata-Mapping-Builder/1.0'})
-        with urllib.request.urlopen(r, timeout=60) as f:
-            return f.read()
 
     manifest_url = 'https://github.com/open-ani/bangumi-tmdb/releases/latest/download/manifest.json'
     subjects_url = 'https://github.com/open-ani/bangumi-tmdb/releases/latest/download/subjects.json'
@@ -187,12 +217,7 @@ def fetch_bangumi_data_json() -> dict:
     last_err: Exception | None = None
     for url in BANGUMI_DATA_URLS:
         try:
-            req = urllib.request.Request(
-                url,
-                headers={'User-Agent': 'Konata-Mapping-Builder/1.0'},
-            )
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                return json.loads(resp.read().decode('utf-8'))
+            return json.loads(download(url).decode('utf-8'))
         except Exception as err:
             last_err = err
     raise RuntimeError(f'无法拉取 bangumi-data 快照: {last_err}')
@@ -315,12 +340,7 @@ def parse_bangumi_data_bridge(
 
 def fetch_anime_lists_raw() -> list:
     """拉取 Fribb/anime-lists（MIT）原始 JSON 列表。"""
-    req = urllib.request.Request(
-        ANIME_LISTS_URL,
-        headers={'User-Agent': 'Konata-Mapping-Builder/1.0'},
-    )
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        raw = json.loads(resp.read().decode('utf-8'))
+    raw = json.loads(download(ANIME_LISTS_URL).decode('utf-8'))
     return raw if isinstance(raw, list) else []
 
 
@@ -421,7 +441,7 @@ def build_compact_binary(
     *,
     subjects_bytes: bytes,
     upstream_manifest: dict | None,
-    wikidata_dart: Path,
+    wikidata_dart: Path | None,
     out_bin: Path,
     out_manifest: Path,
     out_bin_v2: Path | None = None,
@@ -628,7 +648,7 @@ def main() -> int:
     parser.add_argument('--fetch-bangumi-data', action='store_true', help='在线拉取 bangumi-data（MIT）补充新老番映射与跨站 TVDB 桥接')
     parser.add_argument('--anime-lists', type=Path, help='本地 anime-list-full.json 路径')
     parser.add_argument('--bangumi-data', type=Path, help='本地 bangumi-data data.json 路径')
-    parser.add_argument('--wikidata-dart', type=Path, default=WIKIDATA_DART, help='内置 Wikidata Dart 映射路径')
+    parser.add_argument('--wikidata-dart', type=Path, help='指定 Wikidata 静态查表，默认从随包二进制提取')
     parser.add_argument('--out-bin', type=Path, default=DEFAULT_OUT_BIN, help='输出 v1 二进制表路径')
     parser.add_argument('--out-manifest', type=Path, default=DEFAULT_OUT_MANIFEST, help='输出 v1 manifest.json 路径')
     parser.add_argument('--out-bin-v2', type=Path, help='可选同步输出含 tvdb_id 的 v2 二进制表路径')

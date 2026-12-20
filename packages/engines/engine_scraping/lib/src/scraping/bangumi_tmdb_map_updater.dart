@@ -220,7 +220,14 @@ class BangumiTmdbMapUpdater {
     final downloadClient = _createScopedHttpClient(cfg, TmdbNetworkConfig.mappingDownloadTimeout);
 
     String? lastFailure;
-    final orderedMirrors = _prioritizeLastMirror(_mirrorBases, current.lastMirrorBase);
+    final orderedMirrors = _prioritizeLastMirror(_mirrorBases, current.lastMirrorBase).toList();
+    // 镜像缓存可以对过期清单返回 304。手动检查先询问源站，失败后仍按上次成功顺序回退。
+    if (force) {
+      final origin = orderedMirrors.indexWhere(
+        (base) => Uri.tryParse(base.trim())?.host == 'raw.githubusercontent.com',
+      );
+      if (origin > 0) orderedMirrors.insert(0, orderedMirrors.removeAt(origin));
+    }
     try {
       for (final rawBase in orderedMirrors) {
         final base = rawBase.trim().replaceAll(RegExp(r'/+$'), '');

@@ -204,6 +204,54 @@ void main() {
       return (_) async => bytes;
     }
 
+    test('手动检查绕过旧镜像的未修改响应，源站不可用时仍回退上次成功的镜像', () async {
+      final old = buildBin(
+        dateInt: 20261208,
+        recs: const [BangumiTmdbRecord(bangumiId: 10, type: TmdbMediaType.tv, tmdbId: 1000)],
+      );
+      final fresh = buildBin(
+        dateInt: 20261220,
+        recs: const [BangumiTmdbRecord(bangumiId: 20, type: TmdbMediaType.tv, tmdbId: 2000)],
+      );
+      const origin = 'raw.githubusercontent.com';
+      const mirror = 'https://gcore.jsdelivr.net/gh/ClainSt/Konata@data/mapping';
+      final visits = <String>[];
+      var offline = true;
+      final updater = BangumiTmdbMapUpdater(
+        storageRoot: storageRoot,
+        bundledAssetLoader: fakeAssetLoader(old),
+        readState: () async => const MappingUpdatePrefsState(lastMirrorBase: '$mirror#v2', etag: '"old"'),
+        httpClient: MockClient((request) async {
+          visits.add(request.url.host);
+          if (request.url.host != origin) {
+            expect(request.headers['If-None-Match'], '"old"');
+            return http.Response('', 304);
+          }
+          expect(request.headers['If-None-Match'], isNull);
+          if (offline) return http.Response('', 503);
+          if (request.url.path.endsWith('.bin')) return http.Response.bytes(fresh, 200);
+          return http.Response(
+            jsonEncode({
+              'schemaVersion': 2,
+              'snapshotDate': '2026-12-20',
+              'binBytes': fresh.length,
+              'binSha256': sha256.convert(fresh).toString(),
+            }),
+            200,
+          );
+        }),
+      );
+      final fallback = await updater.checkAndUpdateIfDue(force: true);
+      expect(fallback.state, BangumiTmdbUpdateState.upToDate);
+      expect(visits, [origin, 'gcore.jsdelivr.net']);
+      visits.clear();
+      offline = false;
+      final result = await updater.checkAndUpdateIfDue(force: true);
+      expect(result.state, BangumiTmdbUpdateState.updated);
+      expect(result.snapshot.snapshotDate, '2026-12-20');
+      expect(visits, [origin, origin]);
+    });
+
     test('多镜像回退成功下载、校验 SHA-256 原子落盘，并在 24 小时内静默跳过重复检查', () async {
       final bundledBytes = buildBin(
         dateInt: 20261110,

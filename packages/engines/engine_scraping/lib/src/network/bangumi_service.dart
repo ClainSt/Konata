@@ -14,6 +14,33 @@ final class _BangumiMemoEntry {
   DateTime? expiresAt;
 }
 
+// 搜索摘要和关联列表的复用间隔不同。按键数和条目总数双重限额，避免长列表挤占整轮内存。
+final class _ScanLists {
+  _ScanLists(this.maxKeys, this.maxRows);
+
+  final int maxKeys;
+  final int maxRows;
+  final pending = <String, _BangumiMemoEntry>{};
+  final _values = <String, List<Object?>>{};
+  int _rows = 0;
+
+  List<Object?>? read(String key) {
+    final value = _values.remove(key);
+    if (value != null) _values[key] = value;
+    return value;
+  }
+
+  void store(String key, List<Object?> value) {
+    if (value.length > maxRows) return;
+    _rows -= _values.remove(key)?.length ?? 0;
+    while (_values.length >= maxKeys || _rows + value.length > maxRows) {
+      _rows -= _values.remove(_values.keys.first)!.length;
+    }
+    _values[key] = value;
+    _rows += value.length;
+  }
+}
+
 /// Bangumi 官方在线 API 服务（官方地址优先 + 社区镜像自动回退；严格只拉取条目/单集/关联元数据，不请求角色与声优接口）。
 class BangumiService {
   /// 创建 Bangumi 在线服务实例。
@@ -43,6 +70,16 @@ class BangumiService {
       : null;
 
   final KonataHttpClientPort _http;
+
+  final _scanSearches = Expando<_ScanLists>();
+  final _scanRelations = Expando<_ScanLists>();
+
+  _ScanLists? _listsFor(ScrapeMeter? scan, String key) {
+    if (scan == null) return null;
+    if (key.startsWith('search:')) return _scanSearches[scan] ??= _ScanLists(512, 2400);
+    if (key.startsWith('related:')) return _scanRelations[scan] ??= _ScanLists(1536, 16384);
+    return null;
+  }
 
   final _sharedMemo = <String, _BangumiMemoEntry>{};
   final _scopedMemos = Expando<Map<String, _BangumiMemoEntry>>();
@@ -512,7 +549,13 @@ class BangumiService {
 
   Future<Object?> _memoized(String key, RequestPriority priority, Future<Object?> Function() load) {
     final scan = ScrapeMeter.current;
-    final memo = _memo;
+    final lists = _listsFor(scan, key);
+    final completed = lists?.read(key);
+    if (completed != null) {
+      scan?.cache(true);
+      return Future.value(completed);
+    }
+    final memo = lists?.pending ?? _memo;
     final shared = identical(memo, _sharedMemo);
     if (!shared && scan == null) _sharedMemo.remove(key);
     final cached = memo.remove(key);
@@ -529,7 +572,11 @@ class BangumiService {
     Future<Object?> fetch() async {
       try {
         final result = await Future.sync(load);
-        if (shared) {
+        // 在途请求仍合并。完成后只保留解析结果，避免跨阶段持有异步任务的上下文。
+        if (lists != null && result is List<Object?> && identical(memo[key], entry)) {
+          lists.store(key, result);
+          memo.remove(key);
+        } else if (shared) {
           final empty = result == null || (result is List<Object?> && result.isEmpty);
           entry.expiresAt = _now().add(empty ? _emptyLifetime : _positiveLifetime);
         }

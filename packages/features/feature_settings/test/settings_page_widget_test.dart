@@ -774,7 +774,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Schema v3'), findsNothing);
     expect(find.text('供开发者排查问题'), findsOneWidget);
-    expect(find.text('版本 1.0.1'), findsOneWidget);
+    expect(find.text('版本 1.0.2'), findsOneWidget);
     final aboutLines = find.descendant(of: find.byType(SettingsAboutPanel), matching: lines);
     expect(aboutLines, findsNWidgets(4));
     for (final line in tester.widgetList<KonataSettingsDivider>(aboutLines)) {

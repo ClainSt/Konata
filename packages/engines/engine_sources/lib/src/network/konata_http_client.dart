@@ -49,6 +49,7 @@ class KonataHttpClient implements KonataHttpClientPort {
   final http.Client? _injectedClient;
   final DomainCooldownRegistry _cooldown;
   final DateTime Function() _now;
+  DateTime? _nextBangumiProbe;
   final SystemProxyResolver? _systemProxyResolver;
   final DiagnosticLogPort? _diagnosticLog;
 
@@ -132,6 +133,7 @@ class KonataHttpClient implements KonataHttpClientPort {
     _metadataOrigins = _configuredOrigins(next);
     _customProxy = next.customProxyEndpoint;
     _cooldown.clearAll();
+    _nextBangumiProbe = null;
     _androidProxyCache.clear();
     _dohResolvedCache.clear();
     _resetConnections();
@@ -250,6 +252,12 @@ class KonataHttpClient implements KonataHttpClientPort {
     Future<KonataHttpResponse> execute() async {
       final response = await _executeWithFallback(
         scope: scope,
+        allowBangumiProbe:
+            priority == RequestPriority.background &&
+            bucketKey == 'bangumi' &&
+            timeoutOverride != null &&
+            primaryUri.origin == Uri.parse(KonataNetworkConfig.defaultBangumiApiBase).origin &&
+            (verb == 'GET' || (verb == 'POST' && primaryUri.path == '/v0/search/subjects')),
         method: verb,
         primaryUri: primaryUri,
         backupUri: backupUri,
@@ -321,6 +329,7 @@ class KonataHttpClient implements KonataHttpClientPort {
   }
 
   Future<http.Response> _executeWithFallback({
+    required bool allowBangumiProbe,
     required int scope,
     required String method,
     required Uri primaryUri,
@@ -359,6 +368,28 @@ class KonataHttpClient implements KonataHttpClientPort {
         );
       } catch (e) {
         _requireCurrent(scope);
+        // 批量刮削遇到备用超时，用当前只读请求探活官方。先占用时间窗口，避免并发超时同时探活。
+        if (allowBangumiProbe && e is TimeoutException) {
+          final now = _now();
+          if ((_nextBangumiProbe?.isAfter(now) ?? false) || !_cooldown.isCoolingDown(primaryUri.host, now)) {
+            rethrow;
+          }
+          _nextBangumiProbe = now.add(const Duration(seconds: 30));
+          final probe = await _sendSingle(
+            scope: scope,
+            method: method,
+            uri: primaryUri,
+            headers: headers,
+            body: body,
+            timeout: effectivePrimaryTimeout,
+          );
+          _requireCurrent(scope);
+          if (probe.statusCode >= 200 && probe.statusCode < 300) {
+            _cooldown.clearHost(primaryUri.host);
+            return probe;
+          }
+          rethrow;
+        }
         // 备用链路偶发单次握手或套接字波动不立即解除主域名冷却，连续多次异常再重新探活主域名。
         if (_isFallbackTriggerError(e)) {
           _cooldown.recordBackupServerError(primaryUri.host);

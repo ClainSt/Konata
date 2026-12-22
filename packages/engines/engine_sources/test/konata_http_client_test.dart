@@ -8,6 +8,83 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('批量刮削备用超时时及时探活已恢复的官方线路，后续请求不再空等', () async {
+    final hosts = <String>[];
+    final client = KonataHttpClient(
+      config: const KonataNetworkConfig(),
+      httpClient: MockClient((request) async {
+        hosts.add(request.url.host);
+        if (request.url.host == 'backup.example') throw TimeoutException('备用超时');
+        return http.Response('{}', 200);
+      }),
+    );
+    addTearDown(client.close);
+    client.cooldownRegistry.markBlocked('api.bgm.tv');
+    for (var i = 0; i < 3; i++) {
+      await client.getWithFallback(
+        Uri.parse('https://api.bgm.tv/v0/subjects/$i/subjects'),
+        backupUri: Uri.parse('https://backup.example/v0/subjects/$i/subjects'),
+        bucketKey: 'bangumi',
+        timeoutOverride: const Duration(seconds: 6),
+      );
+    }
+    expect(hosts, ['backup.example', 'api.bgm.tv', 'api.bgm.tv', 'api.bgm.tv']);
+  });
+
+  test('主备均超时时并发请求只探活一次，等待窗口结束后可恢复', () async {
+    var now = DateTime.utc(2026);
+    var probes = 0;
+    final client = KonataHttpClient(
+      config: const KonataNetworkConfig(),
+      nowProvider: () => now,
+      httpClient: MockClient((request) async {
+        if (request.url.host == 'api.bgm.tv' && ++probes > 1) return http.Response('{}', 200);
+        throw TimeoutException('线路超时');
+      }),
+    );
+    addTearDown(client.close);
+    client.cooldownRegistry.markBlocked('api.bgm.tv', now);
+    Future<KonataHttpResponse> query(int i) => client.getWithFallback(
+      Uri.parse('https://api.bgm.tv/v0/subjects/$i'),
+      backupUri: Uri.parse('https://backup.example/v0/subjects/$i'),
+      bucketKey: 'bangumi',
+      timeoutOverride: const Duration(seconds: 6),
+    );
+    await Future.wait([for (var i = 0; i < 8; i++) expectLater(query(i), throwsA(isA<TimeoutException>()))]);
+    expect(probes, 1);
+    now = now.add(const Duration(seconds: 31));
+    expect((await query(9)).statusCode, 200);
+    expect(probes, 2);
+  });
+
+  test('仅允许后台只读搜索探活，保持中文搜索正文且不重放写入', () async {
+    const body = '{"keyword":"星空"}';
+    final seen = <String>[];
+    final client = KonataHttpClient(
+      config: const KonataNetworkConfig(),
+      httpClient: MockClient((request) async {
+        seen.add(request.url.host);
+        if (request.url.host == 'backup.example') throw TimeoutException('备用超时');
+        expect(request.body, body);
+        return http.Response('{}', 200);
+      }),
+    );
+    addTearDown(client.close);
+    client.cooldownRegistry.markBlocked('api.bgm.tv');
+    Future<KonataHttpResponse> send(String path, RequestPriority priority) => client.postWithFallback(
+      Uri.parse('https://api.bgm.tv/v0/$path'),
+      backupUri: Uri.parse('https://backup.example/v0/$path'),
+      body: body,
+      priority: priority,
+      bucketKey: 'bangumi',
+      timeoutOverride: const Duration(seconds: 6),
+    );
+    await expectLater(send('collections', RequestPriority.background), throwsA(isA<TimeoutException>()));
+    await expectLater(send('search/subjects', RequestPriority.interactive), throwsA(isA<TimeoutException>()));
+    expect((await send('search/subjects', RequestPriority.background)).statusCode, 200);
+    expect(seen, ['backup.example', 'backup.example', 'backup.example', 'api.bgm.tv']);
+  });
+
   group('Bangumi 图片连通测试', () {
     const grid = '/r/100/pic/cover/l/c4/ca/1_d2tF2.jpg';
     const official = 'https://lain.bgm.tv';

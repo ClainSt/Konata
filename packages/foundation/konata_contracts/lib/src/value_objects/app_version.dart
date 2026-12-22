@@ -2,5 +2,5 @@
 /// V3 分支和诊断/备份格式版本不代表发布版本。
 abstract final class KonataAppVersion {
   /// 只有正式决定升级版本时才修改。
-  static const release = '1.0.0';
+  static const release = '1.0.1';
 }

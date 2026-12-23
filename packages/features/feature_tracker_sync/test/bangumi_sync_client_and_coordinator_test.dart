@@ -757,73 +757,94 @@ void main() {
     });
   }
 
-  test('批量完播离线时一次入队，恢复后只补推一次，全部记录与重试次数可追踪', () async {
-    const count = 24;
-    const id = WorkId.trusted('work_1');
-    var online = false;
-    final calls = <String>[];
-    final c = await createSync(
-      MockClient((req) async {
-        calls.add(req.method);
-        if (!online) throw const SocketException('模拟离线');
-        if (req.method == 'PATCH') {
-          expect(
-            (jsonDecode(req.body) as Map)['episode_id'],
-            unorderedEquals([for (var i = 1; i <= count; i++) 1000 + i]),
-          );
-          return http.Response('', 204);
-        }
-        if (req.method == 'POST') return http.Response('', 204);
-        if (!req.url.path.endsWith('/episodes')) {
-          return _jsonResponse({'type': 3});
-        }
-        return _jsonResponse({
-          'total': count,
-          'data': [
-            for (var n = 1; n <= count; n++)
-              {
-                'type': 0,
-                'episode': {'id': 1000 + n, 'type': 0, 'ep': n, 'sort': n},
-              },
-          ],
-        });
-      }),
-    );
-    final sizes = <int>[];
-    final sub = db.userState.trackerSyncQueue.watchForTracker('bangumi').skip(1).listen((v) => sizes.add(v.length));
-    addTearDown(sub.cancel);
-    for (var i = 1; i <= count; i++) {
-      final ep = EpisodeId('ep_$i');
-      if (i > 2) {
-        db.library.episodes.upsert(EpisodeRecord(id: ep, workId: id, seasonNumber: 1, episodeNumber: i));
-      }
-      db.userState.playbackRecords.upsert(
-        PlaybackRecordEntity(
-          id: 'record$i',
-          workId: id,
-          episodeId: ep,
-          variantId: VariantId('v$i'),
-          playedAtMs: i,
-          isCompleted: true,
-        ),
+  for (final legacy in [false, true]) {
+    test(legacy ? '旧版七条媒体类型错误仅手动恢复，写入严格使用 JSON' : '批量完播离线时一次入队，恢复后只补推一次，全部记录与重试次数可追踪', () async {
+      final count = legacy ? 7 : 24;
+      const id = WorkId.trusted('work_1');
+      var online = false;
+      final calls = <String>[];
+      final c = await createSync(
+        MockClient((req) async {
+          calls.add(req.method);
+          if (!online) throw const SocketException('模拟离线');
+          if (req.bodyBytes.isNotEmpty) expect(req.headers['content-type'], 'application/json');
+          if (req.method == 'PATCH') {
+            expect(
+              (jsonDecode(req.body) as Map)['episode_id'],
+              unorderedEquals([for (var i = 1; i <= count; i++) 1000 + i]),
+            );
+            return http.Response('', 204);
+          }
+          if (req.method == 'POST') return http.Response('', 204);
+          if (!req.url.path.endsWith('/episodes')) {
+            return _jsonResponse({'type': 3});
+          }
+          return _jsonResponse({
+            'total': count,
+            'data': [
+              for (var n = 1; n <= count; n++)
+                {
+                  'type': 0,
+                  'episode': {'id': 1000 + n, 'type': 0, 'ep': n, 'sort': n},
+                },
+            ],
+          });
+        }),
       );
-      await Future<void>.value();
-      eventBus.publish(EpisodeCompletionChangedEvent(workId: id, episodeId: ep, completed: true, occurredAtMs: i));
-    }
-    await c.waitForIdle();
-    expect(calls, ['GET']);
-    expect(sizes, [24, 24]);
-    expect(c.pendingCount, 24);
-    expect(c.pendingBangumiItems.map((e) => e.retryCount), everyElement(1));
-    expect(c.pendingBangumiItems.map((e) => e.nextRetryAtMs).toSet(), hasLength(1));
-    online = true;
-    calls.clear();
-    expect(await c.flushDueQueue(includeBackoffScheduled: true), 24);
-    await c.waitForIdle();
-    expect(calls, ['GET', 'GET', 'PATCH', 'POST']);
-    expect(sizes, [24, 24, 0]);
-    expect(c.pendingCount, 0);
-  });
+      final sizes = <int>[];
+      final sub = db.userState.trackerSyncQueue.watchForTracker('bangumi').skip(1).listen((v) => sizes.add(v.length));
+      addTearDown(sub.cancel);
+      for (var i = 1; i <= count; i++) {
+        final ep = EpisodeId('ep_$i');
+        if (i > 2) {
+          db.library.episodes.upsert(EpisodeRecord(id: ep, workId: id, seasonNumber: 1, episodeNumber: i));
+        }
+        db.userState.playbackRecords.upsert(
+          PlaybackRecordEntity(
+            id: 'record$i',
+            workId: id,
+            episodeId: ep,
+            variantId: VariantId('v$i'),
+            playedAtMs: i,
+            isCompleted: true,
+          ),
+        );
+        await Future<void>.value();
+        eventBus.publish(EpisodeCompletionChangedEvent(workId: id, episodeId: ep, completed: true, occurredAtMs: i));
+      }
+      await c.waitForIdle();
+      expect(calls, ['GET']);
+      expect(sizes, [count, count]);
+      expect(c.pendingCount, count);
+      expect(c.pendingBangumiItems.map((e) => e.retryCount), everyElement(1));
+      expect(c.pendingBangumiItems.map((e) => e.nextRetryAtMs).toSet(), hasLength(1));
+      online = true;
+      calls.clear();
+      if (legacy) {
+        db.userState.trackerSyncQueue.applyFlushResults(
+          succeeded: [],
+          failed: {
+            for (final item in c.pendingBangumiItems)
+              item.queueKey: (
+                retryCount: 1,
+                nextRetryAtMs: TrackerSyncCoordinator.nonRetryableNextRetryAtMs,
+                lastError: 'Bangumi 接口失败（415）：request with body must set "content-type" header to "application/json"',
+              ),
+          },
+        );
+        await c.waitForIdle();
+        expect(await c.flushDueQueue(), 0);
+        expect(c.retryablePendingCount, 7);
+        expect(c.pausedPendingCount, 0);
+        expect(calls, isEmpty);
+      }
+      expect(await c.flushDueQueue(includeBackoffScheduled: true), count);
+      await c.waitForIdle();
+      expect(calls, ['GET', 'GET', 'PATCH', 'POST']);
+      expect(sizes, [count, count, if (legacy) count, 0]);
+      expect(c.pendingCount, 0);
+    });
+  }
 
   for (final mode in ['正常', '已看过', '新增分集', '本地撤销', '等待撤销', '推送后撤销', '远端缺号', '其他作品变更', '改名']) {
     test('离线补推完成后升为看过必须复核当前整部状态 · $mode', () async {

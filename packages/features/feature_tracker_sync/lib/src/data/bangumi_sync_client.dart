@@ -336,7 +336,8 @@ final class BangumiSyncClient {
       'Authorization': 'Bearer $trimmedToken',
       'User-Agent': _userAgent,
       'Accept': 'application/json',
-      if (encodedBody != null) 'Content-Type': 'application/json; charset=utf-8',
+      // 写接口严格匹配媒体类型，正文仍按 UTF-8 编码。
+      if (encodedBody != null) 'Content-Type': 'application/json',
     };
 
     try {

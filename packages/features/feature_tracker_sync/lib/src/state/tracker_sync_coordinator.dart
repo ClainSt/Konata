@@ -185,13 +185,17 @@ final class TrackerSyncCoordinator extends ChangeNotifier {
   /// 当前 Bangumi 队列总条目数。
   int get pendingCount => _pendingBangumiItems.length;
 
+  // 旧版写入请求的媒体类型被拒绝，允许手动补推，其他暂停原因仍需单独处理。
+  bool _canManuallyRetry(TrackerSyncQueueItem item) =>
+      item.nextRetryAtMs < nonRetryableNextRetryAtMs ||
+      (item.trackerId == BangumiTrackerProvider.trackerKey &&
+          ((item.lastError?.startsWith('Bangumi 接口失败（415）：') ?? false) || item.lastError == 'Bangumi 接口返回状态码 415'));
+
   /// 可继续重试的 Bangumi 队列条目数。
-  int get retryablePendingCount =>
-      _pendingBangumiItems.where((item) => item.nextRetryAtMs < nonRetryableNextRetryAtMs).length;
+  int get retryablePendingCount => _pendingBangumiItems.where(_canManuallyRetry).length;
 
   /// 因 401/403 或永久错误暂停的队列条目数。
-  int get pausedPendingCount =>
-      _pendingBangumiItems.where((item) => item.nextRetryAtMs >= nonRetryableNextRetryAtMs).length;
+  int get pausedPendingCount => pendingCount - retryablePendingCount;
 
   /// 已注册的追番同步提供者只读映射。
   Map<String, ProgressTrackerProvider> get providers => Map<String, ProgressTrackerProvider>.unmodifiable(_providers);

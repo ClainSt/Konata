@@ -1,5 +1,5 @@
 # 双端交付成功后，仅回收上次发布记录中可确认身份的安装包。
-param([string] $FanartRelayBase = '')
+param([string] $FanartRelayBase = '', [switch] $VerifyPublished)
 $ErrorActionPreference = 'Stop'
 
 function Assert-ReleasePath([string] $Path) {
@@ -20,6 +20,50 @@ function Get-ReleaseNames([string] $Version) {
         Windows = "Konata-v$Version-windows-x64-portable.zip"
         Android = "Konata-v$Version-android-arm64-v8a.apk"
     }
+}
+
+function Remove-VerifiedCopies($Record, [string] $Destination, [string] $Build) {
+    $names = Get-ReleaseNames $Record.version
+    $check = Join-Path $Destination "acceptance-v$($Record.version)"
+    $copies = @{
+        "$check/public-$($names.Windows)" = $Record.windowsSha256
+        "$check/public-$($names.Android)" = $Record.androidSha256
+        "$Build/app/outputs/apk/release/app-arm64-v8a-release.apk" = $Record.androidSha256
+        "$Build/app/outputs/flutter-apk/app-arm64-v8a-release.apk" = $Record.androidSha256
+    }
+    foreach ($path in $copies.Keys) {
+        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        Assert-ReleasePath $path
+        if ((Get-ReleaseHash $path) -eq $copies[$path]) {
+            Remove-Item -LiteralPath $path
+        }
+    }
+}
+
+function Test-PublishedRelease {
+    $root = Split-Path -Parent $PSScriptRoot
+    $record = Get-Content -LiteralPath "$root/release/latest-build.json" -Raw | ConvertFrom-Json
+    $names = Get-ReleaseNames $record.version
+    $destination = Join-Path (Split-Path -Parent $root) 'Konata-builds'
+    $client = [Net.Http.HttpClient]::new()
+    try {
+        foreach ($platform in 'Windows','Android') {
+            $name = $names[$platform]
+            $expected = $record."${platform}Sha256"
+            $local = if ($platform -eq 'Windows') { $record.windowsZip } else { $record.androidApk }
+            Assert-ReleasePath $local
+            if ((Split-Path $local -Leaf) -ne $name -or (Get-ReleaseHash $local) -ne $expected) {
+                throw "本地正式包校验失败 $name"
+            }
+            $url = "https://github.com/ClainSt/Konata/releases/download/v$($record.version)/$name"
+            $stream = $client.GetStreamAsync($url).GetAwaiter().GetResult()
+            try { $actual = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+            finally { $stream.Dispose() }
+            if ($actual -ne $expected) { throw "公开下载校验失败 $name" }
+            Write-Host "公开下载校验通过 $name $actual"
+        }
+    } finally { $client.Dispose() }
+    Remove-VerifiedCopies $record $destination "$root/apps/konata/build"
 }
 
 function Remove-PreviousPackages($Previous, [string] $Destination) {
@@ -203,6 +247,10 @@ function Invoke-DualRelease {
     [IO.File]::Move($temp, $receipt, $true)
     Write-Host "双端正式版已校验 $folder"
     Remove-PreviousPackages $previous $destination
+    if ($previous) { Remove-VerifiedCopies $previous $destination $build }
+    Remove-VerifiedCopies $record $destination $build
 }
 
-if ($MyInvocation.InvocationName -ne '.') { Invoke-DualRelease }
+if ($MyInvocation.InvocationName -ne '.') {
+    if ($VerifyPublished) { Test-PublishedRelease } else { Invoke-DualRelease }
+}

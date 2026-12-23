@@ -66,6 +66,14 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
 
+      - name: 检查 Windows Flutter 安装所需的解压工具
+        shell: bash
+        run: |
+          if ! command -v unzip >/dev/null; then
+            choco install unzip --yes --no-progress
+          fi
+          unzip -v
+
       - name: 配置 Flutter 环境
         uses: subosito/flutter-action@v2
         with:

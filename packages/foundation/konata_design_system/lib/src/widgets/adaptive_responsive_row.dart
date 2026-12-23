@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../tokens/konata_adaptive_tokens.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
+import 'konata_switch.dart';
+import 'setting_label.dart';
 
 /// 自适应智能换位行容器：基于可用宽度与文本缩放动态防止标题被压缩成细窄竖排单字列。
 ///
@@ -122,8 +124,21 @@ class AdaptiveSettingTile extends StatelessWidget {
     this.estimatedTrailingWidth = 140.0,
     this.minLeadingWidth = 140.0,
     this.expandControlWhenStacked = false,
-    this.padding = const EdgeInsets.symmetric(vertical: 8),
   });
+
+  /// 开关设置项统一预留触控宽度，窄屏按文字缩放换行。
+  factory AdaptiveSettingTile.toggle({
+    Key? switchKey,
+    required String title,
+    String? subtitle,
+    required bool value,
+    required ValueChanged<bool>? onChanged,
+  }) => AdaptiveSettingTile(
+    title: title,
+    subtitle: subtitle,
+    estimatedTrailingWidth: KonataAdaptiveTokens.touchTarget,
+    trailing: KonataSwitch(key: switchKey, value: value, onChanged: onChanged, semanticLabel: title),
+  );
 
   /// 主标题文案。
   final String title;
@@ -143,40 +158,25 @@ class AdaptiveSettingTile extends StatelessWidget {
   /// 换位纵向堆叠时控件是否撑满全宽。
   final bool expandControlWhenStacked;
 
-  /// 内边距。
-  final EdgeInsetsGeometry padding;
+  /// 行内容与分隔线之间的留白由设置项统一提供。
+  static const verticalInset = 8.0;
+  static const contentPadding = EdgeInsets.symmetric(vertical: verticalInset);
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final leading = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: KonataTheme.textStyle(
-            color: p.textPrimary,
-            fontSize: KonataAdaptiveTokens.isAndroid ? KonataAdaptiveTokens.settingsFontSize : 14,
-            weight: 500,
-          ),
-        ),
-        if (subtitle != null && subtitle!.isNotEmpty) ...[
-          const SizedBox(height: 3),
-          Text(
-            subtitle!,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: p.textMuted, fontSize: KonataTheme.fontSizeCaption),
-          ),
-        ],
-      ],
+    final leading = SettingLabel(
+      title: title,
+      subtitle: subtitle,
+      titleStyle: KonataTheme.textStyle(
+        color: p.textPrimary,
+        fontSize: KonataAdaptiveTokens.isAndroid ? KonataAdaptiveTokens.settingsFontSize : 14,
+        weight: 500,
+      ),
     );
 
     return Padding(
-      padding: padding,
+      padding: contentPadding,
       child: AdaptiveResponsiveRow(
         leading: leading,
         trailing: trailing,

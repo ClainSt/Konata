@@ -40,7 +40,6 @@ class WebDavSyncItems extends StatelessWidget {
       child: KonataListTile(
         title: '同步项目',
         subtitle: selected.isEmpty ? '未选择同步项目' : summary,
-        subtitleMaxLines: null,
         keyboardActivation: true,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         leading: const _ItemIcon(Icons.layers_outlined),
@@ -124,7 +123,6 @@ class WebDavSyncItems extends StatelessWidget {
       child: KonataListTile(
         title: item.displayName,
         subtitle: info.description,
-        subtitleMaxLines: null,
         leading: _ItemIcon(info.icon, selected: selected),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         estimatedTrailingWidth: KonataAdaptiveTokens.touchTarget,

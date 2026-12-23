@@ -330,23 +330,19 @@ class _VideoAndShadersSection extends StatelessWidget {
                   controller.env.preferencesStore.updateQualityConfig((c) => c.copyWith(preset: preset)),
             ),
             const SizedBox(height: 8),
-            AdaptiveSettingTile(
+            AdaptiveSettingTile.toggle(
               title: '硬件视频解码',
               subtitle: '自动启用硬件加速，异常源回退软解',
-              trailing: KonataSwitch(
-                value: quality.hardwareDecode,
-                onChanged: (v) =>
-                    controller.env.preferencesStore.updateQualityConfig((c) => c.copyWith(hardwareDecode: v)),
-              ),
+              value: quality.hardwareDecode,
+              onChanged: (v) =>
+                  controller.env.preferencesStore.updateQualityConfig((c) => c.copyWith(hardwareDecode: v)),
             ),
-            AdaptiveSettingTile(
+            AdaptiveSettingTile.toggle(
               title: '去色带滤镜 (Deband)',
               subtitle: '平滑低码率动漫暗场渐变色块',
-              trailing: KonataSwitch(
-                value: quality.debandEnabled,
-                onChanged: (v) =>
-                    controller.env.preferencesStore.updateQualityConfig((c) => c.copyWith(debandEnabled: v)),
-              ),
+              value: quality.debandEnabled,
+              onChanged: (v) =>
+                  controller.env.preferencesStore.updateQualityConfig((c) => c.copyWith(debandEnabled: v)),
             ),
             const SizedBox(height: 12),
             Text('画面比例', style: KonataTheme.bodyLabelStyle(p)),
@@ -382,10 +378,11 @@ class _VideoAndShadersSection extends StatelessWidget {
               onChanged: controller.setPlaybackSpeed,
             ),
             const SizedBox(height: 12),
-            AdaptiveSettingTile(
+            AdaptiveSettingTile.toggle(
               title: '纯音频模式',
               subtitle: '关闭视频画面解码与渲染，仅保留音轨输出',
-              trailing: KonataSwitch(value: state.audioOnlyMode, onChanged: (_) => controller.toggleAudioOnlyMode()),
+              value: state.audioOnlyMode,
+              onChanged: (_) => controller.toggleAudioOnlyMode(),
             ),
             const SizedBox(height: 10),
             Text(
@@ -399,12 +396,10 @@ class _VideoAndShadersSection extends StatelessWidget {
               for (final shader in state.availableShaders)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 4),
-                  child: AdaptiveSettingTile(
+                  child: AdaptiveSettingTile.toggle(
                     title: shader.name,
-                    trailing: KonataSwitch(
-                      value: activeShaderPaths.contains(shader.path),
-                      onChanged: (enabled) => controller.toggleShaderPath(shader.path, enabled),
-                    ),
+                    value: activeShaderPaths.contains(shader.path),
+                    onChanged: (enabled) => controller.toggleShaderPath(shader.path, enabled),
                   ),
                 ),
           ],

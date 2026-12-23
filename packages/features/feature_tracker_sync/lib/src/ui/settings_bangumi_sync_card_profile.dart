@@ -169,45 +169,6 @@ class _ProfileBanner extends StatelessWidget {
   }
 }
 
-class _SwitchRow extends StatelessWidget {
-  const _SwitchRow({
-    required this.title,
-    required this.subtitle,
-    required this.value,
-    required this.tokens,
-    required this.onChanged,
-  });
-
-  final String title;
-  final String subtitle;
-  final bool value;
-  final KonataPalette tokens;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: tokens.textPrimary),
-              ),
-              const SizedBox(height: 2),
-              Text(subtitle, style: TextStyle(fontSize: 12, color: tokens.textSecondary)),
-            ],
-          ),
-        ),
-        const SizedBox(width: 12),
-        KonataSwitch(value: value, onChanged: onChanged),
-      ],
-    );
-  }
-}
-
 /// 与协调器共享进度，离开设置页再返回也能看到正在执行的任务。
 class _SyncSummary extends StatefulWidget {
   const _SyncSummary({required this.progress, required this.report, required this.tokens});

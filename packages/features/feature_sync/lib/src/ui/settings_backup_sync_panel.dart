@@ -319,15 +319,13 @@ class _SettingsBackupSyncPanelState extends ConsumerState<SettingsBackupSyncPane
         children: <Widget>[
           _SectionTitleRow(icon: Icons.sync_outlined, title: 'WebDAV 同步', palette: palette),
           const SizedBox(height: 14),
-          _SettingsSwitchRow(
+          AdaptiveSettingTile.toggle(
             switchKey: const Key('webdav_enabled_switch'),
             title: '启用 WebDAV 同步',
-            subtitle: '',
             value: _webDavEnabled,
             onChanged: state.isBusy ? null : (value) => setState(() => _webDavEnabled = value),
-            palette: palette,
           ),
-          const KonataSettingsDivider(gap: 10),
+          const KonataSettingsDivider.afterTile(),
           LayoutBuilder(
             builder: (context, constraints) {
               final urlField = AbsorbPointer(
@@ -427,25 +425,21 @@ class _SettingsBackupSyncPanelState extends ConsumerState<SettingsBackupSyncPane
                     setState(() => _webDavSliceIds = ids);
                   },
           ),
-          const KonataSettingsDivider(gap: 10),
-          _SettingsSwitchRow(
+          const KonataSettingsDivider.beforeTile(),
+          AdaptiveSettingTile.toggle(
             switchKey: const Key('webdav_startup_sync_switch'),
             title: '启动时自动同步',
-            subtitle: '',
             value: _autoSyncOnStartup,
             onChanged: state.isBusy ? null : (value) => setState(() => _autoSyncOnStartup = value),
-            palette: palette,
           ),
-          const KonataSettingsDivider(gap: 10),
-          _SettingsSwitchRow(
+          const KonataSettingsDivider(),
+          AdaptiveSettingTile.toggle(
             switchKey: const Key('webdav_stop_playback_sync_switch'),
             title: '停播后自动上传',
-            subtitle: '',
             value: _autoSyncOnPlaybackStop,
             onChanged: state.isBusy ? null : (value) => setState(() => _autoSyncOnPlaybackStop = value),
-            palette: palette,
           ),
-          const KonataSettingsDivider(gap: 10),
+          const KonataSettingsDivider.afterTile(),
           LayoutBuilder(
             builder: (context, constraints) {
               final narrow = constraints.maxWidth < 460;
@@ -573,11 +567,10 @@ class _SettingsBackupSyncPanelState extends ConsumerState<SettingsBackupSyncPane
                 Text('选择需要备份的数据（已选 ${selected.length} / ${slices.length}）'),
                 const SizedBox(height: 12),
                 for (final (index, slice) in slices.indexed) ...[
-                  if (index > 0) const KonataSettingsDivider(gap: 8),
-                  _SettingsSwitchRow(
+                  if (index > 0) const KonataSettingsDivider(),
+                  AdaptiveSettingTile.toggle(
                     switchKey: Key('export_slice_${slice.sliceId}'),
                     title: slice.displayName,
-                    subtitle: '',
                     value: selected.contains(slice.sliceId),
                     onChanged: (enabled) => setState(() {
                       if (enabled) {
@@ -586,7 +579,6 @@ class _SettingsBackupSyncPanelState extends ConsumerState<SettingsBackupSyncPane
                         selected.remove(slice.sliceId);
                       }
                     }),
-                    palette: context.palette,
                   ),
                 ],
               ],

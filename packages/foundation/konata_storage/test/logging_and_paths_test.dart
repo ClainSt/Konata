@@ -61,9 +61,9 @@ void main() {
 
       final decoded = jsonDecode(jsonText) as Map<String, Object?>;
       expect(decoded['schemaVersion'], 3);
-      expect((decoded['app'] as Map)['version'], '1.0.3');
+      expect((decoded['app'] as Map)['version'], '1.0.4');
       final report = await store.buildTextReport();
-      expect(report, contains('Konata 1.0.3'));
+      expect(report, contains('Konata 1.0.4'));
       expect(report, contains('WebDAV 登录验证失败'));
       expect(report, contains('检查 WebDAV 用户名和密码'));
       expect(report, contains('进入作品详情页'));

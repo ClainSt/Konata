@@ -224,7 +224,6 @@ class SettingsAboutPanel extends ConsumerWidget {
                   KonataListTile(
                     key: const ValueKey('settings_about_tmdb_tile'),
                     title: 'TMDB',
-                    subtitleMaxLines: null,
                     subtitle:
                         '${KonataNetworkConfig.tmdbHomeUrl} · This product uses the TMDB API but is not endorsed or certified by TMDB.',
                     leading: _buildLeadingBox(

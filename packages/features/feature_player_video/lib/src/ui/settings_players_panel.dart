@@ -145,50 +145,40 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                     ),
                     const KonataSettingsDivider(),
                   ],
-                  AdaptiveSettingTile(
+                  AdaptiveSettingTile.toggle(
                     title: '正片完播自动连播下一集',
-                    trailing: KonataSwitch(
-                      key: const ValueKey('settings_auto_next_switch'),
-                      value: prefs.autoPlayNextEpisode,
-                      onChanged: store.setAutoPlayNextEpisode,
-                    ),
+                    switchKey: const ValueKey('settings_auto_next_switch'),
+                    value: prefs.autoPlayNextEpisode,
+                    onChanged: store.setAutoPlayNextEpisode,
                   ),
                   const KonataSettingsDivider(),
-                  AdaptiveSettingTile(
+                  AdaptiveSettingTile.toggle(
                     title: '自动跳过显式命名片头与片尾',
-                    trailing: KonataSwitch(
-                      key: const ValueKey('settings_auto_skip_switch'),
-                      value: prefs.autoSkipChapters,
-                      onChanged: store.setAutoSkipChapters,
-                    ),
+                    switchKey: const ValueKey('settings_auto_skip_switch'),
+                    value: prefs.autoSkipChapters,
+                    onChanged: store.setAutoSkipChapters,
                   ),
                   const KonataSettingsDivider(),
-                  AdaptiveSettingTile(
+                  AdaptiveSettingTile.toggle(
                     title: '显示“跳过 OP”按钮',
-                    trailing: KonataSwitch(
-                      key: const ValueKey('settings_showOpeningSkip'),
-                      value: prefs.showOpeningSkip,
-                      onChanged: (enabled) => store.update((current) => current.copyWith(showOpeningSkip: enabled)),
-                    ),
+                    switchKey: const ValueKey('settings_showOpeningSkip'),
+                    value: prefs.showOpeningSkip,
+                    onChanged: (enabled) => store.update((current) => current.copyWith(showOpeningSkip: enabled)),
                   ),
                   const KonataSettingsDivider(),
-                  AdaptiveSettingTile(
+                  AdaptiveSettingTile.toggle(
                     title: '显示“跳过 ED”按钮',
-                    trailing: KonataSwitch(
-                      key: const ValueKey('settings_showEndingSkip'),
-                      value: prefs.showEndingSkip,
-                      onChanged: (enabled) => store.update((current) => current.copyWith(showEndingSkip: enabled)),
-                    ),
+                    switchKey: const ValueKey('settings_showEndingSkip'),
+                    value: prefs.showEndingSkip,
+                    onChanged: (enabled) => store.update((current) => current.copyWith(showEndingSkip: enabled)),
                   ),
                   if (platform == KonataPlatform.androidPhone || platform == KonataPlatform.androidTablet) ...[
                     const KonataSettingsDivider(),
-                    AdaptiveSettingTile(
+                    AdaptiveSettingTile.toggle(
                       title: '自动进入画中画',
-                      trailing: KonataSwitch(
-                        key: const ValueKey('settings_auto_pip_switch'),
-                        value: prefs.autoEnterPip,
-                        onChanged: store.setAutoEnterPip,
-                      ),
+                      switchKey: const ValueKey('settings_auto_pip_switch'),
+                      value: prefs.autoEnterPip,
+                      onChanged: store.setAutoEnterPip,
                     ),
                   ],
                   const KonataSettingsDivider(),
@@ -226,23 +216,19 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                     ),
                   ],
                   const KonataSettingsDivider(),
-                  AdaptiveSettingTile(
+                  AdaptiveSettingTile.toggle(
                     title: '硬件加速解码',
                     subtitle: '不兼容时自动回退软解。',
-                    trailing: KonataSwitch(
-                      key: const ValueKey('settings_hwdec_switch'),
-                      value: quality.hardwareDecode,
-                      onChanged: (val) => store.updateQualityConfig((q) => q.copyWith(hardwareDecode: val)),
-                    ),
+                    switchKey: const ValueKey('settings_hwdec_switch'),
+                    value: quality.hardwareDecode,
+                    onChanged: (val) => store.updateQualityConfig((q) => q.copyWith(hardwareDecode: val)),
                   ),
                   const KonataSettingsDivider(),
-                  AdaptiveSettingTile(
+                  AdaptiveSettingTile.toggle(
                     title: '实时画面去色带',
-                    trailing: KonataSwitch(
-                      key: const ValueKey('settings_deband_switch'),
-                      value: quality.debandEnabled,
-                      onChanged: (val) => store.updateQualityConfig((q) => q.copyWith(debandEnabled: val)),
-                    ),
+                    switchKey: const ValueKey('settings_deband_switch'),
+                    value: quality.debandEnabled,
+                    onChanged: (val) => store.updateQualityConfig((q) => q.copyWith(debandEnabled: val)),
                   ),
                 ],
               ),
@@ -344,105 +330,101 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('云端字幕字体子集化', style: KonataTheme.cardTitleStyle(p)),
-                  const SizedBox(height: 12),
-                  AdaptiveSettingTile(
+                  const SizedBox(height: 4),
+                  AdaptiveSettingTile.toggle(
                     title: '启用外挂字幕云端字体子集化',
-                    padding: EdgeInsets.zero,
                     subtitle: '内置服务默认已授权。使用子集化时会发送字幕正文，可随时撤销授权。',
-                    trailing: KonataSwitch(
-                      value: prefs.enableCloudSubset,
-                      onChanged: (enabled) {
-                        if (!enabled) cloud?.cancelAllCloudSubsetTasks();
-                        store.updateCloudSubsetSettings(enabled: enabled);
-                      },
-                    ),
+                    value: prefs.enableCloudSubset,
+                    onChanged: (enabled) {
+                      if (!enabled) cloud?.cancelAllCloudSubsetTasks();
+                      store.updateCloudSubsetSettings(enabled: enabled);
+                    },
                   ),
                   if (prefs.enableCloudSubset) ...[
                     const KonataSettingsDivider(),
-                    AdaptiveSettingTile(
+                    AdaptiveSettingTile.toggle(
                       title: '每集自动子集化',
-                      padding: EdgeInsets.zero,
                       subtitle: '每集加载后将选中的外挂 ASS 字幕正文发送至已授权服务。失败时保留原字幕。',
-                      trailing: KonataSwitch(
-                        key: const ValueKey('settings_autoCloudSubset'),
-                        value: prefs.autoCloudSubset,
-                        onChanged: (enabled) => store.update((current) => current.copyWith(autoCloudSubset: enabled)),
-                      ),
+                      switchKey: const ValueKey('settings_autoCloudSubset'),
+                      value: prefs.autoCloudSubset,
+                      onChanged: (enabled) => store.update((current) => current.copyWith(autoCloudSubset: enabled)),
                     ),
                   ],
-                  const KonataSettingsDivider(gap: 12),
-                  AdaptiveResponsiveRow(
-                    minLeadingWidth: 260,
-                    estimatedTrailingWidth: MediaQuery.textScalerOf(context).scale(14) * 10 + 64,
-                    verticalGap: 12,
-                    leading: KonataSoftTextField(
-                      key: const ValueKey('settings_cloud_subset_endpoint'),
-                      controller: _endpointController,
-                      hintText: FontInAssCloudClient.defaultEndpointUrl,
-                      dense: true,
-                      height: 40,
-                      onSubmitted: (val) {
-                        if (val.trim() != store.read().fontInAssEndpoint) {
-                          cloud?.cancelAllCloudSubsetTasks();
-                        }
-                        store.updateCloudSubsetSettings(endpointUrl: val.trim());
-                      },
-                    ),
-                    trailing: Wrap(
-                      alignment: WrapAlignment.end,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        KonataPillButton.ghost(
-                          key: const ValueKey('settings_cloud_subset_reset_default_button'),
-                          compact: true,
-                          height: 40,
-                          label: '恢复默认地址',
-                          onPressed: () {
-                            const endpoint = FontInAssCloudClient.defaultEndpointUrl;
-                            if (store.read().fontInAssEndpoint != endpoint) {
-                              cloud?.cancelAllCloudSubsetTasks();
-                            }
-                            _endpointController.text = endpoint;
-                            store.updateCloudSubsetSettings(endpointUrl: endpoint);
-                          },
-                        ),
-                        KonataPillButton.secondary(
-                          key: const ValueKey('settings_cloud_subset_authorize_button'),
-                          compact: true,
-                          height: 40,
-                          label: '本机授权',
-                          onPressed: () {
-                            final raw = _endpointController.text.trim();
-                            final uri = Uri.tryParse(raw);
-                            if (uri == null ||
-                                uri.host.isEmpty ||
-                                uri.userInfo.isNotEmpty ||
-                                (uri.scheme != 'http' && uri.scheme != 'https') ||
-                                cloud == null) {
-                              showKonataToast(context, '请输入有效的服务端网络地址', isError: true);
-                              return;
-                            }
-                            final origin = CloudSubsetOrigin.fromUri(uri);
-                            if (raw != store.read().fontInAssEndpoint) {
-                              cloud.cancelAllCloudSubsetTasks();
-                            }
-                            cloud.authorizeOrigin(uri);
-                            setState(() {});
-                            store.updateCloudSubsetSettings(endpointUrl: raw);
-                            store.authorizeCloudSubsetOrigin(origin.key);
-                            showKonataToast(context, '已授权来源 ${origin.key}');
-                          },
-                        ),
-                      ],
+                  const KonataSettingsDivider(),
+                  Padding(
+                    padding: AdaptiveSettingTile.contentPadding,
+                    child: AdaptiveResponsiveRow(
+                      minLeadingWidth: 260,
+                      estimatedTrailingWidth: MediaQuery.textScalerOf(context).scale(14) * 10 + 64,
+                      verticalGap: 12,
+                      leading: KonataSoftTextField(
+                        key: const ValueKey('settings_cloud_subset_endpoint'),
+                        controller: _endpointController,
+                        hintText: FontInAssCloudClient.defaultEndpointUrl,
+                        dense: true,
+                        height: 40,
+                        onSubmitted: (val) {
+                          if (val.trim() != store.read().fontInAssEndpoint) {
+                            cloud?.cancelAllCloudSubsetTasks();
+                          }
+                          store.updateCloudSubsetSettings(endpointUrl: val.trim());
+                        },
+                      ),
+                      trailing: Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          KonataPillButton.ghost(
+                            key: const ValueKey('settings_cloud_subset_reset_default_button'),
+                            compact: true,
+                            height: 40,
+                            label: '恢复默认地址',
+                            onPressed: () {
+                              const endpoint = FontInAssCloudClient.defaultEndpointUrl;
+                              if (store.read().fontInAssEndpoint != endpoint) {
+                                cloud?.cancelAllCloudSubsetTasks();
+                              }
+                              _endpointController.text = endpoint;
+                              store.updateCloudSubsetSettings(endpointUrl: endpoint);
+                            },
+                          ),
+                          KonataPillButton.secondary(
+                            key: const ValueKey('settings_cloud_subset_authorize_button'),
+                            compact: true,
+                            height: 40,
+                            label: '本机授权',
+                            onPressed: () {
+                              final raw = _endpointController.text.trim();
+                              final uri = Uri.tryParse(raw);
+                              if (uri == null ||
+                                  uri.host.isEmpty ||
+                                  uri.userInfo.isNotEmpty ||
+                                  (uri.scheme != 'http' && uri.scheme != 'https') ||
+                                  cloud == null) {
+                                showKonataToast(context, '请输入有效的服务端网络地址', isError: true);
+                                return;
+                              }
+                              final origin = CloudSubsetOrigin.fromUri(uri);
+                              if (raw != store.read().fontInAssEndpoint) {
+                                cloud.cancelAllCloudSubsetTasks();
+                              }
+                              cloud.authorizeOrigin(uri);
+                              setState(() {});
+                              store.updateCloudSubsetSettings(endpointUrl: raw);
+                              store.authorizeCloudSubsetOrigin(origin.key);
+                              showKonataToast(context, '已授权来源 ${origin.key}');
+                            },
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   for (final origin in prefs.authorizedCloudSubsetOrigins) ...[
-                    const KonataSettingsDivider(gap: 12),
+                    const KonataSettingsDivider(),
                     AdaptiveSettingTile(
                       title: origin,
-                      padding: EdgeInsets.zero,
                       subtitle: cloud?.cloudClient.authorizationStore.authorizedOriginKeys.contains(origin) == true
                           ? '本机已授权'
                           : '待本机授权',

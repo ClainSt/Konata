@@ -496,42 +496,39 @@ class _SettingsBangumiSyncCardState extends ConsumerState<SettingsBangumiSyncCar
                   ],
                 ),
               ],
-              const KonataSettingsDivider(gap: 14),
+              const KonataSettingsDivider.beforeTile(),
               IgnorePointer(
                 ignoring: progress != null,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _SwitchRow(
+                    AdaptiveSettingTile.toggle(
                       title: '启用 Bangumi 追番进度同步',
                       subtitle: '直连官方 https://api.bgm.tv 同步观影状态',
                       value: cfg.enabled,
-                      tokens: tokens,
                       onChanged: (value) {
                         coordinator.updateConfig(cfg.copyWith(enabled: value));
                       },
                     ),
-                    const KonataSettingsDivider(gap: 8),
-                    _SwitchRow(
+                    const KonataSettingsDivider(),
+                    AdaptiveSettingTile.toggle(
                       title: '单集完播后自动同步',
                       subtitle: '完播事件自动进入离线防丢队列并按指数退避推送',
                       value: cfg.autoSyncOnEpisodeComplete,
-                      tokens: tokens,
                       onChanged: (value) {
                         coordinator.updateConfig(cfg.copyWith(autoSyncOnEpisodeComplete: value));
                       },
                     ),
-                    const KonataSettingsDivider(gap: 8),
-                    _SwitchRow(
+                    const KonataSettingsDivider(),
+                    AdaptiveSettingTile.toggle(
                       title: '全部正片看完后自动标记「看过」',
                       subtitle: '全集同步完成时将条目收藏状态提升为看过',
                       value: cfg.autoMarkCollectionCompleted,
-                      tokens: tokens,
                       onChanged: (value) {
                         coordinator.updateConfig(cfg.copyWith(autoMarkCollectionCompleted: value));
                       },
                     ),
-                    const KonataSettingsDivider(gap: 8),
+                    const KonataSettingsDivider.afterTile(),
                     Text(
                       '同步策略模式',
                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: tokens.textPrimary),

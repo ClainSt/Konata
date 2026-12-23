@@ -193,7 +193,7 @@ extension _TrackerSyncCoordinatorQueue on TrackerSyncCoordinator {
       // 手动补推处理点击时的完整快照，定时补推仍限制单轮工作量。
       final candidates = queue.listDueForTracker(
         id,
-        nowMs: includeBackoffScheduled ? TrackerSyncCoordinator.nonRetryableNextRetryAtMs - 1 : nowMs,
+        nowMs: includeBackoffScheduled ? TrackerSyncCoordinator.nonRetryableNextRetryAtMs : nowMs,
         limit: includeBackoffScheduled ? -1 : 200,
       );
       final snapshotRevision = _databases.userState.engine.changeBus.revision;
@@ -201,7 +201,11 @@ extension _TrackerSyncCoordinatorQueue on TrackerSyncCoordinator {
       final latest = <String, List<TrackerSyncQueueItem>>{};
       final payloads = <String, TrackerProgressPayload>{};
       for (final item in candidates) {
-        if (item.nextRetryAtMs >= TrackerSyncCoordinator.nonRetryableNextRetryAtMs) continue;
+        if (includeBackoffScheduled
+            ? !_canManuallyRetry(item)
+            : item.nextRetryAtMs >= TrackerSyncCoordinator.nonRetryableNextRetryAtMs) {
+          continue;
+        }
         final decoded = decodeQueueMetadata(item.payloadJson);
         if (provider is BangumiTrackerProvider && (decoded == null || !validBangumiProgress(item, decoded))) {
           batches.add([item]);

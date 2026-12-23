@@ -246,9 +246,12 @@ dart run tool/verify.dart all
 
 # 在仓库根目录发布双端正式版，由密钥持有人在本机窗口输入签名密码
 pwsh -NoProfile -File tool/build_dual_release.ps1
+
+# 发布到 GitHub 后，流式核对双端公开下载，不保留下载副本
+pwsh -NoProfile -File tool/build_dual_release.ps1 -VerifyPublished
 ```
 
-双端正式版输出到仓库同级的 `Konata-builds`。脚本校验 Windows 压缩包、Android 签名和版本、两端调试符号后更新本机 `release/latest-build.json`，再按上一版记录中的路径和 SHA-256 回收旧 ZIP 和 APK。历史符号单独归档。构建或校验失败时保留上一版。
+双端正式版输出到仓库同级的 `Konata-builds`。脚本校验 Windows 压缩包、Android 签名和版本、两端调试符号后更新本机 `release/latest-build.json`，再按路径和 SHA-256 自动回收上一版安装包、两版验收目录中的下载副本及重复的 Android 正式构建包。历史符号单独归档。构建或本地校验失败时保留上一版。
 
 单端构建可运行 `tool/build_windows_release.ps1` 或 `tool/build_signed_android.ps1`，均不清理双端交付目录。
 

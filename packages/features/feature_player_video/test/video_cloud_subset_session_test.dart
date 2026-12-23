@@ -107,6 +107,7 @@ Future<void> _waitForTracks(VideoPlaybackController controller, int count) async
 void main() {
   late VideoTestHarness harness;
   late VideoLaunchRequest request;
+  late VideoLaunchRequest second;
   late CloudSubsetCoordinator coordinator;
   late File subtitle;
   late Uri endpoint;
@@ -156,6 +157,7 @@ void main() {
   setUp(() async {
     final fixture = await seedVideoTest();
     harness = fixture.harness;
+    second = VideoLaunchRequest(workId: fixture.seeded.work.id, episodeId: fixture.seeded.ep2.id);
     request = VideoLaunchRequest(workId: fixture.seeded.work.id, episodeId: fixture.seeded.ep1.id);
     subtitle = File('${harness.tempDir.path}/01.chs.ass')..writeAsStringSync(_ass);
 
@@ -207,6 +209,32 @@ void main() {
     expectTracks(first, cached: true, selectedSubset: true);
     expect(uploads, [_ass]);
     await first.closeSession();
+  });
+
+  test('开启自动处理后仅上传新选中的外挂字幕并保留原轨', () async {
+    request = second;
+    subtitle = File('${harness.tempDir.path}/02.chs.ass')..writeAsStringSync(_ass.replaceAll('本地测试', '本地测试本地'));
+    harness.preferencesStore.update((prefs) => prefs.copyWith(autoCloudSubset: true));
+    final controller = await openEpisode(tracks: 2);
+    expectTracks(controller, cached: true, selectedSubset: true);
+    expect(uploads, [_ass, subtitle.readAsStringSync()]);
+    await controller.closeSession();
+  });
+
+  test('自动子集化请求途中关闭开关后仍保留原轨', () async {
+    request = second;
+    File('${harness.tempDir.path}/02.chs.ass').writeAsStringSync(_ass.replaceAll('本地测试', '本地测试本地'));
+    requestStarted = Completer<void>();
+    finishResponse = Completer<void>();
+    harness.preferencesStore.update((prefs) => prefs.copyWith(autoCloudSubset: true));
+    final controller = await openEpisode(tracks: 1);
+    await requestStarted!.future.timeout(const Duration(seconds: 5));
+    harness.preferencesStore.update((prefs) => prefs.copyWith(autoCloudSubset: false));
+    await Future<void>.delayed(Duration.zero);
+    finishResponse!.complete();
+    expect(controller.state.isApplyingCloudSubset, isFalse);
+    expectTracks(controller, cached: false, selectedSubset: false);
+    await controller.closeSession();
   });
 
   test('重进同一集自动选中子集轨，手动切回原轨后再次进入保留选择与对比轨', () async {

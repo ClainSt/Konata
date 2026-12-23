@@ -32,8 +32,7 @@ class Smb1ComStreamConsumer extends _Smb1StreamConsumer {
     int len = b.length;
 
     do {
-      int w =
-          len > SmbStreamConsumer.blockSize ? SmbStreamConsumer.blockSize : len;
+      int w = len > SmbStreamConsumer.blockSize ? SmbStreamConsumer.blockSize : len;
       w = len > SmbStreamConsumer.blockSize ? SmbStreamConsumer.blockSize : len;
 
       _req.setParam2(fid, position, len - w, b, off, w);
@@ -61,8 +60,7 @@ class Smb1ComAndXStreamConsumer extends _Smb1StreamConsumer {
     int len = b.length;
 
     do {
-      int w =
-          len > SmbStreamConsumer.blockSize ? SmbStreamConsumer.blockSize : len;
+      int w = len > SmbStreamConsumer.blockSize ? SmbStreamConsumer.blockSize : len;
       w = len > SmbStreamConsumer.blockSize ? SmbStreamConsumer.blockSize : len;
 
       _reqx.setParam2(fid, position, len - w, b, off, w);
@@ -70,8 +68,7 @@ class Smb1ComAndXStreamConsumer extends _Smb1StreamConsumer {
       // }
 
       tree.prepare(_reqx);
-      await tree.transport
-          .sendrecv(_reqx, response: _rspx, params: {RequestParam.NO_RETRY});
+      await tree.transport.sendrecv(_reqx, response: _rspx, params: {RequestParam.NO_RETRY});
       int cnt = _rspx.getCount();
       position += cnt;
       len -= cnt;

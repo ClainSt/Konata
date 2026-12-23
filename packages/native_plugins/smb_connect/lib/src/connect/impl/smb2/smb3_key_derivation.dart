@@ -20,8 +20,7 @@ class Smb3KeyDerivation {
   static final Uint8List APPLABEL_300 = toCBytes("SMB2APP");
   static final Uint8List APPLABEL_311 = toCBytes("SMBAppKey");
 
-  static final Uint8List ENCCONTEXT_300 =
-      toCBytes("ServerIn "); // there really is a space there
+  static final Uint8List ENCCONTEXT_300 = toCBytes("ServerIn "); // there really is a space there
   static final Uint8List ENCLABEL_300 = toCBytes("SMB2AESCCM");
   static final Uint8List ENCLABEL_311 = toCBytes("SMB2C2SCipherKey");
 
@@ -31,56 +30,27 @@ class Smb3KeyDerivation {
 
   Smb3KeyDerivation();
 
-  static Uint8List deriveSigningKey(
-      int dialect, Uint8List sessionKey, Uint8List preauthIntegrity) {
-    return derive(
-        sessionKey,
-        dialect == Smb2Constants.SMB2_DIALECT_0311
-            ? SIGNLABEL_311
-            : SIGNLABEL_300,
-        dialect == Smb2Constants.SMB2_DIALECT_0311
-            ? preauthIntegrity
-            : SIGNCONTEXT_300);
+  static Uint8List deriveSigningKey(int dialect, Uint8List sessionKey, Uint8List preauthIntegrity) {
+    return derive(sessionKey, dialect == Smb2Constants.SMB2_DIALECT_0311 ? SIGNLABEL_311 : SIGNLABEL_300,
+        dialect == Smb2Constants.SMB2_DIALECT_0311 ? preauthIntegrity : SIGNCONTEXT_300);
   }
 
-  static Uint8List dervieApplicationKey(
-      int dialect, Uint8List sessionKey, Uint8List preauthIntegrity) {
-    return derive(
-        sessionKey,
-        dialect == Smb2Constants.SMB2_DIALECT_0311
-            ? APPLABEL_311
-            : APPLABEL_300,
-        dialect == Smb2Constants.SMB2_DIALECT_0311
-            ? preauthIntegrity
-            : APPCONTEXT_300);
+  static Uint8List dervieApplicationKey(int dialect, Uint8List sessionKey, Uint8List preauthIntegrity) {
+    return derive(sessionKey, dialect == Smb2Constants.SMB2_DIALECT_0311 ? APPLABEL_311 : APPLABEL_300,
+        dialect == Smb2Constants.SMB2_DIALECT_0311 ? preauthIntegrity : APPCONTEXT_300);
   }
 
-  static Uint8List deriveEncryptionKey(
-      int dialect, Uint8List sessionKey, Uint8List preauthIntegrity) {
-    return derive(
-        sessionKey,
-        dialect == Smb2Constants.SMB2_DIALECT_0311
-            ? ENCLABEL_311
-            : ENCLABEL_300,
-        dialect == Smb2Constants.SMB2_DIALECT_0311
-            ? preauthIntegrity
-            : ENCCONTEXT_300);
+  static Uint8List deriveEncryptionKey(int dialect, Uint8List sessionKey, Uint8List preauthIntegrity) {
+    return derive(sessionKey, dialect == Smb2Constants.SMB2_DIALECT_0311 ? ENCLABEL_311 : ENCLABEL_300,
+        dialect == Smb2Constants.SMB2_DIALECT_0311 ? preauthIntegrity : ENCCONTEXT_300);
   }
 
-  static Uint8List deriveDecryptionKey(
-      int dialect, Uint8List sessionKey, Uint8List preauthIntegrity) {
-    return derive(
-        sessionKey,
-        dialect == Smb2Constants.SMB2_DIALECT_0311
-            ? DECLABEL_311
-            : DECLABEL_300,
-        dialect == Smb2Constants.SMB2_DIALECT_0311
-            ? preauthIntegrity
-            : DECCONTEXT_300);
+  static Uint8List deriveDecryptionKey(int dialect, Uint8List sessionKey, Uint8List preauthIntegrity) {
+    return derive(sessionKey, dialect == Smb2Constants.SMB2_DIALECT_0311 ? DECLABEL_311 : DECLABEL_300,
+        dialect == Smb2Constants.SMB2_DIALECT_0311 ? preauthIntegrity : DECCONTEXT_300);
   }
 
-  static Uint8List derive(
-      Uint8List sessionKey, Uint8List label, Uint8List context) {
+  static Uint8List derive(Uint8List sessionKey, Uint8List label, Uint8List context) {
     var gen = KDFCounterBytesGenerator(Mac("SHA-256/HMAC"));
 
     int r = 32;
@@ -89,20 +59,10 @@ class Smb3KeyDerivation {
     // K(i) := PRF(KI, [i]_2 || Label || 0x00 || Context || [L]_2)，固定后缀依次拼装标签、空字节、上下文与大端比特长度 L。
 
     // 拼接派生用途标签（Label）
-    byteArrayCopy(
-        src: label,
-        srcOffset: 0,
-        dst: suffix,
-        dstOffset: 0,
-        length: label.length);
+    byteArrayCopy(src: label, srcOffset: 0, dst: suffix, dstOffset: 0, length: label.length);
     // 拼接 1 字节分隔空字节 `0x00`
     // 拼接上下文协商摘要（Context）
-    byteArrayCopy(
-        src: context,
-        srcOffset: 0,
-        dst: suffix,
-        dstOffset: label.length + 1,
-        length: context.length);
+    byteArrayCopy(src: context, srcOffset: 0, dst: suffix, dstOffset: label.length + 1, length: context.length);
     // 拼接 4 字节大端输出密钥位长 L
     suffix[suffix.length - 1] = 128;
 
@@ -116,12 +76,7 @@ class Smb3KeyDerivation {
 
   static Uint8List toCBytes(String string) {
     Uint8List data = Uint8List(string.length + 1);
-    byteArrayCopy(
-        src: string.getASCIIBytes(),
-        srcOffset: 0,
-        dst: data,
-        dstOffset: 0,
-        length: string.length);
+    byteArrayCopy(src: string.getASCIIBytes(), srcOffset: 0, dst: data, dstOffset: 0, length: string.length);
     return data;
   }
 }

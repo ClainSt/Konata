@@ -13,13 +13,11 @@ class Trans2FindNext2 extends SmbComTransaction {
   int _resumeKey;
   String _filename;
 
-  Trans2FindNext2(Configuration config, this._sid, this._resumeKey,
-      this._filename, int batchCount, int batchSize)
+  Trans2FindNext2(Configuration config, this._sid, this._resumeKey, this._filename, int batchCount, int batchSize)
       : _informationLevel = Trans2FindFirst2.SMB_FILE_BOTH_DIRECTORY_INFO,
         _tflags = 0x00,
         _maxItems = batchCount,
-        super(config, SmbComConstants.SMB_COM_TRANSACTION2,
-            subCommand: SmbComTransaction.TRANS2_FIND_NEXT2) {
+        super(config, SmbComConstants.SMB_COM_TRANSACTION2, subCommand: SmbComTransaction.TRANS2_FIND_NEXT2) {
     maxParameterCount = 8;
     maxDataCount = batchSize;
     maxSetupCount = 0;

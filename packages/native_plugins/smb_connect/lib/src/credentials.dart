@@ -14,6 +14,6 @@ abstract class Credentials {
   /// 当前凭据是否代表来宾（Guest）登录身份。
   bool isGuest();
 
-  SSPContext createContext(Configuration config, String? targetDomain,
-      String host, Uint8List initialToken, bool doSigning);
+  SSPContext createContext(
+      Configuration config, String? targetDomain, String host, Uint8List initialToken, bool doSigning);
 }

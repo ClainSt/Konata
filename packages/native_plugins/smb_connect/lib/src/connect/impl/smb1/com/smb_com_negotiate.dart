@@ -7,8 +7,7 @@ import 'package:smb_connect/src/connect/common/smb_negotiation_request.dart';
 import 'package:smb_connect/src/utils/extensions.dart';
 import 'package:smb_connect/src/utils/strings.dart';
 
-class SmbComNegotiate extends ServerMessageBlock
-    implements SmbNegotiationRequest {
+class SmbComNegotiate extends ServerMessageBlock implements SmbNegotiationRequest {
   final bool signingEnforced;
   late final List<String> dialects;
 
@@ -47,12 +46,7 @@ class SmbComNegotiate extends ServerMessageBlock
       bos.add(0x0);
     }
 
-    byteArrayCopy(
-        src: bos.toUint8List(),
-        srcOffset: 0,
-        dst: dst,
-        dstOffset: dstIndex,
-        length: bos.length);
+    byteArrayCopy(src: bos.toUint8List(), srcOffset: 0, dst: dst, dstOffset: dstIndex, length: bos.length);
     return bos.length;
   }
 

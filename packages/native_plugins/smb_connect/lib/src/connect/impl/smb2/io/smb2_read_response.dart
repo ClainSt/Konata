@@ -16,8 +16,7 @@ class Smb2ReadResponse extends ServerMessageBlock2Response {
   final Uint8List outputBuffer;
   final int outputBufferOffset;
 
-  Smb2ReadResponse(
-      super.config, this.outputBuffer, this.outputBufferOffset); // {
+  Smb2ReadResponse(super.config, this.outputBuffer, this.outputBufferOffset); // {
 
   @override
   @protected
@@ -50,11 +49,7 @@ class Smb2ReadResponse extends ServerMessageBlock2Response {
       throw SmbProtocolDecodingException("Buffer to small for read response");
     }
     byteArrayCopy(
-        src: buffer,
-        srcOffset: dataStart,
-        dst: outputBuffer,
-        dstOffset: outputBufferOffset,
-        length: dataLength);
+        src: buffer, srcOffset: dataStart, dst: outputBuffer, dstOffset: outputBufferOffset, length: dataLength);
     bufferIndex = max(bufferIndex, dataStart + dataLength);
     return bufferIndex - start;
   }
@@ -62,7 +57,6 @@ class Smb2ReadResponse extends ServerMessageBlock2Response {
   @override
   @protected
   bool isErrorResponseStatus() {
-    return getStatus() != NtStatus.NT_STATUS_BUFFER_OVERFLOW &&
-        super.isErrorResponseStatus();
+    return getStatus() != NtStatus.NT_STATUS_BUFFER_OVERFLOW && super.isErrorResponseStatus();
   }
 }

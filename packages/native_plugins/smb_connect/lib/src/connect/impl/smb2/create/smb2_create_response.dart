@@ -9,8 +9,7 @@ import 'package:smb_connect/src/connect/fscc/smb_basic_file_info.dart';
 import 'package:smb_connect/src/connect/smb_util.dart';
 import 'package:smb_connect/src/utils/extensions.dart';
 
-class Smb2CreateResponse extends ServerMessageBlock2Response
-    implements SmbBasicFileInfo {
+class Smb2CreateResponse extends ServerMessageBlock2Response implements SmbBasicFileInfo {
   int _oplockLevel = 0;
   int _openFlags = 0;
   int _createAction = 0;
@@ -111,12 +110,7 @@ class Smb2CreateResponse extends ServerMessageBlock2Response
     bufferIndex += 4;
     bufferIndex += 4; // Reserved2
 
-    byteArrayCopy(
-        src: buffer,
-        srcOffset: bufferIndex,
-        dst: fileId,
-        dstOffset: 0,
-        length: 16);
+    byteArrayCopy(src: buffer, srcOffset: bufferIndex, dst: fileId, dstOffset: 0, length: 16);
     bufferIndex += 16;
 
     int createContextOffset = SMBUtil.readInt4(buffer, bufferIndex);

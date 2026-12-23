@@ -16,9 +16,13 @@ import 'mpv_source_audio_precision.dart';
 export 'mpv_source_audio_precision.dart' show SourceAudioReceipt;
 
 part 'libmpv_ffi_bindings.dart';
+part 'libmpv_ffi_events.dart';
+part 'libmpv_ffi_nodes.dart';
+part 'libmpv_ffi_renderer.dart';
 
 /// 基于 `dart:ffi` 与 `NativeCallable.listener` 的真实 libmpv 客户端封装。
 class FfiLibMpvClient
+    with _MpvSoftwareRenderer
     implements
         LibMpvClient,
         LibMpvSoftwareFrameSource,
@@ -134,10 +138,14 @@ class FfiLibMpvClient
 
   // 同一路径的动态库在本线程内只装载一次，覆盖后台销毁及关闭后的错误翻译。
   static final _libraries = <String, DynamicLibrary>{};
+  @override
   final DynamicLibrary _library;
   late final int _terminateAddress;
+  @override
   Pointer<Void> _handle = nullptr;
+  @override
   bool _initialized = false;
+  @override
   bool _disposed = false;
   Future<void>? _disposeFuture;
   bool _nativeShutdown = false;
@@ -163,16 +171,6 @@ class FfiLibMpvClient
 
   final StreamController<MpvClientEvent> _eventsController = StreamController<MpvClientEvent>.broadcast();
   NativeCallable<_MpvWakeupNative>? _wakeupCallable;
-
-  final StreamController<void> _renderUpdatesController = StreamController<void>.broadcast();
-  Pointer<Void> _renderCtx = nullptr;
-  NativeCallable<_MpvWakeupNative>? _renderWakeupCallable;
-  Pointer<Uint8>? _swPixelRawBuffer;
-  int _swPixelBufferCapacity = 0;
-  _MpvRenderContextUpdateDart? _mpvRenderUpdate;
-  _MpvRenderContextRenderDart? _mpvRenderRender;
-  _MpvRenderContextFreeDart? _mpvRenderFree;
-  _MpvRenderContextSetUpdateCallbackDart? _mpvRenderSetUpdateCb;
 
   late final _MpvErrorStringDart _mpvErrorString;
   late final _MpvInitializeDart _mpvInitialize;
@@ -383,176 +381,6 @@ class FfiLibMpvClient
         if (!dequeued) break;
       }
     }
-  }
-
-  MpvClientEvent? _parseEvent(_MpvEventNative ev) {
-    switch (ev.eventId) {
-      case MpvEventId.shutdown:
-        _nativeShutdown = true;
-        _sourceAudioOwner?.invalidateCore();
-        _failPendingRequests();
-        return const MpvShutdownEvent();
-      case MpvEventId.queueOverflow:
-        _hasSeenPlaybackLifecycleEvent = true;
-        _sourceAudioOwner?.invalidateCore();
-        _failPendingRequests();
-        return const MpvQueueOverflowEvent();
-      case MpvEventId.commandReply:
-        if (ev.replyUserdata >>> 48 == _commandPrefix) {
-          _pendingCommands.remove(ev.replyUserdata)?.complete(ev.error);
-          return null;
-        }
-        return ev.error < 0 && ev.replyUserdata != 0 ? MpvCommandFailedEvent(ev.replyUserdata) : null;
-      case MpvEventId.setPropertyReply:
-        _pendingStringWrites.remove(ev.replyUserdata)?.complete(ev.error);
-        return null;
-      case MpvEventId.getPropertyReply:
-        final pending = _pendingStringReads[ev.replyUserdata];
-        if (pending == null) return null;
-        String? value;
-        if (ev.error >= 0 && ev.data != nullptr) {
-          final prop = ev.data.cast<_MpvEventPropertyNative>().ref;
-          if (prop.format == MpvFormat.string && prop.data != nullptr) {
-            final ptr = prop.data.cast<Pointer<Utf8>>().value;
-            if (ptr != nullptr) value = _safeReadUtf8(ptr);
-          }
-        }
-        _pendingStringReads.remove(ev.replyUserdata);
-        pending.complete(value);
-        return null;
-      case MpvEventId.fileLoaded:
-        _hasSeenPlaybackLifecycleEvent = true;
-        _sourceAudioOwner?.onLoaded(_readSourceAudioReadbackOnce);
-        return const MpvFileLoadedEvent();
-      case MpvEventId.videoReconfig:
-        return const MpvVideoReconfigEvent();
-      case MpvEventId.audioReconfig:
-        return const MpvAudioReconfigEvent();
-      case MpvEventId.seek:
-        return const MpvSeekEvent();
-      case MpvEventId.playbackRestart:
-        return const MpvPlaybackRestartEvent();
-      case MpvEventId.startFile:
-        _hasSeenPlaybackLifecycleEvent = true;
-        if (ev.data == nullptr) {
-          _sourceAudioOwner?.onStart(null);
-          return const MpvStartFileEvent(0);
-        }
-        final sf = ev.data.cast<_MpvEventStartFileNative>().ref;
-        _sourceAudioOwner?.onStart(sf.playlistEntryId);
-        return MpvStartFileEvent(sf.playlistEntryId);
-      case MpvEventId.endFile:
-        _hasSeenPlaybackLifecycleEvent = true;
-        if (ev.data == nullptr) {
-          _sourceAudioOwner?.onEnd(null);
-          return const MpvEndFileEvent(reason: MpvEndFileReason.stop, errorCode: 0, playlistEntryId: 0);
-        }
-        final ef = ev.data.cast<_MpvEventEndFileNative>().ref;
-        _sourceAudioOwner?.onEnd(ef.playlistEntryId);
-        return MpvEndFileEvent(reason: ef.reason, errorCode: ef.error, playlistEntryId: ef.playlistEntryId);
-      case MpvEventId.logMessage:
-        if (ev.data == nullptr) return null;
-        final msg = ev.data.cast<_MpvEventLogMessageNative>().ref;
-        return MpvLogMessageEvent(
-          prefix: _safeReadUtf8(msg.prefix),
-          level: _safeReadUtf8(msg.level),
-          text: _safeReadUtf8(msg.text).trimRight(),
-        );
-      case MpvEventId.propertyChange:
-        if (ev.data == nullptr) return null;
-        final prop = ev.data.cast<_MpvEventPropertyNative>().ref;
-        if (ev.replyUserdata == _sourceAudioTrackObserveId) {
-          final trackId = prop.format == MpvFormat.int64 && prop.data != nullptr ? prop.data.cast<Int64>().value : null;
-          _sourceAudioOwner?.onSelectedTrack(trackId);
-          return null;
-        }
-        final name = _safeReadUtf8(prop.name);
-        String? strVal;
-        bool? boolVal;
-        int? intVal;
-        double? dblVal;
-        if (prop.data != nullptr) {
-          switch (prop.format) {
-            case MpvFormat.string:
-            case MpvFormat.osdString:
-              final ptr = prop.data.cast<Pointer<Utf8>>().value;
-              if (ptr != nullptr) strVal = _safeReadUtf8(ptr);
-            case MpvFormat.flag:
-              boolVal = prop.data.cast<Int32>().value != 0;
-            case MpvFormat.int64:
-              intVal = prop.data.cast<Int64>().value;
-            case MpvFormat.double_:
-              dblVal = prop.data.cast<Double>().value;
-          }
-        }
-        return MpvPropertyChangeEvent(
-          name: name,
-          replyUserdata: ev.replyUserdata,
-          format: prop.format,
-          stringValue: strVal,
-          boolValue: boolVal,
-          intValue: intVal,
-          doubleValue: dblVal,
-        );
-      default:
-        return null;
-    }
-  }
-
-  SourceAudioReadback _readSourceAudioReadbackOnce() {
-    if (_disposed || _handle == nullptr) {
-      return (selectedTrackId: null, fields: null);
-    }
-    if (getPropertyFlag('current-tracks/audio/external') == true) {
-      return (selectedTrackId: null, fields: null);
-    }
-    final selectedTrackId = getPropertyInt64('current-tracks/audio/id');
-    if (selectedTrackId == null || selectedTrackId <= 0) {
-      return (selectedTrackId: null, fields: null);
-    }
-    final fields = _withNodeProperty(konataSourceAudioSpecProperty, _extractRawWireFields);
-    return (selectedTrackId: selectedTrackId, fields: fields);
-  }
-
-  List<SourceAudioWireField>? _extractRawWireFields(_MpvNodeNative node) {
-    if (node.format != MpvFormat.nodeMap || node.u.list == nullptr) {
-      return null;
-    }
-    final list = node.u.list.ref;
-    if (list.num < 0 || (list.num > 0 && (list.keys == nullptr || list.values == nullptr))) {
-      return null;
-    }
-    final fields = <SourceAudioWireField>[];
-    for (var i = 0; i < list.num; i++) {
-      final keyPtr = list.keys[i];
-      if (keyPtr == nullptr) return null;
-      final key = _safeReadUtf8(keyPtr);
-      final valueNode = list.values[i];
-      final Object? value = switch (valueNode.format) {
-        MpvFormat.string => valueNode.u.string == nullptr ? null : _safeReadUtf8(valueNode.u.string),
-        MpvFormat.flag => valueNode.u.flag != 0,
-        MpvFormat.int64 => valueNode.u.int64,
-        MpvFormat.double_ => valueNode.u.double_,
-        _ => null,
-      };
-      fields.add((key: key, format: valueNode.format, value: value));
-    }
-    return fields;
-  }
-
-  void _failPendingRequests() {
-    for (final pending in _pendingCommands.values) {
-      pending.complete(-1);
-    }
-    _pendingCommands.clear();
-    for (final pending in _pendingStringWrites.values) {
-      pending.complete(-1);
-    }
-    for (final pending in _pendingStringReads.values) {
-      pending.complete(null);
-    }
-    _pendingStringWrites.clear();
-    _pendingStringReads.clear();
   }
 
   @override
@@ -831,67 +659,6 @@ class FfiLibMpvClient
         const [];
   }
 
-  T? _withNodeProperty<T>(String name, T Function(_MpvNodeNative node) reader) {
-    return using((arena) {
-      final nodePtr = arena<_MpvNodeNative>();
-      final rc = _mpvGetProperty(_handle, name.toNativeUtf8(allocator: arena), MpvFormat.node, nodePtr.cast<Void>());
-      if (rc < 0) return null;
-      try {
-        return reader(nodePtr.ref);
-      } finally {
-        _mpvFreeNodeContents(nodePtr);
-      }
-    });
-  }
-
-  Map<String, Object?>? _readNodeMapFields(_MpvNodeNative node) {
-    if (node.format != MpvFormat.nodeMap || node.u.list == nullptr) {
-      return null;
-    }
-    final list = node.u.list.ref;
-    final out = <String, Object?>{};
-    for (var i = 0; i < list.num; i++) {
-      final keyPtr = list.keys[i];
-      if (keyPtr == nullptr) continue;
-      final key = _safeReadUtf8(keyPtr);
-      out[key] = _readPrimitiveNodeValue(list.values[i], filename: key == 'external-filename');
-    }
-    return out;
-  }
-
-  Object? _readPrimitiveNodeValue(_MpvNodeNative node, {required bool filename}) {
-    switch (node.format) {
-      case MpvFormat.string:
-      case MpvFormat.osdString:
-        final value = node.u.string;
-        if (value == nullptr) return '';
-        // 内存字幕的伪路径可能包含整份 ASS 和内嵌字库，轨道合并只需要协议前缀。
-        if (filename) {
-          const prefix = 'memory://';
-          final bytes = value.cast<Uint8>();
-          var i = 0;
-          while (i < prefix.length && bytes[i] == prefix.codeUnitAt(i)) {
-            i++;
-          }
-          if (i == prefix.length) return prefix;
-        }
-        return _safeReadUtf8(value);
-      case MpvFormat.flag:
-        return node.u.flag != 0;
-      case MpvFormat.int64:
-        return node.u.int64;
-      case MpvFormat.double_:
-        return node.u.double_;
-      case MpvFormat.byteArray:
-        if (node.u.ba == nullptr) return null;
-        final ba = node.u.ba.ref;
-        if (ba.data == nullptr || ba.size <= 0) return Uint8List(0);
-        return Uint8List.fromList(ba.data.asTypedList(ba.size));
-      default:
-        return null;
-    }
-  }
-
   @override
   int observeProperty(int replyUserdata, String name, int format) {
     if (_disposed) return -1;
@@ -985,172 +752,6 @@ class FfiLibMpvClient
     });
   }
 
-  static const int _renderParamInvalid = 0;
-  static const int _renderParamApiType = 1;
-  static const int _renderParamBlockForTargetTime = 12;
-  static const int _renderParamSwSize = 17;
-  static const int _renderParamSwFormat = 18;
-  static const int _renderParamSwStride = 19;
-  static const int _renderParamSwPointer = 20;
-  static const int _renderUpdateFrame = 1;
-
-  @override
-  Stream<void> get softwareRenderUpdates => _renderUpdatesController.stream;
-
-  @override
-  bool initSoftwareRenderer({int width = 192, int height = 108}) {
-    if (_disposed || !_initialized || _handle == nullptr) return false;
-    if (_renderCtx != nullptr) return true;
-    final safeW = LibMpvSoftwareFrameSource.alignDimension(width);
-    final safeH = LibMpvSoftwareFrameSource.alignDimension(height);
-
-    try {
-      final renderCreate = _library.lookupFunction<_MpvRenderContextCreateNative, _MpvRenderContextCreateDart>(
-        'mpv_render_context_create',
-      );
-      _mpvRenderSetUpdateCb ??= _library
-          .lookupFunction<_MpvRenderContextSetUpdateCallbackNative, _MpvRenderContextSetUpdateCallbackDart>(
-            'mpv_render_context_set_update_callback',
-          );
-      _mpvRenderUpdate ??= _library.lookupFunction<_MpvRenderContextUpdateNative, _MpvRenderContextUpdateDart>(
-        'mpv_render_context_update',
-      );
-      _mpvRenderRender ??= _library.lookupFunction<_MpvRenderContextRenderNative, _MpvRenderContextRenderDart>(
-        'mpv_render_context_render',
-      );
-      _mpvRenderFree ??= _library.lookupFunction<_MpvRenderContextFreeNative, _MpvRenderContextFreeDart>(
-        'mpv_render_context_free',
-      );
-
-      final ctxOut = using((arena) {
-        final outPtr = arena<Pointer<Void>>();
-        final apiStr = 'sw'.toNativeUtf8(allocator: arena);
-        final params = arena<_MpvRenderParamNative>(2);
-        params[0].type = _renderParamApiType;
-        params[0].data = apiStr.cast<Void>();
-        params[1].type = _renderParamInvalid;
-        params[1].data = nullptr;
-        final rc = renderCreate(outPtr, _handle, params);
-        return rc >= 0 ? outPtr.value : nullptr;
-      });
-      if (ctxOut == nullptr) return false;
-
-      _renderCtx = ctxOut;
-      _ensureSwPixelBuffer(safeW, safeH);
-      _renderWakeupCallable?.close();
-      _renderWakeupCallable = NativeCallable<_MpvWakeupNative>.listener(_onRenderFrameUpdate);
-      _mpvRenderSetUpdateCb!(_renderCtx, _renderWakeupCallable!.nativeFunction, nullptr);
-      return true;
-    } catch (_) {
-      releaseSoftwareRenderer();
-      return false;
-    }
-  }
-
-  void _onRenderFrameUpdate(Pointer<Void> _) {
-    if (_disposed || _renderCtx == nullptr || _renderUpdatesController.isClosed) {
-      return;
-    }
-    _renderUpdatesController.add(null);
-  }
-
-  Pointer<Uint8> _ensureSwPixelBuffer(int width, int height) {
-    final safeW = LibMpvSoftwareFrameSource.alignDimension(width);
-    final safeH = LibMpvSoftwareFrameSource.alignDimension(height);
-    final needed = safeW * safeH * 4 + 64;
-    final current = _swPixelRawBuffer;
-    if (current != null && current != nullptr && _swPixelBufferCapacity >= needed) {
-      final alignedAddr = (current.address + 63) & ~63;
-      return Pointer<Uint8>.fromAddress(alignedAddr);
-    }
-    if (current != null && current != nullptr) {
-      calloc.free(current);
-      _swPixelRawBuffer = null;
-    }
-    final allocated = calloc<Uint8>(needed);
-    _swPixelRawBuffer = allocated;
-    _swPixelBufferCapacity = needed;
-    final alignedAddr = (allocated.address + 63) & ~63;
-    return Pointer<Uint8>.fromAddress(alignedAddr);
-  }
-
-  @override
-  bool pollSoftwareFrameReady() {
-    if (_disposed || _renderCtx == nullptr || _mpvRenderUpdate == null) {
-      return false;
-    }
-    final flags = _mpvRenderUpdate!(_renderCtx);
-    return (flags & _renderUpdateFrame) != 0;
-  }
-
-  @override
-  Uint8List? renderSoftwareFrameBmp({int width = 192, int height = 108}) {
-    if (_disposed || _renderCtx == nullptr || _mpvRenderRender == null) {
-      return null;
-    }
-    if (width <= 0 || height <= 0) return null;
-    final safeW = LibMpvSoftwareFrameSource.alignDimension(width);
-    final safeH = LibMpvSoftwareFrameSource.alignDimension(height);
-
-    final alignedBuf = _ensureSwPixelBuffer(safeW, safeH);
-    final strideBytes = safeW * 4;
-    final rc = using((arena) {
-      final sizeArr = arena<Int32>(2);
-      sizeArr[0] = safeW;
-      sizeArr[1] = safeH;
-      final fmtStr = 'rgb0'.toNativeUtf8(allocator: arena);
-      final stridePtr = arena<Size>();
-      stridePtr.value = strideBytes;
-      final blockPtr = arena<Int32>();
-      blockPtr.value = 0;
-
-      final params = arena<_MpvRenderParamNative>(6);
-      params[0].type = _renderParamSwSize;
-      params[0].data = sizeArr.cast<Void>();
-      params[1].type = _renderParamSwFormat;
-      params[1].data = fmtStr.cast<Void>();
-      params[2].type = _renderParamSwStride;
-      params[2].data = stridePtr.cast<Void>();
-      params[3].type = _renderParamSwPointer;
-      params[3].data = alignedBuf.cast<Void>();
-      params[4].type = _renderParamBlockForTargetTime;
-      params[4].data = blockPtr.cast<Void>();
-      params[5].type = _renderParamInvalid;
-      params[5].data = nullptr;
-      return _mpvRenderRender!(_renderCtx, params);
-    });
-    if (rc < 0) return null;
-
-    // 直接基于原生对齐像素视图编码目标 24-bit BMP，省去冗余整帧中间拷贝。
-    return encodeRgb0ToBmp(alignedBuf.asTypedList(safeW * safeH * 4), safeW, safeH);
-  }
-
-  @override
-  void releaseSoftwareRenderer() {
-    final ctx = _renderCtx;
-    _renderCtx = nullptr;
-    if (ctx != nullptr) {
-      try {
-        _mpvRenderSetUpdateCb?.call(ctx, nullptr, nullptr);
-      } catch (error) {
-        developer.log('可恢复异常已记录', name: 'konata.libmpv_ffi', error: error);
-      }
-      try {
-        _mpvRenderFree?.call(ctx);
-      } catch (error) {
-        developer.log('可恢复异常已记录', name: 'konata.libmpv_ffi', error: error);
-      }
-    }
-    _renderWakeupCallable?.close();
-    _renderWakeupCallable = null;
-    final rawBuf = _swPixelRawBuffer;
-    _swPixelRawBuffer = null;
-    _swPixelBufferCapacity = 0;
-    if (rawBuf != null && rawBuf != nullptr) {
-      calloc.free(rawBuf);
-    }
-  }
-
   @override
   Future<void> dispose() => _disposeFuture ??= _disposeResources();
 
@@ -1185,27 +786,4 @@ class FfiLibMpvClient
       terminate(Pointer<Void>.fromAddress(ptrAddress));
     });
   }
-
-  static String _safeReadUtf8(Pointer<Utf8> ptr) {
-    if (ptr == nullptr) return '';
-    try {
-      return ptr.toDartString();
-    } catch (_) {
-      final bytes = ptr.cast<Uint8>();
-      final buf = <int>[];
-      var i = 0;
-      while (i < 65536) {
-        final b = bytes[i];
-        if (b == 0) break;
-        buf.add(b);
-        i++;
-      }
-      return String.fromCharCodes(buf);
-    }
-  }
-
-  static String _asString(Object? value) => value is String ? value : '';
-  static bool _asBool(Object? value) => value is bool ? value : false;
-  static int? _asInt(Object? value) => value is int ? value : (value is double ? value.round() : null);
-  static double? _asDouble(Object? value) => value is double ? value : (value is int ? value.toDouble() : null);
 }

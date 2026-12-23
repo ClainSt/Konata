@@ -29,8 +29,7 @@ class Smb2SessionSetupResponse extends ServerMessageBlock2Response {
   @override
   @protected
   bool isErrorResponseStatus() {
-    return getStatus() != NtStatus.NT_STATUS_MORE_PROCESSING_REQUIRED &&
-        super.isErrorResponseStatus();
+    return getStatus() != NtStatus.NT_STATUS_MORE_PROCESSING_REQUIRED && super.isErrorResponseStatus();
   }
 
   @override
@@ -71,8 +70,6 @@ class Smb2SessionSetupResponse extends ServerMessageBlock2Response {
   }
 
   bool isLoggedInAsGuest() {
-    return (_sessionFlags &
-            (SMB2_SESSION_FLAGS_IS_GUEST | SMB2_SESSION_FLAGS_IS_NULL)) !=
-        0;
+    return (_sessionFlags & (SMB2_SESSION_FLAGS_IS_GUEST | SMB2_SESSION_FLAGS_IS_NULL)) != 0;
   }
 }

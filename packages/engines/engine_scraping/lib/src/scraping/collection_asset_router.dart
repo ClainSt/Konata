@@ -172,21 +172,25 @@ abstract final class CollectionAssetRouter {
 
     final parentKeys = buckets.keys.where((k) => k.isNotEmpty).toList()..sort((a, b) => a.length.compareTo(b.length));
 
+    // 只为实际存在的祖先建立视频目录索引。父级先归并，附属文件只会移入已有视频目录。
+    final descendants = <String, List<String>>{};
+    for (final key in parentKeys) {
+      if (!buckets[key]!.any((file) => file.assetKind == AssetKind.video)) continue;
+      for (var slash = key.indexOf('/'); slash >= 0; slash = key.indexOf('/', slash + 1)) {
+        if (slash == 0) continue;
+        final ancestor = key.substring(0, slash);
+        if (buckets.containsKey(ancestor)) {
+          (descendants[ancestor] ??= []).add(key);
+        }
+      }
+    }
+
     for (final parentKey in parentKeys) {
+      final childKeys = descendants[parentKey];
+      if (childKeys == null) continue;
       final parentFiles = buckets[parentKey];
       if (parentFiles == null || parentFiles.isEmpty) continue;
-
-      final childKeys =
-          buckets.keys
-              .where(
-                (k) =>
-                    k != parentKey &&
-                    k.startsWith('$parentKey/') &&
-                    buckets[k]!.any((f) => f.assetKind == AssetKind.video),
-              )
-              .toList()
-            ..sort();
-      if (childKeys.isEmpty) continue;
+      childKeys.sort();
 
       final parentHasNonExtraMainVideo = parentFiles.any((f) {
         if (f.assetKind != AssetKind.video) return false;

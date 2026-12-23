@@ -35,19 +35,13 @@ class NtlmPasswordAuthenticator implements Credentials {
     AuthenticationType t = AuthenticationType.USER;
     if (Configuration.guestUsername.equalsIgnoreCase(username)) {
       t = AuthenticationType.GUEST;
-    } else if ((getUserDomain().isEmpty) &&
-        getUsername().isEmpty &&
-        (getPassword().isEmpty)) {
+    } else if ((getUserDomain().isEmpty) && getUsername().isEmpty && (getPassword().isEmpty)) {
       t = AuthenticationType.ANONYMOUS;
     }
     return t;
   }
 
-  NtlmPasswordAuthenticator(
-      {AuthenticationType? type,
-      this.domain = "",
-      this.username = "",
-      this.password = ""}) {
+  NtlmPasswordAuthenticator({AuthenticationType? type, this.domain = "", this.username = "", this.password = ""}) {
     int ci = username.indexOf('@');
     if (ci > 0) {
       domain = username.substring(ci + 1);
@@ -68,8 +62,7 @@ class NtlmPasswordAuthenticator implements Credentials {
   }
 
   @protected
-  NtlmPasswordAuthenticator.userInfo(
-      String? userInfo, String? defDomain, String? defUser, String? defPassword,
+  NtlmPasswordAuthenticator.userInfo(String? userInfo, String? defDomain, String? defUser, String? defPassword,
       [AuthenticationType? type]) {
     String? dom, user, pass;
     if (userInfo != null) {
@@ -106,8 +99,8 @@ class NtlmPasswordAuthenticator implements Credentials {
   }
 
   @override
-  SSPContext createContext(Configuration config, String? targetDomain,
-      String host, Uint8List? initialToken, bool doSigning) {
+  SSPContext createContext(
+      Configuration config, String? targetDomain, String host, Uint8List? initialToken, bool doSigning) {
     if (Configuration.isUseRawNTLM) {
       return setupTargetName(host, NtlmContext(config, this, doSigning));
     }
@@ -116,17 +109,14 @@ class NtlmPasswordAuthenticator implements Credentials {
       NegTokenInit tok = NegTokenInit.parse(initialToken);
       final mechanisms = tok.getMechanisms();
       if (mechanisms != null &&
-          mechanisms.findFirst((element) =>
-                  element.objectIdentifierAsString ==
-                  NtlmContext.NTLMSSP_OID.objectIdentifierAsString) ==
+          mechanisms.findFirst(
+                  (element) => element.objectIdentifierAsString == NtlmContext.NTLMSSP_OID.objectIdentifierAsString) ==
               null) {
-        throw SmbUnsupportedOperationException(
-            "Server does not support NTLM authentication");
+        throw SmbUnsupportedOperationException("Server does not support NTLM authentication");
       }
     }
 
-    return SpnegoContext.supp(
-        setupTargetName(host, NtlmContext(config, this, doSigning)));
+    return SpnegoContext.supp(setupTargetName(host, NtlmContext(config, this, doSigning)));
   }
 
   static SSPContext setupTargetName(String? host, NtlmContext ntlmContext) {
@@ -206,8 +196,7 @@ class NtlmPasswordAuthenticator implements Credentials {
       case 4:
       case 5:
         clientChallenge ??= config.random.nextBytes(8);
-        return NtlmUtil.getLMv2ResponsePass(
-            domain, username, password, chlng, clientChallenge!);
+        return NtlmUtil.getLMv2ResponsePass(domain, username, password, chlng, clientChallenge!);
       default:
         return NtlmUtil.getPreNTLMResponse(config, password, chlng);
     }
@@ -236,12 +225,7 @@ class NtlmPasswordAuthenticator implements Credentials {
       case 2:
         Uint8List signingKey = Uint8List(40);
         getUserSessionKeyBuff(config, chlng, signingKey, 0);
-        byteArrayCopy(
-            src: getUnicodeHash(config, chlng),
-            srcOffset: 0,
-            dst: signingKey,
-            dstOffset: 16,
-            length: 24);
+        byteArrayCopy(src: getUnicodeHash(config, chlng), srcOffset: 0, dst: signingKey, dstOffset: 16, length: 24);
         buffFillTo(signingKey, 40);
         return signingKey;
       case 3:
@@ -263,8 +247,7 @@ class NtlmPasswordAuthenticator implements Credentials {
   }
 
   /// 根据认证级别（NTLMv1/NTLMv2/LM）推导有效会话密钥。
-  void getUserSessionKeyBuff(
-      Configuration config, Uint8List chlng, Uint8List dest, int offset) {
+  void getUserSessionKeyBuff(Configuration config, Uint8List chlng, Uint8List dest, int offset) {
     MessageDigest md4 = Crypto.getMD4();
     Uint8List ntHash = getNTHash();
     switch (Configuration.lanManCompatibility) {

@@ -8,8 +8,7 @@ import 'package:smb_connect/src/connect/smb_util.dart';
 import 'package:smb_connect/src/connect/common/tree_connect_response.dart';
 import 'package:smb_connect/src/utils/base.dart';
 
-class Smb2TreeConnectResponse extends ServerMessageBlock2Response
-    implements TreeConnectResponse {
+class Smb2TreeConnectResponse extends ServerMessageBlock2Response implements TreeConnectResponse {
   int shareType = 0;
   int shareFlags = 0;
   int capabilities = 0;

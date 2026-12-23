@@ -13,14 +13,12 @@ class Type1Message extends NtlmPacket {
   final String? suppliedDomain;
   final String? suppliedWorkstation;
 
-  Type1Message.supplied(
-      this.suppliedDomain, this.suppliedWorkstation, int flags) {
+  Type1Message.supplied(this.suppliedDomain, this.suppliedWorkstation, int flags) {
     this.flags = flags;
   }
 
   /// 根据指定的标志位、工作站及域名构造 Type-1 协商报文。
-  Type1Message(Configuration config, int flags, this.suppliedDomain,
-      this.suppliedWorkstation) {
+  Type1Message(Configuration config, int flags, this.suppliedDomain, this.suppliedWorkstation) {
     this.flags = flags | getDefaultFlags(config);
   }
 
@@ -28,16 +26,13 @@ class Type1Message extends NtlmPacket {
   static int getDefaultFlags(Configuration config) {
     return NtlmFlags.NTLMSSP_NEGOTIATE_NTLM |
         NtlmFlags.NTLMSSP_NEGOTIATE_VERSION |
-        (config.isUseUnicode
-            ? NtlmFlags.NTLMSSP_NEGOTIATE_UNICODE
-            : NtlmFlags.NTLMSSP_NEGOTIATE_OEM);
+        (config.isUseUnicode ? NtlmFlags.NTLMSSP_NEGOTIATE_UNICODE : NtlmFlags.NTLMSSP_NEGOTIATE_OEM);
   }
 
   @override
   Uint8List toByteArray() {
     int flags = this.flags;
-    int size =
-        8 * 4 + ((flags & NtlmFlags.NTLMSSP_NEGOTIATE_VERSION) != 0 ? 8 : 0);
+    int size = 8 * 4 + ((flags & NtlmFlags.NTLMSSP_NEGOTIATE_VERSION) != 0 ? 8 : 0);
 
     Uint8List domain = Uint8List(0);
     String? suppliedDomainString = suppliedDomain;
@@ -45,10 +40,8 @@ class Type1Message extends NtlmPacket {
         suppliedDomainString != null &&
         suppliedDomainString.isNotEmpty) {
       flags |= NtlmFlags.NTLMSSP_NEGOTIATE_OEM_DOMAIN_SUPPLIED;
-      domain = NtlmPacket.getOEMEncoding()
-          .encode(suppliedDomainString.toUpperCase());
-      domain = NtlmPacket.getOEMEncoding()
-          .encode(suppliedDomainString.toUpperCase());
+      domain = NtlmPacket.getOEMEncoding().encode(suppliedDomainString.toUpperCase());
+      domain = NtlmPacket.getOEMEncoding().encode(suppliedDomainString.toUpperCase());
       size += domain.length;
     } else {
       flags &= (NtlmFlags.NTLMSSP_NEGOTIATE_OEM_DOMAIN_SUPPLIED ^ 0xffffffff);
@@ -60,24 +53,17 @@ class Type1Message extends NtlmPacket {
         suppliedWorkstationString != null &&
         suppliedWorkstationString.isNotEmpty) {
       flags |= NtlmFlags.NTLMSSP_NEGOTIATE_OEM_WORKSTATION_SUPPLIED;
-      workstation = NtlmPacket.getOEMEncoding()
-          .encode(suppliedWorkstationString.toUpperCase());
-      workstation = NtlmPacket.getOEMEncoding()
-          .encode(suppliedWorkstationString.toUpperCase());
+      workstation = NtlmPacket.getOEMEncoding().encode(suppliedWorkstationString.toUpperCase());
+      workstation = NtlmPacket.getOEMEncoding().encode(suppliedWorkstationString.toUpperCase());
       size += workstation.length;
     } else {
-      flags &=
-          (NtlmFlags.NTLMSSP_NEGOTIATE_OEM_WORKSTATION_SUPPLIED ^ 0xffffffff);
+      flags &= (NtlmFlags.NTLMSSP_NEGOTIATE_OEM_WORKSTATION_SUPPLIED ^ 0xffffffff);
     }
 
     Uint8List resBuff = Uint8List(size);
     int pos = 0;
 
-    byteArrayCopy(
-        src: NtlmPacket.NTLMSSP_HEADER,
-        srcOffset: 0,
-        dst: resBuff,
-        dstOffset: 0);
+    byteArrayCopy(src: NtlmPacket.NTLMSSP_HEADER, srcOffset: 0, dst: resBuff, dstOffset: 0);
     pos += NtlmPacket.NTLMSSP_HEADER.length;
 
     NtlmPacket.writeULong(resBuff, pos, NtlmPacket.NTLMSSP_TYPE1);
@@ -102,10 +88,8 @@ class Type1Message extends NtlmPacket {
       pos += NtlmPacket.NTLMSSP_VERSION.length;
     }
 
-    pos +=
-        NtlmPacket.writeSecurityBufferContent(resBuff, pos, domOffOff, domain);
-    pos += NtlmPacket.writeSecurityBufferContent(
-        resBuff, pos, wsOffOff, workstation);
+    pos += NtlmPacket.writeSecurityBufferContent(resBuff, pos, domOffOff, domain);
+    pos += NtlmPacket.writeSecurityBufferContent(resBuff, pos, wsOffOff, workstation);
     return resBuff;
   }
 

@@ -28,8 +28,7 @@ class SMBUtil {
   }
 
   static int readInt8(Uint8List src, int srcIndex) {
-    return (readInt4(src, srcIndex) & 0xFFFFFFFF) +
-        ((readInt4(src, srcIndex + 4)) << 32);
+    return (readInt4(src, srcIndex) & 0xFFFFFFFF) + ((readInt4(src, srcIndex + 4)) << 32);
   }
 
   static void writeInt8(int val, Uint8List dst, int dstIndex) {

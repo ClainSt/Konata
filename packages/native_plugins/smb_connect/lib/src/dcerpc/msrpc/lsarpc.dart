@@ -872,8 +872,7 @@ class LsarpcOpenPolicy2 extends DcerpcMessage {
   int desiredAccess;
   RpcPolicyHandle policyHandle;
 
-  LsarpcOpenPolicy2(this.systemName, this.objectAttributes, this.desiredAccess,
-      this.policyHandle);
+  LsarpcOpenPolicy2(this.systemName, this.objectAttributes, this.desiredAccess, this.policyHandle);
 
   @override
   void encodeIn(NdrBuffer buf) {

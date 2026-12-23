@@ -152,12 +152,7 @@ class NdrBuffer {
     i += 4;
     Encdec.encUint32LE(len + 1, buf, i);
     i += 4;
-    byteArrayCopy(
-        src: s.getUNIBytes(),
-        srcOffset: 0,
-        dst: buf,
-        dstOffset: i,
-        length: len * 2);
+    byteArrayCopy(src: s.getUNIBytes(), srcOffset: 0, dst: buf, dstOffset: i, length: len * 2);
     i += len * 2;
     buf[i++] = 0;
     buf[i++] = 0;

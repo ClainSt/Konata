@@ -41,7 +41,18 @@ void main() {
       await tester.pumpAndSettle();
       final card = find.ancestor(of: find.text('播放设置'), matching: find.byType(KonataSurfaceCard)).first;
       final lines = find.descendant(of: card, matching: find.byType(KonataSettingsDivider));
-      expect(lines, findsNWidgets(platform == KonataPlatform.windows ? 6 : 5));
+      expect(lines, findsNWidgets(platform == KonataPlatform.windows ? 8 : 7));
+      for (final key in ['showOpeningSkip', 'showEndingSkip', 'autoCloudSubset']) {
+        final control = find.byKey(ValueKey('settings_$key'));
+        await tester.ensureVisible(control);
+        await tester.pumpAndSettle();
+        await tester.tap(control);
+        await tester.pumpAndSettle();
+      }
+      final prefs = harness.preferencesStore.read();
+      expect(prefs.showOpeningSkip, isFalse);
+      expect(prefs.showEndingSkip, isFalse);
+      expect(prefs.autoCloudSubset, isTrue);
       for (final line in tester.widgetList<KonataSettingsDivider>(lines)) {
         expect(line.indent, 0);
       }

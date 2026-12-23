@@ -21,17 +21,14 @@ class Dcerpc {
   final int maxRecv;
   final AtomicInteger callId = AtomicInteger();
 
-  Dcerpc(this.tree, this.host,
-      {this.maxXmit = defaultMaxXmit, this.maxRecv = defaultMaxXmit})
+  Dcerpc(this.tree, this.host, {this.maxXmit = defaultMaxXmit, this.maxRecv = defaultMaxXmit})
       : bufferCache = tree.config.bufferCache;
 
   Future<List<FileEntry>> requestEntries() async {
     var server = host;
-    String bindingUrl =
-        "ncacn_np:localhost[endpoint=\\PIPE\\srvsvc,address=127.0.0.1]";
+    String bindingUrl = "ncacn_np:localhost[endpoint=\\PIPE\\srvsvc,address=127.0.0.1]";
     DcerpcBinding binding = DcerpcBinding.parse(bindingUrl);
-    DcerpcMessage bind =
-        DcerpcBind(binding: binding, maxXmit: maxXmit, maxRecv: maxRecv);
+    DcerpcMessage bind = DcerpcBind(binding: binding, maxXmit: maxXmit, maxRecv: maxRecv);
 
     await sendrecv(bind);
 
@@ -55,8 +52,7 @@ class Dcerpc {
   NdrBuffer encodeMessage(DcerpcMessage msg, Uint8List out) {
     NdrBuffer buf = NdrBuffer(out, 0);
 
-    msg.flags =
-        DcerpcConstants.DCERPC_FIRST_FRAG | DcerpcConstants.DCERPC_LAST_FRAG;
+    msg.flags = DcerpcConstants.DCERPC_FIRST_FRAG | DcerpcConstants.DCERPC_LAST_FRAG;
     msg.callId = callId.incrementAndGet();
 
     msg.encode(buf);

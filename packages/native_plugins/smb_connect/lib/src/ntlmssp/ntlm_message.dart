@@ -12,14 +12,12 @@ abstract class NtlmPacket {
   ///
   /// NTLMSSP 协议固定签名头标识（`NTLMSSP\0`）。
   ///
-  static final Uint8List NTLMSSP_HEADER =
-      Uint8List.fromList([78, 84, 76, 77, 83, 83, 80, 0]);
+  static final Uint8List NTLMSSP_HEADER = Uint8List.fromList([78, 84, 76, 77, 83, 83, 80, 0]);
 
   ///
   /// 随 NTLM 报文通告的客户端软件与平台版本信息字段。
   ///
-  static final Uint8List NTLMSSP_VERSION =
-      Uint8List.fromList([6, 1, 0, 0, 0, 0, 0, 15]);
+  static final Uint8List NTLMSSP_VERSION = Uint8List.fromList([6, 1, 0, 0, 0, 0, 0, 15]);
 
   static const int NTLMSSP_TYPE1 = 0x1;
   static const int NTLMSSP_TYPE2 = 0x2;
@@ -31,8 +29,7 @@ abstract class NtlmPacket {
   int flags = 0;
 
   static bool getFlagStatic(int flags, int flag) => (flags & flag) != 0;
-  static int setFlagStatic(int flags, int flag, bool value) =>
-      value ? (flags | flag) : (flags & (0xffffffff ^ flag));
+  static int setFlagStatic(int flags, int flag, bool value) => value ? (flags | flag) : (flags & (0xffffffff ^ flag));
 
   bool getFlag(int flag) => (flags & flag) != 0;
 
@@ -55,8 +52,7 @@ abstract class NtlmPacket {
     int length = readUShort(src, index);
     int offset = readULong(src, index + 4);
     Uint8List buffer = Uint8List(length);
-    byteArrayCopy(
-        src: src, srcOffset: offset, dst: buffer, dstOffset: 0, length: length);
+    byteArrayCopy(src: src, srcOffset: offset, dst: buffer, dstOffset: 0, length: length);
     return buffer;
   }
 
@@ -82,8 +78,7 @@ abstract class NtlmPacket {
     return offset + 4;
   }
 
-  static int writeSecurityBufferContent(
-      Uint8List dest, int pos, int off, Uint8List? src) {
+  static int writeSecurityBufferContent(Uint8List dest, int pos, int off, Uint8List? src) {
     writeULong(dest, off, pos);
     if (src != null && src.isNotEmpty) {
       byteArrayCopy(

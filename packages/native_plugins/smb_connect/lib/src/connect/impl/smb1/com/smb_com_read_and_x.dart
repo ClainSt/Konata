@@ -13,8 +13,7 @@ class SmbComReadAndX extends AndXServerMessageBlock {
   late int maxCount, minCount;
   int remaining = 0;
 
-  SmbComReadAndX(super.config, this.fid, this.offset, int maxCount,
-      {super.andx})
+  SmbComReadAndX(super.config, this.fid, this.offset, int maxCount, {super.andx})
       : super(command: SmbComConstants.SMB_COM_READ_ANDX) {
     this.maxCount = minCount = maxCount;
   }

@@ -24,8 +24,7 @@ import 'package:smb_connect/src/utils/strings.dart';
 enum ForceProtocol { auto, smb1, smb2 }
 
 abstract class SmbConnect {
-  static Credentials _buildCredentials(
-      String? username, String? password, String? domain) {
+  static Credentials _buildCredentials(String? username, String? password, String? domain) {
     if (username != null && password != null && domain != null) {
       return NtlmPasswordAuthenticator(
         type: AuthenticationType.USER,
@@ -117,8 +116,7 @@ abstract class SmbConnect {
           debugPrint: debugPrint,
           debugPrintLowLevel: debugPrintLowLevel,
           forceSmb1: forceSmb1,
-          maximumVersion:
-              forceSmb1 ? DialectVersion.SMB1 : DialectVersion.SMB210,
+          maximumVersion: forceSmb1 ? DialectVersion.SMB1 : DialectVersion.SMB210,
         ),
         host,
         onDisconnect: onDisconnect);
@@ -175,9 +173,7 @@ abstract class SmbConnect {
 
   Future<SmbFile> delete(SmbFile file);
 
-
-  Future<SmbFile> rename(SmbFile srcFile, String dstPath,
-      {bool replace = false});
+  Future<SmbFile> rename(SmbFile srcFile, String dstPath, {bool replace = false});
 
   Future<Stream<Uint8List>> openRead(SmbFile file, [int? start, int? end]);
 

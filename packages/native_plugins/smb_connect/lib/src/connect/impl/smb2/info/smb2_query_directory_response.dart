@@ -37,8 +37,7 @@ class Smb2QueryDirectoryResponse extends ServerMessageBlock2Response {
       throw SmbProtocolDecodingException("Expected structureSize = 9");
     }
 
-    int bufferOffset =
-        SMBUtil.readInt2(buffer, bufferIndex + 2) + getHeaderStart();
+    int bufferOffset = SMBUtil.readInt2(buffer, bufferIndex + 2) + getHeaderStart();
     bufferIndex += 4;
     int bufferLength = SMBUtil.readInt4(buffer, bufferIndex);
     bufferIndex += 4;
@@ -63,8 +62,7 @@ class Smb2QueryDirectoryResponse extends ServerMessageBlock2Response {
   }
 
   FileBothDirectoryInfo? _createFileInfo() {
-    if (_expectInfoClass ==
-        Smb2QueryDirectoryRequest.FILE_BOTH_DIRECTORY_INFO) {
+    if (_expectInfoClass == Smb2QueryDirectoryRequest.FILE_BOTH_DIRECTORY_INFO) {
       return FileBothDirectoryInfo(config, true);
     }
     return null;

@@ -11,12 +11,9 @@ class DcerpcSmb1 extends DcerpcBase {
   DcerpcSmb1(super.transport, super.tree, this.fid);
 
   @override
-  Future<int> doSendRecieve(
-      Uint8List buf, int offset, int length, Uint8List inB) async {
-    TransTransactNamedPipe req =
-        TransTransactNamedPipe(transport.config, fid, buf, offset, length);
-    TransTransactNamedPipeResponse resp =
-        TransTransactNamedPipeResponse(transport.config, inB);
+  Future<int> doSendRecieve(Uint8List buf, int offset, int length, Uint8List inB) async {
+    TransTransactNamedPipe req = TransTransactNamedPipe(transport.config, fid, buf, offset, length);
+    TransTransactNamedPipeResponse resp = TransTransactNamedPipeResponse(transport.config, inB);
     req.setMaxDataCount(1024);
     // }
     tree.prepare(req);

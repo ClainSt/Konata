@@ -6,8 +6,7 @@ import 'package:smb_connect/src/connect/smb_util.dart';
 
 import '../common/alloc_info.dart';
 
-class FileFsFullSizeInformation
-    implements AllocInfo, FileSystemInformation, Decodable {
+class FileFsFullSizeInformation implements AllocInfo, FileSystemInformation, Decodable {
   int _alloc = 0; // Also handles SmbQueryFSSizeInfo
   int _free = 0;
   int _sectPerAlloc = 0;

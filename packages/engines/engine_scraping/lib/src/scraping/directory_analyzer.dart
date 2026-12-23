@@ -1,6 +1,7 @@
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:path/path.dart' as p;
 
+import '../parsing/bdrip_parser.dart';
 import '../parsing/cloud_media_classifier.dart';
 import '../parsing/title_normalizer.dart';
 import 'cloud_media_asset_presentation.dart';
@@ -592,7 +593,7 @@ abstract final class DirectoryAnalyzer {
         final gm = _leadingReleaseGroup.firstMatch(p.posix.basename(file));
         if (gm != null) {
           final g = gm.group(1)!.trim().toLowerCase();
-          if (g.isNotEmpty) releaseGroups.add(g);
+          if (!BdripParser.isNonGroupLabel(g)) releaseGroups.add(g);
         }
       }
       for (final title in item.titles.where(meaningful)) {
@@ -1346,7 +1347,8 @@ abstract final class DirectoryAnalyzer {
       totalByStem[entry.key] = sizes.fold<int>(0, (sum, s) => sum + s);
       groupsByStem[entry.key] = {
         for (final r in entry.value)
-          if (_leadingReleaseGroup.firstMatch(p.posix.basename(r.path)) case final m?) m.group(1)!.trim().toLowerCase(),
+          if (_leadingReleaseGroup.firstMatch(p.posix.basename(r.path)) case final m?)
+            if (!BdripParser.isNonGroupLabel(m.group(1)!)) m.group(1)!.trim().toLowerCase(),
       };
     }
     Set<int> epsOf(String stem) => epsByStem[stem]!;

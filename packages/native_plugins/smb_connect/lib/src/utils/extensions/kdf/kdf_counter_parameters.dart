@@ -17,17 +17,14 @@ class KDFCounterParameters {
   final int _r;
 
   /// 仅提供计数后固定后缀字节的 SP800-108 参数构造器。
-  KDFCounterParameters.suffix(
-      Uint8List ki, Uint8List fixedInputDataCounterSuffix, int r)
+  KDFCounterParameters.suffix(Uint8List ki, Uint8List fixedInputDataCounterSuffix, int r)
       : this(ki, null, fixedInputDataCounterSuffix, r);
 
   /// 同时提供计数前后缀固定输入字节的 SP800-108 参数构造器。
-  KDFCounterParameters(this._ki, Uint8List? fixedInputDataCounterPrefix,
-      Uint8List? fixedInputDataCounterSuffix, this._r)
-      : _fixedInputDataCounterPrefix =
-            fixedInputDataCounterPrefix ?? Uint8List(0),
-        _fixedInputDataCounterSuffix =
-            fixedInputDataCounterSuffix ?? Uint8List(0) {
+  KDFCounterParameters(
+      this._ki, Uint8List? fixedInputDataCounterPrefix, Uint8List? fixedInputDataCounterSuffix, this._r)
+      : _fixedInputDataCounterPrefix = fixedInputDataCounterPrefix ?? Uint8List(0),
+        _fixedInputDataCounterSuffix = fixedInputDataCounterSuffix ?? Uint8List(0) {
     // }
 
     // }
@@ -45,18 +42,15 @@ class KDFCounterParameters {
 
   Uint8List getFixedInputData() {
     // 保留兼容别名以维系旧版接口兼容。
-    return _fixedInputDataCounterSuffix
-        .toUint8List(); //Arrays.clone(fixedInputDataCounterSuffix);
+    return _fixedInputDataCounterSuffix.toUint8List(); //Arrays.clone(fixedInputDataCounterSuffix);
   }
 
   Uint8List getFixedInputDataCounterPrefix() {
-    return _fixedInputDataCounterPrefix
-        .toUint8List(); //Arrays.clone(fixedInputDataCounterPrefix);
+    return _fixedInputDataCounterPrefix.toUint8List(); //Arrays.clone(fixedInputDataCounterPrefix);
   }
 
   Uint8List getFixedInputDataCounterSuffix() {
-    return _fixedInputDataCounterSuffix
-        .toUint8List(); //Arrays.clone(fixedInputDataCounterSuffix);
+    return _fixedInputDataCounterSuffix.toUint8List(); //Arrays.clone(fixedInputDataCounterSuffix);
   }
 
   int getR() {

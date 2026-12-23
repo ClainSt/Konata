@@ -54,10 +54,7 @@ class Encdec {
   }
 
   static int decUint32BE(Uint8List src, int si) {
-    return ((src[si] & 0xFF) << 24) |
-        ((src[si + 1] & 0xFF) << 16) |
-        ((src[si + 2] & 0xFF) << 8) |
-        (src[si + 3] & 0xFF);
+    return ((src[si] & 0xFF) << 24) | ((src[si + 1] & 0xFF) << 16) | ((src[si + 2] & 0xFF) << 8) | (src[si + 3] & 0xFF);
   }
 
   static int decUint16LE(Uint8List src, int si) {
@@ -65,10 +62,7 @@ class Encdec {
   }
 
   static int decUint32LE(Uint8List src, int si) {
-    return (src[si] & 0xFF) |
-        ((src[si + 1] & 0xFF) << 8) |
-        ((src[si + 2] & 0xFF) << 16) |
-        ((src[si + 3] & 0xFF) << 24);
+    return (src[si] & 0xFF) | ((src[si + 1] & 0xFF) << 8) | ((src[si + 2] & 0xFF) << 16) | ((src[si + 3] & 0xFF) << 24);
   }
 
   ///
@@ -167,28 +161,14 @@ class Encdec {
       case TIME_1970_SEC_32LE:
         return encUint32LE((date.millisecondsSinceEpoch ~/ 1000), dst, di);
       case TIME_1904_SEC_32BE:
-        return encUint32BE(
-            ((date.millisecondsSinceEpoch ~/ 1000 +
-                    SEC_BETWEEEN_1904_AND_1970) &
-                0xFFFFFFFF),
-            dst,
-            di);
+        return encUint32BE(((date.millisecondsSinceEpoch ~/ 1000 + SEC_BETWEEEN_1904_AND_1970) & 0xFFFFFFFF), dst, di);
       case TIME_1904_SEC_32LE:
-        return encUint32LE(
-            ((date.millisecondsSinceEpoch ~/ 1000 +
-                    SEC_BETWEEEN_1904_AND_1970) &
-                0xFFFFFFFF),
-            dst,
-            di);
+        return encUint32LE(((date.millisecondsSinceEpoch ~/ 1000 + SEC_BETWEEEN_1904_AND_1970) & 0xFFFFFFFF), dst, di);
       case TIME_1601_NANOS_64BE:
-        t = (date.millisecondsSinceEpoch +
-                SmbConstants.MILLISECONDS_BETWEEN_1970_AND_1601) *
-            10000;
+        t = (date.millisecondsSinceEpoch + SmbConstants.MILLISECONDS_BETWEEN_1970_AND_1601) * 10000;
         return encUint64BE(t, dst, di);
       case TIME_1601_NANOS_64LE:
-        t = (date.millisecondsSinceEpoch +
-                SmbConstants.MILLISECONDS_BETWEEN_1970_AND_1601) *
-            10000;
+        t = (date.millisecondsSinceEpoch + SmbConstants.MILLISECONDS_BETWEEN_1970_AND_1601) * 10000;
         return encUint64LE(t, dst, di);
       case TIME_1970_MILLIS_64BE:
         return encUint64BE(date.millisecondsSinceEpoch, dst, di);
@@ -212,20 +192,16 @@ class Encdec {
         return DateTime.fromMillisecondsSinceEpoch(decUint32LE(src, si) * 1000);
       case TIME_1904_SEC_32BE:
         return DateTime.fromMillisecondsSinceEpoch(
-            ((decUint32BE(src, si) & 0xFFFFFFFF) - SEC_BETWEEEN_1904_AND_1970) *
-                1000);
+            ((decUint32BE(src, si) & 0xFFFFFFFF) - SEC_BETWEEEN_1904_AND_1970) * 1000);
       case TIME_1904_SEC_32LE:
         return DateTime.fromMillisecondsSinceEpoch(
-            ((decUint32LE(src, si) & 0xFFFFFFFF) - SEC_BETWEEEN_1904_AND_1970) *
-                1000);
+            ((decUint32LE(src, si) & 0xFFFFFFFF) - SEC_BETWEEEN_1904_AND_1970) * 1000);
       case TIME_1601_NANOS_64BE:
         t = decUint64BE(src, si);
-        return DateTime.fromMillisecondsSinceEpoch(
-            t ~/ 10000 - SmbConstants.MILLISECONDS_BETWEEN_1970_AND_1601);
+        return DateTime.fromMillisecondsSinceEpoch(t ~/ 10000 - SmbConstants.MILLISECONDS_BETWEEN_1970_AND_1601);
       case TIME_1601_NANOS_64LE:
         t = decUint64LE(src, si);
-        return DateTime.fromMillisecondsSinceEpoch(
-            t ~/ 10000 - SmbConstants.MILLISECONDS_BETWEEN_1970_AND_1601);
+        return DateTime.fromMillisecondsSinceEpoch(t ~/ 10000 - SmbConstants.MILLISECONDS_BETWEEN_1970_AND_1601);
       case TIME_1970_MILLIS_64BE:
         return DateTime.fromMillisecondsSinceEpoch(decUint64BE(src, si));
       case TIME_1970_MILLIS_64LE:

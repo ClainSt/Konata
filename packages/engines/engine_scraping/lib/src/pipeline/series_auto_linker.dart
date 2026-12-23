@@ -20,6 +20,52 @@ import 'library_repository.dart';
 class SeriesAutoLinker {
   SeriesAutoLinker._();
 
+  static const _folderEvidenceLimit = 32;
+
+  /// 旧规则允许一个季号连通整个父目录。独立身份过多或同级目录词干冲突时重验旧组。
+  static Set<String> suspectSeries(Iterable<Work> works, Iterable<SeriesVideoPath> videos) {
+    final keys = <String, Set<String>>{};
+    final owners = <String, String>{};
+    for (final w in works) {
+      final sid = w.seriesId;
+      if (sid == null || sid.isEmpty || w.seriesLocked) continue;
+      owners[w.id] = sid;
+      keys
+          .putIfAbsent(sid, () => {})
+          .add((w.tmdbId ?? 0) > 0 ? '${w.tmdbMediaType}:${w.tmdbId}' : _folderStem(w.title));
+    }
+    final suspect = {
+      for (final entry in keys.entries)
+        if (entry.value.length >= _folderEvidenceLimit) entry.key,
+    };
+    if (!keys.values.any((ids) => ids.length > 1 && ids.length < _folderEvidenceLimit)) return suspect;
+    final seen = <(String, String)>{};
+    final stems = <(String, String, String), Set<String>>{};
+    final marked = <(String, String, String)>{};
+    for (final video in videos) {
+      final sid = owners[video.workId];
+      if (sid == null || suspect.contains(sid) || keys[sid]!.length < 2 || !seen.add((video.workId, video.sourceId))) {
+        continue;
+      }
+      final parts = video.relativePath.replaceAll('\\', '/').split('/');
+      if (parts.length < 3) continue;
+      final leaf = parts[parts.length - 2];
+      final parent = parts[parts.length - 3];
+      if (_isGenericFolder(parent) || _franchiseContainerPattern.hasMatch(parent) || _seasonDirPattern.hasMatch(leaf)) {
+        continue;
+      }
+      final key = (sid, video.sourceId, parts.take(parts.length - 2).join('/'));
+      if (_seasonMarkerDirPattern.hasMatch(leaf)) marked.add(key);
+      final stem = _folderStem(leaf);
+      if (stem.isEmpty) continue;
+      final root = _folderStem(parent);
+      final siblings = stems.putIfAbsent(key, () => {});
+      siblings.add(root.length >= 2 && stem.startsWith(root) ? root : stem);
+      if (marked.contains(key) && siblings.length > 1) suspect.add(sid);
+    }
+    return suspect;
+  }
+
   static const Set<String> _eligibleRelations = {
     '前传',
     '续集',
@@ -130,7 +176,7 @@ class SeriesAutoLinker {
   ///
   /// 支持传入调用方已预载的 [preloadedWorks] 与 [preloadedVariants] 以避免启动期重复全表扫描。
   /// - 传入非空 [focusBangumiIds] 时，仅对本次新增或发生身份变动的 Bangumi ID 发起关联查询，
-  ///   避免大库在增量重扫或单作品重绑收尾时重复对全部老作品发起冗余 Bangumi API 请求；
+  ///   异常旧组会额外复核成员关联，优先使用缓存，避免重整时丢失前传和续集关系；
   /// - 传入非空 [focusWorkIds] 时，在线 TMDB 剧场版 ClearLogo 交叉校验仅针对含本次变更成员或新合并成员的
   ///   TV+电影混合系列执行，彻底消除扫描收尾对全库无关电影的串行网络请求；
   /// - 传入 [relationCache] 可在多次扫描间复用已查过的关联结果；
@@ -154,6 +200,8 @@ class SeriesAutoLinker {
         ? (repository as SeriesLibraryReader).captureSnapshotGuard()
         : null;
     final allWorks = preloadedWorks ?? await repository.getAllWorks();
+    final videos = await _videoPaths(repository, preloadedVariants);
+    final suspect = suspectSeries(allWorks, videos);
     final existingGroups = await repository.getAllSeriesGroups();
     final existingGroupById = {for (final g in existingGroups) g.id: g};
     final pendingWorks = <Work>[];
@@ -165,7 +213,7 @@ class SeriesAutoLinker {
     for (final w in allWorks) {
       final sid = w.seriesId;
       final tid = w.tmdbId;
-      if (sid == null || tid == null || w.tmdbMediaType != TmdbMediaType.movie) {
+      if (sid == null || suspect.contains(sid) || tid == null || w.tmdbMediaType != TmdbMediaType.movie) {
         continue;
       }
       final cid = existingGroupById[sid]?.tmdbCollectionId;
@@ -208,7 +256,7 @@ class SeriesAutoLinker {
           byCollectionId.putIfAbsent(cid, () => []).add(i);
         }
       }
-      if (w.seriesId != null && w.seriesId!.isNotEmpty) {
+      if (w.seriesId != null && w.seriesId!.isNotEmpty && (w.seriesLocked || !suspect.contains(w.seriesId))) {
         byExistingSeriesId.putIfAbsent(w.seriesId!, () => []).add(i);
       }
       if (w.bangumiId != null && w.bangumiId! > 0) {
@@ -227,7 +275,6 @@ class SeriesAutoLinker {
     }
 
     // 5. 物理合集根目录分组（优先复用预载全库变体，消除逐作品 N+1 与重复全表查询）。
-    final videos = await _videoPaths(repository, preloadedVariants);
     // 按来源分别选代表目录，避免把甲来源的路径挂到乙来源，画册和唱片不参与判断。
     final videoPaths = <(int, String), List<String>>{};
     for (final variant in videos) {
@@ -252,23 +299,42 @@ class SeriesAutoLinker {
     }
     for (final entries in byRootKey.values) {
       if (entries.length < 2) continue;
-      if (_shouldLinkFolderCluster(entries)) {
-        uf.unionAll(entries.map((e) => e.workIndex).toList());
+      // 季号只说明本作品的身份，不能把同级目录全部连通。
+      final root = entries.first.collectionRoot!.split('/').last;
+      final rootStem = _folderStem(root);
+      final clusters = <String, List<int>>{};
+      for (final entry in entries) {
+        final leaf = entry.workDir.split('/').last;
+        final stem = _folderStem(leaf);
+        if (stem.isEmpty) continue;
+        final key =
+            entry.hadSeasonSubdir ||
+                entry.workDir == entry.collectionRoot ||
+                (rootStem.length >= 2 && stem.startsWith(rootStem)) ||
+                (_franchiseContainerPattern.hasMatch(root) && entries.length < _folderEvidenceLimit)
+            ? rootStem
+            : stem;
+        if (key.isNotEmpty) clusters.putIfAbsent(key, () => []).add(entry.workIndex);
+      }
+      for (final group in clusters.values) {
+        if (group.length < _folderEvidenceLimit) uf.unionAll(group);
       }
     }
     for (final sameDirIndices in bySameWorkDir.values) {
-      if (sameDirIndices.length >= 2) {
+      if (sameDirIndices.length >= 2 && sameDirIndices.length < _folderEvidenceLimit) {
         uf.unionAll(sameDirIndices);
       }
     }
 
     // 6. Bangumi 条目关联分组（支持按 focusBangumiIds 增量查询与跨次缓存复用，避免大库收尾重复打爆接口）。
-    if (bangumiService != null && byBangumiId.length >= 2) {
+    if ((bangumiService != null || relationCache != null) && byBangumiId.length >= 2) {
       final candidateIds = focusBangumiIds == null
           ? byBangumiId.keys.toList(growable: false)
           : [
               for (final id in byBangumiId.keys)
-                if (focusBangumiIds.contains(id)) id,
+                if (focusBangumiIds.contains(id) ||
+                    byBangumiId[id]!.any((index) => suspect.contains(eligibleWorks[index].seriesId)))
+                  id,
             ];
       final relationsByBgmId = <int, List<BangumiRelatedSubject>>{};
       final idsToFetch = <int>[];
@@ -278,7 +344,7 @@ class SeriesAutoLinker {
           if (cached.isNotEmpty) {
             relationsByBgmId[bgmId] = cached;
           }
-        } else {
+        } else if (bangumiService != null) {
           idsToFetch.add(bgmId);
         }
       }
@@ -292,7 +358,7 @@ class SeriesAutoLinker {
           if (isCancelled?.call() ?? false) return;
           final bgmId = idsToFetch[cursor++];
           try {
-            final relations = await bangumiService.getRelatedSubjects(bgmId);
+            final relations = await bangumiService!.getRelatedSubjects(bgmId);
             if (relationCache != null) {
               if (relationCache.length >= maxRelationCacheEntries && !relationCache.containsKey(bgmId)) {
                 relationCache.remove(relationCache.keys.first);
@@ -408,6 +474,16 @@ class SeriesAutoLinker {
 
     final referencedGroupIds = <String>{};
 
+    // 只有旧成员确实分散到多个分量时才废弃旧编号，避免有效系列每次重验都换号。
+    final rootsById = <String, int>{};
+    final split = <String>{};
+    for (var i = 0; i < eligibleWorks.length; i++) {
+      final id = eligibleWorks[i].seriesId;
+      if (id == null || !suspect.contains(id)) continue;
+      final root = uf.find(i);
+      if ((rootsById[id] ??= root) != root) split.add(id);
+    }
+    final reusableGroups = Map.of(existingGroupById)..removeWhere((id, _) => split.contains(id));
     for (final rawMembers in components.values) {
       if (isCancelled?.call() ?? false) return false;
       final componentTouched = _shouldRunOnlineLogoReconcile(rawMembers, focusWorkIds: focusWorkIds);
@@ -433,7 +509,7 @@ class SeriesAutoLinker {
       }
 
       // 优先沿用被锁定成员或已有成员的 seriesId。
-      final targetSeriesId = _pickSeriesId(members, existingGroupById);
+      final targetSeriesId = _pickSeriesId(members, reusableGroups, split);
       final existingGroup = existingGroupById[targetSeriesId];
       referencedGroupIds.add(targetSeriesId);
 
@@ -875,7 +951,7 @@ class SeriesAutoLinker {
     return false;
   }
 
-  static String _pickSeriesId(List<Work> members, Map<String, SeriesGroup> existingGroupById) {
+  static String _pickSeriesId(List<Work> members, Map<String, SeriesGroup> existingGroupById, Set<String> excluded) {
     for (final w in members) {
       if (w.seriesLocked && w.seriesId != null && w.seriesId!.isNotEmpty) {
         return w.seriesId!;
@@ -887,7 +963,8 @@ class SeriesAutoLinker {
       }
     }
     final sortedIds = members.map((m) => m.id).toList()..sort();
-    return _stableSeriesId('series::${sortedIds.first}');
+    final id = _stableSeriesId('series::${sortedIds.first}');
+    return excluded.contains(id) ? _stableSeriesId('split::${sortedIds.join("|")}') : id;
   }
 
   static String _deriveSeriesTitle(SeriesGroup? existing, List<Work> sortedMembers, {bool hasLockedMember = false}) {
@@ -1056,7 +1133,7 @@ class SeriesAutoLinker {
     }
 
     final validRootPath = rootPath != null && !_isGenericFolder(rootPath.split('/').last) ? rootPath : null;
-    final workDirLeaf = sortedDirs.first.key.split('/').last;
+    final workDirLeaf = segments.last;
     if (validRootPath == null && _isGenericFolder(workDirLeaf)) {
       return null;
     }
@@ -1064,7 +1141,7 @@ class SeriesAutoLinker {
     return _WorkFolderDescriptor(
       workIndex: workIndex,
       sourceId: sourceId,
-      workDir: sortedDirs.first.key,
+      workDir: workDirPath,
       collectionRoot: validRootPath,
       hadSeasonSubdir: hadSeasonSegment,
     );
@@ -1077,28 +1154,13 @@ class SeriesAutoLinker {
     return false;
   }
 
-  static bool _shouldLinkFolderCluster(List<_WorkFolderDescriptor> entries) {
-    // 1. 同一目录内有明确季子目录，或不同作品实际上源自同一剥离后合集根目录（如多季）。
-    if (entries.any((e) => e.hadSeasonSubdir)) {
-      return true;
-    }
-    // 2. 检查其中一个作品直接落在合集根目录，其余在子目录。
-    final roots = entries.map((e) => e.collectionRoot).toSet();
-    if (roots.length == 1) {
-      final root = roots.first!;
-      if (entries.any((e) => e.workDir == root)) {
-        return true;
-      }
-    }
-    // 3. 否则必须目录中带季/剧场版标识，或各子目录间有明显共用前缀，避免普通分类目录误合。
-    for (final e in entries) {
-      final leaf = e.workDir.split('/').last;
-      if (_seasonMarkerDirPattern.hasMatch(leaf)) {
-        return true;
-      }
-    }
-    return false;
-  }
+  static final _folderSeparators = RegExp(r'[\s._-]+');
+  static String _folderStem(String name) => name
+      .toLowerCase()
+      .replaceFirst(_franchiseContainerPattern, '')
+      .replaceFirst(_trailingSeasonSuffixPattern, '')
+      .replaceAll(_seasonMarkerDirPattern, '')
+      .replaceAll(_folderSeparators, '');
 
   /// 基于 FNV-1a 32-bit 双路拼接生成确定性十六进制 ID，兼容全平台整数精度。
   static String _stableSeriesId(String input) {

@@ -11,8 +11,7 @@ class SmbInfoAllocation implements AllocInfo {
   int _intsPerSect = 0;
 
   @override
-  int getFileSystemInformationClass() =>
-      FileSystemInformation.SMB_INFO_ALLOCATION;
+  int getFileSystemInformationClass() => FileSystemInformation.SMB_INFO_ALLOCATION;
 
   @override
   int getCapacity() {

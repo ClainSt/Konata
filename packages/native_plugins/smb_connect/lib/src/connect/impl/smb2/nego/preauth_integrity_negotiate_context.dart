@@ -5,8 +5,7 @@ import 'package:smb_connect/src/connect/impl/smb2/nego/negotiate_context_respons
 import 'package:smb_connect/src/connect/smb_util.dart';
 import 'package:smb_connect/src/utils/extensions.dart';
 
-class PreauthIntegrityNegotiateContext
-    implements NegotiateContextRequest, NegotiateContextResponse {
+class PreauthIntegrityNegotiateContext implements NegotiateContextRequest, NegotiateContextResponse {
   /// 协商上下文（Negotiate Context）类型标识码。
   static const int NEGO_CTX_PREAUTH_TYPE = 0x1;
 
@@ -39,12 +38,7 @@ class PreauthIntegrityNegotiateContext
     }
 
     if (salt != null) {
-      byteArrayCopy(
-          src: salt!,
-          srcOffset: 0,
-          dst: dst,
-          dstOffset: dstIndex,
-          length: salt!.length);
+      byteArrayCopy(src: salt!, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: salt!.length);
       dstIndex += salt!.length;
     }
 
@@ -65,12 +59,7 @@ class PreauthIntegrityNegotiateContext
     }
 
     salt = Uint8List(nsalt);
-    byteArrayCopy(
-        src: buffer,
-        srcOffset: bufferIndex,
-        dst: salt!,
-        dstOffset: 0,
-        length: nsalt);
+    byteArrayCopy(src: buffer, srcOffset: bufferIndex, dst: salt!, dstOffset: 0, length: nsalt);
     bufferIndex += nsalt;
 
     return bufferIndex - start;
@@ -78,8 +67,6 @@ class PreauthIntegrityNegotiateContext
 
   @override
   int size() {
-    return 4 +
-        (hashAlgos != null ? 2 * hashAlgos!.length : 0) +
-        (salt?.length ?? 0);
+    return 4 + (hashAlgos != null ? 2 * hashAlgos!.length : 0) + (salt?.length ?? 0);
   }
 }

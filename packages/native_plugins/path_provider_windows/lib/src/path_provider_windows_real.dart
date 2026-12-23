@@ -43,8 +43,7 @@ class VersionInfoQuerier {
     if (versionInfo == null) {
       return null;
     }
-    final Pointer<Utf16> keyPath =
-        '\\StringFileInfo\\$language$encoding\\$key'.toNativeUtf16();
+    final Pointer<Utf16> keyPath = '\\StringFileInfo\\$language$encoding\\$key'.toNativeUtf16();
     final Pointer<UINT> length = calloc<UINT>();
     final Pointer<Pointer<Utf16>> valueAddress = calloc<Pointer<Utf16>>();
     try {
@@ -83,8 +82,7 @@ class PathProviderWindows extends PathProviderPlatform {
 
   /// 解析当前 Windows 运行态的隔离车道子目录名；主干（空值或 `main`）返回空。
   String? _isolatedLaneDirectoryName() {
-    final normalized =
-        (laneOverride ?? _rawCompileTimeLane).trim().toLowerCase();
+    final normalized = (laneOverride ?? _rawCompileTimeLane).trim().toLowerCase();
     if (normalized.isEmpty || normalized == 'main') {
       return null;
     }
@@ -129,8 +127,7 @@ class PathProviderWindows extends PathProviderPlatform {
       if (isMainLane && !await directory.exists()) {
         final base = await getPath(WindowsKnownFolder.RoamingAppData);
         if (base != null) {
-          legacy =
-              Directory(path.join(base, _getApplicationSpecificSubdirectory()));
+          legacy = Directory(path.join(base, _getApplicationSpecificSubdirectory()));
         }
       }
       return preparePortableData(directory, legacy);
@@ -149,19 +146,16 @@ class PathProviderWindows extends PathProviderPlatform {
   /// 返回 Windows 临时目录（收口于当前车道根目录的 `cache/tmp`）。
   @override
   Future<String?> getTemporaryPath() async {
-    final directory =
-        Directory(path.join(_portableRootPath(), 'cache', 'tmp'));
+    final directory = Directory(path.join(_portableRootPath(), 'cache', 'tmp'));
     await directory.create(recursive: true);
     return directory.path;
   }
 
   @override
-  Future<String?> getApplicationSupportPath() async =>
-      (await _supportDirectory()).path;
+  Future<String?> getApplicationSupportPath() async => (await _supportDirectory()).path;
 
   @override
-  Future<String?> getApplicationDocumentsPath() =>
-      getPath(WindowsKnownFolder.Documents);
+  Future<String?> getApplicationDocumentsPath() => getPath(WindowsKnownFolder.Documents);
 
   @override
   Future<String?> getApplicationCachePath() async {
@@ -203,10 +197,8 @@ class PathProviderWindows extends PathProviderPlatform {
   }
 
   String? _getStringValue(Pointer<Uint8>? infoBuffer, String key) =>
-      versionInfoQuerier.getStringValue(infoBuffer, key,
-          language: languageEn, encoding: encodingCP1252) ??
-      versionInfoQuerier.getStringValue(infoBuffer, key,
-          language: languageEn, encoding: encodingUnicode);
+      versionInfoQuerier.getStringValue(infoBuffer, key, language: languageEn, encoding: encodingCP1252) ??
+      versionInfoQuerier.getStringValue(infoBuffer, key, language: languageEn, encoding: encodingUnicode);
 
   /// 生成追加于系统应用数据根目录之后的相对子路径（通常为 `厂商\产品名\`）；
   /// 读取可执行文件 `VERSIONINFO` 资源并缺省回落至可执行文件名称。
@@ -215,14 +207,12 @@ class PathProviderWindows extends PathProviderPlatform {
     String? companyName;
     String? productName;
 
-    final Pointer<Utf16> moduleNameBuffer =
-        calloc<WCHAR>(MAX_PATH + 1).cast<Utf16>();
+    final Pointer<Utf16> moduleNameBuffer = calloc<WCHAR>(MAX_PATH + 1).cast<Utf16>();
     final Pointer<DWORD> unused = calloc<DWORD>();
     Pointer<BYTE>? infoBuffer;
     try {
       // 查询当前可执行模块完整路径名。
-      final int moduleNameLength =
-          GetModuleFileName(0, moduleNameBuffer, MAX_PATH);
+      final int moduleNameLength = GetModuleFileName(0, moduleNameBuffer, MAX_PATH);
       if (moduleNameLength == 0) {
         final int error = GetLastError();
         throw _createWin32Exception(error);
@@ -232,24 +222,18 @@ class PathProviderWindows extends PathProviderPlatform {
       final int infoSize = GetFileVersionInfoSize(moduleNameBuffer, unused);
       if (infoSize != 0) {
         infoBuffer = calloc<BYTE>(infoSize);
-        if (GetFileVersionInfo(moduleNameBuffer, 0, infoSize, infoBuffer) ==
-            0) {
+        if (GetFileVersionInfo(moduleNameBuffer, 0, infoSize, infoBuffer) == 0) {
           calloc.free(infoBuffer);
           infoBuffer = null;
         }
       }
-      companyName =
-          _sanitizedDirectoryName(_getStringValue(infoBuffer, 'CompanyName'));
-      productName =
-          _sanitizedDirectoryName(_getStringValue(infoBuffer, 'ProductName'));
+      companyName = _sanitizedDirectoryName(_getStringValue(infoBuffer, 'CompanyName'));
+      productName = _sanitizedDirectoryName(_getStringValue(infoBuffer, 'ProductName'));
 
       // 若版本资源缺少产品名，则回退采用可执行文件名（不含扩展名）。
-      productName ??=
-          path.basenameWithoutExtension(moduleNameBuffer.toDartString());
+      productName ??= path.basenameWithoutExtension(moduleNameBuffer.toDartString());
 
-      return companyName != null
-          ? path.join(companyName, productName)
-          : productName;
+      return companyName != null ? path.join(companyName, productName) : productName;
     } finally {
       calloc.free(moduleNameBuffer);
       calloc.free(unused);
@@ -281,7 +265,5 @@ class PathProviderWindows extends PathProviderPlatform {
 }
 
 Exception _createWin32Exception(int errorCode) {
-  return PlatformException(
-      code: 'Win32 Error',
-      message: 'Error code 0x${errorCode.toRadixString(16)}');
+  return PlatformException(code: 'Win32 Error', message: 'Error code 0x${errorCode.toRadixString(16)}');
 }

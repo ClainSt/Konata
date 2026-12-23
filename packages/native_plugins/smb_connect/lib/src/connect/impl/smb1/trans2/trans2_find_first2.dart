@@ -40,8 +40,7 @@ class Trans2FindFirst2 extends SmbComTransaction {
     int searchAttributes,
     int batchCount,
     int batchSize,
-  ) : super(config, SmbComConstants.SMB_COM_TRANSACTION2,
-            subCommand: SmbComTransaction.TRANS2_FIND_FIRST2) {
+  ) : super(config, SmbComConstants.SMB_COM_TRANSACTION2, subCommand: SmbComTransaction.TRANS2_FIND_FIRST2) {
     if (filename == "\\") {
       path = filename;
     } else if (filename[filename.length - 1] != "\\") {

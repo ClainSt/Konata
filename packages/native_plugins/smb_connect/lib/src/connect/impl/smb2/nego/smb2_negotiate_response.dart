@@ -23,8 +23,7 @@ import 'negotiate_context_response.dart';
 import 'preauth_integrity_negotiate_context.dart';
 import 'smb2_negotiate_request.dart';
 
-class Smb2NegotiateResponse extends ServerMessageBlock2Response
-    implements SmbNegotiationResponse {
+class Smb2NegotiateResponse extends ServerMessageBlock2Response implements SmbNegotiationResponse {
   int securityMode = 0;
   int dialectRevision = 0;
   final Uint8List _serverGuid = Uint8List(16);
@@ -97,8 +96,7 @@ class Smb2NegotiateResponse extends ServerMessageBlock2Response
       return false;
     }
 
-    if (!selected.atLeast(config.minimumVersion) ||
-        !selected.atMost(config.maximumVersion)) {
+    if (!selected.atLeast(config.minimumVersion) || !selected.atMost(config.maximumVersion)) {
       return false;
     }
     selectedDialect = selected;
@@ -117,12 +115,8 @@ class Smb2NegotiateResponse extends ServerMessageBlock2Response
     }
 
     int maxBufferSize = config.transactionBufferSize;
-    maxReadSize = min(maxBufferSize - Smb2ReadResponse.OVERHEAD,
-            min(config.receiveBufferSize, maxReadSize)) &
-        ~0x7;
-    maxWriteSize = min(maxBufferSize - Smb2WriteRequest.OVERHEAD,
-            min(config.sendBufferSize, maxWriteSize)) &
-        ~0x7;
+    maxReadSize = min(maxBufferSize - Smb2ReadResponse.OVERHEAD, min(config.receiveBufferSize, maxReadSize)) & ~0x7;
+    maxWriteSize = min(maxBufferSize - Smb2WriteRequest.OVERHEAD, min(config.sendBufferSize, maxWriteSize)) & ~0x7;
     maxTransactSize = min(maxBufferSize - 512, maxTransactSize) & ~0x7;
 
     return true;
@@ -137,9 +131,7 @@ class Smb2NegotiateResponse extends ServerMessageBlock2Response
     for (NegotiateContextResponse? ncr in _negotiateContexts!) {
       if (ncr == null) {
         continue;
-      } else if (!foundEnc &&
-          ncr.getContextType() ==
-              EncryptionNegotiateContext.NEGO_CTX_ENC_TYPE) {
+      } else if (!foundEnc && ncr.getContextType() == EncryptionNegotiateContext.NEGO_CTX_ENC_TYPE) {
         foundEnc = true;
         EncryptionNegotiateContext enc = ncr as EncryptionNegotiateContext;
         if (!checkEncryptionContext(req, enc)) {
@@ -147,21 +139,16 @@ class Smb2NegotiateResponse extends ServerMessageBlock2Response
         }
         selectedCipher = enc.ciphers![0];
         supportsEncryption = true;
-      } else if (ncr.getContextType() ==
-          EncryptionNegotiateContext.NEGO_CTX_ENC_TYPE) {
+      } else if (ncr.getContextType() == EncryptionNegotiateContext.NEGO_CTX_ENC_TYPE) {
         return false;
-      } else if (!foundPreauth &&
-          ncr.getContextType() ==
-              PreauthIntegrityNegotiateContext.NEGO_CTX_PREAUTH_TYPE) {
+      } else if (!foundPreauth && ncr.getContextType() == PreauthIntegrityNegotiateContext.NEGO_CTX_PREAUTH_TYPE) {
         foundPreauth = true;
-        PreauthIntegrityNegotiateContext pi =
-            ncr as PreauthIntegrityNegotiateContext;
+        PreauthIntegrityNegotiateContext pi = ncr as PreauthIntegrityNegotiateContext;
         if (!checkPreauthContext(req, pi)) {
           return false;
         }
         selectedPreauthHash = pi.hashAlgos![0];
-      } else if (ncr.getContextType() ==
-          PreauthIntegrityNegotiateContext.NEGO_CTX_PREAUTH_TYPE) {
+      } else if (ncr.getContextType() == PreauthIntegrityNegotiateContext.NEGO_CTX_PREAUTH_TYPE) {
         return false;
       }
     }
@@ -171,13 +158,11 @@ class Smb2NegotiateResponse extends ServerMessageBlock2Response
     }
     if (!foundEnc && (caps & Smb2Constants.SMB2_GLOBAL_CAP_ENCRYPTION) != 0) {
       return false;
-    } else if (!foundEnc) {
-    }
+    } else if (!foundEnc) {}
     return true;
   }
 
-  static bool checkPreauthContext(
-      Smb2NegotiateRequest req, PreauthIntegrityNegotiateContext pc) {
+  static bool checkPreauthContext(Smb2NegotiateRequest req, PreauthIntegrityNegotiateContext pc) {
     if (pc.hashAlgos == null || pc.hashAlgos!.length != 1) {
       return false;
     }
@@ -204,8 +189,7 @@ class Smb2NegotiateResponse extends ServerMessageBlock2Response
     return true;
   }
 
-  static bool checkEncryptionContext(
-      Smb2NegotiateRequest req, EncryptionNegotiateContext ec) {
+  static bool checkEncryptionContext(Smb2NegotiateRequest req, EncryptionNegotiateContext ec) {
     var ecCiphers = ec.ciphers;
     if (ecCiphers == null || ecCiphers.length != 1) {
       return false;
@@ -282,12 +266,7 @@ class Smb2NegotiateResponse extends ServerMessageBlock2Response
     int negotiateContextCount = SMBUtil.readInt2(buffer, bufferIndex + 2);
     bufferIndex += 4;
 
-    byteArrayCopy(
-        src: buffer,
-        srcOffset: bufferIndex,
-        dst: _serverGuid,
-        dstOffset: 0,
-        length: 16);
+    byteArrayCopy(src: buffer, srcOffset: bufferIndex, dst: _serverGuid, dstOffset: 0, length: 16);
     bufferIndex += 16;
 
     capabilities = SMBUtil.readInt4(buffer, bufferIndex);
@@ -313,8 +292,7 @@ class Smb2NegotiateResponse extends ServerMessageBlock2Response
     bufferIndex += 4;
 
     int hdrStart = getHeaderStart();
-    if (hdrStart + securityBufferOffset + securityBufferLength <
-        buffer.length) {
+    if (hdrStart + securityBufferOffset + securityBufferLength < buffer.length) {
       securityBuffer = Uint8List(securityBufferLength);
       byteArrayCopy(
           src: buffer,
@@ -328,12 +306,9 @@ class Smb2NegotiateResponse extends ServerMessageBlock2Response
     int pad = (bufferIndex - hdrStart) % 8;
     bufferIndex += pad;
 
-    if (dialectRevision == 0x0311 &&
-        negotiateContextOffset != 0 &&
-        negotiateContextCount != 0) {
+    if (dialectRevision == 0x0311 && negotiateContextOffset != 0 && negotiateContextCount != 0) {
       int ncpos = getHeaderStart() + negotiateContextOffset;
-      List<NegotiateContextResponse?> contexts =
-          List.generate(length, (index) => null);
+      List<NegotiateContextResponse?> contexts = List.generate(length, (index) => null);
       for (int i = 0; i < negotiateContextCount; i++) {
         int type = SMBUtil.readInt2(buffer, ncpos);
         int dataLen = SMBUtil.readInt2(buffer, ncpos + 2);

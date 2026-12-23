@@ -8,13 +8,11 @@ import 'package:smb_connect/src/connect/impl/smb1/server_message_block.dart';
 import 'package:smb_connect/src/connect/impl/smb1/smb1_signing_digest.dart';
 import 'package:smb_connect/src/connect/smb_util.dart';
 
-class SmbComClose extends ServerMessageBlock
-    implements Request<SmbComBlankResponse> {
+class SmbComClose extends ServerMessageBlock implements Request<SmbComBlankResponse> {
   final int _fid;
   final int _lastWriteTime;
 
-  SmbComClose(super.config, this._fid, this._lastWriteTime)
-      : super(command: SmbComConstants.SMB_COM_CLOSE);
+  SmbComClose(super.config, this._fid, this._lastWriteTime) : super(command: SmbComConstants.SMB_COM_CLOSE);
 
   @override
   SmbComBlankResponse getResponse() {
@@ -35,8 +33,7 @@ class SmbComClose extends ServerMessageBlock
     dstIndex += 2;
     if (digest != null) {
       SMB1SigningDigest.writeUTime(config, _lastWriteTime, dst, dstIndex);
-    } else {
-    }
+    } else {}
     return 6;
   }
 

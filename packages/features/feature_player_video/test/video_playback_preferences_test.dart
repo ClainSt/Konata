@@ -119,6 +119,9 @@ void main() {
       expect(initial.volume, 1.0);
       expect(initial.autoPlayNextEpisode, isTrue);
       expect(initial.autoSkipChapters, isFalse);
+      expect(initial.showOpeningSkip, isTrue);
+      expect(initial.showEndingSkip, isTrue);
+      expect(initial.autoCloudSubset, isFalse);
 
       final streamEmissions = <VideoPlaybackPreferences>[];
       final streamSub = harness.preferencesStore.watch().listen(streamEmissions.add);
@@ -131,6 +134,8 @@ void main() {
           isMuted: true,
           autoPlayNextEpisode: false,
           autoSkipChapters: true,
+          showEndingSkip: false,
+          autoCloudSubset: true,
           enableCloudSubset: true,
           fontInAssEndpoint: 'https://subset.example.com/api',
           authorizedCloudSubsetOrigins: const <String>['https://subset.example.com'],
@@ -151,6 +156,9 @@ void main() {
       expect(reloaded.isMuted, isTrue);
       expect(reloaded.autoPlayNextEpisode, isFalse);
       expect(reloaded.autoSkipChapters, isTrue);
+      expect(reloaded.showOpeningSkip, isTrue);
+      expect(reloaded.showEndingSkip, isFalse);
+      expect(reloaded.autoCloudSubset, isTrue);
       expect(reloaded.enableCloudSubset, isTrue);
       expect(reloaded.fontInAssEndpoint, 'https://subset.example.com/api');
       expect(reloaded.qualityConfig.preset, VideoQualityPreset.standard);

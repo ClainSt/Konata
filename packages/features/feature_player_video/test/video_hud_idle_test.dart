@@ -136,6 +136,30 @@ void main() {
     expect(controller.state.isPlaying, isFalse);
   });
 
+  testWidgets('片头和片尾提示可在播放期间独立隐藏', (tester) async {
+    final client = FakeLibMpvClient()
+      ..chapterList = const [
+        PlaybackChapter(index: 0, title: 'OP', startSeconds: 0, endSeconds: 90),
+        PlaybackChapter(index: 1, title: 'Part A', startSeconds: 90, endSeconds: 1110),
+        PlaybackChapter(index: 2, title: 'ED', startSeconds: 1110, endSeconds: 1200),
+      ];
+    final controller = await _playVideo(tester, client: client);
+    final store = controller.env.preferencesStore;
+    final skip = find.byKey(const ValueKey('video_skip_chapter_pill'));
+    controller.handlePositionUpdate(46);
+    await tester.pump();
+    expect(skip, findsOneWidget);
+    store.update((p) => p.copyWith(showOpeningSkip: false));
+    await tester.pumpAndSettle();
+    expect(skip, findsNothing);
+    controller.handlePositionUpdate(1140);
+    await tester.pump();
+    expect(skip, findsOneWidget);
+    store.update((p) => p.copyWith(showEndingSkip: false));
+    await tester.pumpAndSettle();
+    expect(skip, findsNothing);
+  });
+
   testWidgets('片头第 46 秒显示跳过按钮，播放进度持续更新时上下胶囊仍按时隐藏', (tester) async {
     final client = FakeLibMpvClient()
       ..chapterList = const [

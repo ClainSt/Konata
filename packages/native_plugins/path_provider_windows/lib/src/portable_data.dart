@@ -2,12 +2,9 @@ import 'dart:io';
 import 'package:path/path.dart' as path;
 
 /// 在打开数据库与设置前执行单次历史数据迁移；保留旧目录原貌，已存在的便携目录优先。
-Future<Directory> preparePortableData(
-    Directory target, Directory? legacy) async {
-  if (await FileSystemEntity.type(target.path, followLinks: false) ==
-      FileSystemEntityType.link) {
-    throw FileSystemException(
-        'Portable data directory must not be a link', target.path);
+Future<Directory> preparePortableData(Directory target, Directory? legacy) async {
+  if (await FileSystemEntity.type(target.path, followLinks: false) == FileSystemEntityType.link) {
+    throw FileSystemException('Portable data directory must not be a link', target.path);
   }
   if (!await target.exists()) {
     await target.parent.create(recursive: true);
@@ -19,8 +16,7 @@ Future<Directory> preparePortableData(
         // 存在另一个运行中实例时 SQLite 会持有文件锁，此时拒绝并发迁移以免拷贝脏库。
         for (final name in [
           for (final database in ['konata_v2.sqlite', 'artwork/cache-index.sqlite'])
-            for (final suffix in ['', '-wal', '-shm', '-journal'])
-              '$database$suffix',
+            for (final suffix in ['', '-wal', '-shm', '-journal']) '$database$suffix',
         ]) {
           final file = File(path.join(legacy.path, name));
           if (!await file.exists()) continue;
@@ -29,13 +25,10 @@ Future<Directory> preparePortableData(
           // SQLite 数据库文件锁区间位于高位偏移 `0x40000000`，超出普通文件默认 EOF 锁检测范围。
           await handle.lock(FileLock.exclusive, 0, 0x7fffffff);
         }
-        await for (final entry
-            in legacy.list(recursive: true, followLinks: false)) {
-          final destination = path.join(
-              stage.path, path.relative(entry.path, from: legacy.path));
+        await for (final entry in legacy.list(recursive: true, followLinks: false)) {
+          final destination = path.join(stage.path, path.relative(entry.path, from: legacy.path));
           if (entry is Link) {
-            throw FileSystemException(
-                'Legacy data contains a link; migration stopped', entry.path);
+            throw FileSystemException('Legacy data contains a link; migration stopped', entry.path);
           } else if (entry is Directory) {
             await Directory(destination).create(recursive: true);
           } else if (entry is File) {
@@ -64,8 +57,7 @@ Future<Directory> preparePortableData(
             if (before.size != after.size ||
                 before.modified != after.modified ||
                 await copied.length() != before.size) {
-              throw FileSystemException(
-                  'Legacy data changed during migration', entry.path);
+              throw FileSystemException('Legacy data changed during migration', entry.path);
             }
           }
         }

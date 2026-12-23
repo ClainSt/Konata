@@ -38,8 +38,7 @@ class Smb2FilesEnumerator extends SmbFilesEnumerator {
   Future<List<FileEntry>?> _first() async {
     final createReq = Smb2CreateRequest(transport.config, folder.uncPath);
     createReq.setCreateOptions(Smb2Constants.FILE_DIRECTORY_FILE);
-    createReq.setDesiredAccess(
-        SmbConstants.FILE_READ_DATA | SmbConstants.FILE_READ_ATTRIBUTES);
+    createReq.setDesiredAccess(SmbConstants.FILE_READ_DATA | SmbConstants.FILE_READ_ATTRIBUTES);
 
     final queryReq = Smb2QueryDirectoryRequest(transport.config);
     queryReq.setFileName(wildcard);
@@ -47,8 +46,7 @@ class Smb2FilesEnumerator extends SmbFilesEnumerator {
     createReq.chain(queryReq);
 
     tree.prepare(createReq);
-    final Smb2CreateResponse createResp =
-        await tree.transport.sendrecv(createReq);
+    final Smb2CreateResponse createResp = await tree.transport.sendrecv(createReq);
 
     if (createResp.status != NtStatus.NT_STATUS_OK) {
       throw SmbException.getMessageByCode(createResp.status);
@@ -58,15 +56,13 @@ class Smb2FilesEnumerator extends SmbFilesEnumerator {
   }
 
   Future<List<FileEntry>?> _more() async {
-    Smb2QueryDirectoryRequest queryReq =
-        Smb2QueryDirectoryRequest(transport.config, fileId: _fileId);
+    Smb2QueryDirectoryRequest queryReq = Smb2QueryDirectoryRequest(transport.config, fileId: _fileId);
     queryReq.setFileName(wildcard);
     queryReq.setFileIndex(_fileIndex);
     queryReq.setQueryFlags(Smb2QueryDirectoryRequest.SMB2_INDEX_SPECIFIED);
 
     tree.prepare(queryReq);
-    Smb2QueryDirectoryResponse queryResp =
-        await tree.transport.sendrecv(queryReq);
+    Smb2QueryDirectoryResponse queryResp = await tree.transport.sendrecv(queryReq);
     return queryResp.getResults();
   }
 

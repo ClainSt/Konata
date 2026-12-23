@@ -12,8 +12,7 @@ import 'package:smb_connect/src/utils/extensions.dart';
 
 import 'smb2_write_response.dart';
 
-class Smb2WriteRequest extends ServerMessageBlock2Request<Smb2WriteResponse>
-    implements RequestWithFileId {
+class Smb2WriteRequest extends ServerMessageBlock2Request<Smb2WriteResponse> implements RequestWithFileId {
   static const int OVERHEAD = Smb2Constants.SMB2_HEADER_LENGTH + 48;
 
   final Uint8List? data1;
@@ -48,15 +47,13 @@ class Smb2WriteRequest extends ServerMessageBlock2Request<Smb2WriteResponse>
 
   @override
   @protected
-  Smb2WriteResponse createResponse(
-      Configuration config, ServerMessageBlock2Request<Smb2WriteResponse> req) {
+  Smb2WriteResponse createResponse(Configuration config, ServerMessageBlock2Request<Smb2WriteResponse> req) {
     return Smb2WriteResponse(config);
   }
 
   @override
   int size() {
-    return ServerMessageBlock2.size8(
-        Smb2Constants.SMB2_HEADER_LENGTH + 48 + dataLength);
+    return ServerMessageBlock2.size8(Smb2Constants.SMB2_HEADER_LENGTH + 48 + dataLength);
   }
 
   @override
@@ -70,8 +67,7 @@ class Smb2WriteRequest extends ServerMessageBlock2Request<Smb2WriteResponse>
     dstIndex += 4;
     SMBUtil.writeInt8(offset, dst, dstIndex);
     dstIndex += 8;
-    byteArrayCopy(
-        src: fileId, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: 16);
+    byteArrayCopy(src: fileId, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: 16);
     dstIndex += 16;
     SMBUtil.writeInt4(channel, dst, dstIndex);
     dstIndex += 4;
@@ -93,19 +89,9 @@ class Smb2WriteRequest extends ServerMessageBlock2Request<Smb2WriteResponse>
     }
 
     if (data1 != null) {
-      byteArrayCopy(
-          src: data1!,
-          srcOffset: dataOffset,
-          dst: dst,
-          dstOffset: dstIndex,
-          length: dataLength);
+      byteArrayCopy(src: data1!, srcOffset: dataOffset, dst: dst, dstOffset: dstIndex, length: dataLength);
     } else {
-      intArrayCopy(
-          src: data2!,
-          srcOffset: dataOffset,
-          dst: dst,
-          dstOffset: dstIndex,
-          length: dataLength);
+      intArrayCopy(src: data2!, srcOffset: dataOffset, dst: dst, dstOffset: dstIndex, length: dataLength);
     }
     dstIndex += dataLength;
     return dstIndex - start;

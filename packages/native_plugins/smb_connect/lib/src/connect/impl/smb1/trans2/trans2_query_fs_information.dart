@@ -14,8 +14,7 @@ class Trans2QueryFSInformation extends SmbComTransaction {
 
   Trans2QueryFSInformation(Configuration config, int informationLevel)
       : _informationLevel = informationLevel,
-        super(config, SmbComConstants.SMB_COM_TRANSACTION2,
-            subCommand: SmbComTransaction.TRANS2_QUERY_FS_INFORMATION) {
+        super(config, SmbComConstants.SMB_COM_TRANSACTION2, subCommand: SmbComTransaction.TRANS2_QUERY_FS_INFORMATION) {
     totalParameterCount = 2;
     totalDataCount = 0;
     maxParameterCount = 0;

@@ -50,8 +50,7 @@ class NbtException extends SmbConnectException {
   int errorClass;
   int errorCode;
 
-  NbtException(this.errorClass, this.errorCode)
-      : super(getErrorString(errorClass, errorCode));
+  NbtException(this.errorClass, this.errorCode) : super(getErrorString(errorClass, errorCode));
 
   static String getErrorString(int errorClass, int errorCode) {
     String result = "";
@@ -143,14 +142,11 @@ class SmbException extends Error {
   // 以静态哈希表取代零散的二分查找表。
   static final Map<int, String> _errorCodeMessages = _buildErrorCodeMessages();
   /* 保留协议异常对照预留字段，豁免未使用提示 */ // ignore: unused_field
-  static final Map<int, String> _winErrorCodeMessages =
-      _buildWinErrorCodeMessages();
-  static final Map<int, int> _dosErrorCodeStatuses =
-      _buildDosErrorCodeMessages();
+  static final Map<int, String> _winErrorCodeMessages = _buildWinErrorCodeMessages();
+  static final Map<int, int> _dosErrorCodeStatuses = _buildDosErrorCodeMessages();
 
   static String getMessageByCode(int errcode) {
-    return _errorCodeMessages[errcode] ??
-        "0x${Hexdump.toHexString(errcode, 8)}";
+    return _errorCodeMessages[errcode] ?? "0x${Hexdump.toHexString(errcode, 8)}";
   }
 
   static int getStatusByCode(int errcode) {
@@ -158,8 +154,7 @@ class SmbException extends Error {
     if ((errcode & 0xC0000000) != 0) {
       statusCode = errcode;
     } else {
-      statusCode =
-          _dosErrorCodeStatuses[errcode] ?? NtStatus.NT_STATUS_UNSUCCESSFUL;
+      statusCode = _dosErrorCodeStatuses[errcode] ?? NtStatus.NT_STATUS_UNSUCCESSFUL;
     }
     return statusCode;
   }
@@ -167,6 +162,5 @@ class SmbException extends Error {
   String message;
   SmbException(this.message, [Object? e]);
 
-  SmbException.code(int code, String? message)
-      : this(message ?? "Error code: $code");
+  SmbException.code(int code, String? message) : this(message ?? "Error code: $code");
 }

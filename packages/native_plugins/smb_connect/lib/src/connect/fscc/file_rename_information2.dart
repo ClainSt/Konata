@@ -23,12 +23,7 @@ class FileRenameInformation2 implements FileInformation {
     int nameLen = SMBUtil.readInt4(buffer, bufferIndex);
     bufferIndex += 4;
     Uint8List nameBytes = Uint8List(nameLen);
-    byteArrayCopy(
-        src: buffer,
-        srcOffset: bufferIndex,
-        dst: nameBytes,
-        dstOffset: 0,
-        length: nameBytes.length);
+    byteArrayCopy(src: buffer, srcOffset: bufferIndex, dst: nameBytes, dstOffset: 0, length: nameBytes.length);
     bufferIndex += nameLen;
     _fileName = fromUNIBytes(nameBytes, 0, nameBytes.length);
     return bufferIndex - start;
@@ -46,12 +41,7 @@ class FileRenameInformation2 implements FileInformation {
     SMBUtil.writeInt4(nameBytes.length, dst, dstIndex);
     dstIndex += 4;
 
-    byteArrayCopy(
-        src: nameBytes,
-        srcOffset: 0,
-        dst: dst,
-        dstOffset: dstIndex,
-        length: nameBytes.length);
+    byteArrayCopy(src: nameBytes, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: nameBytes.length);
     dstIndex += nameBytes.length;
 
     return dstIndex - start;

@@ -11,13 +11,7 @@ class SmbComWrite extends ServerMessageBlock {
   Uint8List? _data1;
   List<int>? _data2;
 
-  SmbComWrite(super.config,
-      [int fid = 0,
-      int offset = 0,
-      int remaining = 0,
-      Uint8List? data,
-      int off = 0,
-      int len = 0])
+  SmbComWrite(super.config, [int fid = 0, int offset = 0, int remaining = 0, Uint8List? data, int off = 0, int len = 0])
       : _fid = fid,
         _count = len,
         _offset = offset,
@@ -26,8 +20,7 @@ class SmbComWrite extends ServerMessageBlock {
         _off = off,
         super(command: SmbComConstants.SMB_COM_WRITE);
 
-  void setParam(
-      int fid, int offset, int remaining, Uint8List data, int off, int len) {
+  void setParam(int fid, int offset, int remaining, Uint8List data, int off, int len) {
     _fid = fid;
     _offset = (offset & 0xFFFFFFFF);
     _remaining = remaining;
@@ -40,8 +33,7 @@ class SmbComWrite extends ServerMessageBlock {
     /// 防止会话重连或中断后残留状态引发写命令阻塞异常。
   }
 
-  void setParam2(
-      int fid, int offset, int remaining, List<int> data, int off, int len) {
+  void setParam2(int fid, int offset, int remaining, List<int> data, int off, int len) {
     _fid = fid;
     _offset = (offset & 0xFFFFFFFF);
     _remaining = remaining;
@@ -80,19 +72,9 @@ class SmbComWrite extends ServerMessageBlock {
     SMBUtil.writeInt2(_count, dst, dstIndex);
     dstIndex += 2;
     if (_data1 != null) {
-      byteArrayCopy(
-          src: _data1!,
-          srcOffset: _off,
-          dst: dst,
-          dstOffset: dstIndex,
-          length: _count);
+      byteArrayCopy(src: _data1!, srcOffset: _off, dst: dst, dstOffset: dstIndex, length: _count);
     } else {
-      intArrayCopy(
-          src: _data2!,
-          srcOffset: _off,
-          dst: dst,
-          dstOffset: dstIndex,
-          length: _count);
+      intArrayCopy(src: _data2!, srcOffset: _off, dst: dst, dstOffset: dstIndex, length: _count);
     }
     dstIndex += _count;
 

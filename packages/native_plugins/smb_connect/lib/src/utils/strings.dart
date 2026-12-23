@@ -161,37 +161,28 @@ extension StringExtension on String? {
 }
 
 String fromUNIBytes(Uint8List buff, int srcOffset, int len) {
-
 // 按宿主系统小端字节序解析字符编码（与 Windows/Android 运行平台一致）。
   Uint8List bytes = Uint8List(len);
-  byteArrayCopy(
-      src: buff, srcOffset: srcOffset, dst: bytes, dstOffset: 0, length: len);
+  byteArrayCopy(src: buff, srcOffset: srcOffset, dst: bytes, dstOffset: 0, length: len);
 
   return String.fromCharCodes(bytes.buffer.asUint16List());
 }
 
 String fromASCIIBytes(Uint8List buff, int srcOffset, int len) {
   final decodeBuff = Uint8List(len);
-  byteArrayCopy(
-      src: buff,
-      srcOffset: srcOffset,
-      dst: decodeBuff,
-      dstOffset: 0,
-      length: len);
+  byteArrayCopy(src: buff, srcOffset: srcOffset, dst: decodeBuff, dstOffset: 0, length: len);
   return ascii.decode(decodeBuff);
 }
 
 /// 解码并截断末尾 NUL 字符后的最终字符串。
-String fromOEMBytes(
-    Uint8List src, int srcIndex, int len, Configuration config) {
+String fromOEMBytes(Uint8List src, int srcIndex, int len, Configuration config) {
   return fromOEMBytesFor(src, srcIndex, len, config.oemEncoding);
 }
 
 String fromOEMBytesFor(Uint8List src, int srcIndex, int len, CodePage cp) {
   try {
     Uint8List bytes = Uint8List(len);
-    byteArrayCopy(
-        src: src, srcOffset: srcIndex, dst: bytes, dstOffset: 0, length: len);
+    byteArrayCopy(src: src, srcOffset: srcIndex, dst: bytes, dstOffset: 0, length: len);
     return cp.decode(bytes);
   } catch (e) {
     throw SmbRuntimeException("Unsupported OEM encoding ${cp.name}");
@@ -201,8 +192,7 @@ String fromOEMBytesFor(Uint8List src, int srcIndex, int len, CodePage cp) {
 /// 双字节 Unicode 字符串末尾双空终止符所在的字节偏移位置。
 int findUNITermination(Uint8List buffer, int bufferIndex, int maxLen) {
   int len = 0;
-  while (buffer[bufferIndex + len] != 0x00 ||
-      buffer[bufferIndex + len + 1] != 0x00) {
+  while (buffer[bufferIndex + len] != 0x00 || buffer[bufferIndex + len + 1] != 0x00) {
     len += 2;
     if (len > maxLen) {
       throw SmbRuntimeException("zero termination not found");
@@ -228,10 +218,8 @@ class Hexdump {
     return n.toRadixString(16).padLeft(padLeft, '0');
   }
 
-  static String toHexStringBuff(Uint8List? buff,
-      {int offset = 0, int? length}) {
-    return (buff?.toHexString2(offset, length ?? buff.length) ??
-        "00"); //.padLeft(padLeft, '0');
+  static String toHexStringBuff(Uint8List? buff, {int offset = 0, int? length}) {
+    return (buff?.toHexString2(offset, length ?? buff.length) ?? "00"); //.padLeft(padLeft, '0');
   }
 
   static Uint8List decodeToBuff(String hex) {

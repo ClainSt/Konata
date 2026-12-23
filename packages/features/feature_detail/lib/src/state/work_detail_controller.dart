@@ -20,6 +20,8 @@ import 'detail_bundle_loader.dart';
 import 'detail_supplementary_view_data.dart';
 import 'work_rescrape_state.dart';
 
+part 'work_detail_controller_loading.dart';
+
 /// 作品详情页核心状态控制器（零 Riverpod，纯构造函数注入并基于 `ChangeNotifier` 驱动视图刷新）。
 final class WorkDetailController extends ChangeNotifier {
   /// 创建指定作品的详情状态控制器。
@@ -161,137 +163,11 @@ final class WorkDetailController extends ChangeNotifier {
     return _load();
   }
 
-  void _invalidateCatalog() {
-    _catalogToken = null;
-    _catalogGeneration++;
-  }
-
-  Future<WorkDetailBundle?> _readDetail([WorkDetailBundle? reuse]) => DetailBundleLoader.loadBundle(
-    workId: workId,
-    repository: _repository,
-    platform: _platform,
-    detailTabs: _detailTabs,
-    detailActions: _detailActions,
-    isCancelled: () => _disposed,
-    unchangedCatalog: reuse,
-  );
-
-  Future<WorkDetailBundle?> _load() async {
-    if (_disposed) return null;
-    if (_isLoadingNow) {
-      _reloadPending = true;
-      return _bundle;
-    }
-    _isLoadingNow = true;
-    final manual = _manualRequested;
-    _manualRequested = false;
-    try {
-      final engine = _catalogEngine;
-      WorkDetailBundle? nextBundle;
-      var canRetry = manual;
-      while (true) {
-        var token = engine?.readSnapshotToken;
-        if (manual && engine != null && token == null) {
-          token = await engine.readCommittedSnapshot(() => engine.readSnapshotToken);
-          if (_disposed) return null;
-        }
-        if (engine != null && token == null) {
-          _scheduleReload(playbackOnly: true);
-          return _bundle;
-        }
-        final generation = _catalogGeneration;
-        final reuse = token != null && token == _catalogToken ? _bundle : null;
-        nextBundle = await _readDetail(reuse);
-        if (_disposed) return null;
-        if (engine == null || (generation == _catalogGeneration && token == engine.readSnapshotToken)) {
-          _catalogToken = nextBundle == null ? null : token;
-          break;
-        }
-
-        // 手动刷新遇到并发改名或删除时立即重读一次。连续写入则等到防抖结束。
-        _catalogToken = null;
-        if (_reloadPending) return _bundle;
-        if (!canRetry) {
-          _scheduleReload(playbackOnly: true);
-          return _bundle;
-        }
-        canRetry = false;
-        _reloadDebounceTimer?.cancel();
-      }
-      _bundle = nextBundle;
-      _isLoading = false;
-      _loadError = null;
-      notifyListeners();
-
-      _refreshBackground();
-      return nextBundle;
-    } catch (error, stackTrace) {
-      developer.log('加载作品详情聚合包失败', name: 'konata.work_detail_controller', error: error, stackTrace: stackTrace);
-      if (!_disposed) {
-        _catalogToken = null;
-        _isLoading = false;
-        _loadError = error;
-        notifyListeners();
-      }
-      return null;
-    } finally {
-      _isLoadingNow = false;
-      if (_reloadPending && !_disposed) {
-        _reloadPending = false;
-        _reloadDebounceTimer?.cancel();
-        unawaited(_load());
-      }
-    }
-  }
-
-  void _refreshBackground() {
-    if (_disposed || !autoStartWarmupAndBackfill) return;
-    _background.refresh(_bundle, _displayPreferences, selectingFrames: _frameSelections > 0);
-    final current = _bundle;
-    if (current != null && current.seriesMembers.length > 1 && _displayPreferences.showMainHeroBackdrop) {
-      unawaited(_resolveSeriesBackdrop(current, _catalogGeneration));
-    }
-  }
-
-  Future<void> _resolveSeriesBackdrop(WorkDetailBundle target, int generation) async {
-    final path = await _artworkOptionsService.resolveSeriesBackdrop(target.work, target.seriesMembers);
-    if (_disposed ||
-        !identical(_bundle, target) ||
-        generation != _catalogGeneration ||
-        !_displayPreferences.showMainHeroBackdrop ||
-        path == null) {
-      return;
-    }
-    if (target.applySeriesBackdrop(path)) notifyListeners();
-  }
-
   /// 在需要时触发正片单集自动剧照补图（仅对 `EpisodeCategory.main` 正片执行，绝不抽特典）。
   Future<bool> triggerMainStillBackfillIfNeeded([WorkDetailBundle? targetBundle]) async {
     final current = targetBundle ?? _bundle;
     if (_disposed || current == null) return false;
     return _backfill(current, () => false);
-  }
-
-  Future<bool> _backfill(WorkDetailBundle current, bool Function() obsolete) async {
-    if (_disposed || _frameSelections > 0 || !_displayPreferences.showEpisodeStillThumbnails || obsolete()) {
-      return false;
-    }
-    if (!MainEpisodeFrameBackfillService.shouldBackfillMainEpisodeFrames(
-      work: current.work,
-      episodes: current.episodes,
-      variants: current.variants,
-      sourcesById: current.sourcesById,
-    )) {
-      return false;
-    }
-    return _frameBackfillService.backfillMissingMainVisuals(
-      work: current.work,
-      episodes: current.episodes,
-      variants: current.variants,
-      sourcesById: current.sourcesById,
-      isCancelled: () =>
-          _disposed || _frameSelections > 0 || !_displayPreferences.showEpisodeStillThumbnails || obsolete(),
-    );
   }
 
   /// 对当前作品执行单作交互式重新抓取元数据，驱动实时进度胶囊状态机。
@@ -403,22 +279,6 @@ final class WorkDetailController extends ChangeNotifier {
     }
   }
 
-  void _scheduleRescrapeAutoDismiss() {
-    if (_disposed) return;
-    _rescrapeDismissTimer?.cancel();
-    _rescrapeDismissTimer = Timer(const Duration(seconds: 4), () {
-      if (!_disposed && (_rescrapeState is WorkRescrapeSucceeded || _rescrapeState is WorkRescrapeFailed)) {
-        _setRescrapeState(const WorkRescrapeIdle());
-      }
-    });
-  }
-
-  void _setRescrapeState(WorkRescrapeState next) {
-    if (_disposed) return;
-    _rescrapeState = next;
-    notifyListeners();
-  }
-
   /// 对当前作品目录执行轻量自动同步。
   Future<SingleWorkSyncResult> syncWorkDirectory() async {
     final result = await _scrapePipeline.syncSingleWorkDirectory(workId.value);
@@ -483,27 +343,6 @@ final class WorkDetailController extends ChangeNotifier {
 
   /// 查询 `Fanart.tv` 当前中继熔断健康快照。
   FanartRelayHealthSnapshot get fanartRelayHealth => _artworkOptionsService.fanartRelayHealth;
-
-  /// 仅从当前可见的正片和特典中选取视频，按原归属作品解析共享项。
-  List<DetailFrameSource> _episodeSources(Iterable<String> ids) {
-    final current = _bundle;
-    if (_disposed || current == null || !_displayPreferences.showEpisodeStillThumbnails) return [];
-    final owners = {for (final w in current.seriesMembers) w.id: w, current.work.id: current.work};
-    final episodes = {for (final e in current.episodes) e.id: e};
-    return [
-      for (final id in ids.toSet())
-        if (episodes[id] case final ep?)
-          if (ep.category == EpisodeCategory.extra || ep.workId == current.work.id)
-            if (owners[ep.workId] case final work?)
-              ...DetailFrameSource.select(
-                work,
-                [ep],
-                current.variantsForEpisode(id),
-                current.sourcesById,
-                category: ep.category,
-              ),
-    ];
-  }
 
   /// 列出筛选范围内缺图的视频，不启动视频解码。
   Future<List<DetailFrameSource>> missingEpisodeStills(List<Episode> episodes) =>
@@ -586,13 +425,6 @@ final class WorkDetailController extends ChangeNotifier {
       _frameSelections--;
       _refreshBackground();
     }
-  }
-
-  Work _artworkTarget(Work? expected) {
-    final work = expected ?? _bundle?.work;
-    if (work == null) throw StateError('作品信息尚未加载');
-    if (work.id != workId.value) throw ScrapeWorkConflict(workId.value);
-    return work;
   }
 
   /// 将用户在弹窗中选中的正片抽帧保存为作品锁定背景原画。
@@ -945,18 +777,6 @@ final class WorkDetailController extends ChangeNotifier {
     _displayPreferencesStore.setShowMainHeroBackdrop(enabled);
   }
 
-  void _scheduleReload({bool playbackOnly = false}) {
-    if (_disposed) return;
-    // 通知到达时立即失效，后续进度事件即使重置防抖或排队也不能覆盖完整刷新。
-    if (!playbackOnly) _invalidateCatalog();
-    _reloadDebounceTimer?.cancel();
-    _reloadDebounceTimer = Timer(const Duration(milliseconds: 80), () {
-      if (!_disposed) {
-        unawaited(_load());
-      }
-    });
-  }
-
   @override
   void dispose() {
     if (_disposed) return;
@@ -969,5 +789,9 @@ final class WorkDetailController extends ChangeNotifier {
     unawaited(_domainEventSub?.cancel() ?? Future<void>.value());
     unawaited(_prefsSub?.cancel() ?? Future<void>.value());
     super.dispose();
+  }
+
+  void _notifyIfActive() {
+    if (!_disposed) notifyListeners();
   }
 }

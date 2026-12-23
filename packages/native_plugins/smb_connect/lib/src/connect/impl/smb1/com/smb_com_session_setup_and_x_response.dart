@@ -46,23 +46,16 @@ class SmbComSessionSetupAndXResponse extends AndXServerMessageBlock {
     int start = bufferIndex;
 
     if (isExtendedSecurity()) {
-      byteArrayCopy(
-          src: buffer,
-          srcOffset: bufferIndex,
-          dst: blob!,
-          dstOffset: 0,
-          length: blob!.length);
+      byteArrayCopy(src: buffer, srcOffset: bufferIndex, dst: blob!, dstOffset: 0, length: blob!.length);
       bufferIndex += blob!.length;
     }
 
     nativeOs = readString(buffer, bufferIndex);
     bufferIndex += stringWireLength(nativeOs, bufferIndex);
-    nativeLanMan = readString5(
-        buffer, bufferIndex, start + byteCount, 255, isUseUnicode());
+    nativeLanMan = readString5(buffer, bufferIndex, start + byteCount, 255, isUseUnicode());
     bufferIndex += stringWireLength(nativeLanMan, bufferIndex);
     if (!isExtendedSecurity()) {
-      primaryDomain = readString5(
-          buffer, bufferIndex, start + byteCount, 255, isUseUnicode());
+      primaryDomain = readString5(buffer, bufferIndex, start + byteCount, 255, isUseUnicode());
       bufferIndex += stringWireLength(primaryDomain, bufferIndex);
     }
 

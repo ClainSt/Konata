@@ -199,6 +199,42 @@ void main() {
       }
     });
 
+    test('本地嵌套目录保持相对路径、子目录优先顺序与文件元数据', () async {
+      final dir = Directory(p.join(tempRoot.path, 'Season 1', '扫图 01'))..createSync();
+      Directory(p.join(dir.path, 'Z')).createSync();
+      final image = File(p.join(dir.path, 'A.JPG'))..writeAsBytesSync([1, 2, 3]);
+      File(p.join(dir.path, 'b.jpg')).writeAsBytesSync([4]);
+      final entries = await gateway.listDirectory('Season 1/./扫图 01/');
+      expect(entries.map((e) => e.relativePath), ['Season 1/扫图 01/Z', 'Season 1/扫图 01/A.JPG', 'Season 1/扫图 01/b.jpg']);
+      expect(entries[1].modifiedAt, image.statSync().modified);
+      expect(entries[1].size, 3);
+      expect(entries.first.isDirectory, isTrue);
+      expect(await gateway.listDirectory('不存在'), isEmpty);
+    });
+
+    test('本地连续扫描区分素材目录和普通目录，字幕、封面及新增视频保持准确', () async {
+      for (final name in ['Scans', '普通', 'CDs']) {
+        final dir = Directory(p.join(tempRoot.path, name))..createSync();
+        File(p.join(dir.path, 'cover.jpg')).writeAsBytesSync([1]);
+        File(p.join(dir.path, '01.flac')).writeAsBytesSync([2]);
+      }
+      File(p.join(tempRoot.path, 'Season 1', 'ep01.ass')).writeAsStringSync('字幕');
+      File(p.join(tempRoot.path, '普通', '音轨.cue')).writeAsStringSync('音轨');
+      const scanner = DirectoryScanner();
+      final first = await scanner.scan(gateway, sourceId: '本地', detectLocalCovers: true);
+      final kinds = {for (final file in first.files) file.relativePath: file.assetKind};
+      expect(kinds['Scans/cover.jpg'], AssetKind.scanGallery);
+      expect(kinds['CDs/01.flac'], AssetKind.cdAlbum);
+      expect(kinds['普通/音轨.cue'], AssetKind.cdAlbum);
+      expect(kinds.containsKey('普通/cover.jpg'), isFalse);
+      expect(kinds.containsKey('普通/01.flac'), isFalse);
+      expect(first.localCoverByFolder['普通'], '普通/cover.jpg');
+      expect(first.files.singleWhere((f) => f.assetKind == AssetKind.video).externalSubtitles, ['Season 1/ep01.ass']);
+      File(p.join(tempRoot.path, 'Season 1', 'ep02.mkv')).writeAsBytesSync([3]);
+      final next = await scanner.scan(gateway, sourceId: '本地', previousSnapshot: first.snapshot);
+      expect(next.files.map((e) => e.relativePath), containsAll([...kinds.keys, 'Season 1/ep02.mkv']));
+    });
+
     test('列目录、防穿越、读取小文本、元数据探测与字节区间流读取均正常', () async {
       expect(await gateway.testConnection(), isNull);
       expect(() => gateway.resolveAbsolutePath('../secret'), throwsArgumentError);

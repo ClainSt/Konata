@@ -166,8 +166,7 @@ class SrvsvcShareInfoCtr1 extends NdrObject {
         if (arrays < 0 || arrays > 0xFFFF) {
           throw NdrException(NdrException.INVALID_CONFORMANCE);
         }
-        array = List.generate(
-            arrays, (index) => SrvsvcShareInfo1()); // ShareInfo1[arrays];
+        array = List.generate(arrays, (index) => SrvsvcShareInfo1()); // ShareInfo1[arrays];
       }
       src = src.derive(arrayi);
       for (int i = 0; i < arrays; i++) {
@@ -274,8 +273,7 @@ class SrvsvcShareInfo502 extends NdrObject {
         if (securityDescriptors < 0 || securityDescriptors > 0xFFFF) {
           throw NdrException(NdrException.INVALID_CONFORMANCE);
         }
-        securityDescriptor =
-            Uint8List(securityDescriptors); //[securityDescriptors];
+        securityDescriptor = Uint8List(securityDescriptors); //[securityDescriptors];
       }
       src = src.derive(securityDescriptori);
       for (int i = 0; i < securityDescriptors; i++) {
@@ -349,8 +347,7 @@ class SrvsvcShareEnumAll extends DcerpcMessage {
   int totalentries;
   int resumeHandle;
 
-  SrvsvcShareEnumAll(this.servername, this.level, this.info, this.prefmaxlen,
-      this.totalentries, this.resumeHandle);
+  SrvsvcShareEnumAll(this.servername, this.level, this.info, this.prefmaxlen, this.totalentries, this.resumeHandle);
 
   @override
   void encodeIn(NdrBuffer buf) {

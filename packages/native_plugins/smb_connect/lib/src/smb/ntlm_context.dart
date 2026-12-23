@@ -23,18 +23,13 @@ import '../ntlmssp/type2_message.dart';
 /// NTLM/NTLMv2 认证核心握手上下文驱动器。
 ///
 class NtlmContext implements SSPContext {
-  static const String S2C_SIGN_CONSTANT =
-      "session key to server-to-client signing key magic constant";
-  static const String S2C_SEAL_CONSTANT =
-      "session key to server-to-client sealing key magic constant";
+  static const String S2C_SIGN_CONSTANT = "session key to server-to-client signing key magic constant";
+  static const String S2C_SEAL_CONSTANT = "session key to server-to-client sealing key magic constant";
 
-  static const String C2S_SIGN_CONSTANT =
-      "session key to client-to-server signing key magic constant";
-  static const String C2S_SEAL_CONSTANT =
-      "session key to client-to-server sealing key magic constant";
+  static const String C2S_SIGN_CONSTANT = "session key to client-to-server signing key magic constant";
+  static const String C2S_SEAL_CONSTANT = "session key to client-to-server sealing key magic constant";
 
-  static ASN1ObjectIdentifier NTLMSSP_OID =
-      ASN1ObjectIdentifier.fromIdentifierString("1.3.6.1.4.1.311.2.2.10");
+  static ASN1ObjectIdentifier NTLMSSP_OID = ASN1ObjectIdentifier.fromIdentifierString("1.3.6.1.4.1.311.2.2.10");
 
   final NtlmPasswordAuthenticator _auth;
   int _ntlmsspFlags;
@@ -108,8 +103,7 @@ class NtlmContext implements SSPContext {
 
   @override
   bool isSupported(ASN1ObjectIdentifier mechanism) {
-    return NTLMSSP_OID.objectIdentifierAsString ==
-        mechanism.objectIdentifierAsString;
+    return NTLMSSP_OID.objectIdentifierAsString == mechanism.objectIdentifierAsString;
   }
 
   @override
@@ -154,15 +148,12 @@ class NtlmContext implements SSPContext {
       if (_requireKeyExchange) {
         if (Configuration.isEnforceSpnegoIntegrity &&
             (!msg2.getFlag(NtlmFlags.NTLMSSP_NEGOTIATE_KEY_EXCH) ||
-                !msg2.getFlag(
-                    NtlmFlags.NTLMSSP_NEGOTIATE_EXTENDED_SESSIONSECURITY))) {
-          throw SmbUnsupportedOperationException(
-              "Server does not support extended NTLMv2 key exchange");
+                !msg2.getFlag(NtlmFlags.NTLMSSP_NEGOTIATE_EXTENDED_SESSIONSECURITY))) {
+          throw SmbUnsupportedOperationException("Server does not support extended NTLMv2 key exchange");
         }
 
         if (!msg2.getFlag(NtlmFlags.NTLMSSP_NEGOTIATE_128)) {
-          throw SmbUnsupportedOperationException(
-              "Server does not support 128-bit keys");
+          throw SmbUnsupportedOperationException("Server does not support 128-bit keys");
         }
       }
 
@@ -173,10 +164,7 @@ class NtlmContext implements SSPContext {
       Uint8List out = msg3.toByteArray();
       _masterKey = msg3.masterKey;
 
-      if (_masterKey != null &&
-          (_ntlmsspFlags &
-                  NtlmFlags.NTLMSSP_NEGOTIATE_EXTENDED_SESSIONSECURITY) !=
-              0) {
+      if (_masterKey != null && (_ntlmsspFlags & NtlmFlags.NTLMSSP_NEGOTIATE_EXTENDED_SESSIONSECURITY) != 0) {
         initSessionSecurity(_masterKey!);
       }
 
@@ -194,15 +182,8 @@ class NtlmContext implements SSPContext {
   @protected
   Type3Message createType3Message(Type2Message msg2) {
     if (_auth is NtlmNtHashAuthenticator) {
-      return Type3Message.passHash(
-          config,
-          msg2,
-          targetName,
-          _auth.getNTHash(),
-          _auth.getUserDomain(),
-          _auth.getUsername(),
-          _workstation,
-          _ntlmsspFlags);
+      return Type3Message.passHash(config, msg2, targetName, _auth.getNTHash(), _auth.getUserDomain(),
+          _auth.getUsername(), _workstation, _ntlmsspFlags);
     }
 
     return Type3Message.pass(
@@ -219,8 +200,7 @@ class NtlmContext implements SSPContext {
 
   @protected
   Uint8List makeNegotiate(Uint8List token) {
-    Type1Message msg1 = Type1Message(
-        config, _ntlmsspFlags, _auth.getUserDomain(), _workstation);
+    Type1Message msg1 = Type1Message(config, _ntlmsspFlags, _auth.getUserDomain(), _workstation);
     Uint8List out = msg1.toByteArray();
     _type1Bytes = out;
     _state++;
@@ -285,12 +265,7 @@ class NtlmContext implements SSPContext {
 
     Uint8List sig = Uint8List(16);
     SMBUtil.writeInt4(1, sig, 0); // version
-    byteArrayCopy(
-        src: trunc,
-        srcOffset: 0,
-        dst: sig,
-        dstOffset: 4,
-        length: 8); // checksum
+    byteArrayCopy(src: trunc, srcOffset: 0, dst: sig, dstOffset: 4, length: 8); // checksum
     SMBUtil.writeInt4(seqNum, sig, 12); // seqNum
 
     return sig;
@@ -314,8 +289,7 @@ class NtlmContext implements SSPContext {
     Uint8List dgst = mac.process(data);
     Uint8List trunc = dgst.sublist(0, 8);
 
-    bool encrypted =
-        (_ntlmsspFlags & NtlmFlags.NTLMSSP_NEGOTIATE_KEY_EXCH) != 0;
+    bool encrypted = (_ntlmsspFlags & NtlmFlags.NTLMSSP_NEGOTIATE_KEY_EXCH) != 0;
     if (encrypted) {
       try {
         trunc = _sealServerHandle!.process(trunc);
@@ -326,8 +300,7 @@ class NtlmContext implements SSPContext {
 
     int expectSeq = _verifySequence.getAndIncrement();
     if (expectSeq != seq) {
-      throw SmbConnectException(
-          "Invalid MIC sequence, expect $expectSeq have $seq");
+      throw SmbConnectException("Invalid MIC sequence, expect $expectSeq have $seq");
     }
 
     Uint8List verify = Uint8List(8);

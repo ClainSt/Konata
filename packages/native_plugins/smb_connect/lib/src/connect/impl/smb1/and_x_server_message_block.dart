@@ -21,8 +21,7 @@ abstract class AndXServerMessageBlock extends ServerMessageBlock {
 
   ServerMessageBlock? andx;
 
-  AndXServerMessageBlock(super.config, {super.command, String? name, this.andx})
-      : super(path: name) {
+  AndXServerMessageBlock(super.config, {super.command, String? name, this.andx}) : super(path: name) {
     if (andx != null) {
       andxCommand = andx!.getCommand();
     }
@@ -56,8 +55,7 @@ abstract class AndXServerMessageBlock extends ServerMessageBlock {
     dstIndex += writeAndXWireFormat(dst, dstIndex);
     length = dstIndex - start;
 
-    digest?.sign(dst, headerStart, length, this,
-        getResponse() as CommonServerMessageBlockResponse?);
+    digest?.sign(dst, headerStart, length, this, getResponse() as CommonServerMessageBlockResponse?);
 
     return length;
   }
@@ -78,14 +76,12 @@ abstract class AndXServerMessageBlock extends ServerMessageBlock {
 
     if (isRetainPayload()) {
       Uint8List payload = Uint8List(len);
-      byteArrayCopy(
-          src: buffer, srcOffset: 4, dst: payload, dstOffset: 0, length: len);
+      byteArrayCopy(src: buffer, srcOffset: 4, dst: payload, dstOffset: 0, length: len);
       setRawPayload(payload);
     }
 
     if (!verifySignature(buffer, 4, len)) {
-      throw SmbProtocolDecodingException(
-          "Signature verification failed for ${runtimeType.toString()}");
+      throw SmbProtocolDecodingException("Signature verification failed for ${runtimeType.toString()}");
     }
     return len;
   }
@@ -93,8 +89,7 @@ abstract class AndXServerMessageBlock extends ServerMessageBlock {
   int writeAndXWireFormat(Uint8List dst, int dstIndex) {
     int start = dstIndex;
 
-    wordCount =
-        writeParameterWordsWireFormat(dst, start + ANDX_OFFSET_OFFSET + 2);
+    wordCount = writeParameterWordsWireFormat(dst, start + ANDX_OFFSET_OFFSET + 2);
     wordCount += 4; // for command, reserved, and offset
     dstIndex += wordCount + 1;
     wordCount = wordCount ~/ 2;
@@ -108,9 +103,7 @@ abstract class AndXServerMessageBlock extends ServerMessageBlock {
     ///
     /// 批处理控制条件：当超出允许拼接深度或类型不兼容时中止继续打包并直接跳过空 `AndX` 响应，
     /// 从而通知上层继续独立发送后续分段报文。
-    if (andx == null ||
-        !config.isUseBatching ||
-        batchLevel >= getBatchLimit(config, andx!.getCommand())) {
+    if (andx == null || !config.isUseBatching || batchLevel >= getBatchLimit(config, andx!.getCommand())) {
       andxCommand = 0xFF;
       andx = null;
 
@@ -138,8 +131,7 @@ abstract class AndXServerMessageBlock extends ServerMessageBlock {
       /// 将外层主报文 UID 等必要头部字段透传给子 `AndX` 消息，保证日志与签名上下文一致。
       ///
       andx!.uid = uid;
-      dstIndex +=
-          (andx as AndXServerMessageBlock).writeAndXWireFormat(dst, dstIndex);
+      dstIndex += (andx as AndXServerMessageBlock).writeAndXWireFormat(dst, dstIndex);
     } else {
       // 当前后续子报文并非可继续嵌套的 `AndX` 类型，直接原地写入并结束。
       int andxStart = dstIndex;
@@ -236,8 +228,7 @@ abstract class AndXServerMessageBlock extends ServerMessageBlock {
           ///
           /// 兼容 Win98 等不返回 `OptionalSupport` 的旧服务端：无剩余参数字时直接跳过读取。
           if (andx.wordCount > 2) {
-            bufferIndex +=
-                andx.readParameterWordsWireFormat(buffer, bufferIndex);
+            bufferIndex += andx.readParameterWordsWireFormat(buffer, bufferIndex);
           }
         }
 

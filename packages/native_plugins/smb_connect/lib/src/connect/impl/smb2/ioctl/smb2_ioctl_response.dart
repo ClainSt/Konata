@@ -29,11 +29,8 @@ class Smb2IoctlResponse extends ServerMessageBlock2Response {
   bool isErrorResponseStatus() {
     int status = getStatus();
     return status != NtStatus.NT_STATUS_INVALID_PARAMETER &&
-        !(status == NtStatus.NT_STATUS_INVALID_PARAMETER
-        ) &&
-        !(status == NtStatus.NT_STATUS_BUFFER_OVERFLOW &&
-            (ctlCode == Smb2IoctlRequest.FSCTL_PIPE_TRANSCEIVE
-            )) &&
+        !(status == NtStatus.NT_STATUS_INVALID_PARAMETER) &&
+        !(status == NtStatus.NT_STATUS_BUFFER_OVERFLOW && (ctlCode == Smb2IoctlRequest.FSCTL_PIPE_TRANSCEIVE)) &&
         super.isErrorResponseStatus();
   }
 
@@ -51,12 +48,7 @@ class Smb2IoctlResponse extends ServerMessageBlock2Response {
     bufferIndex += 4;
 
     fileId = Uint8List(16);
-    byteArrayCopy(
-        src: buffer,
-        srcOffset: bufferIndex,
-        dst: fileId!,
-        dstOffset: 0,
-        length: 16);
+    byteArrayCopy(src: buffer, srcOffset: bufferIndex, dst: fileId!, dstOffset: 0, length: 16);
     bufferIndex += 16;
 
     int inputOffset = SMBUtil.readInt4(buffer, bufferIndex) + getHeaderStart();
@@ -84,12 +76,7 @@ class Smb2IoctlResponse extends ServerMessageBlock2Response {
       if (outputCount > outputBuffer!.length) {
         throw SmbProtocolDecodingException("Output length exceeds buffer size");
       }
-      byteArrayCopy(
-          src: buffer,
-          srcOffset: outputOffset,
-          dst: outputBuffer!,
-          dstOffset: 0,
-          length: outputCount);
+      byteArrayCopy(src: buffer, srcOffset: outputOffset, dst: outputBuffer!, dstOffset: 0, length: outputCount);
     } else if (outputData != null) {
       outputData!.decode(buffer, outputOffset, outputCount);
     }
@@ -99,8 +86,7 @@ class Smb2IoctlResponse extends ServerMessageBlock2Response {
   }
 
   Decodable? createOutputDecodable() {
-    switch (ctlCode) {
-    }
+    switch (ctlCode) {}
     return null;
   }
 

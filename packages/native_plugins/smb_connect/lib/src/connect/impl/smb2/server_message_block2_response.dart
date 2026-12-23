@@ -11,8 +11,7 @@ import '../../../smb/nt_status.dart';
 import 'server_message_block2.dart';
 import 'smb2_signing_digest.dart';
 
-abstract class ServerMessageBlock2Response extends ServerMessageBlock2
-    implements CommonServerMessageBlockResponse {
+abstract class ServerMessageBlock2Response extends ServerMessageBlock2 implements CommonServerMessageBlockResponse {
   bool received = false;
   bool _error = false;
   int? expiration;
@@ -123,12 +122,7 @@ abstract class ServerMessageBlock2Response extends ServerMessageBlock2
   void haveResponse(Uint8List buffer, int start, int len) {
     if (isRetainPayload()) {
       Uint8List payload = Uint8List(len);
-      byteArrayCopy(
-          src: buffer,
-          srcOffset: start,
-          dst: payload,
-          dstOffset: 0,
-          length: len);
+      byteArrayCopy(src: buffer, srcOffset: start, dst: payload, dstOffset: 0, length: len);
       setRawPayload(payload);
     }
 
@@ -147,10 +141,7 @@ abstract class ServerMessageBlock2Response extends ServerMessageBlock2
     // 同时保留首包签名字段清零验证逻辑以免误放行异常帧。
 
     Smb2SigningDigest? dgst = getDigest();
-    if (dgst != null &&
-        !async &&
-        (Configuration.isRequireSecureNegotiate ||
-            getErrorCode() == NtStatus.NT_STATUS_OK)) {
+    if (dgst != null && !async && (Configuration.isRequireSecureNegotiate || getErrorCode() == NtStatus.NT_STATUS_OK)) {
       // 此处每次仅精确读取期望的应答字节块，常规流程下不包含跨请求黏包负载。
       bool verify = dgst.verify(buffer, i, size, 0, this);
       verifyFailed = verify;

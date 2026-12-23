@@ -4,8 +4,7 @@ import 'package:smb_connect/src/utils/base.dart';
 import 'package:smb_connect/src/connect/impl/smb1/server_message_block.dart';
 
 class SmbComDeleteDirectory extends ServerMessageBlock {
-  SmbComDeleteDirectory(super.config, {super.path})
-      : super(command: SmbComConstants.SMB_COM_DELETE_DIRECTORY);
+  SmbComDeleteDirectory(super.config, {super.path}) : super(command: SmbComConstants.SMB_COM_DELETE_DIRECTORY);
 
   @override
   @protected

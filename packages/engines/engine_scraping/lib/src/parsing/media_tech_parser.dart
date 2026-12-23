@@ -88,6 +88,16 @@ class MediaTechParser {
     caseSensitive: false,
   );
 
+  static final _trackCount = RegExp(r'(?<=[a-zA-Z])(?:×|x)\d+(?=$|[\s,／+])');
+  static final _groupSeparators = RegExp(r'[,，、／&]+');
+
+  /// 组名判定保留末尾的连字符字段，避免误把真实组名当成待剥离的场景后缀。
+  static String groupResidual(String text) => text
+      .replaceAll(_trackCount, '')
+      .replaceAll('×', 'x')
+      .replaceAll(_groupSeparators, ' ')
+      .replaceAll(_techTokenStripper, ' ');
+
   static final RegExp _bitDepthCompact = RegExp(r'[\s-]');
 
   /// 从不含扩展名的文件名主干中解析全部技术参数并给出剥离标签后的残余文本。

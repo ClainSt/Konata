@@ -4,7 +4,4 @@ typedef CharEncoding = CodePage;
 //   }
 // }
 
-
-
-
 // }

@@ -11,8 +11,7 @@ import 'package:smb_connect/src/utils/extensions.dart';
 
 import 'smb2_close_response.dart';
 
-class Smb2CloseRequest extends ServerMessageBlock2Request<Smb2CloseResponse>
-    implements RequestWithFileId {
+class Smb2CloseRequest extends ServerMessageBlock2Request<Smb2CloseResponse> implements RequestWithFileId {
   Uint8List _fileId;
   final String _fileName;
   int closeFlags = 0;
@@ -29,8 +28,7 @@ class Smb2CloseRequest extends ServerMessageBlock2Request<Smb2CloseResponse>
 
   @override
   @protected
-  Smb2CloseResponse createResponse(
-      Configuration config, ServerMessageBlock2Request<Smb2CloseResponse> req) {
+  Smb2CloseResponse createResponse(Configuration config, ServerMessageBlock2Request<Smb2CloseResponse> req) {
     return Smb2CloseResponse(config, _fileId, _fileName);
   }
 
@@ -51,8 +49,7 @@ class Smb2CloseRequest extends ServerMessageBlock2Request<Smb2CloseResponse>
     SMBUtil.writeInt2(closeFlags, dst, dstIndex + 2);
     dstIndex += 4;
     dstIndex += 4; // Reserved
-    byteArrayCopy(
-        src: _fileId, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: 16);
+    byteArrayCopy(src: _fileId, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: 16);
     dstIndex += 16;
     return dstIndex - start;
   }

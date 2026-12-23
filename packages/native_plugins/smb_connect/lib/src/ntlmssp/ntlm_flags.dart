@@ -23,7 +23,6 @@ abstract class NtlmFlags {
   /// 置位请求使用旧式 LM 会话密钥派生（与扩展会话安全性 `EXTENDED_SESSIONSECURITY` 互斥）。
   static const int NTLMSSP_NEGOTIATE_LM_KEY = 0x00000080;
 
-
   /// 置位请求启用 NTLM 会话安全认证协议。
   static const int NTLMSSP_NEGOTIATE_NTLM = 0x00000200;
 
@@ -44,7 +43,6 @@ abstract class NtlmFlags {
 
   /// 置位指示 `CHALLENGE_MESSAGE` 中 `TargetName` 为单机服务器主机名。
   static const int NTLMSSP_TARGET_TYPE_SERVER = 0x00020000;
-
 
   /// 置位请求使用扩展会话安全性（NTLM2 Session Security / NTLMv2 兼容校验）。
   static const int NTLMSSP_NEGOTIATE_EXTENDED_SESSIONSECURITY = 0x00080000;

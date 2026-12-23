@@ -7,9 +7,7 @@ class SmbComCreateDirectory extends ServerMessageBlock {
   SmbComCreateDirectory(
     super.config,
     String directoryName,
-  ) : super(
-            command: SmbComConstants.SMB_COM_CREATE_DIRECTORY,
-            path: directoryName);
+  ) : super(command: SmbComConstants.SMB_COM_CREATE_DIRECTORY, path: directoryName);
 
   @override
   @protected

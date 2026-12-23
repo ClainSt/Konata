@@ -30,8 +30,7 @@ void main() {
     await directory.delete(recursive: true);
   });
 
-  File encryptedFile(String key) =>
-      File('${directory.path}/${base64Url.encode(utf8.encode(key))}.bin');
+  File encryptedFile(String key) => File('${directory.path}/${base64Url.encode(utf8.encode(key))}.bin');
 
   test('隔离目录内真实 DPAPI 写入、读取及删除墓碑', () async {
     const key = 'audit-credential';
@@ -41,8 +40,7 @@ void main() {
     await storage.write(key: key, value: value, options: options);
     expect(await storage.containsKey(key: key, options: options), isTrue);
     expect(await storage.read(key: key, options: options), value);
-    expect(await encryptedFile(key).readAsBytes(),
-        isNot(containsAll(utf8.encode(value))));
+    expect(await encryptedFile(key).readAsBytes(), isNot(containsAll(utf8.encode(value))));
     await storage.delete(key: key, options: options);
     expect(await storage.read(key: key, options: options), isNull);
     expect(legacyReads, [key]);
@@ -54,8 +52,7 @@ void main() {
     final file = encryptedFile(key);
     final damaged = [1, 2, 3, 4];
     await file.writeAsBytes(damaged, flush: true);
-    await expectLater(
-        storage.read(key: key, options: options), throwsA(isA<StateError>()));
+    await expectLater(storage.read(key: key, options: options), throwsA(isA<StateError>()));
     expect(await file.readAsBytes(), damaged);
     expect(legacyReads, isEmpty);
     await storage.write(key: key, value: 'replacement', options: options);
@@ -66,8 +63,7 @@ void main() {
     const key = 'audit-occupied';
     final occupied = Directory(encryptedFile(key).path);
     await occupied.create();
-    await expectLater(
-        storage.read(key: key, options: options), throwsA(isA<StateError>()));
+    await expectLater(storage.read(key: key, options: options), throwsA(isA<StateError>()));
     expect(occupied.existsSync(), isTrue);
     expect(legacyReads, isEmpty);
   }, skip: !Platform.isWindows);
@@ -83,11 +79,9 @@ void main() {
 
   test('超限密文拒绝读取，健康凭据仍可独立读取', () async {
     const key = 'audit-oversized';
-    await encryptedFile(key)
-        .writeAsBytes(List.filled(1024 * 1024 + 1, 0), flush: true);
+    await encryptedFile(key).writeAsBytes(List.filled(1024 * 1024 + 1, 0), flush: true);
     await storage.write(key: 'healthy', value: 'ok', options: options);
-    await expectLater(
-        storage.read(key: key, options: options), throwsA(isA<StateError>()));
+    await expectLater(storage.read(key: key, options: options), throwsA(isA<StateError>()));
     expect(await encryptedFile(key).length(), 1024 * 1024 + 1);
     expect(await storage.read(key: 'healthy', options: options), 'ok');
     expect(await storage.readAll(options: options), {'healthy': 'ok'});

@@ -4,8 +4,7 @@ import 'package:smb_connect/src/connect/impl/smb2/nego/negotiate_context_request
 import 'package:smb_connect/src/connect/impl/smb2/nego/negotiate_context_response.dart';
 import 'package:smb_connect/src/connect/smb_util.dart';
 
-class EncryptionNegotiateContext
-    implements NegotiateContextRequest, NegotiateContextResponse {
+class EncryptionNegotiateContext implements NegotiateContextRequest, NegotiateContextResponse {
   /// 协商上下文（Negotiate Context）类型标识码。
   static const int NEGO_CTX_ENC_TYPE = 0x2;
 

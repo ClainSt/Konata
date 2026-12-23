@@ -15,8 +15,7 @@ class Smb2SigningDigest implements SMBSigningDigest {
   static const int SIGNATURE_LENGTH = 16;
   late final Mac _digest;
 
-  Smb2SigningDigest(
-      Uint8List sessionKey, int dialect, Uint8List? preauthIntegrityHash) {
+  Smb2SigningDigest(Uint8List sessionKey, int dialect, Uint8List? preauthIntegrityHash) {
     Mac m;
     Uint8List signingKey;
     switch (dialect) {
@@ -27,17 +26,14 @@ class Smb2SigningDigest implements SMBSigningDigest {
         break;
       case Smb2Constants.SMB2_DIALECT_0300:
       case Smb2Constants.SMB2_DIALECT_0302:
-        signingKey = Smb3KeyDerivation.deriveSigningKey(
-            dialect, sessionKey, Uint8List(0) /* unimplemented */);
+        signingKey = Smb3KeyDerivation.deriveSigningKey(dialect, sessionKey, Uint8List(0) /* unimplemented */);
         m = Mac("AES/CMAC");
         break;
       case Smb2Constants.SMB2_DIALECT_0311:
         if (preauthIntegrityHash == null) {
-          throw SmbIllegalArgumentException(
-              "Missing preauthIntegrityHash for SMB 3.1");
+          throw SmbIllegalArgumentException("Missing preauthIntegrityHash for SMB 3.1");
         }
-        signingKey = Smb3KeyDerivation.deriveSigningKey(
-            dialect, sessionKey, preauthIntegrityHash);
+        signingKey = Smb3KeyDerivation.deriveSigningKey(dialect, sessionKey, preauthIntegrityHash);
         m = Mac("AES/CMAC");
         break;
       default:
@@ -48,8 +44,8 @@ class Smb2SigningDigest implements SMBSigningDigest {
   }
 
   @override
-  void sign(Uint8List data, int offset, int length,
-      CommonServerMessageBlock? request, CommonServerMessageBlock? response) {
+  void sign(
+      Uint8List data, int offset, int length, CommonServerMessageBlock? request, CommonServerMessageBlock? response) {
     _digest.reset();
 
     // 校验前先将报头 16 字节签名域临时清零。
@@ -67,17 +63,11 @@ class Smb2SigningDigest implements SMBSigningDigest {
 
     Uint8List sig = Uint8List(_digest.macSize);
     _digest.doFinal(sig, 0);
-    byteArrayCopy(
-        src: sig,
-        srcOffset: 0,
-        dst: data,
-        dstOffset: offset + SIGNATURE_OFFSET,
-        length: SIGNATURE_LENGTH);
+    byteArrayCopy(src: sig, srcOffset: 0, dst: data, dstOffset: offset + SIGNATURE_OFFSET, length: SIGNATURE_LENGTH);
   }
 
   @override
-  bool verify(Uint8List data, int offset, int length, int extraPad,
-      CommonServerMessageBlock msg) {
+  bool verify(Uint8List data, int offset, int length, int extraPad, CommonServerMessageBlock msg) {
     _digest.reset();
 
     int flags = SMBUtil.readInt4(data, offset + 16);
@@ -86,12 +76,7 @@ class Smb2SigningDigest implements SMBSigningDigest {
     }
 
     Uint8List sig = Uint8List(SIGNATURE_LENGTH);
-    byteArrayCopy(
-        src: data,
-        srcOffset: offset + SIGNATURE_OFFSET,
-        dst: sig,
-        dstOffset: 0,
-        length: SIGNATURE_LENGTH);
+    byteArrayCopy(src: data, srcOffset: offset + SIGNATURE_OFFSET, dst: sig, dstOffset: 0, length: SIGNATURE_LENGTH);
 
     int index = offset + SIGNATURE_OFFSET;
     for (int i = 0; i < SIGNATURE_LENGTH; i++) {
@@ -103,12 +88,7 @@ class Smb2SigningDigest implements SMBSigningDigest {
     Uint8List cmp = Uint8List(SIGNATURE_LENGTH);
     Uint8List sig2 = Uint8List(_digest.macSize);
     _digest.doFinal(sig2, 0);
-    byteArrayCopy(
-        src: sig2,
-        srcOffset: 0,
-        dst: cmp,
-        dstOffset: 0,
-        length: SIGNATURE_LENGTH);
+    byteArrayCopy(src: sig2, srcOffset: 0, dst: cmp, dstOffset: 0, length: SIGNATURE_LENGTH);
     if (!isEqualMessageDigest(sig, cmp)) {
       return true;
     }

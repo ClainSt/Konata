@@ -22,8 +22,8 @@ class SmbComTreeConnectAndX extends AndXServerMessageBlock {
   Uint8List? _password;
   int _passwordLength = 0;
 
-  SmbComTreeConnectAndX(this._credentials, super.config, this.server,
-      String path, this.service, ServerMessageBlock? andx,
+  SmbComTreeConnectAndX(
+      this._credentials, super.config, this.server, String path, this.service, ServerMessageBlock? andx,
       [this._disconnectTid = false])
       : super(command: SmbComConstants.SMB_COM_TREE_CONNECT_ANDX, andx: andx) {
     this.path = path;
@@ -58,8 +58,7 @@ class SmbComTreeConnectAndX extends AndXServerMessageBlock {
   @protected
   int writeParameterWordsWireFormat(Uint8List dst, int dstIndex) {
     final credentials = _credentials; //ctx.getCredentials();
-    if (server.security == SmbConstants.SECURITY_SHARE &&
-        credentials is NtlmPasswordAuthenticator) {
+    if (server.security == SmbConstants.SECURITY_SHARE && credentials is NtlmPasswordAuthenticator) {
       if (server.encryptedPasswords) {
         // 质询响应加密认证模式分支。
         try {
@@ -89,14 +88,8 @@ class SmbComTreeConnectAndX extends AndXServerMessageBlock {
   int writeBytesWireFormat(Uint8List dst, int dstIndex) {
     int start = dstIndex;
     var credentials = _credentials;
-    if (server.security == SmbConstants.SECURITY_SHARE &&
-        credentials is NtlmPasswordAuthenticator) {
-      byteArrayCopy(
-          src: _password!,
-          srcOffset: 0,
-          dst: dst,
-          dstOffset: dstIndex,
-          length: _passwordLength);
+    if (server.security == SmbConstants.SECURITY_SHARE && credentials is NtlmPasswordAuthenticator) {
+      byteArrayCopy(src: _password!, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: _passwordLength);
       dstIndex += _passwordLength;
       // }
     } else {
@@ -105,12 +98,7 @@ class SmbComTreeConnectAndX extends AndXServerMessageBlock {
     }
     dstIndex += writeString(path!, dst, dstIndex);
     try {
-      byteArrayCopy(
-          src: service.getASCIIBytes(),
-          srcOffset: 0,
-          dst: dst,
-          dstOffset: dstIndex,
-          length: service!.length);
+      byteArrayCopy(src: service.getASCIIBytes(), srcOffset: 0, dst: dst, dstOffset: dstIndex, length: service!.length);
     } catch (uee) {
       return 0;
     }

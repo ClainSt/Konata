@@ -5,8 +5,7 @@ import 'package:smb_connect/src/connect/impl/smb1/server_message_block.dart';
 
 class SmbComQueryInformation extends ServerMessageBlock {
   SmbComQueryInformation(super.config, String filename)
-      : super(
-            command: SmbComConstants.SMB_COM_QUERY_INFORMATION, path: filename);
+      : super(command: SmbComConstants.SMB_COM_QUERY_INFORMATION, path: filename);
 
   @override
   @protected

@@ -13,25 +13,18 @@ import 'package:smb_connect/src/smb/request_param.dart';
 import 'package:smb_connect/src/smb_constants.dart';
 
 typedef OpenFileSmb2Fuction = Future<Smb2CreateResponse> Function(SmbFile file,
-    {required int access,
-    required int openFlags,
-    required int sharing,
-    required int attrs});
+    {required int access, required int openFlags, required int sharing, required int attrs});
 
 class Smb2RandomAccessFileController extends SmbRandomAccessFileController {
   final OpenFileSmb2Fuction openFile;
   Uint8List? fileId;
 
-  Smb2RandomAccessFileController(
-      super.file, super.tree, super.mode, this.openFile);
+  Smb2RandomAccessFileController(super.file, super.tree, super.mode, this.openFile);
 
   @override
   Future<int?> open() async {
     var resp = await openFile(file,
-        access: modeToAccess(),
-        openFlags: 0,
-        sharing: SmbConstants.DEFAULT_SHARING,
-        attrs: SmbConstants.ATTR_NORMAL);
+        access: modeToAccess(), openFlags: 0, sharing: SmbConstants.DEFAULT_SHARING, attrs: SmbConstants.ATTR_NORMAL);
 
     if (resp.status != NtStatus.NT_STATUS_OK) {
       throw SmbException.getMessageByCode(resp.status);
@@ -55,8 +48,7 @@ class Smb2RandomAccessFileController extends SmbRandomAccessFileController {
   }
 
   @override
-  Future<int> write(
-      List<int> buff, int position, int offset, int length) async {
+  Future<int> write(List<int> buff, int position, int offset, int length) async {
     Smb2WriteRequest wr = Smb2WriteRequest(
       tree.config,
       fileId!,
@@ -68,8 +60,7 @@ class Smb2RandomAccessFileController extends SmbRandomAccessFileController {
     );
 
     tree.prepare(wr);
-    Smb2WriteResponse resp =
-        await tree.transport.sendrecv(wr, params: {RequestParam.NO_RETRY});
+    Smb2WriteResponse resp = await tree.transport.sendrecv(wr, params: {RequestParam.NO_RETRY});
     if (resp.status != NtStatus.NT_STATUS_OK) {
       throw SmbException.getMessageByCode(resp.status);
     }

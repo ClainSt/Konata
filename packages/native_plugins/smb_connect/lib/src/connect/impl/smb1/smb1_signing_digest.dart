@@ -22,8 +22,7 @@ class SMB1SigningDigest implements SMBSigningDigest {
   int updates = 0;
   int signSequence = 0;
 
-  SMB1SigningDigest(this.macSigningKey,
-      {this.bypass = false, this.signSequence = 0}) {
+  SMB1SigningDigest(this.macSigningKey, {this.bypass = false, this.signSequence = 0}) {
     _digest = Crypto.getMD5();
   }
 
@@ -45,8 +44,8 @@ class SMB1SigningDigest implements SMBSigningDigest {
   }
 
   @override
-  void sign(Uint8List data, int offset, int length,
-      CommonServerMessageBlock request, CommonServerMessageBlock? response) {
+  void sign(
+      Uint8List data, int offset, int length, CommonServerMessageBlock request, CommonServerMessageBlock? response) {
     (request as ServerMessageBlock).setSignSeq(signSequence);
     if (response != null) {
       (response as ServerMessageBlock).setSignSeq(signSequence + 1);
@@ -60,8 +59,7 @@ class SMB1SigningDigest implements SMBSigningDigest {
       }
       SMBUtil.writeInt4(signSequence, data, index);
       update(data, offset, length);
-      byteArrayCopy(
-          src: digest(), srcOffset: 0, dst: data, dstOffset: index, length: 8);
+      byteArrayCopy(src: digest(), srcOffset: 0, dst: data, dstOffset: index, length: 8);
       if (bypass) {
         bypass = false;
         byteArrayCopy(
@@ -83,8 +81,7 @@ class SMB1SigningDigest implements SMBSigningDigest {
   }
 
   @override
-  bool verify(Uint8List data, int offset, int l, int extraPad,
-      CommonServerMessageBlock m) {
+  bool verify(Uint8List data, int offset, int l, int extraPad, CommonServerMessageBlock m) {
     ServerMessageBlock msg = m as ServerMessageBlock;
 
     if ((msg.getFlags2() & SmbConstants.FLAGS2_SECURITY_SIGNATURES) == 0) {
@@ -125,8 +122,7 @@ class SMB1SigningDigest implements SMBSigningDigest {
   }
 
   ////
-  static void writeUTime(
-      Configuration cfg, int t, Uint8List dst, int dstIndex) {
+  static void writeUTime(Configuration cfg, int t, Uint8List dst, int dstIndex) {
     if (t == 0 || t == -1) {
       SMBUtil.writeInt4(0xFFFFFFFF, dst, dstIndex);
       return;
@@ -134,8 +130,7 @@ class SMB1SigningDigest implements SMBSigningDigest {
 
     if (cfg.localTimezone.inDaylightTime(DateTime.now())) {
       // 本地当前处于夏令时期间（DST）。
-      if (cfg.localTimezone
-          .inDaylightTime(DateTime.fromMillisecondsSinceEpoch(t))) {
+      if (cfg.localTimezone.inDaylightTime(DateTime.fromMillisecondsSinceEpoch(t))) {
         // 目标时间戳同属夏令时区间，无需额外小时补偿。
       } else {
         // 目标时间戳非夏令时，补偿扣减 1 小时偏移。
@@ -143,8 +138,7 @@ class SMB1SigningDigest implements SMBSigningDigest {
       }
     } else {
       // 本地当前处于非夏令时期间。
-      if (cfg.localTimezone
-          .inDaylightTime(DateTime.fromMillisecondsSinceEpoch(t))) {
+      if (cfg.localTimezone.inDaylightTime(DateTime.fromMillisecondsSinceEpoch(t))) {
         // 目标时间戳处于夏令时期间，补偿增加 1 小时偏移。
         t += 3600000;
       } else {

@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
@@ -148,6 +147,25 @@ class SubtitleMemoryEngine {
   SubtitleMemoryApplyResult _staleResult(Stopwatch stopwatch) =>
       SubtitleMemoryApplyResult(applied: false, staleAborted: true, elapsedMicros: stopwatch.elapsedMicroseconds);
 
+  // 原生调用抛错也要结束本次等待，让后续选轨和重试能继续执行。
+  Future<SubtitleMemoryApplyResult> _enqueueCommit(Stopwatch stopwatch, SubtitleMemoryApplyResult Function() commit) {
+    final result = _serialCommitChain.then((_) {
+      try {
+        return commit();
+      } on Object catch (error, stack) {
+        developer.log('字幕提交失败', name: 'konata.subtitle_memory_engine', error: error, stackTrace: stack);
+        stopwatch.stop();
+        return SubtitleMemoryApplyResult(
+          applied: false,
+          staleAborted: false,
+          elapsedMicros: stopwatch.elapsedMicroseconds,
+        );
+      }
+    });
+    _serialCommitChain = result.then<void>((_) {});
+    return result;
+  }
+
   bool _isIntentAlive({required int targetVersion, required int targetEpoch, required ScopedTaskToken? taskToken}) =>
       !_disposed &&
       targetVersion == _latestIntentVersion &&
@@ -228,12 +246,10 @@ class SubtitleMemoryEngine {
     if (!isStillCurrent()) return _staleResult(stopwatch);
 
     // 2. 入串行权威提交锁：静默 `cached` 挂载全部文本轨并显式解析写入最终 `sid`。
-    final completer = Completer<SubtitleMemoryApplyResult>();
-    final op = _serialCommitChain.then((_) {
+    return _enqueueCommit(stopwatch, () {
       final client = isStillCurrent() ? _activeUsableClient() : null;
       if (client == null) {
-        completer.complete(_staleResult(stopwatch));
-        return;
+        return _staleResult(stopwatch);
       }
 
       for (final slot in preparedSlots) {
@@ -241,8 +257,7 @@ class SubtitleMemoryEngine {
         if (slot.cloudSubsetApplied && id != null) _commitCloudTrack(client, id);
       }
       if (!isStillCurrent()) {
-        completer.complete(_staleResult(stopwatch));
-        return;
+        return _staleResult(stopwatch);
       }
 
       // 常规偏好只在原始轨道中选择。切回原轨后，子集轨仍保留供对比，不能抢回选择。
@@ -290,21 +305,20 @@ class SubtitleMemoryEngine {
 
       onTrackStateChanged?.call();
       stopwatch.stop();
-      completer.complete(
-        SubtitleMemoryApplyResult(
-          applied: true,
-          staleAborted: false,
-          primaryTrackId: selectedTrackId,
-          elapsedMicros: stopwatch.elapsedMicroseconds,
-        ),
+      return SubtitleMemoryApplyResult(
+        applied: true,
+        staleAborted: false,
+        primaryTrackId: selectedTrackId,
+        elapsedMicros: stopwatch.elapsedMicroseconds,
       );
     });
-    _serialCommitChain = op.catchError((Object _, StackTrace _) {});
-    return completer.future;
   }
 
   /// 通过单一串行权威通道提交字幕意图（支持主/副双槽、`memory://` 直注与离线调轴）。
-  Future<SubtitleMemoryApplyResult> applyIntent(AuthoritativeSubtitleIntent intent) async {
+  Future<SubtitleMemoryApplyResult> applyIntent(
+    AuthoritativeSubtitleIntent intent, {
+    void Function()? onCloudTrackCommitted,
+  }) async {
     final stopwatch = Stopwatch()..start();
     if (_disposed) return _staleResult(stopwatch);
 
@@ -345,12 +359,10 @@ class SubtitleMemoryEngine {
     }
 
     // 2. 串行原子提交安全空窗：入队后再次校验意图版本与物理代数，过时任务直接 0 写回退出。
-    final completer = Completer<SubtitleMemoryApplyResult>();
-    final op = _serialCommitChain.then((_) {
+    return _enqueueCommit(stopwatch, () {
       final client = isStillCurrent() ? _activeUsableClient() : null;
       if (client == null) {
-        completer.complete(_staleResult(stopwatch));
-        return;
+        return _staleResult(stopwatch);
       }
 
       var usedCached = false;
@@ -359,14 +371,11 @@ class SubtitleMemoryEngine {
       if (preparedPrimary != null) {
         final mount = _ensureMountedTrack(client, preparedPrimary);
         if (mount == null) {
-          completer.complete(
-            SubtitleMemoryApplyResult(
-              applied: false,
-              staleAborted: false,
-              elapsedMicros: stopwatch.elapsedMicroseconds,
-            ),
+          return SubtitleMemoryApplyResult(
+            applied: false,
+            staleAborted: false,
+            elapsedMicros: stopwatch.elapsedMicroseconds,
           );
-          return;
         }
         primaryTrackId = mount.trackId;
         usedCached = mount.reused;
@@ -374,8 +383,7 @@ class SubtitleMemoryEngine {
 
       // 再次核验安全空窗后执行原子选轨与延迟同步归零。
       if (!isStillCurrent()) {
-        completer.complete(_staleResult(stopwatch));
-        return;
+        return _staleResult(stopwatch);
       }
 
       final rawCurrentSid = client.getPropertyString('sid')?.trim();
@@ -389,12 +397,17 @@ class SubtitleMemoryEngine {
           _discardCloudTrack(client, primaryTrackId);
         }
         onTrackStateChanged?.call();
-        completer.complete(
-          SubtitleMemoryApplyResult(applied: false, staleAborted: false, elapsedMicros: stopwatch.elapsedMicroseconds),
+        return SubtitleMemoryApplyResult(
+          applied: false,
+          staleAborted: false,
+          elapsedMicros: stopwatch.elapsedMicroseconds,
         );
-        return;
       }
-      if (cloudApplied && primaryTrackId != null) _commitCloudTrack(client, primaryTrackId);
+      if (cloudApplied && primaryTrackId != null) {
+        _commitCloudTrack(client, primaryTrackId);
+        // 在发布轨道快照前同步保存成功选择，防止立即切回原轨时丢失恢复记录。
+        onCloudTrackCommitted?.call();
+      }
 
       final hasRemappedTrack = preparedPrimary?.hasTimelineRemap ?? false;
       if (hasRemappedTrack) {
@@ -413,24 +426,20 @@ class SubtitleMemoryEngine {
 
       onTrackStateChanged?.call();
       stopwatch.stop();
-      completer.complete(
-        SubtitleMemoryApplyResult(
-          applied: true,
-          staleAborted: false,
-          primaryTrackId: primaryTrackId,
-          primaryContentSha1: preparedPrimary?.contentSha1,
-          primaryDecodedCharset: preparedPrimary?.decodedCharset,
-          primarySubsetState: preparedPrimary?.subsetState,
-          primaryOpenCcSkipReason: preparedPrimary?.openCcSkipReason,
-          usedCachedMemoryTrack: usedCached,
-          zeroedInstantSubDelay: hasRemappedTrack,
-          cloudSubsetApplied: preparedPrimary?.cloudSubsetApplied ?? false,
-          elapsedMicros: stopwatch.elapsedMicroseconds,
-        ),
+      return SubtitleMemoryApplyResult(
+        applied: true,
+        staleAborted: false,
+        primaryTrackId: primaryTrackId,
+        primaryContentSha1: preparedPrimary?.contentSha1,
+        primaryDecodedCharset: preparedPrimary?.decodedCharset,
+        primarySubsetState: preparedPrimary?.subsetState,
+        primaryOpenCcSkipReason: preparedPrimary?.openCcSkipReason,
+        usedCachedMemoryTrack: usedCached,
+        zeroedInstantSubDelay: hasRemappedTrack,
+        cloudSubsetApplied: preparedPrimary?.cloudSubsetApplied ?? false,
+        elapsedMicros: stopwatch.elapsedMicroseconds,
       );
     });
-    _serialCommitChain = op.catchError((Object _, StackTrace _) {});
-    return completer.future;
   }
 
   /// 释放字幕引擎并作废所有尚未完成的在途意图。

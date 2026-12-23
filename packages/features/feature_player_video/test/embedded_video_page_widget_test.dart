@@ -581,6 +581,57 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('窄屏字幕侧栏可直接切换每集自动子集化，主开关关闭时禁用', (tester) async {
+    tester.view.physicalSize = const Size(340, 800);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    addTearDown(tester.view.reset);
+    final h = await VideoTestHarness.create(platform: KonataPlatform.androidPhone);
+    addTearDown(h.dispose);
+    final seeded = await h.seedSampleAnime();
+    final client = FakeLibMpvClient();
+    final controller = h.createController(libMpvClientFactory: () => client, enablePeriodicTimers: false);
+    await awaitPlaybackIo(tester, controller.initialize(VideoLaunchRequest(workId: seeded.work.id)));
+    client.trackList = [
+      for (var i = 0; i < 3; i++)
+        MpvTrackInfo(
+          id: i + 1,
+          type: MpvTrackType.subtitle,
+          codec: 'ass',
+          isExternal: true,
+          title: '[示例字幕组] 非常长的字幕文件名 [第十一集] [1080p] [HEVC] [简日双语] ${i + 1}.ass',
+          selected: i == 0,
+        ),
+    ];
+    client.properties['sid'] = '1';
+    client.emitEvent(const MpvFileLoadedEvent());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(controller.state.subtitles, hasLength(3));
+    await tester.pumpWidget(
+      wrapVideoTestApp(
+        child: VideoSideSheet(controller: controller, initialTab: VideoSideSheetTab.subtitles, onClose: () {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(const ValueKey('settings_autoCloudSubset'));
+    expect(find.text('每集自动子集化'), findsOneWidget);
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(h.preferencesStore.read().autoCloudSubset, isTrue);
+    expect(tester.widget<KonataSwitch>(toggle).value, isTrue);
+    h.preferencesStore.updateCloudSubsetSettings(enabled: false);
+    await tester.pumpAndSettle();
+    expect(tester.widget<KonataSwitch>(toggle).onChanged, isNull);
+    expect(h.preferencesStore.read().autoCloudSubset, isFalse);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+  });
+
   testWidgets('字幕搜索仅筛选界面，选择重复语言轨道后使用真实 MPV ID', (tester) async {
     tester.view.physicalSize = const Size(1280, 720);
     tester.view.devicePixelRatio = 1;

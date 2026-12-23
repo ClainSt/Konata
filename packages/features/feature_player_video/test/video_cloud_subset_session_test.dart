@@ -113,17 +113,20 @@ void main() {
   late Uri endpoint;
   late List<String> uploads;
   late bool failUpload;
+  var transientFailures = 0;
   late bool omitTraditional;
   late bool echoOnly;
   late bool suppressMount;
+  var throwOnMount = false;
   Completer<void>? requestStarted;
   Completer<void>? finishResponse;
 
-  Future<VideoPlaybackController> openEpisode({required int tracks}) async {
+  Future<VideoPlaybackController> openEpisode({required int tracks, bool delayedSelection = false}) async {
     final controller = harness.createController(
       cloudSubsetCoordinator: coordinator,
       libMpvClientFactory: () => FakeLibMpvClient(
         onCommand: (client, args) {
+          if (throwOnMount && args.first == 'sub-add') throw StateError('挂载失败');
           if (suppressMount && args.first == 'sub-add') return;
           _mountMemoryTrack(client, args);
         },
@@ -132,9 +135,26 @@ void main() {
     );
     await controller.initialize(request);
     final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    client.deferSubtitleSelection = delayedSelection;
     client.emitEvent(const MpvStartFileEvent(1));
     client.emitEvent(const MpvFileLoadedEvent());
     client.emitEvent(const MpvPlaybackRestartEvent());
+    if (delayedSelection) {
+      final mounted = Completer<void>();
+      void inspect() {
+        if (!mounted.isCompleted && controller.state.subtitles.any((s) => s.mpvTrackId != null)) mounted.complete();
+      }
+
+      controller.addListener(inspect);
+      inspect();
+      await mounted.future.timeout(const Duration(seconds: 5));
+      controller.removeListener(inspect);
+      await Future<void>.delayed(Duration.zero);
+      expect(uploads, [_ass]);
+      client.deferSubtitleSelection = false;
+      controller.setSubtitleDelay(0);
+      controller.setSubtitleDelay(0);
+    }
     await _waitForTracks(controller, tracks);
     return controller;
   }
@@ -166,6 +186,7 @@ void main() {
     addTearDown(() => server.close(force: true));
     uploads = [];
     failUpload = false;
+    transientFailures = 0;
     omitTraditional = false;
     echoOnly = false;
     suppressMount = false;
@@ -178,7 +199,10 @@ void main() {
         started.complete();
         await finishResponse!.future;
       }
-      if (failUpload) {
+      if (transientFailures > 0) {
+        transientFailures--;
+        req.response.statusCode = HttpStatus.badGateway;
+      } else if (failUpload) {
         req.response.statusCode = HttpStatus.serviceUnavailable;
       } else if (echoOnly) {
         req.response.add(utf8.encode(text));
@@ -211,6 +235,24 @@ void main() {
     await first.closeSession();
   });
 
+  test('播放器挂载异常后结束等待，保留原轨且重试复用字库', () async {
+    request = second;
+    subtitle = File('${harness.tempDir.path}/02.chs.ass')..writeAsStringSync(_ass.replaceAll('本地测试', '本地测试本地'));
+    final controller = await openEpisode(tracks: 1);
+    throwOnMount = true;
+    try {
+      await controller.applyCloudSubsetToCurrentSubtitle().timeout(const Duration(seconds: 5));
+    } finally {
+      throwOnMount = false;
+    }
+    expect(controller.state.isApplyingCloudSubset, isFalse);
+    expectTracks(controller, cached: false, selectedSubset: false);
+    await controller.applyCloudSubsetToCurrentSubtitle();
+    expectTracks(controller, cached: true, selectedSubset: true);
+    expect(uploads, [_ass, subtitle.readAsStringSync()]);
+    await controller.closeSession();
+  });
+
   test('开启自动处理后仅上传新选中的外挂字幕并保留原轨', () async {
     request = second;
     subtitle = File('${harness.tempDir.path}/02.chs.ass')..writeAsStringSync(_ass.replaceAll('本地测试', '本地测试本地'));
@@ -218,6 +260,55 @@ void main() {
     final controller = await openEpisode(tracks: 2);
     expectTracks(controller, cached: true, selectedSubset: true);
     expect(uploads, [_ass, subtitle.readAsStringSync()]);
+    await controller.closeSession();
+  });
+
+  test('原轨挂载后选中状态延迟到达，多次刷新只启动一个自动任务', () async {
+    request = second;
+    final text = _ass.replaceAll('本地测试', '本地测试本地');
+    File('${harness.tempDir.path}/02.chs.ass').writeAsStringSync(text);
+    harness.preferencesStore.update((prefs) => prefs.copyWith(autoCloudSubset: true));
+    final controller = await openEpisode(tracks: 2, delayedSelection: true);
+    expectTracks(controller, cached: true, selectedSubset: true);
+    expect(uploads, [_ass, text]);
+    await controller.closeSession();
+  });
+
+  test('播放中开启自动子集化立即处理当前外挂，短暂网关故障只重试一次', () async {
+    request = second;
+    final text = _ass.replaceAll('本地测试', '本地测试本地');
+    File('${harness.tempDir.path}/02.chs.ass').writeAsStringSync(text);
+    final controller = await openEpisode(tracks: 1);
+    transientFailures = 1;
+    harness.preferencesStore.update((prefs) => prefs.copyWith(autoCloudSubset: true));
+    await _waitForTracks(controller, 2);
+    expectTracks(controller, cached: true, selectedSubset: true);
+    expect(uploads, [_ass, text, text]);
+    await controller.selectSubtitleChoice(controller.state.subtitles.first);
+    expectTracks(controller, cached: true, selectedSubset: false);
+    await controller.closeSession();
+    final reopened = await openEpisode(tracks: 2);
+    expectTracks(reopened, cached: true, selectedSubset: false);
+    expect(uploads, hasLength(3));
+    await reopened.closeSession();
+  });
+
+  test('自动任务退避中关闭开关，不再上传且保留原轨', () async {
+    request = second;
+    File('${harness.tempDir.path}/02.chs.ass').writeAsStringSync(_ass.replaceAll('本地测试', '本地测试本地'));
+    transientFailures = 1;
+    requestStarted = Completer<void>();
+    finishResponse = Completer<void>();
+    harness.preferencesStore.update((prefs) => prefs.copyWith(autoCloudSubset: true));
+    final controller = await openEpisode(tracks: 1);
+    await requestStarted!.future.timeout(const Duration(seconds: 5));
+    finishResponse!.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    harness.preferencesStore.update((prefs) => prefs.copyWith(autoCloudSubset: false));
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(uploads, hasLength(2));
+    expect(controller.state.isApplyingCloudSubset, isFalse);
+    expectTracks(controller, cached: false, selectedSubset: false);
     await controller.closeSession();
   });
 

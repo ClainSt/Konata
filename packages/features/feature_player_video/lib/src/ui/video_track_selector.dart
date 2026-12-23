@@ -142,16 +142,16 @@ class VideoTrackRowData {
       if (code.isNotEmpty && code != 'und') code,
     ].join(' · ');
     final detail = [
+      identity.startsWith('id:') ? '#${identity.substring(3)}' : '外挂候选',
+      if (defaultTrack) '默认',
+      if (forced) '强制',
+      if (channels != null && channels > 0) '${channels}ch',
+      if (sampleRate != null && sampleRate > 0) '${sampleRate / 1000} kHz',
       if (rawTitle.trim().isNotEmpty) rawTitle.trim(),
       if (semantic.rawTooltip.isNotEmpty &&
           semantic.rawTooltip != rawTitle.trim() &&
           semantic.rawTooltip != semantic.primaryTitle)
         semantic.rawTooltip,
-      if (defaultTrack) '默认',
-      if (forced) '强制',
-      if (channels != null && channels > 0) '${channels}ch',
-      if (sampleRate != null && sampleRate > 0) '${sampleRate / 1000} kHz',
-      identity.startsWith('id:') ? '#${identity.substring(3)}' : '外挂候选',
     ].join(' · ');
     return VideoTrackRowData._(
       identity: identity,
@@ -567,7 +567,7 @@ class _CompactTrackRowState extends State<_CompactTrackRow> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 44),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
@@ -583,13 +583,15 @@ class _CompactTrackRowState extends State<_CompactTrackRow> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(widget.title, style: titleStyle),
-                            if (widget.detail.isNotEmpty || widget.format.isNotEmpty)
+                            if (widget.detail.isNotEmpty || widget.format.isNotEmpty) ...[
+                              const SizedBox(height: 3),
                               Text(
                                 [widget.format, widget.detail].where((s) => s.isNotEmpty).join(' · '),
-                                maxLines: 2,
+                                maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(fontSize: 11.5, color: p.textSecondary),
                               ),
+                            ],
                           ],
                         ),
                       ),

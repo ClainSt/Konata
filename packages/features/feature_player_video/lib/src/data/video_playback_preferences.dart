@@ -118,6 +118,18 @@ class VideoPlaybackPreferences {
   /// 播放器允许的云端来源，实际请求还需通过本机授权检查。
   final List<String> authorizedCloudSubsetOrigins;
 
+  /// 偏好只表示允许使用的地址，发起请求前还要检查本机授权。
+  Uri? get configuredSubsetEndpoint {
+    if (!enableCloudSubset) return null;
+    final raw = fontInAssEndpoint.trim();
+    final uri = Uri.tryParse(raw);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+      return null;
+    }
+    final key = CloudSubsetOrigin.fromUri(uri).key;
+    return authorizedCloudSubsetOrigins.contains(key) || authorizedCloudSubsetOrigins.contains(raw) ? uri : null;
+  }
+
   /// 是否开启硬件压缩音频源码透传。
   final bool bitstreamPassthrough;
 

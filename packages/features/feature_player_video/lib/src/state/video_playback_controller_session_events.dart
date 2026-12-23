@@ -201,6 +201,7 @@ extension _VideoPlaybackControllerSessionEvents on VideoPlaybackController {
         availableAudioDevices: audioDevices,
       ),
     );
+    _tryAutoSubset();
     if (!chaptersChanged) return;
     _recomputeChapterSkipPlan();
     thumbnailService.updateChapters(

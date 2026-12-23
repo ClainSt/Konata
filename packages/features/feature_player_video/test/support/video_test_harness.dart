@@ -475,6 +475,7 @@ final class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
 
   final Map<String, String> options = <String, String>{};
   final Map<String, Object?> properties = <String, Object?>{};
+  bool deferSubtitleSelection = false;
   final List<(String, String)> stringWrites = [];
   final List<double> subtitlePositions = [];
   final List<List<String>> commands = <List<String>>[];
@@ -540,6 +541,7 @@ final class FakeLibMpvClient implements LibMpvClient, LibMpvUnobservable {
 
   @override
   String? getPropertyString(String name) {
+    if (deferSubtitleSelection && name == 'sid') return 'no';
     // MPV 的字符串属性读取会将整数轨道 ID 转为字符串。
     final value = properties[name];
     return value is int ? value.toString() : value as String?;

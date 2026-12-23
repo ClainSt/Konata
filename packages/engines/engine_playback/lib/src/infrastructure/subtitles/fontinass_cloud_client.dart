@@ -204,7 +204,12 @@ class CloudSubsetCancellationHandle {
   }
 }
 
-/// 云端子集化原子落盘结果。
+/// 未指定等待时间的临时网关错误，仅允许自动任务短暂退避一次。
+final class CloudSubsetUnavailableException extends HttpException {
+  CloudSubsetUnavailableException(int status) : super('子集化服务暂时不可用（HTTP $status）');
+}
+
+/// 通过云端子集化核验的结果。
 class CloudSubsetResult {
   /// 创建云端子集化结果。
   const CloudSubsetResult({
@@ -219,7 +224,7 @@ class CloudSubsetResult {
   /// 通过逐事件语义校验的子集化 ASS 正文。
   final String subsettedAssContent;
 
-  /// 原子落盘后的本地缓存文件路径。
+  /// 本地缓存路径，缓存写入失败时为空字符串。
   final String cachedFilePath;
 
   /// 实际执行子集化的已授权 Origin。
@@ -301,10 +306,10 @@ class FontInAssCloudClient {
       if (!authorizationStore.isAuthorized(endpointUri)) return null;
       final cache = await _openSession();
       if (!cache.hasEntries) return null;
-      final (source, _) = await _SubsetWorker.source(originalAssContent);
+      final (source, fingerprint, _) = await _SubsetWorker.source(originalAssContent);
       if (cache != _session || !authorizationStore.isAuthorized(endpointUri)) return null;
-      final file = await cache.fileFor(endpointUri, source);
-      final hit = await _read(cache, file, endpointUri, originalAssContent, source);
+      final file = await cache.fileFor(endpointUri, fingerprint);
+      final hit = await _read(cache, file, endpointUri, source);
       return cache == _session && authorizationStore.isAuthorized(endpointUri) ? hit : null;
     } on FormatException {
       return null;
@@ -313,14 +318,8 @@ class FontInAssCloudClient {
     }
   }
 
-  Future<CloudSubsetResult?> _read(
-    _SubsetSessionCache cache,
-    File file,
-    Uri endpoint,
-    String original,
-    String sha,
-  ) async {
-    final cached = await cache.read(file, maxResponseBytes, original);
+  Future<CloudSubsetResult?> _read(_SubsetSessionCache cache, File file, Uri endpoint, String sha) async {
+    final cached = await cache.read(file, maxResponseBytes);
     if (cached == null || cache != _session || !cached.verification.isValid) return null;
     return CloudSubsetResult(
       subsettedAssContent: cached.text,
@@ -349,14 +348,20 @@ class FontInAssCloudClient {
     final cache = await _openSession();
     bool alive() => cache == _session && (isTaskAlive?.call() ?? true);
     void check() => _throwIfAborted(cancellation, alive, endpointUri);
-    final (srcSha1, srcBytes) = await _SubsetWorker.source(originalAssContent);
+    final (srcSha1, fingerprint, srcBytes) = await _SubsetWorker.source(originalAssContent);
     check();
-    final cacheFile = await cache.fileFor(endpointUri, srcSha1);
-    final cached = await _read(cache, cacheFile, endpointUri, originalAssContent, srcSha1);
+    File? cacheFile = await cache.fileFor(endpointUri, fingerprint);
+    final cached = await _read(cache, cacheFile, endpointUri, srcSha1);
     check();
     if (cached != null && (!requireEmbeddedFonts || cached.verification.verifiedEmbeddedFontCount > 0)) return cached;
 
     final httpClient = HttpClient()..connectionTimeout = requestTimeout;
+    // 请求从连接到收完正文共用同一时限，避免零星到达的数据一直延长等待。
+    var expired = false;
+    final deadline = Timer(requestTimeout, () {
+      expired = true;
+      httpClient.close(force: true);
+    });
     var abortedBySignal = false;
     void abortHttp() {
       abortedBySignal = true;
@@ -383,18 +388,16 @@ class FontInAssCloudClient {
       check();
 
       final status = resp.statusCode;
-      if (status == HttpStatus.movedPermanently ||
-          status == HttpStatus.found ||
-          status == HttpStatus.seeOther ||
-          status == HttpStatus.temporaryRedirect ||
-          status == HttpStatus.permanentRedirect ||
-          (status >= 300 && status < 400)) {
+      if (status >= 300 && status < 400) {
         throw CloudSubsetRedirectBlockedException(
           statusCode: status,
           location: resp.headers.value(HttpHeaders.locationHeader),
         );
       }
 
+      if ((status == 502 || status == 503 || status == 504) && resp.headers[HttpHeaders.retryAfterHeader] == null) {
+        throw CloudSubsetUnavailableException(status);
+      }
       if (status < 200 || status >= 300) {
         throw HttpException('云端子集化服务返回异常状态码: HTTP $status', uri: endpointUri);
       }
@@ -410,6 +413,8 @@ class FontInAssCloudClient {
         chunks.add(chunk is Uint8List ? chunk : Uint8List.fromList(chunk));
       }
 
+      deadline.cancel();
+      if (expired) throw TimeoutException('子集化请求超时', requestTimeout);
       check();
       final body = await _SubsetWorker.response(originalAssContent, chunks, length);
       check();
@@ -421,11 +426,17 @@ class FontInAssCloudClient {
         throw const CloudSubsetSemanticRejectedException('子集化结果没有内嵌字体');
       }
 
-      await cache.write(cacheFile, body, check);
+      try {
+        await cache.write(cacheFile, body, check);
+      } on FileSystemException catch (error) {
+        // 已通过完整校验的正文仍可用于本次播放，不因缓存磁盘写入失败丢弃。
+        developer.log('子集缓存写入失败，本次仅在内存使用', name: 'konata.fontinass_cloud_client', error: error);
+        cacheFile = null;
+      }
       check();
       return CloudSubsetResult(
         subsettedAssContent: body.text,
-        cachedFilePath: cacheFile.path,
+        cachedFilePath: cacheFile?.path ?? '',
         origin: origin,
         sourceSha1: srcSha1,
         verification: body.verification,
@@ -446,8 +457,10 @@ class FontInAssCloudClient {
           !authorizationStore.isAuthorized(endpointUri)) {
         throw const CloudSubsetCancelledException();
       }
+      if (expired) throw TimeoutException('子集化请求超时', requestTimeout);
       rethrow;
     } finally {
+      deadline.cancel();
       httpClient.close(force: true);
     }
   }

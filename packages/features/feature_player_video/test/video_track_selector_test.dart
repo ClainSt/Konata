@@ -187,7 +187,8 @@ void main() {
     expect(a.searchText, contains('português'));
     expect(b.title, contains('巴西葡萄牙语'));
     expect(b.format, '内封 PGS');
-    expect(b.detail, contains('强制'));
+    expect(b.detail, startsWith('#56 · 强制'));
+    expect(b.detail, contains('SDH'));
     expect(b.searchText, contains('sdh'));
     expect(unknown.title, contains('qaa'));
     expect(unknown.format, '内封 ASS');

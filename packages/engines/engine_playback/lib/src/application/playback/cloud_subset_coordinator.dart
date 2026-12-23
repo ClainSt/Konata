@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import '../../domain/playback/ass_semantic_verifier.dart';
 import '../../domain/playback/subtitle_content_processor.dart';
 import '../../infrastructure/subtitles/fontinass_cloud_client.dart';
@@ -77,7 +79,11 @@ class CloudSubsetCoordinator {
   }
 
   /// 在 `PlaybackTaskDomain.cloudSubset` 独立分域内执行云端字体子集化。
-  Future<CloudSubsetResult> runCloudSubset({required Uri endpointUri, required String originalAssContent}) async {
+  Future<CloudSubsetResult> runCloudSubset({
+    required Uri endpointUri,
+    required String originalAssContent,
+    bool automatic = false,
+  }) async {
     final origin = CloudSubsetOrigin.fromUri(endpointUri);
     // 新意图取代旧意图时同时断开在途连接，不等待下一段响应。
     cancelAllCloudSubsetTasks();
@@ -85,14 +91,28 @@ class CloudSubsetCoordinator {
     final handle = CloudSubsetCancellationHandle();
     _activeHandlesByOrigin.putIfAbsent(origin, () => <CloudSubsetCancellationHandle>{}).add(handle);
 
+    Future<CloudSubsetResult> submit() => cloudClient.requestSubset(
+      endpointUri: endpointUri,
+      originalAssContent: originalAssContent,
+      requireEmbeddedFonts: true,
+      cancellation: handle,
+      isTaskAlive: () => playbackEngine.isTaskAlive(token),
+    );
     try {
-      return await cloudClient.requestSubset(
-        endpointUri: endpointUri,
-        originalAssContent: originalAssContent,
-        requireEmbeddedFonts: true,
-        cancellation: handle,
-        isTaskAlive: () => playbackEngine.isTaskAlive(token),
-      );
+      final elapsed = Stopwatch()..start();
+      try {
+        return await submit();
+      } on Object catch (error) {
+        if (!automatic ||
+            (error is! SocketException && error is! CloudSubsetUnavailableException) ||
+            elapsed.elapsed >= const Duration(seconds: 5)) {
+          rethrow;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        // 退避期间可能已换集、撤权或关闭开关，重用同一令牌，不能新建任务抢占新轨。
+        if (handle.isCancelled || !playbackEngine.isTaskAlive(token)) throw const CloudSubsetCancelledException();
+        return await submit();
+      }
     } finally {
       final bucket = _activeHandlesByOrigin[origin];
       bucket?.remove(handle);

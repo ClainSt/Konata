@@ -9,6 +9,7 @@ import 'package:konata_design_system/konata_design_system.dart';
 import '../data/shader_discovery_service.dart';
 import '../data/video_playback_preferences.dart';
 import '../providers.dart';
+import 'auto_cloud_subset_tile.dart';
 import 'video_audio_route_controls.dart';
 
 /// 设置页「播放与解码」跨平台统一设置面板（全端共用，支持着色器与发烧音频安全策略）。
@@ -342,13 +343,7 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                   ),
                   if (prefs.enableCloudSubset) ...[
                     const KonataSettingsDivider(),
-                    AdaptiveSettingTile.toggle(
-                      title: '每集自动子集化',
-                      subtitle: '每集加载后将选中的外挂 ASS 字幕正文发送至已授权服务。失败时保留原字幕。',
-                      switchKey: const ValueKey('settings_autoCloudSubset'),
-                      value: prefs.autoCloudSubset,
-                      onChanged: (enabled) => store.update((current) => current.copyWith(autoCloudSubset: enabled)),
-                    ),
+                    AutoCloudSubsetTile(prefs: prefs, store: store),
                   ],
                   const KonataSettingsDivider(),
                   Padding(

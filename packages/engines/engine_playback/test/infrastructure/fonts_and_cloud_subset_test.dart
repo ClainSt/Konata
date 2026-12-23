@@ -381,6 +381,52 @@ Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,{\\an8\\pos(640,120)}第一行
       return Uri.parse('http://127.0.0.1:${server.port}/subset?a=1');
     }
 
+    test('持续零星返回数据不会重置整次子集化请求的时限', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((req) async {
+        await req.drain<void>();
+        final resp = req.response..bufferOutput = false;
+        try {
+          for (var i = 0; i < 12; i++) {
+            resp.write(' ');
+            await resp.flush();
+            await Future<void>.delayed(const Duration(milliseconds: 35));
+          }
+          resp.write(subtitle);
+          await resp.close();
+        } on IOException {
+          // 客户端在达到总时限时主动关闭。
+        }
+      });
+      final endpoint = Uri.parse('http://127.0.0.1:${server.port}/subset');
+      final client = FontInAssCloudClient(
+        authorizationStore: CloudSubsetAuthorizationStore()..grant(endpoint),
+        storageRoot: storageRoot,
+        requestTimeout: const Duration(milliseconds: 200),
+      );
+      addTearDown(client.disposeSessionCache);
+      await expectLater(
+        client.requestSubset(endpointUri: endpoint, originalAssContent: subtitle),
+        throwsA(isA<TimeoutException>()),
+      );
+      expect(await client.readCachedSubset(endpointUri: endpoint, originalAssContent: subtitle), isNull);
+    });
+
+    test('缓存目录写入失败时仍交付已通过校验的字幕，不伪报缓存命中', () async {
+      final endpoint = await serve(() {});
+      final client = newClient(endpoint);
+      final first = await client.requestSubset(endpointUri: endpoint, originalAssContent: subtitle);
+      await File(first.cachedFilePath).delete();
+      await Directory(first.cachedFilePath).create();
+      final result = await client.requestSubset(endpointUri: endpoint, originalAssContent: subtitle);
+      expect(result.verification.isValid, isTrue);
+      expect(result.subsettedAssContent, subtitle);
+      expect(result.cachedFilePath, isEmpty);
+      expect(result.fromLocalCache, isFalse);
+      expect(await client.readCachedSubset(endpointUri: endpoint, originalAssContent: subtitle), isNull);
+    });
+
     test('播放请求拒绝无字体回显，重试仍能请求服务', () async {
       var count = 0;
       final endpoint = await serve(() {

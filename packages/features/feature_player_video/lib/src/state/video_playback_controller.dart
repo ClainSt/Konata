@@ -196,6 +196,7 @@ class VideoPlaybackController extends ChangeNotifier {
   bool _autoSkippedEndingForEpisode = false;
   final _subsetEndpoints = <String, Uri>{};
   _CloudSubtitleRequest? _pendingCloudSubtitle;
+  int? _pendingAutoTrackId;
   Future<SubtitleMemoryApplyResult>? _pendingLocalOpenCc;
   final Set<String> _emittedCompletedEpisodes = <String>{};
 
@@ -238,6 +239,11 @@ class VideoPlaybackController extends ChangeNotifier {
         if (uri != null && uri.host.isNotEmpty && (uri.scheme == 'http' || uri.scheme == 'https')) {
           cloud.revokeOriginAndCancel(uri);
         }
+      }
+      if (!nextPrefs.autoCloudSubset || previous.fontInAssEndpoint != nextPrefs.fontInAssEndpoint) {
+        _pendingAutoTrackId = null;
+      } else if (!previous.autoCloudSubset) {
+        _queueAutoSubset(_state.subtitles.where((s) => s.selected).firstOrNull?.mpvTrackId);
       }
       final request = _pendingCloudSubtitle;
       if (request != null && request.automatic && !nextPrefs.autoCloudSubset) {

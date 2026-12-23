@@ -2,21 +2,23 @@ part of 'fontinass_cloud_client.dart';
 
 typedef _SubsetBody = ({Uint8List bytes, Digest digest, String text, AssSemanticVerificationResult verification});
 
+// 只保存验证结论和摘要，不长期持有字幕正文或字体字节。
+typedef _SubsetReceipt = ({Digest digest, AssSemanticVerificationResult verification});
+
 /// 仅向后台传递数据，避免闭包捕获授权仓库、文件锁或播放器对象。
 abstract final class _SubsetWorker {
   static const _threshold = 64 * 1024;
 
-  static (String, Uint8List) _encode(String text) {
+  static (String, String, Uint8List) _encode(String text) {
     final bytes = utf8.encode(text);
-    return (sha1.convert(bytes).toString(), bytes);
+    return (sha1.convert(bytes).toString(), sha256.convert(bytes).toString(), bytes);
   }
 
-  static Future<(String, Uint8List)> source(String text) =>
+  static Future<(String, String, Uint8List)> source(String text) =>
       text.length < _threshold ? Future.value(_encode(text)) : Isolate.run(() => _encode(text));
 
-  static _SubsetBody _verify(String original, Uint8List bytes, [Digest? expected]) {
+  static _SubsetBody _verify(String original, Uint8List bytes) {
     final digest = sha256.convert(bytes);
-    if (expected != null && digest != expected) throw const FormatException('字幕缓存摘要不符');
     final text = utf8.decode(bytes);
     return (
       bytes: bytes,
@@ -40,12 +42,12 @@ abstract final class _SubsetWorker {
     return Isolate.run(() => _verify(original, payload.materialize().asUint8List()));
   }
 
-  static Future<_SubsetBody?> read(String path, String original, Digest expected, int length) {
-    if (length < _threshold && original.length < _threshold) return _readFile(path, original, expected, length);
-    return Isolate.run(() => _readFile(path, original, expected, length));
+  static Future<_SubsetBody?> read(String path, _SubsetReceipt receipt, int length) {
+    if (length < _threshold) return _readFile(path, receipt, length);
+    return Isolate.run(() => _readFile(path, receipt, length));
   }
 
-  static Future<_SubsetBody?> _readFile(String path, String original, Digest expected, int length) async {
+  static Future<_SubsetBody?> _readFile(String path, _SubsetReceipt receipt, int length) async {
     final file = File(path);
     if (!_SubsetSessionCache._safeFolder(file.parent) || _SubsetSessionCache._type(file) != FileSystemEntityType.file) {
       return null;
@@ -59,7 +61,9 @@ abstract final class _SubsetWorker {
       await handle.close();
     }
     if (data.length != length) return null;
-    return _verify(original, data, expected);
+    // 路径绑定服务地址和原文摘要，回读字节必须与本会话已通过语义、字形检查的响应完全一致。
+    if (sha256.convert(data) != receipt.digest) return null;
+    return (bytes: data, digest: receipt.digest, text: utf8.decode(data), verification: receipt.verification);
   }
 }
 
@@ -76,7 +80,7 @@ final class _SubsetSessionCache {
   static final _live = <String>{};
   late final Future<Directory> directory;
   late final RandomAccessFile _lease;
-  final _verified = <String, Digest>{};
+  final _verified = <String, _SubsetReceipt>{};
   bool get hasEntries => _verified.isNotEmpty;
   final _pending = <Future<void>>{};
   bool _closed = false;
@@ -155,9 +159,9 @@ final class _SubsetSessionCache {
     }
   }
 
-  Future<File> fileFor(Uri endpoint, String sourceSha1) async {
+  Future<File> fileFor(Uri endpoint, String sourceDigest) async {
     final dir = await directory;
-    final key = sha256.convert(utf8.encode('$endpoint\n$sourceSha1'));
+    final key = sha256.convert(utf8.encode('$endpoint\n$sourceDigest'));
     return File(p.join(dir.path, '$key.ass'));
   }
 
@@ -172,14 +176,14 @@ final class _SubsetSessionCache {
     }
   }
 
-  Future<_SubsetBody?> read(File file, int limit, String original) async {
-    final digest = _verified[file.path];
-    if (_closed || digest == null) return null;
+  Future<_SubsetBody?> read(File file, int limit) async {
+    final receipt = _verified[file.path];
+    if (_closed || receipt == null) return null;
     try {
       if (!_safeFolder(file.parent) || _type(file) != FileSystemEntityType.file) return null;
       final length = file.lengthSync();
       if (length <= 0 || length > limit) return null;
-      final body = await _track(() => _SubsetWorker.read(file.path, original, digest, length));
+      final body = await _track(() => _SubsetWorker.read(file.path, receipt, length));
       return _closed ? null : body;
     } on FileSystemException {
       return null;
@@ -205,7 +209,7 @@ final class _SubsetSessionCache {
         },
       );
       check();
-      _verified[target.path] = body.digest;
+      _verified[target.path] = (digest: body.digest, verification: body.verification);
     } finally {
       await _deleteFile(part);
     }

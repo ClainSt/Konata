@@ -131,6 +131,7 @@ class _SubtitlesSection extends StatelessWidget {
     final p = context.palette;
     final q = prefs.qualityConfig;
     final store = controller.env.preferencesStore;
+    final subsetSelected = state.subtitles.any((s) => s.selected && s.isCloudSubset);
     final hasAss = state.subtitles.any(
       (s) =>
           s.selected &&
@@ -169,22 +170,20 @@ class _SubtitlesSection extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          state.subtitles.any((s) => s.selected && s.isCloudSubset)
-              ? '切换简繁时，若无缓存，将向已授权的原服务发送转换后的字幕正文。'
-              : '适用于外挂文本字幕，保留原始文件。',
+          subsetSelected ? '切换简繁时，若无缓存，将向已授权的原服务发送转换后的字幕正文。' : '适用于外挂文本字幕，保留原始文件。',
           style: TextStyle(color: p.textMuted, fontSize: 12),
         ),
+        const KonataSettingsDivider.beforeTile(),
+        AutoCloudSubsetTile(prefs: prefs, store: store),
         if (prefs.enableCloudSubset && prefs.fontInAssEndpoint.trim().isNotEmpty) ...[
-          const SizedBox(height: 8),
-          if (hasAss)
-            Text(
-              '子集化会按需将字幕正文发送至 ${Uri.tryParse(prefs.fontInAssEndpoint.trim())?.host ?? '所选服务'}。',
-              style: TextStyle(color: p.textMuted, fontSize: 12),
-            ),
           KonataPillButton.secondary(
             compact: true,
             icon: Icons.cloud_sync_outlined,
-            label: state.isApplyingCloudSubset ? '字库子集化中…' : '云端字库子集化',
+            label: state.isApplyingCloudSubset
+                ? '字库子集化中…'
+                : subsetSelected
+                ? '已使用子集化字幕'
+                : '云端字库子集化',
             onPressed: state.isApplyingCloudSubset || !hasAss
                 ? null
                 : () => unawaited(controller.applyCloudSubsetToCurrentSubtitle()),

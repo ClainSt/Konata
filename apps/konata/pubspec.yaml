@@ -1,7 +1,7 @@
 name: konata
 description: "Konata v3 双端极薄应用壳（Windows 桌面 / Android 手机与平板）"
 publish_to: none
-version: 1.0.3+2026
+version: 1.0.4+2027
 
 environment:
   sdk: ^3.12.2

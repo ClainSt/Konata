@@ -112,16 +112,12 @@ class SettingsAppearancePanel extends ConsumerWidget {
               const SizedBox(height: 16),
               KonataSurfaceCard(
                 key: const ValueKey('settings_windows_material_card'),
-                child: AdaptiveSettingTile(
-                  padding: EdgeInsets.zero,
+                child: AdaptiveSettingTile.toggle(
                   title: '流光氛围画布',
                   subtitle: '在桌面窗口底层叠加柔焦极光氛围层（关闭时保持原生桌面透光材质）',
-                  estimatedTrailingWidth: 64,
-                  trailing: KonataSwitch(
-                    key: const ValueKey('settings_ambient_canvas_switch'),
-                    value: ambientCanvasEnabled,
-                    onChanged: effectiveController.setAmbientBackdropEnabled,
-                  ),
+                  switchKey: const ValueKey('settings_ambient_canvas_switch'),
+                  value: ambientCanvasEnabled,
+                  onChanged: effectiveController.setAmbientBackdropEnabled,
                 ),
               ),
             ],

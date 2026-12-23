@@ -92,7 +92,7 @@ class SingleLineVideoSetting extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: AdaptiveSettingTile.contentPadding,
       child: LayoutBuilder(
         builder: (context, constraints) => Row(
           children: [

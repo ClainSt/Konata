@@ -90,8 +90,7 @@ class SettingsAudioPanel extends StatelessWidget {
                         key: const ValueKey('audio_safety_status'),
                         title: inspect ? '硬件核验与解锁' : '-12 dBFS 安全限幅',
                         subtitle: safety.detail,
-                        subtitleMaxLines: null,
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        padding: AdaptiveSettingTile.contentPadding,
                         estimatedTrailingWidth: 24,
                         keyboardActivation: inspect,
                         trailing: inspect
@@ -141,33 +140,27 @@ class SettingsAudioPanel extends StatelessWidget {
                       ),
                       if (isDesktopPlatform) ...[
                         const KonataSettingsDivider(),
-                        AdaptiveSettingTile(
+                        AdaptiveSettingTile.toggle(
                           title: 'WASAPI 独占输出',
                           subtitle: '下次启动内置音频会话时请求独占声卡。',
-                          trailing: KonataSwitch(
-                            value: prefs.exclusiveAudioOutput,
-                            onChanged: (val) => _updateAndSync((p) => p.copyWith(exclusiveAudioOutput: val)),
-                          ),
+                          value: prefs.exclusiveAudioOutput,
+                          onChanged: (val) => _updateAndSync((p) => p.copyWith(exclusiveAudioOutput: val)),
                         ),
                         const KonataSettingsDivider(),
-                        AdaptiveSettingTile(
+                        AdaptiveSettingTile.toggle(
                           title: 'HDMI / S/PDIF 源码透传',
                           subtitle: '优先采用源码透传，停用软件滤镜。',
-                          trailing: KonataSwitch(
-                            value: prefs.bitstreamPassthrough,
-                            onChanged: (val) => _updateAndSync((p) => p.copyWith(bitstreamPassthrough: val)),
-                          ),
+                          value: prefs.bitstreamPassthrough,
+                          onChanged: (val) => _updateAndSync((p) => p.copyWith(bitstreamPassthrough: val)),
                         ),
                       ],
                       if (isAndroidPlatform) ...[
                         const KonataSettingsDivider(),
-                        AdaptiveSettingTile(
+                        AdaptiveSettingTile.toggle(
                           title: 'USB DAC 逐位直通',
                           subtitle: '向 Android 14 及以上系统请求直通，需设备支持。',
-                          trailing: KonataSwitch(
-                            value: prefs.androidBitPerfectUsb,
-                            onChanged: (val) => _updateAndSync((p) => p.copyWith(androidBitPerfectUsb: val)),
-                          ),
+                          value: prefs.androidBitPerfectUsb,
+                          onChanged: (val) => _updateAndSync((p) => p.copyWith(androidBitPerfectUsb: val)),
                         ),
                       ],
                     ],
@@ -250,20 +243,16 @@ class SettingsAudioPanel extends StatelessWidget {
                     ),
                   ),
                   const KonataSettingsDivider(),
-                  AdaptiveSettingTile(
+                  AdaptiveSettingTile.toggle(
                     title: '变速保持音高',
-                    trailing: KonataSwitch(
-                      value: prefs.keepPitch,
-                      onChanged: (val) => _updateAndSync((p) => p.copyWith(keepPitch: val)),
-                    ),
+                    value: prefs.keepPitch,
+                    onChanged: (val) => _updateAndSync((p) => p.copyWith(keepPitch: val)),
                   ),
                   const KonataSettingsDivider(),
-                  AdaptiveSettingTile(
+                  AdaptiveSettingTile.toggle(
                     title: '页内音频小窗',
-                    trailing: KonataSwitch(
-                      value: prefs.audioFloatingMiniEnabled,
-                      onChanged: (val) => _updateAndSync((p) => p.copyWith(audioFloatingMiniEnabled: val)),
-                    ),
+                    value: prefs.audioFloatingMiniEnabled,
+                    onChanged: (val) => _updateAndSync((p) => p.copyWith(audioFloatingMiniEnabled: val)),
                   ),
                 ],
               ),

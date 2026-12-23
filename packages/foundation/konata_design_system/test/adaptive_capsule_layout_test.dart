@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,68 @@ import 'package:konata_design_system/konata_design_system.dart';
 
 void main() {
   const safe = EdgeInsets.fromLTRB(0, 24, 0, 20);
+
+  testWidgets('表单与开关相邻时仅为没有内边距的一侧补留白', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KonataTheme.lightTheme(),
+        home: Column(
+          children: [
+            const Text('上一项'),
+            const KonataSettingsDivider.beforeTile(),
+            AdaptiveSettingTile.toggle(title: '切换', value: true, onChanged: null),
+            const KonataSettingsDivider.afterTile(),
+            const Text('下一项'),
+          ],
+        ),
+      ),
+    );
+    final lines = find.byType(KonataSettingsDivider);
+    final row = tester.getRect(find.byType(AdaptiveResponsiveRow));
+    expect(row.top - tester.getBottomLeft(find.text('上一项')).dy, 17);
+    expect(tester.getTopLeft(find.text('下一项')).dy - row.bottom, 17);
+    expect(row.top - tester.getBottomLeft(lines.first).dy, 8);
+    expect(tester.getTopLeft(lines.last).dy - row.bottom, 8);
+  });
+
+  testWidgets('窄屏大字号设置行与图标列表行完整展示长说明并留出分隔间距', (tester) async {
+    const title = '启用自动同步并在每次播放完成后更新记录';
+    const note = '需要先完成授权。仅在开启同步时发送所选项目，用户可随时关闭并撤销授权，失败时保留本地数据。';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KonataTheme.darkTheme(),
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+          child: Center(
+            child: SizedBox(
+              width: 240,
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    AdaptiveSettingTile.toggle(title: title, subtitle: note, value: false, onChanged: null),
+                    const KonataSettingsDivider(),
+                    const KonataListTile(title: title, subtitle: note, leading: SizedBox.square(dimension: 20)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final text in [title, note]) {
+      expect(find.text(text), findsNWidgets(2));
+      for (final label in tester.renderObjectList<RenderParagraph>(find.text(text))) {
+        expect(label.didExceedMaxLines, isFalse);
+      }
+    }
+    final line = tester.getCenter(find.byType(KonataSettingsDivider)).dy;
+    final control = tester.getRect(find.byType(KonataSwitch));
+    expect(control.top, greaterThan(tester.getBottomLeft(find.text(note).first).dy));
+    expect(line - control.bottom, greaterThanOrEqualTo(8));
+    expect(tester.getTopLeft(find.text(title).last).dy - line, greaterThanOrEqualTo(8));
+    expect(tester.takeException(), isNull);
+  });
 
   group('三端自适应胶囊与悬浮小窗几何布局', () {
     test('手机矮横屏底部导航独立水平居中且音频圆钮避让导航', () {

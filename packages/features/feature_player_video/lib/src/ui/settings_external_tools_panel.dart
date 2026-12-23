@@ -423,19 +423,16 @@ class _SettingsExternalToolsPanelState extends ConsumerState<SettingsExternalToo
                     ],
                   ),
                 ),
-                const SizedBox(height: 8),
-                const KonataSettingsDivider(),
-                AdaptiveSettingTile(
+                const KonataSettingsDivider.beforeTile(),
+                AdaptiveSettingTile.toggle(
                   title: '跳过 Beefweb 未安装引导弹窗',
                   subtitle: '未安装组件时不再显示播放前提醒',
-                  trailing: KonataSwitch(
-                    key: const ValueKey('external_skip_beefweb_guide'),
-                    value: _audioRelayPrefs().skipGuide,
-                    onChanged: (v) {
-                      _saveAudioRelayPrefs(skipGuide: v);
-                      setState(() {});
-                    },
-                  ),
+                  switchKey: const ValueKey('external_skip_beefweb_guide'),
+                  value: _audioRelayPrefs().skipGuide,
+                  onChanged: (v) {
+                    _saveAudioRelayPrefs(skipGuide: v);
+                    setState(() {});
+                  },
                 ),
               ],
             ],

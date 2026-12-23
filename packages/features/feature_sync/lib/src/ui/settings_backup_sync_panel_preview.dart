@@ -270,50 +270,6 @@ class _SectionTitleRow extends StatelessWidget {
   }
 }
 
-class _SettingsSwitchRow extends StatelessWidget {
-  const _SettingsSwitchRow({
-    required this.switchKey,
-    required this.title,
-    required this.subtitle,
-    required this.value,
-    required this.onChanged,
-    required this.palette,
-  });
-
-  final Key switchKey;
-  final String title;
-  final String subtitle;
-  final bool value;
-  final ValueChanged<bool>? onChanged;
-  final KonataPalette palette;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: <Widget>[
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                title,
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: palette.textPrimary),
-              ),
-              if (subtitle.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text(subtitle, style: TextStyle(fontSize: 12, color: palette.textSecondary)),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(width: 12),
-        KonataSwitch(key: switchKey, value: value, onChanged: onChanged),
-      ],
-    );
-  }
-}
-
 class _StatusInfoPill extends StatelessWidget {
   const _StatusInfoPill({required this.icon, required this.label, required this.palette, this.accentColor});
 

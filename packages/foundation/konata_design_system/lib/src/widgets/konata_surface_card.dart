@@ -9,6 +9,7 @@ import '../tokens/konata_overlay_style.dart';
 import '../tokens/konata_palette.dart';
 import '../tokens/konata_theme.dart';
 import 'adaptive_responsive_row.dart';
+import 'setting_label.dart';
 
 /// 全站统一圆角 `16dp` 半透明微光卡片容器，直接透出底层系统 DWM 光影。
 ///
@@ -100,7 +101,6 @@ class KonataListTile extends StatefulWidget {
     required this.title,
     this.titleFontSize = KonataTheme.fontSizeSubtitle,
     this.subtitle,
-    this.subtitleMaxLines = 4,
     this.keyboardActivation = false,
     this.leading,
     this.trailing,
@@ -118,9 +118,6 @@ class KonataListTile extends StatefulWidget {
 
   /// 可选副标题。
   final String? subtitle;
-
-  /// 副标题行数限制；必要授权或风险说明可显式取消限制。
-  final int? subtitleMaxLines;
 
   /// 分类等纯整行操作可显式开启键盘聚焦与激活。
   final bool keyboardActivation;
@@ -162,27 +159,8 @@ class _KonataListTileState extends State<KonataListTile> {
   }
 
   Widget _buildContent(BuildContext context, KonataPalette p) {
-    final titleBlock = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          widget.title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: p.textPrimary, fontSize: widget.titleFontSize, fontWeight: FontWeight.w600),
-        ),
-        if (widget.subtitle != null && widget.subtitle!.isNotEmpty) ...[
-          const SizedBox(height: 3),
-          Text(
-            widget.subtitle!,
-            maxLines: widget.subtitleMaxLines,
-            overflow: widget.subtitleMaxLines == null ? TextOverflow.clip : TextOverflow.ellipsis,
-            style: TextStyle(color: p.textSecondary, fontSize: KonataTheme.fontSizeBodyXs, height: 1.4),
-          ),
-        ],
-      ],
-    );
+    final titleStyle = TextStyle(color: p.textPrimary, fontSize: widget.titleFontSize, fontWeight: FontWeight.w600);
+    final titleBlock = SettingLabel(title: widget.title, subtitle: widget.subtitle, titleStyle: titleStyle);
 
     if (widget.trailing == null) {
       return Row(
@@ -206,12 +184,7 @@ class _KonataListTileState extends State<KonataListTile> {
     var minLead = widget.leading != null ? 176.0 : 140.0;
     if (!hasSubtitle) {
       final titlePainter = TextPainter(
-        text: TextSpan(
-          text: widget.title,
-          style: DefaultTextStyle.of(
-            context,
-          ).style.merge(TextStyle(fontSize: widget.titleFontSize, fontWeight: FontWeight.w600)),
-        ),
+        text: TextSpan(text: widget.title, style: DefaultTextStyle.of(context).style.merge(titleStyle)),
         maxLines: 1,
         textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
         textScaler: MediaQuery.textScalerOf(context),
@@ -313,23 +286,38 @@ class _KonataListTileState extends State<KonataListTile> {
 /// 同一设置卡片内相邻项目的分隔线，随主题调整明暗。
 class KonataSettingsDivider extends StatelessWidget {
   /// 已有卡片内边距时无需再次缩进。
-  const KonataSettingsDivider({super.key, this.indent = 0, this.gap = 0});
+  const KonataSettingsDivider({super.key, this.indent = 0, double gap = 0}) : _top = gap, _bottom = gap;
+
+  /// 上方是无内边距的表单，下方设置行自行留白。
+  const KonataSettingsDivider.beforeTile({super.key})
+    : indent = 0,
+      _top = AdaptiveSettingTile.verticalInset,
+      _bottom = 0;
+
+  /// 上方设置行自行留白，下方是无内边距的表单。
+  const KonataSettingsDivider.afterTile({super.key})
+    : indent = 0,
+      _top = 0,
+      _bottom = AdaptiveSettingTile.verticalInset;
 
   /// 左右两端的缩进。
   final double indent;
 
-  /// 分隔线上下各自保留的间距。
-  final double gap;
+  final double _top;
+  final double _bottom;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return Divider(
-      height: 1 + gap * 2,
-      thickness: 1,
-      indent: indent,
-      endIndent: indent,
-      color: p.isDark ? p.hairline : p.textPrimary.withValues(alpha: 0.10),
+    return Padding(
+      padding: EdgeInsets.only(top: _top, bottom: _bottom),
+      child: Divider(
+        height: 1,
+        thickness: 1,
+        indent: indent,
+        endIndent: indent,
+        color: p.isDark ? p.hairline : p.textPrimary.withValues(alpha: 0.10),
+      ),
     );
   }
 }

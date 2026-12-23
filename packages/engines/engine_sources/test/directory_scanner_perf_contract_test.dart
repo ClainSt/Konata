@@ -58,6 +58,32 @@ RemoteEntry _dir(String path, {String? etag, DateTime? modifiedAt}) =>
     RemoteEntry(name: path.split('/').last, relativePath: path, isDirectory: true, etag: etag, modifiedAt: modifiedAt);
 
 void main() {
+  test('稳定高延迟目录在限速内增加并发，过慢响应和限流不能继续扩窗', () {
+    const profile = DirectoryScanProfile.webdav;
+    final ctrl = AdaptiveScanController(profile);
+    for (var i = 0; i < 36; i++) {
+      ctrl.recordSuccess(const Duration(milliseconds: 750));
+    }
+    expect(ctrl.currentConcurrency, 4);
+    expect(ctrl.currentPacing, profile.coldPacing);
+    ctrl.recordRateLimit();
+    for (var i = 0; i < 36; i++) {
+      ctrl.recordSuccess(const Duration(milliseconds: 750));
+    }
+    expect(ctrl.currentConcurrency, 2);
+    final fastRoot = AdaptiveScanController(profile);
+    fastRoot.recordSuccess(const Duration(milliseconds: 10));
+    for (var i = 0; i < 36; i++) {
+      fastRoot.recordSuccess(const Duration(milliseconds: 750));
+    }
+    expect(fastRoot.currentConcurrency, 4);
+    final slow = AdaptiveScanController(profile);
+    for (var i = 0; i < 36; i++) {
+      slow.recordSuccess(const Duration(seconds: 4));
+    }
+    expect(slow.currentConcurrency, 2);
+  });
+
   test('扫描快照区分裸 OAD / OVA 附属目录和带片名的独立合集', () {
     for (final tag in ['OAD', 'OVA', 'OADs', 'OVAs']) {
       expect(DirectoryScanSnapshot.isStaticSupplementaryChildDir(tag, parentIsStaticSupplementary: false), isTrue);

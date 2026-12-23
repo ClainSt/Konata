@@ -11,6 +11,102 @@ import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('大库同轮搜索和关联不被详情挤出，跨轮与手动操作重新请求', () async {
+    var searches = 0;
+    var links = 0;
+    final client = KonataHttpClient(
+      config: const KonataNetworkConfig(bangumiBackupApiBase: ''),
+      httpClient: MockClient((req) async {
+        final path = req.url.path;
+        if (path.endsWith('/search/subjects')) {
+          searches++;
+          return http.Response('{"data":[{"id":$searches}]}', 200);
+        }
+        if (path.endsWith('/subjects')) {
+          links++;
+          return http.Response('[{"id":$links,"relation":"sequel"}]', 200);
+        }
+        return http.Response('{"id":${req.url.pathSegments.last}}', 200);
+      }),
+    );
+    addTearDown(client.close);
+    final service = BangumiService(httpClient: client);
+    for (var round = 1; round <= 2; round++) {
+      final meter = ScrapeMeter();
+      await meter.run(() async {
+        expect((await service.searchSubjects('星空')).single.id, round);
+        expect((await service.getRelatedSubjects(8)).single.id, round);
+        for (var i = 1; i <= 260; i++) {
+          await service.getSubjectDetail(i);
+        }
+        expect((await service.searchSubjects('星空')).single.id, round);
+        expect((await service.getRelatedSubjects(8)).single.id, round);
+      });
+      expect(meter.snapshot().hits, 2);
+    }
+    expect((await service.searchSubjects('星空', priority: RequestPriority.interactive)).single.id, 3);
+    expect((await service.getRelatedSubjects(8, priority: RequestPriority.interactive)).single.id, 3);
+  });
+
+  test('关联失败只合并在途请求，后续可以补查，成功的空列表也可复用', () async {
+    var calls = 0;
+    final client = KonataHttpClient(
+      config: const KonataNetworkConfig(bangumiBackupApiBase: ''),
+      httpClient: MockClient((req) async {
+        if (++calls == 1) throw TimeoutException('关联超时');
+        return http.Response('[]', 200);
+      }),
+    );
+    addTearDown(client.close);
+    final service = BangumiService(httpClient: client);
+    await ScrapeMeter().run(() async {
+      await Future.wait([
+        for (var i = 0; i < 3; i++) expectLater(service.getRelatedSubjects(8), throwsA(isA<TimeoutException>())),
+      ]);
+      expect(calls, 1);
+      expect(await service.getRelatedSubjects(8), isEmpty);
+      expect(await service.getRelatedSubjects(8), isEmpty);
+      expect(calls, 2);
+    });
+  });
+
+  test('扫描搜索缓存按条目数淘汰，常用词保留，关联列表不受影响', () async {
+    final client = KonataHttpClient(
+      config: const KonataNetworkConfig(bangumiBackupApiBase: ''),
+      httpClient: MockClient((req) async {
+        if (req.url.path.endsWith('/search/subjects')) {
+          return http.Response(
+            jsonEncode({
+              'data': [
+                for (var i = 1; i <= 10; i++) {'id': i},
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response('[]', 200);
+      }),
+    );
+    addTearDown(client.close);
+    final service = BangumiService(httpClient: client);
+    final meter = ScrapeMeter();
+    await meter.run(() async {
+      await service.getRelatedSubjects(8);
+      for (var i = 0; i < 240; i++) {
+        await service.searchSubjects('星空$i');
+      }
+      expect(await service.searchSubjects('星空0'), hasLength(10));
+      await service.searchSubjects('星空240');
+      await service.searchSubjects('星空1');
+      await service.searchSubjects('星空0');
+      await service.getRelatedSubjects(8);
+    });
+    final stats = meter.snapshot();
+    expect(stats.requests['bangumi · 搜索']?.count, 242);
+    expect(stats.requests['bangumi · 关联']?.count, 1);
+    expect(stats.hits, 3);
+  });
+
   test('分段时间守恒，取消不污染已完成作品的均值和慢榜', () async {
     final m = ScrapeMeter();
     m.enter('目录扫描');

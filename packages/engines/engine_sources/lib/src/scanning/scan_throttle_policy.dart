@@ -167,6 +167,7 @@ class AdaptiveScanController {
   Duration _currentPacing;
   double? _emaRttMs;
   int _stableSuccessStreak = 0;
+  double? _remoteBaselineMs;
   int _rateLimitHits = 0;
   int _warmSuccesses = 0;
   int _slotCounter = 0;
@@ -262,7 +263,18 @@ class AdaptiveScanController {
       }
     }
 
-    if (_emaRttMs! < coldMs * 2) {
+    // 远端固定往返延迟不代表拥塞。保留冷启动间隔，仅在响应稳定且没有退避时逐级扩窗。
+    final cooling = _cooldownUntil?.isAfter(_now()) ?? false;
+    var stableRemote = false;
+    if (identical(profile, DirectoryScanProfile.webdav) && !cooling && _emaRttMs! >= coldMs * 2) {
+      // 根目录可能已缓存。等平滑值接近本次延迟后再采样，避免单个极快目录锁死整个扫描窗口。
+      final settled = (ms - _emaRttMs!).abs() <= _emaRttMs! * 0.5;
+      if (settled && ms <= 2000 && _currentPacing <= profile.coldPacing) {
+        final baseline = _remoteBaselineMs ??= _emaRttMs!;
+        stableRemote = _emaRttMs! <= baseline * 1.5 && _emaRttMs! <= 2000;
+      }
+    }
+    if (!cooling && (_emaRttMs! < coldMs * 2 || stableRemote)) {
       _stableSuccessStreak++;
       if (_stableSuccessStreak >= profile.aimdIncreaseThreshold) {
         _stableSuccessStreak = 0;

@@ -40,9 +40,7 @@ class Type2Message extends NtlmPacket {
       if (targetName != null && targetName.isNotEmpty) {
         targetBytes = (flags & NtlmFlags.NTLMSSP_NEGOTIATE_UNICODE) != 0
             ? NtlmPacket.UNI_ENCODING.encode(targetName).toUint8List()
-            : NtlmPacket.getOEMEncoding()
-                .encode(targetName.toUpperCase())
-                .toUint8List();
+            : NtlmPacket.getOEMEncoding().encode(targetName.toUpperCase()).toUint8List();
         size += targetBytes.length;
       } else {
         flags &= (0xffffffff ^ NtlmFlags.NTLMSSP_REQUEST_TARGET);
@@ -79,26 +77,15 @@ class Type2Message extends NtlmPacket {
     pos += 4;
 
     Uint8List? challengeBytes = challenge;
-    byteArrayCopy(
-        src: challengeBytes ?? Uint8List(8),
-        srcOffset: 0,
-        dst: type2,
-        dstOffset: pos,
-        length: 8);
+    byteArrayCopy(src: challengeBytes ?? Uint8List(8), srcOffset: 0, dst: type2, dstOffset: pos, length: 8);
     pos += 8;
 
     // 8 字节保留空区（仅本地上下文交互期使用）。
     Uint8List? contextBytes = context;
-    byteArrayCopy(
-        src: contextBytes ?? Uint8List(8),
-        srcOffset: 0,
-        dst: type2,
-        dstOffset: pos,
-        length: 8);
+    byteArrayCopy(src: contextBytes ?? Uint8List(8), srcOffset: 0, dst: type2, dstOffset: pos, length: 8);
     pos += 8;
 
-    int targetInfoOff =
-        NtlmPacket.writeSecurityBuffer(type2, pos, targetInformationBytes);
+    int targetInfoOff = NtlmPacket.writeSecurityBuffer(type2, pos, targetInformationBytes);
     pos += 8;
 
     if (getFlag(NtlmFlags.NTLMSSP_NEGOTIATE_VERSION)) {
@@ -111,10 +98,8 @@ class Type2Message extends NtlmPacket {
       pos += NtlmPacket.NTLMSSP_VERSION.length;
     }
 
-    pos += NtlmPacket.writeSecurityBufferContent(
-        type2, pos, targetNameOff, targetBytes);
-    pos += NtlmPacket.writeSecurityBufferContent(
-        type2, pos, targetInfoOff, targetInformationBytes);
+    pos += NtlmPacket.writeSecurityBufferContent(type2, pos, targetNameOff, targetBytes);
+    pos += NtlmPacket.writeSecurityBufferContent(type2, pos, targetInfoOff, targetInformationBytes);
 
     return type2;
   }
@@ -189,10 +174,8 @@ class Type2Message extends NtlmPacket {
     }
 
     Uint8List targetInfo = NtlmPacket.readSecurityBuffer(input, pos);
-    if (targetInfo.isNotEmpty) {
-    }
-    return Type2Message(
-        flags, challengeBytes, target, contextBytes, targetInfo);
+    if (targetInfo.isNotEmpty) {}
+    return Type2Message(flags, challengeBytes, target, contextBytes, targetInfo);
   }
 
   static bool allZeros8(Uint8List input, int pos) {

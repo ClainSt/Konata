@@ -4,8 +4,7 @@ import 'package:smb_connect/src/connect/impl/smb1/server_message_block.dart';
 import 'package:smb_connect/src/connect/impl/smb1/smb_com_constants.dart';
 
 class SmbComNtCancel extends ServerMessageBlock {
-  SmbComNtCancel(super.config, int mid)
-      : super(command: SmbComConstants.SMB_COM_NT_CANCEL) {
+  SmbComNtCancel(super.config, int mid) : super(command: SmbComConstants.SMB_COM_NT_CANCEL) {
     setMid(mid);
   }
 

@@ -11,14 +11,12 @@ class TransTransactNamedPipe extends SmbComTransaction {
   final Uint8List _pipeData;
   final int _pipeFid, _pipeDataOff, _pipeDataLen;
 
-  TransTransactNamedPipe(
-      Configuration config, int fid, Uint8List data, int off, int len)
+  TransTransactNamedPipe(Configuration config, int fid, Uint8List data, int off, int len)
       : _pipeFid = fid,
         _pipeData = data,
         _pipeDataOff = off,
         _pipeDataLen = len,
-        super(config, SmbComConstants.SMB_COM_TRANSACTION,
-            subCommand: SmbComTransaction.TRANS_TRANSACT_NAMED_PIPE) {
+        super(config, SmbComConstants.SMB_COM_TRANSACTION, subCommand: SmbComTransaction.TRANS_TRANSACT_NAMED_PIPE) {
     maxParameterCount = 0;
     maxDataCount = 0xFFFF;
     maxSetupCount = 0x00;
@@ -54,12 +52,7 @@ class TransTransactNamedPipe extends SmbComTransaction {
     if ((dst.length - dstIndex) < _pipeDataLen) {
       return 0;
     }
-    byteArrayCopy(
-        src: _pipeData,
-        srcOffset: _pipeDataOff,
-        dst: dst,
-        dstOffset: dstIndex,
-        length: _pipeDataLen);
+    byteArrayCopy(src: _pipeData, srcOffset: _pipeDataOff, dst: dst, dstOffset: dstIndex, length: _pipeDataLen);
     return _pipeDataLen;
   }
 

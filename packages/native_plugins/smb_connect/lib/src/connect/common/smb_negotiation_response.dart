@@ -4,8 +4,7 @@ import 'package:smb_connect/src/connect/transport/response.dart';
 
 import 'smb_negotiation_request.dart';
 
-abstract class SmbNegotiationResponse
-    implements CommonServerMessageBlock, Response {
+abstract class SmbNegotiationResponse implements CommonServerMessageBlock, Response {
   bool isValid(SmbNegotiationRequest request);
 
   DialectVersion? getSelectedDialect();

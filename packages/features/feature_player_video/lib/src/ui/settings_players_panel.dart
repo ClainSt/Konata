@@ -162,6 +162,24 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                       onChanged: store.setAutoSkipChapters,
                     ),
                   ),
+                  const KonataSettingsDivider(),
+                  AdaptiveSettingTile(
+                    title: '显示“跳过 OP”按钮',
+                    trailing: KonataSwitch(
+                      key: const ValueKey('settings_showOpeningSkip'),
+                      value: prefs.showOpeningSkip,
+                      onChanged: (enabled) => store.update((current) => current.copyWith(showOpeningSkip: enabled)),
+                    ),
+                  ),
+                  const KonataSettingsDivider(),
+                  AdaptiveSettingTile(
+                    title: '显示“跳过 ED”按钮',
+                    trailing: KonataSwitch(
+                      key: const ValueKey('settings_showEndingSkip'),
+                      value: prefs.showEndingSkip,
+                      onChanged: (enabled) => store.update((current) => current.copyWith(showEndingSkip: enabled)),
+                    ),
+                  ),
                   if (platform == KonataPlatform.androidPhone || platform == KonataPlatform.androidTablet) ...[
                     const KonataSettingsDivider(),
                     AdaptiveSettingTile(
@@ -339,6 +357,19 @@ class _SettingsPlayersPanelState extends ConsumerState<SettingsPlayersPanel> {
                       },
                     ),
                   ),
+                  if (prefs.enableCloudSubset) ...[
+                    const KonataSettingsDivider(),
+                    AdaptiveSettingTile(
+                      title: '每集自动子集化',
+                      padding: EdgeInsets.zero,
+                      subtitle: '每集加载后将选中的外挂 ASS 字幕正文发送至已授权服务。失败时保留原字幕。',
+                      trailing: KonataSwitch(
+                        key: const ValueKey('settings_autoCloudSubset'),
+                        value: prefs.autoCloudSubset,
+                        onChanged: (enabled) => store.update((current) => current.copyWith(autoCloudSubset: enabled)),
+                      ),
+                    ),
+                  ],
                   const KonataSettingsDivider(gap: 12),
                   AdaptiveResponsiveRow(
                     minLeadingWidth: 260,

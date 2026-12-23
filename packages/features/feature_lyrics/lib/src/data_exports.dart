@@ -1,0 +1,12 @@
+export 'data/amll_lyric_provider.dart';
+export 'data/lrclib_lyric_provider.dart';
+export 'data/lyric_cache_store.dart';
+export 'data/lyric_candidate_sources.dart';
+export 'data/lyric_http_transport.dart';
+export 'data/lyric_overrides_sync_slice.dart';
+export 'data/lyric_race_engine.dart';
+export 'data/lyrics_preferences.dart';
+export 'data/lyrics_resolver.dart';
+export 'data/netease_lyric_provider.dart';
+export 'data/qqmusic_lyric_provider.dart';
+export 'data/qrc_decryptor.dart';

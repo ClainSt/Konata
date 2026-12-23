@@ -24,13 +24,8 @@ class Smb1FilesEnumerator extends SmbFilesEnumerator {
 
   Future<Trans2FindFirst2Response> _first() async {
     _response.reset();
-    var request = Trans2FindFirst2(
-        transport.config,
-        folder.uncPath,
-        wildcard,
-        searchAttributes,
-        transport.config.listCount,
-        transport.config.listSize - ITEMS_OVERHEAD);
+    var request = Trans2FindFirst2(transport.config, folder.uncPath, wildcard, searchAttributes,
+        transport.config.listCount, transport.config.listSize - ITEMS_OVERHEAD);
     tree.prepare(request);
     await transport.sendrecvComTransaction(request, _response);
     return _response;

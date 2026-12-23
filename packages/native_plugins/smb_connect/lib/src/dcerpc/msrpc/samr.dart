@@ -263,8 +263,7 @@ class SamrEnumerateAliasesInDomain extends DcerpcMessage {
   SamrSamArray? sam;
   int numEntries;
 
-  SamrEnumerateAliasesInDomain(this.domainHandle, this.resumeHandle,
-      this.acctFlags, this.sam, this.numEntries);
+  SamrEnumerateAliasesInDomain(this.domainHandle, this.resumeHandle, this.acctFlags, this.sam, this.numEntries);
 
   @override
   void encodeIn(NdrBuffer buf) {
@@ -405,10 +404,7 @@ class SamrRidWithAttributeArray extends NdrObject {
         if (ridss < 0 || ridss > 0xFFFF) {
           throw NdrException(NdrException.INVALID_CONFORMANCE);
         }
-        rids = List.generate(
-            ridss,
-            (index) =>
-                SamrRidWithAttribute()); // samr_SamrRidWithAttribute[ridss];
+        rids = List.generate(ridss, (index) => SamrRidWithAttribute()); // samr_SamrRidWithAttribute[ridss];
       }
       src = src.derive(ridsi);
       for (int i = 0; i < ridss; i++) {

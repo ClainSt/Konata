@@ -21,8 +21,7 @@ class NegTokenInit extends SpnegoToken {
   static const int INTEGRITY = 0x02;
 
   static final ASN1ObjectIdentifier SPNEGO_OID =
-      ASN1ObjectIdentifier.fromIdentifierString(
-          SpnegoConstants.SPNEGO_MECHANISM);
+      ASN1ObjectIdentifier.fromIdentifierString(SpnegoConstants.SPNEGO_MECHANISM);
 
   List<ASN1ObjectIdentifier>? mechanisms;
 
@@ -42,8 +41,7 @@ class NegTokenInit extends SpnegoToken {
   bool getContextFlag(int flag) => (contextFlags & flag) == flag;
 
   void setContextFlag(int flag, bool value) {
-    setContextFlags(
-        value ? (contextFlags | flag) : (contextFlags & (0xffffffff ^ flag)));
+    setContextFlags(value ? (contextFlags | flag) : (contextFlags & (0xffffffff ^ flag)));
   }
 
   List<ASN1ObjectIdentifier>? getMechanisms() => mechanisms;
@@ -71,22 +69,18 @@ class NegTokenInit extends SpnegoToken {
     }
     int ctxFlags = contextFlags;
     if (ctxFlags != 0) {
-      fields.add(
-          ASN1TaggedObject(tagNo: 1, ASN1BitString(stringValues: [ctxFlags])));
+      fields.add(ASN1TaggedObject(tagNo: 1, ASN1BitString(stringValues: [ctxFlags])));
     }
     Uint8List? mechanismToken = this.mechanismToken;
     if (mechanismToken != null) {
-      fields.add(
-          ASN1TaggedObject(tagNo: 2, ASN1OctetString(octets: mechanismToken)));
+      fields.add(ASN1TaggedObject(tagNo: 2, ASN1OctetString(octets: mechanismToken)));
     }
     Uint8List? mechanismListMIC = this.mechanismListMIC;
     if (mechanismListMIC != null) {
-      fields.add(ASN1TaggedObject(
-          tagNo: 3, ASN1OctetString(octets: mechanismListMIC)));
+      fields.add(ASN1TaggedObject(tagNo: 3, ASN1OctetString(octets: mechanismListMIC)));
     }
 
-    ASN1Sequence ev =
-        ASN1Sequence(tag: ASN1Tags.APPLICATION | ASN1Tags.CONSTRUCTED);
+    ASN1Sequence ev = ASN1Sequence(tag: ASN1Tags.APPLICATION | ASN1Tags.CONSTRUCTED);
     ev.add(SPNEGO_OID);
     ev.add(ASN1TaggedObject(fields));
     return ev.encode(encodingRule: ASN1EncodingRule.ENCODING_DER);
@@ -95,15 +89,12 @@ class NegTokenInit extends SpnegoToken {
   @override
   factory NegTokenInit.parse(Uint8List token) {
     var root = ASN1Sequence.fromBytes(token);
-    if (((root.tag ?? 0) & ASN1Tags.APPLICATION) != ASN1Tags.APPLICATION ||
-        root.elements?.length != 2) {
+    if (((root.tag ?? 0) & ASN1Tags.APPLICATION) != ASN1Tags.APPLICATION || root.elements?.length != 2) {
       throw SmbIOException("Malformed SPNEGO token $root");
     }
     var spnego = root.elements![0] as ASN1ObjectIdentifier;
-    if (SPNEGO_OID.objectIdentifierAsString !=
-        spnego.objectIdentifierAsString) {
-      throw SmbIOException(
-          "Malformed SPNEGO token, OID ${spnego.objectIdentifierAsString}");
+    if (SPNEGO_OID.objectIdentifierAsString != spnego.objectIdentifierAsString) {
+      throw SmbIOException("Malformed SPNEGO token, OID ${spnego.objectIdentifierAsString}");
     }
     var fieldsObj = root.elements![1]; // as ASN1TaggedObject;
     var fields = ASN1Sequence.fromBytes(fieldsObj.valueBytes!);
@@ -116,17 +107,14 @@ class NegTokenInit extends SpnegoToken {
       var tagNo = (field.tag ?? 0) & 0xF;
       if (tagNo == 0) {
         var mechsSeq = ASN1Sequence.fromBytes(field.valueBytes!);
-        mechs =
-            mechsSeq.elements?.map((e) => e as ASN1ObjectIdentifier).toList();
+        mechs = mechsSeq.elements?.map((e) => e as ASN1ObjectIdentifier).toList();
       } else if (tagNo == 1) {
         ctxFlags = ASN1BitString.fromBytes(field.valueBytes!).stringValues![0];
       } else if (tagNo == 2) {
         mechanismToken = ASN1OctetString.fromBytes(field.valueBytes!).octets;
       } else if (tagNo == 3) {
-        if ((field.valueBytes?.firstOrNull ?? 0) & ASN1Tags.OCTET_STRING ==
-            ASN1Tags.OCTET_STRING) {
-          mechanismListMIC =
-              ASN1OctetString.fromBytes(field.valueBytes!).octets;
+        if ((field.valueBytes?.firstOrNull ?? 0) & ASN1Tags.OCTET_STRING == ASN1Tags.OCTET_STRING) {
+          mechanismListMIC = ASN1OctetString.fromBytes(field.valueBytes!).octets;
         }
       } else if (tagNo == 4) {
         mechanismListMIC = ASN1OctetString.fromBytes(field.valueBytes!).octets;

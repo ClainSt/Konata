@@ -18,9 +18,12 @@ import '../data/audio_playback_queue_builder.dart';
 part 'audio_playback_controller_binding.dart';
 part 'audio_playback_controller_events.dart';
 part 'audio_playback_controller_queue.dart';
+part 'audio_playback_controller_queue_setup.dart';
 part 'audio_playback_controller_safety.dart';
+part 'audio_playback_controller_session.dart';
 part 'audio_playback_controller_telemetry.dart';
 part 'audio_playback_controller_transport.dart';
+part 'audio_playback_controller_transport_prefetch.dart';
 
 // 规格回报只需更新播控和菜单，避免重新挂载封面、歌词和扩展内容。
 enum _StageRefresh { none, specification, full }
@@ -373,87 +376,6 @@ class AudioPlaybackController extends ChangeNotifier {
     );
   }
 
-  /// 内置与直接外部播放共用队列构建，准备期间不启动解码器。
-  Future<List<AudioQueueItem>> _prepareCdQueue({
-    required WorkRecord work,
-    required List<MediaVariantRecord> variants,
-    required List<MediaSourceView> sources,
-    required _AudioPlaybackBinding? binding,
-    required bool Function() isCurrent,
-    MediaVariantRecord? initialVariant,
-    int? initialCueTrackIndex,
-    String? activeAlbumKey,
-    bool expandSelectedCue = false,
-  }) async {
-    final sourceById = <String, MediaSourceView>{for (final s in sources) s.id.value: s};
-
-    final queue = AudioPlaybackQueueBuilder.buildInitialQueue(
-      work: work,
-      variants: variants,
-      sourceById: sourceById,
-      activeAlbumKey: activeAlbumKey,
-    );
-    if (initialVariant == null ||
-        (initialCueTrackIndex == null &&
-            !expandSelectedCue &&
-            !AudioPlaybackQueueBuilder.isCueManifestPath(initialVariant.relativePath))) {
-      return queue;
-    }
-
-    // 先在有效版本里定位清单，再按该清单自己的路径和长度读取。
-    final index = AudioPlaybackQueueBuilder.findTargetQueueIndex(queue: queue, initialVariant: initialVariant);
-    if (index < 0) return queue;
-    final target = queue[index];
-    if (binding != null && !binding.accepts(target)) return queue;
-    final path = target.cueSheetPath;
-    if (path == null) return queue;
-    final cuePath = AudioPlaybackQueueBuilder.normalizeQueuePath(path);
-    final cue = variants
-        .where(
-          (v) =>
-              v.sourceId == target.sourceId &&
-              !v.isDeleted &&
-              v.assetKind == AssetKind.cdAlbum &&
-              AudioPlaybackQueueBuilder.normalizeQueuePath(v.relativePath) == cuePath,
-        )
-        .firstOrNull;
-    if (cue == null) return queue;
-    CueSheet? sheet;
-    try {
-      sheet = await _assets.loadCueSheet(
-        source: target.source,
-        cueRelativePath: path,
-        gatewayFactory: _gatewayFactory,
-        knownFileSize: cue.fileSize,
-      );
-    } catch (error, stackTrace) {
-      _recordError(
-        code: 'AUDIO_CUE_INITIAL_LOAD_FAIL',
-        message: '初始 .cue 分轨清单解析失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
-    if (!isCurrent()) return const [];
-    if (sheet == null) return queue;
-    if (AudioPlaybackQueueBuilder.isCueManifestPath(target.relativePath)) {
-      return AudioPlaybackQueueBuilder.expandCueTracksInQueue(
-        queue: queue,
-        targetIndex: index,
-        work: work,
-        resolvedAudioHost: target,
-        sheet: sheet,
-        cueRelativePath: path,
-      ).queue;
-    }
-    return AudioPlaybackQueueBuilder.expandInitialCue(
-      work: work,
-      queue: queue,
-      initialVariant: initialVariant,
-      sheet: sheet,
-    );
-  }
-
   /// 直接按指定曲目建立外部接力请求，不创建临时内置音频会话。
   Future<LaunchPlaybackResult?> relayCdCollectionToDesktop({
     required WorkRecord work,
@@ -667,35 +589,6 @@ class AudioPlaybackController extends ChangeNotifier {
     _preferences.update((p) => p.copyWith(loopMode: mode));
   }
 
-  bool _applyLoopMode(AudioLoopMode mode) {
-    final snap = _snapshotNotifier.value;
-    if (snap.loopMode == mode) return false;
-    final shuffleChanged = (snap.loopMode == AudioLoopMode.shuffle) != (mode == AudioLoopMode.shuffle);
-    final order = shuffleChanged
-        ? AudioPlaybackQueueBuilder.buildPlayOrder(
-            length: snap.queue.length,
-            currentIndex: snap.currentIndex,
-            shuffle: mode == AudioLoopMode.shuffle,
-          )
-        : snap.playOrder;
-    final client = _client;
-    if (client != null && !client.isDisposed && client.isInitialized) {
-      client.command(<String>['playlist-clear']);
-    }
-    _clearPrefetchTracking(releaseBridge: true);
-    _updateSnapshot(
-      snap.copyWith(
-        loopMode: mode,
-        playOrder: order,
-        playOrderPos: AudioPlaybackQueueBuilder.playOrderPosition(order, snap.currentIndex, hint: snap.playOrderPos),
-      ),
-    );
-    if (snap.isActive && !snap.isBuffering) {
-      unawaited(_prefetchNextTrackIfPossible());
-    }
-    return true;
-  }
-
   /// 调整软件安全缩放音量（`0 ~ 100`）；源码透传模式下保持受控只读提示。
   Future<void> setVolume(double volume) async {
     final clamped = volume.clamp(0.0, 100.0);
@@ -779,56 +672,6 @@ class AudioPlaybackController extends ChangeNotifier {
     await _setDesktopMiniWindow(enabled);
   }
 
-  Future<void> _setDesktopMiniWindow(bool enabled) async {
-    if (_desktopWindowTransition != null) throw StateError('窗口正在切换，请重试');
-    final snapshot = _snapshotNotifier.value;
-    if (enabled && snapshot.desktopMiniLayoutPending) {
-      throw StateError('请先恢复桌面窗口');
-    }
-    if (snapshot.layoutDesktopMiniWindow == enabled) return;
-    final transition = Completer<void>();
-    _desktopWindowTransition = transition;
-    try {
-      if (enabled) {
-        _updateSnapshot(_snapshotNotifier.value.copyWith(desktopMiniLayoutPending: true));
-        try {
-          await _enterDesktopAudioMiniWindow(width: 72, height: 72);
-        } catch (error, stackTrace) {
-          _recordError(
-            code: 'desktop_audio_mini_enter_failed',
-            message: '进入桌面音频小窗失败',
-            error: error,
-            stackTrace: stackTrace,
-          );
-          try {
-            await _windowPort.exitDesktopMiniWindow();
-            if (!_disposed) {
-              _updateSnapshot(_snapshotNotifier.value.copyWith(desktopMiniLayoutPending: false));
-            }
-          } catch (restoreError, restoreStack) {
-            _recordError(
-              code: 'desktop_audio_mini_restore_failed',
-              message: '桌面音频小窗恢复失败',
-              error: restoreError,
-              stackTrace: restoreStack,
-            );
-          }
-          Error.throwWithStackTrace(error, stackTrace);
-        }
-      } else {
-        await _windowPort.exitDesktopMiniWindow();
-      }
-      if (!_disposed) {
-        _updateSnapshot(
-          _snapshotNotifier.value.copyWith(isDesktopMiniWindow: enabled, desktopMiniLayoutPending: false),
-        );
-      }
-    } finally {
-      _desktopWindowTransition = null;
-      transition.complete();
-    }
-  }
-
   /// 系统窗口移动结束事件；仅支持桌面吸附能力的宿主提供。
   Stream<void> get desktopMiniMoveEnded {
     final port = _windowPort;
@@ -881,14 +724,6 @@ class AudioPlaybackController extends ChangeNotifier {
     }
   }
 
-  Future<void> _enterDesktopAudioMiniWindow({required double width, required double height}) {
-    final port = _windowPort;
-    if (port is DesktopAudioMiniWindowPort) {
-      return (port as DesktopAudioMiniWindowPort).enterDesktopAudioMiniWindow(width: width, height: height);
-    }
-    return port.enterDesktopMiniWindow(width: width, height: height);
-  }
-
   /// 将当前正在播放的专辑队列或单曲移交给桌面端已配置的外部发烧播放器接力。
   Future<LaunchPlaybackResult?> relayActiveToDesktop({String? targetId, bool allowWithoutBeefweb = false}) =>
       _relayActiveToDesktopImpl(targetId: targetId, allowWithoutBeefweb: allowWithoutBeefweb);
@@ -909,64 +744,6 @@ class AudioPlaybackController extends ChangeNotifier {
     _mediaOpenSeq++;
     unawaited(_finishClose(operation));
     return operation.future;
-  }
-
-  Future<void> _finishClose(Completer<void> operation) async {
-    try {
-      await _stopAndClose();
-      operation.complete();
-    } catch (error, stackTrace) {
-      operation.completeError(error, stackTrace);
-    } finally {
-      _closeOperation = null;
-    }
-  }
-
-  Future<void> _stopAndClose() async {
-    await _desktopWindowTransition?.future;
-    if (_disposed) return;
-    if (_snapshotNotifier.value.layoutDesktopMiniWindow) {
-      await _setDesktopMiniWindow(false);
-    }
-    await _persistPlaybackHistory(force: true);
-    _cueBoundaryTimer?.cancel();
-    _cueBoundaryTimer = null;
-    _microFadeDriver.cancel();
-    _mediaOpenSeq++;
-    for (final domain in PlaybackTaskDomain.values) {
-      _engine.cancelTaskDomain(domain);
-    }
-    _clearPrefetchTracking(releaseBridge: true);
-    await _releaseCurrentClient();
-    _engine.resetSession(stage: PlaybackStageKind.audio);
-    _assets.releaseCueHeader();
-
-    _collectionEpoch++;
-    _activeWork = null;
-    _binding = null;
-    _loadedPhysicalItem = null;
-    _rawDurationSeconds = 0.0;
-    _lastConfirmedAudioPosSeconds = 0.0;
-    _lastSyncedLyricSignature = null;
-
-    _playingNotifier.value = false;
-    _activeNotifier.value = false;
-    _positionNotifier.value = Duration.zero;
-    _durationNotifier.value = Duration.zero;
-    _updateSnapshot(
-      AudioPlaybackSnapshot(
-        loopMode: _preferences.read().loopMode,
-        volume: _preferences.read().defaultVolume,
-        isMuted: _preferences.read().isMuted,
-        audiophileSafetyState: _safetyCoordinator.deviceSafetyState,
-        audiophilePlan: _safetyCoordinator.compilePlan(
-          _effectiveAudiophilePrefs(_preferences.read()),
-          upstreamDspFilters: _buildUpstreamDspFilters(_preferences.read()),
-        ),
-      ),
-    );
-    _clearLyrics();
-    await _androidMediaSessionPort?.stopSession();
   }
 
   void _detachPrefetchObserver() {
@@ -1006,40 +783,7 @@ class AudioPlaybackController extends ChangeNotifier {
     return prefs.toAudiophilePreferences();
   }
 
-  void _updateSnapshot(AudioPlaybackSnapshot next, {_StageRefresh refresh = _StageRefresh.full}) {
-    if (_disposed) return;
-    final previous = _snapshotNotifier.value;
-    // 建队和分轨变更产生新布局，只有控制器内部的标签补全保留布局标识。
-    if (next.queue is! _PublishedAudioQueue && next.queue.isNotEmpty) {
-      next = next.copyWith(queue: _PublishedAudioQueue(next.queue));
-    }
-    if (!identical(previous.expandedCuePaths, next.expandedCuePaths)) {
-      next = next.copyWith(expandedCuePaths: Set.unmodifiable(next.expandedCuePaths));
-    }
-    if (previous.currentItem?.variantId != next.currentItem?.variantId && identical(previous.cover, next.cover)) {
-      // 切换物理音轨时不可沿用上一张专辑图；等待当前曲目的封面解析。
-      next = next.copyWith(cover: const EmptyAudioCover(), clearCoverVariantTag: true);
-    }
-    _snapshotNotifier.value = next;
-    if (_disposed) return;
-    _volumeNotifier.value = (volume: snapshot.volume, isMuted: snapshot.isMuted);
-    _desktopMiniLayoutNotifier.value = snapshot.layoutDesktopMiniWindow;
-    if (refresh != _StageRefresh.none) {
-      _stageRevision.value++;
-      if (_disposed) return;
-    }
-    if (refresh == _StageRefresh.full) {
-      _stageContentRevision.value++;
-      if (_disposed) return;
-      if (previous.currentItem?.itemId != next.currentItem?.itemId ||
-          previous.currentItem?.title != next.currentItem?.title ||
-          !identical(previous.cover, next.cover) ||
-          previous.coverVariantTag != next.coverVariantTag ||
-          previous.layoutDesktopMiniWindow != next.layoutDesktopMiniWindow) {
-        _miniBarRevision.value++;
-      }
-    }
-    if (_disposed) return;
-    notifyListeners();
+  void _notifyIfActive() {
+    if (!_disposed) notifyListeners();
   }
 }

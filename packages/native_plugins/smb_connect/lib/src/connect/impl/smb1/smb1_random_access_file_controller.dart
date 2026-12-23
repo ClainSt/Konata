@@ -10,12 +10,8 @@ import 'package:smb_connect/src/connect/smb_random_access_file.dart';
 import 'package:smb_connect/src/connect/smb_stream_consumer.dart';
 import 'package:smb_connect/src/smb_constants.dart';
 
-typedef OpenFileSmb1Fuction = Future<(int, SmbFile)> Function(
-    String path, String share, String uncPath,
-    {required int openFlags,
-    required int access,
-    required int sharing,
-    required int attrs});
+typedef OpenFileSmb1Fuction = Future<(int, SmbFile)> Function(String path, String share, String uncPath,
+    {required int openFlags, required int access, required int sharing, required int attrs});
 
 class Smb1RandomAccessFileController extends SmbRandomAccessFileController {
   final OpenFileSmb1Fuction openFile;
@@ -33,10 +29,7 @@ class Smb1RandomAccessFileController extends SmbRandomAccessFileController {
   @override
   Future<int> open() async {
     final res = await openFile(file.path, file.share, file.uncPath,
-        openFlags: 0,
-        access: modeToAccess(),
-        sharing: SmbConstants.DEFAULT_SHARING,
-        attrs: SmbConstants.ATTR_NORMAL);
+        openFlags: 0, access: modeToAccess(), sharing: SmbConstants.DEFAULT_SHARING, attrs: SmbConstants.ATTR_NORMAL);
     fid = res.$1;
     return res.$2.size;
   }
@@ -58,8 +51,7 @@ class Smb1RandomAccessFileController extends SmbRandomAccessFileController {
     }
   }
 
-  Future<int> _writeCom(
-      List<int> buff, int position, int offset, int length) async {
+  Future<int> _writeCom(List<int> buff, int position, int offset, int length) async {
     final SmbComWrite req = SmbComWrite(tree.config);
     final SmbComWriteResponse resp = SmbComWriteResponse(tree.config);
 
@@ -67,8 +59,7 @@ class Smb1RandomAccessFileController extends SmbRandomAccessFileController {
     int len = length;
 
     do {
-      int w =
-          len > SmbStreamConsumer.blockSize ? SmbStreamConsumer.blockSize : len;
+      int w = len > SmbStreamConsumer.blockSize ? SmbStreamConsumer.blockSize : len;
       w = len > SmbStreamConsumer.blockSize ? SmbStreamConsumer.blockSize : len;
 
       req.setParam2(fid, position, len - w, buff, off, w);
@@ -82,8 +73,7 @@ class Smb1RandomAccessFileController extends SmbRandomAccessFileController {
     return length;
   }
 
-  Future<int> _writeComAndX(
-      List<int> buff, int position, int offset, int length) async {
+  Future<int> _writeComAndX(List<int> buff, int position, int offset, int length) async {
     final SmbComWriteAndX req = SmbComWriteAndX(tree.config);
     final SmbComWriteAndXResponse resp = SmbComWriteAndXResponse(tree.config);
 
@@ -91,8 +81,7 @@ class Smb1RandomAccessFileController extends SmbRandomAccessFileController {
     int len = length;
 
     do {
-      int w =
-          len > SmbStreamConsumer.blockSize ? SmbStreamConsumer.blockSize : len;
+      int w = len > SmbStreamConsumer.blockSize ? SmbStreamConsumer.blockSize : len;
       w = len > SmbStreamConsumer.blockSize ? SmbStreamConsumer.blockSize : len;
 
       req.setParam2(fid, position, len - w, buff, off, w);

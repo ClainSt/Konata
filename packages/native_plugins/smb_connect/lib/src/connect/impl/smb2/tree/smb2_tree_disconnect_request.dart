@@ -8,14 +8,12 @@ import 'package:smb_connect/src/connect/impl/smb2/tree/smb2_tree_disconnect_resp
 import 'package:smb_connect/src/connect/smb_util.dart';
 import 'package:smb_connect/src/utils/base.dart';
 
-class Smb2TreeDisconnectRequest
-    extends ServerMessageBlock2Request<Smb2TreeDisconnectResponse> {
-  Smb2TreeDisconnectRequest(super.config)
-      : super(command: Smb2Constants.SMB2_TREE_DISCONNECT);
+class Smb2TreeDisconnectRequest extends ServerMessageBlock2Request<Smb2TreeDisconnectResponse> {
+  Smb2TreeDisconnectRequest(super.config) : super(command: Smb2Constants.SMB2_TREE_DISCONNECT);
   @override
   @protected
-  Smb2TreeDisconnectResponse createResponse(Configuration config,
-      ServerMessageBlock2Request<Smb2TreeDisconnectResponse> req) {
+  Smb2TreeDisconnectResponse createResponse(
+      Configuration config, ServerMessageBlock2Request<Smb2TreeDisconnectResponse> req) {
     return Smb2TreeDisconnectResponse(config);
   }
 

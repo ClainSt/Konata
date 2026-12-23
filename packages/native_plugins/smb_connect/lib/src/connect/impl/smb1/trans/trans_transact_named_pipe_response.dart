@@ -45,12 +45,7 @@ class TransTransactNamedPipeResponse extends SmbComTransactionResponse {
     if (len > _outputBuffer.length) {
       throw SmbProtocolDecodingException("Payload exceeds buffer size");
     }
-    byteArrayCopy(
-        src: buffer,
-        srcOffset: bufferIndex,
-        dst: _outputBuffer,
-        dstOffset: 0,
-        length: len);
+    byteArrayCopy(src: buffer, srcOffset: bufferIndex, dst: _outputBuffer, dstOffset: 0, length: len);
     return len;
   }
 

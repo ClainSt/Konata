@@ -39,20 +39,16 @@ class SmbComOpenAndX extends AndXServerMessageBlock {
 
   // 此局部变量与类成员 `flags` 含义独立。
 
-  SmbComOpenAndX(super.config, String fileName, int access, int shareAccess,
-      int flags, this.fileAttributes, ServerMessageBlock? andx)
-      : super(
-            command: SmbComConstants.SMB_COM_OPEN_ANDX,
-            name: fileName,
-            andx: andx) {
+  SmbComOpenAndX(super.config, String fileName, int access, int shareAccess, int flags, this.fileAttributes,
+      ServerMessageBlock? andx)
+      : super(command: SmbComConstants.SMB_COM_OPEN_ANDX, name: fileName, andx: andx) {
     desiredAccess = access & 0x3;
     if (desiredAccess == 0x3) {
       desiredAccess = 0x2; /* Mmm, I thought 0x03 was RDWR */
     }
 
     // 尽可能将共享权限组合映射至兼容的标志值。
-    if ((shareAccess & SmbConstants.FILE_SHARE_READ) != 0 &&
-        (shareAccess & SmbConstants.FILE_SHARE_WRITE) != 0) {
+    if ((shareAccess & SmbConstants.FILE_SHARE_READ) != 0 && (shareAccess & SmbConstants.FILE_SHARE_WRITE) != 0) {
       desiredAccess |= SHARING_DENY_NONE;
     } else if (shareAccess == SmbConstants.FILE_NO_SHARE) {
       desiredAccess |= SHARING_DENY_READ_WRITE_EXECUTE;
@@ -65,13 +61,10 @@ class SmbComOpenAndX extends AndXServerMessageBlock {
       desiredAccess |= SHARING_DENY_READ_WRITE_EXECUTE;
     }
 
-    desiredAccess &=
-        ~0x1; // Win98 doesn't like GENERIC_READ ?! -- get Access Denied.
+    desiredAccess &= ~0x1; // Win98 doesn't like GENERIC_READ ?! -- get Access Denied.
 
     // 目录匹配搜索属性过滤掩码。
-    searchAttributes = SmbConstants.ATTR_DIRECTORY |
-        SmbConstants.ATTR_HIDDEN |
-        SmbConstants.ATTR_SYSTEM;
+    searchAttributes = SmbConstants.ATTR_DIRECTORY | SmbConstants.ATTR_HIDDEN | SmbConstants.ATTR_SYSTEM;
 
     // OpenFunction 动作标志编码。
     if ((flags & SmbConstants.O_TRUNC) == SmbConstants.O_TRUNC) {

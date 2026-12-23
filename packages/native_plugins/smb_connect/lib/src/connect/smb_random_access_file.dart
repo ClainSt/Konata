@@ -43,8 +43,7 @@ class SmbRandomAccessFile implements RandomAccessFile {
 
   int _position;
 
-  SmbRandomAccessFile(this.file, this.controller, [this._position = 0])
-      : _fileSize = file.size;
+  SmbRandomAccessFile(this.file, this.controller, [this._position = 0]) : _fileSize = file.size;
 
   Future _init() async {
     if (_inited) {
@@ -126,8 +125,7 @@ class SmbRandomAccessFile implements RandomAccessFile {
   }
 
   bool _positionInBuffer(int offset) {
-    return _bufferFilePosition + _bufferReadPosition <= offset &&
-        offset < _bufferFilePosition + _bufferLength;
+    return _bufferFilePosition + _bufferReadPosition <= offset && offset < _bufferFilePosition + _bufferLength;
   }
 
   @override
@@ -205,14 +203,12 @@ class SmbRandomAccessFile implements RandomAccessFile {
   }
 
   @override
-  Future<RandomAccessFile> lock(
-      [FileLock mode = FileLock.exclusive, int start = 0, int end = -1]) {
+  Future<RandomAccessFile> lock([FileLock mode = FileLock.exclusive, int start = 0, int end = -1]) {
     throw UnimplementedError("Lock/Unlock methods not supported");
   }
 
   @override
-  void lockSync(
-      [FileLock mode = FileLock.exclusive, int start = 0, int end = -1]) {
+  void lockSync([FileLock mode = FileLock.exclusive, int start = 0, int end = -1]) {
     throw UnimplementedError("Lock/Unlock methods not supported");
   }
 
@@ -241,8 +237,7 @@ class SmbRandomAccessFile implements RandomAccessFile {
   }
 
   @override
-  Future<RandomAccessFile> writeFrom(List<int> buffer,
-      [int start = 0, int? end]) async {
+  Future<RandomAccessFile> writeFrom(List<int> buffer, [int start = 0, int? end]) async {
     await _init(); //await initWrite();
     end ??= buffer.length;
     int length = end - start;
@@ -258,8 +253,7 @@ class SmbRandomAccessFile implements RandomAccessFile {
   }
 
   @override
-  Future<RandomAccessFile> writeString(String string,
-      {Encoding encoding = utf8}) async {
+  Future<RandomAccessFile> writeString(String string, {Encoding encoding = utf8}) async {
     await writeFrom(encoding.encode(string));
     return this;
   }

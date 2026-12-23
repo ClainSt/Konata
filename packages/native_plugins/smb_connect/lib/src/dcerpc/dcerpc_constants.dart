@@ -1,8 +1,7 @@
 import 'uuid.dart';
 
 abstract class DcerpcConstants {
-  static final UUID DCERPC_UUID_SYNTAX_NDR =
-      UUID.str("8a885d04-1ceb-11c9-9fe8-08002b104860");
+  static final UUID DCERPC_UUID_SYNTAX_NDR = UUID.str("8a885d04-1ceb-11c9-9fe8-08002b104860");
 
   /// 标识分片序列的首个 RPC PDU 帧。
   static const int DCERPC_FIRST_FRAG = 0x01;

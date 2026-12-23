@@ -1146,10 +1146,10 @@ class ScrapeWorkPersister {
       final prior = existingVariant ?? globalExisting;
       final sameFile = prior != null && prior.hasSamePhysicalFile(rawVariant) ? prior : null;
       final subtitleGroup =
-          rawVariant.subtitleGroup ??
+          _validGroup(rawVariant.subtitleGroup) ??
           parsed?.subtitleGroup ??
           _extractSubtitleGroupFromPaths(rawVariant.externalSubtitles) ??
-          (sameFile != null && sameFile.hasSameSubtitles(rawVariant) ? sameFile.subtitleGroup : null);
+          (sameFile != null && sameFile.hasSameSubtitles(rawVariant) ? _validGroup(sameFile.subtitleGroup) : null);
       final variant = MediaVariant(
         id: variantId,
         workId: work.id,
@@ -1160,7 +1160,8 @@ class ScrapeWorkPersister {
         fileSize: rawVariant.fileSize,
         remoteFileId: rawVariant.remoteFileId,
         assetKind: rawVariant.assetKind,
-        releaseGroup: rawVariant.releaseGroup ?? parsed?.releaseGroup ?? sameFile?.releaseGroup,
+        releaseGroup:
+            _validGroup(rawVariant.releaseGroup) ?? parsed?.releaseGroup ?? _validGroup(sameFile?.releaseGroup),
         subtitleGroup: subtitleGroup,
         videoCodec: rawVariant.videoCodec ?? parsed?.videoCodec ?? sameFile?.videoCodec,
         bitDepth: rawVariant.bitDepth ?? parsed?.bitDepth ?? sameFile?.bitDepth,
@@ -1495,6 +1496,8 @@ class ScrapeWorkPersister {
     }
     return (title: title, overview: overview, completeOverview: completeOverview);
   }
+
+  static String? _validGroup(String? value) => value == null || BdripParser.isNonGroupLabel(value) ? null : value;
 
   String? _extractSubtitleGroupFromPaths(List<String> paths) {
     for (final path in paths) {

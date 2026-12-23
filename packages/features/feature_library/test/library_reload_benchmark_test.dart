@@ -7,6 +7,22 @@ import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
 void main() {
+  test('升级旧库只清理错误组名筛选，保留真实组名和年份', () {
+    final db = KonataDatabaseBundle.openInMemory();
+    addTearDown(db.close);
+    final bus = InMemoryDomainEventBus();
+    addTearDown(bus.dispose);
+    final store = ScopedPrefsStore(db.userState);
+    for (final group in ['Vol.6', 'WebRip 1080p HEVC-10bit AAC ASS×2', 'VCB-Studio']) {
+      store.write(LibraryFilterPrefs.slice, LibraryPrefsState(yearFilter: 2025, releaseGroupFilter: group));
+      final controller = LibraryController(databases: db, scopedPrefs: store, eventBus: bus, autoStart: false);
+      final restored = store.read(LibraryFilterPrefs.slice);
+      expect(restored.yearFilter, 2025);
+      expect(restored.releaseGroupFilter, group == 'VCB-Studio' ? group : null);
+      controller.dispose();
+    }
+  });
+
   test('仅缓存变化时保留分集与版本，搜索和复核队列同步徽标状态', () async {
     final db = KonataDatabaseBundle.openInMemory();
     addTearDown(db.close);
@@ -424,7 +440,10 @@ void main() {
         expect(item.work.id, 'work-$i');
         expect(item.episodeCount, episodes);
         expect(item.variantCount, episodes + (i.isEven ? 1 : 0));
-        expect(item.releaseGroups, ['VCB-Studio', if (i.isEven) 'UHA-WINGS']);
+        expect(item.releaseGroups, [
+          'VCB-Studio',
+          if (i.isEven) ...['UHA-WINGS', 'SweetSub'],
+        ]);
         expect(item.maxEpisodeVariantCount, i.isEven ? 2 : 1);
       }
     }

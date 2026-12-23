@@ -7,8 +7,7 @@ import 'package:smb_connect/src/connect/impl/smb2/server_message_block2_response
 import 'package:smb_connect/src/connect/impl/smb2/smb2_constants.dart';
 import 'package:smb_connect/src/connect/smb_util.dart';
 
-class Smb2CancelRequest extends ServerMessageBlock2
-    implements CommonServerMessageBlockRequest {
+class Smb2CancelRequest extends ServerMessageBlock2 implements CommonServerMessageBlockRequest {
   Smb2CancelRequest(super.config, int mid, int asyncId) {
     setMid(mid);
     this.asyncId = asyncId;

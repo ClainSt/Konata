@@ -10,7 +10,38 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
+class _CountingBuckets extends MapView<String, List<ScannedFileInput>> {
+  _CountingBuckets(super.map);
+  int enumerations = 0;
+
+  @override
+  Iterable<String> get keys {
+    enumerations++;
+    return super.keys;
+  }
+}
+
 void main() {
+  test('合集附属文件按路径层级归属，千部同级作品不逐部重扫目录表', () {
+    ScannedFileInput entry(String dir, String name, AssetKind kind) =>
+        ScannedFileInput(relativePath: '$dir/$name', fileName: name, fileSize: 1, assetKind: kind);
+    final extra = entry('动画/星空', 'Scans/01.jpg', AssetKind.scanGallery);
+    const child = '动画/星空/蓝光/Season 1';
+    const similar = '动画/星空续作';
+    final buckets = _CountingBuckets({
+      '动画/星空': [extra],
+      child: [entry(child, '01.mkv', AssetKind.video)],
+      similar: [entry(similar, '02.mkv', AssetKind.video)],
+      for (var i = 0; i < 1000; i++) '动画/作品$i': [entry('动画/作品$i', '01.mkv', AssetKind.video)],
+    });
+    final result = CollectionAssetRouter.foldParentCollectionExtras(buckets);
+    expect(result.physicalRootByBucket, {child: '动画/星空'});
+    expect(buckets[child], contains(extra));
+    expect(buckets[similar], hasLength(1));
+    expect(buckets.containsKey('动画/星空'), isFalse);
+    expect(buckets.enumerations, lessThanOrEqualTo(3));
+  });
+
   test('大库同轮搜索和关联不被详情挤出，跨轮与手动操作重新请求', () async {
     var searches = 0;
     var links = 0;

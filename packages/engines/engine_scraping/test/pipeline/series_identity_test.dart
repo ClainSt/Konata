@@ -35,6 +35,88 @@ MediaVariant _file(String id, String owner, String path, {String sourceId = 'one
     );
 
 void main() {
+  test('多个作品各自的菜单比正片多时不能把同名特典目录当作系列', () async {
+    final repo = openTestScrapeDatabase().repository;
+    await repo.upsertMediaSource(
+      const MediaSource(id: 'one', kind: MediaSourceKind.local, label: '本地', location: 'D:/'),
+    );
+    for (final work in [_a, _b]) {
+      await repo.upsertWork(work);
+      final id = work.id;
+      await repo.upsertMediaVariant(_file(id, id, '个人收藏/$id/01.mkv'));
+      for (var n = 0; n < 3; n++) {
+        await repo.upsertMediaVariant(_file('$id-$n', id, '个人收藏/$id/Bonus/Menu/$n.mkv'));
+      }
+    }
+    await SeriesAutoLinker.reconcileAll(repository: repo);
+    expect(await repo.getAllSeriesGroups(), isEmpty);
+  });
+
+  for (final cached in [false, true]) {
+    test('小型电影错组按目录重验，增量重扫保留缓存续集关系 $cached', () async {
+      final repo = openTestScrapeDatabase().repository;
+      await repo.upsertMediaSource(
+        const MediaSource(id: 'one', kind: MediaSourceKind.local, label: '本地', location: 'D:/'),
+      );
+      await repo.upsertSeriesGroup(
+        SeriesGroup(id: 'old', title: '错组', createdAt: DateTime.utc(2020), updatedAt: DateTime.utc(2020)),
+      );
+      await repo.upsertWork(_a.copyWith(seriesId: 'old', tmdbId: 11, tmdbMediaType: TmdbMediaType.movie));
+      await repo.upsertWork(_b.copyWith(seriesId: 'old', tmdbId: 12, tmdbMediaType: TmdbMediaType.movie));
+      await repo.upsertMediaVariant(_file('a', 'a', r'个人收藏\原作 Movie\01.mkv'));
+      await repo.upsertMediaVariant(_file('b', 'b', '个人收藏/另一部/01.mkv'));
+      await SeriesAutoLinker.reconcileAll(
+        repository: repo,
+        focusBangumiIds: {},
+        relationCache: {
+          if (cached) 13: const [BangumiRelatedSubject(id: 14, relation: '续集')],
+        },
+      );
+      final a = (await repo.findWorkById('a'))!;
+      final b = (await repo.findWorkById('b'))!;
+      expect(a.seriesId, cached ? equals('old') : isNull);
+      expect(a.seriesId, b.seriesId);
+    });
+  }
+
+  test('同级目录的季号不能合并整个媒体库，重整可拆开异常旧系列', () async {
+    final repo = openTestScrapeDatabase().repository;
+    await repo.upsertMediaSource(
+      const MediaSource(id: 'one', kind: MediaSourceKind.local, label: '本地', location: 'D:/'),
+    );
+    await repo.upsertSeriesGroup(
+      SeriesGroup(createdAt: DateTime.utc(2020), updatedAt: DateTime.utc(2020), id: 'old', title: '缎带魔法少女'),
+    );
+    for (var i = 0; i < 1210; i++) {
+      final title = i == 0 ? '缎带魔法少女' : '独立作品$i';
+      final id = 'w$i';
+      await repo.upsertWork(
+        Work(
+          id: id,
+          title: title,
+          seriesId: 'old',
+          seriesLocked: i == 0,
+          tmdbMediaType: TmdbMediaType.tv,
+          tmdbId: i < 5 && i > 0 ? (i + 1) ~/ 2 : i + 10,
+          scrapeStatus: ScrapeStatus.matched,
+        ),
+      );
+      await repo.upsertMediaVariant(_file(id, id, '个人收藏/$title/01.mkv'));
+    }
+    await repo.upsertWork(_a);
+    await repo.upsertMediaVariant(_file('a', 'a', '个人收藏/新作品 S01/01.mkv'));
+    for (var pass = 0; pass < 2; pass++) {
+      await SeriesAutoLinker.reconcileAll(repository: repo);
+      Future<String?> group(String id) async => (await repo.findWorkById(id))!.seriesId;
+      expect(await group('w0'), 'old');
+      expect(await group('a'), isNull);
+      expect(await group('w1209'), isNull);
+      expect(await group('w1'), isNotNull);
+      expect(await group('w1'), await group('w2'));
+      expect(await group('w3'), isNot(await group('w1')));
+    }
+  });
+
   test('合并季绑定下续季使用标题季号，重整系列不改分集绑定', () async {
     final repo = openTestScrapeDatabase().repository;
     final first = _a.copyWith(title: '葬送的芙莉莲', tmdbId: 42, tmdbMediaType: TmdbMediaType.tv, matchedSeason: 1);

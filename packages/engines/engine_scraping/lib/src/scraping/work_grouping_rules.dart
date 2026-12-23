@@ -199,17 +199,18 @@ Set<String> _detectAnchoredPackageCollectionRoots(List<ScannedFileInput> files) 
   final groupPrefix = _reHot5;
   final discOrLang = _reHot6;
 
-  final seenNonVideoDirs = <String>{};
+  // 先统计每个物理目录的视频数量，保留只有素材的目录。锚点与篇章判断只依赖目录路径。
+  final videosByDirectory = <String, int>{};
   for (final file in files) {
     final rawPath = file.relativePath;
     final normPath = rawPath.contains('\\') ? rawPath.replaceAll('\\', '/') : rawPath;
     final lastSlash = normPath.lastIndexOf('/');
     if (lastSlash <= 0) continue;
     final dirPath = normPath.substring(0, lastSlash);
-    if (file.assetKind != AssetKind.video && !seenNonVideoDirs.add(dirPath)) {
-      continue;
-    }
-    final dirSegs = dirPath.split('/').where((s) => s.isNotEmpty).toList(growable: false);
+    videosByDirectory[dirPath] = (videosByDirectory[dirPath] ?? 0) + (file.assetKind == AssetKind.video ? 1 : 0);
+  }
+  for (final directory in videosByDirectory.entries) {
+    final dirSegs = directory.key.split('/').where((s) => s.isNotEmpty).toList(growable: false);
     if (dirSegs.length < 2) continue;
     final anchor = _deepestAnchorIndex(dirSegs);
     if (anchor < 0 || anchor + 1 >= dirSegs.length) continue;
@@ -226,9 +227,9 @@ Set<String> _detectAnchoredPackageCollectionRoots(List<ScannedFileInput> files) 
 
     if (anchor + 2 < dirSegs.length && CloudMediaFileClassifier.isSupplementarySegment(dirSegs[anchor + 2])) {
       (childSuppDirs[anchorPath] ??= <String>{}).add(childSeg);
-    } else if (file.assetKind == AssetKind.video) {
+    } else if (directory.value > 0) {
       final byChild = childMainVideos[anchorPath] ??= <String, int>{};
-      byChild.update(childSeg, (n) => n + 1, ifAbsent: () => 1);
+      byChild[childSeg] = (byChild[childSeg] ?? 0) + directory.value;
     }
   }
 

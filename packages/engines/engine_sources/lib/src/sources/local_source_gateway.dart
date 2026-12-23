@@ -40,43 +40,28 @@ class LocalSourceGateway implements MediaSourceGateway, ByteRangeReadableGateway
     return resolveWithinRoot(_rootDir.path, relativePath) ?? (throw ArgumentError('非法的本地媒体相对路径'));
   }
 
-  String _toRelativePosix(String fullPath) {
-    final rel = p.relative(fullPath, from: _rootDir.path);
-    return rel == '.' ? '' : rel.replaceAll('\\', '/');
-  }
-
   @override
   Future<List<RemoteEntry>> listDirectory(String relativePath) async {
     final targetPath = resolveAbsolutePath(relativePath);
     final dir = Directory(targetPath);
     if (!dir.existsSync()) return const <RemoteEntry>[];
 
+    // 同层条目共用规范化后的父路径，保留文件名原始大小写和分隔符转换规则。
+    final parent = p.relative(targetPath, from: _rootDir.path);
+    final prefix = parent == '.' ? '' : "${parent.replaceAll('\\', '/')}/";
     final entries = <RemoteEntry>[];
     await for (final entity in dir.list(followLinks: false)) {
+      if (entity is! Directory && entity is! File) continue;
+      final name = p.basename(entity.path);
+      final path = prefix + name.replaceAll('\\', '/');
       if (entity is Directory) {
-        // 目录项直接利用枚举类型，免去额外属性查询系统调用以降低虚拟盘元数据开销。
-        entries.add(
-          RemoteEntry(
-            relativePath: _toRelativePosix(entity.path),
-            name: p.basename(entity.path),
-            isDirectory: true,
-            size: 0,
-          ),
-        );
+        entries.add(RemoteEntry(relativePath: path, name: name, isDirectory: true, size: 0));
         continue;
       }
-      if (entity is! File) continue;
       final stat = entity.statSync();
       if (stat.type != FileSystemEntityType.file) continue;
-
       entries.add(
-        RemoteEntry(
-          relativePath: _toRelativePosix(entity.path),
-          name: p.basename(entity.path),
-          isDirectory: false,
-          size: stat.size,
-          modifiedAt: stat.modified,
-        ),
+        RemoteEntry(relativePath: path, name: name, isDirectory: false, size: stat.size, modifiedAt: stat.modified),
       );
     }
 

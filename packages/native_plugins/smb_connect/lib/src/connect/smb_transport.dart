@@ -93,8 +93,7 @@ class SmbTransport {
     this.config,
     this.host, [
     this._port = 0,
-    this._signingEnforced =
-        false, //_signingEnforced = forceSigning || config.isSigningEnforced();
+    this._signingEnforced = false, //_signingEnforced = forceSigning || config.isSigningEnforced();
   ]);
 
   Future<void> close() => _closing ??= _close();
@@ -136,8 +135,7 @@ class SmbTransport {
 
       // 根据协商应答报文修正本连接的缓冲区与签名限制参数。
       _negotiated = resp.response;
-      if (resp.response.getSelectedDialect()?.atLeast(DialectVersion.SMB311) ==
-          true) {
+      if (resp.response.getSelectedDialect()?.atLeast(DialectVersion.SMB311) == true) {
         _updatePreauthHash(resp.requestBuffer!);
         _updatePreauthHash(resp.responseBuffer!);
       }
@@ -202,8 +200,8 @@ class SmbTransport {
       if (_port == 0) {
         _port = SmbConstants.DEFAULT_PORT; // 445
       }
-      var socket = await Socket.connect(host, SmbConstants.DEFAULT_PORT,
-          timeout: Duration(milliseconds: config.soTimeout));
+      var socket =
+          await Socket.connect(host, SmbConstants.DEFAULT_PORT, timeout: Duration(milliseconds: config.soTimeout));
       // 当 TCP 建链仍在等待返回期间，外层可能已并发触发 `close()` 关闭传输层。
       if (_closing != null) {
         socket.destroy();
@@ -221,8 +219,8 @@ class SmbTransport {
         onDisconnect?.call(this);
       });
 
-      _reader = SocketReader2(socket, onListenReader,
-          debugPrint: config.debugPrintLowLevel, onFailure: onReaderFailure);
+      _reader =
+          SocketReader2(socket, onListenReader, debugPrint: config.debugPrintLowLevel, onFailure: onReaderFailure);
       _out = SocketWriter(socket, debugPrint: config.debugPrintLowLevel);
     }
 
@@ -253,8 +251,7 @@ class SmbTransport {
       if (r.dialectRevision == Smb2Constants.SMB2_DIALECT_ANY) {
         return await _negotiate2(r);
       } else if (r.dialectRevision != Smb2Constants.SMB2_DIALECT_0202) {
-        throw SmbConnectException(
-            "Server returned invalid dialect verison in multi protocol negotiation");
+        throw SmbConnectException("Server returned invalid dialect verison in multi protocol negotiation");
       }
       int permits = r.getInitialCredits();
       if (permits > 0) {
@@ -282,19 +279,16 @@ class SmbTransport {
   Future<void> _ssn139() async {
     // do {
 
-
     //     // }
     //   }
     //       // }
     //       }
     //   }
 
-    throw SmbIOException(
-        "Failed to establish session with $host on port $_port");
+    throw SmbIOException("Failed to establish session with $host on port $_port");
   }
 
-  Future<int> _negotiateWrite(
-      CommonServerMessageBlockRequest req, bool setmid) async {
+  Future<int> _negotiateWrite(CommonServerMessageBlockRequest req, bool setmid) async {
     if (setmid) {
       makeKey(req);
     } else {
@@ -321,9 +315,7 @@ class SmbTransport {
     if (size < 33 || (4 + size) > _sbuf.length) {
       throw "Invalid payload size: $size"; //IOException("Invalid payload size: $size")
     }
-    int hdrSize = isSMB2()
-        ? Smb2Constants.SMB2_HEADER_LENGTH
-        : SmbConstants.SMB1_HEADER_LENGTH;
+    int hdrSize = isSMB2() ? Smb2Constants.SMB2_HEADER_LENGTH : SmbConstants.SMB1_HEADER_LENGTH;
     await readn(_inp, _sbuf, 4 + hdrSize, size - hdrSize);
   }
 
@@ -336,19 +328,13 @@ class SmbTransport {
     Uint8List? negoReqBuffer;
     Uint8List? negoRespBuffer;
     try {
-      smb2neg.setRequestCredits(
-          max(1, _desiredCredits - _credits.availablePermits()));
+      smb2neg.setRequestCredits(max(1, _desiredCredits - _credits.availablePermits()));
 
       int reqLen = await _negotiateWrite(smb2neg, first != null);
       bool doPreauth = config.maximumVersion.atLeast(DialectVersion.SMB311);
       if (doPreauth) {
         negoReqBuffer = Uint8List(reqLen);
-        byteArrayCopy(
-            src: _sbuf,
-            srcOffset: 4,
-            dst: negoReqBuffer,
-            dstOffset: 0,
-            length: reqLen);
+        byteArrayCopy(src: _sbuf, srcOffset: 4, dst: negoReqBuffer, dstOffset: 0, length: reqLen);
       }
 
       await _negotiatePeek();
@@ -360,12 +346,7 @@ class SmbTransport {
 
       if (doPreauth) {
         negoRespBuffer = Uint8List(respLen);
-        byteArrayCopy(
-            src: _sbuf,
-            srcOffset: 4,
-            dst: negoRespBuffer,
-            dstOffset: 0,
-            length: respLen);
+        byteArrayCopy(src: _sbuf, srcOffset: 4, dst: negoRespBuffer, dstOffset: 0, length: respLen);
       } else {
         negoReqBuffer = null;
       }
@@ -399,8 +380,7 @@ class SmbTransport {
 
     /// 跳过 NetBIOS Keep-Alive 保活空包（消息类型 `0x85`）。
     /// 读取 SMB 协议公共头魔数及长度前缀。
-    if ((await readn(_inp, _sbuf, 4, SmbConstants.SMB1_HEADER_LENGTH)) <
-        SmbConstants.SMB1_HEADER_LENGTH) {
+    if ((await readn(_inp, _sbuf, 4, SmbConstants.SMB1_HEADER_LENGTH)) < SmbConstants.SMB1_HEADER_LENGTH) {
       return null;
     }
 
@@ -418,11 +398,8 @@ class SmbTransport {
         //'B'
         _smb2 = true;
         // 继续读完报头其余固定字段部分。
-        int lenDiff =
-            Smb2Constants.SMB2_HEADER_LENGTH - SmbConstants.SMB1_HEADER_LENGTH;
-        if (await readn(
-                _inp, _sbuf, 4 + SmbConstants.SMB1_HEADER_LENGTH, lenDiff) <
-            lenDiff) {
+        int lenDiff = Smb2Constants.SMB2_HEADER_LENGTH - SmbConstants.SMB1_HEADER_LENGTH;
+        if (await readn(_inp, _sbuf, 4 + SmbConstants.SMB1_HEADER_LENGTH, lenDiff) < lenDiff) {
           return null;
         }
         return Encdec.decUint64LE(_sbuf, 28);
@@ -460,20 +437,17 @@ class SmbTransport {
   int _getRequestSecurityMode(Smb2NegotiateResponse? first) {
     int securityMode = Smb2Constants.SMB2_NEGOTIATE_SIGNING_ENABLED;
     if (_signingEnforced || (first != null && first.isSigningRequired())) {
-      securityMode = Smb2Constants.SMB2_NEGOTIATE_SIGNING_REQUIRED |
-          Smb2Constants.SMB2_NEGOTIATE_SIGNING_ENABLED;
+      securityMode = Smb2Constants.SMB2_NEGOTIATE_SIGNING_REQUIRED | Smb2Constants.SMB2_NEGOTIATE_SIGNING_ENABLED;
     }
 
     return securityMode;
   }
 
   void _updatePreauthHash(Uint8List input) {
-    _preauthIntegrityHash =
-        calculatePreauthHash(input, 0, input.length, _preauthIntegrityHash);
+    _preauthIntegrityHash = calculatePreauthHash(input, 0, input.length, _preauthIntegrityHash);
   }
 
-  Uint8List calculatePreauthHash(
-      Uint8List input, int off, int len, Uint8List? oldHash) {
+  Uint8List calculatePreauthHash(Uint8List input, int off, int len, Uint8List? oldHash) {
     if (!_smb2 || _negotiated == null) {
       throw SmbUnsupportedOperationException();
     }
@@ -534,8 +508,7 @@ class SmbTransport {
       if (req.hasMoreElements()) {
         SmbComBlankResponse interim = SmbComBlankResponse(config);
         await sendrecv(req, response: interim, params: params);
-        if (interim.getErrorCode() != 0) {
-        }
+        if (interim.getErrorCode() != 0) {}
         req.nextElement().getMid();
       } else {
         makeKey(req);
@@ -570,8 +543,7 @@ class SmbTransport {
         ///
         await waitResponse(req.getMid(), response);
 
-        if (resp.getErrorCode() != 0) {
-        }
+        if (resp.getErrorCode() != 0) {}
         return response;
       } finally {
         var buff = resp.releaseBuffer();
@@ -637,8 +609,7 @@ class SmbTransport {
   AtomicInteger nextMessageId = AtomicInteger(2);
 
   @protected
-  Future<void> doSend(CommonServerMessageBlockRequest request,
-      [Set<RequestParam>? params]) async {
+  Future<void> doSend(CommonServerMessageBlockRequest request, [Set<RequestParam>? params]) async {
     CommonServerMessageBlockRequest? chain = request;
     while (chain != null) {
       if (chain.getMid() == 0) {
@@ -661,8 +632,7 @@ class SmbTransport {
     try {
       // 对报文编码与套接字写出加序同步，保证 SMB1 MAC 签名递增序号严格按发送顺序一致。
       int n = smb.encode(buffer, 4);
-      Encdec.encUint32BE(
-          n & 0xFFFF, buffer, 0); /* 4 byte session message header */
+      Encdec.encUint32BE(n & 0xFFFF, buffer, 0); /* 4 byte session message header */
       //
       // 部分网络环境下大帧写出偶现被切分为附加续传帧，保持整段缓冲读取即可兼容。
       _out.write(buffer, 0, 4 + n);
@@ -709,8 +679,7 @@ class SmbTransport {
   }
 
   Future<void> _doRecvSMB2(CommonServerMessageBlock response) async {
-    int size =
-        (Encdec.decUint16BE(_sbuf, 2) & 0xFFFF) | (_sbuf[1] & 0xFF) << 16;
+    int size = (Encdec.decUint16BE(_sbuf, 2) & 0xFFFF) | (_sbuf[1] & 0xFF) << 16;
     if (size < (Smb2Constants.SMB2_HEADER_LENGTH + 1)) {
       throw SmbIOException("Invalid payload size: $size");
     }
@@ -728,8 +697,7 @@ class SmbTransport {
     int maximumBufferSize = config.maximumBufferSize;
     int msgSize = nextCommand != 0 ? nextCommand : size;
     if (msgSize > maximumBufferSize) {
-      throw SmbIOException(
-          "Message size $msgSize exceeds maxiumum buffer size $maximumBufferSize");
+      throw SmbIOException("Message size $msgSize exceeds maxiumum buffer size $maximumBufferSize");
     }
 
     ServerMessageBlock2Response? cur = response as ServerMessageBlock2Response;
@@ -738,14 +706,8 @@ class SmbTransport {
       int rl = nextCommand != 0 ? nextCommand : size;
 
       // 优先读取并解码首段分片应答正文。
-      byteArrayCopy(
-          src: _sbuf,
-          srcOffset: 4,
-          dst: buffer,
-          dstOffset: 0,
-          length: Smb2Constants.SMB2_HEADER_LENGTH);
-      await readn(_inp, buffer, Smb2Constants.SMB2_HEADER_LENGTH,
-          rl - Smb2Constants.SMB2_HEADER_LENGTH);
+      byteArrayCopy(src: _sbuf, srcOffset: 4, dst: buffer, dstOffset: 0, length: Smb2Constants.SMB2_HEADER_LENGTH);
+      await readn(_inp, buffer, Smb2Constants.SMB2_HEADER_LENGTH, rl - Smb2Constants.SMB2_HEADER_LENGTH);
 
       cur.setReadSize(rl);
       int len = cur.decode(buffer, 0);
@@ -768,8 +730,7 @@ class SmbTransport {
         await readn(_inp, buffer, 0, Smb2Constants.SMB2_HEADER_LENGTH);
         nextCommand = Encdec.decUint32LE(buffer, 20);
 
-        if ((nextCommand != 0 && nextCommand > maximumBufferSize) ||
-            (nextCommand == 0 && size > maximumBufferSize)) {
+        if ((nextCommand != 0 && nextCommand > maximumBufferSize) || (nextCommand == 0 && size > maximumBufferSize)) {
           throw SmbIOException(
               "Message size ${nextCommand != 0 ? nextCommand : size} exceeds maxiumum buffer size $maximumBufferSize");
         }
@@ -777,8 +738,7 @@ class SmbTransport {
         rl = nextCommand != 0 ? nextCommand : size;
 
         cur.setReadSize(rl);
-        await readn(_inp, buffer, Smb2Constants.SMB2_HEADER_LENGTH,
-            rl - Smb2Constants.SMB2_HEADER_LENGTH);
+        await readn(_inp, buffer, Smb2Constants.SMB2_HEADER_LENGTH, rl - Smb2Constants.SMB2_HEADER_LENGTH);
 
         len = cur.decode(buffer, 0, compound: true);
         if (len > rl) {
@@ -804,8 +764,7 @@ class SmbTransport {
         length: 4 + SmbConstants.SMB1_HEADER_LENGTH,
       );
       int size = (Encdec.decUint16BE(buffer, 2) & 0xFFFF);
-      if (size < (SmbConstants.SMB1_HEADER_LENGTH + 1) ||
-          (4 + size) > min(0xFFFF, config.maximumBufferSize)) {
+      if (size < (SmbConstants.SMB1_HEADER_LENGTH + 1) || (4 + size) > min(0xFFFF, config.maximumBufferSize)) {
         throw SmbIOException("Invalid payload size: $size");
       }
       int errorCode = Encdec.decUint32LE(buffer, 9) & 0xFFFFFFFF;
@@ -832,8 +791,7 @@ class SmbTransport {
           /// 直接按字节流偏移读出载荷。
         }
       } else {
-        await readn(_inp, buffer, 4 + SmbConstants.SMB1_HEADER_LENGTH,
-            size - SmbConstants.SMB1_HEADER_LENGTH);
+        await readn(_inp, buffer, 4 + SmbConstants.SMB1_HEADER_LENGTH, size - SmbConstants.SMB1_HEADER_LENGTH);
         resp.decode(buffer, 4);
       }
     } finally {
@@ -868,8 +826,7 @@ class SmbTransport {
   bool isSigningEnforced() => _signingEnforced;
 
   /// 从底层输入流持续读取指定字节数写入目标缓冲区。
-  static Future<int> readn(
-      SocketReader inp, Uint8List b, int off, int len) async {
+  static Future<int> readn(SocketReader inp, Uint8List b, int off, int len) async {
     int i = 0, n = -5;
 
     if (off + len > b.length) {

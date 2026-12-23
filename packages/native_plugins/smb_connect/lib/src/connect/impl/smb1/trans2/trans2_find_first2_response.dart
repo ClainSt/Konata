@@ -16,9 +16,7 @@ class Trans2FindFirst2Response extends SmbComTransactionResponse {
   int _resumeKey = 0;
 
   Trans2FindFirst2Response(super.config)
-      : super(
-            command: SmbComConstants.SMB_COM_TRANSACTION2,
-            subCommand: SmbComTransaction.TRANS2_FIND_FIRST2);
+      : super(command: SmbComConstants.SMB_COM_TRANSACTION2, subCommand: SmbComTransaction.TRANS2_FIND_FIRST2);
 
   int getSid() {
     return _sid;
@@ -88,8 +86,7 @@ class Trans2FindFirst2Response extends SmbComTransactionResponse {
 
     _lastNameBufferIndex = bufferIndex + _lastNameOffset;
 
-    List<FileBothDirectoryInfo> results =
-        []; //FileBothDirectoryInfo[getNumEntries()];
+    List<FileBothDirectoryInfo> results = []; //FileBothDirectoryInfo[getNumEntries()];
     for (int i = 0; i < numEntries; i++) {
       e = FileBothDirectoryInfo(config, isUseUnicode());
       results.add(e);
@@ -100,8 +97,7 @@ class Trans2FindFirst2Response extends SmbComTransactionResponse {
       /// 且 NT 4 末项 `nextEntryOffset` 为 0，须以 `dataCount` 界定实际结束位置以防计算越界；
       /// Win98 服务端尾部可能额外附带 4 字节零值及共享名，已按实测兼容处理。
       if (_lastNameBufferIndex >= bufferIndex &&
-          (e.getNextEntryOffset() == 0 ||
-              _lastNameBufferIndex < (bufferIndex + e.getNextEntryOffset()))) {
+          (e.getNextEntryOffset() == 0 || _lastNameBufferIndex < (bufferIndex + e.getNextEntryOffset()))) {
         _lastName = e.getFilename();
         _resumeKey = e.getFileIndex();
       }

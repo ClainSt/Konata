@@ -11,8 +11,7 @@ import '../and_x_server_message_block.dart';
 import '../server_message_block.dart';
 import 'smb_com_nt_create_and_x_response.dart';
 
-class SmbComNTCreateAndX extends AndXServerMessageBlock
-    implements Request<SmbComNTCreateAndXResponse> {
+class SmbComNTCreateAndX extends AndXServerMessageBlock implements Request<SmbComNTCreateAndXResponse> {
   // 沿用 `SmbFile` 构造函数声明的共享访问标志。
 
   // 文件创建/打开处置策略参数（CreateDisposition）。
@@ -51,23 +50,11 @@ class SmbComNTCreateAndX extends AndXServerMessageBlock
 
   int flags0 = 0, desiredAccess = 0;
 
-  SmbComNTCreateAndX(
-      super.config,
-      String name,
-      int flags,
-      int access,
-      int shareAccess,
-      int extFileAttributes,
-      int createOptions,
-      ServerMessageBlock? andx)
-      : super(
-            command: SmbComConstants.SMB_COM_NT_CREATE_ANDX,
-            name: name,
-            andx: andx) {
+  SmbComNTCreateAndX(super.config, String name, int flags, int access, int shareAccess, int extFileAttributes,
+      int createOptions, ServerMessageBlock? andx)
+      : super(command: SmbComConstants.SMB_COM_NT_CREATE_ANDX, name: name, andx: andx) {
     desiredAccess = access;
-    desiredAccess |= SmbConstants.FILE_READ_DATA |
-        SmbConstants.FILE_READ_EA |
-        SmbConstants.FILE_READ_ATTRIBUTES;
+    desiredAccess |= SmbConstants.FILE_READ_DATA | SmbConstants.FILE_READ_EA | SmbConstants.FILE_READ_ATTRIBUTES;
 
     // 扩展文件属性位掩码。
     extFileAttributes = extFileAttributes;
@@ -159,8 +146,7 @@ class SmbComNTCreateAndX extends AndXServerMessageBlock
   int writeBytesWireFormat(Uint8List dst, int dstIndex) {
     int n;
     n = writeString(path!, dst, dstIndex);
-    SMBUtil.writeInt2(
-        (isUseUnicode() ? path!.length * 2 : n), dst, namelenIndex);
+    SMBUtil.writeInt2((isUseUnicode() ? path!.length * 2 : n), dst, namelenIndex);
     return n;
   }
 

@@ -10,18 +10,16 @@ import 'package:smb_connect/src/utils/base.dart';
 import 'package:smb_connect/src/utils/extensions.dart';
 import 'package:smb_connect/src/utils/strings.dart';
 
-class Smb2TreeConnectRequest
-    extends ServerMessageBlock2Request<Smb2TreeConnectResponse> {
+class Smb2TreeConnectRequest extends ServerMessageBlock2Request<Smb2TreeConnectResponse> {
   int treeFlags = 0;
   String path;
 
-  Smb2TreeConnectRequest(super.config, this.path)
-      : super(command: Smb2Constants.SMB2_TREE_CONNECT);
+  Smb2TreeConnectRequest(super.config, this.path) : super(command: Smb2Constants.SMB2_TREE_CONNECT);
 
   @override
   @protected
-  Smb2TreeConnectResponse createResponse(Configuration config,
-      ServerMessageBlock2Request<Smb2TreeConnectResponse> req) {
+  Smb2TreeConnectResponse createResponse(
+      Configuration config, ServerMessageBlock2Request<Smb2TreeConnectResponse> req) {
     return Smb2TreeConnectResponse(config);
   }
 
@@ -33,8 +31,7 @@ class Smb2TreeConnectRequest
 
   @override
   int size() {
-    return ServerMessageBlock2.size8(
-        Smb2Constants.SMB2_HEADER_LENGTH + 8 + path.length * 2);
+    return ServerMessageBlock2.size8(Smb2Constants.SMB2_HEADER_LENGTH + 8 + path.length * 2);
   }
 
   @override
@@ -51,12 +48,7 @@ class Smb2TreeConnectRequest
     dstIndex += 4;
     SMBUtil.writeInt2(dstIndex - getHeaderStart(), dst, offsetOffset);
 
-    byteArrayCopy(
-        src: data,
-        srcOffset: 0,
-        dst: dst,
-        dstOffset: dstIndex,
-        length: data.length);
+    byteArrayCopy(src: data, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: data.length);
     dstIndex += data.length;
     return dstIndex - start;
   }

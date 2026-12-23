@@ -37,8 +37,7 @@ extension StringExtension on String {
   }
 }
 
-bool isAttr(int attributes, int attrFlag) =>
-    (attributes & attrFlag) == attrFlag;
+bool isAttr(int attributes, int attrFlag) => (attributes & attrFlag) == attrFlag;
 
 extension IntExtension on int {
   bool isFlag(int attrFlag) => isAttr(this, attrFlag);
@@ -122,8 +121,7 @@ extension RandomExtension on Random {
   }
 }
 
-T? enumValueOf<T extends Enum>(String s, List<T> values) =>
-    values.findFirst((element) => element.name == s);
+T? enumValueOf<T extends Enum>(String s, List<T> values) => values.findFirst((element) => element.name == s);
 
 void buffFill(Uint8List buff, int count, {int value = 0}) {
   for (var i = 0; i < count; i++) {
@@ -145,11 +143,7 @@ void buffFillTo(Uint8List buff, int count, {int value = 0}) {
 // }
 
 void byteArrayCopy(
-    {required Uint8List src,
-    required int srcOffset,
-    required Uint8List dst,
-    required int dstOffset,
-    int? length}) {
+    {required Uint8List src, required int srcOffset, required Uint8List dst, required int dstOffset, int? length}) {
   int len = length ?? src.length;
   for (int i = 0; i < len; i++) {
     dst[dstOffset + i] = src[srcOffset + i];
@@ -157,19 +151,14 @@ void byteArrayCopy(
 }
 
 void intArrayCopy(
-    {required List<int> src,
-    required int srcOffset,
-    required Uint8List dst,
-    required int dstOffset,
-    int? length}) {
+    {required List<int> src, required int srcOffset, required Uint8List dst, required int dstOffset, int? length}) {
   int len = length ?? src.length;
   for (int i = 0; i < len; i++) {
     dst[dstOffset + i] = src[srcOffset + i];
   }
 }
 
-void arrayCopy(
-    Uint8List src, int srcOffset, Uint8List dst, int dstOffset, int length) {
+void arrayCopy(Uint8List src, int srcOffset, Uint8List dst, int dstOffset, int length) {
   for (int i = 0; i < length; i++) {
     dst[dstOffset + i] = src[srcOffset + i];
   }

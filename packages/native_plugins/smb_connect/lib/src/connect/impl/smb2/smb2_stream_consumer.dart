@@ -25,8 +25,7 @@ class Smb2StreamConsumer extends SmbStreamConsumer {
     int len = b.length;
 
     do {
-      int w =
-          len > SmbStreamConsumer.blockSize ? SmbStreamConsumer.blockSize : len;
+      int w = len > SmbStreamConsumer.blockSize ? SmbStreamConsumer.blockSize : len;
       Smb2WriteRequest wr = Smb2WriteRequest(
         tree.config,
         fileId,
@@ -38,8 +37,7 @@ class Smb2StreamConsumer extends SmbStreamConsumer {
       );
 
       tree.prepare(wr);
-      Smb2WriteResponse resp =
-          await tree.transport.sendrecv(wr, params: {RequestParam.NO_RETRY});
+      Smb2WriteResponse resp = await tree.transport.sendrecv(wr, params: {RequestParam.NO_RETRY});
       if (resp.status != NtStatus.NT_STATUS_OK) {
         throw SmbException.getMessageByCode(resp.status);
       }

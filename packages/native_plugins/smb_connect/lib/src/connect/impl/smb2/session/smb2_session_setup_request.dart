@@ -9,8 +9,7 @@ import 'package:smb_connect/src/connect/smb_util.dart';
 import 'package:smb_connect/src/utils/base.dart';
 import 'package:smb_connect/src/utils/extensions.dart';
 
-class Smb2SessionSetupRequest
-    extends ServerMessageBlock2Request<Smb2SessionSetupResponse> {
+class Smb2SessionSetupRequest extends ServerMessageBlock2Request<Smb2SessionSetupResponse> {
   Uint8List? token;
   int capabilities;
   bool sessionBinding = false;
@@ -29,8 +28,8 @@ class Smb2SessionSetupRequest
 
   @override
   @protected
-  Smb2SessionSetupResponse createResponse(Configuration config,
-      ServerMessageBlock2Request<Smb2SessionSetupResponse> req) {
+  Smb2SessionSetupResponse createResponse(
+      Configuration config, ServerMessageBlock2Request<Smb2SessionSetupResponse> req) {
     return Smb2SessionSetupResponse(config);
   }
 
@@ -42,8 +41,7 @@ class Smb2SessionSetupRequest
 
   @override
   int size() {
-    return ServerMessageBlock2.size8(
-        Smb2Constants.SMB2_HEADER_LENGTH + 24 + (token?.length ?? 0));
+    return ServerMessageBlock2.size8(Smb2Constants.SMB2_HEADER_LENGTH + 24 + (token?.length ?? 0));
   }
 
   @override
@@ -73,12 +71,7 @@ class Smb2SessionSetupRequest
     dstIndex += pad8(dstIndex);
 
     if (token != null) {
-      byteArrayCopy(
-          src: token!,
-          srcOffset: 0,
-          dst: dst,
-          dstOffset: dstIndex,
-          length: token!.length);
+      byteArrayCopy(src: token!, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: token!.length);
       dstIndex += token!.length;
     }
 

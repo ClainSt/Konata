@@ -11,11 +11,8 @@ class SmbComRename extends ServerMessageBlock {
   String oldFileName;
   String newFileName;
 
-  SmbComRename(super.config, this.oldFileName, this.newFileName)
-      : super(command: SmbComConstants.SMB_COM_RENAME) {
-    searchAttributes = SmbConstants.ATTR_HIDDEN |
-        SmbConstants.ATTR_SYSTEM |
-        SmbConstants.ATTR_DIRECTORY;
+  SmbComRename(super.config, this.oldFileName, this.newFileName) : super(command: SmbComConstants.SMB_COM_RENAME) {
+    searchAttributes = SmbConstants.ATTR_HIDDEN | SmbConstants.ATTR_SYSTEM | SmbConstants.ATTR_DIRECTORY;
   }
 
   @override

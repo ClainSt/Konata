@@ -2,7 +2,8 @@ part of 'video_playback_controller.dart';
 
 /// 每次处理独立保存授权目标和字库，防止快速切换模式时旧请求覆盖新轨道。
 final class _CloudSubtitleRequest {
-  _CloudSubtitleRequest(this.media, this.endpoint);
+  _CloudSubtitleRequest(this.media, this.endpoint, this.automatic);
+  final bool automatic;
 
   final _WatchMedia media;
   final Uri endpoint;
@@ -226,6 +227,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
   ) async {
     if (_disposed || _closing || textSubtitlePaths.isEmpty) return;
     final engine = _ensureSubtitleMemoryEngine();
+    final media = _watchMedia;
     final tracks = _subsetTracks();
     final res = await engine.mountDiscoveredExternalSubtitles(
       textSubtitlePaths: textSubtitlePaths,
@@ -235,13 +237,25 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
       cachedSubsetMode: tracks?.modeFor,
       applyCachedFonts: (dir) => _session?.applySubFontsDir(dir, isCloudSubsetOverride: true),
     );
-    if (_disposed || _closing || !res.applied || res.staleAborted) return;
+    if (media == null || !_matchesWatchMedia(media) || !res.applied || res.staleAborted) return;
     _setState(
       _state.copyWith(
         activeSubtitleSubsetState: res.primarySubsetState,
         clearActiveSubtitleSubsetState: res.primarySubsetState == null,
       ),
     );
+    final id = res.primaryTrackId;
+    if (id == null || !env.preferencesStore.read().autoCloudSubset) return;
+    // 原轨挂载完毕后再处理，避免阻塞首帧或覆盖用户手动切回的原轨。
+    await Future<void>.delayed(Duration.zero);
+    if (!_matchesWatchMedia(media) || _state.isApplyingCloudSubset || _pendingLocalOpenCc != null) return;
+    final prefs = env.preferencesStore.read();
+    if (!prefs.autoCloudSubset || !prefs.enableCloudSubset) return;
+    final source = _state.subtitles.where((s) => s.selected && s.mpvTrackId == id).firstOrNull;
+    if (source == null || !source.isExternal || source.isCloudSubset) return;
+    final path = engine.lookupSourcePathForTrackId(id) ?? source.externalPath;
+    if (path == null || !path.toLowerCase().endsWith('.ass') || tracks?.contains(path) == true) return;
+    await _applyCloudSubtitle(source, path, _state.subtitleOpenCcMode, automatic: true);
   }
 
   /// 切换主字幕轨道或关闭主字幕显示。
@@ -469,7 +483,12 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
     await _applyCloudSubtitle(currentPrimary, rawSourcePath, _state.subtitleOpenCcMode);
   }
 
-  Future<void> _applyCloudSubtitle(SubtitleChoice source, String path, SubtitleOpenCcMode mode) async {
+  Future<void> _applyCloudSubtitle(
+    SubtitleChoice source,
+    String path,
+    SubtitleOpenCcMode mode, {
+    bool automatic = false,
+  }) async {
     final media = _watchMedia;
     if (media == null || !_matchesWatchMedia(media)) return;
     final endpoint = Uri.tryParse(env.preferencesStore.read().fontInAssEndpoint.trim());
@@ -478,7 +497,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
       showTransientNotice('子集化服务地址已变更，请切回原字幕轨重新操作', isError: true);
       return;
     }
-    final request = _pendingCloudSubtitle = _CloudSubtitleRequest(media, endpoint);
+    final request = _pendingCloudSubtitle = _CloudSubtitleRequest(media, endpoint, automatic);
     _setState(_state.copyWith(isApplyingCloudSubset: true));
     try {
       final authorized = await _resolveAuthorizedCloudSubsetEndpoint();
@@ -523,7 +542,7 @@ extension VideoPlaybackControllerSubtitles on VideoPlaybackController {
           clearActiveSubtitleSubsetState: res.primarySubsetState == null,
         ),
       );
-      if (!source.isCloudSubset) {
+      if (!automatic && !source.isCloudSubset) {
         showTransientNotice('云端字体子集化轨道已挂载并激活');
       }
     } finally {

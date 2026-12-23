@@ -12,17 +12,14 @@ import 'package:smb_connect/src/utils/strings.dart';
 
 import 'smb2_create_response.dart';
 
-class Smb2CreateRequest extends ServerMessageBlock2Request<Smb2CreateResponse>
-    implements RequestWithPath {
+class Smb2CreateRequest extends ServerMessageBlock2Request<Smb2CreateResponse> implements RequestWithPath {
   int _securityFlags = 0;
   int _requestedOplockLevel = Smb2Constants.SMB2_OPLOCK_LEVEL_NONE;
-  int _impersonationLevel =
-      Smb2Constants.SMB2_IMPERSONATION_LEVEL_IMPERSONATION;
+  int _impersonationLevel = Smb2Constants.SMB2_IMPERSONATION_LEVEL_IMPERSONATION;
   int _smbCreateFlags = 0;
   int _desiredAccess = 0x00120089; // 0x80000000 | 0x1;
   int _fileAttributes = 0;
-  int _shareAccess =
-      Smb2Constants.FILE_SHARE_READ | Smb2Constants.FILE_SHARE_WRITE;
+  int _shareAccess = Smb2Constants.FILE_SHARE_READ | Smb2Constants.FILE_SHARE_WRITE;
   int _createDisposition = Smb2Constants.FILE_OPEN;
   int _createOptions = 0;
 
@@ -35,15 +32,13 @@ class Smb2CreateRequest extends ServerMessageBlock2Request<Smb2CreateResponse>
 
   bool _resolveDfs = false;
 
-  Smb2CreateRequest(super.config, String name)
-      : super(command: Smb2Constants.SMB2_CREATE) {
+  Smb2CreateRequest(super.config, String name) : super(command: Smb2Constants.SMB2_CREATE) {
     setPath(name);
   }
 
   @override
   @protected
-  Smb2CreateResponse createResponse(Configuration config,
-      ServerMessageBlock2Request<Smb2CreateResponse> req) {
+  Smb2CreateResponse createResponse(Configuration config, ServerMessageBlock2Request<Smb2CreateResponse> req) {
     return Smb2CreateResponse(config, _name);
   }
 
@@ -186,12 +181,7 @@ class Smb2CreateRequest extends ServerMessageBlock2Request<Smb2CreateResponse>
 
     SMBUtil.writeInt2(dstIndex - getHeaderStart(), dst, nameOffsetOffset);
 
-    byteArrayCopy(
-        src: nameBytes,
-        srcOffset: 0,
-        dst: dst,
-        dstOffset: dstIndex,
-        length: nameBytes.length);
+    byteArrayCopy(src: nameBytes, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: nameBytes.length);
     if (nameBytes.isEmpty) {
       // 响应缓冲载荷至少需包含一个 32 位整型数据长度。
       dstIndex++;
@@ -205,10 +195,6 @@ class Smb2CreateRequest extends ServerMessageBlock2Request<Smb2CreateResponse>
     SMBUtil.writeInt4(0, dst, createContextOffsetOffset);
 
     //     }
-
-
-
-
 
     //   }
     // }

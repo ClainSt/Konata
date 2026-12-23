@@ -175,12 +175,7 @@ class RpcSidT extends NdrObject {
     int di = 0;
     dst[di++] = sid.revision;
     dst[di++] = sid.subAuthorityCount;
-    byteArrayCopy(
-        src: sid.identifierAuthority!,
-        srcOffset: 0,
-        dst: dst,
-        dstOffset: di,
-        length: 6);
+    byteArrayCopy(src: sid.identifierAuthority!, srcOffset: 0, dst: dst, dstOffset: di, length: 6);
     di += 6;
     for (int ii = 0; ii < sid.subAuthorityCount; ii++) {
       Encdec.encUint32LE(sid.subAuthority![ii], dst, di);

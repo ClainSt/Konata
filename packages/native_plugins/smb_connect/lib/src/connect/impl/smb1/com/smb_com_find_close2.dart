@@ -8,8 +8,7 @@ import 'package:smb_connect/src/utils/base.dart';
 class SmbComFindClose2 extends ServerMessageBlock {
   final int _sid;
 
-  SmbComFindClose2(super.config, this._sid)
-      : super(command: SmbComConstants.SMB_COM_FIND_CLOSE2);
+  SmbComFindClose2(super.config, this._sid) : super(command: SmbComConstants.SMB_COM_FIND_CLOSE2);
 
   @override
   @protected

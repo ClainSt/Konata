@@ -26,8 +26,7 @@ class FlutterSecureStorageWindows extends FlutterSecureStoragePlatform {
   }
 
   Future<Directory> get _root async {
-    final root = directory ??
-        Directory('${(await getApplicationSupportDirectory()).path}/secrets');
+    final root = directory ?? Directory('${(await getApplicationSupportDirectory()).path}/secrets');
     await root.create(recursive: true);
     return root;
   }
@@ -54,14 +53,11 @@ class FlutterSecureStorageWindows extends FlutterSecureStoragePlatform {
       if (!result.value) {
         throw StateError('Windows could not protect or unlock this credential');
       }
-      return Uint8List.fromList(
-          output.ref.pbData.asTypedList(output.ref.cbData));
+      return Uint8List.fromList(output.ref.pbData.asTypedList(output.ref.cbData));
     } finally {
       buffer.asTypedList(bytes.length).fillRange(0, bytes.length, 0);
       if (output.ref.pbData != nullptr) {
-        output.ref.pbData
-            .asTypedList(output.ref.cbData)
-            .fillRange(0, output.ref.cbData, 0);
+        output.ref.pbData.asTypedList(output.ref.cbData).fillRange(0, output.ref.cbData, 0);
         LocalFree(HLOCAL(output.ref.pbData.cast()));
       }
       calloc.free(buffer);
@@ -73,12 +69,10 @@ class FlutterSecureStorageWindows extends FlutterSecureStoragePlatform {
   Future<void> _save(String key, String? value) async {
     final root = await _root;
     final file = File('${root.path}/${_name(key)}');
-    final encoded = _crypt(Uint8List.fromList(utf8.encode(jsonEncode(value))),
-        protect: true);
+    final encoded = _crypt(Uint8List.fromList(utf8.encode(jsonEncode(value))), protect: true);
     final staging = await root.createTemp('.write-');
     try {
-      final pending = await File('${staging.path}/value')
-          .writeAsBytes(encoded, flush: true);
+      final pending = await File('${staging.path}/value').writeAsBytes(encoded, flush: true);
       await pending.rename(file.path);
     } finally {
       await staging.delete(recursive: true);
@@ -86,10 +80,7 @@ class FlutterSecureStorageWindows extends FlutterSecureStoragePlatform {
   }
 
   @override
-  Future<void> write(
-          {required String key,
-          required String value,
-          required Map<String, String> options}) =>
+  Future<void> write({required String key, required String value, required Map<String, String> options}) =>
       _save(key, value);
 
   // 只有系统明确报告路径不存在才允许迁移；权限错误和目录占位必须安全失败。
@@ -144,8 +135,7 @@ class FlutterSecureStorageWindows extends FlutterSecureStoragePlatform {
   }
 
   @override
-  Future<String?> read(
-      {required String key, required Map<String, String> options}) async {
+  Future<String?> read({required String key, required Map<String, String> options}) async {
     final root = await _root;
     final stored = await _readPortable(File('${root.path}/${_name(key)}'));
     if (stored.exists) return stored.value;
@@ -164,15 +154,13 @@ class FlutterSecureStorageWindows extends FlutterSecureStoragePlatform {
     final target = '$_targetPrefix$key'.toNativeUtf16();
     final credential = calloc<Pointer<CREDENTIAL>>();
     try {
-      final result =
-          CredRead(PCWSTR(target.cast()), CRED_TYPE_GENERIC, credential);
+      final result = CredRead(PCWSTR(target.cast()), CRED_TYPE_GENERIC, credential);
       if (!result.value) {
         if (result.error == ERROR_NOT_FOUND) return null;
         throw StateError('Could not read legacy Windows credential');
       }
       final entry = credential.value.ref;
-      return utf8
-          .decode(entry.CredentialBlob.asTypedList(entry.CredentialBlobSize));
+      return utf8.decode(entry.CredentialBlob.asTypedList(entry.CredentialBlobSize));
     } finally {
       if (credential.value != nullptr) CredFree(credential.value.cast());
       calloc.free(credential);
@@ -181,18 +169,14 @@ class FlutterSecureStorageWindows extends FlutterSecureStoragePlatform {
   }
 
   @override
-  Future<bool> containsKey(
-          {required String key, required Map<String, String> options}) async =>
+  Future<bool> containsKey({required String key, required Map<String, String> options}) async =>
       await read(key: key, options: options) != null;
 
   @override
-  Future<void> delete(
-          {required String key, required Map<String, String> options}) =>
-      _save(key, null);
+  Future<void> delete({required String key, required Map<String, String> options}) => _save(key, null);
 
   @override
-  Future<Map<String, String>> readAll(
-      {required Map<String, String> options}) async {
+  Future<Map<String, String>> readAll({required Map<String, String> options}) async {
     final result = <String, String>{};
     await for (final file in (await _root).list(followLinks: false)) {
       if (file is! File || !file.path.endsWith('.bin')) continue;

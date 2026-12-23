@@ -12,8 +12,7 @@ import 'package:smb_connect/src/utils/extensions.dart';
 /// 将底层安全支持提供程序上下文（如 NTLMSSP）包装为标准 SPNEGO 协商封装器。
 ///
 class SpnegoContext implements SSPContext {
-  static ASN1ObjectIdentifier SPNEGO_MECH_OID =
-      ASN1ObjectIdentifier.fromIdentifierString("1.3.6.1.5.5.2");
+  static ASN1ObjectIdentifier SPNEGO_MECH_OID = ASN1ObjectIdentifier.fromIdentifierString("1.3.6.1.5.5.2");
 
   SSPContext _mechContext;
 
@@ -28,14 +27,12 @@ class SpnegoContext implements SSPContext {
   bool _requireMic;
 
   /// 包装已有底层 `SSPContext` 实例化对应的 SPNEGO 协商上下文对象。
-  SpnegoContext.supp(SSPContext source)
-      : this(source, source.getSupportedMechs());
+  SpnegoContext.supp(SSPContext source) : this(source, source.getSupportedMechs());
 
   /// 包装已有底层 `SSPContext` 实例化对应的 SPNEGO 协商上下文对象。
   /// 针对指定单边机制 OID 构造对应的 SPNEGO 上下文封装器。
   SpnegoContext(this._mechContext, this.mechs)
-      : _disableMic = !Configuration.isEnforceSpnegoIntegrity &&
-            Configuration.isDisableSpnegoIntegrity,
+      : _disableMic = !Configuration.isEnforceSpnegoIntegrity && Configuration.isDisableSpnegoIntegrity,
         _requireMic = Configuration.isEnforceSpnegoIntegrity;
 
   @override
@@ -104,10 +101,8 @@ class SpnegoContext implements SSPContext {
       NegTokenTarg targ = spToken;
 
       if (_firstResponse) {
-        if (targ.mechanism == null ||
-            !_mechContext.isSupported(targ.mechanism!)) {
-          throw SmbException(
-              "Server chose an unsupported mechanism ${targ.mechanism}");
+        if (targ.mechanism == null || !_mechContext.isSupported(targ.mechanism!)) {
+          throw SmbException("Server chose an unsupported mechanism ${targ.mechanism}");
         }
         selectedMech = targ.mechanism!;
         if (targ.result == NegTokenTarg.REQUEST_MIC) {
@@ -133,8 +128,7 @@ class SpnegoContext implements SSPContext {
           targ.mechanismListMIC != null) {
         // 空回包且返回已完成标记，指示服务端强制要求附带校验 `mechListMIC`。
         _verifyMechListMIC(targ.mechanismListMIC);
-        return NegTokenTarg(NegTokenTarg.UNSPECIFIED_RESULT, null, null,
-            _calculateMechListMIC());
+        return NegTokenTarg(NegTokenTarg.UNSPECIFIED_RESULT, null, null, _calculateMechListMIC());
       } else if (targ.result != NegTokenTarg.ACCEPT_COMPLETED) {
         throw SmbException("SPNEGO negotiation did not complete");
       }
@@ -148,21 +142,18 @@ class SpnegoContext implements SSPContext {
     }
 
     Uint8List? mechMIC;
-    Uint8List? responseToken =
-        _mechContext.initSecContext(inputToken, 0, inputToken.length);
+    Uint8List? responseToken = _mechContext.initSecContext(inputToken, 0, inputToken.length);
 
     if (spToken is NegTokenTarg) {
       NegTokenTarg targ = spToken;
-      if (targ.result == NegTokenTarg.ACCEPT_COMPLETED &&
-          _mechContext.isEstablished()) {
+      if (targ.result == NegTokenTarg.ACCEPT_COMPLETED && _mechContext.isEstablished()) {
         // 已成功接收服务端发来的末轮完成状态与可选 MIC 签名。
         _verifyMechListMIC(targ.mechanismListMIC);
         if (!_disableMic || _requireMic) {
           mechMIC = _calculateMechListMIC();
         }
         _completed = true;
-      } else if (_mechContext.isMICAvailable() &&
-          (!_disableMic || _requireMic)) {
+      } else if (_mechContext.isMICAvailable() && (!_disableMic || _requireMic)) {
         mechMIC = _calculateMechListMIC();
       } else if (targ.result == NegTokenTarg.REJECTED) {
         throw SmbException("SPNEGO mechanism was rejected");
@@ -173,8 +164,7 @@ class SpnegoContext implements SSPContext {
       return null;
     }
 
-    return NegTokenTarg(
-        NegTokenTarg.UNSPECIFIED_RESULT, null, responseToken, mechMIC);
+    return NegTokenTarg(NegTokenTarg.UNSPECIFIED_RESULT, null, responseToken, mechMIC);
   }
 
   Uint8List? _calculateMechListMIC() {
@@ -197,8 +187,7 @@ class SpnegoContext implements SSPContext {
     if ((mechanismListMIC == null || !_mechContext.supportsIntegrity()) &&
         _requireMic &&
         !_mechContext.isPreferredMech(selectedMech)) {
-      throw SmbConnectException(
-          "SPNEGO integrity is required but not available");
+      throw SmbConnectException("SPNEGO integrity is required but not available");
     }
 
     if (!_mechContext.isMICAvailable() || mechanismListMIC == null) {
@@ -277,8 +266,7 @@ class SpnegoContext implements SSPContext {
   }
 
   @override
-  bool isPreferredMech(ASN1ObjectIdentifier? mech) =>
-      _mechContext.isPreferredMech(mech);
+  bool isPreferredMech(ASN1ObjectIdentifier? mech) => _mechContext.isPreferredMech(mech);
 
   @override
   Uint8List calculateMIC(Uint8List data) {

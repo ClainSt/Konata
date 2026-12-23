@@ -6,24 +6,14 @@ import 'package:smb_connect/src/utils/strings.dart';
 import '../../../fscc/smb_basic_file_info.dart';
 import '../and_x_server_message_block.dart';
 
-class SmbComNTCreateAndXResponse extends AndXServerMessageBlock
-    implements SmbBasicFileInfo {
+class SmbComNTCreateAndXResponse extends AndXServerMessageBlock implements SmbBasicFileInfo {
   static const int EXCLUSIVE_OPLOCK_GRANTED = 1;
   static const int BATCH_OPLOCK_GRANTED = 2;
   static const int LEVEL_II_OPLOCK_GRANTED = 3;
 
   int oplockLevel = 0;
-  int fid = 0,
-      createAction = 0,
-      extFileAttributes = 0,
-      fileType = 0,
-      deviceState = 0;
-  int creationTime = 0,
-      lastAccessTime = 0,
-      lastWriteTime = 0,
-      changeTime = 0,
-      allocationSize = 0,
-      endOfFile = 0;
+  int fid = 0, createAction = 0, extFileAttributes = 0, fileType = 0, deviceState = 0;
+  int creationTime = 0, lastAccessTime = 0, lastWriteTime = 0, changeTime = 0, allocationSize = 0, endOfFile = 0;
   bool directory = false;
   bool _isExtended = false;
 

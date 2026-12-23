@@ -16,43 +16,18 @@ class SmbFile {
   final int size;
   final bool isExists;
 
-  SmbFile(
-      this.path,
-      this.uncPath,
-      this.share,
-      this.createTime,
-      this.lastModified,
-      this.lastAccess,
-      this.attributes,
-      this.size,
-      this.isExists) {
+  SmbFile(this.path, this.uncPath, this.share, this.createTime, this.lastModified, this.lastAccess, this.attributes,
+      this.size, this.isExists) {
     name = path.filename(pathSeparator: PATH_DIV);
   }
 
   SmbFile.info(String path, String uncPath, String share, SmbBasicFileInfo info)
-      : this(
-            path,
-            uncPath,
-            share,
-            info.getCreateTime(),
-            info.getLastWriteTime(),
-            info.getLastAccessTime(),
-            info.getAttributes() & SmbFile.ATTR_GET_MASK,
-            info.getSize(),
-            true);
+      : this(path, uncPath, share, info.getCreateTime(), info.getLastWriteTime(), info.getLastAccessTime(),
+            info.getAttributes() & SmbFile.ATTR_GET_MASK, info.getSize(), true);
 
-  SmbFile.standard(
-      String path, String uncPath, String share, SmbBasicFileInfo info)
-      : this(
-            path,
-            uncPath,
-            share,
-            info.getCreateTime(),
-            info.getLastWriteTime(),
-            info.getLastAccessTime(),
-            info.getAttributes() & SmbFile.ATTR_GET_MASK,
-            info.getSize(),
-            true);
+  SmbFile.standard(String path, String uncPath, String share, SmbBasicFileInfo info)
+      : this(path, uncPath, share, info.getCreateTime(), info.getLastWriteTime(), info.getLastAccessTime(),
+            info.getAttributes() & SmbFile.ATTR_GET_MASK, info.getSize(), true);
 
   SmbFile.notExists(
     String path,

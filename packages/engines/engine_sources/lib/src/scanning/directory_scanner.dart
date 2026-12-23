@@ -11,96 +11,8 @@ import 'scan_throttle_policy.dart';
 import 'source_folder_rules.dart';
 import 'subtitle_matcher.dart';
 
-/// 目录扫描产出的单个媒体文件条目（与上层刮削引擎解耦的纯值对象）。
-class ScannedFileEntry {
-  /// 创建文件条目记录。
-  const ScannedFileEntry({
-    required this.relativePath,
-    required this.fileName,
-    required this.fileSize,
-    required this.assetKind,
-    this.remoteFileId,
-    this.externalSubtitles = const <String>[],
-    this.subtitleGroupHint,
-  });
-
-  /// 相对于媒体源根目录的标准化斜杠路径。
-  final String relativePath;
-
-  /// 纯文件名。
-  final String fileName;
-
-  /// 文件字节大小。
-  final int fileSize;
-
-  /// 资产类型（视频、音频 CD 或扫图）。
-  final AssetKind assetKind;
-
-  /// 云盘文件的稳定标识；非云盘或旧快照未知时为空。
-  final String? remoteFileId;
-
-  /// 已匹配的外挂字幕相对路径列表。
-  final List<String> externalSubtitles;
-
-  /// 字幕文件名附带的字幕组提示。
-  final String? subtitleGroupHint;
-}
-
-/// 目录扫描结果。
-class DirectoryScanResult {
-  /// 创建扫描结果实例。
-  const DirectoryScanResult({
-    required this.files,
-    required this.nfoByFolder,
-    required this.scannedDirectories,
-    this.localCoverByFolder = const <String, String>{},
-    this.folderVideoCounts = const <String, int>{},
-    this.cancelled = false,
-    this.reusedDirectories = 0,
-    this.rateLimitHits = 0,
-    this.resumedFromCheckpoint = false,
-    this.snapshot,
-  });
-
-  /// 已归类与关联外挂字幕后的媒体文件条目列表。
-  final List<ScannedFileEntry> files;
-
-  /// 目录相对路径到 `.nfo` 文本内容的映射。
-  final Map<String, String> nfoByFolder;
-
-  /// 仅限本地磁盘源扫描时顺手识别的目录封面相对路径。
-  final Map<String, String> localCoverByFolder;
-
-  /// 本次遍历的目录总数（含快照直接复用的目录）。
-  final int scannedDirectories;
-
-  /// 各已遍历目录对应的视频文件计数。
-  final Map<String, int> folderVideoCounts;
-
-  /// 本次遍历是否因用户取消而提前中断。
-  final bool cancelled;
-
-  /// 本次扫描通过目录快照验证标识命中或断点恢复免网络请求的目录数。
-  final int reusedDirectories;
-
-  /// 目录与附属信息读取时进入限流退避的次数。
-  final int rateLimitHits;
-
-  /// 本次扫描是否自未完成断点检查点续扫恢复。
-  final bool resumedFromCheckpoint;
-
-  /// 本次扫描产出的完整目录树快照或中途断点检查点。
-  final DirectoryScanSnapshot? snapshot;
-}
-
-/// 扫描进度回调。
-typedef DirectoryScanProgressCallback = void Function(String currentDirectory, int scannedDirectories, int foundFiles);
-
-/// 单目录枚举完成回调。
-typedef DirectoryFolderVisitedCallback = void Function(String folderPath, int videoCount, bool completed);
-
-/// 周期性与收尾目录快照持久化回调。
-typedef DirectoryScanCheckpointCallback = Future<void> Function(DirectoryScanSnapshot snapshot);
+part 'directory_scanner_models.dart';
+part 'directory_scanner_retries.dart';
 
 /// 统一异步只读目录扫描器（支持分协议自适应并发、云盘防风控起搏与显式编号免读元数据文件）。
 class DirectoryScanner {
@@ -210,6 +122,28 @@ class DirectoryScanner {
     final queue = ListQueue<String>();
     final visitedDirs = <String>{};
     final inFlightDirs = <String>{};
+    // 扫图和专辑常在同一目录成批出现。只保留最近目录的判断，快照重放和汇总也走相同规则。
+    String? classifiedFolder;
+    var acceptsAudio = false;
+    var acceptsImages = false;
+    AssetKind? classifyAssetKind(String folder, String ext) {
+      if (_videoExts.contains(ext)) return AssetKind.video;
+      if (ext == '.cue') return AssetKind.cdAlbum;
+      final audio = _audioExts.contains(ext);
+      final image = _scanImageExts.contains(ext);
+      if (!audio && !image) return null;
+      if (folder != classifiedFolder) {
+        final segments = folder.split('/');
+        final package = SourcePathRules.isAudioOrScanPath(folder);
+        acceptsAudio = package || segments.any(_cdDirRegex.hasMatch);
+        acceptsImages = package || segments.any(_scanDirRegex.hasMatch);
+        classifiedFolder = folder;
+      }
+      if (audio && acceptsAudio) return AssetKind.cdAlbum;
+      if (image && acceptsImages) return AssetKind.scanGallery;
+      return null;
+    }
+
     final rawFiles = <RemoteEntry>[];
     final subtitlesByFolder = <String, List<RemoteEntry>>{};
     final nfoByFolder = <String, String>{};
@@ -253,7 +187,7 @@ class DirectoryScanner {
           subtitlesByFolder.putIfAbsent(dirPath, () => <RemoteEntry>[]).add(entry);
           continue;
         }
-        final kind = _classifyAssetKind(dirPath, ext);
+        final kind = classifyAssetKind(dirPath, ext);
         if (kind != null) {
           rawFiles.add(entry);
           if (kind == AssetKind.video) {
@@ -488,7 +422,7 @@ class DirectoryScanner {
             }
           }
 
-          final kind = _classifyAssetKind(normalizedCurrent, ext);
+          final kind = classifyAssetKind(normalizedCurrent, ext);
           if (kind != null) {
             rawFiles.add(entry);
             if (trackSnapshot) nodeFileEntries.add(entry);
@@ -663,7 +597,7 @@ class DirectoryScanner {
       }
       final folder = _parentPosixDir(entry.relativePath);
       final ext = p.posix.extension(entry.name.toLowerCase());
-      final kind = _classifyAssetKind(folder, ext);
+      final kind = classifyAssetKind(folder, ext);
       if (kind == null) continue;
 
       MatchedSubtitleSet? subtitleMatch;
@@ -712,84 +646,6 @@ class DirectoryScanner {
       resumedFromCheckpoint: resumedFromCheckpoint,
       snapshot: finalSnapshot,
     );
-  }
-
-  static Future<List<RemoteEntry>> _listWithAdaptiveRetry(
-    MediaSourceGateway gateway,
-    String relativePath, {
-    required AdaptiveScanController controller,
-    bool Function()? isCancelled,
-  }) async {
-    var transientAttempts = 0;
-    var rateLimitAttempts = 0;
-    while (true) {
-      if (isCancelled?.call() ?? false) return const <RemoteEntry>[];
-      await controller.acquireSlot(isCancelled: isCancelled);
-      if (isCancelled?.call() ?? false) return const <RemoteEntry>[];
-      final sw = Stopwatch()..start();
-      try {
-        final entries = await gateway.listDirectory(relativePath);
-        sw.stop();
-        controller.recordSuccess(sw.elapsed);
-        return entries;
-      } catch (error) {
-        sw.stop();
-        if (isCancelled?.call() ?? false) {
-          return const <RemoteEntry>[];
-        }
-        if (SourceAccessErrorClassifier.isRateLimitError(error)) {
-          if (rateLimitAttempts >= controller.profile.maxRateLimitRetries) {
-            rethrow;
-          }
-          rateLimitAttempts++;
-          controller.recordRateLimit(retryAfter: SourceAccessErrorClassifier.extractRetryAfter(error));
-          continue;
-        }
-        if (transientAttempts >= controller.profile.maxTransientRetries ||
-            SourceAccessErrorClassifier.isNonTransientError(error)) {
-          rethrow;
-        }
-        controller.recordTransientError();
-        final delayIdx = transientAttempts < _transientRetryDelays.length
-            ? transientAttempts
-            : _transientRetryDelays.length - 1;
-        transientAttempts++;
-        await Future<void>.delayed(_transientRetryDelays[delayIdx]);
-      }
-    }
-  }
-
-  static Future<String?> _readNfoWithAdaptiveRetry(
-    MediaSourceGateway gateway,
-    String relativePath, {
-    required AdaptiveScanController controller,
-    bool Function()? isCancelled,
-  }) async {
-    var rateLimitAttempts = 0;
-    while (true) {
-      if (isCancelled?.call() ?? false) return null;
-      await controller.acquireSlot(isCancelled: isCancelled);
-      if (isCancelled?.call() ?? false) return null;
-      final sw = Stopwatch()..start();
-      try {
-        final text = await gateway.readTextFile(relativePath);
-        sw.stop();
-        controller.recordSuccess(sw.elapsed);
-        return text;
-      } catch (error) {
-        sw.stop();
-        if (isCancelled?.call() ?? false) return null;
-        if (SourceAccessErrorClassifier.isRateLimitError(error)) {
-          if (rateLimitAttempts >= 2 || rateLimitAttempts >= controller.profile.maxRateLimitRetries) {
-            return null;
-          }
-          rateLimitAttempts++;
-          controller.recordRateLimit(retryAfter: SourceAccessErrorClassifier.extractRetryAfter(error));
-          continue;
-        }
-        return null;
-      }
-    }
   }
 
   bool _pathHasExplicitExternalId(String normalizedFolderPath) {
@@ -847,22 +703,6 @@ class DirectoryScanner {
     final lower = name.trim().toLowerCase();
     if (lower.isEmpty || lower.startsWith('.')) return true;
     return _ignoredDirNames.contains(lower);
-  }
-
-  AssetKind? _classifyAssetKind(String folderPath, String ext) {
-    if (_videoExts.contains(ext)) {
-      return AssetKind.video;
-    }
-    final dirSegments = folderPath.split('/');
-    final inAudioOrPackDir = dirSegments.any(_cdDirRegex.hasMatch) || SourcePathRules.isAudioOrScanPath(folderPath);
-    if (ext == '.cue' || (inAudioOrPackDir && _audioExts.contains(ext))) {
-      return AssetKind.cdAlbum;
-    }
-    final inScanDir = dirSegments.any(_scanDirRegex.hasMatch) || SourcePathRules.isAudioOrScanPath(folderPath);
-    if (inScanDir && _scanImageExts.contains(ext)) {
-      return AssetKind.scanGallery;
-    }
-    return null;
   }
 
   static int _localCoverPriority(String lowerFileName, String ext) {

@@ -10,8 +10,7 @@ class MsrpcShareInfo1 implements FileEntry {
 
   MsrpcShareInfo1(this.netName, this.type, this.remark);
 
-  MsrpcShareInfo1.info(SrvsvcShareInfo1 info1)
-      : this(info1.netname!, info1.type, info1.remark);
+  MsrpcShareInfo1.info(SrvsvcShareInfo1 info1) : this(info1.netname!, info1.type, info1.remark);
 
   @override
   String getName() {

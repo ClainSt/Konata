@@ -30,6 +30,9 @@ class VideoPlaybackPreferences {
     this.isMuted = false,
     this.autoPlayNextEpisode = true,
     this.autoSkipChapters = false,
+    this.autoCloudSubset = false,
+    this.showEndingSkip = true,
+    this.showOpeningSkip = true,
     this.backgroundAudioOnMinimize = true,
     this.autoEnterPip = true,
     this.enableCloudSubset = true,
@@ -90,6 +93,15 @@ class VideoPlaybackPreferences {
 
   /// 是否允许自动跳过显式命名的片头或片尾章节。
   final bool autoSkipChapters;
+
+  /// 每集自动处理选中的外挂字幕。
+  final bool autoCloudSubset;
+
+  /// 显示跳过片尾按钮。
+  final bool showEndingSkip;
+
+  /// 显示跳过片头按钮。
+  final bool showOpeningSkip;
 
   /// 切入桌面迷你窗口或退居后台时是否允许保持音轨持续播放。
   final bool backgroundAudioOnMinimize;
@@ -155,6 +167,9 @@ class VideoPlaybackPreferences {
     'isMuted': isMuted,
     'autoPlayNextEpisode': autoPlayNextEpisode,
     'autoSkipChapters': autoSkipChapters,
+    'autoCloudSubset': autoCloudSubset,
+    'showEndingSkip': showEndingSkip,
+    'showOpeningSkip': showOpeningSkip,
     'backgroundAudioOnMinimize': backgroundAudioOnMinimize,
     'autoEnterPip': autoEnterPip,
     'enableCloudSubset': enableCloudSubset,
@@ -244,6 +259,9 @@ class VideoPlaybackPreferences {
       isMuted: _readBool(json['isMuted'], false),
       autoPlayNextEpisode: _readBool(json['autoPlayNextEpisode'], true),
       autoSkipChapters: _readBool(json['autoSkipChapters'], false),
+      autoCloudSubset: _readBool(json['autoCloudSubset'], false),
+      showEndingSkip: _readBool(json['showEndingSkip'], true),
+      showOpeningSkip: _readBool(json['showOpeningSkip'], true),
       autoEnterPip: _readBool(json['autoEnterPip'], true),
       backgroundAudioOnMinimize: _readBool(json['backgroundAudioOnMinimize'], true),
       enableCloudSubset: enabled,
@@ -267,6 +285,9 @@ class VideoPlaybackPreferences {
     bool? isMuted,
     bool? autoPlayNextEpisode,
     bool? autoSkipChapters,
+    bool? autoCloudSubset,
+    bool? showEndingSkip,
+    bool? showOpeningSkip,
     bool? backgroundAudioOnMinimize,
     bool? autoEnterPip,
     bool? enableCloudSubset,
@@ -285,6 +306,9 @@ class VideoPlaybackPreferences {
       isMuted: isMuted ?? this.isMuted,
       autoPlayNextEpisode: autoPlayNextEpisode ?? this.autoPlayNextEpisode,
       autoSkipChapters: autoSkipChapters ?? this.autoSkipChapters,
+      autoCloudSubset: autoCloudSubset ?? this.autoCloudSubset,
+      showEndingSkip: showEndingSkip ?? this.showEndingSkip,
+      showOpeningSkip: showOpeningSkip ?? this.showOpeningSkip,
       backgroundAudioOnMinimize: backgroundAudioOnMinimize ?? this.backgroundAudioOnMinimize,
       autoEnterPip: autoEnterPip ?? this.autoEnterPip,
       enableCloudSubset: enableCloudSubset ?? this.enableCloudSubset,
@@ -325,6 +349,9 @@ class VideoPlaybackPreferences {
         other.isMuted == isMuted &&
         other.autoPlayNextEpisode == autoPlayNextEpisode &&
         other.autoSkipChapters == autoSkipChapters &&
+        other.autoCloudSubset == autoCloudSubset &&
+        other.showEndingSkip == showEndingSkip &&
+        other.showOpeningSkip == showOpeningSkip &&
         other.backgroundAudioOnMinimize == backgroundAudioOnMinimize &&
         other.autoEnterPip == autoEnterPip &&
         other.enableCloudSubset == enableCloudSubset &&
@@ -362,6 +389,9 @@ class VideoPlaybackPreferences {
     isMuted,
     autoPlayNextEpisode,
     autoSkipChapters,
+    autoCloudSubset,
+    showEndingSkip,
+    showOpeningSkip,
     backgroundAudioOnMinimize,
     autoEnterPip,
     enableCloudSubset,
@@ -502,6 +532,9 @@ final class VideoPlaybackPreferencesStore {
     update(
       (current) => current.copyWith(
         enableCloudSubset: enabled ?? current.enableCloudSubset,
+        autoCloudSubset: enabled == false || (endpointUrl != null && endpointUrl != current.fontInAssEndpoint)
+            ? false
+            : current.autoCloudSubset,
         fontInAssEndpoint: endpointUrl ?? current.fontInAssEndpoint,
       ),
     );
@@ -530,6 +563,7 @@ final class VideoPlaybackPreferencesStore {
     if (trimmed.isEmpty) return;
     update(
       (current) => current.copyWith(
+        autoCloudSubset: false,
         authorizedCloudSubsetOrigins: List<String>.unmodifiable(<String>[
           for (final item in current.authorizedCloudSubsetOrigins)
             if (item != trimmed) item,

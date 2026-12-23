@@ -48,61 +48,50 @@ final DynamicLibrary _dllVersion = DynamicLibrary.open('version.dll');
 final DynamicLibrary _dllShell32 = DynamicLibrary.open('shell32.dll');
 
 // 绑定 Win32 `SHGetKnownFolderPath` 系统目录路径查询函数。
-typedef _FFITypeSHGetKnownFolderPath = HRESULT Function(
-    Pointer<GUID>, DWORD, HANDLE, PWSTR);
-typedef FFITypeSHGetKnownFolderPathDart = int Function(
-    Pointer<GUID>, int, int, Pointer<Pointer<Utf16>>);
+typedef _FFITypeSHGetKnownFolderPath = HRESULT Function(Pointer<GUID>, DWORD, HANDLE, PWSTR);
+typedef FFITypeSHGetKnownFolderPathDart = int Function(Pointer<GUID>, int, int, Pointer<Pointer<Utf16>>);
 /* Win32 C 接口参数沿用匈牙利命名 */ // ignore: non_constant_identifier_names
 final FFITypeSHGetKnownFolderPathDart SHGetKnownFolderPath =
-    _dllShell32.lookupFunction<_FFITypeSHGetKnownFolderPath,
-        FFITypeSHGetKnownFolderPathDart>('SHGetKnownFolderPath');
+    _dllShell32.lookupFunction<_FFITypeSHGetKnownFolderPath, FFITypeSHGetKnownFolderPathDart>('SHGetKnownFolderPath');
 
 // 绑定 Win32 `GetFileVersionInfoW` 文件版本信息读取函数。
-typedef _FFITypeGetFileVersionInfoW = BOOL Function(
-    LPCWSTR, DWORD, DWORD, LPVOID);
-typedef FFITypeGetFileVersionInfoW = int Function(
-    Pointer<Utf16>, int, int, Pointer<NativeType>);
+typedef _FFITypeGetFileVersionInfoW = BOOL Function(LPCWSTR, DWORD, DWORD, LPVOID);
+typedef FFITypeGetFileVersionInfoW = int Function(Pointer<Utf16>, int, int, Pointer<NativeType>);
 /* Win32 C 接口参数沿用匈牙利命名 */ // ignore: non_constant_identifier_names
-final FFITypeGetFileVersionInfoW GetFileVersionInfo = _dllVersion
-    .lookupFunction<_FFITypeGetFileVersionInfoW, FFITypeGetFileVersionInfoW>(
-        'GetFileVersionInfoW');
+final FFITypeGetFileVersionInfoW GetFileVersionInfo =
+    _dllVersion.lookupFunction<_FFITypeGetFileVersionInfoW, FFITypeGetFileVersionInfoW>('GetFileVersionInfoW');
 
 // 绑定 Win32 `GetFileVersionInfoSizeW` 版本信息缓冲区大小查询函数。
 typedef _FFITypeGetFileVersionInfoSizeW = DWORD Function(LPCWSTR, LPDWORD);
-typedef FFITypeGetFileVersionInfoSizeW = int Function(
-    Pointer<Utf16>, Pointer<Uint32>);
+typedef FFITypeGetFileVersionInfoSizeW = int Function(Pointer<Utf16>, Pointer<Uint32>);
 /* Win32 C 接口参数沿用匈牙利命名 */ // ignore: non_constant_identifier_names
-final FFITypeGetFileVersionInfoSizeW GetFileVersionInfoSize =
-    _dllVersion.lookupFunction<_FFITypeGetFileVersionInfoSizeW,
-        FFITypeGetFileVersionInfoSizeW>('GetFileVersionInfoSizeW');
+final FFITypeGetFileVersionInfoSizeW GetFileVersionInfoSize = _dllVersion
+    .lookupFunction<_FFITypeGetFileVersionInfoSizeW, FFITypeGetFileVersionInfoSizeW>('GetFileVersionInfoSizeW');
 
 // 绑定 Win32 `GetLastError` 线程末次错误码读取函数。
 typedef _FFITypeGetLastError = DWORD Function();
 typedef FFITypeGetLastError = int Function();
 /* Win32 C 接口参数沿用匈牙利命名 */ // ignore: non_constant_identifier_names
-final FFITypeGetLastError GetLastError = _dllKernel32
-    .lookupFunction<_FFITypeGetLastError, FFITypeGetLastError>('GetLastError');
+final FFITypeGetLastError GetLastError =
+    _dllKernel32.lookupFunction<_FFITypeGetLastError, FFITypeGetLastError>('GetLastError');
 
 // 绑定 Win32 `GetModuleFileNameW` 当前模块完整路径读取函数。
 typedef _FFITypeGetModuleFileNameW = DWORD Function(HMODULE, LPWSTR, DWORD);
 typedef FFITypeGetModuleFileNameW = int Function(int, Pointer<Utf16>, int);
 /* Win32 C 接口参数沿用匈牙利命名 */ // ignore: non_constant_identifier_names
-final FFITypeGetModuleFileNameW GetModuleFileName = _dllKernel32.lookupFunction<
-    _FFITypeGetModuleFileNameW,
-    FFITypeGetModuleFileNameW>('GetModuleFileNameW');
+final FFITypeGetModuleFileNameW GetModuleFileName =
+    _dllKernel32.lookupFunction<_FFITypeGetModuleFileNameW, FFITypeGetModuleFileNameW>('GetModuleFileNameW');
 
 // 绑定 Win32 `VerQueryValueW` 版本资源键值提取函数。
 typedef _FFITypeVerQueryValueW = BOOL Function(LPCVOID, LPCWSTR, LPVOID, PUINT);
-typedef FFITypeVerQueryValueW = int Function(
-    Pointer<NativeType>, Pointer<Utf16>, Pointer<NativeType>, Pointer<Uint32>);
+typedef FFITypeVerQueryValueW = int Function(Pointer<NativeType>, Pointer<Utf16>, Pointer<NativeType>, Pointer<Uint32>);
 /* Win32 C 接口参数沿用匈牙利命名 */ // ignore: non_constant_identifier_names
 final FFITypeVerQueryValueW VerQueryValue =
-    _dllVersion.lookupFunction<_FFITypeVerQueryValueW, FFITypeVerQueryValueW>(
-        'VerQueryValueW');
+    _dllVersion.lookupFunction<_FFITypeVerQueryValueW, FFITypeVerQueryValueW>('VerQueryValueW');
 
 // 绑定 Win32 `GetTempPathW` 系统临时目录查询函数。
 typedef _FFITypeGetTempPathW = DWORD Function(DWORD, LPWSTR);
 typedef FFITypeGetTempPathW = int Function(int, Pointer<Utf16>);
 /* Win32 C 接口参数沿用匈牙利命名 */ // ignore: non_constant_identifier_names
-final FFITypeGetTempPathW GetTempPath = _dllKernel32
-    .lookupFunction<_FFITypeGetTempPathW, FFITypeGetTempPathW>('GetTempPathW');
+final FFITypeGetTempPathW GetTempPath =
+    _dllKernel32.lookupFunction<_FFITypeGetTempPathW, FFITypeGetTempPathW>('GetTempPathW');

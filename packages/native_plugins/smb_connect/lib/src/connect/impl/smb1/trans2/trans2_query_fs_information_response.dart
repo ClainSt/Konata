@@ -17,9 +17,7 @@ class Trans2QueryFSInformationResponse extends SmbComTransactionResponse {
 
   Trans2QueryFSInformationResponse(super.config, int informationLevel)
       : _informationLevel = informationLevel,
-        super(
-            command: SmbComConstants.SMB_COM_TRANSACTION2,
-            subCommand: SmbComTransaction.TRANS2_QUERY_FS_INFORMATION);
+        super(command: SmbComConstants.SMB_COM_TRANSACTION2, subCommand: SmbComTransaction.TRANS2_QUERY_FS_INFORMATION);
 
   int getInformationLevel() {
     return _informationLevel;

@@ -9,8 +9,7 @@ import 'package:smb_connect/src/utils/strings.dart';
 
 import '../../../../utils/enumeration.dart';
 
-abstract class SmbComTransaction extends ServerMessageBlock
-    implements Enumeration<SmbComTransaction> {
+abstract class SmbComTransaction extends ServerMessageBlock implements Enumeration<SmbComTransaction> {
   // 该字段偏移量均以 `headerStart` 报文起始为基准。
   static const int PRIMARY_SETUP_OFFSET = 61;
   static const int SECONDARY_PARAMETER_OFFSET = 51;
@@ -65,13 +64,11 @@ abstract class SmbComTransaction extends ServerMessageBlock
   int setupCount = 1;
   int subCommand = 0;
   String name = "";
-  int maxBufferSize =
-      0; // set in SmbTransport.sendTransaction() before nextElement called
+  int maxBufferSize = 0; // set in SmbTransport.sendTransaction() before nextElement called
 
   Uint8List? txnBuf;
 
-  SmbComTransaction(super.config, int command, {this.subCommand = 0})
-      : super(command: command) {
+  SmbComTransaction(super.config, int command, {this.subCommand = 0}) : super(command: command) {
     maxDataCount = config.transactionBufferSize - 512;
     maxParameterCount = 1024;
     primarySetupOffset = PRIMARY_SETUP_OFFSET;
@@ -133,16 +130,14 @@ abstract class SmbComTransaction extends ServerMessageBlock
       parameterOffset += setupCount * 2;
       parameterOffset += 2; // ByteCount
 
-      if (getCommand() == SmbComConstants.SMB_COM_TRANSACTION &&
-          isResponse() == false) {
+      if (getCommand() == SmbComConstants.SMB_COM_TRANSACTION && isResponse() == false) {
         parameterOffset += stringWireLength(name, parameterOffset);
       }
 
       _pad1 = pad(parameterOffset);
       parameterOffset += _pad1;
 
-      totalParameterCount =
-          writeParametersWireFormat(txnBuf!, _bufParameterOffset);
+      totalParameterCount = writeParametersWireFormat(txnBuf!, _bufParameterOffset);
       _bufDataOffset = totalParameterCount; // data comes right after data
 
       int available = maxBufferSize - parameterOffset;
@@ -174,8 +169,7 @@ abstract class SmbComTransaction extends ServerMessageBlock
       parameterDisplacement += parameterCount;
 
       int available = maxBufferSize - parameterOffset - _pad1;
-      parameterCount =
-          min(totalParameterCount - parameterDisplacement, available);
+      parameterCount = min(totalParameterCount - parameterDisplacement, available);
       available -= parameterCount;
 
       dataOffset = parameterOffset + parameterCount;
@@ -256,8 +250,7 @@ abstract class SmbComTransaction extends ServerMessageBlock
   int writeBytesWireFormat(Uint8List dst, int dstIndex) {
     int start = dstIndex;
 
-    if (getCommand() == SmbComConstants.SMB_COM_TRANSACTION &&
-        isResponse() == false) {
+    if (getCommand() == SmbComConstants.SMB_COM_TRANSACTION && isResponse() == false) {
       dstIndex += writeString(name, dst, dstIndex);
     }
 
@@ -275,11 +268,7 @@ abstract class SmbComTransaction extends ServerMessageBlock
 
     if (dataCount > 0) {
       byteArrayCopy(
-          src: txnBuf!,
-          srcOffset: _bufDataOffset,
-          dst: dst,
-          dstOffset: headerStart + dataOffset,
-          length: dataCount);
+          src: txnBuf!, srcOffset: _bufDataOffset, dst: dst, dstOffset: headerStart + dataOffset, length: dataCount);
       _bufDataOffset += dataCount;
       end = max(end, headerStart + dataOffset + dataCount);
     }

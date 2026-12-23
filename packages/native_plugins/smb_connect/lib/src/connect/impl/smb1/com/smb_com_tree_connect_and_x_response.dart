@@ -5,8 +5,7 @@ import 'package:smb_connect/src/connect/impl/smb1/server_message_block.dart';
 import 'package:smb_connect/src/connect/common/tree_connect_response.dart';
 import 'package:smb_connect/src/utils/strings.dart';
 
-class SmbComTreeConnectAndXResponse extends AndXServerMessageBlock
-    implements TreeConnectResponse {
+class SmbComTreeConnectAndXResponse extends AndXServerMessageBlock implements TreeConnectResponse {
   static const int SMB_SUPPORT_SEARCH_BITS = 0x0001;
   static const int SMB_SHARE_IS_IN_DFS = 0x0002;
 
@@ -14,8 +13,7 @@ class SmbComTreeConnectAndXResponse extends AndXServerMessageBlock
   String? service;
   String nativeFileSystem = "";
 
-  SmbComTreeConnectAndXResponse(super.config, ServerMessageBlock? andx)
-      : super(andx: andx);
+  SmbComTreeConnectAndXResponse(super.config, ServerMessageBlock? andx) : super(andx: andx);
 
   // }
 
@@ -46,10 +44,8 @@ class SmbComTreeConnectAndXResponse extends AndXServerMessageBlock
   @override
   @protected
   int readParameterWordsWireFormat(Uint8List buffer, int bufferIndex) {
-    supportSearchBits = (buffer[bufferIndex] & SMB_SUPPORT_SEARCH_BITS) ==
-        SMB_SUPPORT_SEARCH_BITS;
-    shareIsInDfs =
-        (buffer[bufferIndex] & SMB_SHARE_IS_IN_DFS) == SMB_SHARE_IS_IN_DFS;
+    supportSearchBits = (buffer[bufferIndex] & SMB_SUPPORT_SEARCH_BITS) == SMB_SUPPORT_SEARCH_BITS;
+    shareIsInDfs = (buffer[bufferIndex] & SMB_SHARE_IS_IN_DFS) == SMB_SHARE_IS_IN_DFS;
     return 2;
   }
 

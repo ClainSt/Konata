@@ -8,8 +8,7 @@ import 'package:smb_connect/src/connect/common/request.dart';
 import 'package:smb_connect/src/connect/impl/smb2/server_message_block2.dart';
 import 'package:smb_connect/src/connect/impl/smb2/server_message_block2_response.dart';
 
-abstract class ServerMessageBlock2Request<T extends ServerMessageBlock2Response>
-    extends ServerMessageBlock2
+abstract class ServerMessageBlock2Request<T extends ServerMessageBlock2Response> extends ServerMessageBlock2
     implements CommonServerMessageBlockRequest, Request<T> {
   T? response;
   int? overrideTimeout;
@@ -76,8 +75,7 @@ abstract class ServerMessageBlock2Request<T extends ServerMessageBlock2Response>
     int exp = size();
     int actual = getLength();
     if (exp != actual) {
-      throw SmbIllegalStateException(
-          "Wrong size calculation have $exp expect $actual");
+      throw SmbIllegalStateException("Wrong size calculation have $exp expect $actual");
     }
     return len;
   }

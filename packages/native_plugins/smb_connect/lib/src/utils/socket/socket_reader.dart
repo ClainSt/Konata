@@ -1,4 +1,3 @@
-
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -113,8 +112,7 @@ class SocketReader2 extends SocketReader {
   StackTrace? _failureStack;
   final void Function(Object, StackTrace)? onFailure;
 
-  SocketReader2(super._socket, Function update,
-      {this.debugPrint = false, this.onFailure}) {
+  SocketReader2(super._socket, Function update, {this.debugPrint = false, this.onFailure}) {
     _subscription = _socket.listen(
       (event) {
         if (debugPrint) {

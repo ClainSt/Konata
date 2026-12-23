@@ -42,13 +42,11 @@ class NegTokenTarg extends SpnegoToken {
     }
     final mechanismToken = this.mechanismToken;
     if (mechanismToken != null) {
-      fields.add(
-          ASN1TaggedObject(tagNo: 2, ASN1OctetString(octets: mechanismToken)));
+      fields.add(ASN1TaggedObject(tagNo: 2, ASN1OctetString(octets: mechanismToken)));
     }
     final mechanismListMIC = this.mechanismListMIC;
     if (mechanismListMIC != null) {
-      fields.add(ASN1TaggedObject(
-          tagNo: 3, ASN1OctetString(octets: mechanismListMIC)));
+      fields.add(ASN1TaggedObject(tagNo: 3, ASN1OctetString(octets: mechanismListMIC)));
     }
     return ASN1TaggedObject(fields, tagNo: 1).encode();
   }

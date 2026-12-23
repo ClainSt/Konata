@@ -1,4 +1,3 @@
-
 class TimeZone {
   final String zoneName;
   final Duration zoneOffset;

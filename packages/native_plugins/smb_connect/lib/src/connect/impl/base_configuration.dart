@@ -131,9 +131,7 @@ class BaseConfiguration implements Configuration {
     if (flags2 == 0) {
       flags2 = SmbConstants.FLAGS2_LONG_FILENAMES |
           SmbConstants.FLAGS2_EXTENDED_ATTRIBUTES |
-          (isUseExtendedSecurity
-              ? SmbConstants.FLAGS2_EXTENDED_SECURITY_NEGOTIATION
-              : 0) |
+          (isUseExtendedSecurity ? SmbConstants.FLAGS2_EXTENDED_SECURITY_NEGOTIATION : 0) |
           (isUseNtStatus ? SmbConstants.FLAGS2_STATUS32 : 0) |
           (isUseUnicode ? SmbConstants.FLAGS2_UNICODE : 0); // || forceUnicode
     }

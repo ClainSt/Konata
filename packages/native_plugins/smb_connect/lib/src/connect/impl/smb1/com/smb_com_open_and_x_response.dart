@@ -6,8 +6,7 @@ import 'package:smb_connect/src/connect/smb_util.dart';
 
 import 'smb_com_seek_response.dart';
 
-class SmbComOpenAndXResponse extends AndXServerMessageBlock
-    implements SmbBasicFileInfo {
+class SmbComOpenAndXResponse extends AndXServerMessageBlock implements SmbBasicFileInfo {
   int _fid = 0,
       _fileAttributes = 0,
       _fileDataSize = 0,
@@ -18,8 +17,7 @@ class SmbComOpenAndXResponse extends AndXServerMessageBlock
       _serverFid = 0;
   int _lastWriteTime = 0;
 
-  SmbComOpenAndXResponse(super.config, {SmbComSeekResponse? andxResp})
-      : super(andx: andxResp);
+  SmbComOpenAndXResponse(super.config, {SmbComSeekResponse? andxResp}) : super(andx: andxResp);
 
   int getFid() {
     return _fid;

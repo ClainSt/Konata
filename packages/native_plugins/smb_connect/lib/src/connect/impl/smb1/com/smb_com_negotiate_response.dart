@@ -17,8 +17,7 @@ import 'package:smb_connect/src/utils/strings.dart';
 
 import 'server_data.dart';
 
-class SmbComNegotiateResponse extends ServerMessageBlock
-    implements SmbNegotiationResponse {
+class SmbComNegotiateResponse extends ServerMessageBlock implements SmbNegotiationResponse {
   int dialectIndex = 0;
 
   /* 协议协商后确立的连接能力参数 */
@@ -94,8 +93,7 @@ class SmbComNegotiateResponse extends ServerMessageBlock
 
   @override
   bool isSigningNegotiated() {
-    return (_negotiatedFlags2 & SmbConstants.FLAGS2_SECURITY_SIGNATURES) ==
-        SmbConstants.FLAGS2_SECURITY_SIGNATURES;
+    return (_negotiatedFlags2 & SmbConstants.FLAGS2_SECURITY_SIGNATURES) == SmbConstants.FLAGS2_SECURITY_SIGNATURES;
   }
 
   @override
@@ -104,8 +102,7 @@ class SmbComNegotiateResponse extends ServerMessageBlock
       return false;
     }
 
-    if ((_server.scapabilities & SmbConstants.CAP_EXTENDED_SECURITY) !=
-            SmbConstants.CAP_EXTENDED_SECURITY &&
+    if ((_server.scapabilities & SmbConstants.CAP_EXTENDED_SECURITY) != SmbConstants.CAP_EXTENDED_SECURITY &&
         _server.encryptionKeyLength != 8 &&
         Configuration.lanManCompatibility == 0) {
       return false;
@@ -120,8 +117,7 @@ class SmbComNegotiateResponse extends ServerMessageBlock
       }
     } else {
       _negotiatedFlags2 &= 0xFFFF ^ SmbConstants.FLAGS2_SECURITY_SIGNATURES;
-      _negotiatedFlags2 &=
-          0xFFFF ^ SmbConstants.FLAGS2_SECURITY_REQUIRE_SIGNATURES;
+      _negotiatedFlags2 &= 0xFFFF ^ SmbConstants.FLAGS2_SECURITY_REQUIRE_SIGNATURES;
     }
 
     _maxMpxCount = min(_maxMpxCount, _server.smaxMpxCount);
@@ -131,8 +127,7 @@ class SmbComNegotiateResponse extends ServerMessageBlock
     _txBufSize = min(_txBufSize, _server.maxBufferSize);
 
     capabilities &= _server.scapabilities;
-    if ((_server.scapabilities & SmbConstants.CAP_EXTENDED_SECURITY) ==
-        SmbConstants.CAP_EXTENDED_SECURITY) {
+    if ((_server.scapabilities & SmbConstants.CAP_EXTENDED_SECURITY) == SmbConstants.CAP_EXTENDED_SECURITY) {
       // 按位与运算掩去符号扩展可能引入的高位。
       capabilities |= SmbConstants.CAP_EXTENDED_SECURITY;
     }
@@ -262,14 +257,12 @@ class SmbComNegotiateResponse extends ServerMessageBlock
       bufferIndex += _server.encryptionKeyLength;
       if (byteCount > _server.encryptionKeyLength) {
         int len = 0;
-        if ((_negotiatedFlags2 & SmbConstants.FLAGS2_UNICODE) ==
-            SmbConstants.FLAGS2_UNICODE) {
+        if ((_negotiatedFlags2 & SmbConstants.FLAGS2_UNICODE) == SmbConstants.FLAGS2_UNICODE) {
           len = findUNITermination(buffer, bufferIndex, 256);
           _server.oemDomainName = fromUNIBytes(buffer, bufferIndex, len);
         } else {
           len = findTermination(buffer, bufferIndex, 256);
-          _server.oemDomainName =
-              fromOEMBytes(buffer, bufferIndex, len, config);
+          _server.oemDomainName = fromOEMBytes(buffer, bufferIndex, len, config);
         }
         bufferIndex += len;
       } else {
@@ -277,12 +270,7 @@ class SmbComNegotiateResponse extends ServerMessageBlock
       }
     } else {
       _server.guid = Uint8List(16);
-      byteArrayCopy(
-          src: buffer,
-          srcOffset: bufferIndex,
-          dst: _server.guid!,
-          dstOffset: 0,
-          length: 16);
+      byteArrayCopy(src: buffer, srcOffset: bufferIndex, dst: _server.guid!, dstOffset: 0, length: 16);
       bufferIndex += _server.guid!.length;
       _server.oemDomainName = "";
 

@@ -37,8 +37,7 @@ abstract class DcerpcBase {
   static const int PIPE_TYPE_UNSHARED = 0x800;
 
   /* 提醒：高位的 0x20000 标志位将在后续位宽转换时被截断。 */
-  static const int pipeFlags =
-      (0x2019F << 16) | PIPE_TYPE_RDWR | PIPE_TYPE_DCE_TRANSACT;
+  static const int pipeFlags = (0x2019F << 16) | PIPE_TYPE_RDWR | PIPE_TYPE_DCE_TRANSACT;
   static const int pipeAccess = (pipeFlags & 7) | 0x20000;
   static const maxRecv = 4280;
 
@@ -51,8 +50,7 @@ abstract class DcerpcBase {
 
   Future<void> bind() async {
     _state = DcerpcState.binding;
-    var url =
-        "ncacn_np:${transport.host}[endpoint=\\PIPE\\srvsvc,address=${transport.host}]";
+    var url = "ncacn_np:${transport.host}[endpoint=\\PIPE\\srvsvc,address=${transport.host}]";
     DcerpcMessage bind = DcerpcBind(binding: parseBinding(url));
     await sendrecv(bind);
   }
@@ -99,23 +97,16 @@ abstract class DcerpcBase {
       if ((off + stubFragLen) > inp.length) {
         // 只要分片分配长度提示准确或更大，正常协议流转不应走到此分支。
         Uint8List tmp = Uint8List(off + stubFragLen);
-        byteArrayCopy(
-            src: inp, srcOffset: 0, dst: tmp, dstOffset: 0, length: off);
+        byteArrayCopy(src: inp, srcOffset: 0, dst: tmp, dstOffset: 0, length: off);
         inp = tmp;
       }
-      byteArrayCopy(
-          src: fragBytes,
-          srcOffset: 24,
-          dst: inp,
-          dstOffset: off,
-          length: stubFragLen);
+      byteArrayCopy(src: fragBytes, srcOffset: 24, dst: inp, dstOffset: off, length: stubFragLen);
       off += stubFragLen;
     }
     return inp;
   }
 
-  Future<int> doSendRecieve(
-      Uint8List buf, int offset, int length, Uint8List inB);
+  Future<int> doSendRecieve(Uint8List buf, int offset, int length, Uint8List inB);
 
   void _setupReceivedFragment(NdrBuffer fbuf) {
     fbuf.reset();

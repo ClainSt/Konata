@@ -55,8 +55,7 @@ class KDFCounterBytesGenerator {
     _ios = Uint8List(r ~/ 8);
 
     BigInt maxSize = BigInt.two.pow(r) * BigInt.from(h);
-    maxSizeExcl =
-        maxSize.compareTo(INTEGER_MAX) == 1 ? MAX_VALUE : maxSize.toInt();
+    maxSizeExcl = maxSize.compareTo(INTEGER_MAX) == 1 ? MAX_VALUE : maxSize.toInt();
 
     // 清零迭代步长游标与输出偏移状态。
 

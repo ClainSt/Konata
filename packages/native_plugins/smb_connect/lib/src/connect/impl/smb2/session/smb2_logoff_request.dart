@@ -13,8 +13,7 @@ class Smb2LogoffRequest extends ServerMessageBlock2Request<Smb2LogoffResponse> {
 
   @override
   @protected
-  Smb2LogoffResponse createResponse(Configuration config,
-      ServerMessageBlock2Request<Smb2LogoffResponse> req) {
+  Smb2LogoffResponse createResponse(Configuration config, ServerMessageBlock2Request<Smb2LogoffResponse> req) {
     return Smb2LogoffResponse(config);
   }
 

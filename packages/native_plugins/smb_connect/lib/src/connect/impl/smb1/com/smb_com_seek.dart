@@ -9,8 +9,7 @@ class SmbComSeek extends ServerMessageBlock {
   int _mode = 0;
   int _offset = 0;
 
-  SmbComSeek(super.config, this.fid)
-      : super(command: SmbComConstants.SMB_COM_SEEK);
+  SmbComSeek(super.config, this.fid) : super(command: SmbComConstants.SMB_COM_SEEK);
 
   void setFid(int fid) {
     this.fid = fid;

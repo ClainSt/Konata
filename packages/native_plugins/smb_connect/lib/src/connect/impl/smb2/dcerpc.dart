@@ -13,8 +13,7 @@ class DcerpcSmb2 extends DcerpcBase {
   DcerpcSmb2(super.transport, super.tree, this.req);
 
   @override
-  Future<int> doSendRecieve(
-      Uint8List buf, int offset, int length, Uint8List inB) async {
+  Future<int> doSendRecieve(Uint8List buf, int offset, int length, Uint8List inB) async {
     Smb2IoctlRequest ioctlReq = Smb2IoctlRequest(
       transport.config,
       Smb2IoctlRequest.FSCTL_PIPE_TRANSCEIVE,
@@ -25,8 +24,7 @@ class DcerpcSmb2 extends DcerpcBase {
       inputData: ByteEncodable(buf, offset, length),
     );
     tree.prepare(ioctlReq);
-    var ioctlResp = await transport
-        .sendrecv<Smb2IoctlResponse>(ioctlReq, params: {RequestParam.NO_RETRY});
+    var ioctlResp = await transport.sendrecv<Smb2IoctlResponse>(ioctlReq, params: {RequestParam.NO_RETRY});
     return ioctlResp.outputLength;
   }
 }

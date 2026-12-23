@@ -5,8 +5,7 @@ import 'package:smb_connect/src/connect/impl/smb2/server_message_block2_response
 import 'package:smb_connect/src/connect/fscc/smb_basic_file_info.dart';
 import 'package:smb_connect/src/connect/smb_util.dart';
 
-class Smb2CloseResponse extends ServerMessageBlock2Response
-    implements SmbBasicFileInfo {
+class Smb2CloseResponse extends ServerMessageBlock2Response implements SmbBasicFileInfo {
   static const int SMB2_CLOSE_FLAG_POSTQUERY_ATTRIB = 0x1;
 
   final Uint8List _fileId;

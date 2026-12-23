@@ -154,5 +154,4 @@ abstract class Configuration {
 
   /// 以访客模式发起连接时使用的密码（默认为空字符串）。
   static const String guestPassword = "";
-
 }

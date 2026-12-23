@@ -29,8 +29,7 @@ final class AvPairs {
       }
 
       Uint8List raw = Uint8List(avLen);
-      byteArrayCopy(
-          src: data, srcOffset: pos, dst: raw, dstOffset: 0, length: avLen);
+      byteArrayCopy(src: data, srcOffset: pos, dst: raw, dstOffset: 0, length: avLen);
       pairs.add(_parseAvPair(avId, raw));
 
       pos += avLen;
@@ -83,12 +82,7 @@ final class AvPairs {
       Uint8List raw = p.raw;
       SMBUtil.writeInt2(p.type, enc, pos);
       SMBUtil.writeInt2(raw.length, enc, pos + 2);
-      byteArrayCopy(
-          src: raw,
-          srcOffset: 0,
-          dst: enc,
-          dstOffset: pos + 4,
-          length: raw.length);
+      byteArrayCopy(src: raw, srcOffset: 0, dst: enc, dstOffset: pos + 4, length: raw.length);
       pos += 4 + raw.length;
     }
 

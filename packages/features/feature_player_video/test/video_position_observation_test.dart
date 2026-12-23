@@ -103,6 +103,17 @@ void main() {
     expect(observing(), isFalse);
   });
 
+  test('关闭唯一适用的片头提示后隐藏退订，开启自动跳过则恢复', () async {
+    await start(_withOpening);
+    final store = controller.env.preferencesStore;
+    store.update((prefs) => prefs.copyWith(showOpeningSkip: false));
+    await Future<void>.delayed(Duration.zero);
+    expect(observing(), isFalse);
+    store.setAutoSkipChapters(true);
+    await Future<void>.delayed(Duration.zero);
+    expect(observing(), isTrue);
+  });
+
   test('片头已过仍需接收回退事件，暂停退订并在继续播放时恢复', () async {
     await start(_withOpening);
     expect(observing(), isTrue);

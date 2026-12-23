@@ -15,9 +15,7 @@ import 'encryption_negotiate_context.dart';
 import 'negotiate_context_request.dart';
 import 'preauth_integrity_negotiate_context.dart';
 
-class Smb2NegotiateRequest
-    extends ServerMessageBlock2Request<Smb2NegotiateResponse>
-    implements SmbNegotiationRequest {
+class Smb2NegotiateRequest extends ServerMessageBlock2Request<Smb2NegotiateResponse> implements SmbNegotiationRequest {
   late final List<int> dialects;
   int capabilities = 0;
   final Uint8List clientGuid = Uint8List(16);
@@ -30,39 +28,29 @@ class Smb2NegotiateRequest
       capabilities |= Smb2Constants.SMB2_GLOBAL_CAP_DFS;
     }
 
-    if (Configuration.isEncryptionEnabled &&
-        config.maximumVersion.atLeast(DialectVersion.SMB300)) {
+    if (Configuration.isEncryptionEnabled && config.maximumVersion.atLeast(DialectVersion.SMB300)) {
       capabilities |= Smb2Constants.SMB2_GLOBAL_CAP_ENCRYPTION;
     }
 
-    Set<DialectVersion> dvs = DialectVersion.range(
-        DialectVersion.max(DialectVersion.SMB202, config.minimumVersion),
-        config.maximumVersion);
+    Set<DialectVersion> dvs =
+        DialectVersion.range(DialectVersion.max(DialectVersion.SMB202, config.minimumVersion), config.maximumVersion);
 
     dialects = dvs.map((e) => e.getDialect()).toList();
 
     if (config.maximumVersion.atLeast(DialectVersion.SMB210)) {
-      byteArrayCopy(
-          src: config.machineId,
-          srcOffset: 0,
-          dst: clientGuid,
-          dstOffset: 0,
-          length: clientGuid.length);
+      byteArrayCopy(src: config.machineId, srcOffset: 0, dst: clientGuid, dstOffset: 0, length: clientGuid.length);
     }
 
     if ( //config.getMaximumVersion() != null &&
         config.maximumVersion.atLeast(DialectVersion.SMB311)) {
       Uint8List salt = config.random.nextBytes(32);
-      negotiateContexts.add(PreauthIntegrityNegotiateContext(
-          hashAlgos: [PreauthIntegrityNegotiateContext.HASH_ALGO_SHA512],
-          salt: salt));
+      negotiateContexts.add(
+          PreauthIntegrityNegotiateContext(hashAlgos: [PreauthIntegrityNegotiateContext.HASH_ALGO_SHA512], salt: salt));
       preauthSalt = salt;
 
       if (Configuration.isEncryptionEnabled) {
-        negotiateContexts.add(EncryptionNegotiateContext(ciphers: [
-          EncryptionNegotiateContext.CIPHER_AES128_GCM,
-          EncryptionNegotiateContext.CIPHER_AES128_CCM
-        ]));
+        negotiateContexts.add(EncryptionNegotiateContext(
+            ciphers: [EncryptionNegotiateContext.CIPHER_AES128_GCM, EncryptionNegotiateContext.CIPHER_AES128_CCM]));
       }
     }
   }
@@ -74,16 +62,13 @@ class Smb2NegotiateRequest
 
   @override
   @protected
-  Smb2NegotiateResponse createResponse(Configuration config,
-      ServerMessageBlock2Request<Smb2NegotiateResponse> req) {
+  Smb2NegotiateResponse createResponse(Configuration config, ServerMessageBlock2Request<Smb2NegotiateResponse> req) {
     return Smb2NegotiateResponse(config);
   }
 
   @override
   int size() {
-    int size = Smb2Constants.SMB2_HEADER_LENGTH +
-        36 +
-        ServerMessageBlock2.size8(2 * dialects.length, align: 4);
+    int size = Smb2Constants.SMB2_HEADER_LENGTH + 36 + ServerMessageBlock2.size8(2 * dialects.length, align: 4);
     for (NegotiateContextRequest ncr in negotiateContexts) {
       size += 8 + ServerMessageBlock2.size8(ncr.size());
     }
@@ -106,12 +91,7 @@ class Smb2NegotiateRequest
     SMBUtil.writeInt4(capabilities, dst, dstIndex);
     dstIndex += 4;
 
-    byteArrayCopy(
-        src: clientGuid,
-        srcOffset: 0,
-        dst: dst,
-        dstOffset: dstIndex,
-        length: 16);
+    byteArrayCopy(src: clientGuid, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: 16);
     dstIndex += 16;
 
     // 当协议版本达到 SMB 3.1.1 时，追加写入协商上下文偏移与数量字段。
@@ -133,8 +113,7 @@ class Smb2NegotiateRequest
     dstIndex += pad8(dstIndex);
 
     if (negotiateContexts.isNotEmpty) {
-      SMBUtil.writeInt4(
-          dstIndex - getHeaderStart(), dst, negotitateContextOffsetOffset);
+      SMBUtil.writeInt4(dstIndex - getHeaderStart(), dst, negotitateContextOffsetOffset);
       for (NegotiateContextRequest nc in negotiateContexts) {
         SMBUtil.writeInt2(nc.getContextType(), dst, dstIndex);
         int lenOffset = dstIndex + 2;

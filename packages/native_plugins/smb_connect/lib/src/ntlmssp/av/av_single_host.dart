@@ -20,10 +20,8 @@ class AvSingleHost extends AvPair {
     Uint8List enc = Uint8List(size);
     SMBUtil.writeInt4(size, enc, 0);
     SMBUtil.writeInt4(0, enc, 4);
-    byteArrayCopy(
-        src: customData, srcOffset: 0, dst: enc, dstOffset: 8, length: 8);
-    byteArrayCopy(
-        src: machineId, srcOffset: 0, dst: enc, dstOffset: 16, length: 32);
+    byteArrayCopy(src: customData, srcOffset: 0, dst: enc, dstOffset: 8, length: 8);
+    byteArrayCopy(src: machineId, srcOffset: 0, dst: enc, dstOffset: 16, length: 32);
     return AvSingleHost(enc);
   }
 }

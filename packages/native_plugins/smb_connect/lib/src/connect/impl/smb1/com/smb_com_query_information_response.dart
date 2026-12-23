@@ -6,8 +6,7 @@ import 'package:smb_connect/src/connect/fscc/smb_basic_file_info.dart';
 import 'package:smb_connect/src/connect/smb_util.dart';
 import 'package:smb_connect/src/utils/strings.dart';
 
-class SmbComQueryInformationResponse extends ServerMessageBlock
-    implements SmbBasicFileInfo {
+class SmbComQueryInformationResponse extends ServerMessageBlock implements SmbBasicFileInfo {
   int _fileAttributes = 0x0000;
   int _lastWriteTime = 0;
   final int _serverTimeZoneOffset;

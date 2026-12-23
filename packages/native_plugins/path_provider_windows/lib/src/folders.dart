@@ -16,8 +16,7 @@ class WindowsKnownFolder {
   static String get CDBurning => '{9E52AB10-F80D-49DF-ACB8-4330F5687855}';
 
   /// 计算机所有用户共享的系统管理工具目录。
-  static String get CommonAdminTools =>
-      '{D0384E7D-BAC3-4797-8F14-CBA229B392B5}';
+  static String get CommonAdminTools => '{D0384E7D-BAC3-4797-8F14-CBA229B392B5}';
 
   /// 所有用户“开始”菜单共享的公共程序组目录。
   static String get CommonPrograms => '{0139D44E-6AFE-49F2-8690-3DAFCAE6FFB8}';
@@ -35,12 +34,10 @@ class WindowsKnownFolder {
   static String get ComputerFolder => '{0AC0837C-BBF8-452A-850D-79D08E667CA7}';
 
   /// 代表“网络连接”的虚拟目录，包含本机网络与拨号连接项。
-  static String get ConnectionsFolder =>
-      '{6F0CD92B-2E97-45D1-88FF-B0D186B8DEDD}';
+  static String get ConnectionsFolder => '{6F0CD92B-2E97-45D1-88FF-B0D186B8DEDD}';
 
   /// 承载系统控制面板各功能图标的虚拟文件夹。
-  static String get ControlPanelFolder =>
-      '{82A74AEB-AEB4-465C-A014-D097EE346D63}';
+  static String get ControlPanelFolder => '{82A74AEB-AEB4-465C-A014-D097EE346D63}';
 
   /// 用于存储网页 Cookie 与浏览历史等互联网数据的文件系统公共目录。
   static String get Cookies => '{2B0F765D-C0E9-4171-908E-08A611B84FF6}';
@@ -100,16 +97,13 @@ class WindowsKnownFolder {
   static String get ProgramFiles => '{905e63b6-c1bf-494e-b29c-65b732d3d21a}';
 
   /// 公共应用程序组件共享目录（Common Program Files）。
-  static String get ProgramFilesCommon =>
-      '{F7F1ED05-9F6D-47A2-AAAE-29D317C6F066}';
+  static String get ProgramFilesCommon => '{F7F1ED05-9F6D-47A2-AAAE-29D317C6F066}';
 
   /// 64 位系统下的本机架构公共程序组件目录链接（x64 Common Files）。
-  static String get ProgramFilesCommonX64 =>
-      '{6365D5A7-0F0D-45e5-87F6-0DA56B6A4F7D}';
+  static String get ProgramFilesCommonX64 => '{6365D5A7-0F0D-45e5-87F6-0DA56B6A4F7D}';
 
   /// 64 位系统下对应 32 位兼容层的公共程序组件目录链接（x86 Common Files）。
-  static String get ProgramFilesCommonX86 =>
-      '{DE974D24-D9C6-4D3E-BF91-F4455120B917}';
+  static String get ProgramFilesCommonX86 => '{DE974D24-D9C6-4D3E-BF91-F4455120B917}';
 
   /// 64 位系统下的本机架构程序安装目录链接（Program Files）。
   static String get ProgramFilesX64 => '{6D809377-6AF0-444b-8957-A3773F02200E}';
@@ -139,8 +133,7 @@ class WindowsKnownFolder {
   static String get Recent => '{AE50C081-EBD2-438A-8655-8A092E34987A}';
 
   /// 代表当前用户系统“回收站”的虚拟目录。
-  static String get RecycleBinFolder =>
-      '{B7534046-3ECB-4C18-BE4E-64CD4CB7D6AC}';
+  static String get RecycleBinFolder => '{B7534046-3ECB-4C18-BE4E-64CD4CB7D6AC}';
 
   /// 系统主题与本地化资源数据所在目录。
   static String get ResourceDir => '{8AD10C31-2ADB-4296-A8F7-E4701232C972}';

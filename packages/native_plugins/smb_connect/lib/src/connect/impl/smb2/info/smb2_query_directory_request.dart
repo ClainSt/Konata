@@ -11,8 +11,7 @@ import 'package:smb_connect/src/connect/smb_util.dart';
 import 'package:smb_connect/src/utils/extensions.dart';
 import 'package:smb_connect/src/utils/strings.dart';
 
-class Smb2QueryDirectoryRequest
-    extends ServerMessageBlock2Request<Smb2QueryDirectoryResponse>
+class Smb2QueryDirectoryRequest extends ServerMessageBlock2Request<Smb2QueryDirectoryResponse>
     implements RequestWithFileId {
   static const int FILE_DIRECTORY_INFO = 0x1;
   static const int FILE_FULL_DIRECTORY_INFO = 0x2;
@@ -35,9 +34,7 @@ class Smb2QueryDirectoryRequest
   Smb2QueryDirectoryRequest(Configuration config, {Uint8List? fileId})
       : _fileId = fileId ?? Smb2Constants.UNSPECIFIED_FILEID,
         super(config, command: Smb2Constants.SMB2_QUERY_DIRECTORY) {
-    _outputBufferLength = (min(config.maximumBufferSize, config.listSize) -
-            Smb2QueryDirectoryResponse.OVERHEAD) &
-        ~0x7;
+    _outputBufferLength = (min(config.maximumBufferSize, config.listSize) - Smb2QueryDirectoryResponse.OVERHEAD) & ~0x7;
   }
 
   @override
@@ -63,16 +60,15 @@ class Smb2QueryDirectoryRequest
 
   @override
   @protected
-  Smb2QueryDirectoryResponse createResponse(Configuration config,
-      ServerMessageBlock2Request<Smb2QueryDirectoryResponse> req) {
+  Smb2QueryDirectoryResponse createResponse(
+      Configuration config, ServerMessageBlock2Request<Smb2QueryDirectoryResponse> req) {
     return Smb2QueryDirectoryResponse(config, _fileInformationClass);
   }
 
   @override
   int size() {
-    return ServerMessageBlock2.size8(Smb2Constants.SMB2_HEADER_LENGTH +
-        32 +
-        (_fileName != null ? 2 * _fileName!.length : 0));
+    return ServerMessageBlock2.size8(
+        Smb2Constants.SMB2_HEADER_LENGTH + 32 + (_fileName != null ? 2 * _fileName!.length : 0));
   }
 
   @override
@@ -85,8 +81,7 @@ class Smb2QueryDirectoryRequest
     dstIndex += 4;
     SMBUtil.writeInt4(_fileIndex, dst, dstIndex);
     dstIndex += 4;
-    byteArrayCopy(
-        src: _fileId, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: 16);
+    byteArrayCopy(src: _fileId, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: 16);
     dstIndex += 16;
 
     int fnOffsetOffset = dstIndex;
@@ -103,12 +98,7 @@ class Smb2QueryDirectoryRequest
       Uint8List fnBytes = _fileName.getUNIBytes();
       SMBUtil.writeInt2(dstIndex - getHeaderStart(), dst, fnOffsetOffset);
       SMBUtil.writeInt2(fnBytes.length, dst, fnLengthOffset);
-      byteArrayCopy(
-          src: fnBytes,
-          srcOffset: 0,
-          dst: dst,
-          dstOffset: dstIndex,
-          length: fnBytes.length);
+      byteArrayCopy(src: fnBytes, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: fnBytes.length);
       dstIndex += fnBytes.length;
     }
     return dstIndex - start;

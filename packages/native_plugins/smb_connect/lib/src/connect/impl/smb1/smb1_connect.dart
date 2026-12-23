@@ -51,11 +51,7 @@ class Smb1Connect extends SmbConnect {
     return tree;
   }
 
-  bool isCapabilitiyNtSMBS() =>
-      transport
-          .getNegotiatedResponse()
-          ?.haveCapabilitiy(SmbConstants.CAP_NT_SMBS) ==
-      true;
+  bool isCapabilitiyNtSMBS() => transport.getNegotiatedResponse()?.haveCapabilitiy(SmbConstants.CAP_NT_SMBS) == true;
 
   @override
   Future<SmbFile> file(String path) async {
@@ -68,17 +64,14 @@ class Smb1Connect extends SmbConnect {
       //
       // Trans2 按路径查询元信息请求与响应处理器。
       //
-      var response =
-          Trans2QueryPathInformationResponse(configuration, infoLevel);
-      var request =
-          Trans2QueryPathInformation(configuration, uncPath, infoLevel);
+      var response = Trans2QueryPathInformationResponse(configuration, infoLevel);
+      var request = Trans2QueryPathInformation(configuration, uncPath, infoLevel);
       tree.prepare(request);
 
       await transport.sendrecvComTransaction(request, response);
       final info = response.getInfo() as FileStandardInfo?;
 
-      if (info == null ||
-          SmbConnect.responseStatusNotFound(response.errorCode)) {
+      if (info == null || SmbConnect.responseStatusNotFound(response.errorCode)) {
         return SmbFile.notExists(path, uncPath, share);
       } else {
         return SmbFile.info(path, uncPath, share, info);
@@ -87,8 +80,7 @@ class Smb1Connect extends SmbConnect {
       //
       // 基础文件属性查询请求与响应处理器。
       //
-      var response = SmbComQueryInformationResponse(
-          configuration, getServerTimeZoneOffset());
+      var response = SmbComQueryInformationResponse(configuration, getServerTimeZoneOffset());
 
       var request = SmbComQueryInformation(configuration, path);
       tree.prepare(request);
@@ -103,14 +95,12 @@ class Smb1Connect extends SmbConnect {
     String share = SmbConnect.getShare(path);
     var uncPath = SmbConnect.getUncPath(path);
 
-    int flags =
-        SmbConstants.O_RDWR | SmbConstants.O_CREAT | SmbConstants.O_EXCL;
+    int flags = SmbConstants.O_RDWR | SmbConstants.O_CREAT | SmbConstants.O_EXCL;
     int access = SmbConstants.O_RDWR;
     int sharing = SmbConstants.FILE_NO_SHARE;
     int attrs = SmbConstants.ATTR_NORMAL;
 
-    final res = await _openFile(path, share, uncPath,
-        openFlags: flags, access: access, sharing: sharing, attrs: attrs);
+    final res = await _openFile(path, share, uncPath, openFlags: flags, access: access, sharing: sharing, attrs: attrs);
     await _closeFile(share, path, res.$1);
     return res.$2;
   }
@@ -163,8 +153,7 @@ class Smb1Connect extends SmbConnect {
   // }
 
   @override
-  Future<SmbFile> rename(SmbFile srcFile, String dstPath,
-      {bool replace = false}) async {
+  Future<SmbFile> rename(SmbFile srcFile, String dstPath, {bool replace = false}) async {
     String dstShare = SmbConnect.getShare(dstPath);
     if (srcFile.share != dstShare) {
       throw "Can't rename between different ${srcFile.share} != $dstShare";
@@ -214,14 +203,10 @@ class Smb1Connect extends SmbConnect {
   }
 
   @override
-  Future<List<SmbFile>> listFiles(SmbFile folder,
-      [String wildcard = "*"]) async {
+  Future<List<SmbFile>> listFiles(SmbFile folder, [String wildcard = "*"]) async {
     var tree = await shareTree(folder.share);
-    int searchAttributes = SmbConstants.ATTR_DIRECTORY |
-        SmbConstants.ATTR_HIDDEN |
-        SmbConstants.ATTR_SYSTEM;
-    Smb1FilesEnumerator enumerator = Smb1FilesEnumerator(
-        tree, transport, folder, wildcard, searchAttributes);
+    int searchAttributes = SmbConstants.ATTR_DIRECTORY | SmbConstants.ATTR_HIDDEN | SmbConstants.ATTR_SYSTEM;
+    Smb1FilesEnumerator enumerator = Smb1FilesEnumerator(tree, transport, folder, wildcard, searchAttributes);
 
     final List<SmbFile> res = [];
 
@@ -251,10 +236,9 @@ class Smb1Connect extends SmbConnect {
     int fid;
     SmbFile file;
     if (isCapabilitiyNtSMBS()) {
-      SmbComNTCreateAndXResponse resp =
-          SmbComNTCreateAndXResponse(configuration);
-      SmbComNTCreateAndX req = SmbComNTCreateAndX(configuration, uncPath,
-          openFlags, access, sharing, attrs, options, null);
+      SmbComNTCreateAndXResponse resp = SmbComNTCreateAndXResponse(configuration);
+      SmbComNTCreateAndX req =
+          SmbComNTCreateAndX(configuration, uncPath, openFlags, access, sharing, attrs, options, null);
 
       tree.prepare(req);
       await tree.transport.sendrecv(req, response: resp);
@@ -267,8 +251,7 @@ class Smb1Connect extends SmbConnect {
       file = SmbFile.info(path, uncPath, share, resp);
     } else {
       SmbComOpenAndXResponse resp = SmbComOpenAndXResponse(configuration);
-      var req = SmbComOpenAndX(
-          configuration, uncPath, access, sharing, openFlags, attrs, null);
+      var req = SmbComOpenAndX(configuration, uncPath, access, sharing, openFlags, attrs, null);
       tree.prepare(req);
       await tree.transport.sendrecv(req, response: resp);
 
@@ -282,14 +265,12 @@ class Smb1Connect extends SmbConnect {
     return (fid, file);
   }
 
-  Future _closeFile(String share, String path, int fid,
-      [int lastWriteTime = 0]) async {
+  Future _closeFile(String share, String path, int fid, [int lastWriteTime = 0]) async {
     SmbTree tree = await shareTree(share);
     final req = SmbComClose(transport.config, fid, lastWriteTime);
     final resp = SmbComBlankResponse(transport.config);
     tree.prepare(req);
-    await tree.transport
-        .sendrecv(req, response: resp, params: {RequestParam.NO_RETRY});
+    await tree.transport.sendrecv(req, response: resp, params: {RequestParam.NO_RETRY});
 
     if (resp.errorCode != 0) {
       throw "Can't close file $path";
@@ -297,8 +278,7 @@ class Smb1Connect extends SmbConnect {
   }
 
   @override
-  Future<Stream<Uint8List>> openRead(SmbFile file,
-      [int? start, int? end]) async {
+  Future<Stream<Uint8List>> openRead(SmbFile file, [int? start, int? end]) async {
     int access = SmbConstants.O_RDONLY;
     int openFlags = 0;
     int sharing = SmbConstants.DEFAULT_SHARING;
@@ -344,11 +324,10 @@ class Smb1Connect extends SmbConnect {
   }
 
   @override
-  Future<RandomAccessFile> open(SmbFile file,
-      {FileMode mode = FileMode.read}) async {
+  Future<RandomAccessFile> open(SmbFile file, {FileMode mode = FileMode.read}) async {
     var tree = await shareTree(file.share);
-    Smb1RandomAccessFileController controller = Smb1RandomAccessFileController(
-        file, tree, mode, _openFile, isCapabilitiyNtSMBS());
+    Smb1RandomAccessFileController controller =
+        Smb1RandomAccessFileController(file, tree, mode, _openFile, isCapabilitiyNtSMBS());
     return SmbRandomAccessFile(file, controller);
   }
 }

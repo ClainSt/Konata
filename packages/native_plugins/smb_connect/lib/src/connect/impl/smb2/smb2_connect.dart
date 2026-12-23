@@ -67,8 +67,7 @@ class Smb2Connect extends SmbConnect {
     String fullPath = "\\$host\\$share$uncPath";
     createReq.setFullUNCPath(null, host, fullPath);
 
-    Smb2CloseRequest closeReq =
-        Smb2CloseRequest(configuration, fileName: uncPath);
+    Smb2CloseRequest closeReq = Smb2CloseRequest(configuration, fileName: uncPath);
     closeReq.setCloseFlags(Smb2CloseResponse.SMB2_CLOSE_FLAG_POSTQUERY_ATTRIB);
     if (cmd != null) {
       createReq.chain(cmd);
@@ -109,10 +108,7 @@ class Smb2Connect extends SmbConnect {
     var next = createResp.next;
     Smb2CloseResponse? closeResp = next is Smb2CloseResponse ? next : null;
     SmbBasicFileInfo info;
-    if (closeResp != null &&
-        (closeResp.getCloseFlags() &
-                Smb2CloseResponse.SMB2_CLOSE_FLAG_POSTQUERY_ATTRIB) !=
-            0) {
+    if (closeResp != null && (closeResp.getCloseFlags() & Smb2CloseResponse.SMB2_CLOSE_FLAG_POSTQUERY_ATTRIB) != 0) {
       info = closeResp;
     } else {
       info = createResp;
@@ -128,8 +124,7 @@ class Smb2Connect extends SmbConnect {
         createOptions: 0,
         fileAttributes: SmbConstants.ATTR_NORMAL,
         desiredAccess: SmbConstants.FILE_READ_ATTRIBUTES,
-        shareAccess:
-            SmbConstants.FILE_SHARE_READ | SmbConstants.FILE_SHARE_WRITE);
+        shareAccess: SmbConstants.FILE_SHARE_READ | SmbConstants.FILE_SHARE_WRITE);
   }
 
   @override
@@ -184,8 +179,7 @@ class Smb2Connect extends SmbConnect {
   }
 
   @override
-  Future<SmbFile> rename(SmbFile srcFile, String dstPath,
-      {bool replace = false}) async {
+  Future<SmbFile> rename(SmbFile srcFile, String dstPath, {bool replace = false}) async {
     var dstFile = await file(dstPath);
     if (dstFile.isExists && !replace) {
       throw "File ${dstFile.path} already exists!";
@@ -207,8 +201,7 @@ class Smb2Connect extends SmbConnect {
         createOptions: 0,
         fileAttributes: SmbConstants.ATTR_NORMAL,
         desiredAccess: SmbConstants.FILE_WRITE_ATTRIBUTES | SmbConstants.DELETE,
-        shareAccess:
-            SmbConstants.FILE_SHARE_READ | SmbConstants.FILE_SHARE_WRITE,
+        shareAccess: SmbConstants.FILE_SHARE_READ | SmbConstants.FILE_SHARE_WRITE,
         cmd: renameReq);
     if (resp.status != NtStatus.NT_STATUS_OK) {
       throw SmbException.getMessageByCode(resp.status);
@@ -250,15 +243,11 @@ class Smb2Connect extends SmbConnect {
   }
 
   @override
-  Future<List<SmbFile>> listFiles(SmbFile folder,
-      [String wildcard = "*"]) async {
+  Future<List<SmbFile>> listFiles(SmbFile folder, [String wildcard = "*"]) async {
     var tree = await shareTree(folder.share);
-    int searchAttributes = SmbConstants.ATTR_DIRECTORY |
-        SmbConstants.ATTR_HIDDEN |
-        SmbConstants.ATTR_SYSTEM;
+    int searchAttributes = SmbConstants.ATTR_DIRECTORY | SmbConstants.ATTR_HIDDEN | SmbConstants.ATTR_SYSTEM;
 
-    Smb2FilesEnumerator enumerator = Smb2FilesEnumerator(
-        tree, transport, folder, wildcard, searchAttributes);
+    Smb2FilesEnumerator enumerator = Smb2FilesEnumerator(tree, transport, folder, wildcard, searchAttributes);
     final List<SmbFile> res = [];
     while (enumerator.canNext()) {
       final entries = await enumerator.next();
@@ -271,10 +260,7 @@ class Smb2Connect extends SmbConnect {
   }
 
   Future<Smb2CreateResponse> openFile(SmbFile file,
-      {required int access,
-      required int openFlags,
-      required int sharing,
-      required int attrs}) async {
+      {required int access, required int openFlags, required int sharing, required int attrs}) async {
     SmbTree tree = await shareTree(file.share);
 
     int flags = openFlags;
@@ -283,8 +269,7 @@ class Smb2Connect extends SmbConnect {
     String fullPath = "\\$host\\${file.share}${file.uncPath}";
     req.setFullUNCPath(null, host, fullPath);
 
-    if (flags.isFlag(SmbConstants.O_TRUNC) &&
-        flags.isFlag(SmbConstants.O_CREAT)) {
+    if (flags.isFlag(SmbConstants.O_TRUNC) && flags.isFlag(SmbConstants.O_CREAT)) {
       req.setCreateDisposition(Smb2Constants.FILE_OVERWRITE_IF);
     } else if (flags.isFlag(SmbConstants.O_TRUNC)) {
       req.setCreateDisposition(Smb2Constants.FILE_OVERWRITE);
@@ -303,8 +288,7 @@ class Smb2Connect extends SmbConnect {
   }
 
   @override
-  Future<Stream<Uint8List>> openRead(SmbFile file,
-      [int? start, int? end]) async {
+  Future<Stream<Uint8List>> openRead(SmbFile file, [int? start, int? end]) async {
     var resp = await openFile(file,
         access: SmbConstants.O_RDONLY,
         openFlags: 0,
@@ -341,11 +325,9 @@ class Smb2Connect extends SmbConnect {
   }
 
   @override
-  Future<RandomAccessFile> open(SmbFile file,
-      {FileMode mode = FileMode.read}) async {
+  Future<RandomAccessFile> open(SmbFile file, {FileMode mode = FileMode.read}) async {
     var tree = await shareTree(file.share);
-    Smb2RandomAccessFileController controller =
-        Smb2RandomAccessFileController(file, tree, mode, openFile);
+    Smb2RandomAccessFileController controller = Smb2RandomAccessFileController(file, tree, mode, openFile);
     // }
     // }
 

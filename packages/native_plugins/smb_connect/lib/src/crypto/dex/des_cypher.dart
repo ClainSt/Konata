@@ -21,14 +21,12 @@ class DESCypher implements StreamCipher {
   }
 
   @override
-  void processBytes(
-      Uint8List inp, int inpOff, int len, Uint8List out, int outOff) {
+  void processBytes(Uint8List inp, int inpOff, int len, Uint8List out, int outOff) {
     core.processBytes(inp, inpOff, len, out, outOff);
   }
 
   @override
-  void reset() {
-  }
+  void reset() {}
 
   @override
   int returnByte(int inp) {

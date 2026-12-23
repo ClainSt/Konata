@@ -31,8 +31,7 @@ class SmbComWriteAndX extends AndXServerMessageBlock {
         _dataLength = len,
         super(command: SmbComConstants.SMB_COM_WRITE_ANDX, andx: andx);
 
-  void setParam1(
-      int fid, int offset, int remaining, Uint8List data, int off, int len) {
+  void setParam1(int fid, int offset, int remaining, Uint8List data, int off, int len) {
     _fid = fid;
     _offset = offset;
     _remaining = remaining;
@@ -47,8 +46,7 @@ class SmbComWriteAndX extends AndXServerMessageBlock {
     ///
   }
 
-  void setParam2(
-      int fid, int offset, int remaining, List<int> data, int off, int len) {
+  void setParam2(int fid, int offset, int remaining, List<int> data, int off, int len) {
     _fid = fid;
     _offset = offset;
     _remaining = remaining;
@@ -122,20 +120,10 @@ class SmbComWriteAndX extends AndXServerMessageBlock {
       dst[dstIndex++] = 0xEE;
     }
     if (_data1 != null) {
-      byteArrayCopy(
-          src: _data1!,
-          srcOffset: _off,
-          dst: dst,
-          dstOffset: dstIndex,
-          length: _dataLength);
+      byteArrayCopy(src: _data1!, srcOffset: _off, dst: dst, dstOffset: dstIndex, length: _dataLength);
       dstIndex += _dataLength;
     } else {
-      intArrayCopy(
-          src: _data2!,
-          srcOffset: _off,
-          dst: dst,
-          dstOffset: dstIndex,
-          length: _dataLength);
+      intArrayCopy(src: _data2!, srcOffset: _off, dst: dst, dstOffset: dstIndex, length: _dataLength);
       dstIndex += _dataLength;
     }
 

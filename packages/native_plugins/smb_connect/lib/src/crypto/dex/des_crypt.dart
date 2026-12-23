@@ -1506,8 +1506,7 @@ class DESCrypt implements BlockCipher {
   ///
   ///
   ///
-  void encryptBlock(
-      Uint8List plain, int plainOffset, Uint8List cipher, int cipherOffset) {
+  void encryptBlock(Uint8List plain, int plainOffset, Uint8List cipher, int cipherOffset) {
     cipherBlock(plain, plainOffset, cipher, cipherOffset); //
   }
 
@@ -1516,8 +1515,7 @@ class DESCrypt implements BlockCipher {
   ///
   ///
   ///
-  void decryptBlock(
-      Uint8List cipher, int cipherOffset, Uint8List plain, int plainOffset) {
+  void decryptBlock(Uint8List cipher, int cipherOffset, Uint8List plain, int plainOffset) {
     cipherBlock(cipher, cipherOffset, plain, plainOffset);
   }
 
@@ -2558,6 +2556,5 @@ class DESCrypt implements BlockCipher {
   }
 
   @override
-  void reset() {
-  }
+  void reset() {}
 }

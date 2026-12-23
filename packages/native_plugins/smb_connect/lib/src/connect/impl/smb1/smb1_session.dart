@@ -19,8 +19,7 @@ class Smb1Session extends SmbSession {
   Smb1Session(super.config, super.transport, [super.credentials]);
 
   @override
-  Future<bool> setup(
-      {ServerMessageBlock? andx, ServerMessageBlock? andxResponse}) async {
+  Future<bool> setup({ServerMessageBlock? andx, ServerMessageBlock? andxResponse}) async {
     var res = await transport.ensureConnected();
     if (!res) {
       if (config.debugPrint) {
@@ -28,25 +27,16 @@ class Smb1Session extends SmbSession {
       }
       return false;
     }
-    var negoResp =
-        transport.getNegotiatedResponse()! as SmbComNegotiateResponse;
+    var negoResp = transport.getNegotiatedResponse()! as SmbComNegotiateResponse;
 
     bool anonymous = credentials.isAnonymous();
-    if (transport
-            .getNegotiatedResponse()
-            ?.haveCapabilitiy(SmbConstants.CAP_EXTENDED_SECURITY) ==
-        true) {
+    if (transport.getNegotiatedResponse()?.haveCapabilitiy(SmbConstants.CAP_EXTENDED_SECURITY) == true) {
       String host = getTargetHost();
       String? tdomain = config.domain;
-      final doSigning = !anonymous &&
-          (negoResp.getNegotiatedFlags2() &
-                  SmbConstants.FLAGS2_SECURITY_SIGNATURES) !=
-              0;
-      final ctx = credentials.createContext(config, tdomain, host,
-          negoResp.getServerData().encryptionKey!, doSigning);
+      final doSigning = !anonymous && (negoResp.getNegotiatedFlags2() & SmbConstants.FLAGS2_SECURITY_SIGNATURES) != 0;
+      final ctx = credentials.createContext(config, tdomain, host, negoResp.getServerData().encryptionKey!, doSigning);
 
-      var resp1 =
-          await ntlmSSP(ctx, anonymous, doSigning, negoResp, Uint8List(0));
+      var resp1 = await ntlmSSP(ctx, anonymous, doSigning, negoResp, Uint8List(0));
       var nextToken = resp1?.blob;
       if (nextToken == null) {
         var errorCode = resp1?.errorCode ?? NtStatus.NT_STATUS_LOGON_FAILURE;
@@ -90,13 +80,10 @@ class Smb1Session extends SmbSession {
       /// 按需初始化 SMB 消息签名摘要器（仅首个携带非空凭据的会话建立报文初始化一次）。
 
       if (!anonymous && isSignatureSetupRequired()) {
-
         //   }
-        Uint8List? signingKey =
-            npa.getSigningKey(config, negoResp.getServerData().encryptionKey!);
+        Uint8List? signingKey = npa.getSigningKey(config, negoResp.getServerData().encryptionKey!);
         if (signingKey == null) {
-          throw SmbException(
-              "Need a signature key but the server did not provide one");
+          throw SmbException("Need a signature key but the server did not provide one");
         }
         request.setDigest(SMB1SigningDigest(signingKey, bypass: false));
         // }
@@ -110,8 +97,7 @@ class Smb1Session extends SmbSession {
       if (response.isLoggedInAsGuest && //!config.isAllowGuestFallback() &&
           negoResp.getServerData().security != SmbConstants.SECURITY_SHARE &&
           !(credentials.isGuest() || credentials.isAnonymous())) {
-        throw SmbAuthException(
-            SmbException.getMessageByCode(NtStatus.NT_STATUS_LOGON_FAILURE));
+        throw SmbAuthException(SmbException.getMessageByCode(NtStatus.NT_STATUS_LOGON_FAILURE));
       } else if (!credentials.isAnonymous() && response.isLoggedInAsGuest) {
         anonymous = true;
       }
@@ -132,12 +118,7 @@ class Smb1Session extends SmbSession {
   }
 
   Future<SmbComSessionSetupAndXResponse?> ntlmSSP(
-      SSPContext ctx,
-      bool anonymous,
-      bool doSigning,
-      SmbComNegotiateResponse negoResp,
-      Uint8List prevToken) async {
-
+      SSPContext ctx, bool anonymous, bool doSigning, SmbComNegotiateResponse negoResp, Uint8List prevToken) async {
     //             }
 
     //         });
@@ -160,8 +141,7 @@ class Smb1Session extends SmbSession {
         request.setDigest(SMB1SigningDigest(signingKey));
       }
       sessionKey = signingKey;
-    } else {
-    }
+    } else {}
 
     var response = SmbComSessionSetupAndXResponse(config, andx: null);
     response.setExtendedSecurity(true);
@@ -181,8 +161,7 @@ class Smb1Session extends SmbSession {
 
     if (response.isLoggedInAsGuest && //!config.isAllowGuestFallback() &&
         !(credentials.isGuest() || credentials.isAnonymous())) {
-      throw SmbAuthException(
-          SmbException.getMessageByCode(NtStatus.NT_STATUS_LOGON_FAILURE));
+      throw SmbAuthException(SmbException.getMessageByCode(NtStatus.NT_STATUS_LOGON_FAILURE));
     } else if (!credentials.isAnonymous() && response.isLoggedInAsGuest) {
       anonymous = true;
     }
@@ -200,19 +179,15 @@ class Smb1Session extends SmbSession {
 
   @override
   Future close() async {
-    bool shareSecurity =
-        (transport.getNegotiatedResponse() as SmbComNegotiateResponse)
-                .getServerData()
-                .security ==
-            SmbConstants.SECURITY_SHARE;
+    bool shareSecurity = (transport.getNegotiatedResponse() as SmbComNegotiateResponse).getServerData().security ==
+        SmbConstants.SECURITY_SHARE;
     if (!shareSecurity) {
       SmbComLogoffAndX request = SmbComLogoffAndX(config, null);
       request.setDigest(getDigest());
       request.setUid(uid);
       try {
         await transport.send(request, SmbComBlankResponse(config));
-      } catch (se) {
-      }
+      } catch (se) {}
       uid = 0;
     }
   }

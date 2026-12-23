@@ -90,6 +90,11 @@ class BdripParser {
     r'^(?:S\d{1,2})?E?\d{1,4}(?:v\d+)?(?:\s*[-~&]\s*E?\d{1,4})?(?:\s*(?:END|FIN))?$',
     caseSensitive: false,
   );
+  // 连续的中文片名、外文片名和集号不能当成未知发布组。
+  static final _bilingualTitle = RegExp(
+    r'^[\[【][\u3400-\u9fff]{2,}[\]】]\s*[\[【][A-Za-z][A-Za-z .:!?\x27-]{4,}[\]】]\s*[\[【](?:E|EP)?\d{1,4}[\]】]',
+    caseSensitive: false,
+  );
   static final RegExp _groupJoinSplit = RegExp(r'[&+]');
   static final RegExp _tailSubTag = RegExp(r'(?:简体|繁体|简日|繁日|简繁|双语|内嵌|内封|外挂)$');
   static final RegExp _spacedGroupPattern = RegExp(r'^[A-Za-z][A-Za-z0-9 ._\-&!+]{1,27}$');
@@ -105,7 +110,7 @@ class BdripParser {
     caseSensitive: false,
   );
   static final RegExp _pureTechResidualTokens = RegExp(
-    r'(?<=^|[\s._\-+&,])(?:CR|NF|AMZN|BAHA|BILIBILI|ABEMA|CATCHPLAY|AT-?X|BS11|MX|TX|MP4|MKV|SUP|PGS|CHI|CHS|CHT|SC|TC|JPN|JP|ENG|EN|CN|TW|HK|KR|JPSC|JPTC|ASS(?:x\d)?|SSA|SRT|2D|3D|P\d+(?:\.\d+)?|v\d+|Renew|ESub|Sub)(?=$|[\s._\-+&,])|(?:简繁日内封|简繁内封|简体内封|繁体内封|简繁外挂|内封字幕|日语字幕|日本語字幕|双语字幕|中文字幕|字幕)',
+    r'(?<=^|[\s._\-+&,])(?:SDR|CR|NF|AMZN|BAHA|BILIBILI|ABEMA|CATCHPLAY|AT-?X|BS11|MX|TX|MP4|MKV|SUP|PGS|CHI|CHS|CHT|SC|TC|JPN|JP|ENG|EN|CN|TW|HK|KR|JPSC|JPTC|ASS(?:x\d)?|SSA|SRT|2D|3D|P\d+(?:\.\d+)?|v\d+|Renew|ESub|Sub)(?=$|[\s._\-+&,])|(?:英語字幕|英语字幕|内嵌字幕|外挂字幕|简繁日内封|简繁内封|简体内封|繁体内封|简繁外挂|内封字幕|日语字幕|日本語字幕|双语字幕|中文字幕|字幕|简体|繁体|简繁|双语)',
     caseSensitive: false,
   );
   static final RegExp _animeTagPattern = RegExp(r'(?:^|[\s._\-+&,])アニメ(?=$|[\s._\-+&,])');
@@ -122,16 +127,16 @@ class BdripParser {
   /// 从文件夹名称提取显式 TMDB 标记、年份、季号与纯净标题。
   static FolderTmdbHint parseFolderName(String folderName) => BdripFolderCleaner.parseFolderName(folderName);
 
-  /// 海报墙只显示压制组，沿用完整解析的分组优先级，省去技术规格和季集解析。
-  static String? extractReleaseGroup(String fileName) {
+  /// 筛选器同时收录字幕组和压制组，按文件名重算以兼容旧库。
+  static Iterable<String> extractGroups(String fileName) sync* {
     final base = _stripExtension(fileName);
-    return _readGroupBlocks(base, releaseOnly: true).releaseGroup ?? MediaTechParser.extractTrailingSceneGroup(base);
+    final groups = _readGroupBlocks(base);
+    final release = groups.releaseGroup ?? _trailingGroup(base);
+    if (release != null) yield release;
+    if (groups.subtitleGroup != null) yield groups.subtitleGroup!;
   }
 
-  static ({String? releaseGroup, String? subtitleGroup, int? year}) _readGroupBlocks(
-    String base, {
-    bool releaseOnly = false,
-  }) {
+  static ({String? releaseGroup, String? subtitleGroup, int? year}) _readGroupBlocks(String base) {
     String? releaseGroup;
     String? subtitleGroup;
     int? year;
@@ -152,15 +157,13 @@ class BdripParser {
       }
       final assigned = _assignGroupFromBlock(
         inner,
-        isLeadingBlock: idx == 0 && match.start <= 48 && releaseGroup == null && subtitleGroup == null,
-        isAtVeryStart: idx == 0 && match.start == 0,
+        isLeadingBlock: idx == 0 && match.start == 0 && !_bilingualTitle.hasMatch(base),
         isNonLeadingBlock: idx > 0,
         releaseGroup: releaseGroup,
         subtitleGroup: subtitleGroup,
       );
       if (assigned.consumed) {
         releaseGroup ??= assigned.releaseGroup;
-        if (releaseOnly && releaseGroup != null) break;
         subtitleGroup ??= assigned.subtitleGroup;
       }
     }
@@ -215,8 +218,7 @@ class BdripParser {
 
         final assigned = _assignGroupFromBlock(
           inner,
-          isLeadingBlock: idx == 0 && match.start <= 48 && releaseGroup == null && subtitleGroup == null,
-          isAtVeryStart: idx == 0 && match.start == 0,
+          isLeadingBlock: idx == 0 && match.start == 0 && !_bilingualTitle.hasMatch(base),
           isNonLeadingBlock: idx > 0,
           releaseGroup: releaseGroup,
           subtitleGroup: subtitleGroup,
@@ -224,15 +226,6 @@ class BdripParser {
         if (assigned.consumed) {
           releaseGroup ??= assigned.releaseGroup;
           subtitleGroup ??= assigned.subtitleGroup;
-          return ' ';
-        }
-
-        final innerTech = MediaTechParser.stripTechTokens(inner);
-        if (_isPureTechContent(innerTech.hasSpec, innerTech.strippedText, inner)) {
-          return ' ';
-        }
-
-        if (_isPureExtraBlock(inner)) {
           return ' ';
         }
 
@@ -246,7 +239,7 @@ class BdripParser {
       year = blocks.year;
     }
 
-    releaseGroup ??= MediaTechParser.extractTrailingSceneGroup(base);
+    releaseGroup ??= _trailingGroup(base);
 
     // 2. 剥离技术参数后的文本进行 15 级集号抽取（按需执行）。
     int? resolvedEp;
@@ -341,23 +334,21 @@ class BdripParser {
   static ({bool consumed, String? releaseGroup, String? subtitleGroup}) _assignGroupFromBlock(
     String inner, {
     required bool isLeadingBlock,
-    bool isAtVeryStart = false,
     bool isNonLeadingBlock = false,
     String? releaseGroup,
     String? subtitleGroup,
   }) {
+    if (isNonGroupLabel(inner)) {
+      return (consumed: true, releaseGroup: releaseGroup, subtitleGroup: subtitleGroup);
+    }
     if (inner.contains('&') || inner.contains('+')) {
       final parts = inner.split(_groupJoinSplit).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
       if (parts.length >= 2) {
         String? foundRelease;
         String? foundSub;
         for (final part in parts) {
-          final role = _classifyGroupToken(
-            part,
-            allowHeuristic: isLeadingBlock,
-            allowSpacedGroup: isAtVeryStart,
-            allowTailSubTag: isNonLeadingBlock,
-          );
+          if (isNonGroupLabel(part)) continue;
+          final role = _classifyGroupToken(part, allowHeuristic: isLeadingBlock, allowTailSubTag: isNonLeadingBlock);
           if (role == _GroupRole.release) {
             foundRelease ??= part;
           } else if (role == _GroupRole.subtitle) {
@@ -370,12 +361,7 @@ class BdripParser {
       }
     }
 
-    final role = _classifyGroupToken(
-      inner,
-      allowHeuristic: isLeadingBlock,
-      allowSpacedGroup: isAtVeryStart,
-      allowTailSubTag: isNonLeadingBlock,
-    );
+    final role = _classifyGroupToken(inner, allowHeuristic: isLeadingBlock, allowTailSubTag: isNonLeadingBlock);
     if (role == _GroupRole.release) {
       return (consumed: true, releaseGroup: releaseGroup ?? inner, subtitleGroup: subtitleGroup);
     }
@@ -385,23 +371,19 @@ class BdripParser {
     return (consumed: false, releaseGroup: releaseGroup, subtitleGroup: subtitleGroup);
   }
 
-  static _GroupRole _classifyGroupToken(
-    String block, {
-    required bool allowHeuristic,
-    bool allowSpacedGroup = false,
-    bool allowTailSubTag = false,
-  }) {
+  static _GroupRole _classifyGroupToken(String block, {required bool allowHeuristic, bool allowTailSubTag = false}) {
     final lower = block.toLowerCase();
     final hasSubHint =
-        lower.contains('sub') ||
+        lower.endsWith('sub') ||
+        lower.endsWith('subs') ||
+        lower.startsWith('subsplease') ||
         lower.contains('字幕') ||
         lower.contains('汉化') ||
-        lower.contains('fansub') ||
         (allowTailSubTag && _tailSubTag.hasMatch(block));
     final hasRawHint =
         lower.contains('raws') ||
         lower.contains('studio') ||
-        lower.contains('rip') ||
+        lower.endsWith('rip') ||
         lower.contains('moozzi') ||
         lower.contains('vcb');
 
@@ -412,28 +394,40 @@ class BdripParser {
     }
     if (!allowHeuristic) return _GroupRole.neither;
     if (!block.contains(' ') && block.length <= 24) return _GroupRole.release;
-    if (allowSpacedGroup && _spacedGroupPattern.hasMatch(block) && !_nonGroupWordPattern.hasMatch(block)) {
+    if (_spacedGroupPattern.hasMatch(block) && !_nonGroupWordPattern.hasMatch(block)) {
       return _GroupRole.release;
     }
     return _GroupRole.neither;
   }
 
-  static bool _isPureExtraBlock(String inner) {
-    final cleaned = inner.trim();
-    if (cleaned.isEmpty) return false;
-    return _pureExtraBlockPattern.hasMatch(cleaned);
+  static final _supplementOrLanguage = RegExp(
+    r'^(?:(?:usa|us|jp|uk|jpn)?[\s._-]*(?:bd|dvd|blu-ray)?[\s._-]*(?:menu|character[s]?[\s._-]*designs?)|multi[\s._-]*(?:subs?|audio)|(?:简|繁|简繁|繁简)(?:中|日|英|日双语)?(?:内嵌|内封|外挂|双语|字幕)?)$',
+    caseSensitive: false,
+  );
+
+  static final _numberedLabel = RegExp(
+    r'^(?:(?:vol(?:ume)?|disc|disk|cd|dvd|bd|part|season|s|ep(?:isode)?|mv|op|ed)[\s._#-]*\d+(?:[\s._~+-]+\d+)*(?:v\d+)?|第\s*[一二三四五六七八九十百\d]+\s*[卷巻季期集话話]|(?:crc32[: =_-]*)?[a-f0-9]{8}|[a-f0-9]{32,64}|\d{3,4}[pi]|mv|ost|end|fin)$',
+    caseSensitive: false,
+  );
+
+  /// 扫描、旧库版本判定和组名筛选共用同一套排除规则。
+  static bool isNonGroupLabel(String text) {
+    final block = text.trim();
+    if (block.isEmpty ||
+        _supplementOrLanguage.hasMatch(block) ||
+        _numberedLabel.hasMatch(block) ||
+        _pureEpBlock.hasMatch(block) ||
+        _yearBlock.hasMatch(block) ||
+        _pureExtraBlockPattern.hasMatch(block)) {
+      return true;
+    }
+    final rem = MediaTechParser.groupResidual(block).replaceAll(_pureTechResidualTokens, '');
+    return rem.replaceAll(_animeTagPattern, '').replaceAll(_techDelimiterChars, '').isEmpty;
   }
 
-  static bool _isPureTechContent(bool hasSpec, String strippedText, String rawInner) {
-    var rem = strippedText.replaceAll(_pureTechResidualTokens, '');
-    if (hasSpec) {
-      rem = rem.replaceAll(_animeTagPattern, '');
-    }
-    rem = rem.replaceAll(_techDelimiterChars, '');
-    if (hasSpec) {
-      return rem.isEmpty;
-    }
-    return rem.isEmpty && rawInner.trim().isNotEmpty;
+  static String? _trailingGroup(String base) {
+    final tag = MediaTechParser.extractTrailingSceneGroup(base);
+    return tag == null || isNonGroupLabel(tag) ? null : tag;
   }
 
   static String _stripTechAndTrailingGroup(String input) => MediaTechParser.stripTechTokens(input).strippedText;

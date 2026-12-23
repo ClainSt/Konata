@@ -850,9 +850,16 @@ class ScrapePipeline {
         return cancelled;
       }
 
-      // 变更门控：仅当本次存在新增/身份变更/归并/修剪作品时才运行系列自动编组，
-      // 且仅对本次发生身份变动的作品发起 Bangumi 关联与 ClearLogo 交叉校验，消除大库收尾冗余网络风暴。
-      if (identityMutatedWorkIds.isNotEmpty || mergedAnyWork || hadStaleSourceVariant) {
+      // 仅对身份变更和异常旧系列复核关联，普通无变化扫描不查远端。
+      if (identityMutatedWorkIds.isNotEmpty ||
+          mergedAnyWork ||
+          hadStaleSourceVariant ||
+          SeriesAutoLinker.suspectSeries(
+            scanContext.worksById.values,
+            existingSourceVariants
+                .where((v) => v.assetKind == AssetKind.video)
+                .map((v) => (id: v.id, workId: v.workId, sourceId: v.sourceId, relativePath: v.relativePath)),
+          ).isNotEmpty) {
         final focusBangumiIds = <int>{
           for (final id in identityMutatedWorkIds)
             if ((scanContext.worksById[id]?.bangumiId ?? 0) > 0) scanContext.worksById[id]!.bangumiId!,

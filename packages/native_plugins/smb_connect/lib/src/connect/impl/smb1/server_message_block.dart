@@ -16,10 +16,7 @@ import '../../common/request_with_path.dart';
 import 'smb1_signing_digest.dart';
 
 abstract class ServerMessageBlock
-    implements
-        CommonServerMessageBlockRequest,
-        CommonServerMessageBlockResponse,
-        RequestWithPath {
+    implements CommonServerMessageBlockRequest, CommonServerMessageBlockResponse, RequestWithPath {
   int _command = 0, _flags = 0;
 
   @protected
@@ -66,8 +63,7 @@ abstract class ServerMessageBlock
   @protected
   ServerMessageBlock(this.config, {int command = 0, this.path}) {
     _command = command;
-    _flags = (SmbConstants.FLAGS_PATH_NAMES_CASELESS |
-        SmbConstants.FLAGS_PATH_NAMES_CANONICALIZED);
+    _flags = (SmbConstants.FLAGS_PATH_NAMES_CASELESS | SmbConstants.FLAGS_PATH_NAMES_CANONICALIZED);
     pid = config.pid;
     batchLevel = 0;
   }
@@ -169,8 +165,7 @@ abstract class ServerMessageBlock
 
   @override
   bool isResolveInDfs() {
-    return (getFlags() & SmbConstants.FLAGS2_RESOLVE_PATHS_IN_DFS) ==
-        SmbConstants.FLAGS2_RESOLVE_PATHS_IN_DFS;
+    return (getFlags() & SmbConstants.FLAGS2_RESOLVE_PATHS_IN_DFS) == SmbConstants.FLAGS2_RESOLVE_PATHS_IN_DFS;
   }
 
   @override
@@ -229,8 +224,7 @@ abstract class ServerMessageBlock
   }
 
   @override
-  void setSessionId(int sessionId) {
-  }
+  void setSessionId(int sessionId) {}
 
   @override
   void setExtendedSecurity(bool extendedSecurity) {
@@ -380,8 +374,7 @@ abstract class ServerMessageBlock
 
   @override
   void reset() {
-    _flags = (SmbConstants.FLAGS_PATH_NAMES_CASELESS |
-        SmbConstants.FLAGS_PATH_NAMES_CANONICALIZED);
+    _flags = (SmbConstants.FLAGS_PATH_NAMES_CASELESS | SmbConstants.FLAGS_PATH_NAMES_CANONICALIZED);
     flags2 = 0;
     errorCode = 0;
     _received = false;
@@ -416,23 +409,13 @@ abstract class ServerMessageBlock
       if (((dstIndex - headerStart) % 2) != 0) {
         dst[dstIndex++] = 0; //'\0';
       }
-      byteArrayCopy(
-          src: str.getUNIBytes(),
-          srcOffset: 0,
-          dst: dst,
-          dstOffset: dstIndex,
-          length: str.length * 2);
+      byteArrayCopy(src: str.getUNIBytes(), srcOffset: 0, dst: dst, dstOffset: dstIndex, length: str.length * 2);
       dstIndex += str.length * 2;
       dst[dstIndex++] = 0;
       dst[dstIndex++] = 0;
     } else {
       Uint8List b = str.getOEMBytes(config);
-      byteArrayCopy(
-          src: b,
-          srcOffset: 0,
-          dst: dst,
-          dstOffset: dstIndex,
-          length: b.length);
+      byteArrayCopy(src: b, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: b.length);
       dstIndex += b.length;
       dst[dstIndex++] = 0;
     }
@@ -449,27 +432,22 @@ abstract class ServerMessageBlock
       if (((srcIndex - headerStart) % 2) != 0) {
         srcIndex++;
       }
-      return fromUNIBytes(
-          src, srcIndex, findUNITermination(src, srcIndex, maxLen));
+      return fromUNIBytes(src, srcIndex, findUNITermination(src, srcIndex, maxLen));
     }
 
-    return fromOEMBytes(
-        src, srcIndex, findTermination(src, srcIndex, maxLen), config);
+    return fromOEMBytes(src, srcIndex, findTermination(src, srcIndex, maxLen), config);
   }
 
-  String readString5(
-      Uint8List src, int srcIndex, int srcEnd, int maxLen, bool unicode) {
+  String readString5(Uint8List src, int srcIndex, int srcEnd, int maxLen, bool unicode) {
     if (unicode) {
       // Unicode 字符串起始偏移须按 2 字节偶地址对齐。
       if (((srcIndex - headerStart) % 2) != 0) {
         srcIndex++;
       }
-      return fromUNIBytes(
-          src, srcIndex, findUNITermination(src, srcIndex, maxLen));
+      return fromUNIBytes(src, srcIndex, findUNITermination(src, srcIndex, maxLen));
     }
 
-    return fromOEMBytes(
-        src, srcIndex, findTermination(src, srcIndex, maxLen), config);
+    return fromOEMBytes(src, srcIndex, findTermination(src, srcIndex, maxLen), config);
   }
 
   int stringWireLength(String str, int offset) {
@@ -540,8 +518,7 @@ abstract class ServerMessageBlock
 
     if (isRetainPayload()) {
       Uint8List payload = Uint8List(len);
-      byteArrayCopy(
-          src: buffer, srcOffset: 4, dst: payload, dstOffset: 0, length: len);
+      byteArrayCopy(src: buffer, srcOffset: 4, dst: payload, dstOffset: 0, length: len);
       setRawPayload(payload);
     }
 
@@ -556,11 +533,7 @@ abstract class ServerMessageBlock
   @protected
   int writeHeaderWireFormat(Uint8List dst, int dstIndex) {
     byteArrayCopy(
-        src: SMBUtil.SMB_HEADER,
-        srcOffset: 0,
-        dst: dst,
-        dstOffset: dstIndex,
-        length: SMBUtil.SMB_HEADER.length);
+        src: SMBUtil.SMB_HEADER, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: SMBUtil.SMB_HEADER.length);
     dst[dstIndex + SmbConstants.CMD_OFFSET] = _command;
     dst[dstIndex + SmbConstants.FLAGS_OFFSET] = _flags;
     SMBUtil.writeInt2(flags2, dst, dstIndex + SmbConstants.FLAGS_OFFSET + 1);
@@ -575,11 +548,9 @@ abstract class ServerMessageBlock
   @protected
   int readHeaderWireFormat(Uint8List buffer, int bufferIndex) {
     _command = buffer[bufferIndex + SmbConstants.CMD_OFFSET];
-    errorCode =
-        SMBUtil.readInt4(buffer, bufferIndex + SmbConstants.ERROR_CODE_OFFSET);
+    errorCode = SMBUtil.readInt4(buffer, bufferIndex + SmbConstants.ERROR_CODE_OFFSET);
     _flags = buffer[bufferIndex + SmbConstants.FLAGS_OFFSET];
-    flags2 =
-        SMBUtil.readInt2(buffer, bufferIndex + SmbConstants.FLAGS_OFFSET + 1);
+    flags2 = SMBUtil.readInt2(buffer, bufferIndex + SmbConstants.FLAGS_OFFSET + 1);
     tid = SMBUtil.readInt2(buffer, bufferIndex + SmbConstants.TID_OFFSET);
     pid = SMBUtil.readInt2(buffer, bufferIndex + SmbConstants.TID_OFFSET + 2);
     uid = SMBUtil.readInt2(buffer, bufferIndex + SmbConstants.TID_OFFSET + 4);
@@ -589,8 +560,7 @@ abstract class ServerMessageBlock
 
   @protected
   bool isResponse() {
-    return (_flags & SmbConstants.FLAGS_RESPONSE) ==
-        SmbConstants.FLAGS_RESPONSE;
+    return (_flags & SmbConstants.FLAGS_RESPONSE) == SmbConstants.FLAGS_RESPONSE;
   }
 
   /// 由于任意 `ServerMessageBlock` 均自带固定 `wordCount` 与 `byteCount`，
@@ -611,9 +581,7 @@ abstract class ServerMessageBlock
   @override
   String toString() {
     String c = SmbComConstants.commandToString(_command);
-    String str = errorCode == 0
-        ? "0"
-        : errorCode.toString(); //SmbException.getMessageByCode(errorCode);
+    String str = errorCode == 0 ? "0" : errorCode.toString(); //SmbException.getMessageByCode(errorCode);
     return "command=$c,received=$_received,errorCode=$str,flags=0x${Hexdump.toHexString(_flags & 0xFF, 4)},flags2=0x${Hexdump.toHexString(flags2, 4)},signSeq=$_signSeq,tid=$tid,pid=$pid,uid=$uid,mid=$mid,wordCount=$wordCount,byteCount=$byteCount";
   }
 }

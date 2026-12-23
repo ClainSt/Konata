@@ -54,7 +54,6 @@ class DESCipherInternal implements StreamCipher {
     unitBytes = blkSize;
     diffBlocksize = blkSize;
 
-
     buffer = Uint8List(blockSize * 2); // new byte[blockSize*2];
 
     cipher = ECBBlockCipher(impl); //ElectronicCodeBook(impl);
@@ -109,8 +108,7 @@ class DESCipherInternal implements StreamCipher {
   ///
   ///
   @override
-  void processBytes(
-      Uint8List inp, int inpOff, int len0, Uint8List out, int outOff) {
+  void processBytes(Uint8List inp, int inpOff, int len0, Uint8List out, int outOff) {
     //     }
 
     //     }
@@ -144,7 +142,6 @@ class DESCipherInternal implements StreamCipher {
     var finalBuf = prepareInputBuffer(data, 0, data.length, output, 0);
     fillOutputBuffer(finalBuf, 0, output, 0, output.length, data);
 
-
     endDoFinal();
     //             }
     //         }
@@ -161,16 +158,14 @@ class DESCipherInternal implements StreamCipher {
   }
 
   @override
-  void reset() {
-  }
+  void reset() {}
 
   @override
   int returnByte(int inp) {
     throw UnimplementedError();
   }
 
-  Uint8List prepareInputBuffer(Uint8List input, int inputOffset, int inputLen,
-      Uint8List output, int outputOffset) {
+  Uint8List prepareInputBuffer(Uint8List input, int inputOffset, int inputLen, Uint8List output, int outputOffset) {
     // 计算总输入与内部残留缓存合计字节数。
     int len = buffered + inputLen;
     // 计算末块补齐所需的填充字节数。
@@ -187,10 +182,7 @@ class DESCipherInternal implements StreamCipher {
       paddingLen = padding!.padCount(input); // padLength(totalLen);
     }
 
-    if (decrypting &&
-        (padding != null) &&
-        (paddingLen > 0) &&
-        (paddingLen != blockSize)) {
+    if (decrypting && (padding != null) && (paddingLen > 0) && (paddingLen != blockSize)) {
       throw Exception(
           "Input length must be multiple of $blockSize when decrypting with padded cipher"); //IllegalBlockSizeException
     }
@@ -209,39 +201,27 @@ class DESCipherInternal implements StreamCipher {
       }
       finalBuf = Uint8List(len + paddingLen);
       if (buffered != 0) {
-        byteArrayCopy(
-            src: buffer,
-            srcOffset: 0,
-            dst: finalBuf,
-            dstOffset: 0,
-            length: buffered);
+        byteArrayCopy(src: buffer, srcOffset: 0, dst: finalBuf, dstOffset: 0, length: buffered);
         if (!decrypting) {
           // 加密模式下处理完成后立即擦除内部输入缓存，避免敏感明文残留在内存中。
           buffer.fill();
         }
       }
       if (inputLen != 0) {
-        byteArrayCopy(
-            src: input,
-            srcOffset: 0,
-            dst: finalBuf,
-            dstOffset: buffered,
-            length: inputLen);
+        byteArrayCopy(src: input, srcOffset: 0, dst: finalBuf, dstOffset: buffered, length: inputLen);
       }
-      if (paddingLen != 0) {
-      }
+      if (paddingLen != 0) {}
       return finalBuf;
     }
     return input;
   }
 
-  int fillOutputBuffer(Uint8List finalBuf, int finalOffset, Uint8List output,
-      int outOfs, int finalBufLen, Uint8List input) {
+  int fillOutputBuffer(
+      Uint8List finalBuf, int finalOffset, Uint8List output, int outOfs, int finalBufLen, Uint8List input) {
     int len;
     try {
       len = finalNoPadding(finalBuf, finalOffset, output, outOfs, finalBufLen);
-      if (decrypting && padding != null) {
-      }
+      if (decrypting && padding != null) {}
       return len;
     } finally {
       if (!decrypting && finalBuf != input) {
@@ -251,21 +231,15 @@ class DESCipherInternal implements StreamCipher {
     }
   }
 
-  int finalNoPadding(
-      Uint8List? inp, int inOfs, Uint8List out, int outOfs, int len) {
+  int finalNoPadding(Uint8List? inp, int inOfs, Uint8List out, int outOfs, int len) {
     if (inp == null || len == 0) {
       return 0;
     }
-    if ((cipherMode != CFB_MODE) &&
-        (cipherMode != OFB_MODE) &&
-        ((len % unitBytes) != 0) &&
-        (cipherMode != CTS_MODE)) {
+    if ((cipherMode != CFB_MODE) && (cipherMode != OFB_MODE) && ((len % unitBytes) != 0) && (cipherMode != CTS_MODE)) {
       if (padding != null) {
-        throw Exception(
-            "Input length (with padding) not multiple of $unitBytes bytes"); //IllegalBlockSizeException
+        throw Exception("Input length (with padding) not multiple of $unitBytes bytes"); //IllegalBlockSizeException
       } else {
-        throw Exception(
-            "Input length not multiple of $unitBytes bytes"); //IllegalBlockSizeException
+        throw Exception("Input length not multiple of $unitBytes bytes"); //IllegalBlockSizeException
       }
     }
 

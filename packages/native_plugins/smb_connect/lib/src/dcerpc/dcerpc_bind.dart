@@ -14,9 +14,7 @@ class DcerpcBind extends DcerpcMessage {
   ];
 
   static String _getResultMessage(int result) {
-    return result < 4
-        ? resultMessage[result]
-        : "0x${Hexdump.toHexString(result, 4)}";
+    return result < 4 ? resultMessage[result] : "0x${Hexdump.toHexString(result, 4)}";
   }
 
   @override
@@ -32,8 +30,7 @@ class DcerpcBind extends DcerpcMessage {
       : _maxXmit = maxXmit ?? 0,
         _maxRecv = maxRecv ?? 0 {
     ptype = 11;
-    flags =
-        DcerpcConstants.DCERPC_FIRST_FRAG | DcerpcConstants.DCERPC_LAST_FRAG;
+    flags = DcerpcConstants.DCERPC_FIRST_FRAG | DcerpcConstants.DCERPC_LAST_FRAG;
   }
 
   @override

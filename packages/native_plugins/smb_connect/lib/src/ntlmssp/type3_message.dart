@@ -50,51 +50,26 @@ class Type3Message extends NtlmPacket {
   }
 
   /// 针对给定服务端 Type-2 质询响应计算凭据哈希并构造对应 Type-3 认证报文。
-  factory Type3Message.pass(
-      Configuration config,
-      Type2Message type2,
-      String? targetName,
-      String password,
-      String? domain,
-      String user,
-      String? workstation,
-      int flags,
+  factory Type3Message.pass(Configuration config, Type2Message type2, String? targetName, String password,
+      String? domain, String user, String? workstation, int flags,
       {bool nonAnonymous = false}) {
     // 未提供密码时保持既有匿名认证语义，响应缓冲直接留空。
-    return Type3Message.type2(config, type2, targetName, null, password, domain,
-        user, workstation, flags, nonAnonymous);
+    return Type3Message.type2(
+        config, type2, targetName, null, password, domain, user, workstation, flags, nonAnonymous);
   }
 
   /// 针对给定服务端 Type-2 质询响应计算凭据哈希并构造对应 Type-3 认证报文。
-  factory Type3Message.passHash(
-      Configuration config,
-      Type2Message type2,
-      String? targetName,
-      Uint8List passwordHash,
-      String domain,
-      String user,
-      String? workstation,
-      int flags) {
-    return Type3Message.type2(config, type2, targetName, passwordHash, null,
-        domain, user, workstation, flags, true);
+  factory Type3Message.passHash(Configuration config, Type2Message type2, String? targetName, Uint8List passwordHash,
+      String domain, String user, String? workstation, int flags) {
+    return Type3Message.type2(config, type2, targetName, passwordHash, null, domain, user, workstation, flags, true);
   }
 
   /// 针对给定服务端 Type-2 质询响应计算凭据哈希并构造对应 Type-3 认证报文。
-  factory Type3Message.type2(
-      Configuration config,
-      Type2Message type2,
-      String? targetName,
-      Uint8List? passwordHash,
-      String? password,
-      String? domain,
-      String user,
-      String? workstation,
-      int flags,
-      bool nonAnonymous) {
+  factory Type3Message.type2(Configuration config, Type2Message type2, String? targetName, Uint8List? passwordHash,
+      String? password, String? domain, String user, String? workstation, int flags, bool nonAnonymous) {
     flags = flags | getDefaultFlags(config, type2: type2);
 
-    if ((password == null && passwordHash == null) ||
-        (!nonAnonymous && (password != null && password.isEmpty))) {
+    if ((password == null && passwordHash == null) || (!nonAnonymous && (password != null && password.isEmpty))) {
       return Type3Message(flags, null, null, domain, user, workstation);
     }
 
@@ -103,37 +78,24 @@ class Type3Message extends NtlmPacket {
     switch (Configuration.lanManCompatibility) {
       case 0:
       case 1:
-        if (!NtlmPacket.getFlagStatic(
-            flags, NtlmFlags.NTLMSSP_NEGOTIATE_EXTENDED_SESSIONSECURITY)) {
+        if (!NtlmPacket.getFlagStatic(flags, NtlmFlags.NTLMSSP_NEGOTIATE_EXTENDED_SESSIONSECURITY)) {
           final lmResponse = getLMResponseFor(config, type2, password);
           final ntResponse = getNTResponsePassHash(type2, passwordHash);
-          return Type3Message(
-              flags, lmResponse, ntResponse, domain, user, workstation);
+          return Type3Message(flags, lmResponse, ntResponse, domain, user, workstation);
         } else {
           // 若对端声明扩展会话安全性，则执行 NTLM2 会话响应派生逻辑。
 
           Uint8List clientChallenge = config.random.nextBytes(24);
           clientChallenge.fill(start: 8, end: 24, value: 0x00);
 
-          Uint8List ntlm2Response = NtlmUtil.getNTLM2Response(
-              passwordHash, type2.challenge!, clientChallenge);
+          Uint8List ntlm2Response = NtlmUtil.getNTLM2Response(passwordHash, type2.challenge!, clientChallenge);
 
           final lmResponse = clientChallenge;
           final ntResponse = ntlm2Response;
 
           Uint8List sessionNonce = Uint8List(16);
-          byteArrayCopy(
-              src: type2.challenge!,
-              srcOffset: 0,
-              dst: sessionNonce,
-              dstOffset: 0,
-              length: 8);
-          byteArrayCopy(
-              src: clientChallenge,
-              srcOffset: 0,
-              dst: sessionNonce,
-              dstOffset: 8,
-              length: 8);
+          byteArrayCopy(src: type2.challenge!, srcOffset: 0, dst: sessionNonce, dstOffset: 0, length: 8);
+          byteArrayCopy(src: clientChallenge, srcOffset: 0, dst: sessionNonce, dstOffset: 8, length: 8);
 
           MessageDigest md4 = Crypto.getMD4();
           md4.updateBuff(passwordHash);
@@ -143,20 +105,16 @@ class Type3Message extends NtlmPacket {
           hmac.updateBuff(sessionNonce);
           Uint8List ntlm2SessionKey = hmac.digest();
 
-          if (NtlmPacket.getFlagStatic(
-              flags, NtlmFlags.NTLMSSP_NEGOTIATE_KEY_EXCH)) {
+          if (NtlmPacket.getFlagStatic(flags, NtlmFlags.NTLMSSP_NEGOTIATE_KEY_EXCH)) {
             final masterKey = config.random.nextBytes(16);
 
             Uint8List exchangedKey = Uint8List(16);
             StreamCipher arcfour = Crypto.getArcfour(ntlm2SessionKey);
             arcfour.processBytes(masterKey, 0, 16, exchangedKey, 0);
-            return Type3Message(
-                flags, lmResponse, ntResponse, domain, user, workstation,
+            return Type3Message(flags, lmResponse, ntResponse, domain, user, workstation,
                 masterKey: masterKey, sessionKey: exchangedKey);
           } else {
-            return Type3Message(
-                flags, lmResponse, ntResponse, domain, user, workstation,
-                masterKey: ntlm2SessionKey);
+            return Type3Message(flags, lmResponse, ntResponse, domain, user, workstation, masterKey: ntlm2SessionKey);
           }
         }
       case 2:
@@ -166,45 +124,35 @@ class Type3Message extends NtlmPacket {
       case 4:
       case 5:
         Uint8List? ntlmClientChallengeInfo = type2.targetInformation;
-        List<AvPair>? avPairs = ntlmClientChallengeInfo != null
-            ? AvPairs.decode(ntlmClientChallengeInfo)
-            : null;
+        List<AvPair>? avPairs = ntlmClientChallengeInfo != null ? AvPairs.decode(ntlmClientChallengeInfo) : null;
 
         // 若服务端下发了 `MsvAvTimestamp` 时间戳属性，客户端必须抑制传统 LmChallengeResponse 并计算 MIC 防篡改校验。
         Uint8List? lmResponse;
         bool haveTimestamp = AvPairs.contains(avPairs, AvPair.MsvAvTimestamp);
         if (!haveTimestamp) {
           Uint8List lmClientChallenge = config.random.nextBytes(8);
-          lmResponse = getLMv2ResponsePassHash(
-              type2, domain, user, passwordHash, lmClientChallenge);
+          lmResponse = getLMv2ResponsePassHash(type2, domain, user, passwordHash, lmClientChallenge);
         } else {
           lmResponse = Uint8List(24);
         }
 
         if (avPairs != null) {
-          flags = NtlmPacket.setFlagStatic(
-              flags, NtlmFlags.NTLMSSP_NEGOTIATE_TARGET_INFO, true);
+          flags = NtlmPacket.setFlagStatic(flags, NtlmFlags.NTLMSSP_NEGOTIATE_TARGET_INFO, true);
         }
 
-        Uint8List responseKeyNT =
-            NtlmUtil.nTOWFv2Hash(domain!, user, passwordHash);
+        Uint8List responseKeyNT = NtlmUtil.nTOWFv2Hash(domain!, user, passwordHash);
         Uint8List ntlmClientChallenge = config.random.nextBytes(8);
 
-        int ts = (currentTimeMillis() +
-                SmbConstants.MILLISECONDS_BETWEEN_1970_AND_1601) *
-            10000;
+        int ts = (currentTimeMillis() + SmbConstants.MILLISECONDS_BETWEEN_1970_AND_1601) * 10000;
         if (haveTimestamp) {
-          ts = (AvPairs.get(avPairs!, AvPair.MsvAvTimestamp) as AvTimestamp)
-              .getTimestamp();
+          ts = (AvPairs.get(avPairs!, AvPair.MsvAvTimestamp) as AvTimestamp).getTimestamp();
         }
 
-        final resPairs =
-            _makeAvPairs(config, targetName, avPairs, haveTimestamp, ts, flags);
+        final resPairs = _makeAvPairs(config, targetName, avPairs, haveTimestamp, ts, flags);
         final mic = resPairs.$2;
         final micRequired = mic != null;
 
-        final ntResponse = getNTLMv2Response(
-            type2, responseKeyNT, ntlmClientChallenge, resPairs.$1, ts);
+        final ntResponse = getNTLMv2Response(type2, responseKeyNT, ntlmClientChallenge, resPairs.$1, ts);
 
         MessageDigest hmac = Crypto.getHMACT64(responseKeyNT);
         hmac.update(ntResponse!, 0, 16); // only first 16 ints of ntResponse
@@ -212,8 +160,7 @@ class Type3Message extends NtlmPacket {
 
         Uint8List masterKey;
         Uint8List? sessionKey;
-        if (NtlmPacket.getFlagStatic(
-            flags, NtlmFlags.NTLMSSP_NEGOTIATE_KEY_EXCH)) {
+        if (NtlmPacket.getFlagStatic(flags, NtlmFlags.NTLMSSP_NEGOTIATE_KEY_EXCH)) {
           masterKey = config.random.nextBytes(16);
 
           Uint8List encryptedKey = Uint8List(16);
@@ -223,27 +170,17 @@ class Type3Message extends NtlmPacket {
         } else {
           masterKey = userSessionKey;
         }
-        return Type3Message(
-            flags, lmResponse, ntResponse, domain, user, workstation,
-            masterKey: masterKey,
-            sessionKey: sessionKey,
-            mic: mic,
-            micRequired: micRequired);
+        return Type3Message(flags, lmResponse, ntResponse, domain, user, workstation,
+            masterKey: masterKey, sessionKey: sessionKey, mic: mic, micRequired: micRequired);
       default:
         final lmResponse = getLMResponseFor(config, type2, password);
         final ntResponse = getNTResponsePassHash(type2, passwordHash);
-        return Type3Message(
-            flags, lmResponse, ntResponse, domain, user, workstation);
+        return Type3Message(flags, lmResponse, ntResponse, domain, user, workstation);
     }
   }
 
-  static (Uint8List? pairs, Uint8List? mic) _makeAvPairs(
-      Configuration config,
-      String? targetName,
-      List<AvPair>? serverAvPairs,
-      bool haveServerTimestamp,
-      int ts,
-      int flags) {
+  static (Uint8List? pairs, Uint8List? mic) _makeAvPairs(Configuration config, String? targetName,
+      List<AvPair>? serverAvPairs, bool haveServerTimestamp, int ts, int flags) {
     if (!Configuration.isEnforceSpnegoIntegrity && serverAvPairs == null) {
       return (null, null);
     } else {
@@ -251,8 +188,7 @@ class Type3Message extends NtlmPacket {
     }
     Uint8List? mic;
     if (NtlmPacket.getFlagStatic(flags, NtlmFlags.NTLMSSP_NEGOTIATE_SIGN) &&
-        (Configuration.isEnforceSpnegoIntegrity ||
-            (haveServerTimestamp && !Configuration.isDisableSpnegoIntegrity))) {
+        (Configuration.isEnforceSpnegoIntegrity || (haveServerTimestamp && !Configuration.isDisableSpnegoIntegrity))) {
       mic = Uint8List(16);
       int curFlags = 0;
       AvFlags? cur = AvPairs.get(serverAvPairs, AvPair.MsvAvFlags) as AvFlags?;
@@ -295,12 +231,9 @@ class Type3Message extends NtlmPacket {
     if (type2 == null) {
       return NtlmFlags.NTLMSSP_NEGOTIATE_NTLM |
           NtlmFlags.NTLMSSP_NEGOTIATE_VERSION |
-          (config.isUseUnicode
-              ? NtlmFlags.NTLMSSP_NEGOTIATE_UNICODE
-              : NtlmFlags.NTLMSSP_NEGOTIATE_OEM);
+          (config.isUseUnicode ? NtlmFlags.NTLMSSP_NEGOTIATE_UNICODE : NtlmFlags.NTLMSSP_NEGOTIATE_OEM);
     }
-    int flags =
-        NtlmFlags.NTLMSSP_NEGOTIATE_NTLM | NtlmFlags.NTLMSSP_NEGOTIATE_VERSION;
+    int flags = NtlmFlags.NTLMSSP_NEGOTIATE_NTLM | NtlmFlags.NTLMSSP_NEGOTIATE_VERSION;
     flags |= type2.getFlag(NtlmFlags.NTLMSSP_NEGOTIATE_UNICODE)
         ? NtlmFlags.NTLMSSP_NEGOTIATE_UNICODE
         : NtlmFlags.NTLMSSP_NEGOTIATE_OEM;
@@ -328,18 +261,15 @@ class Type3Message extends NtlmPacket {
     String? userName = user;
     Uint8List? userBytes;
     if (userName != null && userName.isNotEmpty) {
-      userBytes = unicode
-          ? userName.getUNIBytes()
-          : oemCp.encode(userName.toUpperCase()).toUint8List();
+      userBytes = unicode ? userName.getUNIBytes() : oemCp.encode(userName.toUpperCase()).toUint8List();
       size += userBytes.length;
     }
 
     String? workstationName = workstation;
     Uint8List? workstationBytes;
     if (workstationName != null && workstationName.isNotEmpty) {
-      workstationBytes = unicode
-          ? workstationName.getUNIBytes()
-          : oemCp.encode(workstationName.toUpperCase()).toUint8List();
+      workstationBytes =
+          unicode ? workstationName.getUNIBytes() : oemCp.encode(workstationName.toUpperCase()).toUint8List();
       size += workstationBytes.length;
     }
 
@@ -362,12 +292,7 @@ class Type3Message extends NtlmPacket {
     Uint8List type3 = Uint8List(size);
     int pos = 0;
 
-    byteArrayCopy(
-        src: NtlmPacket.NTLMSSP_HEADER,
-        srcOffset: 0,
-        dst: type3,
-        dstOffset: 0,
-        length: 8);
+    byteArrayCopy(src: NtlmPacket.NTLMSSP_HEADER, srcOffset: 0, dst: type3, dstOffset: 0, length: 8);
     pos += 8;
 
     NtlmPacket.writeULong(type3, pos, NtlmPacket.NTLMSSP_TYPE3);
@@ -402,23 +327,16 @@ class Type3Message extends NtlmPacket {
     }
 
     if (micBytes != null) {
-      byteArrayCopy(
-          src: micBytes, srcOffset: 0, dst: type3, dstOffset: pos, length: 16);
+      byteArrayCopy(src: micBytes, srcOffset: 0, dst: type3, dstOffset: pos, length: 16);
       pos += 16;
     }
 
-    pos += NtlmPacket.writeSecurityBufferContent(
-        type3, pos, lmOff, lmResponseBytes);
-    pos += NtlmPacket.writeSecurityBufferContent(
-        type3, pos, ntOff, ntResponseBytes);
-    pos +=
-        NtlmPacket.writeSecurityBufferContent(type3, pos, domOff, domainBytes);
-    pos +=
-        NtlmPacket.writeSecurityBufferContent(type3, pos, userOff, userBytes);
-    pos += NtlmPacket.writeSecurityBufferContent(
-        type3, pos, wsOff, workstationBytes);
-    pos += NtlmPacket.writeSecurityBufferContent(
-        type3, pos, skOff, sessionKeyBytes);
+    pos += NtlmPacket.writeSecurityBufferContent(type3, pos, lmOff, lmResponseBytes);
+    pos += NtlmPacket.writeSecurityBufferContent(type3, pos, ntOff, ntResponseBytes);
+    pos += NtlmPacket.writeSecurityBufferContent(type3, pos, domOff, domainBytes);
+    pos += NtlmPacket.writeSecurityBufferContent(type3, pos, userOff, userBytes);
+    pos += NtlmPacket.writeSecurityBufferContent(type3, pos, wsOff, workstationBytes);
+    pos += NtlmPacket.writeSecurityBufferContent(type3, pos, skOff, sessionKeyBytes);
 
     return type3;
   }
@@ -429,8 +347,7 @@ class Type3Message extends NtlmPacket {
   }
 
   /// 使用明文密码按给定 Type-2 质询报文构造 LanManager（LM）应答字节序列。
-  static Uint8List? getLMResponseFor(
-      Configuration config, Type2Message? type2, String? password) {
+  static Uint8List? getLMResponseFor(Configuration config, Type2Message? type2, String? password) {
     if (type2 == null || password == null) {
       return null;
     }
@@ -440,30 +357,20 @@ class Type3Message extends NtlmPacket {
   //   }
   // }
 
-  static Uint8List? getLMv2ResponsePassHash(Type2Message? type2, String? domain,
-      String? user, Uint8List? passwordHash, Uint8List? clientChallenge) {
-    if (type2 == null ||
-        domain == null ||
-        user == null ||
-        passwordHash == null ||
-        clientChallenge == null) {
+  static Uint8List? getLMv2ResponsePassHash(
+      Type2Message? type2, String? domain, String? user, Uint8List? passwordHash, Uint8List? clientChallenge) {
+    if (type2 == null || domain == null || user == null || passwordHash == null || clientChallenge == null) {
       return null;
     }
-    return NtlmUtil.getLMv2ResponseHash(
-        domain, user, passwordHash, type2.challenge!, clientChallenge);
+    return NtlmUtil.getLMv2ResponseHash(domain, user, passwordHash, type2.challenge!, clientChallenge);
   }
 
-  static Uint8List? getNTLMv2Response(
-      Type2Message? type2,
-      Uint8List? responseKeyNT,
-      Uint8List? clientChallenge,
-      Uint8List? clientChallengeInfo,
-      int ts) {
+  static Uint8List? getNTLMv2Response(Type2Message? type2, Uint8List? responseKeyNT, Uint8List? clientChallenge,
+      Uint8List? clientChallengeInfo, int ts) {
     if (type2 == null || responseKeyNT == null || clientChallenge == null) {
       return null;
     }
-    return NtlmUtil.getNTLMv2Response(responseKeyNT, type2.challenge!,
-        clientChallenge, ts, clientChallengeInfo);
+    return NtlmUtil.getNTLMv2Response(responseKeyNT, type2.challenge!, clientChallenge, ts, clientChallengeInfo);
   }
 
   /// 使用明文密码按给定 Type-2 质询报文构造 NT 应答字节序列。
@@ -471,8 +378,7 @@ class Type3Message extends NtlmPacket {
   // }
 
   /// 使用明文密码按给定 Type-2 质询报文构造 NT 应答字节序列。
-  static Uint8List? getNTResponsePassHash(
-      Type2Message? type2, Uint8List? passwordHash) {
+  static Uint8List? getNTResponsePassHash(Type2Message? type2, Uint8List? passwordHash) {
     if (type2 == null || passwordHash == null) {
       return null;
     }
@@ -523,8 +429,7 @@ class Type3Message extends NtlmPacket {
         userOffset < pos + 12 ||
         workstationOffset < pos + 12) {
       // 报文版本不支持附加 Flags/SessionKey，仅按经典长度解码。
-      flags =
-          NtlmFlags.NTLMSSP_NEGOTIATE_NTLM | NtlmFlags.NTLMSSP_NEGOTIATE_OEM;
+      flags = NtlmFlags.NTLMSSP_NEGOTIATE_NTLM | NtlmFlags.NTLMSSP_NEGOTIATE_OEM;
       charset = NtlmPacket.getOEMEncoding();
       end = true;
     } else {
@@ -534,9 +439,8 @@ class Type3Message extends NtlmPacket {
       flags = NtlmPacket.readULong(material, pos);
       pos += 4;
 
-      charset = ((flags & NtlmFlags.NTLMSSP_NEGOTIATE_UNICODE) != 0)
-          ? NtlmPacket.UNI_ENCODING
-          : NtlmPacket.getOEMEncoding();
+      charset =
+          ((flags & NtlmFlags.NTLMSSP_NEGOTIATE_UNICODE) != 0) ? NtlmPacket.UNI_ENCODING : NtlmPacket.getOEMEncoding();
     }
 
     final domain = charset.decode(domainBytes);
@@ -550,21 +454,13 @@ class Type3Message extends NtlmPacket {
         domainOffset < micLen ||
         userOffset < micLen ||
         workstationOffset < micLen) {
-      return Type3Message(
-          flags, lmResponseBytes, ntResponseBytes, domain, user, workstation,
-          sessionKey: sessionKey);
+      return Type3Message(flags, lmResponseBytes, ntResponseBytes, domain, user, workstation, sessionKey: sessionKey);
     } else {
       pos += 8; // Version
 
       Uint8List mic = Uint8List(16);
-      byteArrayCopy(
-          src: material,
-          srcOffset: pos,
-          dst: mic,
-          dstOffset: 0,
-          length: mic.length);
-      return Type3Message(
-          flags, lmResponseBytes, ntResponseBytes, domain, user, workstation,
+      byteArrayCopy(src: material, srcOffset: pos, dst: mic, dstOffset: 0, length: mic.length);
+      return Type3Message(flags, lmResponseBytes, ntResponseBytes, domain, user, workstation,
           sessionKey: sessionKey, mic: mic);
     }
   }

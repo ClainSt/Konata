@@ -19,10 +19,8 @@ class SmbComSessionSetupAndX extends AndXServerMessageBlock {
   SmbComNegotiateResponse negotiated;
   int _capabilities = 0;
 
-  SmbComSessionSetupAndX(Configuration config, this.negotiated,
-      ServerMessageBlock? andx, Object cred)
-      : super(config,
-            command: SmbComConstants.SMB_COM_SESSION_SETUP_ANDX, andx: andx) {
+  SmbComSessionSetupAndX(Configuration config, this.negotiated, ServerMessageBlock? andx, Object cred)
+      : super(config, command: SmbComConstants.SMB_COM_SESSION_SETUP_ANDX, andx: andx) {
     _capabilities = negotiated.capabilities;
     ServerData server = negotiated.getServerData();
     if (server.security == SmbConstants.SECURITY_USER) {
@@ -52,8 +50,7 @@ class SmbComSessionSetupAndX extends AndXServerMessageBlock {
             _lmHash = a.getAnsiHash(config, server.encryptionKey!);
             _ntHash = a.getUnicodeHash(config, server.encryptionKey!);
             // 空会话建立过程中禁止尝试 HTTP 认证回调。
-            if ((_lmHash == null || _lmHash!.isEmpty) &&
-                (_ntHash == null || _ntHash!.isEmpty)) {
+            if ((_lmHash == null || _lmHash!.isEmpty) && (_ntHash == null || _ntHash!.isEmpty)) {
               throw SmbRuntimeException("Null setup prohibited.");
             }
           } else {
@@ -67,8 +64,7 @@ class SmbComSessionSetupAndX extends AndXServerMessageBlock {
       } else if (cred is Uint8List) {
         _blob = cred;
       } else {
-        throw SmbException(
-            "Unsupported credential type ${cred.runtimeType.toString()}"); // ?? "NULL"
+        throw SmbException("Unsupported credential type ${cred.runtimeType.toString()}"); // ?? "NULL"
       }
     } else if (server.security == SmbConstants.SECURITY_SHARE) {
       if (cred is NtlmPasswordAuthenticator) {
@@ -139,27 +135,12 @@ class SmbComSessionSetupAndX extends AndXServerMessageBlock {
     int start = dstIndex;
 
     if (_blob != null) {
-      byteArrayCopy(
-          src: _blob!,
-          srcOffset: 0,
-          dst: dst,
-          dstOffset: dstIndex,
-          length: _blob!.length);
+      byteArrayCopy(src: _blob!, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: _blob!.length);
       dstIndex += _blob!.length;
     } else {
-      byteArrayCopy(
-          src: _lmHash!,
-          srcOffset: 0,
-          dst: dst,
-          dstOffset: dstIndex,
-          length: _lmHash!.length);
+      byteArrayCopy(src: _lmHash!, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: _lmHash!.length);
       dstIndex += _lmHash!.length;
-      byteArrayCopy(
-          src: _ntHash!,
-          srcOffset: 0,
-          dst: dst,
-          dstOffset: dstIndex,
-          length: _ntHash!.length);
+      byteArrayCopy(src: _ntHash!, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: _ntHash!.length);
       dstIndex += _ntHash!.length;
 
       dstIndex += writeString(_accountName!, dst, dstIndex);

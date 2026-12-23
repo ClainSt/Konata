@@ -15,20 +15,16 @@ class NtlmNtHashAuthenticator extends NtlmPasswordAuthenticator {
   final Uint8List _ntHash;
 
   /// 基于域、用户名及密码明文创建 NTLM 认证凭据。
-  NtlmNtHashAuthenticator(
-      String domain, String username, Uint8List passwordHash)
+  NtlmNtHashAuthenticator(String domain, String username, Uint8List passwordHash)
       : _ntHash = passwordHash,
-        super(
-            domain: domain, username: username, type: AuthenticationType.USER) {
+        super(domain: domain, username: username, type: AuthenticationType.USER) {
     if (passwordHash.length != 16) {
-      throw SmbIllegalArgumentException(
-          "Password hash must be provided, expected length 16 byte");
+      throw SmbIllegalArgumentException("Password hash must be provided, expected length 16 byte");
     }
   }
 
   /// 基于域、用户名及密码明文创建 NTLM 认证凭据。
-  NtlmNtHashAuthenticator.hex(
-      String domain, String username, String passwordHashHex)
+  NtlmNtHashAuthenticator.hex(String domain, String username, String passwordHashHex)
       : this(domain, username, Hexdump.decodeToBuff(passwordHashHex));
 
   @override

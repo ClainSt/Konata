@@ -4,9 +4,7 @@ class ASN1TaggedObject extends ASN1Sequence {
   // }
 
   ASN1TaggedObject(ASN1Object obj, {int? tag, int tagNo = 0})
-      : super(
-            tag: (tag ?? ASN1Tags.TAGGED | ASN1Tags.CONSTRUCTED) | tagNo,
-            elements: [obj]);
+      : super(tag: (tag ?? ASN1Tags.TAGGED | ASN1Tags.CONSTRUCTED) | tagNo, elements: [obj]);
 
   ///
   /// 解析含显式或隐式上下文标签的 ASN.1 编码对象。

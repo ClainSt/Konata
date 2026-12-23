@@ -7,8 +7,7 @@ import 'package:smb_connect/src/utils/extensions.dart';
 
 import '../../../../smb/file_entry.dart';
 
-abstract class SmbComTransactionResponse extends ServerMessageBlock
-    implements Enumeration<SmbComTransactionResponse> {
+abstract class SmbComTransactionResponse extends ServerMessageBlock implements Enumeration<SmbComTransactionResponse> {
   // 该字段偏移量均以 `headerStart` 报文起始为基准。
   static const int SETUP_OFFSET = 61;
 
@@ -159,8 +158,7 @@ abstract class SmbComTransactionResponse extends ServerMessageBlock
     ///
     /// 核验多包分片 Transaction 的参数与数据区是否全部收齐；齐备后立即触发整体解码。
 
-    if (!_parametersDone &&
-        (parameterDisplacement + parameterCount) == totalParameterCount) {
+    if (!_parametersDone && (parameterDisplacement + parameterCount) == totalParameterCount) {
       _parametersDone = true;
     }
 

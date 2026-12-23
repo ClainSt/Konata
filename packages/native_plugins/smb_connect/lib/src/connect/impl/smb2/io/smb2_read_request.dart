@@ -9,8 +9,7 @@ import 'package:smb_connect/src/connect/impl/smb2/smb2_constants.dart';
 import 'package:smb_connect/src/connect/smb_util.dart';
 import 'package:smb_connect/src/utils/extensions.dart';
 
-class Smb2ReadRequest extends ServerMessageBlock2Request<Smb2ReadResponse>
-    implements RequestWithFileId {
+class Smb2ReadRequest extends ServerMessageBlock2Request<Smb2ReadResponse> implements RequestWithFileId {
   static int SMB2_READFLAG_READ_UNBUFFERED = 0x1;
   static int SMB2_CHANNEL_NONE = 0x0;
   static int SMB2_CHANNEL_RDMA_V1 = 0x1;
@@ -43,8 +42,7 @@ class Smb2ReadRequest extends ServerMessageBlock2Request<Smb2ReadResponse>
 
   @override
   @protected
-  Smb2ReadResponse createResponse(
-      Configuration config, ServerMessageBlock2Request<Smb2ReadResponse> req) {
+  Smb2ReadResponse createResponse(Configuration config, ServerMessageBlock2Request<Smb2ReadResponse> req) {
     return Smb2ReadResponse(config, outputBuffer, outputBufferOffset);
   }
 
@@ -70,8 +68,7 @@ class Smb2ReadRequest extends ServerMessageBlock2Request<Smb2ReadResponse>
     dstIndex += 4;
     SMBUtil.writeInt8(offset, dst, dstIndex);
     dstIndex += 8;
-    byteArrayCopy(
-        src: fileId, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: 16);
+    byteArrayCopy(src: fileId, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: 16);
     dstIndex += 16;
     SMBUtil.writeInt4(minimumCount, dst, dstIndex);
     dstIndex += 4;

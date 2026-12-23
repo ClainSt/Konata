@@ -129,12 +129,10 @@ abstract class ServerMessageBlock2 implements CommonServerMessageBlock {
   }
 
   @override
-  void setExtendedSecurity(bool extendedSecurity) {
-  }
+  void setExtendedSecurity(bool extendedSecurity) {}
 
   @override
-  void setUid(int uid) {
-  }
+  void setUid(int uid) {}
 
   void addFlags(int flag) {
     flags |= flag;
@@ -215,17 +213,11 @@ abstract class ServerMessageBlock2 implements CommonServerMessageBlock {
       len += dstIndex - nextStart;
     }
 
-    digest?.sign(dst, headerStart, length, this,
-        getResponse() as CommonServerMessageBlock?);
+    digest?.sign(dst, headerStart, length, this, getResponse() as CommonServerMessageBlock?);
 
     if (isRetainPayload()) {
       rawPayload = Uint8List(len);
-      byteArrayCopy(
-          src: dst,
-          srcOffset: start,
-          dst: rawPayload!,
-          dstOffset: 0,
-          length: len);
+      byteArrayCopy(src: dst, srcOffset: start, dst: rawPayload!, dstOffset: 0, length: len);
     }
 
     return len;
@@ -303,12 +295,7 @@ abstract class ServerMessageBlock2 implements CommonServerMessageBlock {
 
     if (bc > 0) {
       errorData = Uint8List(bc);
-      byteArrayCopy(
-          src: buffer,
-          srcOffset: bufferIndex,
-          dst: errorData!,
-          dstOffset: 0,
-          length: bc);
+      byteArrayCopy(src: buffer, srcOffset: bufferIndex, dst: errorData!, dstOffset: 0, length: bc);
       bufferIndex += bc;
     }
     return bufferIndex - start;
@@ -316,11 +303,7 @@ abstract class ServerMessageBlock2 implements CommonServerMessageBlock {
 
   int writeHeaderWireFormat(Uint8List dst, int dstIndex) {
     byteArrayCopy(
-        src: SMBUtil.SMB2_HEADER,
-        srcOffset: 0,
-        dst: dst,
-        dstOffset: dstIndex,
-        length: SMBUtil.SMB2_HEADER.length);
+        src: SMBUtil.SMB2_HEADER, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: SMBUtil.SMB2_HEADER.length);
 
     SMBUtil.writeInt2(creditCharge, dst, dstIndex + 6);
     SMBUtil.writeInt2(command, dst, dstIndex + 12);
@@ -362,20 +345,14 @@ abstract class ServerMessageBlock2 implements CommonServerMessageBlock {
     mid = SMBUtil.readInt8(buffer, bufferIndex);
     bufferIndex += 8;
 
-    if ((flags & Smb2Constants.SMB2_FLAGS_ASYNC_COMMAND) ==
-        Smb2Constants.SMB2_FLAGS_ASYNC_COMMAND) {
+    if ((flags & Smb2Constants.SMB2_FLAGS_ASYNC_COMMAND) == Smb2Constants.SMB2_FLAGS_ASYNC_COMMAND) {
       // 异步 SMB2 报文（携带 8 字节 AsyncId）。
       async = true;
       asyncId = SMBUtil.readInt8(buffer, bufferIndex);
       bufferIndex += 8;
       sessionId = SMBUtil.readInt8(buffer, bufferIndex);
       bufferIndex += 8;
-      byteArrayCopy(
-          src: buffer,
-          srcOffset: bufferIndex,
-          dst: signature,
-          dstOffset: 0,
-          length: 16);
+      byteArrayCopy(src: buffer, srcOffset: bufferIndex, dst: signature, dstOffset: 0, length: 16);
       bufferIndex += 16;
     } else {
       // 同步 SMB2 报文（携带 ProcessId 与 TreeId）。
@@ -385,12 +362,7 @@ abstract class ServerMessageBlock2 implements CommonServerMessageBlock {
       bufferIndex += 4;
       sessionId = SMBUtil.readInt8(buffer, bufferIndex);
       bufferIndex += 8;
-      byteArrayCopy(
-          src: buffer,
-          srcOffset: bufferIndex,
-          dst: signature,
-          dstOffset: 0,
-          length: 16);
+      byteArrayCopy(src: buffer, srcOffset: bufferIndex, dst: signature, dstOffset: 0, length: 16);
       bufferIndex += 16;
     }
 
@@ -398,8 +370,7 @@ abstract class ServerMessageBlock2 implements CommonServerMessageBlock {
   }
 
   bool isResponse() {
-    return (flags & Smb2Constants.SMB2_FLAGS_SERVER_TO_REDIR) ==
-        Smb2Constants.SMB2_FLAGS_SERVER_TO_REDIR;
+    return (flags & Smb2Constants.SMB2_FLAGS_SERVER_TO_REDIR) == Smb2Constants.SMB2_FLAGS_SERVER_TO_REDIR;
   }
 
   int writeBytesWireFormat(Uint8List dst, int dstIndex);
@@ -409,9 +380,7 @@ abstract class ServerMessageBlock2 implements CommonServerMessageBlock {
   @override
   String toString() {
     String c = Smb2Constants.commandToString(command);
-    String str = status == 0
-        ? "SUCCESS"
-        : "${SmbException.getMessageByCode(status)}(${status.toRadixString(16)})";
+    String str = status == 0 ? "SUCCESS" : "${SmbException.getMessageByCode(status)}(${status.toRadixString(16)})";
     return "command=$c,status=$str,flags=0x${Hexdump.toHexString(flags, 4)},mid=$mid,wordCount=$wordCount,byteCount=$byteCount";
   }
 }

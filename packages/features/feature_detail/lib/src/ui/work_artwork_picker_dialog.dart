@@ -12,6 +12,9 @@ import 'artwork_crop_dialog.dart';
 import 'detail_artwork_candidate_image.dart';
 import 'video_frame_candidates_grid.dart';
 
+part 'work_artwork_picker_dialog_grid_tile.dart';
+part 'work_artwork_picker_dialog_layout.dart';
+
 /// 作品艺术图编辑目标类型。
 enum WorkArtworkKind {
   /// 竖版海报封面（`2:3`）。
@@ -393,41 +396,6 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     return -1;
   }
 
-  _ClearLogoGalleryOrientation _resolveLogoOrientation() {
-    var landscape = 0;
-    var portrait = 0;
-    for (final c in _candidates) {
-      final w = c.width ?? 0;
-      final h = c.height ?? 0;
-      if (w <= 0 || h <= 0) continue;
-      final ratio = w / h;
-      if (ratio >= 1.25) {
-        landscape++;
-      } else if (ratio < 0.85) {
-        portrait++;
-      }
-    }
-    if (portrait > landscape) return _ClearLogoGalleryOrientation.portrait;
-    return landscape > 0 ? _ClearLogoGalleryOrientation.landscape : _ClearLogoGalleryOrientation.compact;
-  }
-
-  String _buildCandidateHeaderText() {
-    final hasBgm = _candidates.any((e) => e.isBangumi);
-    final hasFanart = _candidates.any((e) => e.isFanart);
-    final hasTmdb = _candidates.any((e) => !e.isBangumi && !e.isFanart);
-    if (hasFanart) {
-      final sources = <String>[if (hasBgm) 'Bangumi', if (hasTmdb) 'TMDB', 'Fanart.tv'];
-      return '${sources.join(' / ')} 候选图片 (${_candidates.length})';
-    }
-    if (hasBgm && hasTmdb) {
-      return 'Bangumi / TMDB 官方候选图片 (${_candidates.length})';
-    }
-    if (hasBgm) {
-      return 'Bangumi 官方候选图片 (${_candidates.length})';
-    }
-    return 'TMDB 官方候选图集 (${_candidates.length})';
-  }
-
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
@@ -633,43 +601,6 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
     );
   }
 
-  (SliverGridDelegate, EdgeInsets) _artworkGridLayout(
-    BuildContext context,
-    BoxConstraints constraints, {
-    required bool isPoster,
-    required bool isLogo,
-    required _ClearLogoGalleryOrientation logoOrientation,
-  }) {
-    const spacing = 12.0;
-    const padding = EdgeInsets.fromLTRB(4, 0, 4, 6);
-    final usable = constraints.deflate(padding).biggest;
-    final ratio = isPoster ? 2 / 3 : (isLogo ? logoOrientation.tileAspectRatio : 16 / 9);
-    final badgeSize = MediaQuery.textScalerOf(context).scale(KonataTheme.fontSizeBadge);
-    // 角标在单张卡片内换行，列数只考虑画幅、字号和实际可用空间。
-    final minWidth = ratio < 1 ? math.max(112.0, 6 * badgeSize) : math.max(168.0, 9 * badgeSize);
-    int columnsFor(double width) =>
-        KonataLayoutSpace.columnsFor(usableWidth: usable.width, minTileWidth: width, spacing: spacing);
-    int columnsToFit(double width) => ((usable.width + spacing) / (width + spacing)).ceil();
-    final preferred = isPoster || isLogo
-        ? columnsToFit(isPoster ? 152.0 : logoOrientation.maxCrossAxisExtent)
-        : columnsFor(240);
-
-    // 矮窗口优先多排一列，窄至无法加列时将整行居中，避免卡片底部落到操作栏下方。
-    final widthByHeight = math.max(minWidth, usable.height * ratio);
-    final count = math.max(preferred, columnsToFit(widthByHeight)).clamp(1, columnsFor(minWidth));
-    final rowWidth = count * widthByHeight + (count - 1) * spacing;
-    final inset = math.max(0.0, (usable.width - rowWidth) / 2);
-    return (
-      SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: count,
-        mainAxisSpacing: spacing,
-        crossAxisSpacing: spacing,
-        childAspectRatio: ratio,
-      ),
-      padding + EdgeInsets.symmetric(horizontal: inset),
-    );
-  }
-
   Widget _buildGalleryBody({
     required KonataPalette p,
     required bool isPoster,
@@ -840,183 +771,5 @@ class _WorkArtworkPickerDialogState extends State<WorkArtworkPickerDialog> {
         ),
       ),
     );
-  }
-}
-
-class _ArtworkGridTile extends StatefulWidget {
-  const _ArtworkGridTile({
-    super.key,
-    required this.option,
-    required this.kind,
-    required this.workId,
-    required this.imageLoader,
-    required this.selected,
-    required this.isCurrentSaved,
-    required this.onTap,
-  });
-
-  final WorkArtworkOption option;
-  final WorkArtworkKind kind;
-  final String workId;
-  final ManagedImageLoader imageLoader;
-  final bool selected;
-  final bool isCurrentSaved;
-  final VoidCallback onTap;
-
-  @override
-  State<_ArtworkGridTile> createState() => _ArtworkGridTileState();
-}
-
-class _ArtworkGridTileState extends State<_ArtworkGridTile> {
-  bool _hovered = false;
-  Size? _resolvedSize;
-  int _resolutionEpoch = 0;
-
-  @override
-  void didUpdateWidget(covariant _ArtworkGridTile oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.option.filePath != widget.option.filePath ||
-        oldWidget.option.previewPath != widget.option.previewPath ||
-        oldWidget.imageLoader != widget.imageLoader ||
-        oldWidget.workId != widget.workId ||
-        oldWidget.kind != widget.kind) {
-      _resolutionEpoch++;
-      _resolvedSize = null;
-    }
-  }
-
-  void _observeResolution(ui.Image image, ImageProvider provider) {
-    if (!mounted || _resolvedSize != null) return;
-    final epoch = _resolutionEpoch;
-    final size = Size(image.width.toDouble(), image.height.toDouble());
-    // 缓存首帧可能在构建期同步送达，仅保留尺寸并在本帧布局后更新同一候选。
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || epoch != _resolutionEpoch || _resolvedSize != null) {
-        return;
-      }
-      setState(() => _resolvedSize = size);
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final option = widget.option;
-    final selected = widget.selected;
-    final isLogo = widget.kind == WorkArtworkKind.logo;
-    final isPoster = widget.kind == WorkArtworkKind.poster || widget.kind == WorkArtworkKind.portraitBackdrop;
-    final previewUrl = option.previewPath?.trim().isNotEmpty == true ? option.previewPath!.trim() : option.filePath;
-    final resolutionText =
-        option.resolutionLabel ??
-        (_resolvedSize != null ? '${_resolvedSize!.width.round()}×${_resolvedSize!.height.round()}' : null);
-    final badges = [
-      _buildSourceBadge(option),
-      if (option.langTag?.trim().isNotEmpty ?? false)
-        ArtworkOverlayMiniBadge(text: option.langTag!, backgroundColor: KonataTheme.scrimBlackDeep),
-    ];
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: KonataOverlayStyle.reduced(context) ? Duration.zero : KonataTheme.motionFast,
-          decoration: BoxDecoration(borderRadius: KonataTheme.borderRadiusControl, color: p.softFill),
-          padding: const EdgeInsets.all(1),
-          foregroundDecoration: BoxDecoration(
-            borderRadius: KonataTheme.borderRadiusControl,
-            border: Border.all(
-              color: selected ? p.accent : (_hovered ? p.hoverBorder : p.posterBorder),
-              width: selected ? 2.2 : 1.0,
-            ),
-          ),
-          child: ClipRRect(
-            borderRadius: KonataTheme.borderRadiusThumb,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (isLogo) const DarkLogoCheckerBackground(),
-                Padding(
-                  padding: isLogo ? const EdgeInsets.all(12) : EdgeInsets.zero,
-                  child: DetailArtworkCandidateImage(
-                    previewPath: previewUrl,
-                    originalPath: option.filePath,
-                    keyPrefix: 'tile',
-                    loader: widget.imageLoader,
-                    owner: widget.workId,
-                    artwork: isLogo
-                        ? ManagedArtwork.logo
-                        : (isPoster ? ManagedArtwork.poster : ManagedArtwork.backdrop),
-                    decodeWidth: isLogo ? 720 : 480,
-                    fit: BoxFit.contain,
-                    compact: true,
-                    onImageResolved: resolutionText == null ? _observeResolution : null,
-                  ),
-                ),
-                ArtworkCandidateBadges(
-                  labels: badges,
-                  status: selected || widget.isCurrentSaved
-                      ? ArtworkOverlayMiniBadge(
-                          text: selected ? '已选' : '当前',
-                          backgroundColor: selected ? p.accent : KonataTheme.scrimBlackDeep,
-                          borderColor: selected ? KonataTheme.overlayWhiteTextMid : null,
-                          fontWeight: FontWeight.w700,
-                        )
-                      : null,
-                  resolution: resolutionText,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  String _compactSourceLabel(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed == 'TMDB 第0季' || RegExp(r'^TMDB\s*第\s*0\s*季$').hasMatch(trimmed)) {
-      return 'TMDB·SP';
-    }
-    final seasonMatch = RegExp(r'^TMDB\s*第\s*(\d+)\s*季$').firstMatch(trimmed);
-    if (seasonMatch != null) {
-      return 'TMDB·S${seasonMatch.group(1)}';
-    }
-    return trimmed;
-  }
-
-  Widget _buildSourceBadge(WorkArtworkOption option) {
-    final displayLabel = _compactSourceLabel(option.sourceLabel);
-    final isBangumi = option.isBangumi || displayLabel.startsWith('Bangumi');
-    if (isBangumi) {
-      return ArtworkOverlayMiniBadge(
-        text: displayLabel,
-        backgroundColor: KonataTheme.bangumiPink,
-        fontWeight: FontWeight.w700,
-        borderColor: KonataTheme.overlayWhiteStroke,
-      );
-    }
-    if (displayLabel.startsWith('TMDB')) {
-      return ArtworkOverlayMiniBadge(
-        text: displayLabel,
-        backgroundColor: KonataTheme.tmdbNavy,
-        textGradient: KonataTheme.tmdbBrandGradient,
-        fontWeight: FontWeight.w700,
-        borderColor: KonataTheme.tmdbCyan.withValues(alpha: 0.28),
-      );
-    }
-    if (option.isFanart || displayLabel.startsWith('Fanart')) {
-      return ArtworkOverlayMiniBadge(
-        text: displayLabel,
-        backgroundColor: KonataTheme.specReleaseBlue.withValues(alpha: 0.24),
-        fontWeight: FontWeight.w700,
-        borderColor: KonataTheme.specReleaseBlue.withValues(alpha: 0.55),
-      );
-    }
-    return ArtworkOverlayMiniBadge(text: displayLabel, backgroundColor: KonataTheme.scrimBlackDense);
   }
 }

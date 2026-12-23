@@ -137,8 +137,7 @@ abstract class SmbConstants {
   static const int FILE_SHARE_DELETE = 0x04;
 
   /// 默认共享访问模式（允许并发读写与删除，即 `FILE_SHARE_READ | WRITE | DELETE`）。
-  static const int DEFAULT_SHARING =
-      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+  static const int DEFAULT_SHARING = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 
   /// 资源节点类型：常规文件系统文件或子目录。
   static const int TYPE_FILESYSTEM = 0x01;

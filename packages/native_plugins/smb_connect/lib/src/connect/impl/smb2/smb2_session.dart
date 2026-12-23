@@ -35,12 +35,10 @@ class Smb2Session extends SmbSession {
     var negoResp = transport.getNegotiatedResponse()! as Smb2NegotiateResponse;
 
     var token = negoResp.securityBuffer;
-    int securityMode = ((negoResp.securityMode &
-                    Smb2Constants.SMB2_NEGOTIATE_SIGNING_REQUIRED) !=
-                0) ||
-            transport.isSigningEnforced()
-        ? Smb2Constants.SMB2_NEGOTIATE_SIGNING_REQUIRED
-        : Smb2Constants.SMB2_NEGOTIATE_SIGNING_ENABLED;
+    int securityMode =
+        ((negoResp.securityMode & Smb2Constants.SMB2_NEGOTIATE_SIGNING_REQUIRED) != 0) || transport.isSigningEnforced()
+            ? Smb2Constants.SMB2_NEGOTIATE_SIGNING_REQUIRED
+            : Smb2Constants.SMB2_NEGOTIATE_SIGNING_ENABLED;
     bool anonymous = credentials.isAnonymous();
 
     String? tdomain;
@@ -48,24 +46,19 @@ class Smb2Session extends SmbSession {
 
     token = createToken(ctx, token!);
 
-    var request1 = Smb2SessionSetupRequest(
-        config, securityMode, negoResp.commonCapabilities, 0, token,
+    var request1 = Smb2SessionSetupRequest(config, securityMode, negoResp.commonCapabilities, 0, token,
         retainPayload: true, credit: 512);
-    Smb2SessionSetupResponse response1 = await transport
-        .sendrecv(request1, params: {RequestParam.RETAIN_PAYLOAD});
+    Smb2SessionSetupResponse response1 = await transport.sendrecv(request1, params: {RequestParam.RETAIN_PAYLOAD});
     if (config.debugPrint) {
       print("SMB 初次会话应答已接收");
     }
     token = response1.blob;
 
-
     token = createToken(ctx, token!);
-    var request2 = Smb2SessionSetupRequest(
-        config, securityMode, negoResp.commonCapabilities, 0, token,
+    var request2 = Smb2SessionSetupRequest(config, securityMode, negoResp.commonCapabilities, 0, token,
         credit: 512, retainPayload: true);
     request2.setSessionId(response1.sessionId);
-    Smb2SessionSetupResponse response2 = await transport
-        .sendrecv(request2, params: {RequestParam.RETAIN_PAYLOAD});
+    Smb2SessionSetupResponse response2 = await transport.sendrecv(request2, params: {RequestParam.RETAIN_PAYLOAD});
     token = response2.blob;
     if (token == null) {
       final s = SmbException.getMessageByCode(response2.status);
@@ -83,17 +76,13 @@ class Smb2Session extends SmbSession {
       bool signed = response2.isSigned();
       if (!anonymous && (isSignatureSetupRequired() || signed)) {
         if (signingKey != null) {
-          Smb2SigningDigest dgst = Smb2SigningDigest(
-              sessionKey!, negoResp.dialectRevision, preauthIntegrityHash);
+          Smb2SigningDigest dgst = Smb2SigningDigest(sessionKey!, negoResp.dialectRevision, preauthIntegrityHash);
           // 在此显式核验服务端返回的响应签名（因复合/协商期可能未托管统一摘要器）。
           // 对低于 SMB 3.0 的协议放宽末条响应缺失签名（规范允许且兼容 EMC Isilon 等存储设备）。
-          if (negoResp.getSelectedDialect()?.atLeast(DialectVersion.SMB300) ==
-                  true ||
-              response2.isSigned()) {
+          if (negoResp.getSelectedDialect()?.atLeast(DialectVersion.SMB300) == true || response2.isSigned()) {
             response2.setDigest(dgst);
             Uint8List? payload = response2.getRawPayload();
-            if (payload == null ||
-                !response2.verifySignature(payload, 0, payload.length)) {
+            if (payload == null || !response2.verifySignature(payload, 0, payload.length)) {
               throw SmbException("Signature validation failed");
             }
           }
@@ -107,11 +96,9 @@ class Smb2Session extends SmbSession {
     return false;
   }
 
-  SSPContext createContext(
-      String? tdomain, Smb2NegotiateResponse negoResp, bool doSigning) {
+  SSPContext createContext(String? tdomain, Smb2NegotiateResponse negoResp, bool doSigning) {
     String? host = getTargetHost();
-    return credentials.createContext(
-        config, tdomain, host, negoResp.securityBuffer!, doSigning);
+    return credentials.createContext(config, tdomain, host, negoResp.securityBuffer!, doSigning);
   }
 
   static Uint8List? createToken(SSPContext ctx, Uint8List token) {

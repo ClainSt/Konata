@@ -12,8 +12,7 @@ import 'package:smb_connect/src/utils/strings.dart';
 class Trans2QueryPathInformation extends SmbComTransaction {
   final int informationLevel;
 
-  Trans2QueryPathInformation(
-      Configuration config, String path, this.informationLevel)
+  Trans2QueryPathInformation(Configuration config, String path, this.informationLevel)
       : super(config, SmbComConstants.SMB_COM_TRANSACTION2,
             subCommand: SmbComTransaction.TRANS2_QUERY_PATH_INFORMATION) {
     this.path = path;

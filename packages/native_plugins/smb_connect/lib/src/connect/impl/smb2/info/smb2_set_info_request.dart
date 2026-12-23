@@ -13,8 +13,7 @@ import 'package:smb_connect/src/utils/extensions.dart';
 
 import 'smb2_set_info_response.dart';
 
-class Smb2SetInfoRequest extends ServerMessageBlock2Request<Smb2SetInfoResponse>
-    implements RequestWithFileId {
+class Smb2SetInfoRequest extends ServerMessageBlock2Request<Smb2SetInfoResponse> implements RequestWithFileId {
   Uint8List _fileId;
   final int infoType;
   final int _fileInfoClass;
@@ -39,15 +38,13 @@ class Smb2SetInfoRequest extends ServerMessageBlock2Request<Smb2SetInfoResponse>
 
   @override
   @protected
-  Smb2SetInfoResponse createResponse(Configuration config,
-      ServerMessageBlock2Request<Smb2SetInfoResponse> req) {
+  Smb2SetInfoResponse createResponse(Configuration config, ServerMessageBlock2Request<Smb2SetInfoResponse> req) {
     return Smb2SetInfoResponse(config);
   }
 
   @override
   int size() {
-    return ServerMessageBlock2.size8(
-        Smb2Constants.SMB2_HEADER_LENGTH + 32 + _info.size());
+    return ServerMessageBlock2.size8(Smb2Constants.SMB2_HEADER_LENGTH + 32 + _info.size());
   }
 
   @override
@@ -67,8 +64,7 @@ class Smb2SetInfoRequest extends ServerMessageBlock2Request<Smb2SetInfoResponse>
     SMBUtil.writeInt4(additionalInformation, dst, dstIndex);
     dstIndex += 4;
 
-    byteArrayCopy(
-        src: _fileId, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: 16);
+    byteArrayCopy(src: _fileId, srcOffset: 0, dst: dst, dstOffset: dstIndex, length: 16);
     dstIndex += 16;
 
     SMBUtil.writeInt2(dstIndex - getHeaderStart(), dst, bufferOffsetOffset);

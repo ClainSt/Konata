@@ -3,8 +3,7 @@ import 'package:smb_connect/src/connect/common/common_server_message_block_respo
 
 import '../transport/request.dart';
 
-abstract class CommonServerMessageBlockRequest
-    implements CommonServerMessageBlock, Request {
+abstract class CommonServerMessageBlockRequest implements CommonServerMessageBlock, Request {
   @override
   CommonServerMessageBlockRequest? getNext();
 

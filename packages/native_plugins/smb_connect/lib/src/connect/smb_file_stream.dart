@@ -17,24 +17,17 @@ import 'package:smb_connect/src/smb_constants.dart';
 
 int openReadNextNum = 0;
 
-Stream<Uint8List> smbOpenRead(
-    SmbFile file, SmbTree tree, Uint8List? fileId, int fid, int start,
-    [int? length]) async* {
+Stream<Uint8List> smbOpenRead(SmbFile file, SmbTree tree, Uint8List? fileId, int fid, int start, [int? length]) async* {
   length = length ?? (file.size - start);
-  final negotiated =
-      tree.transport.getNegotiatedResponse()?.getReceiveBufferSize();
+  final negotiated = tree.transport.getNegotiatedResponse()?.getReceiveBufferSize();
   // 单次拉取受控于协商接收上限；若退化为串行 4 KiB 小包将在 Wi-Fi 高延迟网络下严重拖慢媒体吞吐。
-  final blockSize =
-      tree.transport.isSMB2() && negotiated != null && negotiated > 0
-          ? min(64936, negotiated)
-          : 0xFFF;
+  final blockSize = tree.transport.isSMB2() && negotiated != null && negotiated > 0 ? min(64936, negotiated) : 0xFFF;
   var position = 0;
   try {
     while (position < length) {
       // 流消费端可能在下次读取发起后仍持有当前数据块，须确保分片视图独立安全。
       final buff = Uint8List(min(blockSize, length - position));
-      final res = await smbReadFromFile(
-          file, tree, fileId, fid, buff, position + start, 0, buff.length);
+      final res = await smbReadFromFile(file, tree, fileId, fid, buff, position + start, 0, buff.length);
       if (res <= 0 || res > buff.length) {
         throw StateError('SMB stream ended before the requested range');
       }
@@ -46,8 +39,8 @@ Stream<Uint8List> smbOpenRead(
   }
 }
 
-void readAsync(SmbFile file, SmbTree tree, Uint8List? fileId, int fid,
-    int start, int? length, StreamController<Uint8List> controller) async {
+void readAsync(SmbFile file, SmbTree tree, Uint8List? fileId, int fid, int start, int? length,
+    StreamController<Uint8List> controller) async {
   length ??= (file.size - start);
   var buffSize = min(length, 0xFFF);
   var position = 0;
@@ -55,8 +48,7 @@ void readAsync(SmbFile file, SmbTree tree, Uint8List? fileId, int fid,
   do {
     var remain = length - position;
     var readLen = min(buff.length, remain);
-    var res = await smbReadFromFile(
-        file, tree, fileId, fid, buff, start + position, 0, readLen);
+    var res = await smbReadFromFile(file, tree, fileId, fid, buff, start + position, 0, readLen);
     if (readLen == buff.length) {
       controller.add(buff);
     } else {
@@ -69,19 +61,15 @@ void readAsync(SmbFile file, SmbTree tree, Uint8List? fileId, int fid,
   await controller.close();
 }
 
-Stream<Uint8List> smbOpenRead2(
-    SmbFile file, SmbTree tree, Uint8List? fileId, int fid, int start,
-    [int? length]) {
+Stream<Uint8List> smbOpenRead2(SmbFile file, SmbTree tree, Uint8List? fileId, int fid, int start, [int? length]) {
   var controller = StreamController<Uint8List>.broadcast();
   readAsync(file, tree, fileId, fid, start, length, controller);
   return controller.stream;
 }
 
-Future<void> smbCloseFile(
-    SmbFile file, SmbTree tree, Uint8List? fileId, int fid) async {
+Future<void> smbCloseFile(SmbFile file, SmbTree tree, Uint8List? fileId, int fid) async {
   if (tree.transport.isSMB2()) {
-    Smb2CloseRequest closeReq =
-        Smb2CloseRequest(tree.config, fileId: fileId, fileName: file.uncPath);
+    Smb2CloseRequest closeReq = Smb2CloseRequest(tree.config, fileId: fileId, fileName: file.uncPath);
     closeReq.setCloseFlags(Smb2CloseResponse.SMB2_CLOSE_FLAG_POSTQUERY_ATTRIB);
     tree.prepare(closeReq);
     await tree.transport.sendrecv(closeReq, params: {RequestParam.NO_RETRY});
@@ -90,13 +78,12 @@ Future<void> smbCloseFile(
     var closeReq = SmbComClose(tree.config, fid, lastWriteTime);
     var closeResp = SmbComBlankResponse(tree.config);
     tree.prepare(closeReq);
-    await tree.transport.sendrecv(closeReq,
-        response: closeResp, params: {RequestParam.NO_RETRY});
+    await tree.transport.sendrecv(closeReq, response: closeResp, params: {RequestParam.NO_RETRY});
   }
 }
 
-Future<int> smbReadFromFile(SmbFile file, SmbTree tree, Uint8List? fileId,
-    int fid, Uint8List b, int position, int off, int len,
+Future<int> smbReadFromFile(
+    SmbFile file, SmbTree tree, Uint8List? fileId, int fid, Uint8List b, int position, int off, int len,
     {bool largeReadX = false}) async {
   int fp = position;
   int start = fp;
@@ -120,8 +107,7 @@ Future<int> smbReadFromFile(SmbFile file, SmbTree tree, Uint8List? fileId,
       );
 
       tree.prepare(request);
-      Smb2ReadResponse resp = await tree.transport
-          .sendrecv(request, params: {RequestParam.NO_RETRY});
+      Smb2ReadResponse resp = await tree.transport.sendrecv(request, params: {RequestParam.NO_RETRY});
       n = resp.dataLength;
       //     n = -1;
       //   }
@@ -135,8 +121,7 @@ Future<int> smbReadFromFile(SmbFile file, SmbTree tree, Uint8List? fileId,
       continue;
     }
 
-    SmbComReadAndX request =
-        SmbComReadAndX(tree.config, fid, fp, r, andx: null);
+    SmbComReadAndX request = SmbComReadAndX(tree.config, fid, fp, r, andx: null);
     if (type == SmbConstants.TYPE_NAMED_PIPE) {
       request.minCount = 1024;
       request.maxCount = 1024;
@@ -146,8 +131,7 @@ Future<int> smbReadFromFile(SmbFile file, SmbTree tree, Uint8List? fileId,
       request.setOpenTimeout((r >> 16) & 0xFFFF);
     }
     tree.prepare(request);
-    response = await tree.transport
-        .sendrecv(request, response: response, params: {RequestParam.NO_RETRY});
+    response = await tree.transport.sendrecv(request, response: response, params: {RequestParam.NO_RETRY});
     n = response.getDataLength();
     //   }
     // }

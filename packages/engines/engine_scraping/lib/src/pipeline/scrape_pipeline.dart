@@ -114,6 +114,39 @@ typedef ScrapeOrchestrator = ScrapePipeline;
 
 /// Konata 有序四段漏斗后台刮削流水线（纯 Dart 核心编排引擎）。
 class ScrapePipeline {
+  final _missing = <String, MediaVariant>{};
+
+  /// 最近一轮扫描中暂不可用的索引，原始文件与记录在人工确认前保持不动。
+  List<MediaVariant> get missingFiles => List.unmodifiable(_missing.values);
+
+  /// 只接受本轮候选，提交前重新枚举，避免把已经恢复或被重新归属的文件移除。
+  Future<bool> removeConfirmedMissing(MediaSource source, MediaVariant file) async {
+    if (!identical(_missing[file.id], file) ||
+        source.id != file.sourceId ||
+        !source.hasSameConnection(await _repository.findSourceById(source.id))) {
+      return false;
+    }
+    final gateway = await _gatewayBuilder(source);
+    try {
+      final path = file.relativePath.replaceAll('\\', '/');
+      if (!await _workDirectorySync.confirmMissingFiles(gateway, source.kind, {path}, null, requireOtherVideo: false) ||
+          !identical(_missing[file.id], file)) {
+        return false;
+      }
+      await _repository.pruneStaleSourceEntries(
+        source: source,
+        variantsBeforeScan: [file],
+        activeWorkIds: const {},
+        activeVariantIds: const {},
+      );
+      if (await _repository.findVariantById(file.id) != null) return false;
+      _missing.remove(file.id);
+      return true;
+    } finally {
+      await gateway.close();
+    }
+  }
+
   /// 创建有序刮削流水线实例。
   ScrapePipeline({
     required LibraryRepository repository,
@@ -241,6 +274,7 @@ class ScrapePipeline {
     void emit(ScrapeProgress s) => onProgress?.call(s);
 
     final meter = ScrapeMeter.current!;
+    _missing.clear();
     final effectiveRoots = scanRootsOverride ?? const <String>[];
     final tracker = ScrapeProgressTracker(
       sourceId: source.id,
@@ -369,10 +403,7 @@ class ScrapePipeline {
       final unverifiedDirectories = <String>{};
       final unverifiedWorkIds = <String>{};
       var listingsConsistent = true;
-      if (source.kind != MediaSourceKind.local &&
-          !scanResult.cancelled &&
-          !(isCancelled?.call() ?? false) &&
-          variantsBeforeScan.isNotEmpty) {
+      if (!scanResult.cancelled && !(isCancelled?.call() ?? false) && variantsBeforeScan.isNotEmpty) {
         // 同目录漏报单个文件也必须复查。远端复查只列出缺失文件的直接父目录。
         final roots = DirectoryScanner.normalizeScanRoots(effectiveRoots);
         final live = {for (final f in scanResult.files) f.relativePath.replaceAll('\\', '/')};
@@ -382,18 +413,30 @@ class ScrapePipeline {
           final path = v.relativePath.replaceAll('\\', '/');
           if (!live.contains(path) && roots.any((root) => root.isEmpty || path.startsWith('$root/'))) {
             missing.add(path);
+            _missing[v.id] = v;
             unverifiedWorkIds.add(v.workId);
           }
         }
         if (missing.isNotEmpty) {
-          listingsConsistent = await _workDirectorySync.confirmMissingFiles(gateway, source.kind, missing, isCancelled);
-          if (!listingsConsistent) {
-            unverifiedDirectories.addAll(missing.map(parentOf));
+          // 连续两次漏报也不能证明用户要移除。保留原索引，作废相关目录快照。
+          listingsConsistent = false;
+          if (source.kind != MediaSourceKind.local) {
+            final verified = <String>{};
+            await _workDirectorySync.confirmMissingFiles(
+              gateway,
+              source.kind,
+              missing,
+              isCancelled,
+              requireOtherVideo: false,
+              verified: verified,
+            );
+            _missing.removeWhere((_, file) => !verified.contains(file.relativePath.replaceAll('\\', '/')));
           }
-          if (!listingsConsistent && !(isCancelled?.call() ?? false)) {
+          unverifiedDirectories.addAll(missing.map(parentOf));
+          if (!(isCancelled?.call() ?? false)) {
             _logDecision(
               code: 'scraper.scan.inconsistent_listing',
-              message: '远端目录清单未通过复查，保留原有记录',
+              message: '目录存在缺项，保留原有记录',
               severity: DiagnosticSeverity.warn,
               source: 'ScrapePipeline.scanAndScrapeSource',
               context: {'sourceId': source.id, 'missingCount': missing.length},
@@ -780,9 +823,10 @@ class ScrapePipeline {
       if (canPruneStale) {
         await _repository.pruneStaleSourceEntries(
           source: source,
-          variantsBeforeScan: conflictedWorkIds.isEmpty
-              ? variantsBeforeScan
-              : variantsBeforeScan.where((v) => !conflictedWorkIds.contains(v.workId)).toList(growable: false),
+          // 只收尾本次已成功入库的重归属文件。未归组、未处理的文件也不得视为已删除。
+          variantsBeforeScan: variantsBeforeScan
+              .where((v) => activeVariantIds.contains(v.id) && !conflictedWorkIds.contains(v.workId))
+              .toList(growable: false),
           isCancelled: isCancelled,
           activeWorkIds: activeWorkIds,
           activeVariantIds: activeVariantIds,
@@ -793,7 +837,7 @@ class ScrapePipeline {
       // 方案 A：自动归并同一媒体源下匹配至完全相同强身份（TMDB 或 Bangumi）的多版本作品卡片
       // （涵盖多压制组洗版目录、不同兄弟目录及合集拆簇，完整保留多版本正片、特典、CD、Scan 与播放进度）。
       var mergedAnyWork = false;
-      String? mergeWarning = listingsConsistent ? null : '远端目录清单不一致或复查失败，已跳过清理和自动合并，相关作品保留原记录，请稍后重新扫描';
+      String? mergeWarning = listingsConsistent ? null : '目录有缺项，已跳过清理和自动合并。原记录已保留，请检查媒体源并重新扫描';
       if (listingsConsistent && activeWorkIds.isNotEmpty && !(isCancelled?.call() ?? false)) {
         final mergeRes = await ReleaseGroupWorkMerger.mergeSameSourceIdentityWorks(
           expectedSource: source,
@@ -831,13 +875,14 @@ class ScrapePipeline {
         }
       }
 
-      // 当局部扫描新入库的作品在同源范围外存在同身份/同名旧副本，且旧目录已在源端消失时，自动清除该幽灵重复作品。
+      // 当局部扫描新入库的作品在同源范围外存在同身份/同名旧副本，且旧目录已在源端消失时，仅加入待确认列表。
       if (canPruneStale && effectiveRoots.isNotEmpty && activeWorkIds.isNotEmpty && !(isCancelled?.call() ?? false)) {
         await pruneMovedOutOfScopeGhostWorks(
           repository: _repository,
           gateway: gateway,
           source: source,
           newlyActiveWorkIds: activeWorkIds,
+          onMissing: (file) => _missing[file.id] = file,
           scopedRoots: effectiveRoots,
           isCancelled: isCancelled,
         );

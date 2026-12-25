@@ -102,23 +102,18 @@ void main() {
           await tester.pumpAndSettle();
           if (failHistory) {
             expect(returned, isFalse);
-            expect(find.text('作品归属已提交'), findsOneWidget);
-            expect(find.text('播放记录迁移'), findsOneWidget);
-            expect(find.text('原始媒体文件未受影响，请勿重复并入。'), findsOneWidget);
-            expect(find.text('确认并入目标作品'), findsNothing);
-            await tester.binding.handlePopRoute();
+            expect(find.text('确认并入目标作品'), findsOneWidget);
+            expect(await harness.repository.getVariantsByWork('from'), hasLength(1));
+            expect(await harness.repository.getPlaybacksByWork('from'), hasLength(1));
+            harness.databases.userState.engine.execute('DROP TRIGGER reject_merge_history');
+            await tester.tap(find.text('确认并入目标作品'));
             await tester.pumpAndSettle();
-            expect(returned, isFalse);
-            await tester.tap(find.text('完成'));
-            await tester.pumpAndSettle();
-            expect(outcome?.followUpComplete, isFalse);
-          } else {
-            expect(outcome?.followUpComplete, isTrue);
           }
+          expect(outcome?.followUpComplete, isTrue);
           expect(returned, isTrue);
           expect(outcome?.movedVariantCount, 1);
           expect(await harness.repository.getVariantsByWork('to'), hasLength(1));
-          expect(await harness.repository.getPlaybacksByWork(failHistory ? 'from' : 'to'), hasLength(1));
+          expect(await harness.repository.getPlaybacksByWork('to'), hasLength(1));
           expect(tester.takeException(), isNull);
           expect(tester.binding.transientCallbackCount, 0);
         });

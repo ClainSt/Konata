@@ -7,13 +7,14 @@ import '../models/work.dart';
 import 'ignored_source_paths.dart';
 import 'library_repository.dart';
 
-/// 仅针对与本次新扫入作品同身份（相同 TMDB/Bangumi 或同名同文件）的同源旧作品核实源目录存活性，自动清理因目录改名产生的幽灵重复卡片。
+/// 仅针对与本次新扫入作品同身份（相同 TMDB/Bangumi 或同名同文件）的同源旧作品核实源目录存活性，将疑似旧副本交给用户复核。
 Future<void> pruneMovedOutOfScopeGhostWorks({
   required LibraryRepository repository,
   required MediaSourceGateway gateway,
   required MediaSource source,
   required Set<String> newlyActiveWorkIds,
   required List<String> scopedRoots,
+  void Function(MediaVariant)? onMissing,
   bool Function()? isCancelled,
 }) async {
   final pathKeys = MediaSourcePathKeys([(source.id, source.kind, source.location)]);
@@ -222,6 +223,7 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
     if (isCancelled?.call() ?? false) return;
     if (!allMissing) continue;
     await repository.runInTransaction(() async {
+      if (!source.hasSameConnection(await repository.findSourceById(source.id))) return;
       final current = await repository.findWorkById(w.id);
       if (current == null ||
           !current.hasSameScrapeState(w) ||
@@ -239,14 +241,9 @@ Future<void> pruneMovedOutOfScopeGhostWorks({
             !matches(current, next)) {
           continue;
         }
-        // 只修剪资料库索引，自动清理不能连带删除独立用户库内的播放历史。
-        await repository.pruneStaleSourceEntries(
-          source: source,
-          variantsBeforeScan: oldVars,
-          activeWorkIds: const {},
-          activeVariantIds: const {},
-          isCancelled: isCancelled,
-        );
+        for (final file in oldVars) {
+          onMissing?.call(file);
+        }
         return;
       }
     });

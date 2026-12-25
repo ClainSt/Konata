@@ -341,7 +341,6 @@ abstract final class ReleaseGroupWorkMerger {
     WorkArtworkStoragePort? photosStorage,
     DiagnosticLogPort? diagnosticLog,
   }) async {
-    late final List<Episode> existingEpisodes;
     final original = {for (final v in sourceVariants) v.id: v};
     final applied = repository.applyWorkMerge(
       sourceWorkId: sourceWork.id,
@@ -358,7 +357,6 @@ abstract final class ReleaseGroupWorkMerger {
             snapshot.sourceVariants.any((v) => !v.hasSameScanIdentity(original[v.id]) || _locked(v))) {
           throw ScrapeWorkConflict(sourceWork.id);
         }
-        existingEpisodes = snapshot.targetEpisodes;
         return _planMerge(snapshot);
       },
     );
@@ -366,7 +364,7 @@ abstract final class ReleaseGroupWorkMerger {
       repository: repository,
       sourceWorkId: sourceWork.id,
       applied: applied,
-      existingEpisodes: existingEpisodes,
+      historyCommitted: true,
       mergePhotos: photosStorage?.mergeWorkPhotos,
       diagnosticLog: diagnosticLog,
     );

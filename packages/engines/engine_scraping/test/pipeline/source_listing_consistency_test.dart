@@ -88,11 +88,17 @@ void main() {
       final pending = scan();
       gateway.reply.complete(list(await gateway.entered.future));
       final first = await pending;
-      final reliable = mode == '清单完整' || mode == '稳定少集';
+      final reliable = mode == '清单完整';
       if (!reliable && mode != '半途取消') {
         expect(first.errorMessage, contains('已跳过清理'));
       }
-      if (mode == '连续空清单') expect(await repo.getVariantsByWork('Show'), hasLength(2));
+      if (mode == '连续空清单') {
+        expect(await repo.getVariantsByWork('Show'), hasLength(2));
+        final old = pipeline.missingFiles.first;
+        round++;
+        expect(await pipeline.removeConfirmedMissing(source, old), isFalse);
+        expect(await repo.getVariantsByWork('Show'), hasLength(2));
+      }
       if (edition) {
         expect((await repo.getEpisodesByWork('Show')).map((e) => e.episodeNumber), unorderedEquals([8, 9]));
         expect((await repo.getVariantsByWork('Show')).length, 2);
@@ -101,11 +107,28 @@ void main() {
       cancelled = false;
       round++;
       final second = await scan();
-      expect(second.errorMessage, isNull);
+      if (mode == '稳定少集') {
+        expect(await repo.getVariantsByWork('Show'), hasLength(2));
+        expect(second.errorMessage, contains('已跳过清理'));
+        final file = pipeline.missingFiles.single;
+        expect(await pipeline.removeConfirmedMissing(source, file), isTrue);
+        expect(await pipeline.removeConfirmedMissing(source, file), isFalse);
+      } else {
+        expect(second.errorMessage, isNull);
+      }
       round++;
       expect((await scan()).errorMessage, isNull);
       expect(counts['Keep'], 1);
-      expect(counts[group], reliable ? (mode == '稳定少集' ? 2 : 1) : 3);
+      expect(
+        counts[group],
+        mode == '连续空清单'
+            ? 4
+            : mode == '稳定少集'
+            ? 6
+            : reliable
+            ? 1
+            : 3,
+      );
       expect(
         (await repo.getVariantsByWork('Show')).length,
         edition
@@ -186,7 +209,7 @@ void main() {
           expect(result.errorMessage, contains('已跳过清理'));
         }
         final videos = (await repo.getVariantsByWork('Scene')).where((v) => v.assetKind == AssetKind.video);
-        expect(videos.map((v) => v.id), unorderedEquals(['Scene-1', if (mode != '稳定少一集') 'Scene-2']));
+        expect(videos.map((v) => v.id), unorderedEquals(['Scene-1', 'Scene-2']));
         for (final dir in dirs.skip(1)) {
           expect(counts[dir], 1);
           expect(await repo.getVariantsByWork(dir), hasLength(2));

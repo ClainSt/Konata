@@ -691,42 +691,46 @@ class WorkDirectorySyncService {
     MediaSourceGateway gateway,
     MediaSourceKind kind,
     Set<String> missing,
-    bool Function()? isCancelled,
-  ) async {
-    if (missing.any((path) => path.isEmpty || path.split('/').contains('..'))) {
-      return false;
+    bool Function()? isCancelled, {
+    bool requireOtherVideo = true,
+    Set<String>? verified,
+  }) async {
+    final grouped = <String, Set<String>>{};
+    for (final path in missing) {
+      if (path.isEmpty || path.split('/').contains('..')) return false;
+      (grouped[_parentDirOf(path)] ??= {}).add(path);
     }
-    final parents = {for (final path in missing) _parentDirOf(path)};
-    // 远端可读目录即使连续漏报全部视频，也不能据此推断整批视频已删除。
-    final videoParents = {
-      for (final path in missing)
-        if (KonataMediaExtensions.isVideoFile(path)) _parentDirOf(path),
-    };
-    for (final parent in parents) {
+    var complete = true;
+    for (final group in grouped.entries) {
       if (isCancelled?.call() ?? false) return false;
+      final parent = group.key;
+      final absent = group.value;
       try {
         final entries = await gateway.listDirectory(parent);
-        if (kind != MediaSourceKind.local &&
-            videoParents.contains(parent) &&
+        if (requireOtherVideo &&
+            kind != MediaSourceKind.local &&
+            absent.any(KonataMediaExtensions.isVideoFile) &&
             !entries.any((entry) => !entry.isDirectory && KonataMediaExtensions.isVideoFile(entry.name))) {
           return false;
         }
         for (final entry in entries) {
           if (entry.isDirectory) continue;
           final byName = parent.isEmpty ? entry.name : '$parent/${entry.name}';
-          if (missing.contains(_normalizePath(entry.relativePath)) || missing.contains(_normalizePath(byName))) {
-            return false;
-          }
+          final present = absent.remove(_normalizePath(entry.relativePath));
+          if (absent.remove(_normalizePath(byName)) || present) complete = false;
         }
       } catch (error) {
         if (parent.isEmpty ||
             SourceAccessErrorClassifier.classify(error, kind).kind != SourceAccessProblemKind.path ||
             !await _confirmDirectoryRemovedOnReachableSource(gateway, parent, kind)) {
+          // 不能证明缺失的目录不得进入可移除列表。
           return false;
         }
       }
+      if (!complete && verified == null) return false;
+      verified?.addAll(absent);
     }
-    return !(isCancelled?.call() ?? false);
+    return complete && !(isCancelled?.call() ?? false);
   }
 
   /// 安全扫描单个作品子目录：遇到路径 404/不存在时二次校验父目录可达性，严防断网/盘符未挂载误删库记录。

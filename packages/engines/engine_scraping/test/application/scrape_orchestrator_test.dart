@@ -123,14 +123,16 @@ void main() {
           return;
         }
         expect(result.phase, ScrapePhase.completed);
+        if (scenario == '缺失文件历史') {
+          expect(await repo.getAllWorks(), hasLength(2));
+          expect((await repo.findVariantById('v-b'))!.workId, 'b');
+          expect(original.map((r) => r.positionSeconds), unorderedEquals([70, 40]));
+          expect(target.single.positionSeconds, 10);
+          return;
+        }
         expect((await repo.getAllWorks()).single.id, 'a');
         expect((await repo.findVariantById('v-b'))!.workId, 'a');
-        if (scenario == '缺失文件历史') {
-          expect(original.single.id, 'b::missing');
-          expect(original.single.positionSeconds, 40);
-        } else {
-          expect(original, isEmpty);
-        }
+        expect(original, isEmpty);
         expect(target.single.id, 'a::ep-a');
         final keepTarget = scenario == '主卡进度较新';
         expect(target.single.variantId, keepTarget ? 'v-a' : 'v-b');

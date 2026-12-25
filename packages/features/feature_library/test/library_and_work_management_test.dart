@@ -1425,19 +1425,22 @@ void main() {
     final changes = <String>[];
     final sub = eventBus.on<LibraryWorkChangedEvent>().listen((event) => changes.add(event.workId.value));
     addTearDown(sub.cancel);
+    await expectLater(ctrl.mergeWorkIntoTarget(sourceWorkId: 'from', targetWorkId: 'to'), throwsStateError);
+    await Future<void>.delayed(Duration.zero);
+    expect(changes, isEmpty);
+    expect((await repo.getVariantsByWork('from')).single.id, 'v');
+    expect((await repo.getPlaybacksByWork('from')).single.positionSeconds, 67);
+    expect(await repo.getPlaybacksByWork('to'), isEmpty);
+    db.userState.engine.execute('DROP TRIGGER reject_playback_move');
     final result = await ctrl.mergeWorkIntoTarget(sourceWorkId: 'from', targetWorkId: 'to');
     await Future<void>.delayed(Duration.zero);
     expect(result.sourceDeleted, isTrue);
-    expect(result.followUpFailures, {WorkMergeFollowUp.playbackHistory, WorkMergeFollowUp.photos});
+    expect(result.followUpFailures, {WorkMergeFollowUp.photos});
     expect(changes, unorderedEquals(['from', 'to']));
     expect((await repo.getVariantsByWork('to')).single.id, 'v');
-    expect((await repo.getPlaybacksByWork('from')).single.positionSeconds, 67);
-    expect(await repo.getPlaybacksByWork('to'), isEmpty);
+    expect((await repo.getPlaybacksByWork('to')).single.positionSeconds, 67);
     expect(files.map((file) => file.readAsStringSync()), ['from', 'to']);
-    expect(
-      notes.snapshotEvents().map((e) => e.code),
-      containsAll(['work_merge_playback_failed', 'work_merge_photos_failed']),
-    );
+    expect(notes.snapshotEvents().map((e) => e.code), contains('work_merge_photos_failed'));
   });
   test('作品合并与手动 Bangumi 绑定写入锁定标记并清空复核状态', () async {
     final repo = StorageScrapeRepository(db);

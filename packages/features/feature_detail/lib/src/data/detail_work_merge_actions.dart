@@ -32,12 +32,10 @@ abstract final class DetailWorkMergeHelper {
   }) async {
     final chosenIds = selectedVariantIds?.toList(growable: false);
     await ReleaseGroups.prepare();
-    late final List<Episode> existingEpisodes;
     final applied = repository.applyWorkMerge(
       sourceWorkId: sourceWorkId,
       targetWorkId: targetWorkId,
       plan: (snapshot) {
-        existingEpisodes = snapshot.targetEpisodes;
         return ManualWorkTransfer.planMerge(snapshot: snapshot, selectedIds: chosenIds, forceCategory: forceCategory);
       },
     );
@@ -46,7 +44,7 @@ abstract final class DetailWorkMergeHelper {
       repository: repository,
       sourceWorkId: sourceWorkId,
       applied: applied,
-      existingEpisodes: existingEpisodes,
+      historyCommitted: true,
       mergePhotos: photosStorage.mergeWorkPhotos,
     );
     return WorkMergeOutcome(

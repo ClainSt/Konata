@@ -154,15 +154,17 @@ void main() {
           if (id == 'b' && fail != '播放记录') throw StateError('同名图片冲突');
         }),
       );
-      expect(result.absorbedIds, {'b', 'c'});
-      expect(result.targets, {'b': 'a', 'c': 'a'});
+      final rollback = fail != '图片';
+      expect(result.absorbedIds, {if (!rollback) 'b', 'c'});
+      expect(result.targets, {if (!rollback) 'b': 'a', 'c': 'a'});
       expect(result.followUpFailures, {
-        'b': {if (fail != '图片') WorkMergeFollowUp.playbackHistory, if (fail != '播放记录') WorkMergeFollowUp.photos},
+        if (!rollback) 'b': {WorkMergeFollowUp.photos},
       });
-      expect(result.warning, contains('1 部已合并'));
+      expect(result.warning, isNotNull);
       expect(result.warning, isNot(contains('同名图片冲突')));
-      expect(called, ['b', 'c']);
-      expect(await repo.getVariantsByWork('a'), hasLength(3));
+      expect(called, [if (!rollback) 'b', 'c']);
+      expect(await repo.getVariantsByWork('a'), hasLength(rollback ? 2 : 3));
+      if (rollback) expect(await repo.getVariantsByWork('b'), hasLength(1));
       final kept = await repo.getPlaybacksByWork(fail == '图片' ? 'a' : 'b');
       expect(kept.single.positionSeconds, 76);
     });

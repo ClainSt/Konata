@@ -120,6 +120,7 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
     required AppNavigator navigator,
     required String titleSuffix,
   }) {
+    final missing = scrapeController.missingFor(phase.sourceId);
     return KonataGlassDialog(
       width: 780,
       maxHeight: 640,
@@ -160,6 +161,12 @@ class _ScanProgressDialogState extends ConsumerState<_ScanProgressDialog> {
                   ],
                 ),
               ),
+              if (missing.isNotEmpty)
+                KonataPillButton.secondary(
+                  compact: true,
+                  label: '暂不可用 · 待确认 (${missing.length})',
+                  onPressed: () => showMissingFiles(context, scrapeController, phase.sourceId),
+                ),
               Text(
                 phase.selectedRoots.isNotEmpty ? '局部范围 · ${phase.selectedRoots.length} 个目录' : '全库作用域',
                 maxLines: 1,

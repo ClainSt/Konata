@@ -96,7 +96,9 @@ void main() {
 
       gateway.entered.complete('');
       gateway.again = list;
+      final flagged = <String>[];
       await pruneMovedOutOfScopeGhostWorks(
+        onMissing: (v) => flagged.add(v.id),
         repository: repo,
         gateway: gateway,
         source: source,
@@ -105,8 +107,9 @@ void main() {
         isCancelled: () => cancelled,
       );
       final keep = !['确实迁移', '父级也丢失'].contains(mode);
-      expect(await repo.findWorkById('old'), keep ? isNotNull : isNull);
-      expect(await repo.getVariantsByWork('old'), hasLength(keep ? 1 : 0));
+      expect(await repo.findWorkById('old'), isNotNull);
+      expect(await repo.getVariantsByWork('old'), hasLength(1));
+      expect(flagged, hasLength(keep ? 0 : 1));
       expect(await repo.getVariantsByWork('new'), hasLength(1));
       if (mode == '取消后不再请求') expect(calls, ['旧版']);
       if (['文件路径越界', '候选在范围外', '手选海报', '同名不同年份', '合并不同季', '长文件名大小不同'].contains(mode)) {
@@ -225,7 +228,9 @@ void main() {
       );
       final gateway = ControlledScanGateway();
       var cancelled = false;
+      final flagged = <String>[];
       final pending = pruneMovedOutOfScopeGhostWorks(
+        onMissing: (v) => flagged.add(v.id),
         repository: repository,
         gateway: gateway,
         source: (await repository.findSourceById(sourceId))!,
@@ -280,8 +285,9 @@ void main() {
       }
       await pending;
       final shouldRetain = scenario != '确实缺失' && scenario != '上级目录证实缺失';
-      expect(await repository.findWorkById('old'), shouldRetain ? isNotNull : isNull);
-      expect(await repository.getVariantsByWork('old'), shouldRetain ? hasLength(scenario == '新增文件' ? 2 : 1) : isEmpty);
+      expect(await repository.findWorkById('old'), isNotNull);
+      expect(await repository.getVariantsByWork('old'), hasLength(scenario == '新增文件' ? 2 : 1));
+      expect(flagged, hasLength(shouldRetain ? 0 : 1));
       expect((await repository.getPlaybacksByWork('old')).single.positionSeconds, 81);
       if (scenario == '新作品已移除') {
         expect(await repository.findWorkById('new'), isNull);

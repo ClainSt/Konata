@@ -125,7 +125,11 @@ class SourceScrapeController extends ChangeNotifier {
           if (_isRunning) break;
           final workId = targetIds[i];
           try {
-            final result = await pipeline.syncSingleWorkDirectory(workId, isCancelled: () => _isRunning);
+            final result = await pipeline.syncSingleWorkDirectory(
+              workId,
+              allowRemoval: false,
+              isCancelled: () => _isRunning,
+            );
             if (result.changed) {
               changedWorks++;
               persisted(workId);

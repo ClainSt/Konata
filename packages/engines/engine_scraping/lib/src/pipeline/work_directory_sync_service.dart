@@ -335,7 +335,11 @@ class WorkDirectorySyncService {
   }
 
   /// 对单个作品所在目录执行轻量增量同步：自动追加新集/特典/字幕，自动清理已删除文件与孤儿剧集。
-  Future<SingleWorkSyncResult> syncSingleWork(String workId, {bool Function()? isCancelled}) async {
+  Future<SingleWorkSyncResult> syncSingleWork(
+    String workId, {
+    bool allowRemoval = true,
+    bool Function()? isCancelled,
+  }) async {
     final work = await _repository.findWorkById(workId);
     if (work == null) return SingleWorkSyncResult.unchanged;
 
@@ -391,6 +395,7 @@ class WorkDirectorySyncService {
       try {
         gateway = await _gatewayBuilder(source);
         final outcome = await _syncSourceScopes(
+          allowRemoval: allowRemoval,
           initialEpisodes: {for (final ep in episodes) ep.id: ep},
           ignored: ignored,
           work: work,
@@ -472,6 +477,7 @@ class WorkDirectorySyncService {
   }
 
   Future<({bool changed, int added, int removed, bool errorSkipped})> _syncSourceScopes({
+    required bool allowRemoval,
     required Map<String, Episode> initialEpisodes,
     required Work work,
     required MediaSource source,
@@ -584,6 +590,8 @@ class WorkDirectorySyncService {
 
     const skipped = (changed: false, added: 0, removed: 0, errorSkipped: true);
     if (isCancelled?.call() ?? false) return skipped;
+    // 后台巡检无法区分临时漏报和真实删除，缺项时保留整个来源的原记录。
+    if (!allowRemoval && removedVariants.isNotEmpty) return skipped;
     final original = {
       for (final scope in scopes)
         for (final v in scope.existingVariants) v.id: v,
@@ -689,10 +697,20 @@ class WorkDirectorySyncService {
       return false;
     }
     final parents = {for (final path in missing) _parentDirOf(path)};
+    // 远端可读目录即使连续漏报全部视频，也不能据此推断整批视频已删除。
+    final videoParents = {
+      for (final path in missing)
+        if (KonataMediaExtensions.isVideoFile(path)) _parentDirOf(path),
+    };
     for (final parent in parents) {
       if (isCancelled?.call() ?? false) return false;
       try {
         final entries = await gateway.listDirectory(parent);
+        if (kind != MediaSourceKind.local &&
+            videoParents.contains(parent) &&
+            !entries.any((entry) => !entry.isDirectory && KonataMediaExtensions.isVideoFile(entry.name))) {
+          return false;
+        }
         for (final entry in entries) {
           if (entry.isDirectory) continue;
           final byName = parent.isEmpty ? entry.name : '$parent/${entry.name}';
@@ -734,16 +752,9 @@ class WorkDirectorySyncService {
       if (res.cancelled || (isCancelled?.call() ?? false)) {
         return (files: const <ScannedFileInput>[], errorSkipped: true);
       }
-      // 父目录可达无法证明子目录为空，远端短暂返回空清单时需重新枚举原目录。
+      // 空清单没有明确的路径不存在证据，延后到下次刷新，保留现有文件关联。
       if (res.files.isEmpty && hadExistingVariants && sourceKind != MediaSourceKind.local) {
-        if ((rootDir.isNotEmpty && !await _isParentDirectoryReachable(gateway, rootDir)) ||
-            (isCancelled?.call() ?? false)) {
-          return (files: const <ScannedFileInput>[], errorSkipped: true);
-        }
-        final checked = await scan();
-        if (checked.cancelled || checked.files.isNotEmpty || (isCancelled?.call() ?? false)) {
-          return (files: const <ScannedFileInput>[], errorSkipped: true);
-        }
+        return (files: const <ScannedFileInput>[], errorSkipped: true);
       }
       return (files: res.files, errorSkipped: false);
     } catch (error) {
@@ -756,17 +767,6 @@ class WorkDirectorySyncService {
       }
       developer.log('扫描单作品目录失败，保守跳过避免误删（dir=$rootDir）', name: 'konata.work_directory_sync', error: error);
       return (files: const <ScannedFileInput>[], errorSkipped: true);
-    }
-  }
-
-  Future<bool> _isParentDirectoryReachable(MediaSourceGateway gateway, String dirPath) async {
-    final parent = _parentDirOf(dirPath);
-    try {
-      await gateway.listDirectory(parent);
-      return true;
-    } catch (error) {
-      developer.log('父目录可达性校验失败（parent=$parent）', name: 'konata.work_directory_sync', error: error);
-      return false;
     }
   }
 

@@ -205,8 +205,11 @@ class ScrapePipeline {
   }
 
   /// 对单个作品所在目录执行轻量自动同步（自动追加追番新集、清理已删失效集与孤儿剧集）。
-  Future<SingleWorkSyncResult> syncSingleWorkDirectory(String workId, {bool Function()? isCancelled}) =>
-      _workDirectorySync.syncSingleWork(workId, isCancelled: isCancelled);
+  Future<SingleWorkSyncResult> syncSingleWorkDirectory(
+    String workId, {
+    bool allowRemoval = true,
+    bool Function()? isCancelled,
+  }) => _workDirectorySync.syncSingleWork(workId, allowRemoval: allowRemoval, isCancelled: isCancelled);
 
   /// 对指定媒体源执行完整的扫描 + 四段漏斗刮削流水线。
   ///

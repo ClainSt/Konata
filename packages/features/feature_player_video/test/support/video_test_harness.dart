@@ -377,8 +377,10 @@ final class FakeLocalStreamBridge implements LocalStreamBridgePort {
   @override
   String? describeLastError({String? token, String? relativePath}) => null;
 
+  final errorsByToken = <String, SourceAccessProblemKind>{};
+
   @override
-  SourceAccessProblemKind? lastErrorKind({String? token, String? relativePath}) => null;
+  SourceAccessProblemKind? lastErrorKind({String? token, String? relativePath}) => errorsByToken[token];
 
   @override
   Future<int> pruneIdleSessions({Duration? maxIdle, DateTime? now}) async => 0;

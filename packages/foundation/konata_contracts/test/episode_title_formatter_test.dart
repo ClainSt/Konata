@@ -13,6 +13,20 @@ final class _MemoryAssetLoader implements AssetDataLoaderPort {
 }
 
 void main() {
+  test('历史标题重复格式化只保留本集的一个前缀', () {
+    String format(String title, {bool season = false}) => EpisodeTitleFormatter.formatCardTitleFields(
+      category: EpisodeCategory.main,
+      seasonNumber: 1,
+      episodeNumber: 2,
+      title: title,
+      showSeasonPrefix: season,
+    );
+    expect(format('02 · 02 · 归来'), '02 · 归来');
+    expect(format('02 · 归来', season: true), 'S1E02 · 归来');
+    expect(format('S1E02 · 归来'), '02 · 归来');
+    expect(format('03 · 归来'), '02 · 03 · 归来');
+  });
+
   group('AssetDataLoaderPort 契约测试', () {
     test('按逻辑路径返回只读字节并在缺失时返回 null', () async {
       final loader = _MemoryAssetLoader(<String, Uint8List>{

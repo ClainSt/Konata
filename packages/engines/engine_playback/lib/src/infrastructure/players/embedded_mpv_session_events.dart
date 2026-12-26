@@ -266,7 +266,9 @@ extension _EmbeddedMpvSessionEvents on EmbeddedMpvSession {
       return;
     }
     final isSilentHwdecDrop = _useAndroidSurfaceSession && _videoTrackEnabled && event.reason == MpvEndFileReason.eof;
-    if ((event.reason == MpvEndFileReason.error || isSilentHwdecDrop) &&
+    // MPV_ERROR_LOADING_FAILED 表示媒体未能加载，切换解码器只会重复打开同一失败地址。
+    final mayBeDecodeFailure = event.reason == MpvEndFileReason.error && event.errorCode != -13;
+    if ((mayBeDecodeFailure || isSilentHwdecDrop) &&
         _hwdecWasEnabled &&
         !_hwdecFallbackAttempted &&
         !_hasRestartedFirstFrame) {

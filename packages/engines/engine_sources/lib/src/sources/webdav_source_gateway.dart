@@ -544,17 +544,28 @@ class WebDavSourceGateway implements MediaSourceGateway, ValidatedByteRangeGatew
       }
     }
 
-    final http.StreamedResponse streamed =
-        cachedStreamed ??
-        await _sendWithDigestRetry(
-          (headers) => http.Request('GET', uri)..headers.addAll(headers),
-          method: 'GET',
-          uri: uri,
-          extraHeaders: extraHeaders,
-          client: _client,
-          timeoutOverride: streamTimeout,
-          onFinalRedirectUri: (resolved) => _rememberCachedRedirect(uri, resolved),
-        );
+    Future<http.StreamedResponse> fetchOrigin() => _sendWithDigestRetry(
+      (headers) => http.Request('GET', uri)..headers.addAll(headers),
+      method: 'GET',
+      uri: uri,
+      extraHeaders: extraHeaders,
+      client: _client,
+      timeoutOverride: streamTimeout,
+      onFinalRedirectUri: (resolved) => _rememberCachedRedirect(uri, resolved),
+    );
+
+    var streamed = cachedStreamed ?? await fetchOrigin();
+    // 视频首窗可能命中缓存的缺失响应。仅重新验证一次，续传及已回源的直链不重复请求。
+    if (streamed.statusCode == HttpStatus.notFound &&
+        cachedRedirectUri == null &&
+        start == 0 &&
+        endInclusive != null &&
+        expectedStrongValidator == null &&
+        KonataMediaExtensions.isVideoFile(relativePath)) {
+      await streamed.stream.listen(null).cancel();
+      extraHeaders[HttpHeaders.cacheControlHeader] = 'no-cache';
+      streamed = await fetchOrigin();
+    }
 
     if (_closed) {
       await streamed.stream.listen(null).cancel();

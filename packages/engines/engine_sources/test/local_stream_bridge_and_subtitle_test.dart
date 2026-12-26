@@ -649,6 +649,47 @@ void main() {
       expect(closedClients, equals(1));
     });
 
+    for (final recovers in [true, false]) {
+      test('WebDAV 视频首窗 404 只重新验证一次，恢复=$recovers', () async {
+        final requests = <http.Request>[];
+        final gw = WebDavSourceGateway(
+          rootUri: Uri.parse('https://example.invalid/dav'),
+          httpClient: MockClient((req) async {
+            requests.add(req);
+            if (!recovers || req.headers['cache-control'] != 'no-cache') return http.Response('', 404);
+            return http.Response.bytes([1, 2, 3, 4], 206, headers: {'content-range': 'bytes 0-3/100'});
+          }),
+        );
+        addTearDown(gw.close);
+        final read = gw.openByteRange('动画 (2025) {tmdb-123}/[A&B] [02].mkv', start: 0, endInclusive: 3);
+        if (recovers) {
+          expect(await (await read).expand((part) => part).toList(), [1, 2, 3, 4]);
+        } else {
+          await expectLater(read, throwsA(isA<HttpException>()));
+        }
+        expect(requests, hasLength(2));
+        expect(requests.first.url, requests.last.url);
+        expect(requests.last.headers['range'], 'bytes=0-3');
+        expect(requests.last.headers['cache-control'], 'no-cache');
+      });
+    }
+
+    test('WebDAV 后续窗口、字幕与无权限响应不重复请求', () async {
+      var calls = 0;
+      final gw = WebDavSourceGateway(
+        rootUri: Uri.parse('https://example.invalid/dav'),
+        httpClient: MockClient((req) async {
+          calls++;
+          return http.Response('', req.url.path.endsWith('private.mkv') ? 403 : 404);
+        }),
+      );
+      addTearDown(gw.close);
+      for (final (path, start) in [('ep.mkv', 4), ('ep.ass', 0), ('private.mkv', 0)]) {
+        await expectLater(gw.openByteRange(path, start: start, endInclusive: 7), throwsA(anything));
+      }
+      expect(calls, 3);
+    });
+
     test('WebDavSourceGateway 精确编码特殊字符路径且内网地址强制直连绕过代理', () async {
       Uri? capturedUri;
       final mockClient = MockClient((request) async {

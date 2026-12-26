@@ -127,7 +127,14 @@ abstract final class EpisodeTitleFormatter {
     final epNumStr = formatEpisodeNumberLabel(episodeNumber, episodeNumberEnd);
     final useSeasonTag = showSeasonPrefix && seasonNumber > 0;
     if (rawTitle != null && rawTitle.isNotEmpty && !isGenericEpisodePlaceholder(rawTitle)) {
-      return useSeasonTag ? 'S${seasonNumber}E$epNumStr · $rawTitle' : '$epNumStr · $rawTitle';
+      final seasonLabel = 'S${seasonNumber}E$epNumStr';
+      final label = useSeasonTag ? seasonLabel : epNumStr;
+      // 复用历史标题时，仅移除本集已有的展示前缀。
+      var text = rawTitle;
+      while (text.startsWith('$epNumStr · ') || text.startsWith('$seasonLabel · ')) {
+        text = text.substring(text.indexOf(' · ') + 3).trimLeft();
+      }
+      return '$label · $text';
     }
     return useSeasonTag ? 'S$seasonNumber 第 $epNumStr 话' : '第 $epNumStr 话';
   }

@@ -272,21 +272,17 @@ void main() {
           expect(progress.positionSeconds, 782);
         }
       }
-      final expectedCount = action == '隐藏第 2 部'
-          ? 1
-          : hasNew && action != '新文件写失败'
-          ? 3
-          : 2;
+      final expectedCount = hasNew && action != '新文件写失败' ? 3 : 2;
       expect(works, hasLength(expectedCount));
       expect(files, hasLength(expectedCount));
       expect(eps, hasLength(expectedCount));
-      for (final n in [1, if (action != '隐藏第 2 部') 2]) {
+      for (final n in [1, 2]) {
         final expected = n == 1 ? work : other;
         final current = await repo.findWorkById(expected.id);
         final file = await repo.findVariantById('ex$n');
         expect(current?.bangumiId, expected.bangumiId);
         expect(file?.workId, expected.id);
-        expect(file?.fileSize, action == '新文件写失败' ? 800000000 : 1);
+        expect(file?.fileSize, action == '新文件写失败' || action == '隐藏第 2 部' ? 800000000 : 1);
         if (action == '隐藏第 2 部') continue;
         expect(file?.episodeId, 'ep$n');
         expect(current?.title, expected.title);

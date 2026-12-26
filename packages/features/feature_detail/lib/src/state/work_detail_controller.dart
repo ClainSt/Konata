@@ -281,7 +281,7 @@ final class WorkDetailController extends ChangeNotifier {
 
   /// 对当前作品目录执行轻量自动同步。
   Future<SingleWorkSyncResult> syncWorkDirectory() async {
-    final result = await _scrapePipeline.syncSingleWorkDirectory(workId.value);
+    final result = await _scrapePipeline.syncSingleWorkDirectory(workId.value, allowRemoval: false);
     if (result.changed) {
       _domainEventBus.publish(
         LibraryWorkChangedEvent(

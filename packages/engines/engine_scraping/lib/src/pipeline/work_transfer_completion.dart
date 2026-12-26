@@ -2,7 +2,6 @@ import 'dart:developer' as developer;
 
 import 'package:konata_contracts/konata_contracts.dart';
 
-import '../models/episode.dart';
 import 'library_repository.dart';
 
 /// 资料库完成作品归属迁移后仍需独立执行的步骤。
@@ -22,12 +21,12 @@ enum WorkMergeFollowUp {
 
 /// 手动归属和扫描归并共用的收尾操作，资料库已经提交，单个故障不阻止后续步骤。
 abstract final class WorkTransferCompletion {
-  /// 新建目标仅需本次分集，迁入已有目标时还要从写入前的快照查找沿用的分集。
+  /// 合并已同步提交进度，仅新建拆分目标需要单独迁移。
   static Future<Set<WorkMergeFollowUp>> finish({
     required LibraryRepository repository,
     required String sourceWorkId,
     required WorkRelationMergePlan applied,
-    List<Episode> existingEpisodes = const [],
+    bool historyCommitted = false,
     Future<void> Function({required String sourceWorkId, required String targetWorkId, String? targetTitle})?
     mergePhotos,
     DiagnosticLogPort? diagnosticLog,
@@ -51,17 +50,19 @@ abstract final class WorkTransferCompletion {
       }
     }
 
-    await run(WorkMergeFollowUp.playbackHistory, () async {
-      final byId = {for (final e in existingEpisodes) e.id: e, for (final e in applied.episodes) e.id: e};
-      final complete = repository.migrateWorkPlaybackHistory(
-        sourceWorkId: sourceWorkId,
-        movedVariantEpisodesByTarget: {
-          targetId: {for (final v in applied.variants) v.id: byId[v.episodeId]},
-        },
-        sourceRetired: applied.retireSource,
-      );
-      if (!complete) throw StateError('部分播放记录缺少对应分集，仍保留在原作品');
-    });
+    if (!historyCommitted) {
+      await run(WorkMergeFollowUp.playbackHistory, () async {
+        final byId = {for (final e in applied.episodes) e.id: e};
+        final complete = repository.migrateWorkPlaybackHistory(
+          sourceWorkId: sourceWorkId,
+          movedVariantEpisodesByTarget: {
+            targetId: {for (final v in applied.variants) v.id: byId[v.episodeId]},
+          },
+          sourceRetired: applied.retireSource,
+        );
+        if (!complete) throw StateError('部分播放记录缺少对应分集，仍保留在原作品');
+      });
+    }
     if (applied.retireSource) {
       await run(WorkMergeFollowUp.scrapeCandidates, () => repository.clearScrapeCandidates(sourceWorkId));
       if (mergePhotos != null) {

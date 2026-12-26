@@ -99,14 +99,12 @@ class WorkManagementController {
     }
     final chosenIds = onlyVariantIds?.toList(growable: false);
     await ReleaseGroups.prepare();
-    late final List<Episode> existingEpisodes;
     final applied = _repository.applyWorkMerge(
       sourceWorkId: sourceWorkId,
       targetWorkId: targetWorkId,
       plan: (snapshot) {
         final sourceWork = snapshot.source;
         final targetWork = snapshot.target;
-        existingEpisodes = snapshot.targetEpisodes;
         final category = switch (categoryMode) {
           MergeVideoCategoryMode.preserve => null,
           MergeVideoCategoryMode.asMain => EpisodeCategory.main,
@@ -160,7 +158,7 @@ class WorkManagementController {
       repository: _repository,
       sourceWorkId: sourceWorkId,
       applied: applied,
-      existingEpisodes: existingEpisodes,
+      historyCommitted: true,
       mergePhotos: photosStorage.mergeWorkPhotos,
       diagnosticLog: diagnosticLog,
     );

@@ -215,6 +215,23 @@ void main() {
     });
   });
 
+  test('首帧前加载失败仅使用当前主流诊断，保留原断点供重试', () async {
+    final (:harness, :seeded) = await seedVideoTest();
+    final controller = harness.createController(libMpvClientFactory: FakeLibMpvClient.new, enablePeriodicTimers: false);
+    await controller.initialize(VideoLaunchRequest(workId: seeded.work.id, initialPositionSeconds: 47));
+    final client = harness.engine.activeNativeClient! as FakeLibMpvClient;
+    client.emitEvent(const MpvStartFileEvent(1));
+    harness.engine.bindMainStreamLease('active');
+    harness.streamBridge.errorsByToken['active'] = SourceAccessProblemKind.path;
+    harness.streamBridge.errorsByToken['other'] = SourceAccessProblemKind.permission;
+    client.emitEvent(const MpvEndFileEvent(reason: 4, errorCode: -13, playlistEntryId: 1));
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.state.errorMessage, contains('未找到当前视频路径'));
+    await controller.retryPlayback();
+    expect(client.getPropertyString('start'), '+47');
+    expect(controller.state.errorMessage, isNull);
+  });
+
   test('第二集异常中断后重试同一集及断点，恢复播放计时', () async {
     final (:harness, :seeded) = await seedVideoTest();
     final controller = harness.createController(libMpvClientFactory: FakeLibMpvClient.new, enablePeriodicTimers: false);
@@ -226,7 +243,7 @@ void main() {
     client.properties['time-pos'] = 47.0;
     client.emitEvent(const MpvEndFileEvent(reason: 4, errorCode: -13, playlistEntryId: 2));
     await Future<void>.delayed(Duration.zero);
-    expect(controller.state.errorMessage, isNotNull);
+    expect(controller.state.errorMessage, contains('视频加载失败（-13）'));
     await controller.retryPlayback();
     expect(controller.state.errorMessage, isNull);
     expect(controller.state.currentEpisode.id, seeded.ep2.id);

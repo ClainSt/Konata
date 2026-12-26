@@ -365,32 +365,33 @@ void main() {
           BEGIN SELECT RAISE(ABORT, '注入独立历史迁移失败'); END;
         """);
         }
+        if (historyFailure) {
+          await expectLater(merge(), throwsStateError);
+          expect(snapshot(), before);
+          expect(userSnapshot(), userBefore);
+          expect(events, isEmpty);
+          db.userState.engine.execute('DROP TRIGGER reject_history_transfer');
+        }
         final result = await merge();
-        expect(result.followUpComplete, !historyFailure);
-        expect(result.followUpFailures.map((step) => step.name), historyFailure ? ['playbackHistory'] : isEmpty);
+        expect(result.followUpComplete, isTrue);
+        expect(result.followUpFailures, isEmpty);
         expect(result.movedVariantCount, 2);
         expect(result.sourceWorkDeleted, whole);
         expect(await repo.getVariantsByWork('fixture_to'), hasLength(2));
         expect(await repo.getVariantsByWork('fixture_from'), hasLength(whole ? 0 : 1));
         final targetHistory = await repo.getPlaybacksByWork('fixture_to');
-        if (historyFailure) {
-          expect(targetHistory, isEmpty);
-          expect(userSnapshot(), userBefore);
-          db.userState.engine.execute('DROP TRIGGER reject_history_transfer');
-        } else {
-          expect(targetHistory, hasLength(2));
-          final migrated = targetHistory.singleWhere((r) => r.variantId == 'fixture_var_1');
-          expect(migrated.positionSeconds, 67);
-          expect(migrated.durationSeconds, 1441);
-          expect(migrated.id, 'fixture_to::${migrated.episodeId}');
-          expect(await repo.getPlaybacksByWork('fixture_from'), isEmpty);
-          expect(
-            db.userState.engine.select(
-              "SELECT * FROM playback_records WHERE work_id = 'fixture_from' AND deleted_at_ms IS NOT NULL",
-            ),
-            hasLength(2),
-          );
-        }
+        expect(targetHistory, hasLength(2));
+        final migrated = targetHistory.singleWhere((r) => r.variantId == 'fixture_var_1');
+        expect(migrated.positionSeconds, 67);
+        expect(migrated.durationSeconds, 1441);
+        expect(migrated.id, 'fixture_to::${migrated.episodeId}');
+        expect(await repo.getPlaybacksByWork('fixture_from'), isEmpty);
+        expect(
+          db.userState.engine.select(
+            "SELECT * FROM playback_records WHERE work_id = 'fixture_from' AND deleted_at_ms IS NOT NULL",
+          ),
+          hasLength(2),
+        );
         if (whole) {
           expect(await repo.getScrapeCandidates('fixture_from'), isEmpty);
         }

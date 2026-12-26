@@ -469,7 +469,7 @@ final class StorageScrapeRepository
       throw ArgumentError('源作品与目标作品不能相同');
     }
     _requireSynchronousRelationEdit();
-    return _lib.engine.runTransaction((tx) {
+    return _bundle.runRecoverableWrite((_, userTx) {
       final source = _readWork(sourceWorkId);
       final target = _readWork(targetWorkId);
       if (source == null || target == null) {
@@ -502,6 +502,23 @@ final class StorageScrapeRepository
         throw StateError('作品合并计划的目标不一致');
       }
       _applyRelationMove(sourceWorkId, sourceEpisodes, sourceVariants, edit);
+      // 归属和播放进度必须一起生效。没有可靠的目标时保留整张源卡。
+      final byId = {for (final ep in _readEpisodes(targetWorkId)) ep.id: ep};
+      try {
+        if (!_migrateHistory(
+          userTx,
+          sourceWorkId: sourceWorkId,
+          sourceRetired: edit.retireSource,
+          movedVariantEpisodesByTarget: {
+            targetWorkId: {for (final v in edit.variants) v.id: byId[v.episodeId]},
+          },
+        )) {
+          throw StateError('播放记录无法对应到新分集');
+        }
+      } on Object {
+        if (automaticSource != null) throw ScrapeWorkConflict(sourceWorkId);
+        throw StateError('播放记录迁移失败，已保留原作品与进度');
+      }
       return edit;
     });
   }

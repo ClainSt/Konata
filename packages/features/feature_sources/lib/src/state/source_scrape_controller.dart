@@ -99,9 +99,40 @@ class SourceScrapeController extends ChangeNotifier {
   /// 是否正在执行单源或全源扫描。
   bool get isBusy => _isRunning;
 
+  ({MediaSource source, ScrapePipeline pipeline})? _review;
+  bool _removing = false;
+
+  /// 只展示本来源最近一轮成功扫描留下的缺项。
+  List<MediaVariant> missingFor(String? sourceId) {
+    final review = _review;
+    return review == null || review.source.id != sourceId ? const [] : review.pipeline.missingFiles;
+  }
+
+  Future<bool> confirmMissing(MediaVariant file) async {
+    final review = _review;
+    if (review == null || _isRunning || _removing || _ongoingAutoSyncRunning) return false;
+    _removing = true;
+    try {
+      final removed = await review.pipeline.removeConfirmedMissing(review.source, file);
+      if (removed) {
+        eventBus.publish(
+          LibraryWorkChangedEvent(
+            workId: WorkId.trusted(file.workId),
+            reason: 'confirmed_missing',
+            occurredAtMs: _nowMs(),
+          ),
+        );
+        notifyListeners();
+      }
+      return removed;
+    } finally {
+      _removing = false;
+    }
+  }
+
   /// 应用启动与切回前台时对近期活跃/连载中作品执行受控后台自动巡检（最多 12 部、10 分钟冷静期）。
   Future<int> runOngoingWorksAutoSyncIfDue({bool force = false}) async {
-    if (_isRunning || _ongoingAutoSyncRunning) return 0;
+    if (_isRunning || _removing || _ongoingAutoSyncRunning) return 0;
     final now = DateTime.fromMillisecondsSinceEpoch(_nowMs());
     if (!force &&
         _lastOngoingAutoSyncAt != null &&
@@ -125,7 +156,11 @@ class SourceScrapeController extends ChangeNotifier {
           if (_isRunning) break;
           final workId = targetIds[i];
           try {
-            final result = await pipeline.syncSingleWorkDirectory(workId, isCancelled: () => _isRunning);
+            final result = await pipeline.syncSingleWorkDirectory(
+              workId,
+              allowRemoval: false,
+              isCancelled: () => _isRunning,
+            );
             if (result.changed) {
               changedWorks++;
               persisted(workId);
@@ -182,9 +217,10 @@ class SourceScrapeController extends ChangeNotifier {
         )) {
       throw ArgumentError('需要选择扫描目录');
     }
-    if (_isRunning) {
+    if (_isRunning || _removing) {
       return _phase;
     }
+    _review = null;
     _isRunning = true;
     _cancelRequested = false;
     try {
@@ -338,6 +374,9 @@ class SourceScrapeController extends ChangeNotifier {
         terminal = ScrapeCancelledPhase.fromTask(terminal, source);
       }
 
+      if (terminal is ScrapeCompletedPhase && pipeline.missingFiles.isNotEmpty) {
+        _review = (source: source, pipeline: pipeline);
+      }
       _setPhase(terminal);
       final now = _nowMs();
       if (terminal is ScrapeCompletedPhase) {

@@ -87,6 +87,7 @@ void main() {
     '漏报一集',
     '核对时异常',
     '核对时取消',
+    '后台少一集',
     '确认少一集',
     '扫描中换绑',
     '扫描中编辑分集',
@@ -104,7 +105,7 @@ void main() {
       );
       const work = Work(id: 'w', title: 'Show');
       await repo.upsertWork(work);
-      final partial = ['漏报一集', '核对时异常', '核对时取消', '确认少一集'].contains(mode);
+      final partial = ['漏报一集', '核对时异常', '核对时取消', '后台少一集', '确认少一集'].contains(mode);
       final playback = mode.startsWith('断点');
       String file(int n) => 'Show - 0$n.mkv';
       String path(int n) => 'Show/${file(n)}';
@@ -174,7 +175,10 @@ void main() {
         if (mode == '清空前加锁') return [];
         return [live(1), if (mode == '漏报一集') live(2), if (!partial) live(3)];
       };
-      final pending = offlineScanPipeline(repo, gateway).syncSingleWorkDirectory('w', isCancelled: () => cancelled);
+      final pending = offlineScanPipeline(
+        repo,
+        gateway,
+      ).syncSingleWorkDirectory('w', allowRemoval: mode != '后台少一集', isCancelled: () => cancelled);
       expect(await gateway.entered.future.timeout(const Duration(seconds: 5)), 'Show');
       if (mode == '扫描中换绑') {
         await repo.upsertWork(work.copyWith(bangumiId: 19, metadataLocked: true));
@@ -332,7 +336,7 @@ void main() {
     }
   });
 
-  for (final scenario in ['短暂空目录', '确认清空', '等待期间移动', '取消复查', '新增入库失败', '替换成功']) {
+  for (final scenario in ['短暂空目录', '替换复查为空', '远端空目录', '等待期间移动', '取消复查', '新增入库失败', '替换成功']) {
     test('单作品增量同步处理$scenario', () async {
       final db = openTestScrapeDatabase();
       final repo = db.repository;
@@ -383,6 +387,8 @@ void main() {
         }
         scans++;
         return [
+          if (scenario == '新增入库失败' || scenario == '替换成功')
+            const RemoteEntry(name: '02.mkv', relativePath: 'Show/02.mkv', isDirectory: false, size: 1024),
           if (scenario == '短暂空目录')
             const RemoteEntry(name: '01.mkv', relativePath: 'Show/01.mkv', isDirectory: false, size: 100),
         ];
@@ -394,28 +400,30 @@ void main() {
         await repo.upsertMediaVariant(original.copyWith(relativePath: 'Kept/01.mkv', workLocked: true));
       }
       gateway.reply.complete([
-        if (scenario == '新增入库失败' || scenario == '替换成功')
+        if (scenario == '新增入库失败' || scenario.startsWith('替换'))
           const RemoteEntry(name: '02.mkv', relativePath: 'Show/02.mkv', isDirectory: false, size: 1024),
       ]);
       final result = await pending;
-      final deleted = scenario == '确认清空';
-      expect(result.workRemoved, deleted);
+      expect(result.workRemoved, isFalse);
       final replaced = scenario == '替换成功';
-      expect(result.changed, deleted || replaced);
+      expect(result.changed, replaced);
       expect(result.addedFileCount, replaced ? 1 : 0);
-      expect(result.removedFileCount, deleted || replaced ? 1 : 0);
+      expect(result.removedFileCount, replaced ? 1 : 0);
       if (scenario == '新增入库失败') expect(result.skippedDueToError, isTrue);
-      expect(await repo.findWorkById('w'), deleted ? isNull : isNotNull);
+      expect(await repo.findWorkById('w'), isNotNull);
       final variants = await repo.getVariantsByWork('w');
       if (replaced) {
         expect(variants.single.relativePath, 'Show/02.mkv');
         expect(variants.single.episodeId, isNotNull);
-      } else if (!deleted) {
+      } else {
         expect(variants.single.id, original.id);
         expect(variants.single.workLocked, scenario == '等待期间移动');
       }
       expect((await repo.getPlaybacksByWork('w')).single.positionSeconds, 76);
-      if (scenario == '短暂空目录' || deleted) expect(scans, 1);
+      if (scenario.contains('空目录')) {
+        expect(scans, 0);
+        expect(result.skippedDueToError, isTrue);
+      }
     });
   }
 }

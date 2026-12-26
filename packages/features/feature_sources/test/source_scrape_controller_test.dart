@@ -136,7 +136,12 @@ final class _OngoingPipeline extends ScrapePipeline {
   final List<String> visited;
 
   @override
-  Future<SingleWorkSyncResult> syncSingleWorkDirectory(String workId, {bool Function()? isCancelled}) async {
+  Future<SingleWorkSyncResult> syncSingleWorkDirectory(
+    String workId, {
+    bool allowRemoval = true,
+    bool Function()? isCancelled,
+  }) async {
+    expect(allowRemoval, isFalse);
     visited.add(workId);
     return const SingleWorkSyncResult(changed: true);
   }

@@ -325,3 +325,78 @@ class ScanPendingReviewTab extends StatelessWidget {
     );
   }
 }
+
+/// 不提供批量删除，避免整盘离线时误操作。每次确认都由扫描器重新检查路径。
+Future<void> showMissingFiles(BuildContext context, SourceScrapeController controller, String? sourceId) async {
+  await showKonataGlassDialog<void>(
+    context: context,
+    builder: (context) => ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final files = controller.missingFor(sourceId);
+        return KonataGlassDialog(
+          title: '暂不可用 · ${files.length} 个文件',
+          width: 620,
+          actions: [KonataPillButton.secondary(label: '关闭', onPressed: () => Navigator.of(context).pop())],
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * 0.5,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('扫描未找到以下文件。记录和观看进度已保留，文件恢复后重新扫描即可。确认移除只会清理媒体库索引。'),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: files.length,
+                    itemBuilder: (context, index) {
+                      final file = files[index];
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Row(
+                          children: [
+                            Expanded(child: Text(file.relativePath)),
+                            const SizedBox(width: 8),
+                            KonataPillButton.ghost(
+                              label: '移除索引',
+                              compact: true,
+                              onPressed: () async {
+                                final confirmed = await showKonataGlassDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => KonataGlassDialog(
+                                    title: '确认从媒体库移除？',
+                                    actions: [
+                                      KonataPillButton.secondary(
+                                        label: '保留',
+                                        onPressed: () => Navigator.of(ctx).pop(false),
+                                      ),
+                                      KonataPillButton.danger(
+                                        label: '确认移除',
+                                        onPressed: () => Navigator.of(ctx).pop(true),
+                                      ),
+                                    ],
+                                    child: Text('${file.relativePath}\n\n如果这是最后一个文件，作品也将从库中移除。不会删除原文件或观看进度。'),
+                                  ),
+                                );
+                                if (confirmed != true || !context.mounted) return;
+                                try {
+                                  final removed = await controller.confirmMissing(file);
+                                  if (!removed && context.mounted) showKonataToast(context, '文件已恢复、状态已变更或暂时无法核实，已保留索引');
+                                } on Object {
+                                  if (context.mounted) showKonataToast(context, '移除未完成，请重新扫描核对', isError: true);
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}

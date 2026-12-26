@@ -214,7 +214,21 @@ extension _VideoPlaybackControllerSessionEvents on VideoPlaybackController {
     if (_disposed || _closing || _externalClock) return;
     if (reason == MpvEndFileReason.error) {
       env.playbackEngine.recordPhysicalMediaFailure();
-      _failPlayback('媒体播放异常中断（错误码 $errorCode）');
+      if (errorCode == -13) {
+        final webDav = _videoBinding?.source.kind == MediaSourceKind.webdav;
+        final token = env.playbackEngine.mainStreamLease?.leaseToken;
+        final problem = token == null ? null : env.streamBridge.lastErrorKind(token: token);
+        final reason = switch (problem) {
+          SourceAccessProblemKind.path => '媒体源未找到当前视频路径，请检查文件位置后重试。',
+          SourceAccessProblemKind.authentication => '媒体源认证失败，请检查登录信息。',
+          SourceAccessProblemKind.permission => '媒体源拒绝读取当前视频，请检查访问权限。',
+          SourceAccessProblemKind.timeout => '读取视频超时，请稍后重试。',
+          _ => webDav ? '请检查媒体源能否读取该文件，恢复后重试。' : '请检查文件路径和读取权限后重试。',
+        };
+        _failPlayback('${webDav ? "WebDAV " : ""}视频加载失败（-13）。$reason');
+      } else {
+        _failPlayback('媒体播放异常中断（错误码 $errorCode）');
+      }
       return;
     }
     if (reason == MpvEndFileReason.eof && _state.durationSeconds > 0) {

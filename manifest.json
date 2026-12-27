@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "snapshotDate": "2026-12-25",
-  "snapshotDateInt": 20261225,
-  "uniqueBangumiCount": 20990,
-  "recordCount": 21228,
-  "binBytes": 254760,
-  "binSha256": "485743e05dbb2d91570dafeeda4d34efbcb7da6df76bb64c3966f7e1c0b65001",
+  "snapshotDate": "2026-12-27",
+  "snapshotDateInt": 20261227,
+  "uniqueBangumiCount": 20991,
+  "recordCount": 21229,
+  "binBytes": 254772,
+  "binSha256": "b9a15519b23b371a24cbcd9b69d202943b722a62a4969201b006c10c880ab58b",
   "upstreamSource": "open-ani/bangumi-tmdb (CC BY 4.0) + Wikidata (CC0 1.0) + bangumi-data (MIT)",
-  "upstreamCommit": "396e932e5e66079199db0f44a52f886383defec0",
-  "generatedAt": "2026-12-26T02:43:13Z",
+  "upstreamCommit": "b429a138143a39b47e46017357a51cb91e782271",
+  "generatedAt": "2026-12-27T02:10:10Z",
   "bangumiDataAddedCount": 158
 }

@@ -3,6 +3,7 @@ export 'user_state/dao/playback_record_dao.dart';
 export 'user_state/dao/scoped_prefs_dao.dart';
 export 'user_state/dao/sync_meta_dao.dart';
 export 'user_state/dao/tracker_sync_queue_dao.dart';
+export 'user_state/schema/external_players_schema.dart';
 export 'user_state/schema/lyric_user_overrides_schema.dart';
 export 'user_state/schema/playback_records_schema.dart';
 export 'user_state/schema/scoped_prefs_schema.dart';

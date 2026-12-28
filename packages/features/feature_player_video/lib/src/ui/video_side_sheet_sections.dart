@@ -27,7 +27,8 @@ class _EpisodesSection extends StatelessWidget {
       );
     }
 
-    final sameEpVariants = bundle?.variantsForEpisode(state.currentEpisode.id) ?? const <MediaVariantRecord>[];
+    final sameEpVariants =
+        bundle?.selectableVersions(state.currentEpisode.id, state.currentVariant.id) ?? const <MediaVariantRecord>[];
 
     final mainCount = episodes.where((ep) => ep.category == EpisodeCategory.main).length;
     final headers = <Widget>[

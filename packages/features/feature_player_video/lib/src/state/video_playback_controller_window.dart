@@ -113,9 +113,7 @@ extension VideoPlaybackControllerWindowAndPersistence on VideoPlaybackController
     final now = (env.nowMs ?? () => DateTime.now().millisecondsSinceEpoch)();
 
     final variants = bundle.variantsForEpisode(episodeId);
-    final targetVariant = isCurrent
-        ? _state.currentVariant
-        : variants.where((v) => v.id == existing?.variantId).firstOrNull ?? variants.firstOrNull;
+    final targetVariant = isCurrent ? _state.currentVariant : bundle.preferredVersion(variants, existing?.variantId);
     if (targetVariant == null) {
       final current = env.databases.library.episodes.findById(episodeId);
       if (current == null ||

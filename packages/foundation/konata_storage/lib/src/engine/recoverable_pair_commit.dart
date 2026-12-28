@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:sqlite3/sqlite3.dart';
 
+import '../user_state/schema/external_players_schema.dart';
 import 'session_change_keys.dart';
 
 /// 双库低频同步的持久提交协议；决策与媒体库写入同提交，应用标记与用户库写入同提交。
@@ -33,7 +34,7 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
 
   // 仅接收双库同步涉及的既有用户表；未支持的新表必须先明确恢复契约。
   static const _replayTables = {'playback_records', 'scoped_prefs', 'lyric_user_overrides', 'sync_meta'};
-  static const _knownUserTables = {..._replayTables, 'tracker_sync_queue', appliedTable};
+  static const _requiredUserTables = {..._replayTables, 'tracker_sync_queue', appliedTable};
 
   /// 在任何数据库迁移及宿主业务开放前，使用旧版本表结构完成未决提交。
   static void recoverExistingFiles(String libraryPath, String userPath) {
@@ -257,12 +258,17 @@ CREATE TABLE IF NOT EXISTS $appliedTable (
       for (final row in rows)
         if (row['type'] == 'table') row['name'] as String,
     };
-    if (names.length != _knownUserTables.length || !names.containsAll(_knownUserTables)) {
+    // 桌面端首次读取外部播放器时才建表。校验并保留其结构签名，仍禁止把设备配置写入变化集。
+    final expected = {
+      ..._requiredUserTables,
+      if (names.contains(ExternalPlayersSchema.table)) ExternalPlayersSchema.table,
+    };
+    if (names.length != expected.length || !names.containsAll(expected)) {
       throw StateError('用户状态库包含尚未支持的表');
     }
     if (!allowExistingTriggers) _requireReplaySafeTriggers(user);
     final tables = <String, _ReplayTable>{};
-    for (final name in _knownUserTables.where((name) => name != appliedTable)) {
+    for (final name in expected.where((name) => name != appliedTable)) {
       final columns = user.select('PRAGMA table_xinfo("$name");');
       if (columns.any((row) => row['hidden'] != 0)) {
         throw StateError('双库恢复暂不支持隐藏列或生成列');

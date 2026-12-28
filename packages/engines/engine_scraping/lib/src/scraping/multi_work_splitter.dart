@@ -91,6 +91,11 @@ abstract final class MultiWorkSplitter {
     caseSensitive: false,
   );
   static final _hdRemasterPattern = RegExp(r'\bhd\s*remaster(?:\s*\d{4})?\b|hd\s*重[制製]版', caseSensitive: false);
+  static final _numberedMovieEdition = RegExp(
+    r'(?<![a-z0-9])movie[\s._-]+edition[\s._-]+\d{1,3}(?![a-z0-9])',
+    caseSensitive: false,
+  );
+
   static final _genericStandaloneStem = RegExp(
     r'^(?:ep(?:isode)?|part|vol(?:ume)?|'
     r'(?:the[\s._-]+)?movie(?:[\s._-]+(?:edition|ver(?:sion)?))?|'
@@ -854,10 +859,16 @@ abstract final class MultiWorkSplitter {
     final isOvaSeasonZero = first.isHashZeroOva || first.exKey != null || first.ovaVolume != null;
     final clusterSeason = isOvaSeasonZero ? 0 : null;
     final isMultiEpisodeEx = first.exKey != null && group.length >= 2 && group.every((e) => e.episode != null);
+    // 同一合辑的各卷不能折叠成电影的不同压制。沿用集号解析得到的区间，只有卷号时不推算覆盖集数。
+    final numberedEdition =
+        first.kind == 'movie' &&
+        group.every((file) => file.episode != null && _numberedMovieEdition.hasMatch(file.name)) &&
+        (group.any((file) => file.episodeEnd != null) || group.any((file) => file.episode != first.episode));
     final isSingleFeature =
-        first.kind == 'movie' ||
-        (!isMultiEpisodeEx && isOvaSeasonZero) ||
-        (group.length == 1 && (first.episode == null || (explicitTitle != null && first.episode == 1)));
+        !numberedEdition &&
+        (first.kind == 'movie' ||
+            (!isMultiEpisodeEx && isOvaSeasonZero) ||
+            (group.length == 1 && (first.episode == null || (explicitTitle != null && first.episode == 1))));
     final years = group.map((e) => e.year).whereType<int>().toSet();
     final clusterYear = years.length == 1 ? years.single : null;
 
@@ -885,7 +896,12 @@ abstract final class MultiWorkSplitter {
       }
     }
 
-    if (explicitTitle != null) addHint(explicitTitle);
+    final combinableParent = stemInfo.combinableStem(leafClean);
+    if (explicitTitle != null && !(numberedEdition && _genericStandaloneStem.hasMatch(explicitTitle))) {
+      addHint(explicitTitle);
+    } else if (numberedEdition && combinableParent != null) {
+      addHint('$combinableParent 剧场版');
+    }
 
     final cleanStem = first.cleanStem;
     final hasIndependentTitle =
@@ -897,7 +913,6 @@ abstract final class MultiWorkSplitter {
       addHint(baseNoEx.isEmpty ? exUpper : '$baseNoEx $exUpper');
     }
 
-    final combinableParent = stemInfo.combinableStem(leafClean);
     if (first.ovaVolume != null) {
       final volWord = first.ovaVolume == 1
           ? 'ONE'
@@ -945,7 +960,8 @@ abstract final class MultiWorkSplitter {
     }
 
     final rawTopSub = first.subDir.isEmpty ? '' : first.subDir.split('/').first.trim();
-    final isGenericSubdir = _reHot12.hasMatch(rawTopSub);
+    final isGenericSubdir =
+        _reHot12.hasMatch(rawTopSub) || (numberedEdition && _genericStandaloneStem.hasMatch(rawTopSub));
     final cleanSubDir = rawTopSub.isEmpty || isGenericSubdir
         ? null
         : PersonalFilenameParser.extractAnimeTitleKeyword(rawTopSub);

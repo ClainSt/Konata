@@ -348,6 +348,9 @@ final class KonataBackupService {
       sliceOutcomes: List<KonataSlicePreview>.unmodifiable(outcomes),
     );
 
+    if (updatedSliceIds.isNotEmpty) {
+      await AutomaticLibraryBackup.ensure(_databases, force: true);
+    }
     _databases.runRecoverableWrite((libTx, userTx) {
       // 后台规划期间宿主仍可响应操作。拿到双库写锁后再核对，禁止用过期计划覆盖新写入。
       if (libraryToken == null ||

@@ -3,6 +3,7 @@
 /// 严禁跨包导入本包 `src/` 内部路径；所有调用方统一导入本文件。
 library;
 
+export 'src/automatic_library_backup.dart';
 export 'src/cache_exports.dart';
 export 'src/diagnostic_log_store.dart';
 export 'src/engine/konata_sqlite_engine.dart';

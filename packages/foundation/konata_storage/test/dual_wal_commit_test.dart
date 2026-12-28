@@ -49,6 +49,57 @@ void main() {
     root.deleteSync(recursive: true);
   });
 
+  void addDesktopPlayer() {
+    bundle.userState.engine.execute(ExternalPlayersSchema.createSql);
+    bundle.userState.engine.execute(
+      "INSERT INTO external_players(id,name,kind,executable_path) VALUES ('one','本机播放器','video','D:/bin/player.exe');",
+    );
+  }
+
+  test('桌面播放器配置不阻断分集改绑，双库提交也不能改写设备配置', () {
+    addDesktopPlayer();
+    var reached = false;
+    expect(
+      () => bundle.runRecoverableWrite((library, user) {
+        write(library, user);
+        reached = true;
+        user.execute("DELETE FROM external_players WHERE id='one';", const [], {ExternalPlayersSchema.table});
+      }),
+      throwsStateError,
+    );
+    expect(reached, isTrue);
+    expect(title(bundle), 'before');
+    expect(value(bundle), 'before');
+    bundle.runRecoverableWrite(write);
+    expect(title(bundle), 'after');
+    expect(value(bundle), 'after');
+    expect(bundle.userState.engine.select('SELECT name FROM external_players;').single['name'], '本机播放器');
+  });
+
+  test('媒体库提交后异常退出，可重放用户库且不丢失外部播放器', () async {
+    addDesktopPlayer();
+    await bundle.close();
+    final result = await crash('after-library');
+    expect(result.exitCode, 82, reason: result.stderr.toString());
+    bundle = await open();
+    expect(title(bundle), 'after');
+    expect(value(bundle), 'after');
+    expect(bundle.userState.engine.select('SELECT name FROM external_players;').single['name'], '本机播放器');
+    expect(bundle.library.engine.select('SELECT * FROM konata_pair_decision;'), isEmpty);
+  });
+
+  test('存在桌面播放器配置仍拒绝未知表和缺少的必需表', () {
+    addDesktopPlayer();
+    final user = bundle.userState.engine;
+    user.execute('CREATE TABLE unknown_table(id TEXT NOT NULL PRIMARY KEY);');
+    expect(() => bundle.runRecoverableWrite(write), throwsStateError);
+    user.execute('DROP TABLE unknown_table;');
+    user.execute('DROP TABLE tracker_sync_queue;');
+    expect(() => bundle.runRecoverableWrite(write), throwsStateError);
+    expect(title(bundle), 'before');
+    expect(value(bundle), 'before');
+  });
+
   test('双库正常提交、嵌套保存点及完整提交后通知', () async {
     final libSub = bundle.library.engine.changeBus.stream.listen((event) {
       expect(title(bundle), 'after');

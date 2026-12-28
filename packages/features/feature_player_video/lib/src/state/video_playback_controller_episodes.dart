@@ -60,8 +60,8 @@ extension VideoPlaybackControllerEpisodes on VideoPlaybackController {
     final cached = bundle.playbackByEpisodeId[episode.id.value];
     final historyChanged = cached?.isCompleted != record?.isCompleted;
     final preferredId = preferredVariant?.id ?? record?.variantId;
-    final variant = variants.firstWhere((v) => v.id == preferredId, orElse: () => variants.first);
-    if (!_validTarget(bundle, episode, variant)) {
+    final variant = bundle.preferredVersion(variants, preferredId);
+    if (variant == null || !_validTarget(bundle, episode, variant)) {
       showTransientNotice('播放目标已变更，请刷新后重试', isError: true);
       return;
     }

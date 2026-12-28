@@ -150,7 +150,7 @@ abstract final class DetailBundleLoader {
   }) async {
     final mergedEpisodes = List<Episode>.of(episodes);
     late final mergedEpisodeIds = mergedEpisodes.map((e) => e.id).toSet();
-    final mergedVariants = List<MediaVariant>.of(variants);
+    final mergedVariants = List<MediaVariant>.of(MediaVariant.distinctVersions(variants));
     late final keys = MediaSourcePathKeys(sources.map((s) => (s.id, s.kind, s.location)));
     late final seenVariantPaths = {for (final v in variants) keys.key(v.sourceId, v.relativePath)};
     final cdList = <MediaVariant>[

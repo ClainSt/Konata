@@ -336,7 +336,7 @@ void main() {
     }
   });
 
-  for (final scenario in ['短暂空目录', '替换复查为空', '远端空目录', '等待期间移动', '取消复查', '新增入库失败', '替换成功']) {
+  for (final scenario in ['短暂空目录', '替换复查为空', '远端空目录', '等待期间移动', '取消复查', '新增入库失败', '替换成功', '默认保留缺集']) {
     test('单作品增量同步处理$scenario', () async {
       final db = openTestScrapeDatabase();
       final repo = db.repository;
@@ -380,6 +380,7 @@ void main() {
       final gateway = ControlledScanGateway();
       var cancelled = false;
       var scans = 0;
+      final newFile = scenario == '新增入库失败' || scenario == '替换成功' || scenario == '默认保留缺集';
       gateway.again = (path) async {
         if (path.isEmpty) {
           if (scenario == '取消复查') cancelled = true;
@@ -387,20 +388,21 @@ void main() {
         }
         scans++;
         return [
-          if (scenario == '新增入库失败' || scenario == '替换成功')
-            const RemoteEntry(name: '02.mkv', relativePath: 'Show/02.mkv', isDirectory: false, size: 1024),
+          if (newFile) const RemoteEntry(name: '02.mkv', relativePath: 'Show/02.mkv', isDirectory: false, size: 1024),
           if (scenario == '短暂空目录')
             const RemoteEntry(name: '01.mkv', relativePath: 'Show/01.mkv', isDirectory: false, size: 100),
         ];
       };
       final pipeline = offlineScanPipeline(repo, gateway);
-      final pending = pipeline.syncSingleWorkDirectory('w', isCancelled: () => cancelled);
+      final pending = scenario == '默认保留缺集'
+          ? pipeline.syncSingleWorkDirectory('w')
+          : pipeline.syncSingleWorkDirectory('w', allowRemoval: true, isCancelled: () => cancelled);
       expect(await gateway.entered.future.timeout(const Duration(seconds: 5)), 'Show');
       if (scenario == '等待期间移动') {
         await repo.upsertMediaVariant(original.copyWith(relativePath: 'Kept/01.mkv', workLocked: true));
       }
       gateway.reply.complete([
-        if (scenario == '新增入库失败' || scenario.startsWith('替换'))
+        if (newFile || scenario == '替换复查为空')
           const RemoteEntry(name: '02.mkv', relativePath: 'Show/02.mkv', isDirectory: false, size: 1024),
       ]);
       final result = await pending;
@@ -420,6 +422,11 @@ void main() {
         expect(variants.single.workLocked, scenario == '等待期间移动');
       }
       expect((await repo.getPlaybacksByWork('w')).single.positionSeconds, 76);
+      if (scenario == '默认保留缺集') {
+        expect(scans, 1);
+        expect(variants.single.relativePath, original.relativePath);
+        expect((await repo.getPlaybacksByWork('w')).single.variantId, original.id);
+      }
       if (scenario.contains('空目录')) {
         expect(scans, 0);
         expect(result.skippedDueToError, isTrue);

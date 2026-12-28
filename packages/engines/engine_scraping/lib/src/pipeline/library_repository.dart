@@ -294,3 +294,13 @@ abstract interface class LibraryRepository {
   /// 删除指定系列分组并解除旗下作品绑定（不删除作品本身）。
   Future<void> deleteSeriesGroup(String seriesId);
 }
+
+/// 提供可验证的扫描前索引。写事务或并发后台提交期间令牌为空，必须重新读取。
+abstract interface class ScanCatalogReader {
+  Object? get scanCatalogToken;
+
+  /// 写事务取得锁后校验扫描前的版本，期间若有变更需重新核对目录占用情况。
+  bool matchesScanCatalog(Object token);
+
+  Future<List<MediaVariant>> readScanCatalog(String sourceId);
+}

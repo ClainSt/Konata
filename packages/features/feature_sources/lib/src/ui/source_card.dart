@@ -166,9 +166,9 @@ class MediaSourceCard extends ConsumerWidget {
                 onPressed: scanning ? onScan : (anyScanning ? null : onPickFolders),
               ),
               KonataPillButton.secondary(
-                label: testing ? '测试中...' : '测试连通',
+                label: testing ? '检测中...' : '健康检测',
                 compact: true,
-                onPressed: testing ? null : onTest,
+                onPressed: testing || anyScanning ? null : onTest,
               ),
               KonataCapsuleIconButton(
                 icon: Icons.edit_outlined,

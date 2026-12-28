@@ -43,6 +43,113 @@ void main() {
     expect(label(title: '动画 第二季', type: TmdbMediaType.movie), '动画 第二季');
   });
 
+  testWidgets('旧库的复制文件不显示为另一版本，从副本续播也保留原目标', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final (:harness, :seeded) = await seedVideoTest();
+    final original = seeded.v1;
+    final copy = MediaVariantRecord(
+      id: const VariantId.trusted('copy'),
+      sourceId: original.sourceId,
+      workId: original.workId,
+      episodeId: original.episodeId,
+      relativePath: '01 (1).mkv',
+      fileName: '01 (1).mkv',
+      fileSize: original.fileSize,
+    );
+    harness.databases.library.mediaVariants.upsert(copy);
+    final controller = harness.createController(enablePeriodicTimers: false);
+    await awaitPlaybackIo(
+      tester,
+      controller.initialize(VideoLaunchRequest(workId: seeded.work.id, episodeId: seeded.ep1.id, variantId: copy.id)),
+    );
+    await tester.pumpWidget(
+      wrapVideoTestApp(
+        child: VideoSideSheet(controller: controller, initialTab: VideoSideSheetTab.episodes, onClose: () {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final bundle = controller.state.currentBundle!;
+    expect(controller.state.currentVariant.id, copy.id);
+    expect(bundle.variantsForEpisode(seeded.ep1.id), hasLength(2));
+    expect(bundle.selectableVersions(seeded.ep1.id, original.id).single.id, original.id);
+    expect(bundle.selectableVersions(seeded.ep1.id, copy.id).single.id, copy.id);
+    expect(find.text('当前分集版本切换'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('多层复制只展示正在续播的那份，人工锁定的文件独立保留', (tester) async {
+    final (:harness, :seeded) = await seedVideoTest();
+    final video = seeded.v1;
+    MediaVariantRecord duplicate(String suffix, {bool locked = false}) => MediaVariantRecord(
+      id: VariantId.trusted('copy$suffix'),
+      sourceId: video.sourceId,
+      workId: video.workId,
+      episodeId: video.episodeId,
+      relativePath: '01$suffix.mkv',
+      fileName: '01$suffix.mkv',
+      fileSize: video.fileSize,
+      mappingLocked: locked,
+    );
+    final nested = duplicate(' (1) (2)');
+    final locked = duplicate(' (3)', locked: true);
+    final bundle = VideoWorkBundle(
+      work: seeded.work,
+      episodes: [seeded.ep1],
+      variants: [nested, duplicate(' (1)'), video, locked],
+      sourcesById: {for (final src in harness.databases.library.mediaSources.listAll()) src.id: src},
+      playbackByEpisodeId: const {},
+    );
+    expect(bundle.selectableVersions(seeded.ep1.id, nested.id), [nested, locked]);
+    expect(bundle.selectableVersions(seeded.ep1.id, video.id), [video, locked]);
+    expect(bundle.preferredVersion(bundle.variants, null)?.id, video.id);
+  });
+
+  testWidgets('旧库把第二集副本排在第一集前时，默认起播和自动切集均选择真正的第一集', (tester) async {
+    final (:harness, :seeded) = await seedVideoTest();
+    final copy = MediaVariantRecord(
+      id: const VariantId.trusted('old-copy'),
+      sourceId: seeded.v2.sourceId,
+      workId: seeded.work.id,
+      episodeId: seeded.ep1.id,
+      relativePath: '02 (1).mkv',
+      fileName: '02 (1).mkv',
+      fileSize: seeded.v2.fileSize,
+    );
+    harness.databases.library.mediaVariants.upsert(copy);
+    final bundle = VideoWorkBundle(
+      work: seeded.work,
+      episodes: [seeded.ep1, seeded.ep2],
+      variants: [copy, seeded.v1, seeded.v2],
+      sourcesById: {for (final src in harness.databases.library.mediaSources.listAll()) src.id: src},
+      playbackByEpisodeId: const {},
+    );
+    for (final request in [
+      VideoLaunchRequest(workId: seeded.work.id),
+      VideoLaunchRequest(workId: seeded.work.id, episodeId: seeded.ep1.id),
+    ]) {
+      expect(VideoSeriesHelper.resolveInitialTarget(bundle, request).variant.id, seeded.v1.id);
+    }
+    expect(bundle.selectableVersions(seeded.ep1.id, copy.id).single.id, seeded.v1.id);
+    final explicit = VideoLaunchRequest(workId: seeded.work.id, variantId: copy.id);
+    expect(VideoSeriesHelper.resolveInitialTarget(bundle, explicit).variant.id, copy.id);
+    final controller = harness.createController(enablePeriodicTimers: false);
+    await awaitPlaybackIo(
+      tester,
+      controller.initialize(
+        VideoLaunchRequest(workId: seeded.work.id, episodeId: seeded.ep2.id, initialBundle: bundle),
+      ),
+    );
+    expect(controller.state.currentVariant.id, seeded.v2.id);
+    await awaitPlaybackIo(tester, controller.playPreviousEpisode());
+    expect(controller.state.currentVariant.id, seeded.v1.id);
+    controller.dispose();
+    await tester.pump(const Duration(seconds: 4));
+  });
+
   testWidgets('多版本表头消失后完播按钮仍指向正确分集且不切换播放', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;

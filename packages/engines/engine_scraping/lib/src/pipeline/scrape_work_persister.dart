@@ -556,7 +556,9 @@ class ScrapeWorkPersister {
     if (candidate == null || candidate.scrapeStatus != ScrapeStatus.matched) {
       return null;
     }
+    // 纯本地确认的合辑没有在线编号。分组标题变化后，仍按唯一的视频归属接回已锁定作品。
     final hasIdentity =
+        (candidate.isManualLocked && videoOwnerIds.isNotEmpty) ||
         (candidate.tmdbId != null && candidate.tmdbId! > 0) ||
         (candidate.bangumiId != null && candidate.bangumiId! > 0);
     return hasIdentity ? candidate : null;
@@ -640,7 +642,9 @@ class ScrapeWorkPersister {
         final actual = original.workId == work.id
             ? existingVariantById[original.id]
             : await _repository.findVariantById(original.id);
-        if (!original.hasSameScanIdentity(actual)) {
+        // 扫描改分组不得跨作品搬走已锁定的分集，即使新分组碰巧命中另一个作品的标识。
+        if (!original.hasSameScanIdentity(actual) ||
+            (!resetManualLocks && original.mappingLocked && original.workId != work.id)) {
           throw ScrapeWorkConflict(work.id);
         }
       }
@@ -663,7 +667,16 @@ class ScrapeWorkPersister {
     final sourceVariantByPath = scanIndex?._paths ?? indexVariantsByPath(sourceVariantById.values);
     String resolveVariantId(MediaVariant variant) {
       final key = '${variant.sourceId}::${variant.relativePath}';
-      final id = sourceVariantByPath[key]?.id ?? deterministicId(key);
+      var id = sourceVariantByPath[key]?.id ?? deterministicId(key);
+      // 换版保留了旧文件主键。旧版重新出现时应作为另一版本，不能覆盖承接进度的新文件。
+      final occupied = sourceVariantById[id];
+      if (sourceVariantByPath[key] == null &&
+          occupied != null &&
+          occupied.workId == work.id &&
+          occupied.sourceId == variant.sourceId &&
+          occupied.relativePath != variant.relativePath) {
+        id = deterministicId('$key::alternate');
+      }
       final old = sourceVariantById[id];
       if (old != null && (old.sourceId != variant.sourceId || old.relativePath != variant.relativePath)) {
         throw ScrapeWorkConflict(work.id);
@@ -1175,6 +1188,7 @@ class ScrapeWorkPersister {
             : rawVariant.assetScope,
         scopeLocked: existingVariant?.scopeLocked ?? rawVariant.scopeLocked,
       );
+      if (scanIndex != null && existingVariant != null && variant.hasSameScrapeState(existingVariant)) continue;
       if (globalExisting == null) newVariantIds.add(variant.id);
       variantsToUpsert.add(variant);
       if (transfer != null &&

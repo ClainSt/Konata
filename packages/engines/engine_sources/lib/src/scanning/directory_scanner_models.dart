@@ -45,6 +45,8 @@ class DirectoryScanResult {
     this.localCoverByFolder = const <String, String>{},
     this.folderVideoCounts = const <String, int>{},
     this.cancelled = false,
+    this.ignoredCopies = const {},
+    this.listedSubtitles = const {},
     this.reusedDirectories = 0,
     this.rateLimitHits = 0,
     this.resumedFromCheckpoint = false,
@@ -53,6 +55,12 @@ class DirectoryScanResult {
 
   /// 已归类与关联外挂字幕后的媒体文件条目列表。
   final List<ScannedFileEntry> files;
+
+  /// 本次实际列出的字幕，含因匹配歧义而未绑定到视频的条目。
+  final Set<String> listedSubtitles;
+
+  /// 保留物理存在证据，防止旧库中曾收录的副本被列为缺失。
+  final Set<ScannedFileEntry> ignoredCopies;
 
   /// 目录相对路径到 `.nfo` 文本内容的映射。
   final Map<String, String> nfoByFolder;

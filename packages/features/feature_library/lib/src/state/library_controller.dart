@@ -663,7 +663,7 @@ class LibraryController extends ChangeNotifier {
     final mainVideos = <String, List<MediaVariant>>{};
     var videoCount = 0;
 
-    for (final v in variants) {
+    for (final v in MediaVariant.distinctVersions(variants)) {
       if (seenSources.add(v.sourceId)) {
         sourceIds.add(v.sourceId);
       }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:engine_scraping/engine_scraping.dart';
+import 'package:engine_sources/engine_sources.dart' show SourceHealthBaseline, SourceVideoReport;
 import 'package:flutter/foundation.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
@@ -101,6 +102,7 @@ class SourceScrapeController extends ChangeNotifier {
 
   ({MediaSource source, ScrapePipeline pipeline})? _review;
   bool _removing = false;
+  bool _checkingVideos = false;
 
   /// 只展示本来源最近一轮成功扫描留下的缺项。
   List<MediaVariant> missingFor(String? sourceId) {
@@ -110,9 +112,10 @@ class SourceScrapeController extends ChangeNotifier {
 
   Future<bool> confirmMissing(MediaVariant file) async {
     final review = _review;
-    if (review == null || _isRunning || _removing || _ongoingAutoSyncRunning) return false;
+    if (review == null || _isRunning || _removing || _checkingVideos || _ongoingAutoSyncRunning) return false;
     _removing = true;
     try {
+      await AutomaticLibraryBackup.ensure(databases, force: true);
       final removed = await review.pipeline.removeConfirmedMissing(review.source, file);
       if (removed) {
         eventBus.publish(
@@ -130,9 +133,59 @@ class SourceScrapeController extends ChangeNotifier {
     }
   }
 
+  /// 用户主动核对时只打开只读网关，不进入刮削、快照及写库流程。
+  Future<SourceVideoReport?> verifyVideos(
+    MediaSource source, {
+    Set<String>? onlyPaths,
+    required Future<void> cancel,
+    required void Function(int checked, int total) onProgress,
+  }) async {
+    if (_checkingVideos || _isRunning || _removing || _ongoingAutoSyncRunning) {
+      throw StateError('媒体源正在扫描或巡检，请稍后再核对');
+    }
+    _checkingVideos = true;
+    var cancelled = false;
+    final stopped = cancel.then<SourceVideoReport?>((_) {
+      cancelled = true;
+      return null;
+    });
+    try {
+      final (:files, :copies) = await _repository.videoFilesForHealth(source.id);
+      if (cancelled) return null;
+      if (!source.hasSameConnection(await _repository.findSourceById(source.id))) {
+        throw StateError('媒体源已变更，请重新打开健康检测');
+      }
+      if (cancelled) return null;
+      final gateway = await _openGateway(source);
+      try {
+        // 取消时立即释放网关。迟到的目录响应不得再发请求或更新界面。
+        final result = await Future.any([
+          stopped,
+          SourceHealthBaseline.verifyVideos(
+            gateway,
+            source.kind,
+            files,
+            copies: copies,
+            onlyPaths: onlyPaths,
+            isCancelled: () => cancelled,
+            onProgress: onProgress,
+          ),
+        ]);
+        if (!cancelled && !source.hasSameConnection(await _repository.findSourceById(source.id))) {
+          throw StateError('核对期间媒体源已变更，请重新核对');
+        }
+        return cancelled ? null : result;
+      } finally {
+        await gateway.close();
+      }
+    } finally {
+      _checkingVideos = false;
+    }
+  }
+
   /// 应用启动与切回前台时对近期活跃/连载中作品执行受控后台自动巡检（最多 12 部、10 分钟冷静期）。
   Future<int> runOngoingWorksAutoSyncIfDue({bool force = false}) async {
-    if (_isRunning || _removing || _ongoingAutoSyncRunning) return 0;
+    if (_isRunning || _removing || _checkingVideos || _ongoingAutoSyncRunning) return 0;
     final now = DateTime.fromMillisecondsSinceEpoch(_nowMs());
     if (!force &&
         _lastOngoingAutoSyncAt != null &&
@@ -147,6 +200,31 @@ class SourceScrapeController extends ChangeNotifier {
       final targetIds = await _repository.selectOngoingWorkIds(now: now);
       if (targetIds.isEmpty) return 0;
 
+      await AutomaticLibraryBackup.ensure(databases);
+      final checked = <String, bool>{};
+      Future<bool> ready(String workId) async {
+        final variants = await _repository.getVariantsByWork(workId);
+        for (final id in variants.map((v) => v.sourceId).toSet()) {
+          if (checked[id] == false) return false;
+          if (checked[id] == true) continue;
+          final source = sources.where((s) => s.id == id).firstOrNull;
+          if (source == null) return false;
+          if (source.kind == MediaSourceKind.local) continue;
+          checked[id] = false;
+          final paths = (await _repository.videoFilesForHealth(id)).files.keys;
+          if (paths.length >= 10) {
+            final gateway = await _openGateway(source);
+            try {
+              await SourceHealthBaseline(paths).checkBeforeSync(gateway).timeout(const Duration(seconds: 15));
+            } finally {
+              await gateway.close();
+            }
+          }
+          checked[id] = true;
+        }
+        return true;
+      }
+
       final mappingIndex = await _resolveMappingIndexSafely();
       final pipeline =
           pipelineBuilder?.call(repository: _repository, mappingIndex: mappingIndex) ??
@@ -156,6 +234,7 @@ class SourceScrapeController extends ChangeNotifier {
           if (_isRunning) break;
           final workId = targetIds[i];
           try {
+            if (!await ready(workId) || _isRunning) continue;
             final result = await pipeline.syncSingleWorkDirectory(
               workId,
               allowRemoval: false,
@@ -217,7 +296,7 @@ class SourceScrapeController extends ChangeNotifier {
         )) {
       throw ArgumentError('需要选择扫描目录');
     }
-    if (_isRunning || _removing) {
+    if (_isRunning || _removing || _checkingVideos) {
       return _phase;
     }
     _review = null;
@@ -341,6 +420,12 @@ class SourceScrapeController extends ChangeNotifier {
     );
 
     try {
+      await AutomaticLibraryBackup.ensure(databases);
+      if (_cancelRequested) {
+        final cancelled = ScrapeCancelledPhase(sourceId: source.id, sourceLabel: source.label);
+        _setPhase(cancelled);
+        return cancelled;
+      }
       final pipeline =
           pipelineBuilder?.call(repository: _repository, mappingIndex: index) ??
           _buildDefaultPipeline(mappingIndex: index);
@@ -411,6 +496,16 @@ class SourceScrapeController extends ChangeNotifier {
     }
   }
 
+  Future<MediaSourceGateway> _openGateway(MediaSource source) => gatewayFactory.create(
+    MediaSourceView(
+      id: SourceId.trusted(source.id),
+      kind: source.kind,
+      label: source.label,
+      location: source.location,
+      username: source.username,
+    ),
+  );
+
   Future<BangumiTmdbIndex?> _resolveMappingIndexSafely() async {
     final override = mappingLoaderOverride;
     if (override != null) {
@@ -448,15 +543,7 @@ class SourceScrapeController extends ChangeNotifier {
       bangumiService: bangumiService,
       fanartService: fanartService,
       clearLogoResolver: clearLogoResolver,
-      gatewayBuilder: (source) => gatewayFactory.create(
-        MediaSourceView(
-          id: SourceId.trusted(source.id),
-          kind: source.kind,
-          label: source.label,
-          location: source.location,
-          username: source.username,
-        ),
-      ),
+      gatewayBuilder: _openGateway,
       photosStorage: artworkStorage,
       mappingIndex: mappingIndex,
       snapshotStore: snapshotStore,

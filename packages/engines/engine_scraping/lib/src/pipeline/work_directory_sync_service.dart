@@ -25,6 +25,7 @@ import 'scrape_compute_worker.dart';
 import 'scrape_source_scanner.dart';
 import 'scrape_transfer.dart';
 import 'scrape_work_persister.dart';
+import 'video_edition_update.dart';
 import 'work_artwork_storage.dart';
 
 /// 单作品目录自动同步结果。
@@ -76,7 +77,7 @@ class _WorkRootScope {
 ///
 /// 职责边界：
 /// 1. 追番增量加集/换字幕时走零搜索快通道，仅按需拉取目标季单集标题与剧照，不重跑搜索与艺术图；
-/// 2. 源文件被删时精准移除失效变体并立即清理孤儿剧集，杜绝详情页残留不可播幽灵集；
+/// 2. 默认保留缺项，仅在明确允许清理后移除失效记录和孤儿剧集；
 /// 3. 仅在确认媒体源可达且目标文件/目录真实缺失时才执行清理，断网、CD2 未启动或 429 限流时严格保护库记录。
 class WorkDirectorySyncService {
   /// 创建单作品目录同步服务。
@@ -334,15 +335,16 @@ class WorkDirectorySyncService {
     }
   }
 
-  /// 对单个作品所在目录执行轻量增量同步：自动追加新集/特典/字幕，自动清理已删除文件与孤儿剧集。
+  /// 追加新集、特典或字幕。默认保留缺项及对应的分集记录。
   Future<SingleWorkSyncResult> syncSingleWork(
     String workId, {
-    bool allowRemoval = true,
+    bool allowRemoval = false,
     bool Function()? isCancelled,
   }) async {
     final work = await _repository.findWorkById(workId);
     if (work == null) return SingleWorkSyncResult.unchanged;
 
+    final catalogToken = _repository is ScanCatalogReader ? (_repository as ScanCatalogReader).scanCatalogToken : null;
     final workVariants = await _repository.getVariantsByWork(workId);
     if (workVariants.isEmpty) return SingleWorkSyncResult.unchanged;
     await ReleaseGroups.prepare();
@@ -395,6 +397,7 @@ class WorkDirectorySyncService {
       try {
         gateway = await _gatewayBuilder(source);
         final outcome = await _syncSourceScopes(
+          catalogToken: catalogToken,
           allowRemoval: allowRemoval,
           initialEpisodes: {for (final ep in episodes) ep.id: ep},
           ignored: ignored,
@@ -477,6 +480,7 @@ class WorkDirectorySyncService {
   }
 
   Future<({bool changed, int added, int removed, bool errorSkipped})> _syncSourceScopes({
+    required Object? catalogToken,
     required bool allowRemoval,
     required Map<String, Episode> initialEpisodes,
     required Work work,
@@ -489,6 +493,7 @@ class WorkDirectorySyncService {
     bool Function()? isCancelled,
   }) async {
     final removedVariants = <String, MediaVariant>{};
+    var replacements = const <String, MediaVariant>{};
     final survivingAndNewFiles = <ScannedFileInput>[];
     var addedOrChangedCount = 0;
     var errorSkipped = false;
@@ -502,7 +507,7 @@ class WorkDirectorySyncService {
         gateway: gateway,
         sourceKind: source.kind,
         rootDir: scope.rootDir,
-        hadExistingVariants: scope.existingVariants.isNotEmpty,
+        existingVariants: scope.existingVariants,
         isCancelled: isCancelled,
       );
       if (scanOutcome.errorSkipped) {
@@ -518,12 +523,54 @@ class WorkDirectorySyncService {
         pathFilter = const {};
       }
       final liveByNormPath = <String, ScannedFileInput>{for (final f in liveFiles) _normalizePath(f.relativePath): f};
+      final coveredCopies = MediaVariant.coveredCopyIds(
+        MediaVariant.copyPairs(scope.existingVariants),
+        (path) => liveByNormPath[_normalizePath(path)]?.fileSize,
+      );
       final existingByNormPath = <String, MediaVariant>{
         for (final v in scope.existingVariants)
-          if (!ignored.contains(v.relativePath)) _normalizePath(v.relativePath): v,
+          // 原件仍在时，旧副本保留原绑定，不阻止其余剧集追更。
+          if (!ignored.contains(v.relativePath) &&
+              !coveredCopies.contains(v.id) &&
+              !scanOutcome.copies.contains(_normalizePath(v.relativePath)))
+            _normalizePath(v.relativePath): v,
       };
 
       final missing = existingByNormPath.keys.where((key) => !liveByNormPath.containsKey(key)).toSet();
+      if (missing.isNotEmpty) {
+        if (!scope.sharedWithOtherWorks &&
+            scopes.length == 1 &&
+            liveFiles.any((file) => !existingByNormPath.containsKey(_normalizePath(file.relativePath)))) {
+          final plan = await VideoEditionUpdate.prepare(
+            coveredCopies: coveredCopies,
+            repository: _repository,
+            gateway: gateway,
+            originals: scope.existingVariants,
+            files: scanOutcome.files,
+            missing: missing.map((path) => existingByNormPath[path]!),
+            cancelled: isCancelled,
+          );
+          if (plan.replacements.length == missing.length) {
+            final newPaths = {for (final v in plan.replacements.values) _normalizePath(v.relativePath)};
+            final otherChanges = liveByNormPath.entries.any((entry) {
+              final old = existingByNormPath[entry.key];
+              return old == null ? !newPaths.contains(entry.key) : _hasVariantChanged(old, entry.value);
+            });
+            if (!otherChanges) {
+              if (!await plan.apply(_repository, source, isCancelled, catalogToken: catalogToken)) {
+                return (changed: false, added: 0, removed: 0, errorSkipped: true);
+              }
+              return (changed: true, added: plan.replacements.length, removed: 0, errorSkipped: false);
+            }
+            // 同次新增剧集、特典或字幕时，换版和新增共同提交，任一失败都保留原绑定。
+            replacements = plan.replacements;
+            missing.clear();
+          }
+        }
+        SourceListingLoss.check(existingByNormPath.length, missing.length, '文件');
+        final videos = existingByNormPath.entries.where((entry) => entry.value.assetKind == AssetKind.video);
+        SourceListingLoss.check(videos.length, videos.where((entry) => missing.contains(entry.key)).length, '视频');
+      }
       // 目录清单只漏报一部分文件时，按父目录核对。整目录为空的情况已在上一步复查。
       if (source.kind != MediaSourceKind.local &&
           liveFiles.isNotEmpty &&
@@ -589,9 +636,9 @@ class WorkDirectorySyncService {
     }
 
     const skipped = (changed: false, added: 0, removed: 0, errorSkipped: true);
-    if (isCancelled?.call() ?? false) return skipped;
     // 后台巡检无法区分临时漏报和真实删除，缺项时保留整个来源的原记录。
     if (!allowRemoval && removedVariants.isNotEmpty) return skipped;
+    if (isCancelled?.call() ?? false) return skipped;
     final original = {
       for (final scope in scopes)
         for (final v in scope.existingVariants) v.id: v,
@@ -608,7 +655,8 @@ class WorkDirectorySyncService {
         final currentIgnored = IgnoredSourcePaths(source, await _repository.getIgnoredFolders(source.id));
         if (!currentIgnored.isEmpty &&
             (survivingAndNewFiles.any((file) => currentIgnored.contains(file.relativePath)) ||
-                removedVariants.values.any((file) => currentIgnored.contains(file.relativePath)))) {
+                removedVariants.values.any((file) => currentIgnored.contains(file.relativePath)) ||
+                (replacements.isNotEmpty && original.values.any((v) => currentIgnored.contains(v.relativePath))))) {
           return;
         }
         final current = (await _repository.getVariantsByWork(work.id)).where((v) => v.sourceId == source.id).toList();
@@ -636,17 +684,33 @@ class WorkDirectorySyncService {
                 if (incoming.contains(_normalizePath(file.relativePath)))
                   ScrapeWorkPersister.deterministicId('${source.id}::${file.relativePath}'),
             ];
-            if ((await _repository.getVariantsByIds(newIds)).isNotEmpty) return;
+            final collisions = await _repository.getVariantsByIds(newIds);
+            if (collisions.any((v) => !currentById.containsKey(v.id))) return;
           }
         }
         if (persist != null) {
           // 只索引已复核的本作文件，排除本轮待移除项。
           for (final variant in current) {
             if (!removedVariants.containsKey(variant.id)) {
-              sourceVariantsById[variant.id] = variant;
+              sourceVariantsById[variant.id] = replacements[variant.id] ?? variant;
             }
           }
           await persist(batch);
+          if (replacements.isNotEmpty) {
+            final planned = batch?.variants ?? await _repository.getVariantsByWork(work.id);
+            final pending = replacements.keys.toSet();
+            for (final v in planned) {
+              final expected = replacements[v.id];
+              if (expected == null) continue;
+              if (!pending.remove(v.id) ||
+                  expected.workId != v.workId ||
+                  expected.episodeId != v.episodeId ||
+                  !expected.hasSamePhysicalFile(v)) {
+                throw ScrapeWorkConflict(work.id);
+              }
+            }
+            if (pending.isNotEmpty) throw ScrapeWorkConflict(work.id);
+          }
         }
         if (removedVariants.isNotEmpty && batch != null) {
           if (batch.variants.isEmpty) throw ScrapeWorkConflict(work.id);
@@ -734,12 +798,12 @@ class WorkDirectorySyncService {
   }
 
   /// 安全扫描单个作品子目录：遇到路径 404/不存在时二次校验父目录可达性，严防断网/盘符未挂载误删库记录。
-  Future<({List<ScannedFileInput> files, bool errorSkipped})> _scanSingleScopeSafely({
+  Future<({List<ScannedFileInput> files, Set<String> copies, bool errorSkipped})> _scanSingleScopeSafely({
     required IgnoredSourcePaths ignored,
     required MediaSourceGateway gateway,
     required MediaSourceKind sourceKind,
     required String rootDir,
-    required bool hadExistingVariants,
+    required List<MediaVariant> existingVariants,
     bool Function()? isCancelled,
   }) async {
     try {
@@ -754,23 +818,27 @@ class WorkDirectorySyncService {
       );
       final res = await scan();
       if (res.cancelled || (isCancelled?.call() ?? false)) {
-        return (files: const <ScannedFileInput>[], errorSkipped: true);
+        return (files: const <ScannedFileInput>[], copies: const <String>{}, errorSkipped: true);
       }
       // 空清单没有明确的路径不存在证据，延后到下次刷新，保留现有文件关联。
-      if (res.files.isEmpty && hadExistingVariants && sourceKind != MediaSourceKind.local) {
-        return (files: const <ScannedFileInput>[], errorSkipped: true);
+      if (res.files.isEmpty && existingVariants.isNotEmpty && sourceKind != MediaSourceKind.local) {
+        return (files: const <ScannedFileInput>[], copies: const <String>{}, errorSkipped: true);
       }
-      return (files: res.files, errorSkipped: false);
+      return (
+        files: ScrapeDirectoryScanner.retainRemoteSubtitles(res, sourceKind, existingVariants, ignored),
+        copies: {for (final file in res.ignoredCopies) _normalizePath(file.relativePath)},
+        errorSkipped: false,
+      );
     } catch (error) {
       final kind = SourceAccessErrorClassifier.classify(error, sourceKind).kind;
       if (kind == SourceAccessProblemKind.path && rootDir.isNotEmpty) {
         final confirmedMissing = await _confirmDirectoryRemovedOnReachableSource(gateway, rootDir, sourceKind);
         if (confirmedMissing && !(isCancelled?.call() ?? false)) {
-          return (files: const <ScannedFileInput>[], errorSkipped: false);
+          return (files: const <ScannedFileInput>[], copies: const <String>{}, errorSkipped: false);
         }
       }
       developer.log('扫描单作品目录失败，保守跳过避免误删（dir=$rootDir）', name: 'konata.work_directory_sync', error: error);
-      return (files: const <ScannedFileInput>[], errorSkipped: true);
+      return (files: const <ScannedFileInput>[], copies: const <String>{}, errorSkipped: true);
     }
   }
 

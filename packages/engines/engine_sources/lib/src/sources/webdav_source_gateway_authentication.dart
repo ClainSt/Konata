@@ -70,7 +70,7 @@ extension _WebDavSourceGatewayAuthentication on WebDavSourceGateway {
     String? body,
     http.Client? client,
     Duration? timeoutOverride,
-    void Function(Uri resolvedUri)? onFinalRedirectUri,
+    void Function(Uri resolvedUri, int status)? onFinalRedirect,
   }) async {
     if (_closed) throw StateError('WebDAV 网关已关闭');
     final activeClient = client ?? _client;
@@ -96,9 +96,7 @@ extension _WebDavSourceGatewayAuthentication on WebDavSourceGateway {
         throw StateError('WebDAV 网关已关闭');
       }
       if (!WebDavSourceGateway._isRedirectStatus(streamed.statusCode)) {
-        if (hop > 0 && (streamed.statusCode == HttpStatus.ok || streamed.statusCode == HttpStatus.partialContent)) {
-          onFinalRedirectUri?.call(currentUri);
-        }
+        if (hop > 0) onFinalRedirect?.call(currentUri, streamed.statusCode);
         return streamed;
       }
 

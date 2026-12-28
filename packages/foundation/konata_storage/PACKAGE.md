@@ -1,6 +1,8 @@
 # konata_storage
 
 ## 职责边界
+
+- `AutomaticLibraryBackup.ensure` 在后台读取双库一致性快照，校验通过后发布到 `auto-backups`。常规调用在 24 小时内复用健康副本，`force` 用于高风险操作前的独立备份，包含尚未扫描的来源配置，安全存储中的密码不进入备份。
 - Konata v3 受保护存储底座，**严格 0 Flutter、0 Riverpod、0 `build_runner` 依赖**，仅依赖 `konata_contracts`、`sqlite3` 与 `path`。
 - 提供自研极薄纯 `sqlite3` 响应式引擎（`KonataSqliteEngine`）、三库物理分治（`library.db` / `user_state.db` / 惰性 `cache.db`）、强类型配置切片（`ScopedPrefsStore`）、结构化脱敏诊断日志存储（`DiagnosticLogStore`）及跨端便携路径服务（`PortableStorageRootService`）。
 

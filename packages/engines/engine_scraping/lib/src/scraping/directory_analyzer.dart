@@ -1,6 +1,7 @@
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:path/path.dart' as p;
 
+import '../matching/supplementary_subclassifier.dart';
 import '../parsing/bdrip_parser.dart';
 import '../parsing/cloud_media_classifier.dart';
 import '../parsing/title_normalizer.dart';
@@ -376,6 +377,7 @@ abstract final class DirectoryAnalyzer {
         final cleanFile = CloudMediaFileClassifier.stripTechnicalNoise(maskedFile);
         final plainFile = _plainFromClean(cleanFile);
         if (_unambiguousExtra.hasMatch(plainFile) ||
+            SupplementarySubclassifier.isNumberedMiniEpisode(maskedFile) ||
             CloudMediaFileClassifier.isPreviewClean(cleanFile) ||
             CloudMediaFileClassifier.isNoCreditClean(cleanFile)) {
           extras.add(path);

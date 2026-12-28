@@ -4,6 +4,8 @@ Konata v3 纯 Dart 番剧文件解析、合集拆分、多源匹配打分与有�
 
 ## 职责边界
 
+- `ScanCatalogReader` 仅在数据库版本未变化时复用扫描索引。单部刷新默认保留缺项。换压制版本须逐集唯一匹配并复查清单，沿用原有文件和分集主键。单部换版遇到另有新增剧集或特典时，新增和换版在同一事务内提交。旧库的多版本显示统一使用 `MediaVariant.distinctVersions`。
+
 - **严格 0 Flutter、0 Riverpod、0 `build_runner` 依赖**。
 - 唯一公开出口：`package:engine_scraping/engine_scraping.dart`。
 - CD 音轨按本批完整父目录复用专辑解析，保留分碟、日期和版本消歧。附赠视频仅在首次遇到无意义流名时统计同目录流数，计数和标题缓存仅在当前作品或拆分分组内共享。
@@ -14,6 +16,7 @@ Konata v3 纯 Dart 番剧文件解析、合集拆分、多源匹配打分与有�
   - TMDB / Bangumi / Fanart.tv 客户端、Bangumi-TMDB 离线二进制索引与纯 Dart 静默热更新器；
   - 有序 `ScrapePipeline`、批次写入索引 `ScanVariantIndex` 与全离线评测工具 `tool/eval_scraper.dart`（准确率严禁回退）。嵌套事务由 `LibraryCommitHooks` 在最外层提交后发布索引更新，回滚时丢弃。
 - `TmdbService.fetchImageBytes` 的终态可通过 `ArtworkFetchFailure` 区分网络、响应、缺失、无效数据、本地路径与明确取消；仅真实缓存读取异常或无效载荷作为附加证据，成功回源不报失败，强制刷新不读取旧缓存，明确取消不继续图源回退。
+- 远程清单暂缺外挂字幕时，整库扫描与单部巡检均保留原视频的字幕关联，缺项目录下轮重读。同名字幕移入子目录时以新位置为准。视频换版、文件标识变化或已列出但匹配纠正的字幕不继承原关联。
 - 目录枚举、断点快照、频控与字幕匹配复用 `engine_sources`，刮削入口向共享扫描器注入完整识别规则。
 - 随包映射由宿主经 `AssetDataLoaderPort` 读入，已校验的本机更新与包内快照按版本和日期择优生效。
 - 发行组词表由宿主按需读取，刮削计算会话启动时把同一份压缩数据传给其后台隔离线程。

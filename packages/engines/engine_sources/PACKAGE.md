@@ -4,6 +4,8 @@ Konata v3 纯 Dart 媒体源访问、统一网络传输与本地回环流网桥�
 
 ## 职责边界
 
+- `SourceHealthBaseline` 按已知视频路径核对目录清单并支持首尾抽检。手动全量核对按目录串行读取，异常目录复读一次，返回路径和大小差异。扫描器用 `VideoCopies` 折叠同目录同大小的复制后缀文件，`ignoredCopies` 供缺项复核使用。断点与两代健康快照分开保存。
+
 - **严格 0 Flutter、0 Riverpod、0 `build_runner` 依赖**，仅依赖 `konata_contracts` 与 `konata_storage`。
 - 唯一公开出口：`package:engine_sources/engine_sources.dart`。
 - 核心能力：

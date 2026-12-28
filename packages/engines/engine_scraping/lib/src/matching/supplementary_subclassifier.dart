@@ -153,6 +153,11 @@ abstract final class SupplementarySubclassifier {
     caseSensitive: false,
   );
 
+  static final _numberedMiniEpisode = RegExp(r'(?:小噺|小[剧劇][场場]|ミニアニメ|ミニ劇場)\s*#\d{1,3}\b');
+
+  /// 带独立编号的短篇与正片可以同集号，不能据此认作另一压制版本。
+  static bool isNumberedMiniEpisode(String name) => _numberedMiniEpisode.hasMatch(name);
+
   /// 显式花絮/Making/访谈/评论词：优先级高于 `[MV]` 标签与 `MV/MVs/` 父目录。
   static final RegExp _explicitSpMakingFileRegex = RegExp(
     r'メイキング|making|behind[\s._-]*the[\s._-]*scenes?|花絮|制作[過过]程|'
@@ -245,7 +250,7 @@ abstract final class SupplementarySubclassifier {
     if (stem.isEmpty) return null;
     if (_explicitNcopFileRegex.hasMatch(stem)) return ExtraKind.ncop;
     if (_explicitNcedFileRegex.hasMatch(stem)) return ExtraKind.nced;
-    if (_explicitSpMakingFileRegex.hasMatch(stem)) return ExtraKind.sp;
+    if (_explicitSpMakingFileRegex.hasMatch(stem) || isNumberedMiniEpisode(stem)) return ExtraKind.sp;
     if (_explicitMenuFileRegex.hasMatch(stem)) return ExtraKind.menu;
     if (_explicitPvCmFileRegex.hasMatch(stem)) return ExtraKind.pv;
     if (_explicitOvaFileRegex.hasMatch(stem)) return ExtraKind.ova;

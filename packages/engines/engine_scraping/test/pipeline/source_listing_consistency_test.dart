@@ -1,5 +1,7 @@
 import 'package:engine_scraping/engine_scraping.dart';
-import 'package:engine_sources/engine_sources.dart' show DirectoryScanSnapshot, DirectoryScanSnapshotStore;
+import 'package:engine_sources/engine_sources.dart'
+    show DirectoryScanSnapshot, DirectoryScanSnapshotStore, SourceListingLoss, WebDavRangeStatusException;
+import 'package:http/testing.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:test/test.dart';
 
@@ -7,10 +9,14 @@ import '../support/controlled_scan_gateway.dart';
 import '../support/test_helpers.dart';
 
 final class _SnapshotCache implements DirectoryScanSnapshotStore {
+  @override
+  Future<void> discardPending(String key) async {}
   DirectoryScanSnapshot? last;
+  bool? lastHealthy;
   final saved = <DirectoryScanSnapshot>[];
   @override
-  Future<void> save(DirectoryScanSnapshot snapshot) async {
+  Future<void> save(DirectoryScanSnapshot snapshot, {bool healthy = true}) async {
+    lastHealthy = healthy;
     last = DirectoryScanSnapshot.fromJson(snapshot.toJson());
     saved.add(last!);
   }
@@ -20,6 +26,279 @@ final class _SnapshotCache implements DirectoryScanSnapshotStore {
 }
 
 void main() {
+  for (final single in [false, true]) {
+    for (final mode in [
+      '只漏繁体',
+      '未列出任何字幕',
+      '补入另一轨',
+      '移入字幕目录',
+      '纠正错配',
+      if (!single) '扫描中解除关联',
+      '更换视频',
+      '更换云端标识',
+      '本地删字幕',
+    ]) {
+      test('${single ? "单部巡检" : "全量扫描"}时$mode，字幕不因远程漏列解除关联，也不跨版本继承', () async {
+        final db = openTestScrapeDatabase();
+        addTearDown(db.bundle.close);
+        final repo = db.repository;
+        final source = MediaSource(
+          id: 's',
+          kind: mode == '本地删字幕' ? MediaSourceKind.local : MediaSourceKind.webdav,
+          label: '测试',
+          location: 'https://fixture.invalid',
+        );
+        const dir = '星之旅';
+        const video = 'Star Trip - 01.mkv';
+        const sc = 'Star Trip - 01.sc.ass';
+        const tc = 'Star Trip - 01.tc.ass';
+        const en = 'Star Trip - 01.en.srt';
+        const oldSubs = ['$dir/$sc', '$dir/$tc'];
+        await repo.upsertMediaSource(source);
+        await repo.upsertWork(
+          const Work(id: 'w', title: dir, scrapeStatus: ScrapeStatus.matched, isManualLocked: true),
+        );
+        await repo.upsertEpisode(const Episode(id: 'e', workId: 'w', seasonNumber: 1, episodeNumber: 1));
+        await repo.upsertMediaVariant(
+          MediaVariant(
+            id: 'v',
+            workId: 'w',
+            episodeId: 'e',
+            sourceId: 's',
+            relativePath: '$dir/$video',
+            fileName: video,
+            fileSize: 1000,
+            externalSubtitles: mode == '纠正错配' ? const ['$dir/$sc', '$dir/Another - 08.tc.ass'] : oldSubs,
+            remoteFileId: mode == '更换云端标识' ? 'old' : null,
+          ),
+        );
+        final listing = [
+          RemoteEntry(
+            name: video,
+            relativePath: '$dir/$video',
+            isDirectory: false,
+            size: mode == '更换视频' ? 1200 : 1000,
+            remoteFileId: mode == '更换云端标识' ? 'new' : null,
+          ),
+          if (mode != '未列出任何字幕') const RemoteEntry(name: sc, relativePath: '$dir/$sc', isDirectory: false, size: 20),
+          if (mode == '补入另一轨') const RemoteEntry(name: en, relativePath: '$dir/$en', isDirectory: false, size: 25),
+          if (mode == '移入字幕目录') const RemoteEntry(name: 'Subs', relativePath: '$dir/Subs', isDirectory: true),
+          if (mode == '纠正错配')
+            const RemoteEntry(
+              name: 'Another - 08.tc.ass',
+              relativePath: '$dir/Another - 08.tc.ass',
+              isDirectory: false,
+              size: 31,
+            ),
+        ];
+        final gateway = ControlledScanGateway();
+        if (mode == '移入字幕目录') {
+          gateway.again = (path) async {
+            expect(path, '$dir/Subs');
+            return const [RemoteEntry(name: tc, relativePath: '$dir/Subs/$tc', isDirectory: false, size: 24)];
+          };
+        }
+        if (mode != '扫描中解除关联') gateway.reply.complete(listing);
+        final cache = _SnapshotCache();
+        final pipeline = offlineScanPipeline(repo, gateway, cache: cache);
+        final keep = const ['只漏繁体', '未列出任何字幕', '补入另一轨'].contains(mode);
+        if (single) {
+          final result = await pipeline.syncSingleWorkDirectory('w');
+          expect(result.skippedDueToError, isFalse);
+          expect(result.changed, !keep || mode == '补入另一轨');
+        } else {
+          final run = pipeline.scanAndScrapeSource(source, scanRootsOverride: const [dir]);
+          if (mode == '扫描中解除关联') {
+            await gateway.entered.future.timeout(const Duration(seconds: 5));
+            final current = (await repo.getVariantsByWork('w')).single;
+            await repo.upsertMediaVariant(current.copyWith(externalSubtitles: const ['$dir/$sc']));
+            gateway.reply.complete(listing);
+          }
+          final stats = await run;
+          expect(stats.phase, ScrapePhase.completed);
+          expect(stats.performance?.failures, 0);
+          expect(pipeline.missingFiles, isEmpty);
+        }
+        final saved = (await repo.getVariantsByWork('w')).single;
+        expect(saved.id, 'v');
+        expect(saved.episodeId, 'e');
+        expect(
+          saved.externalSubtitles,
+          unorderedEquals([
+            '$dir/$sc',
+            if (keep) '$dir/$tc',
+            if (mode == '移入字幕目录') '$dir/Subs/$tc',
+            if (mode == '补入另一轨') '$dir/$en',
+          ]),
+        );
+        if (!single && source.kind == MediaSourceKind.webdav && mode != '扫描中解除关联') {
+          expect(cache.lastHealthy, !keep);
+          expect(cache.last!.nodes.containsKey(dir), !keep);
+        }
+      });
+    }
+  }
+
+  for (final asset in [AssetKind.cdAlbum, AssetKind.scanGallery]) {
+    test('仅缺少 $asset 时仍然能更新正片，失联素材与已锁定分集不动', () async {
+      final db = openTestScrapeDatabase();
+      addTearDown(db.bundle.close);
+      final repo = db.repository;
+      const source = MediaSource(
+        id: 's',
+        kind: MediaSourceKind.webdav,
+        label: '测试',
+        location: 'https://fixture.invalid',
+      );
+      const work = Work(id: 'work', title: '星之旅', scrapeStatus: ScrapeStatus.matched, isManualLocked: true);
+      await repo.upsertMediaSource(source);
+      await repo.upsertWork(work);
+      const dir = '星之旅';
+      const original = 'Star Trip - 01.mkv';
+      const next = 'Star Trip - 02.mkv';
+      final attachment = asset == AssetKind.cdAlbum ? '01.flac' : 'Cover.jpg';
+      const ep = Episode(id: 'first', workId: 'work', seasonNumber: 1, episodeNumber: 1);
+      await repo.upsertEpisode(ep);
+      await repo.upsertMediaVariant(
+        const MediaVariant(
+          id: 'first-file',
+          workId: 'work',
+          episodeId: 'first',
+          sourceId: 's',
+          relativePath: '$dir/$original',
+          fileName: original,
+          fileSize: 1050000000,
+          mappingLocked: true,
+        ),
+      );
+      await repo.upsertMediaVariant(
+        MediaVariant(
+          id: 'extra',
+          workId: 'work',
+          sourceId: 's',
+          relativePath: '$dir/$attachment',
+          fileName: attachment,
+          fileSize: 50000,
+          assetKind: asset,
+        ),
+      );
+      final listing = [
+        for (final name in [original, next])
+          RemoteEntry(name: name, relativePath: '$dir/$name', isDirectory: false, size: 1050000000),
+      ];
+      final gateway = RangeScanGateway()..reply.complete(listing);
+      gateway.again = (_) async => listing;
+      final pipeline = offlineScanPipeline(repo, gateway);
+      final stats = await pipeline.scanAndScrapeSource(source, scanRootsOverride: const [dir]);
+      expect(stats.phase, ScrapePhase.completed);
+      expect(stats.performance?.failures, 0);
+      expect(stats.matchedWorks, 1);
+      expect(stats.errorMessage, contains('已跳过清理'));
+      final variants = await repo.getVariantsByWork(work.id);
+      expect(variants.map((v) => v.fileName), unorderedEquals([original, next, attachment]));
+      final existing = variants.singleWhere((v) => v.id == 'first-file');
+      expect(existing.mappingLocked, isTrue);
+      expect(existing.episodeId, ep.id);
+      expect((await repo.getEpisodesByWork(work.id)).map((v) => v.episodeNumber), unorderedEquals([1, 2]));
+      final missing = pipeline.missingFiles.single;
+      expect(missing.id, 'extra');
+      expect(await pipeline.removeConfirmedMissing(source, missing), false);
+      expect(await repo.findVariantById('extra'), isNotNull);
+    });
+  }
+
+  test('待复核条目重复扫描仍请求匹配，内容不变时不改写作品和文件时间', () async {
+    final db = openTestScrapeDatabase();
+    var time = 1000;
+    final repo = StorageScrapeRepository(db.bundle, nowMs: () => time);
+    const source = MediaSource(id: 's', label: '测试', kind: MediaSourceKind.webdav, location: 'https://fixture.invalid');
+    await repo.upsertMediaSource(source);
+    const dir = '待复核动画 (2026) {tmdb-1234}';
+    const name = '[AI-Raws] Show 01.mkv';
+    Future<void> scan({int size = 200}) async {
+      final gateway = ControlledScanGateway();
+      final files = [RemoteEntry(name: name, relativePath: '$dir/$name', size: size, isDirectory: false)];
+      gateway.reply.complete(files);
+      gateway.again = (_) async => files;
+      var queries = 0;
+      final pipeline = ScrapePipeline(
+        repository: repo,
+        gatewayBuilder: (_) async => gateway,
+        computeWorker: const ScrapeComputeWorker(useIsolate: false),
+        tmdbService: TmdbService(
+          httpClient: TmdbHttpClient(
+            config: const TmdbNetworkConfig(credential: 'fixture'),
+            scheduler: PriorityHttpScheduler(),
+            httpClient: MockClient((_) async {
+              queries++;
+              return jsonResponse({'episodes': <Object>[]});
+            }),
+          ),
+        ),
+      );
+      final stats = await pipeline.scanAndScrapeSource(source, scanRootsOverride: const [dir]);
+      expect(queries, greaterThan(0));
+      expect(stats.phase, ScrapePhase.completed);
+      expect(stats.reviewWorks, 1);
+    }
+
+    await scan();
+    final engine = db.bundle.library.engine;
+    int stamp(String table) => engine.select('SELECT updated_at_ms FROM $table').single['updated_at_ms'] as int;
+    expect(stamp('works'), 1000);
+    expect(stamp('media_variants'), 1000);
+    time = 2000;
+    await scan();
+    expect([stamp('works'), stamp('media_variants')], [1000, 1000]);
+    time = 3000;
+    await scan(size: 300);
+    expect(stamp('media_variants'), 3000);
+    expect((await repo.getVariantsBySource(source.id)).single.fileSize, 300);
+  });
+
+  test('截断作品清单在首个目录熔断，忽略其他范围，保留原索引', () async {
+    final db = openTestScrapeDatabase();
+    addTearDown(db.bundle.close);
+    final repo = db.repository;
+    const source = MediaSource(id: 's', label: '测试', kind: MediaSourceKind.webdav, location: 'https://fixture.invalid');
+    await repo.upsertMediaSource(source);
+    await repo.upsertWork(const Work(id: 'work', title: '动画'));
+    for (var i = 0; i < 30; i++) {
+      final path = i < 20 ? '动画/$i' : '动画备份/$i';
+      await repo.upsertMediaVariant(
+        MediaVariant(
+          id: 'v$i',
+          workId: 'work',
+          sourceId: 's',
+          relativePath: '$path/01.mkv',
+          fileName: '01.mkv',
+          fileSize: 100,
+        ),
+      );
+    }
+    final gateway = ControlledScanGateway();
+    var more = 0;
+    gateway.again = (path) async {
+      more++;
+      return [];
+    };
+    gateway.reply.complete([
+      for (var i = 0; i < 10; i++) RemoteEntry(name: '$i', relativePath: '动画/$i', isDirectory: true),
+    ]);
+    final pipeline = offlineScanPipeline(repo, gateway);
+    final token = repo.scanCatalogToken;
+    ScrapeProgress? last;
+    await expectLater(
+      pipeline.scanAndScrapeSource(source, scanRootsOverride: const ['动画'], onProgress: (v) => last = v),
+      throwsA(isA<SourceListingLoss>().having((e) => e.expected, '范围', 20)),
+    );
+    expect(more, 0);
+    expect(last?.errorMessage, contains('保留媒体库'));
+    expect(pipeline.missingFiles, isEmpty);
+    expect(token, repo.scanCatalogToken);
+    expect(await repo.getVariantsBySource('s'), hasLength(30));
+  });
+
   for (final mode in ['连续空清单', '漏集', '复查出错', '半途取消', '稳定少集', '清单完整', '文件重排', '嵌套漏报']) {
     test('远端异常清单不会带入下一次同步 $mode', () async {
       final db = openTestScrapeDatabase();
@@ -59,7 +338,7 @@ void main() {
       }
       var cancelled = false;
       var round = 0;
-      final gateway = ControlledScanGateway();
+      final gateway = RangeScanGateway();
       RemoteEntry folder(String name, String path) =>
           RemoteEntry(name: name, relativePath: path, isDirectory: true, etag: 'fixed');
       List<RemoteEntry> list(String dir) {
@@ -111,6 +390,15 @@ void main() {
         expect(await repo.getVariantsByWork('Show'), hasLength(2));
         expect(second.errorMessage, contains('已跳过清理'));
         final file = pipeline.missingFiles.single;
+        // 清单缺项时，仍可直接播放或无法确认的路径不能被移除。
+        final before = counts[group]!;
+        expect(await pipeline.removeConfirmedMissing(source, file), isFalse);
+        expect(counts[group], before + 1);
+        gateway.error = StateError('读取超时');
+        expect(await pipeline.removeConfirmedMissing(source, file), isFalse);
+        expect(await repo.getVariantsByWork('Show'), hasLength(2));
+        expect(counts[group], before + 2);
+        gateway.error = WebDavRangeStatusException(404, Uri.parse('https://fixture.invalid/file'));
         expect(await pipeline.removeConfirmedMissing(source, file), isTrue);
         expect(await pipeline.removeConfirmedMissing(source, file), isFalse);
       } else {
@@ -124,7 +412,7 @@ void main() {
         mode == '连续空清单'
             ? 4
             : mode == '稳定少集'
-            ? 6
+            ? 8 // 两轮扫描和一次增量复扫，三次独立移除尝试各重新列举一次。
             : reliable
             ? 1
             : 3,

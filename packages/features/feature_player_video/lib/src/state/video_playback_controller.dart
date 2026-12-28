@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' show Offset;
 
 import 'package:engine_playback/engine_playback.dart';
+import 'package:engine_sources/engine_sources.dart' show SourcePathRules;
 import 'package:flutter/foundation.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
@@ -185,6 +186,7 @@ class VideoPlaybackController extends ChangeNotifier {
   int _noticeSeq = 0;
   int _initEpoch = 0;
   VideoLaunchRequest? _retryRequest;
+  (int, VariantId)? _copyRetryTarget;
   VideoPlaybackBinding? _videoBinding;
   _ExternalVideoRelay? _relay;
   double? _relayPosition;

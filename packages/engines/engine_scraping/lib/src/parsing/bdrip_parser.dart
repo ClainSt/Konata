@@ -1,3 +1,4 @@
+import 'package:engine_sources/engine_sources.dart' show VideoCopies;
 import 'package:konata_contracts/konata_contracts.dart' show SeasonNumberParser;
 
 import '../models/episode.dart';
@@ -183,6 +184,49 @@ class BdripParser {
     bool resolveEpisode = true,
     bool resolveExtraClassification = true,
     bool resolveTitleAndSeason = true,
+  }) {
+    // 仅剩副本时也沿用原名的集号、跨集范围和特典分类。括号本身是唯一集号时照常解析。
+    final original = VideoCopies.originalPath(fileName);
+    if (original != null && (resolveEpisode || resolveTitleAndSeason)) {
+      final names = [original];
+      for (var parent = VideoCopies.originalPath(original); parent != null; parent = VideoCopies.originalPath(parent)) {
+        names.add(parent);
+      }
+      for (final candidate in names.reversed) {
+        final parsed = _parseRelease(
+          candidate,
+          relativePath: relativePath,
+          folderTitle: folderTitle,
+          folderSeasonHint: folderSeasonHint,
+          resolveEpisode: true,
+          resolveExtraClassification: resolveExtraClassification,
+          resolveTitleAndSeason: resolveTitleAndSeason,
+        );
+        if (parsed.episode != null ||
+            (candidate == original && (fileName.contains(' - 副本') || fileName.toLowerCase().contains(' - copy')))) {
+          return parsed;
+        }
+      }
+    }
+    return _parseRelease(
+      fileName,
+      relativePath: relativePath,
+      folderTitle: folderTitle,
+      folderSeasonHint: folderSeasonHint,
+      resolveEpisode: resolveEpisode,
+      resolveExtraClassification: resolveExtraClassification,
+      resolveTitleAndSeason: resolveTitleAndSeason,
+    );
+  }
+
+  static ParsedBdripRelease _parseRelease(
+    String fileName, {
+    required String? relativePath,
+    required String? folderTitle,
+    required int? folderSeasonHint,
+    required bool resolveEpisode,
+    required bool resolveExtraClassification,
+    required bool resolveTitleAndSeason,
   }) {
     final base = _stripExtension(fileName);
     final tech = MediaTechParser.parseSpecsOnly(base);

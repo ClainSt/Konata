@@ -296,6 +296,78 @@ extension _VideoPlaybackControllerLoading on VideoPlaybackController {
     _failPlayback('无法装载视频，请检查媒体源后重试');
   }
 
+  // 健康时不增加请求。仅在首帧前路径失效时核对一次，不在原件与副本间反复跳转。
+  Future<void> _tryEquivalentCopy() async {
+    final epoch = _initEpoch;
+    final request = _retryRequest;
+    final binding = _videoBinding;
+    final factory = env.gatewayFactory;
+    final media = _watchMedia;
+    if (request == null ||
+        binding == null ||
+        factory == null ||
+        media == null ||
+        _copyRetryTarget == (epoch, binding.variant.id)) {
+      return;
+    }
+    bool active() =>
+        _matchesWatchMedia(media) &&
+        identical(_retryRequest, request) &&
+        _initEpoch == epoch &&
+        _state.errorMessage != null &&
+        binding.isCurrent;
+    if (!active() || (_state.currentBundle?.equivalentCopies(binding.variant).isEmpty ?? true)) return;
+    final path = binding.variant.relativePath.replaceAll('\\', '/');
+    try {
+      final gateway = await factory.create(binding.source.toReadView());
+      final List<RemoteEntry> entries;
+      try {
+        if (!active()) return;
+        entries = await gateway.listDirectory(SourcePathRules.parentDirOf(path)).timeout(const Duration(seconds: 5));
+      } finally {
+        await gateway.close();
+      }
+      if (!active()) return;
+      final files = {
+        for (final e in entries)
+          if (!e.isDirectory) e.relativePath.replaceAll('\\', '/'): e,
+      };
+      if (files.containsKey(path)) return;
+      // 读取目录期间可能重新刮削或手动锁定，按最新记录再次确认。
+      final bundle = await VideoBundleLoader.load(databases: env.databases, workId: request.workId);
+      if (bundle == null || !active()) return;
+      final original = bundle.variants.where((v) => v.id == binding.variant.id).firstOrNull;
+      if (original == null) return;
+      final target = bundle.equivalentCopies(original).where((v) {
+        final file = files[v.relativePath.replaceAll('\\', '/')];
+        return file != null &&
+            file.size == v.fileSize &&
+            (v.remoteFileId == null || v.remoteFileId == file.remoteFileId);
+      }).firstOrNull;
+      if (target == null) return;
+      _copyRetryTarget = (epoch + 1, target.id);
+      await initialize(
+        VideoLaunchRequest(
+          workId: request.workId,
+          episodeId: request.episodeId,
+          variantId: target.id,
+          initialPositionSeconds: request.initialPositionSeconds,
+          initialPlaying: request.initialPlaying,
+          initialBundle: bundle,
+        ),
+      );
+      if (!_disposed &&
+          !_closing &&
+          _initEpoch == epoch + 1 &&
+          _state.currentVariant.id == target.id &&
+          _state.errorMessage == null) {
+        showTransientNotice('原路径不可用，已切换到同集的另一份文件');
+      }
+    } catch (error, stack) {
+      if (active()) _logWindowFailure('video_copy_check_failed', '同集副本核对失败', error, stack);
+    }
+  }
+
   void _failPlayback(String message) {
     if (_disposed || _closing || _state.errorMessage != null) return;
     final position = _positionForPersistence();

@@ -1,3 +1,4 @@
+import 'package:engine_sources/engine_sources.dart' show VideoCopies;
 import 'package:konata_contracts/konata_contracts.dart';
 
 export 'package:konata_contracts/konata_contracts.dart' show AssetKind, SupplementaryAssetScope;
@@ -110,6 +111,16 @@ class MediaVariant {
       workLocked == other.workLocked &&
       scopeLocked == other.scopeLocked;
 
+  /// 文件归属未变时，仍须写入本次补齐的压制组、字幕组和编码信息。
+  bool hasSameScrapeState(MediaVariant other) =>
+      hasSameScanIdentity(other) &&
+      releaseGroup == other.releaseGroup &&
+      subtitleGroup == other.subtitleGroup &&
+      videoCodec == other.videoCodec &&
+      bitDepth == other.bitDepth &&
+      resolution == other.resolution &&
+      audioCodec == other.audioCodec;
+
   /// 文件扫描和手动匹配都不能覆盖等待期间发生的字幕变更。
   bool hasSameSubtitles(MediaVariant other) {
     final subtitles = other.externalSubtitles;
@@ -119,6 +130,51 @@ class MediaVariant {
       if (externalSubtitles[i] != subtitles[i]) return false;
     }
     return true;
+  }
+
+  /// 只折叠同一作品和同一来源的副本，不跨手动绑定或来源合并。
+  static Map<MediaVariant, MediaVariant> copyPairs(Iterable<MediaVariant> values) => VideoCopies.pairs(
+    values.where((v) => v.assetKind == AssetKind.video && !v.mappingLocked && !v.workLocked && !v.scopeLocked),
+    path: (v) => v.relativePath.replaceAll('\\', '/'),
+    size: (v) => v.fileSize,
+    source: (v) => (v.sourceId, v.workId),
+  );
+
+  /// 原件或同集副本仍在且大小一致时，已清理的冗余项无需报缺。
+  static Set<String> coveredCopyIds(Map<MediaVariant, MediaVariant> pairs, int? Function(String path) currentSize) {
+    final covered = <String>{};
+    for (final pair in pairs.entries) {
+      final original = pair.value;
+      final copy = pair.key;
+      final originalSize = currentSize(original.relativePath);
+      final copySize = currentSize(copy.relativePath);
+      if (originalSize == original.fileSize && (copySize == null || copySize == copy.fileSize)) {
+        covered.add(copy.id);
+      } else if (originalSize == null &&
+          copySize == copy.fileSize &&
+          original.episodeId != null &&
+          original.episodeId == copy.episodeId) {
+        // 只留下已绑定到同一集的副本时，保留原件的记录，继续处理其他剧集。
+        covered.add(original.id);
+      }
+    }
+    // 多份副本只留一份时，其他已移除的同集副本也由它覆盖。顺序不影响结果。
+    if (pairs.length > 1 && covered.isNotEmpty) {
+      for (final pair in pairs.entries) {
+        if (covered.contains(pair.value.id) &&
+            pair.key.episodeId == pair.value.episodeId &&
+            currentSize(pair.key.relativePath) == null) {
+          covered.add(pair.key.id);
+        }
+      }
+    }
+    return covered;
+  }
+
+  /// 旧库可能已收录下载副本，只在展示时折叠，不触碰物理文件和历史记录。
+  static List<MediaVariant> distinctVersions(List<MediaVariant> values) {
+    final copies = copyPairs(values);
+    return copies.isEmpty ? values : values.where((v) => !copies.containsKey(v)).toList();
   }
 
   /// 复制并按需替换物理版本字段。

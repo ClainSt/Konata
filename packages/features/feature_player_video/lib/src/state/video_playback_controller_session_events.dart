@@ -225,7 +225,13 @@ extension _VideoPlaybackControllerSessionEvents on VideoPlaybackController {
           SourceAccessProblemKind.timeout => '读取视频超时，请稍后重试。',
           _ => webDav ? '请检查媒体源能否读取该文件，恢复后重试。' : '请检查文件路径和读取权限后重试。',
         };
+        final checkCopy =
+            !_state.hasFirstFrame &&
+            _state.errorMessage == null &&
+            (problem == SourceAccessProblemKind.path ||
+                (problem == null && _videoBinding?.source.kind == MediaSourceKind.local));
         _failPlayback('${webDav ? "WebDAV " : ""}视频加载失败（-13）。$reason');
+        if (checkCopy) unawaited(_tryEquivalentCopy());
       } else {
         _failPlayback('媒体播放异常中断（错误码 $errorCode）');
       }

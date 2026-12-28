@@ -45,6 +45,7 @@ import 'scrape_work_persister.dart';
 import 'season_zero_rescan.dart';
 import 'season_zero_work_splitter.dart';
 import 'series_auto_linker.dart';
+import 'video_edition_update.dart';
 import 'work_artwork_storage.dart';
 import 'work_auto_reset.dart';
 import 'work_directory_sync_service.dart';
@@ -132,6 +133,11 @@ class ScrapePipeline {
       if (!await _workDirectorySync.confirmMissingFiles(gateway, source.kind, {path}, null, requireOtherVideo: false) ||
           !identical(_missing[file.id], file)) {
         return false;
+      }
+      if (source.kind == MediaSourceKind.webdav) {
+        if (gateway is! ByteRangeReadableGateway) return false;
+        final issue = await SourceHealthBaseline.probeUnlistedFile(gateway as ByteRangeReadableGateway, path);
+        if (issue != SourceVideoIssue.pathUnavailable || !identical(_missing[file.id], file)) return false;
       }
       await _repository.pruneStaleSourceEntries(
         source: source,
@@ -237,10 +243,10 @@ class ScrapePipeline {
     return _scopedRelations[scope] ??= <int, List<BangumiRelatedSubject>>{};
   }
 
-  /// 对单个作品所在目录执行轻量自动同步（自动追加追番新集、清理已删失效集与孤儿剧集）。
+  /// 刷新单部作品。默认保留缺项，只有明确允许清理时才移除失效记录。
   Future<SingleWorkSyncResult> syncSingleWorkDirectory(
     String workId, {
-    bool allowRemoval = true,
+    bool allowRemoval = false,
     bool Function()? isCancelled,
   }) => _workDirectorySync.syncSingleWork(workId, allowRemoval: allowRemoval, isCancelled: isCancelled);
 
@@ -284,13 +290,14 @@ class ScrapePipeline {
     emit(tracker.snapshot);
 
     final gateway = await _gatewayBuilder(source);
+    final store = source.kind == MediaSourceKind.webdav ? _snapshotStore : null;
+    String snapshotKey = '';
     final computeSession = _computeWorker.openSession();
     _tmdbService.beginSessionCache();
     try {
       await ReleaseGroups.prepare();
       final ignored = IgnoredSourcePaths(source, await _repository.getIgnoredFolders(source.id));
-      final store = source.kind == MediaSourceKind.webdav ? _snapshotStore : null;
-      final snapshotKey = store == null
+      snapshotKey = store == null
           ? ''
           : DirectoryScanSnapshotStore.keyFor(
               MediaSourceView(
@@ -326,6 +333,33 @@ class ScrapePipeline {
         }
       }
 
+      final catalog = _repository is ScanCatalogReader ? _repository as ScanCatalogReader : null;
+      final token = catalog?.scanCatalogToken;
+      final variantsBeforeScan =
+          await (catalog?.readScanCatalog(source.id) ?? _repository.getVariantsBySource(source.id));
+      final roots = DirectoryScanner.normalizeScanRoots(effectiveRoots);
+      final prefixes = roots.toSet();
+      bool inScope(String path) {
+        if (roots.length == 1) return roots.first.isEmpty || path.startsWith('${roots.first}/');
+        for (var i = path.indexOf('/'); i >= 0; i = path.indexOf('/', i + 1)) {
+          if (prefixes.contains(path.substring(0, i))) return true;
+        }
+        return false;
+      }
+
+      final scopedVideos = [
+        for (final v in variantsBeforeScan)
+          if (v.assetKind == AssetKind.video &&
+              inScope(v.relativePath.replaceAll('\\', '/')) &&
+              !ignored.contains(v.relativePath))
+            v,
+      ];
+      final copyPairs = MediaVariant.copyPairs(scopedVideos);
+      final baseline = SourceHealthBaseline(
+        scopedVideos.where((v) => !copyPairs.containsKey(v)).map((v) => v.relativePath),
+      );
+      var coveredCopies = const <String>{};
+
       Future<DirectoryScanResult> scan(DirectoryScanSnapshot? previous) {
         completedSnapshot = null;
         meter.startScan();
@@ -359,6 +393,7 @@ class ScrapePipeline {
           gateway,
           scanRoots: effectiveRoots,
           shouldIgnore: ignored.isEmpty ? null : ignored.contains,
+          onListing: baseline.checkListing,
           detectLocalCovers: MediaSourceLocation.usesDirectPath(source.kind, source.location),
           profileOverride: DirectoryScanProfile.forSourceKind(source.kind),
           sourceId: snapshotKey,
@@ -371,7 +406,6 @@ class ScrapePipeline {
       }
 
       // 枚举目录期间可能已有其他同步任务补录新集，旧目录结果无权删除这些新增记录。
-      final variantsBeforeScan = await _repository.getVariantsBySource(source.id);
       meter.enter('目录扫描');
       DirectoryScanResult scanResult;
       try {
@@ -400,23 +434,75 @@ class ScrapePipeline {
         return slash < 0 ? '' : path.substring(0, slash);
       }
 
+      final editionWorks = <String>{};
       final unverifiedDirectories = <String>{};
-      final unverifiedWorkIds = <String>{};
+      final incompleteVideoDirectories = <String>{};
+      final incompleteVideoWorkIds = <String>{};
+      final missingAssetIds = <String>{};
       var listingsConsistent = true;
       if (!scanResult.cancelled && !(isCancelled?.call() ?? false) && variantsBeforeScan.isNotEmpty) {
         // 同目录漏报单个文件也必须复查。远端复查只列出缺失文件的直接父目录。
-        final roots = DirectoryScanner.normalizeScanRoots(effectiveRoots);
-        final live = {for (final f in scanResult.files) f.relativePath.replaceAll('\\', '/')};
+        var expected = 0;
+        var videoCount = 0;
+        var missingVideos = 0;
+        final live = {
+          for (final f in scanResult.files) f.relativePath.replaceAll('\\', '/'): f.fileSize,
+          for (final f in scanResult.ignoredCopies) f.relativePath.replaceAll('\\', '/'): f.fileSize,
+        };
+        coveredCopies = MediaVariant.coveredCopyIds(copyPairs, (path) => live[path.replaceAll('\\', '/')]);
         final missing = <String>{};
         for (final v in variantsBeforeScan) {
-          if (ignored.contains(v.relativePath)) continue;
+          if (coveredCopies.contains(v.id) || ignored.contains(v.relativePath)) continue;
           final path = v.relativePath.replaceAll('\\', '/');
-          if (!live.contains(path) && roots.any((root) => root.isEmpty || path.startsWith('$root/'))) {
+          if (!inScope(path)) continue;
+          expected++;
+          if (v.assetKind == AssetKind.video) videoCount++;
+          if (!live.containsKey(path)) {
+            if (v.assetKind == AssetKind.video) missingVideos++;
             missing.add(path);
             _missing[v.id] = v;
-            unverifiedWorkIds.add(v.workId);
           }
         }
+        if (missingVideos > 0) {
+          // 整库大面积异常不发起逐目录复核，小范围换版先核对分集。
+          if (missingVideos > 128) {
+            SourceListingLoss.check(videoCount, missingVideos, '视频');
+          }
+          final plan = await VideoEditionUpdate.prepare(
+            coveredCopies: coveredCopies,
+            repository: _repository,
+            gateway: gateway,
+            originals: variantsBeforeScan,
+            files: scanResult.files,
+            missing: _missing.values,
+            cancelled: isCancelled,
+          );
+          SourceListingLoss.check(videoCount, missingVideos - plan.replacements.length, '视频');
+          SourceListingLoss.check(expected, missing.length - plan.replacements.length, '文件');
+          if (await plan.apply(_repository, source, isCancelled, catalogToken: token)) {
+            for (final next in plan.replacements.values) {
+              final old = _missing.remove(next.id)!;
+              missing.remove(old.relativePath.replaceAll('\\', '/'));
+              missingVideos--;
+              editionWorks.add(next.workId);
+            }
+            for (final workId in editionWorks) {
+              final work = await _repository.findWorkById(workId);
+              if (work != null) onWorkPersisted?.call(workId, work.scrapeStatus, work.title);
+            }
+          }
+        }
+        // 扫图或唱片暂不可见时保护其索引和快照，但不阻断同作品正片追更。
+        for (final file in _missing.values) {
+          if (file.assetKind == AssetKind.video) {
+            incompleteVideoWorkIds.add(file.workId);
+            incompleteVideoDirectories.add(parentOf(file.relativePath.replaceAll('\\', '/')));
+          } else {
+            missingAssetIds.add(file.id);
+          }
+        }
+        SourceListingLoss.check(videoCount, missingVideos, '视频');
+        SourceListingLoss.check(expected, missing.length, '文件');
         if (missing.isNotEmpty) {
           // 连续两次漏报也不能证明用户要移除。保留原索引，作废相关目录快照。
           listingsConsistent = false;
@@ -445,10 +531,23 @@ class ScrapePipeline {
         }
       }
 
+      final checkedFiles = ScrapeDirectoryScanner.retainRemoteSubtitles(
+        scanResult,
+        source.kind,
+        scopedVideos,
+        ignored,
+        unverifiedDirectories: unverifiedDirectories,
+      );
       final verifiedSnapshot = completedSnapshot;
-      if (store != null && verifiedSnapshot != null && (!listingsConsistent || !(isCancelled?.call() ?? false))) {
+      if (store != null &&
+          verifiedSnapshot != null &&
+          (!listingsConsistent || !(isCancelled?.call() ?? false)) &&
+          source.hasSameConnection(await _repository.findSourceById(source.id))) {
         try {
-          await store.save(verifiedSnapshot.withoutListings(unverifiedDirectories));
+          await store.save(
+            verifiedSnapshot.withoutListings(unverifiedDirectories),
+            healthy: unverifiedDirectories.isEmpty,
+          );
         } catch (error, stackTrace) {
           developer.log(
             '保存复核后的目录扫描快照失败',
@@ -485,7 +584,14 @@ class ScrapePipeline {
       if (!source.hasSameConnection(await _repository.findSourceById(source.id))) {
         throw StateError('扫描期间媒体源已移除或连接已更改，请重新扫描');
       }
-      final existingSourceVariants = await _repository.getVariantsBySource(source.id);
+      // 枚举期间没有任何写入才复用，其他连接提交或正在写入时重新取索引。
+      final existingSourceVariants = editionWorks.isEmpty && token != null && token == catalog?.scanCatalogToken
+          ? variantsBeforeScan
+          : await (catalog?.readScanCatalog(source.id) ?? _repository.getVariantsBySource(source.id));
+      // 扫描期间变更过绑定时只从新索引补回字幕，避免恢复用户刚解除的旧关联。
+      final scanFiles = identical(variantsBeforeScan, existingSourceVariants)
+          ? checkedFiles
+          : ScrapeDirectoryScanner.retainRemoteSubtitles(scanResult, source.kind, existingSourceVariants, ignored);
       final allExistingWorks = await _repository.getAllWorks();
       final unmappedVideoIds = existingSourceVariants.isEmpty
           ? const <String>{}
@@ -497,14 +603,14 @@ class ScrapePipeline {
       final unlockedVariantsByWorkId = <String, List<MediaVariant>>{};
       final lockedByNormalizedPath = <String, MediaVariant?>{};
       for (final variant in existingSourceVariants) {
-        if (ignored.contains(variant.relativePath)) continue;
+        if (coveredCopies.contains(variant.id) || ignored.contains(variant.relativePath)) continue;
         workIdByRelPath[variant.relativePath] = variant.workId;
         if (variant.workLocked || variant.scopeLocked) {
           final norm = _normalizeSourceRelPath(variant.relativePath);
           if (norm.isNotEmpty) {
             lockedByNormalizedPath[norm] = lockedByNormalizedPath.containsKey(norm) ? null : variant;
           }
-        } else {
+        } else if (!missingAssetIds.contains(variant.id)) {
           unlockedVariantsByWorkId.putIfAbsent(variant.workId, () => <MediaVariant>[]).add(variant);
         }
       }
@@ -523,7 +629,7 @@ class ScrapePipeline {
           }
         }
       }
-      for (final file in scanResult.files) {
+      for (final file in scanFiles) {
         if (ignored.contains(file.relativePath)) continue;
         final exact = sourceVariantByPath['${source.id}::${file.relativePath}'];
         final lockedVariant =
@@ -561,17 +667,17 @@ class ScrapePipeline {
         nfoByFolder: scanResult.nfoByFolder,
         localCoverByFolder: localCoverAbsByFolder,
       );
-      // 缺少同目录文件可能改变季号与合并集判断，暂缓受影响作品的全部映射写入。
-      final filteredWorks = ignored.isEmpty && listingsConsistent
+      // 缺少同目录视频可能改变季号与合并集判断，暂缓受影响作品的全部映射写入。
+      final filteredWorks = ignored.isEmpty && incompleteVideoWorkIds.isEmpty
           ? groupedWorksAll
           : groupedWorksAll
                 .where((folder) {
                   if (ignored.contains(folder.folderRelativePath)) return false;
-                  if (listingsConsistent) return true;
+                  if (incompleteVideoWorkIds.isEmpty) return true;
                   return !folder.variants.any(
                     (file) =>
-                        unverifiedWorkIds.contains(workIdByRelPath[file.relativePath]) ||
-                        unverifiedDirectories.contains(parentOf(file.relativePath.replaceAll('\\', '/'))),
+                        incompleteVideoWorkIds.contains(workIdByRelPath[file.relativePath]) ||
+                        incompleteVideoDirectories.contains(parentOf(file.relativePath.replaceAll('\\', '/'))),
                   );
                 })
                 .toList(growable: false);
@@ -647,6 +753,7 @@ class ScrapePipeline {
       final conflictedWorkIds = <String>{};
       final activeVariantIds = <String>{
         ...lockedActiveVariantIds,
+        ...coveredCopies,
         if (!ignored.isEmpty)
           for (final v in variantsBeforeScan)
             if (ignored.contains(v.relativePath)) v.id,
@@ -716,7 +823,11 @@ class ScrapePipeline {
           workIdByFolderPath[folder.folderRelativePath] = result.workId;
           for (final v in folder.variants) {
             final key = '${v.sourceId}::${v.relativePath}';
-            activeVariantIds.add(sourceVariantByPath[key]?.id ?? ScrapeWorkPersister.deterministicId(key));
+            activeVariantIds.add(
+              scanIndex.findByPath(v.sourceId, v.relativePath)?.id ??
+                  sourceVariantByPath[key]?.id ??
+                  ScrapeWorkPersister.deterministicId(key),
+            );
           }
           if (result.didPersist) {
             if (!result.episodeSyncOnly) {
@@ -982,8 +1093,18 @@ class ScrapePipeline {
       emit(completed);
       return completed;
     } catch (error, stackTrace) {
+      if (error is SourceListingLoss) {
+        _missing.clear();
+        if (store != null && snapshotKey.isNotEmpty) {
+          try {
+            await store.discardPending(snapshotKey);
+          } catch (cleanupError) {
+            developer.log('移除异常扫描断点失败', name: 'konata.directory_scan_snapshot_store', error: cleanupError);
+          }
+        }
+      }
       _logDecision(
-        code: 'scraper.scan.failed',
+        code: error is SourceListingLoss ? 'scraper.scan.listing_loss' : 'scraper.scan.failed',
         message: '媒体源刮削异常终止：${source.label}',
         severity: DiagnosticSeverity.error,
         source: 'ScrapePipeline.scanAndScrapeSource',
@@ -993,7 +1114,7 @@ class ScrapePipeline {
       );
       final failed = tracker.advance(
         phase: ScrapePhase.failed,
-        errorMessage: NetworkErrorSanitizer.toUserMessage(error),
+        errorMessage: error is SourceListingLoss ? error.toString() : NetworkErrorSanitizer.toUserMessage(error),
       );
       emit(failed);
       rethrow;
@@ -1847,7 +1968,8 @@ class ScrapePipeline {
           bangumiEpisodes: bangumiEpisodes,
           remapPlan: remapPlan,
           seasonName: seasonName,
-          writeWork: writeWork,
+          // 待复核条目仍重新匹配，结论未变时只校验原记录，不刷新同步时间。
+          writeWork: writeWork && (expected == null || !work.hasSameScrapeState(expected)),
           candidates: candidates == null ? null : ScrapeWorkPersister.topCandidates(work.id, candidates),
         ),
       ],

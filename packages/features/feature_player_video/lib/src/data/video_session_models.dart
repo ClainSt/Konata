@@ -1,3 +1,4 @@
+import 'package:engine_sources/engine_sources.dart' show VideoCopies;
 import 'package:flutter/foundation.dart';
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
@@ -128,6 +129,54 @@ class VideoWorkBundle {
       if (ep.category == EpisodeCategory.extra) ep,
   ]);
 
+  // 旧解析器可能把第 4 集的复制后缀当成第 1 集，需在整部作品内查找原名文件。
+  Map<MediaVariantRecord, MediaVariantRecord> _copyPairs() => VideoCopies.pairs(
+    variants.where(
+      (v) => v.assetKind == AssetKind.video && !v.isDeleted && !v.mappingLocked && !v.workLocked && !v.scopeLocked,
+    ),
+    path: (v) => v.relativePath.replaceAll('\\', '/'),
+    size: (v) => v.fileSize,
+    source: (v) => (v.sourceId, v.workId),
+  );
+
+  Set<MediaVariantRecord> _hiddenCopies([VariantId? playing]) => {
+    for (final e in _copyPairs().entries)
+      if (e.key.id == playing && e.key.episodeId == e.value.episodeId) e.value else e.key,
+  };
+
+  /// 只有已明确绑定到同一集的原件和副本，才可沿用同一个断点。
+  List<MediaVariantRecord> equivalentCopies(MediaVariantRecord selected) {
+    if (work.isManualLocked || selected.episodeId == null || selected.workId != work.id) return const [];
+    final pairs = _copyPairs();
+    final original = pairs.entries.where((e) => e.key.id == selected.id).firstOrNull?.value ?? selected;
+    if (original.episodeId != selected.episodeId) return const [];
+    return [
+      if (original.id != selected.id) original,
+      for (final e in pairs.entries)
+        if (e.value.id == original.id && e.key.id != selected.id && e.key.episodeId == selected.episodeId) e.key,
+    ];
+  }
+
+  /// 菜单中同集的副本仅保留当前正在播放的那一项。
+  List<MediaVariantRecord> selectableVersions(EpisodeId episodeId, VariantId playing) {
+    final choices = variantsForEpisode(episodeId);
+    if (choices.length < 2) return choices;
+    final hidden = _hiddenCopies(playing);
+    return hidden.isEmpty ? choices : choices.where((v) => !hidden.contains(v)).toList(growable: false);
+  }
+
+  /// 明确选择或续播时保留原目标，自动选集不使用被旧库误挂到其他集的副本。
+  MediaVariantRecord? preferredVersion(Iterable<MediaVariantRecord> choices, VariantId? preferred) {
+    if (preferred != null) {
+      final exact = choices.where((v) => v.id == preferred).firstOrNull;
+      if (exact != null) return exact;
+    }
+    final first = choices.firstOrNull;
+    if (first == null || VideoCopies.originalPath(first.relativePath) == null) return first;
+    final hidden = _hiddenCopies();
+    return choices.where((v) => !hidden.contains(v)).firstOrNull;
+  }
+
   /// 查询指定剧集关联的全部可用视频物理版本。
   List<MediaVariantRecord> variantsForEpisode(EpisodeId episodeId) {
     return List<MediaVariantRecord>.unmodifiable(<MediaVariantRecord>[
@@ -187,11 +236,8 @@ abstract final class VideoSeriesHelper {
         if (vars.isNotEmpty) {
           final latestVarId =
               bundle.playbackByEpisodeId[matchedEp.id.value]?.variantId ?? bundle.latestPlayback?.variantId;
-          final preferredVar = vars.cast<MediaVariantRecord?>().firstWhere(
-            (v) => v?.id == latestVarId,
-            orElse: () => vars.first,
-          );
-          return (episode: matchedEp, variant: preferredVar!);
+          final preferredVar = bundle.preferredVersion(vars, latestVarId);
+          if (preferredVar != null) return (episode: matchedEp, variant: preferredVar);
         }
       }
     }
@@ -199,16 +245,17 @@ abstract final class VideoSeriesHelper {
     if (bundle.episodes.isNotEmpty) {
       // 常见的首集可播场景直接返回。缺集时再按原顺序索引每集首个视频。
       final first = bundle.episodes.first;
-      for (final v in bundle.variants) {
-        if (v.assetKind == AssetKind.video && v.episodeId == first.id) {
-          return (episode: first, variant: v);
-        }
-      }
+      final firstVideo = bundle.preferredVersion(
+        bundle.variants.where((v) => v.assetKind == AssetKind.video && v.episodeId == first.id),
+        null,
+      );
+      if (firstVideo != null) return (episode: first, variant: firstVideo);
       if (bundle.episodes.length > 1) {
         final firstVideos = <EpisodeId, MediaVariantRecord>{};
+        final hidden = bundle._hiddenCopies();
         for (final v in bundle.variants) {
           final id = v.episodeId;
-          if (id != null && v.assetKind == AssetKind.video) {
+          if (id != null && v.assetKind == AssetKind.video && !hidden.contains(v)) {
             firstVideos[id] ??= v;
           }
         }
@@ -219,7 +266,7 @@ abstract final class VideoSeriesHelper {
       }
     }
 
-    final fallbackVar = bundle.variants.first;
+    final fallbackVar = bundle.preferredVersion(bundle.variants, null) ?? bundle.variants.first;
     final fallbackEp =
         bundle.episodes.firstOrNull ??
         EpisodeRecord(

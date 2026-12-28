@@ -15,6 +15,17 @@ import 'webdav_digest_auth.dart';
 part 'webdav_connection_pool.dart';
 part 'webdav_source_gateway_authentication.dart';
 
+/// 保留服务器的实际状态码。网络中断、鉴权失败和路径失效必须分开处理。
+final class WebDavRangeStatusException extends HttpException {
+  WebDavRangeStatusException(this.statusCode, Uri uri, {this.redirected = false})
+    : super('WebDAV Range 读取失败: HTTP $statusCode', uri: uri);
+
+  final int statusCode;
+
+  /// 临时下载地址失效不等于源站文件不存在。
+  final bool redirected;
+}
+
 /// WebDAV 远程媒体源只读网关（支持 Basic/Digest 质询认证、30x 跨源凭据隔离与字节范围流式读取）。
 class WebDavSourceGateway implements MediaSourceGateway, ValidatedByteRangeGateway, FileValidatorProbeGateway {
   /// 创建 WebDAV 网关。
@@ -544,6 +555,7 @@ class WebDavSourceGateway implements MediaSourceGateway, ValidatedByteRangeGatew
       }
     }
 
+    var redirected = cachedStreamed != null;
     Future<http.StreamedResponse> fetchOrigin() => _sendWithDigestRetry(
       (headers) => http.Request('GET', uri)..headers.addAll(headers),
       method: 'GET',
@@ -551,7 +563,12 @@ class WebDavSourceGateway implements MediaSourceGateway, ValidatedByteRangeGatew
       extraHeaders: extraHeaders,
       client: _client,
       timeoutOverride: streamTimeout,
-      onFinalRedirectUri: (resolved) => _rememberCachedRedirect(uri, resolved),
+      onFinalRedirect: (resolved, status) {
+        redirected = true;
+        if (status == HttpStatus.ok || status == HttpStatus.partialContent) {
+          _rememberCachedRedirect(uri, resolved);
+        }
+      },
     );
 
     var streamed = cachedStreamed ?? await fetchOrigin();
@@ -627,7 +644,7 @@ class WebDavSourceGateway implements MediaSourceGateway, ValidatedByteRangeGatew
       if (status == HttpStatus.ok) {
         throw const UpstreamRangeMismatchException('WebDAV 对 Range 请求返回 200 整包响应，拒绝错位拼接');
       }
-      throw HttpException('WebDAV Range 读取失败: HTTP $status', uri: uri);
+      throw WebDavRangeStatusException(status, uri, redirected: redirected);
     }
 
     var received = 0;

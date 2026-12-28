@@ -31,6 +31,21 @@ final class ControlledScanGateway implements MediaSourceGateway {
   Future<void> close() async {}
 }
 
+/// 用同一份目录响应分别验证文件仍能直读、状态未知和确实返回缺失。
+final class RangeScanGateway extends ControlledScanGateway implements ByteRangeReadableGateway {
+  Object? error;
+
+  @override
+  Future<int?> probeFileLength(String relativePath) async => null;
+
+  @override
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async {
+    final current = error;
+    if (current != null) throw current;
+    return Stream.value([1]);
+  }
+}
+
 ScrapePipeline offlineScanPipeline(
   StorageScrapeRepository repo,
   ControlledScanGateway gateway, {

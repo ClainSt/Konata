@@ -287,15 +287,17 @@ final class FakeDiagnosticLogPort implements DiagnosticLogPort {
   }
 }
 
-/// 空桌面流媒体网关工厂替身。
+/// 仅允许使用测试明确提供的媒体源。
 final class FakeGatewayFactory implements MediaSourceGatewayFactoryPort {
+  MediaSourceGateway Function(MediaSourceView)? build;
+
   @override
   Future<MediaSourceGateway> create(
     MediaSourceView source, {
     String? passwordOverride,
     bool clearPassword = false,
   }) async {
-    throw UnsupportedError('测试替身不创建真实网络媒体源网关');
+    return build?.call(source) ?? (throw UnsupportedError('测试替身不创建真实网络媒体源网关'));
   }
 }
 
@@ -777,6 +779,7 @@ final class VideoTestHarness {
   /// 默认跟随测试销毁。由会话管理器持有或需要在循环内释放时由调用方管理。
   VideoPlaybackController createController({
     LibMpvClient Function()? libMpvClientFactory,
+    LocalStreamBridgePort? playbackBridge,
     CloudSubsetCoordinator? cloudSubsetCoordinator,
     AndroidVideoSurfacePort? androidSurfacePort,
     KonataVideoTextureBridge? desktopSurfaceBridge,
@@ -790,7 +793,7 @@ final class VideoTestHarness {
         domainEventBus: domainEventBus,
         hostWindow: hostWindow,
         filePicker: filePicker,
-        streamBridge: streamBridge,
+        streamBridge: playbackBridge ?? streamBridge,
         preferencesStore: preferencesStore,
         shaderDiscoveryService: shaderService,
         pipRecoveryStore: pipStore,

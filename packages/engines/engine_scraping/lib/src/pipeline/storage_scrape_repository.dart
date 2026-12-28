@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
+import 'package:engine_sources/engine_sources.dart' show IndexedVideoCopies, VideoCopies;
 import 'package:konata_contracts/konata_contracts.dart';
 import 'package:konata_storage/konata_storage.dart';
 
@@ -69,7 +70,7 @@ typedef _SqlExec = void Function(String sql, List<Object?> params, Set<String> a
 /// - `cache.db`：存储 `scrape_candidates` 与 `artwork_negative_cache`（Logo 负缓存冷却）；
 /// - 作品艺术图通过 [ArtworkRefCodec] 无损转换为 `ArtworkRef.remote(...)` / `ArtworkRef.localCustom(...)` 落盘。
 final class StorageScrapeRepository
-    implements LibraryRepository, LibraryCommitHooks, SeriesLibraryReader, ScrapeTransferStore {
+    implements LibraryRepository, ScanCatalogReader, LibraryCommitHooks, SeriesLibraryReader, ScrapeTransferStore {
   /// 使用三库合一门面构造持久化仓储；可选指定当前设备标识与时间源。
   StorageScrapeRepository(this._bundle, {this.sourceDeviceId = '', int Function()? nowMs})
     : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
@@ -1539,7 +1540,88 @@ WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL
     return <MediaVariant>[for (final row in rs) _mapVariantRow(row)];
   }
 
-  static String _libraryVariantsSql(List<String> workIds) {
+  @override
+  Object? get scanCatalogToken => _lib.engine.readSnapshotToken;
+
+  @override
+  bool matchesScanCatalog(Object token) => _lib.engine.matchesSnapshotBeforeWrite(token);
+
+  @override
+  Future<List<MediaVariant>> readScanCatalog(String sourceId) => readCommitted(
+    () => _lib.engine.selectMappedInBackground(_libraryVariantsSql(const [], bySource: true), [
+      AssetKind.video.name,
+      SupplementaryAssetScope.workExclusive.name,
+      sourceId,
+    ], _scanRows),
+  );
+
+  static List<MediaVariant> _scanRows(Iterator<Map<String, Object?>> rows) {
+    final variants = <MediaVariant>[];
+    while (rows.moveNext()) {
+      variants.add(_mapVariantRow(rows.current));
+    }
+    return variants;
+  }
+
+  /// 健康核对只取视频路径、字节数和归属，不加载字幕、附属资源或刮削详情。
+  Future<({Map<String, int> files, IndexedVideoCopies copies})> videoFilesForHealth(String sourceId) async {
+    final source = await findSourceById(sourceId);
+    if (source == null) return (files: const <String, int>{}, copies: const <String, ({String original, int size})>{});
+    final ignored = IgnoredSourcePaths(source, await getIgnoredFolders(sourceId));
+    final (:files, :copies) = await readCommitted(
+      () => _lib.engine.selectMappedInBackground(
+        'SELECT ${MediaVariantsSchema.colRelativePath}, ${MediaVariantsSchema.colFileSize}, ${MediaVariantsSchema.colEpisodeId}, '
+        'CASE WHEN ${MediaVariantsSchema.colWorkLocked} = 0 AND ${MediaVariantsSchema.colMappingLocked} = 0 '
+        'AND ${MediaVariantsSchema.colScopeLocked} = 0 THEN ${MediaVariantsSchema.colWorkId} END AS owner '
+        'FROM ${MediaVariantsSchema.table} WHERE ${MediaVariantsSchema.colSourceId}=? '
+        'AND ${MediaVariantsSchema.colAssetKind}=? AND ${MediaVariantsSchema.colDeletedAtMs} IS NULL ORDER BY rowid',
+        [sourceId, AssetKind.video.name],
+        _healthFiles,
+      ),
+    );
+    if (!ignored.isEmpty) files.removeWhere((path, _) => ignored.contains(path));
+    // 用户只忽略原件时，应继续核对单独留下的带后缀文件。
+    final alternatives = <String, ({String original, int size})>{};
+    for (final pair in copies.entries) {
+      final target = pair.value;
+      if (!files.containsKey(target.original)) continue;
+      final size = files.remove(pair.key);
+      if (size != null && target.sameEpisode) alternatives[pair.key] = (original: target.original, size: size);
+    }
+    return (files: files, copies: alternatives);
+  }
+
+  static ({Map<String, int> files, Map<String, ({String original, bool sameEpisode})> copies}) _healthFiles(
+    Iterator<Map<String, Object?>> rows,
+  ) {
+    final files = <String, int>{};
+    final owners = <String, (String, String?)>{};
+    while (rows.moveNext()) {
+      final row = rows.current;
+      final path = (row[MediaVariantsSchema.colRelativePath] as String).replaceAll('\\', '/');
+      files[path] = row[MediaVariantsSchema.colFileSize] as int? ?? 0;
+      final owner = row['owner'] as String?;
+      if (owner != null) owners[path] = (owner, row[MediaVariantsSchema.colEpisodeId] as String?);
+    }
+    final copies = VideoCopies.pairs(
+      owners.keys,
+      path: (path) => path,
+      size: (path) => files[path]!,
+      source: (path) => owners[path]!.$1,
+    );
+    return (
+      files: files,
+      copies: copies.map((path, original) {
+        final episode = owners[path]!.$2;
+        return MapEntry(path, (original: original, sameEpisode: episode != null && episode == owners[original]!.$2));
+      }),
+    );
+  }
+
+  static String _libraryVariantsSql(List<String> workIds, {bool bySource = false}) {
+    final filter = bySource
+        ? ' AND ${MediaVariantsSchema.colSourceId} = ?'
+        : _libraryWorkFilter(MediaVariantsSchema.colWorkId, workIds);
     // 只读取领域对象需要的列。默认值由 _mapVariantRow 还原，避免为每条
     // 普通视频跨 SQLite 边界重复分配枚举名、解析空字幕数组。
     return '''
@@ -1556,7 +1638,7 @@ SELECT ${MediaVariantsSchema.colId}, ${MediaVariantsSchema.colWorkId},
        NULLIF(${MediaVariantsSchema.colAssetScope}, ?) AS ${MediaVariantsSchema.colAssetScope},
        ${MediaVariantsSchema.colScopeLocked}
 FROM ${MediaVariantsSchema.table}
-WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL${_libraryWorkFilter(MediaVariantsSchema.colWorkId, workIds)};
+WHERE ${MediaVariantsSchema.colDeletedAtMs} IS NULL$filter;
 ''';
   }
 

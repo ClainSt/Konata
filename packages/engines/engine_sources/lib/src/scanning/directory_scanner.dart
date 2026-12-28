@@ -10,6 +10,7 @@ import 'directory_scan_snapshot.dart';
 import 'scan_throttle_policy.dart';
 import 'source_folder_rules.dart';
 import 'subtitle_matcher.dart';
+import 'video_copies.dart';
 
 part 'directory_scanner_models.dart';
 part 'directory_scanner_retries.dart';
@@ -102,6 +103,7 @@ class DirectoryScanner {
     bool directFilesOnly = false,
     DirectoryScanProgressCallback? onProgress,
     DirectoryFolderVisitedCallback? onFolderVisited,
+    void Function(String directory, List<RemoteEntry> entries)? onListing,
     bool Function()? isCancelled,
     DirectoryScanProfile? profileOverride,
     String sourceId = '',
@@ -144,7 +146,7 @@ class DirectoryScanner {
       return null;
     }
 
-    final rawFiles = <RemoteEntry>[];
+    final rawFiles = <(RemoteEntry, AssetKind)>[];
     final subtitlesByFolder = <String, List<RemoteEntry>>{};
     final nfoByFolder = <String, String>{};
     final localCoverByFolder = <String, String>{};
@@ -189,7 +191,7 @@ class DirectoryScanner {
         }
         final kind = classifyAssetKind(dirPath, ext);
         if (kind != null) {
-          rawFiles.add(entry);
+          rawFiles.add((entry, kind));
           if (kind == AssetKind.video) {
             dirVideoCount++;
           }
@@ -351,6 +353,7 @@ class DirectoryScanner {
           return;
         }
 
+        onListing?.call(normalizedCurrent, entries);
         var dirVideoCount = 0;
         RemoteEntry? preferredNfo;
         var preferredNfoRank = 0;
@@ -424,7 +427,7 @@ class DirectoryScanner {
 
           final kind = classifyAssetKind(normalizedCurrent, ext);
           if (kind != null) {
-            rawFiles.add(entry);
+            rawFiles.add((entry, kind));
             if (trackSnapshot) nodeFileEntries.add(entry);
             if (kind == AssetKind.video) {
               dirVideoCount++;
@@ -573,7 +576,7 @@ class DirectoryScanner {
     if (finalSnapshot != null) await saveSnapshot(finalSnapshot);
 
     // 并发枚举完成顺序可能因网络耗时不同交错，按规范相对路径稳定排序，保证下游归组确定性。
-    rawFiles.sort((a, b) => a.relativePath.compareTo(b.relativePath));
+    rawFiles.sort((a, b) => a.$1.relativePath.compareTo(b.$1.relativePath));
 
     final effectiveEpisodeParser = subtitleEpisodeParserOverride ?? subtitleEpisodeParser;
     final subtitlesByLogicalDir = <String, List<PreparedSubtitle>>{};
@@ -590,18 +593,15 @@ class DirectoryScanner {
     final subtitleIndexes = <String, SubtitleBatchMatcher>{};
     final slice = Stopwatch()..start();
     final outputs = <ScannedFileEntry>[];
-    for (final entry in rawFiles) {
+    for (final (entry, kind) in rawFiles) {
       if (slice.elapsed >= _yieldSlice) {
         await Future<void>.delayed(Duration.zero);
         slice.reset();
       }
-      final folder = _parentPosixDir(entry.relativePath);
-      final ext = p.posix.extension(entry.name.toLowerCase());
-      final kind = classifyAssetKind(folder, ext);
-      if (kind == null) continue;
-
+      // 复用枚举时的类型，只有可能带字幕的视频需要解析父路径。
       MatchedSubtitleSet? subtitleMatch;
-      if (kind == AssetKind.video) {
+      if (kind == AssetKind.video && subtitlesByLogicalDir.isNotEmpty) {
+        final folder = _parentPosixDir(entry.relativePath);
         final subtitles = subtitlesByLogicalDir[folder];
         if (subtitles != null && subtitles.isNotEmpty) {
           // 小目录直接比对，避免为少量字幕分配和排序索引。
@@ -635,8 +635,25 @@ class DirectoryScanner {
       );
     }
 
+    final copies = VideoCopies.find(
+      outputs.where((f) => f.assetKind == AssetKind.video),
+      path: (f) => f.relativePath,
+      size: (f) => f.fileSize,
+    );
+    if (copies.isNotEmpty) {
+      outputs.removeWhere(copies.contains);
+      for (final copy in copies) {
+        final parent = _parentPosixDir(copy.relativePath);
+        folderVideoCounts.update(parent, (n) => n > 0 ? n - 1 : 0, ifAbsent: () => 0);
+      }
+    }
     return DirectoryScanResult(
       files: outputs,
+      ignoredCopies: copies,
+      listedSubtitles: {
+        for (final folder in subtitlesByFolder.values)
+          for (final entry in folder) entry.relativePath,
+      },
       nfoByFolder: nfoByFolder,
       localCoverByFolder: Map<String, String>.unmodifiable(localCoverByFolder),
       scannedDirectories: scannedDirectories,

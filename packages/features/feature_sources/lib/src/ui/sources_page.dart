@@ -14,6 +14,7 @@ import 'scrape_progress_banner.dart';
 import 'source_card.dart';
 import 'source_editor_dialog.dart';
 import 'source_folder_picker_dialog.dart';
+import 'source_health_dialog.dart';
 import 'tmdb_scrape_guard.dart';
 
 /// 媒体源管理与扫库触发主页面（三端自适应、零 `material.dart` 依赖）。
@@ -65,17 +66,31 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     );
   }
 
-  Future<void> _testSource(MediaSource source) async {
+  Future<void> _testSource(MediaSource source, {required bool hasVideos}) async {
     if (_testingSourceId != null) return;
     setState(() => _testingSourceId = source.id);
-    final res = await ref
-        .read(sourcesControllerProvider)
-        .testConnection(sourceId: source.id, kind: source.kind, location: source.location, username: source.username);
+    final sources = ref.read(sourcesControllerProvider);
+    Future<SourceTestResult> probe() => sources.testConnection(
+      checkHealth: true,
+      sourceId: source.id,
+      kind: source.kind,
+      location: source.location,
+      username: source.username,
+    );
+    final res = await probe();
     if (!mounted) return;
     setState(() {
       _testingSourceId = null;
     });
-    showKonataToast(context, res.success ? '「${source.label}」${res.message}' : res.message, isError: !res.success);
+    if (hasVideos) {
+      final controller = ref.read(sourceScrapeControllerProvider);
+      await showKonataGlassDialog<void>(
+        context: context,
+        builder: (_) => SourceHealthDialog(source: source, initialProbe: res, probe: probe, controller: controller),
+      );
+    } else {
+      showKonataToast(context, res.success ? '「${source.label}」${res.message}' : res.message, isError: !res.success);
+    }
   }
 
   Future<void> _scanSingleSource(
@@ -304,7 +319,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
                     onScan: () => showScanProgressDialog(context, focusSourceId: source.id),
                     onInspectPendingReview: () =>
                         showScanProgressDialog(context, focusSourceId: source.id, initialTabIndex: 1),
-                    onTest: () => _testSource(source),
+                    onTest: () => _testSource(source, hasVideos: (statsMap[source.id]?.videoCount ?? 0) > 0),
                     onPickFolders: () => _pickSourceFolders(source),
                     onEdit: () => _openEditSource(source),
                     onDelete: () => _deleteSource(source),

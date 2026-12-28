@@ -3,5 +3,7 @@ export 'scanning/directory_scan_snapshot_store.dart';
 export 'scanning/directory_scanner.dart';
 export 'scanning/scan_throttle_policy.dart';
 export 'scanning/source_folder_rules.dart';
+export 'scanning/source_health.dart';
 export 'scanning/subtitle_matcher.dart';
+export 'scanning/video_copies.dart';
 export 'scanning/work_detail_warmup_service.dart';

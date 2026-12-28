@@ -30,16 +30,7 @@ class SqliteDesktopExternalPlayerStore implements DesktopExternalPlayerStore {
     if (_tableEnsured) {
       return;
     }
-    _engine.execute(
-      'CREATE TABLE IF NOT EXISTS external_players ('
-      'id TEXT NOT NULL PRIMARY KEY, '
-      'name TEXT NOT NULL, '
-      'kind TEXT NOT NULL, '
-      'executable_path TEXT NOT NULL, '
-      "arguments_template TEXT NOT NULL DEFAULT '{url}', "
-      'is_default INTEGER NOT NULL DEFAULT 0'
-      ')',
-    );
+    _engine.execute(ExternalPlayersSchema.createSql);
     _tableEnsured = true;
   }
 

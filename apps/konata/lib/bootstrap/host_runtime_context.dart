@@ -485,6 +485,7 @@ final class KonataBootstrapContext {
           ? KonataDatabaseBundle.openInMemory()
           : await KonataDatabaseBundle.openFromStorageRoot(storageRoot);
       resources.acquire(_HostResource.databases, databases.close);
+      if (!useInMemoryDatabases) unawaited(AutomaticLibraryBackup.onStartup(databases, diagnosticLog));
       final scopedPrefs = ScopedPrefsStore(databases.userState);
       final eventBus = InMemoryDomainEventBus();
       resources.acquire(_HostResource.eventBus, eventBus.dispose);

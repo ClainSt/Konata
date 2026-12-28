@@ -4,6 +4,8 @@ Konata v3 媒体源管理与扫库触发纵向全栈自治业务包。
 
 ## 职责边界
 
+- 已保存的媒体源支持快速抽检和可取消的全量视频核对。核对只读，按目录显示进度，关闭面板时释放连接。批量追更每个远端源只预检一次，预检未通过时暂停该源。扫描前核对双库备份，移除媒体源前强制备份。
+
 - 仅依赖 `flutter/widgets.dart`、`konata_design_system`、`konata_contracts`、`konata_storage`、`engine_sources`、`engine_scraping`，严禁直接导入 `material.dart`/`material_ui` 或横向依赖其他 Feature。
 - `lib/src/state/` 保持 0 Riverpod 纯 Dart 构造函数注入，Riverpod 仅留在 `providers.dart`、`manifest.dart` 与 `ui/`。
 - 核心能力：Local / WebDAV / SMB 媒体源差异化卡片与状态指示、增删改与测试连通（密码仅入 `SecureStoragePort`）、目录与文件浏览器及多选作用域管理、忽略目录管理、扫库与元数据刮削实时进度状态机与分标签详情监控；移除媒体源仅写入本地数据库软删除墓碑并清理安全凭据，绝不触碰或删除物理媒体文件。

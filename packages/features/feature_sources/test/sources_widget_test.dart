@@ -7,6 +7,7 @@ import 'package:engine_scraping/engine_scraping.dart';
 import 'package:engine_sources/engine_sources.dart' show SourceCredentialStore;
 import 'package:feature_sources/feature_sources.dart';
 import 'package:feature_sources/src/providers.dart' show ignoredFolderIndexStreamProvider, sourceMetadataProvider;
+import 'package:feature_sources/src/ui/scan_progress_tabs.dart' show showMissingFiles;
 import 'package:feature_sources/src/ui/source_card.dart';
 import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart'
@@ -203,14 +204,57 @@ class _FakeGateway implements MediaSourceGateway {
   Future<String?> testConnection() async => await delayed?.future;
 }
 
+/// 模拟文件暂时不可用，目录和分段读取可以独立恢复。
+class _RecoveringGateway extends _FakeGateway implements ByteRangeReadableGateway {
+  bool available = false;
+  int reads = 0;
+
+  @override
+  Future<List<RemoteEntry>> listDirectory(String relativePath) async {
+    if (relativePath.isEmpty) return super.listDirectory(relativePath);
+    if (!available) return [];
+    return super.listDirectory(relativePath);
+  }
+
+  @override
+  Future<int?> probeFileLength(String relativePath) async => available ? 512 * 1024 * 1024 : null;
+
+  @override
+  Future<Stream<List<int>>> openByteRange(String relativePath, {required int start, int? endInclusive}) async {
+    reads++;
+    Stream<List<int>> range() async* {
+      yield Uint8List(endInclusive! - start + 1);
+    }
+
+    return range();
+  }
+}
+
+class _GatedListing extends _FakeGateway {
+  final reply = Completer<List<RemoteEntry>>();
+  int calls = 0;
+  bool closed = false;
+  @override
+  Future<List<RemoteEntry>> listDirectory(String relativePath) {
+    calls++;
+    return reply.future;
+  }
+
+  @override
+  Future<void> close() async {
+    closed = true;
+  }
+}
+
 class _FakeGatewayFactory implements MediaSourceGatewayFactoryPort {
   Completer<String?>? delayed;
+  MediaSourceGateway? next;
   @override
   Future<MediaSourceGateway> create(
     MediaSourceView source, {
     String? passwordOverride,
     bool clearPassword = false,
-  }) async => _FakeGateway(delayed);
+  }) async => next ?? _FakeGateway(delayed);
 }
 
 class _StubWidgetPipeline extends ScrapePipeline {
@@ -351,6 +395,11 @@ class _ReviewProgressController extends SourceScrapeController {
         gatewayFactory: deps.gatewayFactory,
       );
   final bool liveReviews;
+  List<MediaVariant> missing = const [];
+
+  @override
+  List<MediaVariant> missingFor(String? sourceId) => missing;
+
   final requests = <({String id, StreamController<List<SourcePendingReviewWork>> stream})>[];
   ScrapeTaskPhase _current = const ScrapeIdlePhase();
 
@@ -386,6 +435,151 @@ class _ReviewProgressController extends SourceScrapeController {
 }
 
 void main() {
+  testWidgets('文件恢复后仅复查路径会清除过期抽检结果，手动复测视频首尾不丢核对报告', (tester) async {
+    final deps = _scanDependencies();
+    final repo = StorageScrapeRepository(deps.databases);
+    const source = MediaSource(id: 'restore', label: '本地目录', kind: MediaSourceKind.local, location: '/media');
+    await repo.upsertMediaSource(source);
+    await repo.upsertWork(const Work(id: 'work', title: '验收', scrapeStatus: ScrapeStatus.matched));
+    await repo.upsertMediaVariant(
+      const MediaVariant(
+        id: 'clip',
+        workId: 'work',
+        sourceId: 'restore',
+        relativePath: '2024/01.mkv',
+        fileName: '01.mkv',
+        fileSize: 512 * 1024 * 1024,
+      ),
+    );
+    final gateway = _RecoveringGateway();
+    (deps.gatewayFactory as _FakeGatewayFactory).next = gateway;
+    final toast = KonataToastController();
+    addTearDown(toast.dispose);
+    await tester.pumpWidget(await _wrapTestApp(deps: deps, toastCtrl: toast, child: const SourcesPage()));
+    await _pumpFrames(tester);
+    final token = repo.scanCatalogToken;
+    Future<void> tap(String text) async {
+      await tester.tap(find.text(text));
+      await _pumpFrames(tester, count: 12);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('健康检测');
+    expect(find.textContaining('抽检视频长度不可用'), findsOneWidget);
+    expect(find.textContaining('Bad state:'), findsNothing);
+    await tap('核对全部视频');
+    expect(find.text('原路径未返回'), findsOneWidget);
+    gateway.available = true;
+    await tap('仅复查 1 条差异');
+    expect(find.textContaining('健康检测未通过'), findsNothing);
+    expect(find.text('已复查 1 条视频 · 未发现差异'), findsOneWidget);
+    expect(find.textContaining('首尾抽检通过'), findsNothing);
+    expect(gateway.reads, 0);
+    await tap('重新抽检');
+    expect(find.textContaining('首尾抽检通过'), findsOneWidget);
+    expect(gateway.reads, 2);
+    expect(find.text('已复查 1 条视频 · 未发现差异'), findsOneWidget);
+    gateway.available = false;
+    await tap('重新核对');
+    expect(find.textContaining('首尾抽检通过'), findsNothing);
+    expect(find.text('原路径未返回'), findsOneWidget);
+
+    final delayed = Completer<String?>();
+    (deps.gatewayFactory as _FakeGatewayFactory).next = _FakeGateway(delayed);
+    await tap('重新抽检');
+    expect(find.text('正在抽检视频读取…'), findsOneWidget);
+    await tap('关闭');
+    delayed.complete('迟到的响应');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('迟到的响应'), findsNothing);
+    expect(repo.scanCatalogToken, token);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  for (final size in [const Size(360, 640), const Size(680, 320), const Size(1040, 700)]) {
+    testWidgets('健康检测可全量核对和取消，不改原库或触发刮削 $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final deps = _scanDependencies();
+      final repo = StorageScrapeRepository(deps.databases);
+      const source = MediaSource(
+        id: 'health',
+        label: '测试动画库',
+        kind: MediaSourceKind.webdav,
+        location: 'https://nas.example.com/dav',
+      );
+      await repo.upsertMediaSource(source);
+      await repo.upsertWork(const Work(id: 'work', title: '测试动画', scrapeStatus: ScrapeStatus.matched));
+      for (final path in ['2024/01.mkv', '2024/02.mkv', '剧场版/影片.mkv', '忽略/视频.mkv']) {
+        await repo.upsertMediaVariant(
+          MediaVariant(
+            id: path,
+            workId: 'work',
+            sourceId: source.id,
+            relativePath: path,
+            fileName: path.split('/').last,
+            fileSize: 512 * 1024 * 1024,
+          ),
+        );
+      }
+      await repo.addIgnoredFolder(source.id, '忽略');
+      final toast = KonataToastController();
+      addTearDown(toast.dispose);
+      await tester.pumpWidget(await _wrapTestApp(deps: deps, toastCtrl: toast, child: const SourcesPage()));
+      await _pumpFrames(tester);
+      if (size.height == 320) {
+        tester.platformDispatcher.textScaleFactorTestValue = 1.4;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      }
+      final token = repo.scanCatalogToken;
+      await tester.tap(find.text('健康检测'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('已知目录 2/2'), findsOneWidget);
+      await tester.tap(find.text('核对全部视频'));
+      await _pumpFrames(tester, count: 12);
+      await tester.pumpAndSettle();
+      Future<void> checkIssuePaths() async {
+        expect(find.text('2024/02.mkv'), findsOneWidget);
+        // 横屏大字号时下一条可能尚未创建，沿实际列表滚动后再检查。
+        await tester.ensureVisible(find.text('2024/02.mkv'));
+        await tester.pumpAndSettle();
+        expect(find.text('剧场版/影片.mkv'), findsOneWidget);
+        await tester.ensureVisible(find.text('剧场版/影片.mkv'));
+        await tester.pumpAndSettle();
+      }
+
+      expect(find.text('已核对 3 条视频 · 2 条差异'), findsOneWidget);
+      await checkIssuePaths();
+      expect(find.text('忽略/视频.mkv'), findsNothing);
+      final retry = find.text('仅复查 2 条差异');
+      await tester.ensureVisible(retry);
+      await tester.pumpAndSettle();
+      await tester.tap(retry);
+      await _pumpFrames(tester, count: 12);
+      await tester.pumpAndSettle();
+      expect(find.text('已复查 2 条视频 · 仍有 2 条差异'), findsOneWidget);
+      await checkIssuePaths();
+      final blocked = _GatedListing();
+      (deps.gatewayFactory as _FakeGatewayFactory).next = blocked;
+      await tester.tap(find.text('重新核对'));
+      await _pumpFrames(tester);
+      expect(blocked.calls, 1);
+      await tester.tap(find.text('取消核对'));
+      await tester.pump();
+      expect(blocked.closed, isTrue);
+      blocked.reply.complete([]);
+      await tester.pumpAndSettle();
+      expect(blocked.calls, 1);
+      expect(find.text('健康检测'), findsOneWidget);
+      expect(repo.scanCatalogToken, token);
+      expect((await repo.getVariantsByWork('work')), hasLength(4));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   testWidgets('忽略目录和扫描时间按来源刷新，休眠退订，回到列表首帧不丢标签', (tester) async {
     final deps = _scanDependencies();
     final db = deps.databases;
@@ -785,6 +979,73 @@ void main() {
     expect(counts.last, 8);
     expect(queue.last, 8);
   });
+
+  for (final size in [const Size(360, 640), const Size(680, 320), const Size(1040, 700)]) {
+    testWidgets('数百条素材缺项时优先展示视频，切换分类和取消移除后保留索引 $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final deps = _scanDependencies();
+      final controller = _ReviewProgressController(deps);
+      addTearDown(controller.dispose);
+      final toast = KonataToastController();
+      addTearDown(toast.dispose);
+      MediaVariant item(AssetKind kind, int i, String ext) => MediaVariant(
+        id: '$ext-$i',
+        workId: 'work',
+        sourceId: 'a',
+        assetKind: kind,
+        relativePath: '动画/$i.$ext',
+        fileName: '$i.$ext',
+        fileSize: 4096,
+      );
+      controller.missing = [
+        for (int i = 1; i <= 284; i++) item(AssetKind.scanGallery, i, 'jpg'),
+        for (int i = 1; i <= 50; i++) item(AssetKind.cdAlbum, i, 'flac'),
+        for (int i = 1; i <= 4; i++) item(AssetKind.video, i, 'mkv'),
+      ];
+      await tester.pumpWidget(
+        await _wrapTestApp(
+          deps: deps,
+          toastCtrl: toast,
+          scrapeControllerOverride: controller,
+          child: Builder(
+            builder: (context) =>
+                KonataPillButton.secondary(label: '显示文件', onPressed: () => showMissingFiles(context, controller, 'a')),
+          ),
+        ),
+      );
+      if (size.height == 320) {
+        tester.platformDispatcher.textScaleFactorTestValue = 1.4;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      }
+      await tester.tap(find.text('显示文件'));
+      await tester.pumpAndSettle();
+      expect(find.text('视频 4'), findsOneWidget);
+      expect(find.text('音频 50'), findsOneWidget);
+      expect(find.text('扫图 284'), findsOneWidget);
+      expect(find.text('动画/1.mkv'), findsOneWidget);
+      expect(find.text('动画/1.jpg'), findsNothing);
+      final select = find.text('扫图 284');
+      await tester.ensureVisible(select);
+      await tester.pumpAndSettle();
+      await tester.tap(select);
+      await tester.pumpAndSettle();
+      expect(find.text('动画/1.jpg'), findsOneWidget);
+      expect(find.text('动画/1.mkv'), findsNothing);
+      final button = find.text('移除索引').first;
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保留'));
+      await tester.pumpAndSettle();
+      expect(controller.missing, hasLength(338));
+      expect(find.text('动画/1.jpg'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 
   testWidgets('查看另一来源的复核列表时不能取消当前扫描', (tester) async {
     final deps = _scanDependencies();
@@ -2093,14 +2354,14 @@ void _registerRealSourcePillInkRegression() {
           await tester.pumpAndSettle();
           focus.requestFocus();
           await tester.pump();
-          final card = find.descendant(of: find.byType(MediaSourceCard), matching: find.text(caption));
+          final card = find.descendant(of: find.byType(MediaSourceCard), matching: find.text('健康检测'));
           final ordinary = find.text(ordinaryCaption);
           final cardInk = await _captureSourcePillInk(tester, card, dpr);
           final ordinaryInk = await _captureSourcePillInk(tester, ordinary, dpr);
           if (exerciseCard) {
             await tester.tap(card);
             await tester.pumpAndSettle();
-            final progress = find.descendant(of: find.byType(MediaSourceCard), matching: find.text('测试中...'));
+            final progress = find.descendant(of: find.byType(MediaSourceCard), matching: find.text('检测中...'));
             expect(progress, findsOneWidget);
             await tester.tap(progress);
             await tester.pump();

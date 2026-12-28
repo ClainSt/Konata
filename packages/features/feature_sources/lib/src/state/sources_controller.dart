@@ -434,6 +434,7 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
     String? username,
     String? password,
     bool clearPassword = false,
+    bool checkHealth = false,
   }) async {
     final validated = SourceLocationValidator.validate(kind, location);
     if (!validated.isValid) {
@@ -470,9 +471,23 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
         result = failure == null || failure.trim().isEmpty
             ? const SourceTestResult(success: true, message: '连接成功，可正常读取媒体源目录')
             : SourceTestResult(success: false, message: DiagnosticTextSanitizer.redactSecrets(failure));
+        if (result.success &&
+            checkHealth &&
+            sourceId != null &&
+            SourceCredentialStore.sameConnection(_currentSource(view.id), view)) {
+          final (:files, :copies) = await _repository.videoFilesForHealth(sourceId);
+          final baseline = SourceHealthBaseline(files.keys, copies: copies);
+          final message = await baseline.probe(gateway).timeout(const Duration(seconds: 30));
+          result = SourceTestResult(success: true, message: message);
+        }
       } catch (error, stack) {
-        final safeError = DiagnosticTextSanitizer.redactSecrets('$error');
-        result = SourceTestResult(success: false, message: '连接失败：$safeError');
+        final safeError = switch (error) {
+          TimeoutException() => '读取超时，请稍后重试',
+          StateError() => DiagnosticTextSanitizer.redactSecrets(error.message),
+          _ => DiagnosticTextSanitizer.redactSecrets('$error'),
+        };
+        final reason = checkHealth ? '健康检测未通过' : '连接失败';
+        result = SourceTestResult(success: false, message: '$reason：$safeError');
         probeError = (error: error, stack: stack);
       }
       // 探测结果与释放结果分别报告，不允许清理异常覆盖实际连接原因。
@@ -581,6 +596,7 @@ ORDER BY ${IgnoredFoldersSchema.colRelativePath};
 
   Future<SourceDeletionResult> _deleteSourceLocked(String sourceId, MediaSource? expectedSource) async {
     final now = _nowMs();
+    await AutomaticLibraryBackup.ensure(databases, force: true);
     final deletedWorkIds = _repository.deleteSourceRelations(
       sourceId,
       validate: (current) {

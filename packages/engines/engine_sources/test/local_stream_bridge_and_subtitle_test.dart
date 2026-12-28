@@ -674,6 +674,25 @@ void main() {
       });
     }
 
+    test('只把源站明确的文件缺失用于复核，跳转后的失效响应不能作为移除依据', () async {
+      for (final code in [404, 410]) {
+        for (final redirected in [false, true]) {
+          final gw = WebDavSourceGateway(
+            rootUri: Uri.parse('https://example.invalid/dav'),
+            httpClient: MockClient((req) async {
+              if (redirected && req.url.host == 'example.invalid') {
+                return http.Response('', 302, headers: {'location': 'https://cdn.invalid/expired'});
+              }
+              return http.Response('', code);
+            }),
+          );
+          addTearDown(gw.close);
+          final issue = await SourceHealthBaseline.probeUnlistedFile(gw, 'ep.mkv');
+          expect(issue, redirected ? SourceVideoIssue.readUnconfirmed : SourceVideoIssue.pathUnavailable);
+        }
+      }
+    });
+
     test('WebDAV 后续窗口、字幕与无权限响应不重复请求', () async {
       var calls = 0;
       final gw = WebDavSourceGateway(

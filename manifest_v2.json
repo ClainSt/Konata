@@ -1,14 +1,14 @@
 {
   "schemaVersion": 2,
-  "snapshotDate": "2026-12-30",
-  "snapshotDateInt": 20261230,
-  "uniqueBangumiCount": 21177,
-  "recordCount": 21421,
-  "binBytes": 342760,
-  "binSha256": "9d0a536f3bb224493cb5cf1b68dfec35ec9a0ee18b76bb0f334b5fbbfd022ba9",
+  "snapshotDate": "2026-12-31",
+  "snapshotDateInt": 20261231,
+  "uniqueBangumiCount": 21229,
+  "recordCount": 21476,
+  "binBytes": 343640,
+  "binSha256": "d3edb757d7fa6c3ef999c24bab5f3e4e52120be7ce3ffcd5700340bd1229827e",
   "upstreamSource": "open-ani/bangumi-tmdb (CC BY 4.0) + Wikidata (CC0 1.0) + bangumi-data (MIT) + Fribb/anime-lists (MIT)",
-  "upstreamCommit": "afbf1825097ebbb47e48d69afc137c663e00072a",
-  "generatedAt": "2026-12-31T03:19:23Z",
+  "upstreamCommit": "e197800cb0b42f2baac83ace9381b84291ba9920",
+  "generatedAt": "2027-01-01T03:27:51Z",
   "bangumiDataAddedCount": 132,
-  "tvdbLinkedCount": 6776
+  "tvdbLinkedCount": 6777
 }
